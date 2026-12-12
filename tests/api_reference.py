@@ -1242,7 +1242,12 @@ def _without_engineering(marked: dict[str, Marked], universe: dict[str, type]) -
         for k, m in marked.items()
         if k not in engineering and (not m.field or issubclass(m.owner, BaseException))
     ]
-    only_engineering = reached([marked[k] for k in engineering]) - reached(others)
+    # A record nothing published reaches leaves as well: one whose only
+    # reach is an unpublished field (a ``SimulatedScope`` fault's record).
+    records = {
+        m.owner_name for m in marked.values() if m.field and not issubclass(m.owner, BaseException)
+    } - {m.owner_name for m in marked.values() if not m.field}
+    only_engineering = (reached([marked[k] for k in engineering]) | records) - reached(others)
     return {
         k: m
         for k, m in marked.items()

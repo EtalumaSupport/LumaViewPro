@@ -553,7 +553,7 @@ def test_a_held_control_session_refuses_another_callers_fault_and_admits_its_hol
         'control_session_id'
     ]
 
-    refused = client.post('/api/v1/scope/simulation/unplug', json={'board': 'motor'})
+    refused = client.post('/api/v1/scope/simulation/drop_replies', json={'board': 'motor'})
     assert (refused.status_code, refused.json()['reason']) == (409, 'control_session_held')
     taken_back = client.post('/api/v1/scope/simulation/clear', json={})
     assert (taken_back.status_code, taken_back.json()['reason']) == (409, 'control_session_held')
@@ -561,12 +561,14 @@ def test_a_held_control_session_refuses_another_callers_fault_and_admits_its_hol
     assert client.get('/api/v1/scope/simulation/injected').json() == []
 
     held = {'Control-Session': session_id}
-    admitted = client.post('/api/v1/scope/simulation/unplug', json={'board': 'motor'}, headers=held)
+    admitted = client.post(
+        '/api/v1/scope/simulation/drop_replies', json={'board': 'motor'}, headers=held
+    )
     assert admitted.status_code == 200, admitted.text
     assert [f['member'] for f in client.get('/api/v1/scope/simulation/injected').json()] == [
-        'unplug'
+        'drop_replies'
     ]
-    # Plugged back in before any command finds it pulled, so the session closes cleanly.
+    # Taken back before any command loses its reply, so the session closes cleanly.
     cleared = client.post('/api/v1/scope/simulation/clear', json={}, headers=held)
     assert cleared.status_code == 200, cleared.text
     assert client.get('/api/v1/scope/simulation/injected').json() == []
@@ -582,7 +584,7 @@ def test_a_real_scope_refuses_a_fault_over_the_wire_before_a_held_session_is_ask
         with calling(Caller.GUI):
             session.take_control('operator')
         with TestClient(build_app(session)) as client:
-            refused = client.post('/api/v1/scope/simulation/unplug', json={'board': 'motor'})
+            refused = client.post('/api/v1/scope/simulation/drop_replies', json={'board': 'motor'})
     finally:
         session.shutdown()
     # The scope cannot have the fault, which no session's holder could change.

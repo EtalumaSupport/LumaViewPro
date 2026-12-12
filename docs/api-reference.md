@@ -177,16 +177,12 @@ NaN stays a NaN, and a key keeps its type.
 - [`ScanStarted`](#ScanStarted)
 - [`ScopeCapabilities`](#ScopeCapabilities)
 - [`ScopeModel`](#ScopeModel)
-- [`SensorExposure`](#SensorExposure)
 - [`SettingsChanged`](#SettingsChanged)
 - [`SettingsSetAside`](#SettingsSetAside)
 - [`ShownChannel`](#ShownChannel)
-- [`SimulatedCameraReadRefusal`](#SimulatedCameraReadRefusal)
 - [`SimulatedCameraWriteRefusal`](#SimulatedCameraWriteRefusal)
-- [`SimulatedModelAnswer`](#SimulatedModelAnswer)
 - [`SimulatedScope`](#SimulatedScope)
 - [`SimulatedStall`](#SimulatedStall)
-- [`SimulatedUsbBinding`](#SimulatedUsbBinding)
 - [`SizeSliderStops`](#SizeSliderStops)
 - [`SkippedBuild`](#SkippedBuild)
 - [`SliderSpan`](#SliderSpan)
@@ -230,8 +226,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`Board`](#Board)
 - [`Caller`](#Caller)
 - [`CameraAutoMode`](#CameraAutoMode)
-- [`CameraReadAnswer`](#CameraReadAnswer)
-- [`CameraReadNode`](#CameraReadNode)
 - [`CameraShutter`](#CameraShutter)
 - [`CameraWriteAnswer`](#CameraWriteAnswer)
 - [`CameraWriteNode`](#CameraWriteNode)
@@ -239,11 +233,9 @@ NaN stays a NaN, and a key keeps its type.
 - [`DisconnectStep`](#DisconnectStep)
 - [`EntryKind`](#EntryKind)
 - [`FilesOutcome`](#FilesOutcome)
-- [`FrameChunk`](#FrameChunk)
 - [`FrameValiditySource`](#FrameValiditySource)
 - [`GpuHybridType`](#GpuHybridType)
 - [`Holder`](#Holder)
-- [`HomeFault`](#HomeFault)
 - [`HomeTarget`](#HomeTarget)
 - [`IdentitySource`](#IdentitySource)
 - [`ImageMode`](#ImageMode)
@@ -1350,7 +1342,7 @@ bring-up would hold, this is refused.
 **Raises**
 
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_window_bring_up`. Nothing was started.
-- `ArgumentRefusedError`: `'not_an_installation'`, an `installation_path` that holds no `data/settings.json` template. `'needs_simulated_scope'`, `simulated_scope` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. `'needs_simulated_camera'`, the record's `camera_stall`, `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_camera_stall`, `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `model_answer`, `refused_stream_starts`, `refused_camera_writes`, `refused_camera_reads`, `camera_usb_bindings` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_stream_starts`, `refused_camera_writes` or `refused_camera_reads` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a negative `refused_stream_starts` or a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `auto_gain`). `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated field motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), a model with no EL-0940 motor board, or the `simulator_firmware` setting `5.0`; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout).
+- `ArgumentRefusedError`: `'not_an_installation'`, an `installation_path` that holds no `data/settings.json` template. `'needs_simulated_scope'`, `simulated_scope` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. `'needs_simulated_camera'`, the record's `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `refused_camera_writes` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_camera_writes` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `auto_gain`). `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated field motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), a model with no EL-0940 motor board, or the `simulator_firmware` setting `5.0`; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout).
 - `SettingRefusedError`: `'wrong_kind'` or `'out_of_range'`, a value in `settings` the writer refuses: a dict handed to a session is a write of every key at once, held to the same ranges.
 - `ScopeInUseError`: `'scope_in_use'`, a session with `simulate=False` asked for while another LumaViewPro, REST server or script drives the microscope, or while another real scope in this process is open. Nothing was opened.
 - `CatalogNameRefusedError`: `'model_unknown'`, the scope is to be built as a model the catalog does not list: the stored `microscope` with no motor board reporting a model to stand in its place, or, for a simulated scope, `simulated_scope.model` (`argument` names the stored setting or `simulated_scope`). Nothing it started is left running.
@@ -9925,104 +9917,14 @@ it ships with the release.
 
 | Member | Summary |
 |---|---|
-| [`answer_model`](#SimulationAPI.answer_model) | The motor board names `model` as its own, until `clear`. |
-| [`bind_camera_usb_driver`](#SimulationAPI.bind_camera_usb_driver) | Windows binds a USB identity of the simulated FX2 to `service`, with `problem_code`. |
 | [`clear`](#SimulationAPI.clear) | Every injected fault taken back, newest first: drops, holds, refused writes and stalls lifted, boards plugged back in and answering, faults out of the hardware. A board that found its cable pulled is plugged in but stays disconnected for the rest of the session, as a real one does: nothing reconnects a part during a session. A removed camera, an FX2 unplugged or silenced, and a reboot under way are not undone, as on a real scope. |
-| [`delay_delivery`](#SimulationAPI.delay_delivery) | The camera's frames are stored `frames` behind their hand-over from now on, as through a driver queue that has fallen behind. |
-| [`delay_reply`](#SimulationAPI.delay_reply) | The board's next reply comes `delay_s` seconds late. |
 | [`drop_replies`](#SimulationAPI.drop_replies) | Each of the board's next `count` commands loses its first reply line. |
-| [`exposed_under`](#SimulationAPI.exposed_under) | What a frame the simulated camera delivered was exposed under: the settings its sensor applied when its exposure started, and Z when it ended. |
-| [`fail_home`](#SimulationAPI.fail_home) | `axis`'s home fails in the simulated hardware, until `clear`. |
 | [`injected`](#SimulationAPI.injected) | The faults injected since the last `clear`, oldest first, as asked. |
 | [`interlock`](#SimulationAPI.interlock) | The stage's interlock inputs read as given, until `clear`. |
 | [`light_outside`](#SimulationAPI.light_outside) | The sample is lit from outside the scope from now on, and the scope records no change. |
-| [`reboot`](#SimulationAPI.reboot) | The board's firmware restarts and forgets everything it knew. |
-| [`refuse_camera_read`](#SimulationAPI.refuse_camera_read) | The camera's next `count` reads of `node` fail as the real driver that reads the node fails (`SimulatedCamera.FAILED_READS`): each raises `CameraReadFailedError`. |
 | [`refuse_camera_write`](#SimulationAPI.refuse_camera_write) | The camera's next `count` writes of `node` answer `answer`. |
-| [`refuse_led_write`](#SimulationAPI.refuse_led_write) | The LED board refuses its next `count` writes and stays on the bus. |
-| [`refuse_stream_start`](#SimulationAPI.refuse_stream_start) | The camera refuses its next `count` stream starts and stays on the bus. |
 | [`remove_camera`](#SimulationAPI.remove_camera) | The camera leaves the bus, as a real one does when removed. |
-| [`replug`](#SimulationAPI.replug) | The board's cable goes back in. |
-| [`silence`](#SimulationAPI.silence) | The board answers no command from now on, until `unsilence`. |
-| [`slow_next_stop`](#SimulationAPI.slow_next_stop) | The camera's next stream stop takes `stop_s` to return, as a stalled 1.1.0 daA3840's does. |
-| [`stall_stream`](#SimulationAPI.stall_stream) | The camera's stream delivers no frame for a while, staying connected and grabbing. |
 | [`start_hold_axis`](#SimulationAPI.start_hold_axis) | `axis`'s next move halts part of the way and never arrives, until `clear`. |
-| [`unplug`](#SimulationAPI.unplug) | The board's cable is pulled: its port fails from the next command. |
-| [`unsilence`](#SimulationAPI.unsilence) | The board answers again after `silence`. |
-| [`withhold_chunk`](#SimulationAPI.withhold_chunk) | The camera's next `frames` frames arrive without their `chunk`. |
-
-<a id="SimulationAPI.answer_model"></a>
-### `SimulationAPI.answer_model`
-
-```python
-def answer_model(self, model: str | None) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/answer_model`.
-
-The motor board names `model` as its own, until `clear`.
-
-Its axes stay the ones it was built with, as a board whose firmware
-names a model its motors are not: `diagnostics.motor_info`
-reports the answer, and bring-up reads it to decide the scope's
-model.
-
-**Args**
-
-- `model`: The model name the board's info answers with; None names none.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'fault_unknown'` for a scope with no motor board; `'not_injectable_on_board'` on every board but the fast motor board: the firmware boards and the TMCM-6110 answer with the model they were built as.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.bind_camera_usb_driver"></a>
-### `SimulationAPI.bind_camera_usb_driver`
-
-```python
-def bind_camera_usb_driver(
-    self,
-    hardware_id: str,
-    service: str | None,
-    *,
-    problem_code: int | None,
-) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/bind_camera_usb_driver`.
-
-Windows binds a USB identity of the simulated FX2 to `service`, with `problem_code`.
-
-The simulated FX2 comes up on WinUSB, as Windows binds it with
-LumaViewPro's package installed, and WinUSB stands for that package;
-any other driver stands for another package, as LumaView's libusbK
-package binds both identities. The camera already up
-keeps running: the binding is read by the support report and by
-the camera driver's repair (`ScopeSession.apply_remedy`), and
-checked at the next connect.
-
-**Args**
-
-- `hardware_id`: `USB\VID_04B4&PID_8613` (the bootloader) or `USB\VID_04B4&PID_EA17` (the running firmware).
-- `service`: The driver's service, as Windows names it (`'libusbK'`); None for no driver.
-- `problem_code`: Device Manager's problem code on the device, as Windows gives it: 28 on no driver, 31 for a driver it could not load; None for a driver it started.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'fault_unknown'` for any other hardware ID; `'not_injectable_on_board'` on any camera but the FX2.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.clear"></a>
 ### `SimulationAPI.clear`
@@ -10052,71 +9954,6 @@ reboot under way are not undone, as on a real scope.
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
-<a id="SimulationAPI.delay_delivery"></a>
-### `SimulationAPI.delay_delivery`
-
-```python
-def delay_delivery(self, frames: int) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/delay_delivery`.
-
-The camera's frames are stored `frames` behind their hand-over
-from now on, as through a driver queue that has fallen behind.
-
-Each frame is numbered and timed when the driver has it, and stored
-once `frames` more have been handed over after it, so a frame
-handed over before a change can be stored well after it and is still
-placed before it. The backlog builds over the next `frames`
-frames, in which none is stored; the first frame stored after this
-call says it stands. `clear` takes it back and the held frames
-are stored at once.
-
-**Args**
-
-- `frames`: How many frames behind its hand-over each frame is stored, 1 or more.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_a_number'` or `'fault_bound'` for fewer than 1 frame; `'not_injectable_on_board'` on the FX2, whose frames come over its own link.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.delay_reply"></a>
-### `SimulationAPI.delay_reply`
-
-```python
-def delay_reply(self, board: Board, delay_s: float) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/delay_reply`.
-
-The board's next reply comes `delay_s` seconds late.
-
-A reply later than the driver waits for is no reply to it: the
-board did what it was told, and the host was not told so.
-
-**Args**
-
-- `board`: `MOTOR` or `LED`, a board this scope has.
-- `delay_s`: How late the reply comes, in seconds, above 0.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_offered'`, `board` is not a `Board`; `'fault_unknown'` for a board this scope lacks; `'not_a_number'` or `'fault_bound'` for a delay not above 0 or past 30 days, the longest wait every host can hold; `'not_injectable_on_board'` on every board but a firmware board, the only one with a link to delay.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
 <a id="SimulationAPI.drop_replies"></a>
 ### `SimulationAPI.drop_replies`
 
@@ -10137,8 +9974,7 @@ Each of the board's next `count` commands loses its first reply line.
 The motor board answers a command in one line, so the command gets
 no reply. The firmware LED board echoes a command before it answers,
 so the line lost is the echo: the answer still arrives and the
-command succeeds. For a board that does what it is told while its
-answer never reaches the host, use `delay_reply` past the driver's wait.
+command succeeds.
 
 **Args**
 
@@ -10148,69 +9984,12 @@ answer never reaches the host, use `delay_reply` past the driver's wait.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_offered'`, `board` is not a `Board`; `'fault_unknown'` for a board this scope lacks; `'fault_bound'` for a count below 1; `'argument_not_on_board'` for a count of None on a firmware board; `'not_injectable_on_board'` on the fast LED board, which has no link to drop a reply on, and on a Classic model's boards, which have `silence`; `'argument_not_on_board'` for a command on a firmware board.
+- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_offered'`, `board` is not a `Board`; `'fault_unknown'` for a board this scope lacks; `'fault_bound'` for a count below 1; `'argument_not_on_board'` for a count of None on a firmware board; `'not_injectable_on_board'` on the fast LED board, which has no link to drop a reply on, and on a Classic model's boards; `'argument_not_on_board'` for a command on a firmware board.
 
 **Outcomes by REST status**
 
 - 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`argument_not_on_board`](#reason-argument_not_on_board), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.exposed_under"></a>
-### `SimulationAPI.exposed_under`
-
-```python
-def exposed_under(self, frame: Frame) -> SensorExposure
-```
-
-Marks: in-process; reads (changes nothing).
-
-What a frame the simulated camera delivered was exposed under:
-the settings its sensor applied when its exposure started, and Z
-when it ended.
-
-A frame's chunks name the register when it was tagged, which a
-change reaches before the frames already started show it; this is
-what the pixels show, so a test can judge a frame by what it was
-made under, never by its pixels or by the gate's own answer.
-
-**Args**
-
-- `frame`: A frame the simulated camera delivered, among the most recent it keeps records of.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_injectable_on_board'` on the FX2, which keeps no record; `'exposure_not_recorded'` for a frame this camera did not deliver, or one older than the records it keeps (`SimulatedCamera.EXPOSURE_RECORDS_KEPT`).
-
-**Outcomes**
-
-- [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_injectable_on_board`](#reason-not_injectable_on_board), [`exposure_not_recorded`](#reason-exposure_not_recorded)
-
-<a id="SimulationAPI.fail_home"></a>
-### `SimulationAPI.fail_home`
-
-```python
-def fail_home(self, axis: Axis, how: HomeFault) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/fail_home`.
-
-`axis`'s home fails in the simulated hardware, until `clear`.
-
-**Args**
-
-- `axis`: The axis whose home fails.
-- `how`: `'switch_never_trips'` (its home switch never closes), `'stall'` (the motor stalls) or `'absent'` (no motor).
-
-**Raises**
-
-- `ArgumentRefusedError`: `'not_offered'` for `axis` or `how`; `'needs_simulated_scope'`; `'fault_unknown'` for a scope with no motor board; `'not_injectable_on_board'` on the fast motor board, which runs no firmware to fail a home; `'argument_not_on_board'` for a `how` the TMCM-6110 cannot show (it has `how='switch_never_trips'`).
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board), [`argument_not_on_board`](#reason-argument_not_on_board)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.injected"></a>
@@ -10281,8 +10060,7 @@ As an illuminator LVP does not drive, such as another program's
 shutter: exposures starting from now are lit by it as well as by
 the LEDs, as the simulated camera's reference LED lit at
 `illumination_ma` would light them, while the LED state and frame
-validity record nothing. `exposed_under` names it in each frame's
-`outside_light_ma`. `clear` puts it out.
+validity record nothing. `clear` puts it out.
 
 **Args**
 
@@ -10296,76 +10074,6 @@ validity record nothing. `exposed_under` names it in each frame's
 
 - 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.reboot"></a>
-### `SimulationAPI.reboot`
-
-```python
-def reboot(self, board: Board, booting_for_s: float = 0.0) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/reboot`.
-
-The board's firmware restarts and forgets everything it knew.
-
-Its port fails at once, as USB re-enumerates, and the board is found
-again once it has booted.
-
-**Args**
-
-- `board`: `MOTOR` or `LED`, a board this scope has.
-- `booting_for_s`: How long the board takes to boot before it is found again, in seconds, from 0 to 30 days.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_offered'`, `board` is not a `Board`; `'fault_unknown'`; `'not_a_number'` or `'fault_bound'` for a negative boot or one past 30 days; `'not_injectable_on_board'` on every board but a firmware board, the only one with firmware to restart.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.refuse_camera_read"></a>
-### `SimulationAPI.refuse_camera_read`
-
-```python
-def refuse_camera_read(
-    self,
-    node: CameraReadNode,
-    answer: CameraReadAnswer,
-    count: int = 1,
-) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/refuse_camera_read`.
-
-The camera's next `count` reads of `node` fail as the real
-driver that reads the node fails (`SimulatedCamera.FAILED_READS`):
-each raises `CameraReadFailedError`.
-
-The minimum exposure's is the range read the camera API makes after
-each readout change (`camera.setting_limits`), offered so a failed
-range read is proven without a body. A real driver fails the pixel-format read only before its
-first good read after a connect, since it keeps the format it read.
-
-**Args**
-
-- `node`: The setting read: `'gain'`, `'exposure'`, `'frame_size'` (the window the camera acquires), `'frame_grid'` (the windows it can acquire, which a frame size write reads first), `'binning'`, `'pixel_format'`, `'pixel_formats'` (the formats offered, which a pixel format write reads first), `'black_level'`, `'black_level_range'` (the range `set_black_level` accepts), `'frame_rate'`, `'minimum_exposure'` (the exposure floor, read into `camera.setting_limits`), `'auto_gain'`, `'auto_exposure'` or `'grabbing'` (whether the camera is acquiring, which every write's config guard reads first).
-- `answer`: `'failed'`, the read raises; or `'removed'`, the same raise with the camera gone from the bus during the read (it stays removed for the session, as after `remove_camera`).
-- `count`: How many reads in a row meet it, 1 or more.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_offered'` for a node or an answer; `'fault_bound'` for a count below 1; `'not_injectable_on_board'` on the FX2 camera.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.refuse_camera_write"></a>
@@ -10401,67 +10109,6 @@ The camera's next `count` writes of `node` answer `answer`.
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
-<a id="SimulationAPI.refuse_led_write"></a>
-### `SimulationAPI.refuse_led_write`
-
-```python
-def refuse_led_write(self, count: int = 1) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/refuse_led_write`.
-
-The LED board refuses its next `count` writes and stays on the bus.
-
-An LED command whose write is refused raises the LED board's
-`BoardPortFailedError` to its caller, and the LED stays connected
-for the next command.
-
-**Args**
-
-- `count`: How many writes in a row are refused, 1 or more; on the FX2 each LED command is three writes.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'fault_unknown'` on a scope with no LED board; `'not_a_number'` or `'fault_bound'` for fewer than 1 write; `'not_injectable_on_board'` on any LED board but the FX2.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.refuse_stream_start"></a>
-### `SimulationAPI.refuse_stream_start`
-
-```python
-def refuse_stream_start(self, count: int = 1) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/refuse_stream_start`.
-
-The camera refuses its next `count` stream starts and stays on the bus.
-
-A start the camera refuses raises `CameraStreamStartFailedError` to
-whoever started the stream, and the camera is left connected and not
-streaming; the restart after a configuration write that is refused
-is told once by the stream check, the write itself unrefused.
-
-**Args**
-
-- `count`: How many stream starts in a row are refused, 1 or more.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_a_number'` or `'fault_bound'` for fewer than 1 start.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
 <a id="SimulationAPI.remove_camera"></a>
 ### `SimulationAPI.remove_camera`
 
@@ -10485,122 +10132,6 @@ as nothing brings back a removed real camera but a new session.
 
 - 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.replug"></a>
-### `SimulationAPI.replug`
-
-```python
-def replug(self, board: Board) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/replug`.
-
-The board's cable goes back in.
-
-A board that found its cable pulled stays disconnected for the rest
-of the session, as a real one does: nothing reconnects a part during
-a session. A running scope's board finds it at once: a move after an
-`unplug` is `'board_lost'` with or without a `replug` between,
-and every command after that `'not_connected'`.
-
-**Args**
-
-- `board`: `MOTOR` or `LED`, a board this scope has.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_offered'`, `board` is not a `Board`; `'fault_unknown'`; `'not_injectable_on_board'` where `unplug` is, and on the FX2, which re-enumerates on its own.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.silence"></a>
-### `SimulationAPI.silence`
-
-```python
-def silence(self, board: Board) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/silence`.
-
-The board answers no command from now on, until `unsilence`.
-
-**Args**
-
-- `board`: `MOTOR` or `LED`, a board this scope has.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_offered'`, `board` is not a `Board`; `'fault_unknown'`; `'not_injectable_on_board'` on the fast LED board and a firmware board, whose silence is `unplug`.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.slow_next_stop"></a>
-### `SimulationAPI.slow_next_stop`
-
-```python
-def slow_next_stop(self, stop_s: float) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/slow_next_stop`.
-
-The camera's next stream stop takes `stop_s` to return, as a stalled 1.1.0 daA3840's does.
-
-The stop is a caller's, or a frame-size, binning or pixel-format
-change's; whatever asked for it waits it out, and the camera then
-stops and is restarted as it would be. `clear` takes back a slow
-stop that no stop has met yet.
-
-**Args**
-
-- `stop_s`: How long the stop takes, above 0 s, at most 30 days.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_a_number'` or `'fault_bound'` for a time outside its range; `'not_injectable_on_board'` on the FX2, whose stops are not timed.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.stall_stream"></a>
-### `SimulationAPI.stall_stream`
-
-```python
-def stall_stream(self, after_s: float, for_s: float) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/stall_stream`.
-
-The camera's stream delivers no frame for a while, staying connected and grabbing.
-
-**Args**
-
-- `after_s`: How long from now the stall starts, in seconds, 0 or more.
-- `for_s`: How long the stall lasts, in seconds, more than 0.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_a_number'` or `'fault_bound'` for a negative start or a stall of no length; `'not_injectable_on_board'` on the FX2, whose stream does not resume (`silence('led')` stops it).
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.start_hold_axis"></a>
@@ -10639,89 +10170,6 @@ The route answers the operation's job, `202` while it runs and `200` once it has
 
 - 409: [`HoldEndedError`](#HoldEndedError): [`stopped`](#reason-stopped), [`homed`](#reason-homed), [`released`](#reason-released); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.unplug"></a>
-### `SimulationAPI.unplug`
-
-```python
-def unplug(self, board: Board) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/unplug`.
-
-The board's cable is pulled: its port fails from the next command.
-
-**Args**
-
-- `board`: `MOTOR` or `LED`, a board this scope has.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_offered'`, `board` is not a `Board`; `'fault_unknown'`; `'not_injectable_on_board'` on the fast LED board, which has no link to lose.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.unsilence"></a>
-### `SimulationAPI.unsilence`
-
-```python
-def unsilence(self, board: Board) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/unsilence`.
-
-The board answers again after `silence`.
-
-**Args**
-
-- `board`: `MOTOR` or `LED`, a board this scope has.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'needs_simulated_scope'`; `'not_offered'`, `board` is not a `Board`; `'fault_unknown'`; `'not_injectable_on_board'` where `silence` is, and on the FX2, whose stream does not resume.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.withhold_chunk"></a>
-### `SimulationAPI.withhold_chunk`
-
-```python
-def withhold_chunk(self, chunk: FrameChunk, frames: int) -> None
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/withhold_chunk`.
-
-The camera's next `frames` frames arrive without their `chunk`.
-
-As a Basler frame arrives whose chunk the driver could not read:
-the frame is delivered, and only that one fact of it is missing.
-`clear` takes back what no frame has met yet.
-
-**Args**
-
-- `chunk`: The chunk withheld.
-- `frames`: How many frames lose it, 1 or more.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'not_offered'` for `chunk`; `'needs_simulated_scope'`; `'not_a_number'` or `'fault_bound'` for fewer than 1 frame; `'not_injectable_on_board'` on the FX2, whose frames carry no chunks.
-
-**Outcomes by REST status**
-
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="AppliedAutoGain"></a>
@@ -11621,7 +11069,7 @@ One step whose autofocus did not focus; the run went on at its fallback Z.
 ## `lumascope.Frame`
 
 In-process only: `image` has no wire form.  
-Taken by: [`ImagingAPI.display_pixels`](#ImagingAPI.display_pixels), [`ImagingAPI.judge_frame`](#ImagingAPI.judge_frame), [`SimulationAPI.exposed_under`](#SimulationAPI.exposed_under).  
+Taken by: [`ImagingAPI.display_pixels`](#ImagingAPI.display_pixels), [`ImagingAPI.judge_frame`](#ImagingAPI.judge_frame).  
 Handed to a callback of: [`ImagingAPI.remove_frame_listener`](#ImagingAPI.remove_frame_listener), [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register).  
 Delivered by: [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener).
 
@@ -13387,38 +12835,6 @@ One model of the installation's catalog (`scopes.json`'s `Models`), read once at
 - <a id="ScopeModel.max_frame"></a>`max_frame`: `FrameSize | None` -- The largest frame, unbinned, of a model whose lens images less than its sensor; None where the row declares none.
 - <a id="ScopeModel.sensor_pitch_um"></a>`sensor_pitch_um`: `float | None` -- The sensor's pixel pitch, in um, for a Classic model, whose optics no motorconfig carries; None where the row declares none.
 
-<a id="SensorExposure"></a>
-## `lumascope.SensorExposure`
-
-A record ([`to_dict()`](#to_dict)).  
-Returned by: [`SimulationAPI.exposed_under`](#SimulationAPI.exposed_under).
-
-What one simulated frame was exposed under: the settings the sensor
-applied when its exposure started, which is what its pixels show.
-
-A write reaches the camera's register at once -- the frame's chunk
-reports the register -- but a frame already started comes out under the
-settings it started with. This record is that difference made
-readable: a frame's chunk can name the new gain while this names the
-gain its pixels were made at.
-
-**Fields**
-
-- <a id="SensorExposure.black_level"></a>`black_level`: `float` -- The black level applied.
-- <a id="SensorExposure.exposure_ms"></a>`exposure_ms`: `float` -- The exposure applied.
-- <a id="SensorExposure.frame_id"></a>`frame_id`: `int` -- The camera's frame counter, as the frame's `FrameID` chunk carries it.
-- <a id="SensorExposure.gain_db"></a>`gain_db`: `float` -- The gain applied.
-- <a id="SensorExposure.illumination_ma"></a>`illumination_ma`: `float` -- The LED current lighting the sample, summed over the lit addresses; 0 for an unlit field.
-- <a id="SensorExposure.light"></a>`light`: `float` -- The light on the sample per second of exposure at unity gain: every lit channel's and the light from outside the scope; 0 for an unlit field. In the simulator's own scale: the exposure in s, times the gain as a factor, times this is the frame's brightness, 1.0 the specimen at its own gray levels.
-- <a id="SensorExposure.numerical_aperture"></a>`numerical_aperture`: `float | None` -- The numerical aperture of the objective the frame was focused through; None when no objective is known.
-- <a id="SensorExposure.outside_light_ma"></a>`outside_light_ma`: `float` -- The light from outside the scope on the sample, as the camera's reference LED lit at this current would make it; 0 when there is none (`SimulationAPI.light_outside`).
-- <a id="SensorExposure.pixel_size_um"></a>`pixel_size_um`: `float | None` -- The objective's image scale the frame was drawn at, micrometers of stage per sensor pixel at binning 1; None when no objective or no optics are known, and the frame is drawn at the scene's nominal scale.
-- <a id="SensorExposure.started_ticks"></a>`started_ticks`: `int` -- The camera's clock when the exposure started, as the frame's `Timestamp` chunk carries it.
-- <a id="SensorExposure.x_um"></a>`x_um`: `float | None` -- The stage's X when the exposure started; None on a scope with no X axis.
-- <a id="SensorExposure.y_um"></a>`y_um`: `float | None` -- The stage's Y, likewise.
-- <a id="SensorExposure.z_end_um"></a>`z_end_um`: `float | None` -- Z when the exposure ended (the next frame's start); None until then, and on a scope with no focus axis.
-- <a id="SensorExposure.z_um"></a>`z_um`: `float | None` -- Z when the exposure started; None on a scope with no focus axis.
-
 <a id="Server"></a>
 ## `lumascope.Server`
 
@@ -13554,20 +12970,6 @@ the camera, and whether its LED is lit with every other one dark.
 - <a id="ShownChannel.channel"></a>`channel`: `str` -- The channel's key name.
 - <a id="ShownChannel.lit"></a>`lit`: `bool` -- Whether its LED reads lit in the LED store, whoever lit it. An LED whose last write went unanswered reads unknown there, and is not lit here; the `led` event carries its unknown state.
 
-<a id="SimulatedCameraReadRefusal"></a>
-## `lumascope.SimulatedCameraReadRefusal`
-
-A record ([`to_dict()`](#to_dict)).  
-Held in: [`SimulatedScope.refused_camera_reads`](#SimulatedScope.refused_camera_reads).
-
-Camera reads of one setting that a simulated camera fails (`refuse_camera_read`).
-
-**Fields**
-
-- <a id="SimulatedCameraReadRefusal.answer"></a>`answer`: `CameraReadAnswer` -- How each failed read fails.
-- <a id="SimulatedCameraReadRefusal.count"></a>`count`: `int = 1` -- How many reads in a row meet it, 1 or more.
-- <a id="SimulatedCameraReadRefusal.node"></a>`node`: `CameraReadNode` -- The setting read.
-
 <a id="SimulatedCameraWriteRefusal"></a>
 ## `lumascope.SimulatedCameraWriteRefusal`
 
@@ -13581,21 +12983,6 @@ Camera writes of one setting that a simulated camera refuses (`refuse_camera_wri
 - <a id="SimulatedCameraWriteRefusal.answer"></a>`answer`: `CameraWriteAnswer` -- What each refused write answers.
 - <a id="SimulatedCameraWriteRefusal.count"></a>`count`: `int = 1` -- How many writes in a row meet it, 1 or more.
 - <a id="SimulatedCameraWriteRefusal.node"></a>`node`: `CameraWriteNode` -- The setting written.
-
-<a id="SimulatedModelAnswer"></a>
-## `lumascope.SimulatedModelAnswer`
-
-A record ([`to_dict()`](#to_dict)).  
-Held in: [`SimulatedScope.model_answer`](#SimulatedScope.model_answer).
-
-The model a simulated motor board names as its own (`answer_model`).
-
-A record rather than the bare model, so that naming no model -- None --
-is an answer a caller can ask for.
-
-**Fields**
-
-- <a id="SimulatedModelAnswer.model"></a>`model`: `str | None` -- The model the board names, or None for none.
 
 <a id="SimulatedScope"></a>
 ## `lumascope.SimulatedScope`
@@ -13618,18 +13005,13 @@ argument of another type is refused in.
 **Fields**
 
 - <a id="SimulatedScope.camera_present"></a>`camera_present`: `bool = True` -- Whether the camera is on the bus at bring-up. False is a camera unplugged for the session: bring-up finds none, as it finds none on a real scope, and every camera command is refused `not_connected`. On a model simulated with an FX2 the camera is the FX2, so its LED board is missing with it. True is the camera there.
-- <a id="SimulatedScope.camera_stall"></a>`camera_stall`: `SimulatedStall | None = None` -- A stall for the simulated camera's stream, so the scope shows a stream that stops delivering; the simulated camera's alone. None stalls nothing.
 - <a id="SimulatedScope.camera_supports_high_conversion_gain"></a>`camera_supports_high_conversion_gain`: `bool = False` -- Whether the scope's camera has a switchable conversion gain, as an IDS on firmware 3.95 does, so the Advanced Settings toggle and a run in each mode are shown without one; the simulated camera's alone. False is the stock dart, which has none.
-- <a id="SimulatedScope.camera_usb_bindings"></a>`camera_usb_bindings`: `tuple[SimulatedUsbBinding, ...] = ()` -- The drivers Windows has the simulated FX2's USB identities on at bring-up (`bind_camera_usb_driver`), so bring-up meets a Classic on no driver, on another package, or on LumaViewPro's and not started; a model simulated with an FX2 alone. Empty is LumaViewPro's driver, started, on both.
 - <a id="SimulatedScope.classic_running_lumaview_firmware"></a>`classic_running_lumaview_firmware`: `bool = False` -- Whether the simulated FX2 is found still running LumaView's firmware (USB `04B4:1004`, on LumaView's libusbK driver), as a Classic LumaView ran last is until it is power-cycled; a model simulated with an FX2 alone. False is the FX2 at its bootloader.
 - <a id="SimulatedScope.drift"></a>`drift`: `bool = False` -- Whether the slide drifts a pixel around a circle, a step a frame, so a running stream looks alive on a display. Both simulated cameras take it. False is a still slide, as a bench holds one: two frames made under the same settings at the same stage position are the same picture, which a measurement of what a change does to the frames needs. The GUI simulator asks for it; nothing else does.
 - <a id="SimulatedScope.file_stall"></a>`file_stall`: `SimulatedStall | None = None` -- A stall for the session's file lane, so the scope shows a save drive that stops answering: `after_s` seconds after bring-up the lane's worker is held for `for_s` seconds. None stalls nothing.
 - <a id="SimulatedScope.focal_spread_um"></a>`focal_spread_um`: `float = 0.0` -- How far the simulated sample's focus may lie from where bring-up places the stage, drawn once per session, so every session needs a real autofocus; the simulated camera's alone. 0 puts the sample in focus there. Not a finite number of 0 or more, the record is not built: `ArgumentRefusedError` `'not_a_number'` or `'fault_bound'`, naming `focal_spread_um`.
 - <a id="SimulatedScope.model"></a>`model`: `str | None = None` -- The model the simulated scope is, when it is not the one the settings declare: a stored file that disagrees with the scope attached, which bring-up settles by the scope's answer. A model with no motor board (LS460, LS560, LS620) has nothing that answers, so it runs as the declared model and its motor controller is told not found, as on the bench; declare it in the settings to run it as itself. None is the declared model. With a `unit_config` it picks the LED board and the camera only; the motor board is the unit's.
-- <a id="SimulatedScope.model_answer"></a>`model_answer`: `SimulatedModelAnswer | None = None` -- The model the simulated motor board names as its own at bring-up, whatever it was built as (`answer_model`), until the scope's faults are cleared; the fast motor board's alone. None arms no answer.
-- <a id="SimulatedScope.refused_camera_reads"></a>`refused_camera_reads`: `tuple[SimulatedCameraReadRefusal, ...] = ()` -- Camera reads the simulated camera fails from bring-up on (`refuse_camera_read`, each in turn), so bring-up's own reads meet them; not on the FX2. Empty fails none.
 - <a id="SimulatedScope.refused_camera_writes"></a>`refused_camera_writes`: `tuple[SimulatedCameraWriteRefusal, ...] = ()` -- Camera writes the simulated camera refuses from bring-up on (`refuse_camera_write`, each in turn), so bring-up's own writes meet them; not on the FX2. Empty refuses none.
-- <a id="SimulatedScope.refused_stream_starts"></a>`refused_stream_starts`: `int = 0` -- How many of the camera's stream starts it refuses from bring-up on (`refuse_stream_start`), so bring-up's own start is refused. 0 refuses none.
 - <a id="SimulatedScope.ronchi_lines_per_mm"></a>`ronchi_lines_per_mm`: `float | None = None` -- The Ronchi ruling's pitch, in lines per mm, given only with `slide` `Slide.RONCHI`. None is the bench's 40. A pitch the objective cannot resolve is drawn, not refused: its bars blur together, as on the bench. Given with the cells, or not a positive finite number, the record is not built: `ArgumentRefusedError` `'fault_bound'` or `'not_a_number'`, naming `ronchi_lines_per_mm`.
 - <a id="SimulatedScope.slide"></a>`slide`: `Slide = Slide.CELLS` -- The slide on the stage, which the scope's camera images for the session: the cell specimen; a Ronchi ruling, the target the bench measures a camera's move count on; or a set of pictures, one per channel, which the manual's walks show in the live view. Either simulated camera takes it. The cell specimen is the default.
 - <a id="SimulatedScope.slide_images"></a>`slide_images`: `str | None = None` -- The folder of pictures, given only with `slide` `Slide.IMAGES`, and required with it: every file in it a picture (a JPG) named for its channel's key (`BF.jpg`, `Ex488.jpg`); a hidden file is passed over. A lit channel shows its own picture filling the frame, wherever the stage stands and whatever the objective, at its own levels at the channel's shipped settings on the 20x on the simulated camera (the simulated FX2 shows it brighter, as it shows the cells brighter at the same settings); a lit channel with no picture shows black. The pictures are read as the record is built, and it is not built when the folder is not one, holds no picture, or holds a file that does not decode (`ArgumentRefusedError` `'fault_bound'`, naming `slide_images`), or one named for no channel of the release (`'channel_unknown'`, naming the file).
@@ -13640,7 +13022,7 @@ argument of another type is refused in.
 ## `lumascope.SimulatedStall`
 
 A record ([`to_dict()`](#to_dict)).  
-Held in: [`SimulatedScope.camera_stall`](#SimulatedScope.camera_stall), [`SimulatedScope.file_stall`](#SimulatedScope.file_stall).
+Held in: [`SimulatedScope.file_stall`](#SimulatedScope.file_stall).
 
 When a simulated camera's stream stalls, and for how long.
 
@@ -13657,20 +13039,6 @@ launch argument, a test), so a stall that cannot happen is refused there.
 
 - <a id="SimulatedStall.after_s"></a>`after_s`: `float` -- Seconds from the moment it is applied until the stall begins.
 - <a id="SimulatedStall.for_s"></a>`for_s`: `float` -- How long the stall lasts, in seconds.
-
-<a id="SimulatedUsbBinding"></a>
-## `lumascope.SimulatedUsbBinding`
-
-A record ([`to_dict()`](#to_dict)).  
-Held in: [`SimulatedScope.camera_usb_bindings`](#SimulatedScope.camera_usb_bindings).
-
-The driver Windows binds a USB identity of the simulated FX2 to (`bind_camera_usb_driver`).
-
-**Fields**
-
-- <a id="SimulatedUsbBinding.hardware_id"></a>`hardware_id`: `str` -- `USB\VID_04B4&PID_8613` (the bootloader) or `USB\VID_04B4&PID_EA17` (the running firmware); any other is refused `ArgumentRefusedError` `'fault_unknown'` as the record is built.
-- <a id="SimulatedUsbBinding.problem_code"></a>`problem_code`: `int | None` -- Device Manager's problem code on the device, as Windows gives it: 28 on no driver, 31 for a driver it could not load; None for a driver it started.
-- <a id="SimulatedUsbBinding.service"></a>`service`: `str | None` -- The driver's service, as Windows names it (`'libusbK'`); None for no driver. `'WinUSB'` stands for LumaViewPro's package, any other for another package's.
 
 <a id="SizeSliderStops"></a>
 ## `lumascope.SizeSliderStops`
@@ -14572,7 +13940,7 @@ Which axis a camera's auto loop moves first toward its target.
 
 Returned by: [`MotionAPI.axes_without_position`](#MotionAPI.axes_without_position).  
 Held in: [`AxisStateUnknownError.axes_without_position`](#AxisStateUnknownError.axes_without_position), [`PositionOutOfRangeError.axis`](#PositionOutOfRangeError.axis), [`ProtocolRunRefusedError.axes_without_position`](#ProtocolRunRefusedError.axes_without_position), [`RunOutcome.axes_without_position`](#RunOutcome.axes_without_position), [`ScopeCapabilities.axes`](#ScopeCapabilities.axes).  
-Taken by: [`MotionAPI.axis_limits`](#MotionAPI.axis_limits), [`SimulationAPI.fail_home`](#SimulationAPI.fail_home), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).
+Taken by: [`MotionAPI.axis_limits`](#MotionAPI.axis_limits), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).
 
 An axis a motion member names: a stage axis, or the turret, T.
 
@@ -14613,7 +13981,7 @@ darkfield is transmitted light on a dark field.
 
 Returned by: [`Lumascope.unconnected_parts`](#Lumascope.unconnected_parts).  
 Held in: [`DisconnectFailure.board`](#DisconnectFailure.board), [`PartStatus.board`](#PartStatus.board), [`ProtocolRunRefusedError.unconnected_parts`](#ProtocolRunRefusedError.unconnected_parts), [`RunOutcome.unconnected_parts`](#RunOutcome.unconnected_parts).  
-Taken by: [`SimulationAPI.delay_reply`](#SimulationAPI.delay_reply), [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies), [`SimulationAPI.reboot`](#SimulationAPI.reboot), [`SimulationAPI.replug`](#SimulationAPI.replug), [`SimulationAPI.silence`](#SimulationAPI.silence), [`SimulationAPI.unplug`](#SimulationAPI.unplug), [`SimulationAPI.unsilence`](#SimulationAPI.unsilence).
+Taken by: [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies).
 
 A board a scope is brought up from, in the order bring-up connects them.
 
@@ -14651,40 +14019,6 @@ ONCE: a one-shot the camera is still running; it turns itself Off when
 - `off`
 - `once`
 - `continuous`
-
-<a id="CameraReadAnswer"></a>
-### `lumascope.CameraReadAnswer`
-
-Held in: [`SimulatedCameraReadRefusal.answer`](#SimulatedCameraReadRefusal.answer).  
-Taken by: [`SimulationAPI.refuse_camera_read`](#SimulationAPI.refuse_camera_read).
-
-How a failed camera read fails.
-
-- `failed`
-- `removed`
-
-<a id="CameraReadNode"></a>
-### `lumascope.CameraReadNode`
-
-Held in: [`SimulatedCameraReadRefusal.node`](#SimulatedCameraReadRefusal.node).  
-Taken by: [`SimulationAPI.refuse_camera_read`](#SimulationAPI.refuse_camera_read).
-
-A camera setting whose read a simulated fault can fail.
-
-- `gain`
-- `exposure`
-- `frame_size`
-- `frame_grid`
-- `binning`
-- `pixel_format`
-- `pixel_formats`
-- `black_level`
-- `black_level_range`
-- `frame_rate`
-- `minimum_exposure`
-- `auto_gain`
-- `auto_exposure`
-- `grabbing`
 
 <a id="CameraShutter"></a>
 ### `lumascope.CameraShutter`
@@ -14779,18 +14113,6 @@ given up on by a writer recovery or a shutdown.
 - `written`
 - `incomplete`
 
-<a id="FrameChunk"></a>
-### `lumascope.FrameChunk`
-
-Taken by: [`SimulationAPI.withhold_chunk`](#SimulationAPI.withhold_chunk).
-
-A chunk the simulated camera's frames carry, which a fault can withhold.
-
-- `FrameID`
-- `Timestamp`
-- `ExposureTime`
-- `Gain`
-
 <a id="FrameValiditySource"></a>
 ### `lumascope.FrameValiditySource`
 
@@ -14846,17 +14168,6 @@ What holds the microscope when a refusal names its holder.
 - `protocol`
 - `recording`
 - `autofocus`
-
-<a id="HomeFault"></a>
-### `lumascope.HomeFault`
-
-Taken by: [`SimulationAPI.fail_home`](#SimulationAPI.fail_home).
-
-How a home fails, as the EL-0940 firmware's simulated hardware takes it.
-
-- `switch_never_trips`
-- `stall`
-- `absent`
 
 <a id="HomeTarget"></a>
 ### `lumascope.HomeTarget`
@@ -18136,30 +17447,14 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/scope/runtime_state/plate_to_stage` | [`RuntimeState.plate_to_stage`](#RuntimeState.plate_to_stage) |
 | `GET` | `/api/v1/scope/runtime_state/stage_offset` | [`RuntimeState.stage_offset`](#RuntimeState.stage_offset) |
 | `GET` | `/api/v1/scope/runtime_state/stage_to_plate` | [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate) |
-| `POST` | `/api/v1/scope/simulation/answer_model` | [`SimulationAPI.answer_model`](#SimulationAPI.answer_model) |
-| `POST` | `/api/v1/scope/simulation/bind_camera_usb_driver` | [`SimulationAPI.bind_camera_usb_driver`](#SimulationAPI.bind_camera_usb_driver) |
 | `POST` | `/api/v1/scope/simulation/clear` | [`SimulationAPI.clear`](#SimulationAPI.clear) |
-| `POST` | `/api/v1/scope/simulation/delay_delivery` | [`SimulationAPI.delay_delivery`](#SimulationAPI.delay_delivery) |
-| `POST` | `/api/v1/scope/simulation/delay_reply` | [`SimulationAPI.delay_reply`](#SimulationAPI.delay_reply) |
 | `POST` | `/api/v1/scope/simulation/drop_replies` | [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies) |
-| `POST` | `/api/v1/scope/simulation/fail_home` | [`SimulationAPI.fail_home`](#SimulationAPI.fail_home) |
 | `GET` | `/api/v1/scope/simulation/injected` | [`SimulationAPI.injected`](#SimulationAPI.injected) |
 | `POST` | `/api/v1/scope/simulation/interlock` | [`SimulationAPI.interlock`](#SimulationAPI.interlock) |
 | `POST` | `/api/v1/scope/simulation/light_outside` | [`SimulationAPI.light_outside`](#SimulationAPI.light_outside) |
-| `POST` | `/api/v1/scope/simulation/reboot` | [`SimulationAPI.reboot`](#SimulationAPI.reboot) |
-| `POST` | `/api/v1/scope/simulation/refuse_camera_read` | [`SimulationAPI.refuse_camera_read`](#SimulationAPI.refuse_camera_read) |
 | `POST` | `/api/v1/scope/simulation/refuse_camera_write` | [`SimulationAPI.refuse_camera_write`](#SimulationAPI.refuse_camera_write) |
-| `POST` | `/api/v1/scope/simulation/refuse_led_write` | [`SimulationAPI.refuse_led_write`](#SimulationAPI.refuse_led_write) |
-| `POST` | `/api/v1/scope/simulation/refuse_stream_start` | [`SimulationAPI.refuse_stream_start`](#SimulationAPI.refuse_stream_start) |
 | `POST` | `/api/v1/scope/simulation/remove_camera` | [`SimulationAPI.remove_camera`](#SimulationAPI.remove_camera) |
-| `POST` | `/api/v1/scope/simulation/replug` | [`SimulationAPI.replug`](#SimulationAPI.replug) |
-| `POST` | `/api/v1/scope/simulation/silence` | [`SimulationAPI.silence`](#SimulationAPI.silence) |
-| `POST` | `/api/v1/scope/simulation/slow_next_stop` | [`SimulationAPI.slow_next_stop`](#SimulationAPI.slow_next_stop) |
-| `POST` | `/api/v1/scope/simulation/stall_stream` | [`SimulationAPI.stall_stream`](#SimulationAPI.stall_stream) |
 | `POST` | `/api/v1/scope/simulation/start_hold_axis` | [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis) |
-| `POST` | `/api/v1/scope/simulation/unplug` | [`SimulationAPI.unplug`](#SimulationAPI.unplug) |
-| `POST` | `/api/v1/scope/simulation/unsilence` | [`SimulationAPI.unsilence`](#SimulationAPI.unsilence) |
-| `POST` | `/api/v1/scope/simulation/withhold_chunk` | [`SimulationAPI.withhold_chunk`](#SimulationAPI.withhold_chunk) |
 | `GET` | `/api/v1/scope/unconnected_parts` | [`Lumascope.unconnected_parts`](#Lumascope.unconnected_parts) |
 | `GET` | `/api/v1/selected_model` | [`ScopeSession.selected_model`](#ScopeSession.selected_model) |
 | `PUT` | `/api/v1/selected_model` | [`ScopeSession.select_model`](#ScopeSession.select_model) |

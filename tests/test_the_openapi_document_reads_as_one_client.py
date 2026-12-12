@@ -183,7 +183,7 @@ def test_what_a_route_reads_by_hand_is_declared(built):
         for path, method, _ in _operations(document)
         if 'Control-Session' in names(path, method)
     }
-    assert len(writes) > 100
+    assert len(writes) > 90
     assert named == writes, sorted(named ^ writes)
     assert 'Control-Session' in names('/api/v1/scope/motion/start_move_xy', 'post')
     assert 'Control-Session' not in names('/api/v1/scope/motion/axis_limits', 'get')

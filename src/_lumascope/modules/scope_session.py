@@ -2316,20 +2316,19 @@ class ScopeSession:
                 without ``simulate``: a real scope's file lane writes to a
                 real drive, and only a simulated scope's boards and camera
                 take a fault. ``'needs_simulated_camera'``, the record's
-                ``camera_stall``, ``focal_spread_um`` or
+                ``focal_spread_um`` or
                 ``camera_supports_high_conversion_gain`` for a model simulated with an FX2
                 or with ``camera_present`` False (``argument`` names the
-                scope's ``sim_camera_stall``, ``sim_focal_spread_um`` or
+                scope's ``sim_focal_spread_um`` or
                 ``sim_camera_supports_high_conversion_gain``).
-                ``'not_injectable_on_board'``, its ``model_answer``,
-                ``refused_stream_starts``, ``refused_camera_writes``,
-                ``refused_camera_reads``, ``camera_usb_bindings`` or
+                ``'not_injectable_on_board'``, its
+                ``refused_camera_writes`` or
                 ``classic_running_lumaview_firmware`` for a scope whose
                 board or camera cannot show it;
-                ``'fault_unknown'``, its ``refused_stream_starts``,
-                ``refused_camera_writes`` or ``refused_camera_reads`` with
+                ``'fault_unknown'``, its
+                ``refused_camera_writes`` with
                 ``camera_present`` False, a camera the scope does not have;
-                ``'fault_bound'``, a negative ``refused_stream_starts`` or a
+                ``'fault_bound'``, a
                 refusal's count below 1; ``'not_offered'``, a node or an
                 answer the camera's write does not give. ``'wrong_kind'``, a block of
                 ``settings`` that is not the kind the shipped template holds

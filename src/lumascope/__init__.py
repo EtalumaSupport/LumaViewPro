@@ -27,7 +27,6 @@ from _lumascope.drivers.registry import (
     DriverNotLiveError,
 )
 from _lumascope.drivers.simulated_camera import (
-    SensorExposure,
     SimulatedStall,
 )
 from _lumascope.drivers.simulated_specimen import (
@@ -276,18 +275,11 @@ from _lumascope.modules.lumascope_api.runtime_state import (
     RuntimeState,
 )
 from _lumascope.modules.lumascope_api.simulation import (
-    CameraReadAnswer,
-    CameraReadNode,
     CameraWriteAnswer,
     CameraWriteNode,
-    FrameChunk,
-    HomeFault,
     InjectedFault,
-    SimulatedCameraReadRefusal,
     SimulatedCameraWriteRefusal,
-    SimulatedModelAnswer,
     SimulatedScope,
-    SimulatedUsbBinding,
     SimulationAPI,
 )
 from _lumascope.modules.manual_capture import (
@@ -487,9 +479,7 @@ __all__ = [
     'CameraDriverRepairRefusedError',
     'CameraLimits',
     'CameraLink',
-    'CameraReadAnswer',
     'CameraReadFailedError',
-    'CameraReadNode',
     'CameraSettingFailedError',
     'CameraSettingLimits',
     'CameraSettingUnsupportedError',
@@ -549,7 +539,6 @@ __all__ = [
     'FocusFailure',
     'Frame',
     'FrameCaptured',
-    'FrameChunk',
     'FrameDepthError',
     'FramePointPlate',
     'FrameRecord',
@@ -566,7 +555,6 @@ __all__ = [
     'HeldClaim',
     'HoldEndedError',
     'Holder',
-    'HomeFault',
     'HomeTarget',
     'HomingFailedError',
     'HomingFaultError',
@@ -697,7 +685,6 @@ __all__ = [
     'ScopeInUseError',
     'ScopeModel',
     'ScopeSession',
-    'SensorExposure',
     'Server',
     'SessionClosingError',
     'SessionLifecycle',
@@ -708,12 +695,9 @@ __all__ = [
     'SettingsFileNotReplacedError',
     'SettingsSetAside',
     'ShownChannel',
-    'SimulatedCameraReadRefusal',
     'SimulatedCameraWriteRefusal',
-    'SimulatedModelAnswer',
     'SimulatedScope',
     'SimulatedStall',
-    'SimulatedUsbBinding',
     'SimulationAPI',
     'SimulatorTier',
     'SizeSliderStops',
