@@ -96,13 +96,14 @@ def _holder(kind: str | None) -> Holder | None:
     return None if kind is None else Holder(kind)
 
 
-def system_words(error: 'OSError | FFmpegError') -> str:
+def system_words(error: BaseException) -> str:
     """The system's words for *error*, never Python's rendering of the errno and path.
 
-    An error raised with a message alone states no ``strerror``; its message
-    is its words.
+    An error raised with a message alone states no ``strerror``, and an error
+    that is not the system's (a file that does not parse) has none; its
+    message is its words.
     """
-    return error.strerror or str(error)
+    return getattr(error, 'strerror', None) or str(error)
 
 
 def kept_clause(recording_format: 'RecordingFormat') -> str:

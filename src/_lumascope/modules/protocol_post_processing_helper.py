@@ -11,6 +11,7 @@ import _lumascope.modules.image_utils as image_utils
 import _lumascope.modules.path_utils as path_utils
 import _lumascope.modules.recording_frames as recording_frames
 from _lumascope.modules.acquire_mode import AcquireMode
+from _lumascope.modules.exceptions import system_words
 from _lumascope.modules.protocol import Protocol, StoredNames
 from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
 from _lumascope.modules import post_derivation
@@ -121,7 +122,8 @@ class RunRecord:
             return ProtocolPostRecord.read_rows(self.post_record_file)
         except Exception as e:
             raise ValueError(
-                f'The post-processing record {self.post_record_file.name} could not be read ({e}).'
+                f'The post-processing record {self.post_record_file.name} could not be read '
+                f'({system_words(e)}).'
             ) from e
 
 
@@ -234,7 +236,8 @@ class ProtocolPostProcessingHelper:
             )
         except (OSError, ValueError) as e:
             raise ValueError(
-                f'The run record {protocol_execution_record_file_loc.name} could not be read ({e}).'
+                f'The run record {protocol_execution_record_file_loc.name} could not be read '
+                f'({system_words(e)}).'
             ) from e
         loc_data['execution_record'] = protocol_execution_record
 
@@ -292,7 +295,7 @@ class ProtocolPostProcessingHelper:
                 unit=StoredNames.KEPT,
             )
         except Exception as e:
-            raise ValueError(f'Unable to load protocol file: {e}') from e
+            raise ValueError(f'Unable to load protocol file: {system_words(e)}') from e
         return RunRecord(
             root=protocol_tsvs['protocol_root_dir'],
             protocol=protocol,
@@ -485,8 +488,8 @@ class ProtocolPostProcessingHelper:
                 except OSError as move_error:
                     msg = (
                         f'The post-processing record {record_loc.name} could not be '
-                        f'read ({e}) or moved aside ({move_error}). Close any program '
-                        f'holding it open, or remove it, then retry.'
+                        f'read ({system_words(e)}) or moved aside ({system_words(move_error)}). '
+                        f'Close any program holding it open, or remove it, then retry.'
                     )
                     return {
                         'status': False,

@@ -221,3 +221,4 @@ def test_a_start_under_a_folder_it_may_not_search_is_refused_in_the_systems_word
 
     assert no_room is not None and no_room.reason == 'capture_location_unusable', no_room
     assert 'Permission denied' in no_room.message, no_room.message
+    assert '[Errno' not in no_room.message, no_room.message
