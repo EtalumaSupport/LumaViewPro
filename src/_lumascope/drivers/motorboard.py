@@ -613,7 +613,7 @@ class MotorBoard(SerialBoard):
         """Set acceleration or deceleration as a percentage of the max.
 
         Resolves the per-axis SPI register address, scales the firmware's
-        cached max by ``val_pct``, and writes the result via ``spi_write``.
+        cached max by ``val_pct``, and writes the result via ``write_register``.
 
         Args:
             axis: Axis letter ('X' or 'Y').
@@ -643,7 +643,7 @@ class MotorBoard(SerialBoard):
             },
         }
 
-        self.spi_write(axis=axis, addr=SPI_ADDRS[axis][parameter], payload=setpoint)
+        self.write_register(self._CHIP_OF_AXIS[axis], SPI_ADDRS[axis][parameter], setpoint)
         logger.info(
             f'[XYZ Class ] MotorBoard.set_acceleration_limit_pct({axis}, {parameter}, {val_pct}%)'
         )
@@ -661,64 +661,85 @@ class MotorBoard(SerialBoard):
                 self.set_acceleration_limit_pct(axis=axis, parameter=parameter, val_pct=val_pct)
 
     # ----------------------------------------------------------
-    # SPI-direct related functions
+    # TMC5072 registers
     # ----------------------------------------------------------
-    # spi_read / get_drvstat / get_motordetect / current_pos_steps have no
-    # callers in this repo outside tests, but bench tools and tests in the
-    # companion Firmware repo import and call them -- a caller search here
-    # alone reads as dead code and is misleading.
-    def spi_read(self, axis: str, addr: int) -> str:
-        """Read a TMC motor driver SPI register.
+    # get_drvstat / get_motordetect / current_pos_steps have no callers in
+    # this repo outside tests, but bench tools and tests in the companion
+    # Firmware repo import and call them -- a caller search here alone reads
+    # as dead code and is misleading. write_register is the bench tools' too.
 
-        A dummy ``00`` payload is appended so the firmware accepts the
-        request -- the firmware always expects a payload field.
+    # The field firmware's SPI verb names a chip by any axis it drives.
+    _SPI_AXIS_OF_CHIP: ClassVar[dict] = {'XY': 'X', 'ZT': 'Z'}
+    # The chip that drives each axis.
+    _CHIP_OF_AXIS: ClassVar[dict] = {'X': 'XY', 'Y': 'XY', 'Z': 'ZT', 'T': 'ZT'}
 
-        Args:
-            axis: Motor axis ('X', 'Y', 'Z', 'T').
-            addr: SPI register address (0x00-0x7F).
-
-        Returns:
-            str: Raw response string from the firmware.
+    def _spi_axis(self, chip: str, address: int) -> str:
+        """The axis letter the SPI verb names ``chip`` by, after ``chip`` and ``address`` are judged.
 
         Raises:
-            HardwareError: the board did not answer, or its port failed.
+            ValueError: ``chip`` is not 'XY' or 'ZT', or ``address`` is
+                outside 0 to 127.
         """
-        # Add a dummy payload of "00" to the end in order for the firmware to not error out on a read.
-        # It is expecting a payload.
-        command = f'SPI{axis}0x{addr:02x}00'
-        resp = self.exchange_command(command)
-        logger.debug(f'[XYZ Class ] MotorBoard.spi_read({axis}, 0x{addr:02x}): {command} -> {resp}')
-        return resp
+        if chip not in self._SPI_AXIS_OF_CHIP:
+            raise ValueError(f'Invalid chip {chip!r}')
+        if not (0 <= address <= 0x7F):
+            raise ValueError(f'register address 0x{address:02X} out of range [0x00-0x7F]')
+        return self._SPI_AXIS_OF_CHIP[chip]
 
-    def spi_write(self, axis: str, addr: int, payload: int | str) -> str:
-        """Write to a TMC motor driver SPI register.
+    def read_register(self, chip: str, address: int) -> int:
+        """Read one TMC5072 register: the 32-bit word, unsigned.
+
+        The firmware states the word as a signed decimal; it is answered
+        unsigned, as the 5.0 board's ``REG`` states it. A zero payload is
+        sent with the address: the firmware expects a payload field.
 
         Args:
-            axis: Motor axis ('X', 'Y', 'Z', 'T').
-            addr: SPI register address (0x00-0x7F; write offset 0x80 added automatically).
-            payload: Value to write (decimal integer or string representation).
-
-        Returns:
-            str: Raw response string from the firmware.
+            chip: 'XY' or 'ZT'.
+            address: The register's address in the chip's map, 0 to 127.
 
         Raises:
-            ValueError: ``axis`` is invalid or ``addr`` is outside
-                [0x00, 0x7F].
-            HardwareError: The board did not answer, so the write is
-                not known to have happened.
+            ValueError: ``chip`` or ``address`` is not one of the chip's.
+            HardwareError: the board did not answer, or answered with no
+                number.
         """
-        if axis not in ('X', 'Y', 'Z', 'T'):
-            raise ValueError(f'Invalid axis {axis!r}')
-        if not (0 <= addr <= 0x7F):
-            raise ValueError(f'SPI address 0x{addr:02X} out of range [0x00-0x7F]')
-        WRITE_OFFSET = 0x80
-        write_addr = addr + WRITE_OFFSET
-        command = f'SPI{axis}0x{write_addr:02x}{int(payload)}'
-        resp = self.exchange_command(command)
+        command = f'SPI{self._spi_axis(chip, address)}0x{address:02x}00'
+        response = self.exchange_command(command)
         logger.debug(
-            f'[XYZ Class ] MotorBoard.spi_write({axis}, 0x{addr:02x}, {payload}): {command} -> {resp}'
+            f'[XYZ Class ] MotorBoard.read_register({chip}, 0x{address:02x}): {command} -> {response}'
         )
-        return resp
+        try:
+            return int(response) & 0xFFFFFFFF
+        except ValueError as e:
+            raise BoardReplyUnreadableError(
+                f'{command}: the board did not report the register (reply {response!r})'
+            ) from e
+
+    def write_register(self, chip: str, address: int, value: int) -> None:
+        """Write one TMC5072 register; the firmware adds no write bit, so it is added here.
+
+        A write can move an axis or change its current: it is for the
+        driver's own settings and for a person at the bench.
+
+        Args:
+            chip: 'XY' or 'ZT'.
+            address: The register's address in the chip's map, 0 to 127.
+            value: The 32-bit word, 0 to 2**32 - 1.
+
+        Raises:
+            ValueError: ``chip``, ``address`` or ``value`` is not one of the
+                chip's.
+            HardwareError: The board did not answer, so the write is not
+                known to have happened.
+        """
+        axis = self._spi_axis(chip, address)
+        if not (0 <= value <= 0xFFFFFFFF):
+            raise ValueError(f'register value {value} out of range [0, 2**32 - 1]')
+        WRITE_BIT = 0x80
+        command = f'SPI{axis}0x{address + WRITE_BIT:02x}{value}'
+        response = self.exchange_command(command)
+        logger.debug(
+            f'[XYZ Class ] MotorBoard.write_register({chip}, 0x{address:02x}, {value}): {command} -> {response}'
+        )
 
     # ----------------------------------------------------------
     # Precision mode -- controls motor stop accuracy
@@ -760,7 +781,7 @@ class MotorBoard(SerialBoard):
         """
         vstop = self._VSTOP_PRECISION if enabled else self._VSTOP_LOW_PRECISION
         addr = self._VSTOP_ADDR[axis]
-        self.spi_write(axis, addr, str(vstop))
+        self.write_register(self._CHIP_OF_AXIS[axis], addr, vstop)
         logger.info(f'[XYZ Class ] {axis} precision_mode={enabled} (VSTOP={vstop})')
 
     # ----------------------------------------------------------

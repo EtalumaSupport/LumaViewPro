@@ -980,9 +980,3 @@ class Tmcm6110Board:
 
     def supports_diagnostics(self) -> bool:
         return False
-
-    def spi_read(self, axis: str, addr: int) -> str | None:
-        raise RuntimeError('the TMCM-6110 gives no SPI register access')
-
-    def spi_write(self, axis: str, addr: int, payload: int | str) -> str:
-        raise RuntimeError('the TMCM-6110 gives no SPI register access')

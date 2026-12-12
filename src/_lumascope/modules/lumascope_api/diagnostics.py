@@ -33,7 +33,7 @@ from _lumascope.modules.exceptions import (
     MissingPart,
 )
 from _lumascope.modules.scope_parts import Board, Part
-from _lumascope.modules.axes import Axis
+from _lumascope.modules.axes import Axis, MotorDriverChip
 from _lumascope.drivers import host_clock
 from _lumascope.modules import wall_time
 
@@ -87,6 +87,8 @@ _BANDWIDTH_FRAMES = (1, 100_000)
 _BENCHMARK_DELAY_S = (0, 60)
 _BENCHMARK_SLOW_S = (0, 600)
 _PROBE_DURATION_S = (0, 3_600)
+# The addresses of a TMC5072's register map.
+_MOTOR_REGISTER_ADDRESSES = (0, 127)
 
 
 @api_fields(
@@ -1477,6 +1479,37 @@ class DiagnosticsAPI:
         if not hasattr(drv, 'read_drv_status'):
             raise _lacking(Part.MOTOR_DRIVER_STATUS, 'read_motor_drv_status')
         return drv.read_drv_status(axis)
+
+    @api(in_process=True, reads=True, engineering=True)
+    def read_motor_register(self, chip: MotorDriverChip, address: int) -> int:
+        """Read one register of one TMC5072 motor driver chip.
+
+        The 32-bit word as the chip holds it, unsigned; the caller decodes
+        it. A read of a register the chip clears on reading (GSTAT,
+        RAMP_STAT's event bits) clears it, as any read does.
+
+        Args:
+            chip: The chip, named by the axes it drives.
+            address: The register's address in the chip's map, 0 to 127.
+
+        Raises:
+            ArgumentRefusedError: ``'not_offered'``, ``chip`` is no chip
+                name; ``'out_of_range'``, ``address`` is outside 0 to 127.
+                Nothing was read.
+            HardwareCommandRefusedError: ``'not_connected'`` (the motor
+                controller), or ``'axis_absent'``, ``MissingPart(Part.MOTORS)`` on
+                a manual scope; or ``'not_on_this_scope'``,
+                ``MissingPart(Part.MOTOR_REGISTERS)``, a controller that reads
+                no register (the TMCM-6110); nothing was read.
+            BoardNoReplyError: the board did not answer.
+            BoardReplyUnreadableError: the board answered with no number.
+        """
+        refuse_outside(address, 'address', _MOTOR_REGISTER_ADDRESSES)
+        self._scope.motion.refuse_absent('read_motor_register')
+        drv = self._scope._motion_driver
+        if not hasattr(drv, 'read_register'):
+            raise _lacking(Part.MOTOR_REGISTERS, 'read_motor_register')
+        return drv.read_register(chip, address)
 
     @api(in_process=True, reads=True, engineering=True)
     def read_motor_fan_rpm(self) -> int | None:

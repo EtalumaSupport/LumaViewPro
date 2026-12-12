@@ -13,7 +13,11 @@ and a firmware ``ERROR:`` line is the board's reply.
 import pytest
 
 from _lumascope.drivers.exceptions import BoardNoReplyError
-from _lumascope.modules.exceptions import HardwareCommandRefusedError, MissingPart
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    HardwareCommandRefusedError,
+    MissingPart,
+)
 from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
@@ -78,13 +82,16 @@ def test_a_board_without_text_commands_is_refused_text(scope_of):
     )
 
 
-def test_a_controller_without_driver_status_or_a_fan_tachometer_is_refused_the_read(scope_of):
-    # The TMCM-6110 reports neither; a None here read as firmware that does
-    # not offer DRVSTAT or FANSPEED, which is a different fact.
+def test_a_controller_without_driver_status_registers_or_a_fan_tachometer_is_refused_the_read(
+    scope_of,
+):
+    # The TMCM-6110 reports none of them; a None here read as firmware that
+    # does not offer DRVSTAT or FANSPEED, which is a different fact.
     diagnostics = scope_of('LS720').diagnostics
     refusals = {}
     for read, part in (
         (lambda: diagnostics.read_motor_drv_status('X'), Part.MOTOR_DRIVER_STATUS),
+        (lambda: diagnostics.read_motor_register('XY', 0), Part.MOTOR_REGISTERS),
         (diagnostics.read_motor_fan_rpm, Part.FAN_CONTROL),
     ):
         with pytest.raises(HardwareCommandRefusedError) as refused:
@@ -92,7 +99,21 @@ def test_a_controller_without_driver_status_or_a_fan_tachometer_is_refused_the_r
         refusals[part] = (refused.value.reason, refused.value.missing)
     assert refusals == {
         part: ('not_on_this_scope', MissingPart(part))
-        for part in (Part.MOTOR_DRIVER_STATUS, Part.FAN_CONTROL)
+        for part in (Part.MOTOR_DRIVER_STATUS, Part.MOTOR_REGISTERS, Part.FAN_CONTROL)
+    }
+
+
+def test_a_register_read_is_refused_a_chip_or_an_address_the_chip_lacks(scope_of):
+    diagnostics = scope_of('LS850').diagnostics
+    refusals = {}
+    for chip, address in (('AB', 0), ('XY', 128), ('XY', -1)):
+        with pytest.raises(ArgumentRefusedError) as refused:
+            diagnostics.read_motor_register(chip, address)
+        refusals[chip, address] = (refused.value.reason, refused.value.argument)
+    assert refusals == {
+        ('AB', 0): ('not_offered', 'chip'),
+        ('XY', 128): ('out_of_range', 'address'),
+        ('XY', -1): ('out_of_range', 'address'),
     }
 
 

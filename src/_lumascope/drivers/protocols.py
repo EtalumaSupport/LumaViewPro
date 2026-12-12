@@ -5,7 +5,8 @@
 ``MotorBoardProtocol`` is what the layers above the drivers call and read on
 a motor driver, whichever board it drives: every member is one a caller
 uses, and a member that goes with a capability is on that capability's own
-protocol (``TakesTextCommands``, ``DrivesAFan``, ``ReportsDriverStatus``).
+protocol (``TakesTextCommands``, ``DrivesAFan``, ``ReportsDriverStatus``,
+``ReadsMotorRegisters``).
 ``tests/guards/test_every_motor_driver_meets_the_protocol.py`` holds every
 motor driver to it and every read above the drivers to its members, so a
 member the API calls and some driver lacks fails the suite.
@@ -147,6 +148,16 @@ class ReportsDriverStatus(Protocol):
     """A motor driver whose board reports an axis's driver status word."""
 
     def read_drv_status(self, axis: str) -> int | None: ...
+
+
+@runtime_checkable
+class ReadsMotorRegisters(Protocol):
+    """A motor driver whose board reads one register of a TMC5072 by its address."""
+
+    # The 32-bit word unsigned, of chip 'XY' or 'ZT', at an address of the
+    # chip's register map (0 to 127). A read the chip clears on reading
+    # (GSTAT, RAMP_STAT's event bits) clears it.
+    def read_register(self, chip: str, address: int) -> int: ...
 
 
 @dataclass(frozen=True)

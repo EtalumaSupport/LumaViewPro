@@ -31,6 +31,7 @@ from _lumascope.drivers.sim_wire.backend import (
     MotorBoardSpec,
     SimWireBackend,
 )
+from _lumascope.drivers.sim_wire.mp.tmc5072 import XACTUAL
 from _lumascope.drivers.sim_wire.port import EmulatedBoard, RegisterWrite
 from tests.language_lines import checked
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
@@ -394,6 +395,25 @@ def test_the_board_refuses_a_move_of_an_axis_the_unit_lacks():
         board.move_abs_pos('X', 1000.0)
 
     assert refused.value.code == 'NOT_PRESENT'
+
+
+@pytest.mark.firmware_tier
+def test_a_register_read_is_the_word_the_chip_holds():
+    """``REG`` reads the chip itself: X's XACTUAL is the count ``POS`` states."""
+    board, _backend = motor_5_0_on_the_wire()
+    board.home()
+    board.move_abs_pos('X', 1000)
+    _arrived(board, 'X')
+
+    assert board.read_register('XY', 0x20 + XACTUAL) == board.current_pos_steps('X') > 0
+
+
+@pytest.mark.firmware_tier
+def test_a_register_past_the_chips_map_is_the_boards_refusal():
+    board, _backend = motor_5_0_on_the_wire()
+    with pytest.raises(BoardReportedError) as refused:
+        board.read_register('XY', 128)
+    assert refused.value.code == 'RANGE'
 
 
 @pytest.mark.firmware_tier

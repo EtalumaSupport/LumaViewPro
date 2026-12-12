@@ -33,7 +33,7 @@ from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError, _PartAbsentError
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.serialboard import SerialBoard
-from _lumascope.drivers.sim_wire.mp.tmc5072 import XACTUAL, XTARGET
+from _lumascope.drivers.sim_wire.mp.tmc5072 import VSTOP, XACTUAL, XTARGET
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 from tests.scripted_port import LED_PID, LED_VID, ScriptedBackend, ScriptedLink
 from tests.wire_boards import led_on_the_wire, motor_on_the_wire
@@ -321,10 +321,19 @@ class TestTheMotorWrites:
         with pytest.raises(_PartAbsentError, match=r'Unsupported axis \(Q\)'):
             board.move_abs_pos('Q', 100)
 
-    def test_spi_read_returns_the_registers_value(self, motor):
+    def test_a_register_read_is_the_chips_word_unsigned(self, motor):
+        """The field firmware states the word signed; the read answers it as REG does."""
         board, _sim = motor
         board.move('X', 4321)
-        assert board.spi_read('X', 0x20 + XACTUAL) == '4321'
+        assert board.read_register('XY', 0x20 + XACTUAL) == 4321
+        board.move('X', -5)
+        assert board.read_register('XY', 0x20 + XACTUAL) == 2**32 - 5
+
+    def test_a_register_write_lands_on_the_chip_its_name_says(self, motor):
+        board, sim = motor
+        sim.take_writes()
+        board.write_register('ZT', 0x40 + VSTOP, 100)
+        assert _writes_to(sim, 'Z', VSTOP) == [100]
 
     def test_target_status_is_true_once_the_move_has_arrived(self, motor):
         board, _sim = motor

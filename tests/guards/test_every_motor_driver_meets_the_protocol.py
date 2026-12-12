@@ -9,7 +9,7 @@ would have come up short at its first use, and nothing would have said so
 before a scope did.
 
 So the protocols in ``drivers/protocols.py`` (the motor board's, and the
-three that go with a capability) are held here:
+four that go with a capability) are held here:
 
 * every motor driver has every member, taking the protocol's parameters;
 * a driver with one member of a capability's protocol has them all;
@@ -39,7 +39,12 @@ _SIMULATION = 'src/_lumascope/modules/lumascope_api/simulation.py'
 
 
 def _capability_protocols():
-    return (protocols.TakesTextCommands, protocols.DrivesAFan, protocols.ReportsDriverStatus)
+    return (
+        protocols.TakesTextCommands,
+        protocols.DrivesAFan,
+        protocols.ReportsDriverStatus,
+        protocols.ReadsMotorRegisters,
+    )
 
 
 def _all_protocols():

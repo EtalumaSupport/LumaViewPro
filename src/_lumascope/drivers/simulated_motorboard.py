@@ -1155,34 +1155,6 @@ class SimulatedMotorBoard:
         self.acceleration_limits()
         logger.info(f'[XYZ Sim   ] set_acceleration_limits({val_pct}%)')
 
-    # ------------------------------------------------------------------
-    # SPI (stubs)
-    # ------------------------------------------------------------------
-    def spi_read(self, axis: str, addr: int) -> str:
-        """Stub: return a fixed acknowledgement for SPI reads.
-
-        Args:
-            axis: Motor axis ('X', 'Y', 'Z', 'T').
-            addr: SPI register address.
-
-        Returns:
-            str: Always ``'SPI OK'``.
-        """
-        return 'SPI OK'
-
-    def spi_write(self, axis: str, addr: int, payload: str) -> str:
-        """Stub: return a fixed acknowledgement for SPI writes.
-
-        Args:
-            axis: Motor axis ('X', 'Y', 'Z', 'T').
-            addr: SPI register address.
-            payload: Value to write.
-
-        Returns:
-            str: Always ``'SPI OK'``.
-        """
-        return 'SPI OK'
-
     def set_precision_mode(self, axis: str, enabled: bool) -> None:
         """Stub: precision mode is a no-op in the simulator.
 
@@ -1431,6 +1403,13 @@ class SimulatedMotorBoard:
     def read_drv_status(self, axis: str) -> int | None:
         """Simulated TMC5072 DRV_STATUS register -- returns 0 (no fault flags)."""
         return 0
+
+    def read_register(self, chip: str, address: int) -> int:
+        """Simulated TMC5072 register read -- returns 0, as the DRV_STATUS read does."""
+        return 0
+
+    def write_register(self, chip: str, address: int, value: int) -> None:
+        """Simulated TMC5072 register write -- the simulator models no chip registers."""
 
     def read_fanspeed(self) -> int | None:
         """Simulated fan tachometer -- returns nominal RPM."""

@@ -335,25 +335,6 @@ class NullMotionBoard:
         pass
 
     # ------------------------------------------------------------------
-    # SPI (no-ops)
-    # ------------------------------------------------------------------
-    def spi_read(self, axis, addr) -> str:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            str: Always ``'0'``.
-        """
-        return '0'
-
-    def spi_write(self, axis, addr, payload) -> str:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            str: Always empty string.
-        """
-        return ''
-
-    # ------------------------------------------------------------------
     # Firmware / serial (no-ops)
     # ------------------------------------------------------------------
     def get_current_firmware(self) -> str:

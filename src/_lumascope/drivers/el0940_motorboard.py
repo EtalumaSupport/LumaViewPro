@@ -47,6 +47,7 @@ from _lumascope.drivers.motorconfig import (
 )
 from _lumascope.drivers.registry import motor_registry
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
+from _lumascope.lib.real_numbers import whole_number_in
 
 logger = logging.getLogger('LVP.drivers.el0940_motorboard')
 
@@ -335,6 +336,23 @@ class El0940MotorBoard(LinkedBoard):
         """
         arrived = AT_REST | AT_TARGET
         return self._now(axis).flags & arrived == arrived
+
+    def read_register(self, chip: str, address: int) -> int:
+        """One TMC5072 register of ``chip`` ('XY' or 'ZT'), at ``address`` (0 to 127), unsigned.
+
+        Raises:
+            BoardReportedError: the board refused the read (``BAD_PARAM``,
+                ``RANGE``), carrying its words.
+            BoardReplyUnreadableError: the reply states no whole number.
+            HardwareError: the board did not answer.
+        """
+        values = self._ask('REG', chip, str(address)).values
+        word = whole_number_in(key_values(values).get('value', ''))
+        if word is None:
+            raise BoardReplyUnreadableError(
+                f'REG: the board answered {values!r}', in_the_language=True
+            )
+        return word
 
     def limit_switch_status(self, axis: str) -> tuple[int, int]:
         """``(left, right)``: 1 made, 0 clear, as the driver reads them.

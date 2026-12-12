@@ -80,11 +80,11 @@ def test_a_status_read_with_no_reply_is_a_hardware_error(motor):
 
 
 @pytest.mark.slow
-def test_an_spi_write_with_no_reply_raises(motor):
+def test_a_register_write_with_no_reply_raises(motor):
     board, sim = motor
     sim.drop_next_reply()
     with pytest.raises(BoardNoReplyError, match=r'^SPIZ0xcb100: no reply from the board'):
-        board.spi_write('Z', 0x4B, 100)
+        board.write_register('ZT', 0x4B, 100)
 
 
 @pytest.mark.slow

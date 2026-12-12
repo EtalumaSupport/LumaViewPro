@@ -49,6 +49,17 @@ class Axis(enum.StrEnum):
     T = 'T'
 
 
+class MotorDriverChip(enum.StrEnum):
+    """One of an EL-0940 motor board's two TMC5072 driver chips, named by the axes it drives.
+
+    A register is the chip's, not an axis's: one address can name either of
+    the chip's two motors.
+    """
+
+    XY = 'XY'
+    ZT = 'ZT'
+
+
 class HomeTarget(enum.StrEnum):
     """What a home takes: Z, the turret, or every axis the board has.
 
