@@ -152,6 +152,17 @@ def main() -> None:
             report[name]['coarse'] = [z_before_coarse, z_coarse_up, at('Z')]
 
         gestures('free')
+        # 1:1: one camera pixel on one device pixel of the screen, centered.
+        live_view.one_to_one()
+        fitted_w = min(
+            live_view.width(),
+            live_view.height() * live_view.image_size[0] / live_view.image_size[1],
+        )
+        report['one_to_one'] = {
+            'image_w': live_view.image_size[0],
+            'shown_device_w': fitted_w * live_view.zoom * live_view.devicePixelRatioF(),
+        }
+        live_view.fit()
         session.take_control('a test client')
         pump_until(lambda: session.controls_lock.controls_locked, 10)
         gestures('locked')

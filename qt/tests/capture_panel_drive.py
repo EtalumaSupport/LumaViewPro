@@ -47,6 +47,7 @@ class RecordingLiveView:
     def __init__(self) -> None:
         self.held: list[dict] = []
         self.fits = 0
+        self.one_to_ones = 0
         self.frozen = False
         self.crosshairs_shown = False
 
@@ -62,6 +63,9 @@ class RecordingLiveView:
     def fit(self) -> None:
         self.fits += 1
 
+    def one_to_one(self) -> None:
+        self.one_to_ones += 1
+
 
 def recording_gl_live_view(session):
     """The real live view, its held frames and Fits recorded as the recorder's are."""
@@ -72,6 +76,7 @@ def recording_gl_live_view(session):
             super().__init__(session)
             self.held: list[dict] = []
             self.fits = 0
+            self.one_to_ones = 0
 
         def show_held(self, image, significant_bits, *, seconds, channel, label) -> None:
             self.held.append(held_record(image, significant_bits, seconds, channel, label))
@@ -82,6 +87,10 @@ def recording_gl_live_view(session):
         def fit(self) -> None:
             self.fits += 1
             super().fit()
+
+        def one_to_one(self) -> None:
+            self.one_to_ones += 1
+            super().one_to_one()
 
     return RecordingGLLiveView()
 
@@ -204,6 +213,8 @@ def main() -> None:
         # Fit goes to the live view.
         panel._fit.click()
         report['fits'] = live_view.fits
+        panel._one_to_one.click()
+        report['one_to_ones'] = live_view.one_to_ones
 
         # Freeze holds the live picture and lets it go, the button drawn from the view's freeze.
         from _lumascope.modules import gui_logger
@@ -353,6 +364,7 @@ def main() -> None:
                 ('composite', panel._composite),
                 ('record', panel._record),
                 ('fit', panel._fit),
+                ('one_to_one', panel._one_to_one),
                 ('stop', panel._stop),
             )
             if candidate is widget
@@ -371,6 +383,7 @@ def main() -> None:
                 ('composite', panel._composite),
                 ('record', panel._record),
                 ('fit', panel._fit),
+                ('one_to_one', panel._one_to_one),
                 ('stop', panel._stop),
             )
         }

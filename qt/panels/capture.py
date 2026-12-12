@@ -110,6 +110,10 @@ class CapturePanel(Panel):
         self._record.clicked.connect(self._record_pressed)
         self._fit = icon_button('fit', 'Fit live image to window')
         self._fit.clicked.connect(self._fit_image)
+        self._one_to_one = icon_button(
+            'one2one', 'Show live image as\n1 camera pixel to 1 screen pixel'
+        )
+        self._one_to_one.clicked.connect(self._one_to_one_image)
         self._stop = QPushButton('STOP')
         self._stop.setFixedSize(ICON_SIZE)
         self._stop.setStyleSheet(STOP_STYLE)
@@ -129,6 +133,7 @@ class CapturePanel(Panel):
             self._composite,
             self._record,
             self._fit,
+            self._one_to_one,
         ):
             row.addWidget(widget)
         row.addSpacing(STOP_GAP)
@@ -288,6 +293,10 @@ class CapturePanel(Panel):
     def _fit_image(self) -> None:
         gui_logger.button('FIT_IMAGE')
         self.context.live_view.fit()
+
+    def _one_to_one_image(self) -> None:
+        gui_logger.button('ONE_TO_ONE_IMAGE')
+        self.context.live_view.one_to_one()
 
     def _stop_pressed(self) -> None:
         """A press of STOP: ``stop_motion`` at once, on a thread of its own.

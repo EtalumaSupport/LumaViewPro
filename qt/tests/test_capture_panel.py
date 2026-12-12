@@ -120,6 +120,7 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
             'composite',
             'record',
             'fit',
+            'one_to_one',
             'stop',
         ]
         tooltips = {name: b['tooltip'] for name, b in report['buttons'].items()}
@@ -128,9 +129,11 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
         assert tooltips['freeze'] == 'Freeze live image'
         assert tooltips['capture'] == 'Snap live image'
         assert tooltips['fit'] == 'Fit live image to window'
+        assert tooltips['one_to_one'] == 'Show live image as\n1 camera pixel to 1 screen pixel'
         assert tooltips['record'].endswith('(time limit set in Advanced Settings)')
 
         assert report['fits'] == 1
+        assert report['one_to_ones'] == 1
         # Freeze, pressed twice: the picture frozen then let go, the button shown so,
         # each press recorded as Kivy's, with whether it was frozen as pressed (W19).
         assert report['freeze'] == [[True, True], [False, False]]

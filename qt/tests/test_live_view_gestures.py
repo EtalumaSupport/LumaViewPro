@@ -75,6 +75,13 @@ def test_ctrl_wheel_focuses_a_right_click_centers_and_neither_moves_while_locked
     assert report['outcomes'] == []
 
 
+def test_one_to_one_shows_one_camera_pixel_on_one_screen_pixel(report):
+    """1:1, as Kivy's: the image drawn as many device pixels wide as the camera's frame."""
+    one = report['one_to_one']
+    assert one['image_w'] > 0
+    assert one['shown_device_w'] == pytest.approx(one['image_w'], rel=1e-6)
+
+
 def test_ctrl_shift_wheel_focuses_coarsely_with_the_roll_macos_sends_sideways(report):
     """macOS sends a Shift-held roll as the horizontal part, with the sign the roll has unshifted:
     the notch away jogs Z up by the coarse step, more than Ctrl+wheel's fine one, and back down."""

@@ -470,6 +470,23 @@ class LiveView(QOpenGLWidget):
         gui_logger.display('VIEW_ZOOM', 'fit')
         self.update()
 
+    def one_to_one(self) -> None:
+        """Show one camera pixel on one screen pixel, centered; nothing before a frame is drawn.
+
+        At zoom 1 the image is fitted whole; the zoom that makes it 1:1 is the
+        image's width over the width it is fitted to, in the screen's device
+        pixels, as Kivy's ``one2one_image``. An image smaller than the view is
+        shown smaller than fitted.
+        """
+        width, height = self._image_wh
+        if width == 0 or height == 0 or self.width() == 0 or self.height() == 0:
+            return
+        fitted_width = min(self.width(), self.height() * width / height)
+        self._zoom = width / (fitted_width * self.devicePixelRatioF())
+        self._pan = QPointF(0.0, 0.0)
+        gui_logger.display('VIEW_ZOOM', 'one-to-one')
+        self.update()
+
     @property
     def zoom(self) -> float:
         return self._zoom
