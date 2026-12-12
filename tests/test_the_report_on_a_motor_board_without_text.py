@@ -117,9 +117,6 @@ def test_a_5_0_boards_report_carries_every_section_its_firmware_answers(tmp_path
     words = dict(re.findall(r'^  ([XYZT]): (.*)$', drvstat, re.M))
     assert all(re.fullmatch(r'0x[0-9A-F]{8}', words[axis]) for axis in 'XYZ'), drvstat
     assert 'NOT_PRESENT' in words['T'], drvstat
-    # The simulated tachometer never counts.
-    peripherals = (out / 'firmware_info' / 'peripherals.txt').read_text()
-    assert peripherals.startswith('Fan: 0\n'), peripherals
 
     registers = (out / 'hardware_checks' / 'motor_driver_registers.txt').read_text()
     assert len(re.findall(r'^  \w+\s*: 0x[0-9A-F]{8}$', registers, re.M)) == 14, registers

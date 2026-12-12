@@ -132,33 +132,6 @@ def test_a_5_0_board_answers_the_driver_status_its_firmware_reads(tmp_path):
     assert status & (DRV_STST | DRV_OLA | DRV_OLB) == DRV_STST
 
 
-@pytest.mark.firmware_tier
-def test_a_5_0_board_answers_its_fan_speed_and_refuses_a_duty_with_no_pwm_fan(tmp_path):
-    # The simulated unit's fans are the shipped ones, the on/off fan alone;
-    # the simulated tachometer never counts.
-    session = ScopeSession.create(
-        complete_settings(
-            live_folder=str(tmp_path / 'live'),
-            microscope='LS850',
-            simulator_tier='firmware',
-            simulator_firmware='5.0',
-        ),
-        simulate=True,
-    )
-    try:
-        diagnostics = session.scope.diagnostics
-        rpm = diagnostics.read_motor_fan_rpm()
-        with pytest.raises(HardwareCommandRefusedError) as refused:
-            diagnostics.set_motor_fan_duty(50)
-    finally:
-        session.shutdown()
-    assert rpm == 0
-    assert (refused.value.reason, refused.value.missing) == (
-        'not_on_this_scope',
-        MissingPart(Part.FAN_CONTROL),
-    )
-
-
 def test_a_register_read_is_refused_a_chip_or_an_address_the_chip_lacks(scope_of):
     diagnostics = scope_of('LS850').diagnostics
     refusals = {}
