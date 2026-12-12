@@ -37,7 +37,7 @@ class _HeldImages:
     def __init__(self) -> None:
         self.held: list[tuple[tuple[int, ...], int, float]] = []
 
-    def show_held(self, image, significant_bits, *, seconds, channel) -> None:
+    def show_held(self, image, significant_bits, *, seconds, channel, label) -> None:
         self.held.append((tuple(image.shape), significant_bits, seconds))
 
 

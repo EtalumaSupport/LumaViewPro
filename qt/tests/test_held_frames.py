@@ -29,7 +29,7 @@ class _Shown:
     def __init__(self) -> None:
         self.held: list[tuple[int, int, float, str | None]] = []
 
-    def show_held(self, image, significant_bits, *, seconds, channel) -> None:
+    def show_held(self, image, significant_bits, *, seconds, channel, label) -> None:
         self.held.append((int(image[0, 0]), significant_bits, seconds, channel))
 
 
@@ -44,7 +44,15 @@ def test_frames_posted_faster_than_the_window_draws_are_held_once_the_newest():
         # before the UI thread runs.
         for value in (1, 2, 3):
             brief(FrameCaptured(np.full((2, 2), value, np.uint16), 4, 12, 'BF'))
-        hold(shown, np.full((2, 2), 9, np.uint16), 12, 5.0, 'Red')
+        hold(
+            shown,
+            np.full((2, 2), 9, np.uint16),
+            12,
+            5.0,
+            'Red',
+            label='the captured still',
+            reported_as=None,
+        )
         ui_queue.schedule_ui(lambda dt: app.quit())
 
     try:

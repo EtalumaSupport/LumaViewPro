@@ -8,8 +8,9 @@ PYTHONPATH:
 
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
 the start has finished, reads whether the window is maximized, the
-bring-up view's splash, the window's icon and the menu bar, takes a
-control session as a client would, reads the banner, takes control back and
+bring-up view's splash, the window's icon and the menu bar, reads the
+status line with engineering mode off and on and while a named frame is
+held, takes a control session as a client would, reads the banner, takes control back and
 closes. It prints, on one line after the mark, what it read.
 """
 
@@ -17,6 +18,9 @@ from __future__ import annotations
 
 import json
 import sys
+
+import numpy as np
+from PySide6.QtWidgets import QLabel
 
 import lumaviewpro_qt
 from qt.testing import start_host_here
@@ -74,6 +78,8 @@ def _drive(host, arguments) -> None:
         canvas = window.centralWidget()
         _report['hidden_at_start'] = not banner.isVisible()
         image_size = (image.width(), image.height())
+        status = window.statusBar().findChild(QLabel)
+        _report['megabytes_shown_off_engineering'] = 'MB/s' in status.text()
 
         def held(shown: bool) -> None:
             _report['shown'] = shown
@@ -105,7 +111,24 @@ def _drive(host, arguments) -> None:
                 return False
             return True
 
-        steps.wait(taken, lambda met: steps.wait(banner.isVisible, held))
+        def megabytes_shown(shown: bool) -> None:
+            _report['megabytes_shown_in_engineering'] = shown
+            session.set_engineering_mode(False)
+            image.show_held(
+                np.zeros((8, 8), np.uint8),
+                8,
+                seconds=30.0,
+                channel=None,
+                label='the captured still',
+            )
+            steps.wait(lambda: 'Showing the captured still (' in status.text(), named)
+
+        def named(shown: bool) -> None:
+            _report['hold_named'] = shown
+            steps.wait(taken, lambda met: steps.wait(banner.isVisible, held))
+
+        session.set_engineering_mode(True)
+        steps.wait(lambda: 'MB/s' in status.text(), megabytes_shown)
 
     host.run_when_started(when_started)
 

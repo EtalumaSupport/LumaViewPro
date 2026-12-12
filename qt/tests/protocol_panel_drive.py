@@ -31,7 +31,7 @@ class RecordingLiveView:
     def __init__(self) -> None:
         self.held: list[dict] = []
 
-    def show_held(self, image, significant_bits, *, seconds, channel) -> None:
+    def show_held(self, image, significant_bits, *, seconds, channel, label) -> None:
         self.held.append(
             {
                 'shape': list(image.shape),

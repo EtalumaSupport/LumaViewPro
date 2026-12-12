@@ -55,10 +55,12 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
     try:
         report = _drive(installation)
 
-        # The still: one file, named for the shown channel, held for capture_shown_s in its color.
+        # The still: one file, named for the shown channel, held for capture_shown_s in its color,
+        # named on the status line as Kivy's.
         assert report['still_files'] == ['Manual/live_D6_BF_000001.tiff']
         assert report['held'][0]['channel'] == 'BF'
         assert report['held'][0]['seconds'] == 2.0
+        assert report['held'][0]['label'] == 'the captured still'
         assert report['last_save_folder'].endswith('capture/Manual')
         # With the crosshairs drawn, the next still is saved with its marked copy, as Kivy's is.
         assert report['crosshair_still_files'] == [
@@ -96,8 +98,12 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
         assert report['composite_live'] and not report['composite_checked_after']
         assert 'RunStatus.COMPLETED' in report['composite_outcome']
         held = report['composite_held']
-        assert [(h['channel'], h['seconds']) for h in held[:2]] == [('BF', 1.0), ('Ex488', 1.0)]
+        assert [(h['channel'], h['seconds'], h['label']) for h in held[:2]] == [
+            ('BF', 1.0, None),
+            ('Ex488', 1.0, None),
+        ]
         assert held[2]['channel'] is None and held[2]['shape'][2] == 3 and held[2]['seconds'] == 2.0
+        assert held[2]['label'] == 'the composite'
         assert any('/Composite/' in f for f in report['composite_files'])
 
         # The refused folder, a path no file system can name: reported as the

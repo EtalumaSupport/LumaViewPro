@@ -159,6 +159,8 @@ class CapturePanel(Panel):
             frame.frame_significant_bits,
             seconds,
             frame.channel,
+            label='the captured still',
+            reported_as=None,
         )
 
     def _show_merged_composite(self, run: Operation[RunOutcome]) -> None:
@@ -176,7 +178,15 @@ class CapturePanel(Panel):
             outcome.artifact_path, collapse_legacy_false_color=False
         )
         seconds = float(self.session.setting('capture_shown_s'))
-        hold(self.context.live_view, image, significant_bits, seconds, None)
+        hold(
+            self.context.live_view,
+            image,
+            significant_bits,
+            seconds,
+            None,
+            label='the composite',
+            reported_as='COMPOSITE_SHOWN',
+        )
 
     # ---- the buttons ----
 

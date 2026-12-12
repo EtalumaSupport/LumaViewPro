@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from _lumascope.modules import gui_request
 from _lumascope.modules.scope_session import ScopeSession
 
 if TYPE_CHECKING:
@@ -32,11 +33,24 @@ def hold(
     significant_bits: int,
     seconds: float,
     channel: str | None,
+    *,
+    label: str | None,
+    reported_as: str | None,
 ) -> None:
-    """Show ``image`` on the live view for ``seconds``; from any thread, drawn on the UI thread, newest only."""
+    """Show ``image`` on the live view for ``seconds``; from any thread, drawn on the UI thread, newest only.
+
+    ``label`` names what is held on the status line while it is shown (Kivy's
+    named hold), None for a frame shown unnamed. ``reported_as`` is the
+    ``UI:`` label a raise in the draw is reported under, as Kivy reports the
+    composite's; None leaves a raise to the loop's handler.
+    """
+
+    def draw() -> None:
+        live_view.show_held(image, significant_bits, seconds=seconds, channel=channel, label=label)
+
     ScopeSession.post_state_to_ui(
         (live_view, 'held'),
-        lambda: live_view.show_held(image, significant_bits, seconds=seconds, channel=channel),
+        draw if reported_as is None else lambda: gui_request.run_unasked(draw, reported_as),
     )
 
 
@@ -48,6 +62,14 @@ def hold_brief(live_view: LiveView):
     """
 
     def held(frame: FrameCaptured) -> None:
-        hold(live_view, frame.image, frame.frame_significant_bits, BRIEF_HOLD_S, frame.channel)
+        hold(
+            live_view,
+            frame.image,
+            frame.frame_significant_bits,
+            BRIEF_HOLD_S,
+            frame.channel,
+            label=None,
+            reported_as=None,
+        )
 
     return held

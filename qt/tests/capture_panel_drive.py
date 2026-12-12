@@ -29,8 +29,9 @@ SCREENSHOT = pathlib.Path(sys.argv[2])
 NATIVE = sys.argv[3:] == ['native']
 
 
-def held_record(image, significant_bits, seconds, channel) -> dict:
+def held_record(image, significant_bits, seconds, channel, label) -> dict:
     return {
+        'label': label,
         'shape': list(image.shape),
         'dtype': str(image.dtype),
         'bits': significant_bits,
@@ -55,8 +56,8 @@ class RecordingLiveView:
     def set_crosshairs(self, shown: bool) -> None:
         self.crosshairs_shown = shown
 
-    def show_held(self, image, significant_bits, *, seconds, channel) -> None:
-        self.held.append(held_record(image, significant_bits, seconds, channel))
+    def show_held(self, image, significant_bits, *, seconds, channel, label) -> None:
+        self.held.append(held_record(image, significant_bits, seconds, channel, label))
 
     def fit(self) -> None:
         self.fits += 1
@@ -72,9 +73,11 @@ def recording_gl_live_view(session):
             self.held: list[dict] = []
             self.fits = 0
 
-        def show_held(self, image, significant_bits, *, seconds, channel) -> None:
-            self.held.append(held_record(image, significant_bits, seconds, channel))
-            super().show_held(image, significant_bits, seconds=seconds, channel=channel)
+        def show_held(self, image, significant_bits, *, seconds, channel, label) -> None:
+            self.held.append(held_record(image, significant_bits, seconds, channel, label))
+            super().show_held(
+                image, significant_bits, seconds=seconds, channel=channel, label=label
+            )
 
         def fit(self) -> None:
             self.fits += 1

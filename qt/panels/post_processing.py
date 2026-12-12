@@ -443,7 +443,9 @@ class PostProcessingPanel(Panel):
         shown = image.copy()
         live_view = self.context.live_view
         ScopeSession.post_to_ui(
-            lambda: live_view.show_held(shown, significant_bits, seconds=_HELD_S, channel=None)
+            lambda: live_view.show_held(
+                shown, significant_bits, seconds=_HELD_S, channel=None, label=None
+            )
         )
 
     def _switch(self, step: str, enabled: bool) -> None:

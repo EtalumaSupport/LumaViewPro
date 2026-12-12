@@ -228,6 +228,7 @@ class _Held:
     significant_bits: int
     channel: str | None
     until: float
+    label: str | None
 
 
 class LiveView(QOpenGLWidget):
@@ -389,7 +390,13 @@ class LiveView(QOpenGLWidget):
     # ---- what is drawn ----
 
     def show_held(
-        self, image: np.ndarray, significant_bits: int, *, seconds: float, channel: str | None
+        self,
+        image: np.ndarray,
+        significant_bits: int,
+        *,
+        seconds: float,
+        channel: str | None,
+        label: str | None,
     ) -> None:
         """Show ``image`` in place of the live view for ``seconds``: a run's saved frame, a derived image.
 
@@ -400,11 +407,29 @@ class LiveView(QOpenGLWidget):
             seconds: How long it stays before live frames are drawn again.
             channel: The channel a mono frame was taken for, drawn in that
                 channel's color; None for a live-colored or a color image.
+            label: What the status line says is shown while it is held
+                (``named_hold``), as Kivy's named hold; None for none. A hold
+                replaces the one before it, its label with it.
         """
         self._held = _Held(
-            np.ascontiguousarray(image), significant_bits, channel, time.monotonic() + seconds
+            np.ascontiguousarray(image),
+            significant_bits,
+            channel,
+            time.monotonic() + seconds,
+            label,
         )
         self.update()
+
+    @property
+    def named_hold(self) -> tuple[str, float] | None:
+        """What a named hold holds and its seconds left, while it is in force; else None."""
+        held = self._held
+        if held is None or held.label is None:
+            return None
+        left_s = held.until - time.monotonic()
+        if left_s <= 0:
+            return None
+        return held.label, left_s
 
     @property
     def frozen(self) -> bool:

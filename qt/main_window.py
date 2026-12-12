@@ -70,6 +70,23 @@ SIDE_PANEL_FONT_PX = 12
 CAMERA_FOLLOW_TICK_S = 1.0
 
 
+def work_title(work: tuple[WorkItem, ...], hold: tuple[str, float] | None) -> str:
+    """What the session is doing, then the named hold with its seconds counting down; empty for nothing."""
+    pieces = [work_item_text(item) for item in work]
+    if hold is not None:
+        label, left_s = hold
+        pieces.append(f'Showing {label} ({left_s:.1f}s)')
+    return ' | '.join(pieces)
+
+
+def work_stage(work: tuple[WorkItem, ...], hold: tuple[str, float] | None) -> str | None:
+    """What ``work_title`` says without its figures, so its record names each change once."""
+    names = [item.name for item in work]
+    if hold is not None:
+        names.append(f'Showing {hold[0]}')
+    return ' | '.join(names) or None
+
+
 def work_item_text(item: WorkItem) -> str:
     """One piece of the session's live work as the status line says it, figures unpadded."""
     if item.elapsed_s is not None:
@@ -451,7 +468,10 @@ class MainWindow(QMainWindow):
         live_view = self.live_view
         delivered = session.scope.imaging.delivered_rate
         stats = live_view.stats()
-        text = f'Camera: {delivered.frame_rate_fps:.1f} fps | Display: {stats.display_fps:.1f} fps'
+        camera = f'{delivered.frame_rate_fps:.1f} fps'
+        if session.engineering_mode:
+            camera += f', {delivered.megabytes_per_s:.1f} MB/s'
+        text = f'Camera: {camera} | Display: {stats.display_fps:.1f} fps'
         if stats.arrival_to_swap_ms is not None:
             text += f' | Latency: {stats.arrival_to_swap_ms[0]:.1f} ms'
         if not live_view.listening:
@@ -463,11 +483,14 @@ class MainWindow(QMainWindow):
             if isinstance(plate, PlateLocation):
                 sx, sy = (round(v, 2) + 0.0 for v in (plate.x_mm, plate.y_mm))
                 text += f' | Plate: ({sx:.2f}, {sy:.2f}) mm'
-        work = ' | '.join(work_item_text(item) for item in session.live_work.work)
-        if work:
-            text += f' | {work}'
+        work = session.live_work.work
+        hold = live_view.named_hold
+        doing = work_title(work, hold)
+        if doing:
+            text += f' | {doing}'
         self._status.setText(text)
-        gui_logger.display('STATUS_WORK', work or None)
+        # Recorded once per change of what is being done, not per tick of its figures.
+        gui_logger.display('STATUS_WORK', doing or None, stage=work_stage(work, hold))
 
     # ---- closing ----
 

@@ -187,7 +187,7 @@ def main() -> None:
         with calling(Caller.GUI):
             session.show_channel('BF')
         pump_until(lambda: False, 0.3)
-        live_view.show_held(np.zeros((64, 64), np.uint8), 8, seconds=0.2, channel=None)
+        live_view.show_held(np.zeros((64, 64), np.uint8), 8, seconds=0.2, channel=None, label=None)
         pump_until(lambda: False, 0.8)
         held_past_its_time = center_is_black()
         # Frozen for 3 s in all: longer than any wait the drive's gestures make.
