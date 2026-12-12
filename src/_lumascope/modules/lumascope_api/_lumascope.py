@@ -112,6 +112,7 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.lumascope_api.bring_up import (
     BringUpRecord,
+    PartReason,
     PartStatus,
     SettingsSetAside,
     Substitution,
@@ -446,10 +447,37 @@ def _no_camera_found(exc: BaseException | None) -> bool:
     return isinstance(exc, _NoLiveDriverError) and exc.fallback.cause != 'port_in_use'
 
 
-# The causes a camera that came up can meet coming up, the one a person acts
-# on first last: a camera that has gone outranks a stream that did not
-# start, which outranks a setting it did not take.
-_CAMERA_CAUSE_ORDER = ('settings_not_applied', 'stream_not_started', 'camera_left')
+# The problems each part that came up can meet coming up, the one a person
+# acts on first last: on the camera, a camera that has gone outranks a stream
+# that did not start, which outranks a setting it did not take.
+_PROBLEM_ORDER: dict[Board, tuple[PartReason, ...]] = {
+    Board.CAMERA: (
+        PartReason.SETTINGS_NOT_APPLIED,
+        PartReason.STREAM_NOT_STARTED,
+        PartReason.CAMERA_LEFT,
+    ),
+    Board.LED: (PartReason.SAFETY_OFF_FAILED,),
+    Board.MOTOR: (PartReason.ACCELERATION_NOT_SET,),
+}
+
+
+def _with_a_problem(part: PartStatus, cause: PartReason, fault: BaseException) -> PartStatus:
+    """``part`` with a problem it met coming up added to its record.
+
+    The part keeps one cause, the one a person acts on first
+    (``_PROBLEM_ORDER``), and every problem's words in its detail, so a
+    second problem never erases the first.
+    """
+    order = _PROBLEM_ORDER[part.board]
+    held = part.reason
+    if held is not None and order.index(held) > order.index(cause):
+        cause = held
+    words = f'{type(fault).__name__}: {fault}'
+    return dataclasses.replace(
+        part,
+        reason=cause,
+        detail=f'{part.detail}; {words}' if part.detail else words,
+    )
 
 
 def _probe_failed_at_bring_up(feature: str) -> CameraReadFailedError:
@@ -1544,10 +1572,8 @@ class Lumascope:
         try:
             self.illumination._safety_off()
         except Fault as fault:
-            parts[Board.LED] = dataclasses.replace(
-                parts[Board.LED],
-                reason='safety_off_failed',
-                detail=f'{type(fault).__name__}: {fault}',
+            parts[Board.LED] = _with_a_problem(
+                parts[Board.LED], PartReason.SAFETY_OFF_FAILED, fault
             )
 
         report_step(on_progress, connecting(Board.CAMERA))
@@ -2015,8 +2041,10 @@ class Lumascope:
             # caught, with its words; bring-up reports nothing more.
             caps = self.capabilities
             if caps.camera_supports_high_conversion_gain is None:
-                self._record_camera_problem(
-                    'settings_not_applied', _probe_failed_at_bring_up('conversion gain')
+                self._record_part_problem(
+                    Board.CAMERA,
+                    PartReason.SETTINGS_NOT_APPLIED,
+                    _probe_failed_at_bring_up('conversion gain'),
                 )
             else:
                 high = bool(
@@ -2024,8 +2052,10 @@ class Lumascope:
                 )
                 applies.append(lambda: self.camera._set_high_conversion_gain_impl(high))
             if caps.camera_supports_line_noise_reduction is None:
-                self._record_camera_problem(
-                    'settings_not_applied', _probe_failed_at_bring_up('line noise reduction')
+                self._record_part_problem(
+                    Board.CAMERA,
+                    PartReason.SETTINGS_NOT_APPLIED,
+                    _probe_failed_at_bring_up('line noise reduction'),
                 )
             else:
                 filtered = config.line_noise_reduction and caps.camera_supports_line_noise_reduction
@@ -2051,11 +2081,7 @@ class Lumascope:
             try:
                 self.motion._set_acceleration_limit_impl(limit_pct=config.acceleration_pct)
             except HardwareError as fault:
-                self._bring_up_parts[Board.MOTOR] = dataclasses.replace(
-                    self._bring_up_parts[Board.MOTOR],
-                    reason='acceleration_not_set',
-                    detail=f'{type(fault).__name__}: {fault}',
-                )
+                self._record_part_problem(Board.MOTOR, PartReason.ACCELERATION_NOT_SET, fault)
                 notifications.report_outcome(fault, solicited=False, category='Motion')
         # Last: the one-time release of the camera start gate, once the
         # capture pixel format above has been applied with the gate closed.
@@ -2065,7 +2091,7 @@ class Lumascope:
             self.imaging._enable_streaming_impl()
         except HardwareError as fault:
             self._camera_failure = fault
-            self._record_camera_problem('stream_not_started', fault)
+            self._record_part_problem(Board.CAMERA, PartReason.STREAM_NOT_STARTED, fault)
         self._report_camera()
         logger.info('[SCOPE API ] Scope initialized')
 
@@ -2098,12 +2124,12 @@ class Lumascope:
         try:
             write()
         except (CameraSettingFailedError, LaneCallStillRunningError) as fault:
-            self._record_camera_problem('settings_not_applied', fault)
+            self._record_part_problem(Board.CAMERA, PartReason.SETTINGS_NOT_APPLIED, fault)
             notifications.report_outcome(fault, solicited=False, category='Camera')
         except HardwareCommandRefusedError as refusal:
             if refusal.missing != MissingPart(Part.CAMERA):
                 raise
-            self._record_camera_problem('camera_left', refusal)
+            self._record_part_problem(Board.CAMERA, PartReason.CAMERA_LEFT, refusal)
             notifications.report_outcome(refusal, solicited=False, category='Camera')
             return False
         return True
@@ -2132,30 +2158,19 @@ class Lumascope:
                 f'{member}: this scope is brought up; its bring-up is not made again',
             )
 
-    def _record_camera_problem(self, cause: str, fault: BaseException) -> None:
-        """Keep a problem the camera met coming up on its part of the bring-up record.
+    def _record_part_problem(self, board: Board, cause: PartReason, fault: BaseException) -> None:
+        """Keep a problem a part met coming up on its part of the bring-up record.
 
         Kept before it is told, so a client reading the record when it
-        hears it reads it there. The part keeps one cause, the one a person
-        acts on first (``_CAMERA_CAUSE_ORDER``), and every problem's words
-        in its detail. Nothing is reported here: whoever caught the fault
-        tells it.
+        hears it reads it there; kept as ``_with_a_problem`` keeps it.
+        Nothing is reported here: whoever caught the fault tells it.
 
         Args:
-            cause: ``'settings_not_applied'``, ``'stream_not_started'`` or
-                ``'camera_left'``.
-            fault: What the camera's write or start raised.
+            board: The part, one that came up.
+            cause: One of the part's problems in ``_PROBLEM_ORDER``.
+            fault: What the part's write or start raised.
         """
-        camera = self._bring_up_parts[Board.CAMERA]
-        words = f'{type(fault).__name__}: {fault}'
-        held = camera.reason
-        if held is not None and _CAMERA_CAUSE_ORDER.index(held) > _CAMERA_CAUSE_ORDER.index(cause):
-            cause = held
-        self._bring_up_parts[Board.CAMERA] = dataclasses.replace(
-            camera,
-            reason=cause,
-            detail=f'{camera.detail}; {words}' if camera.detail else words,
-        )
+        self._bring_up_parts[board] = _with_a_problem(self._bring_up_parts[board], cause, fault)
 
     def _store_absent_camera_features(self, config: 'ScopeInitConfig') -> None:
         """Save off a conversion gain or line-noise filter saved on that this camera does not have.
