@@ -12,9 +12,10 @@ board privately.
 Each member is answered by the simulated board the scope built -- the
 capability probe is the board itself -- and refused by name on a board
 that cannot produce the fault, never a silent no-op. Which board answers
-which member: the fault table of ``docs/guide/simulator.md``. Every member but
-``exposed_under``, whose frame is an in-process object, is on the wire too,
-so a REST client injects a fault as a Python caller does. Each injection
+which member: the fault table of ``docs/guide/simulator.md``. Every published
+member is on the wire too, so a REST client injects a fault as a Python
+caller does; the engineering members are the tests' and the bench's,
+in-process. Each injection
 and take-back is a guarded write: a held control session refuses another
 caller's fault.
 
@@ -221,11 +222,7 @@ type BoardConfigValue = str | int | float | bool | list | dict | None
 
 @api_fields(
     'model',
-    'model_answer',
-    'refused_stream_starts',
     'refused_camera_writes',
-    'refused_camera_reads',
-    'camera_stall',
     'focal_spread_um',
     'file_stall',
     'camera_present',
@@ -235,7 +232,6 @@ type BoardConfigValue = str | int | float | bool | list | dict | None
     'drift',
     'camera_supports_high_conversion_gain',
     'unit_config',
-    'camera_usb_bindings',
     'classic_running_lumaview_firmware',
     'unidentified_usb_devices',
 )
@@ -263,24 +259,10 @@ class SimulatedScope:
             settings to run it as itself. None is
             the declared model. With a ``unit_config`` it picks the LED
             board and the camera only; the motor board is the unit's.
-        model_answer: The model the simulated motor board names as its own
-            at bring-up, whatever it was built as (``answer_model``), until
-            the scope's faults are cleared; the fast motor board's alone.
-            None arms no answer.
-        refused_stream_starts: How many of the camera's stream starts it
-            refuses from bring-up on (``refuse_stream_start``), so
-            bring-up's own start is refused. 0 refuses none.
         refused_camera_writes: Camera writes the simulated camera refuses
             from bring-up on (``refuse_camera_write``, each in turn), so
             bring-up's own writes meet them; not on the FX2. Empty refuses
             none.
-        refused_camera_reads: Camera reads the simulated camera fails
-            from bring-up on (``refuse_camera_read``, each in turn), so
-            bring-up's own reads meet them; not on the FX2. Empty fails
-            none.
-        camera_stall: A stall for the simulated camera's stream, so the
-            scope shows a stream that stops delivering; the simulated
-            camera's alone. None stalls nothing.
         focal_spread_um: How far the simulated sample's focus may lie from
             where bring-up places the stage, drawn once per session, so
             every session needs a real autofocus; the simulated camera's
@@ -349,11 +331,6 @@ class SimulatedScope:
             ``realistic`` simulator tiers, on a model with an EL-0940 motor
             board, with the ``simulator_firmware`` setting ``field``. None
             boots the model's own board.
-        camera_usb_bindings: The drivers Windows has the simulated FX2's
-            USB identities on at bring-up (``bind_camera_usb_driver``), so
-            bring-up meets a Classic on no driver, on another package, or
-            on LumaViewPro's and not started; a model simulated with an
-            FX2 alone. Empty is LumaViewPro's driver, started, on both.
         classic_running_lumaview_firmware: Whether the simulated FX2 is
             found still running LumaView's firmware (USB ``04B4:1004``, on
             LumaView's libusbK driver), as a Classic LumaView ran last is
@@ -368,10 +345,24 @@ class SimulatedScope:
     """
 
     model: str | None = None
+    # Engineering, not published, as the members that inject each later
+    # are: the tests' and the launch flags'.
+    # The model the simulated motor board names as its own at bring-up,
+    # whatever it was built as (``answer_model``), until the scope's faults
+    # are cleared; the fast motor board's alone. None arms no answer.
     model_answer: SimulatedModelAnswer | None = None
+    # How many of the camera's stream starts it refuses from bring-up on
+    # (``refuse_stream_start``), so bring-up's own start is refused. 0
+    # refuses none.
     refused_stream_starts: int = 0
     refused_camera_writes: tuple[SimulatedCameraWriteRefusal, ...] = ()
+    # Camera reads the simulated camera fails from bring-up on
+    # (``refuse_camera_read``, each in turn), so bring-up's own reads meet
+    # them; not on the FX2. Empty fails none.
     refused_camera_reads: tuple[SimulatedCameraReadRefusal, ...] = ()
+    # A stall for the simulated camera's stream, so the scope shows a
+    # stream that stops delivering; the simulated camera's alone. None
+    # stalls nothing.
     camera_stall: SimulatedStall | None = None
     focal_spread_um: float = 0.0
     file_stall: SimulatedStall | None = None
@@ -382,6 +373,11 @@ class SimulatedScope:
     ronchi_lines_per_mm: float | None = None
     slide_images: str | None = None
     drift: bool = False
+    # Engineering, not published: the drivers Windows has the simulated
+    # FX2's USB identities on at bring-up (``bind_camera_usb_driver``), so
+    # bring-up meets a Classic on no driver, on another package, or on
+    # LumaViewPro's and not started; a model simulated with an FX2 alone.
+    # Empty is LumaViewPro's driver, started, on both.
     camera_usb_bindings: tuple[SimulatedUsbBinding, ...] = ()
     classic_running_lumaview_firmware: bool = False
     unidentified_usb_devices: int = 0
@@ -568,8 +564,7 @@ class SimulationAPI:
         The motor board answers a command in one line, so the command gets
         no reply. The firmware LED board echoes a command before it answers,
         so the line lost is the echo: the answer still arrives and the
-        command succeeds. For a board that does what it is told while its
-        answer never reaches the host, use ``delay_reply`` past the driver's wait.
+        command succeeds.
 
         Args:
             board: ``MOTOR`` or ``LED``, a board this scope has.
@@ -591,7 +586,7 @@ class SimulationAPI:
                 firmware board;
                 ``'not_injectable_on_board'`` on the fast LED board, which
                 has no link to drop a reply on, and on a Classic model's
-                boards, which have ``silence``; ``'argument_not_on_board'``
+                boards; ``'argument_not_on_board'``
                 for a command on a firmware board.
         """
         target = self._board('drop_replies', board)
@@ -632,7 +627,7 @@ class SimulationAPI:
             return
         raise self._not_injectable('drop_replies', target)
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def delay_reply(self, board: Board, delay_s: float) -> None:
         """The board's next reply comes ``delay_s`` seconds late.
@@ -662,7 +657,7 @@ class SimulationAPI:
         target.delay_next_reply(float(delay_s))
         self._record('delay_reply', target.disarm_reply, board=board, delay_s=delay_s)
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def silence(self, board: Board) -> None:
         """The board answers no command from now on, until ``unsilence``.
@@ -691,7 +686,7 @@ class SimulationAPI:
             raise self._not_injectable('silence', target)
         self._record('silence', undo, board=board)
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def unsilence(self, board: Board) -> None:
         """The board answers again after ``silence``.
@@ -714,7 +709,7 @@ class SimulationAPI:
         else:
             raise self._not_injectable('unsilence', target)
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def unplug(self, board: Board) -> None:
         """The board's cable is pulled: its port fails from the next command.
@@ -742,7 +737,7 @@ class SimulationAPI:
             raise self._not_injectable('unplug', target)
         self._record('unplug', undo, board=board)
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def replug(self, board: Board) -> None:
         """The board's cable goes back in.
@@ -771,7 +766,7 @@ class SimulationAPI:
         else:
             raise self._not_injectable('replug', target)
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def reboot(self, board: Board, booting_for_s: float = 0.0) -> None:
         """The board's firmware restarts and forgets everything it knew.
@@ -807,7 +802,7 @@ class SimulationAPI:
 
     # --- the stage ---
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def fail_home(self, axis: Axis, how: HomeFault) -> None:
         """``axis``'s home fails in the simulated hardware, until ``clear``.
@@ -934,7 +929,7 @@ class SimulationAPI:
 
         self._record('interlock', undo, lid_open=lid_open, powered=powered)
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def answer_model(self, model: str | None) -> None:
         """The motor board names ``model`` as its own, until ``clear``.
@@ -1034,7 +1029,7 @@ class SimulationAPI:
             count=count,
         )
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def refuse_camera_read(
         self, node: CameraReadNode, answer: CameraReadAnswer, count: int = 1
@@ -1086,7 +1081,7 @@ class SimulationAPI:
             count=count,
         )
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def stall_stream(self, after_s: float, for_s: float) -> None:
         """The camera's stream delivers no frame for a while, staying connected and grabbing.
@@ -1111,7 +1106,7 @@ class SimulationAPI:
         target.hold_frames(SimulatedStall(after_s, for_s))
         self._record('stall_stream', target.release_frames, after_s=after_s, for_s=for_s)
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def delay_delivery(self, frames: int) -> None:
         """The camera's frames are stored ``frames`` behind their hand-over
@@ -1152,8 +1147,7 @@ class SimulationAPI:
         shutter: exposures starting from now are lit by it as well as by
         the LEDs, as the simulated camera's reference LED lit at
         ``illumination_ma`` would light them, while the LED state and frame
-        validity record nothing. ``exposed_under`` names it in each frame's
-        ``outside_light_ma``. ``clear`` puts it out.
+        validity record nothing. ``clear`` puts it out.
 
         Args:
             illumination_ma: The light, as the reference LED's current that
@@ -1175,7 +1169,7 @@ class SimulationAPI:
             'light_outside', lambda: target.set_outside_light(0.0), illumination_ma=illumination_ma
         )
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def withhold_chunk(self, chunk: FrameChunk, frames: int) -> None:
         """The camera's next ``frames`` frames arrive without their ``chunk``.
@@ -1204,7 +1198,7 @@ class SimulationAPI:
             'withhold_chunk', lambda: target.withhold_chunk(chunk, 0), chunk=chunk, frames=frames
         )
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def refuse_stream_start(self, count: int = 1) -> None:
         """The camera refuses its next ``count`` stream starts and stays on the bus.
@@ -1231,7 +1225,7 @@ class SimulationAPI:
         target.refuse_start(int(count))
         self._record('refuse_stream_start', target.allow_start, count=count)
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def slow_next_stop(self, stop_s: float) -> None:
         """The camera's next stream stop takes ``stop_s`` to return, as a stalled 1.1.0 daA3840's does.
@@ -1257,7 +1251,7 @@ class SimulationAPI:
         target.slow_next_stop(float(stop_s))
         self._record('slow_next_stop', lambda: target.slow_next_stop(0.0), stop_s=stop_s)
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def bind_camera_usb_driver(
         self, hardware_id: str, service: str | None, *, problem_code: int | None
@@ -1300,7 +1294,7 @@ class SimulationAPI:
             problem_code=problem_code,
         )
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def refuse_led_write(self, count: int = 1) -> None:
         """The LED board refuses its next ``count`` writes and stays on the bus.
@@ -1327,7 +1321,7 @@ class SimulationAPI:
         target.transport.refuse_led_write(int(count))
         self._record('refuse_led_write', target.transport.allow_led_write, count=count)
 
-    @api(in_process=True, reads=True)
+    @api(in_process=True, reads=True, engineering=True)
     def exposed_under(self, frame: Frame) -> SensorExposure:
         """What a frame the simulated camera delivered was exposed under:
         the settings its sensor applied when its exposure started, and Z

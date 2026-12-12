@@ -38,14 +38,14 @@ class TestTheSessionSetsTheMode:
 
     @pytest.mark.parametrize('mode', ['image', 'video'])
     def test_a_layer_set_to_acquire_stops_stimulating(self, session, mode):
-        session.set_channel_settings(LED1, stim_enabled=True)
+        session.set_channel_stimulation(LED1, stim_enabled=True)
 
         session.set_channel_settings(LED1, acquire=mode)
 
         assert _stim(session, LED1) is False
 
     def test_a_layer_set_to_nothing_keeps_its_stimulation(self, session):
-        session.set_channel_settings(LED1, stim_enabled=True)
+        session.set_channel_stimulation(LED1, stim_enabled=True)
 
         session.set_channel_settings(LED1, acquire=None)
 

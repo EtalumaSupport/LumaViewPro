@@ -2468,20 +2468,19 @@ class ScopeSession:
                 without ``simulate``: a real scope's file lane writes to a
                 real drive, and only a simulated scope's boards and camera
                 take a fault. ``'needs_simulated_camera'``, the record's
-                ``camera_stall``, ``focal_spread_um`` or
+                ``focal_spread_um`` or
                 ``camera_supports_high_conversion_gain`` for a model simulated with an FX2
                 or with ``camera_present`` False (``argument`` names the
-                scope's ``sim_camera_stall``, ``sim_focal_spread_um`` or
+                scope's ``sim_focal_spread_um`` or
                 ``sim_camera_supports_high_conversion_gain``).
-                ``'not_injectable_on_board'``, its ``model_answer``,
-                ``refused_stream_starts``, ``refused_camera_writes``,
-                ``refused_camera_reads``, ``camera_usb_bindings`` or
+                ``'not_injectable_on_board'``, its
+                ``refused_camera_writes`` or
                 ``classic_running_lumaview_firmware`` for a scope whose
                 board or camera cannot show it;
-                ``'fault_unknown'``, its ``refused_stream_starts``,
-                ``refused_camera_writes`` or ``refused_camera_reads`` with
+                ``'fault_unknown'``, its
+                ``refused_camera_writes`` with
                 ``camera_present`` False, a camera the scope does not have;
-                ``'fault_bound'``, a negative ``refused_stream_starts`` or a
+                ``'fault_bound'``, a
                 refusal's count below 1; ``'not_offered'``, a node or an
                 answer the camera's write does not give. ``'wrong_kind'``, a block of
                 ``settings`` that is not the kind the shipped template holds
@@ -3626,7 +3625,7 @@ class ScopeSession:
         exposure beside it is those values with the camera's loop off, and
         alone keeps what the loop reached (``channel_auto_gain_lock``); a
         value past the hardware's limit is set at it and told
-        (``'value_clamped'``); a channel set to acquire stops stimulating.
+        (``'value_clamped'``).
         While a run or a diagnostic
         holds the scope the rows are stored only, and its end puts the shown
         channel on.
@@ -3757,8 +3756,8 @@ class ScopeSession:
     def channel_settings(self, channel: str) -> ChannelSettings:
         """``channel``'s settings, every one, as ``set_channel_settings`` writes them.
 
-        A setting the channel does not carry reads None (stimulation on a
-        transmitted channel). On a scope with no Z axis ``autofocus`` reads
+        A setting the channel does not carry reads None (the composite
+        threshold on a transmitted channel). On a scope with no Z axis ``autofocus`` reads
         False, as a run and a protocol build read it; the stored setting is
         not changed.
 
@@ -3800,11 +3799,6 @@ class ScopeSession:
         display_color: str | None = NOT_THIS_FIELD,
         composite_brightness_threshold_pct: float = NOT_THIS_FIELD,
         video_duration_s: float = NOT_THIS_FIELD,
-        stim_enabled: bool = NOT_THIS_FIELD,
-        stim_illumination_ma: float = NOT_THIS_FIELD,
-        stim_frequency_hz: float = NOT_THIS_FIELD,
-        stim_pulse_width_ms: float = NOT_THIS_FIELD,
-        stim_pulse_count: int = NOT_THIS_FIELD,
     ) -> ChannelSettings:
         """Write any of ``channel``'s settings, judged whole: all of them are stored, or none.
 
@@ -3825,7 +3819,7 @@ class ScopeSession:
         one stays. ``auto_gain`` False named with a gain or an exposure
         means those values, the loop off; named alone, it keeps what the
         loop reached (the lock, read by ``channel_auto_gain_lock``).
-        Setting a channel to acquire stops it stimulating. While a run or a
+        While a run or a
         diagnostic holds the scope the values are stored only and put on at
         its end; while a home holds it, a value the shown channel's camera
         or LED would take is refused.
@@ -3849,11 +3843,6 @@ class ScopeSession:
                 of full scale, below which the channel's pixels add nothing
                 to a composite.
             video_duration_s: How long a video step of the channel records, in s.
-            stim_enabled: The channel stimulates.
-            stim_illumination_ma: The stimulation's LED current, in mA.
-            stim_frequency_hz: The stimulation's pulse rate, in Hz.
-            stim_pulse_width_ms: Each stimulation pulse's length, in ms.
-            stim_pulse_count: How many pulses a stimulation gives.
 
         Returns:
             The channel's settings as stored once the write is done, the
@@ -3865,8 +3854,7 @@ class ScopeSession:
                 stored auto-gain range has its minimum gain above its
                 maximum.
             SettingRefusedError: ``'not_offered'``, a field this channel
-                does not carry, a control it does not offer (stimulation on
-                a channel that does not stimulate, False Color on
+                does not carry, a control it does not offer (False Color on
                 transmitted light), its read
                 None; ``'wrong_kind'`` or ``'out_of_range'``, a value
                 its setting does not take, a focus that is not finite among
@@ -3902,6 +3890,63 @@ class ScopeSession:
             for field, value in locals().items()
             if field in _CHANNEL_FIELDS and value is not NOT_THIS_FIELD
         }
+        return self._set_channel_fields(channel, asked, member='set_channel_settings')
+
+    @_guarded_write
+    def set_channel_stimulation(
+        self,
+        channel: str,
+        *,
+        stim_enabled: bool = NOT_THIS_FIELD,
+        stim_illumination_ma: float = NOT_THIS_FIELD,
+        stim_frequency_hz: float = NOT_THIS_FIELD,
+        stim_pulse_width_ms: float = NOT_THIS_FIELD,
+        stim_pulse_count: int = NOT_THIS_FIELD,
+    ) -> ChannelSettings:
+        """Write any of ``channel``'s stimulation settings, as ``set_channel_settings`` writes the others.
+
+        Not API: stimulation is off the published surface until it returns
+        in the shape its re-add gives it, and this is the in-process write
+        the GUI's stimulation controls make meanwhile. One write routine
+        with ``set_channel_settings``, so each value is judged, clamped and
+        refused as that member's are. Turning stimulation on stops the
+        channel acquiring in the same write, as setting a channel to
+        acquire stops it stimulating: one channel does not capture and
+        stimulate at once.
+
+        Args:
+            channel: The channel written.
+            stim_enabled: The channel stimulates.
+            stim_illumination_ma: The stimulation's LED current, in mA.
+            stim_frequency_hz: The stimulation's pulse rate, in Hz.
+            stim_pulse_width_ms: Each stimulation pulse's length, in ms.
+            stim_pulse_count: How many pulses a stimulation gives.
+
+        Returns:
+            The channel's settings as stored once the write is done.
+
+        Raises:
+            As ``set_channel_settings``: ``SettingRefusedError``
+            ``'not_offered'`` for a channel that does not stimulate among
+            them.
+        """
+        # Read first, before any other name is bound, as set_channel_settings'.
+        asked = {
+            field: value
+            for field, value in locals().items()
+            if field in _CHANNEL_FIELDS and value is not NOT_THIS_FIELD
+        }
+        if asked.get('stim_enabled') is True:
+            asked['acquire'] = None
+        return self._set_channel_fields(channel, asked, member='set_channel_stimulation')
+
+    def _set_channel_fields(
+        self, channel: str, asked: Mapping[str, object], *, member: str
+    ) -> ChannelSettings:
+        """Judge and write ``asked``, ``channel``'s fields by name, whole: the one write of a channel's settings by a caller.
+
+        ``member`` is the caller's name, as a refusal names it.
+        """
         refuse_unknown_channel(channel)
         # Before the ranges: a field the channel does not carry has no
         # setting to judge a value against.
@@ -3923,11 +3968,11 @@ class ScopeSession:
             or fields.get('focus_z_um') is not None
         ):
             self.scope.channel_identity.refuse_unless_on_scope(
-                channel, 'set_channel_settings', then='take these settings'
+                channel, member, then='take these settings'
             )
         self._write_channels(
             self._ask_channel_write({channel: fields}),
-            member='set_channel_settings',
+            member=member,
             then_camera=True,
         )
         return self.channel_settings(channel)
@@ -8687,8 +8732,8 @@ class ScopeSession:
         move against a reference the caller asked not to establish. The
         skip is logged, and no outcome is told.
 
-        A scope whose model has no motor board (``scope.has_motor_board``
-        False) has nothing to home, so it issues no startup motion either;
+        A scope whose model has no motor board (the bring-up record's motor
+        part not ``expected``) has nothing to home, so it issues no startup motion either;
         nor does one whose motor board bring-up recorded as missing, which
         bring-up's own report has already named. A skip takes nothing; it
         is live work (``'startup'``) until it ends, so the close waits for it.

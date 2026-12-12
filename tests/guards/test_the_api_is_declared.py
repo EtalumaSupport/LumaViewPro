@@ -246,8 +246,9 @@ def test_the_reference_names_no_engineering_member(
     from _lumascope.modules.api_surface import is_engineering
 
     engineering = {k: m for k, m in marked.items() if not m.field and is_engineering(m.value)}
-    # The walk reached them: the camera's, the LEDs', the imaging pair and diagnostics' ten.
-    assert len(engineering) >= 16, sorted(engineering)
+    # The walk reached them: the camera's, the LEDs', the imaging pair,
+    # diagnostics' and the simulator's seventeen faults.
+    assert len(engineering) >= 36, sorted(engineering)
     # A bare name another published member also has is that member's, not this one's.
     public = {m.member for k, m in marked.items() if k not in engineering}
     spans = set(re.findall(r'`([\w.]+)`', rendered))

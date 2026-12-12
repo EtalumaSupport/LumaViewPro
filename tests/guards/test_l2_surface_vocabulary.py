@@ -96,7 +96,6 @@ RETIRED = {
     'analog_gain_db_max': 'camera.setting_limits.max_analog_gain_db',
     'exposure_ms_min': 'camera.setting_limits.min_exposure_ms',
     'exposure_ms_max': 'camera.setting_limits.max_exposure_ms',
-    'inter_cycle_delay_ms': 'inter_cycle_delay_s, in seconds',
     'frames_per_sec': 'frame_rate_fps',
     'frames_per_s': 'frame_rate_fps',
 }

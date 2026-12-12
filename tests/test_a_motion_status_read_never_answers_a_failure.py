@@ -92,15 +92,6 @@ def test_a_pulled_cable_is_refused(make_session, monkeypatch, member):
     assert (refusal.reason, refusal.missing) == ('not_connected', MissingPart(Part.MOTOR))
 
 
-def test_every_switch_with_a_pulled_cable_is_refused(make_session, monkeypatch):
-    scope = make_session('LS850').scope
-    monkeypatch.setattr(scope._motion_driver, 'is_connected', lambda: False)
-
-    refusal = _refused(scope.motion.get_limit_switch_status_all_axes)
-
-    assert refusal.reason == 'not_connected'
-
-
 # --- A board that does not answer -----------------------------------------------------
 
 

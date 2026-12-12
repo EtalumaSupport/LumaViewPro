@@ -123,7 +123,6 @@ MOTION_ONLY_METHODS = MemberNames(
         'get_axis_state',
         'get_current_position',
         'read_limit_switches',
-        'get_limit_switch_status_all_axes',
         'get_target_status',
         'home',
         '_init_axes',
@@ -428,7 +427,6 @@ DIAGNOSTICS_ONLY_METHODS = MemberNames(
     {
         'read_camera_temperatures_degc',
         'run_camera_bandwidth_test',
-        'run_grab_lifecycle_benchmark',
         'run_pylon_diagnostic_probe',
         'send_diagnostic_command',
         'send_diagnostic_command_multiline',

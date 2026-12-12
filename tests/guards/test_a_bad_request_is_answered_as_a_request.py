@@ -185,5 +185,5 @@ def test_no_route_answers_a_bad_request_as_a_fault(session):
             # so no route is refused for an activity the walk itself left.
             session._sequenced_capture_runner.wait_for_run_idle(1)
     # Each operation: the POSTs, the PUTs, and the reads that take arguments.
-    assert walked >= 120, f'the walk reached only {walked} routes'
+    assert walked >= 121, f'the walk reached only {walked} routes'
     assert not wrong, '\n'.join(wrong)

@@ -63,6 +63,7 @@ _FORWARDERS = (app_context.AppContext,)
 # The reads at the pin, by receiver: each a member a client reaches round
 # the surface for. The four single builds are the GUI's until its builds
 # move onto ``build`` (NEXT_DOCS "A combined post-processing option").
+# Stimulation's two are the Kivy controls', unpublished until its re-add.
 _PINNED: dict[str, int] = {
     'CameraAPI.known_setting_limits': 1,
     'DeliveredRate.megabytes_per_s': 1,
@@ -79,10 +80,12 @@ _PINNED: dict[str, int] = {
     'Protocol.step_row': 6,
     'RuntimeState.plate_transform': 2,
     'RuntimeState.turret_config': 2,
+    'ScopeCapabilities.has_firmware_stim': 3,
     'ScopeSession.clear_current_turret_objective': 1,
     'ScopeSession.save_all_bookmarks': 1,
     'ScopeSession.save_focus': 1,
     'ScopeSession.set_acceleration_limit_pct': 1,
+    'ScopeSession.set_channel_stimulation': 6,
     'ScopeSession.set_protocol_filepath': 2,
 }
 

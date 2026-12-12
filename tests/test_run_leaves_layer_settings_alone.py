@@ -514,14 +514,14 @@ class TestStimIlluminationTextWritesTheSliderKey:
             'ui/channel_control.py', 'stim_ill_slider', class_name='ChannelControl'
         )
         assert slider_fn is not None
-        # The slider writes its field through the channel write, stored at
-        # the field's own name.
+        # The slider writes its field through the stimulation write, stored
+        # at the field's own name.
         slider_fields = {
             keyword.arg
             for node in ast.walk(slider_fn)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
-            and node.func.attr == 'set_channel_settings'
+            and node.func.attr == 'set_channel_stimulation'
             for keyword in node.keywords
         }
 

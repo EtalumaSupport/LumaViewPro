@@ -90,7 +90,7 @@ install's are; `capture_still`, which saves nothing, is not.
 
 `scope.simulation` injects what the hardware can do wrong, through
 the same production driver path a real fault takes: a board that drops replies,
-a camera unplugged, a home that never trips its switch, an open lid. Each is a
+a camera removed, an axis held part of the way, an open lid. Each is a
 write, refused under another's control session, refused on a real scope
 (`'needs_simulated_scope'`), on a board the scope lacks (`'fault_unknown'`) and
 on a board that cannot show it (`'not_injectable_on_board'`). `injected` answers every fault
@@ -104,18 +104,10 @@ member's own fault, and its arguments, are in the
 | Member | Fast | Firmware, realistic | Classic |
 |---|---|---|---|
 | `drop_replies` | motor | motor, LED | refused |
-| `delay_reply`, `reboot` | refused | motor, LED | refused |
-| `silence`, `unsilence` | motor | refused | TMCM-6110; FX2 (no `unsilence`) |
-| `unplug`, `replug` | motor | motor, LED | TMCM-6110; FX2 (no `replug`) |
-| `fail_home` | refused | every way | TMCM-6110, `switch_never_trips` |
 | `start_hold_axis` | motor | refused | refused |
 | `interlock` | refused | refused | TMCM-6110 |
-| `answer_model` | motor | refused | refused |
 | `remove_camera` | camera | camera | FX2 |
-| `refuse_camera_write`, `refuse_camera_read`, `stall_stream`, `delay_delivery`, `light_outside`, `withhold_chunk` | camera | camera | refused |
-| `refuse_stream_start` | camera | camera | FX2 |
-| `slow_next_stop` | camera | camera | refused |
-| `refuse_led_write`, `bind_camera_usb_driver` | refused | refused | FX2 |
+| `refuse_camera_write`, `light_outside` | camera | camera | refused |
 
 On a Classic the TMCM-6110 is `Board.MOTOR` and the FX2 `Board.LED`.
 
@@ -125,14 +117,9 @@ on a move while it travels, without a clock. The move travels on after
 `clear()`, and a hold that a stop, a new target, a home or `clear()` ends first
 raises `HoldEndedError`.
 
-A fault is armed for the next command, not the one in flight. A removed camera,
-an unplugged or silenced FX2 and a reboot under way stay as they are after
-`clear()`, as on a real scope. A board that found its cable pulled is plugged
-back in, but stays disconnected for the rest of the session, as a real one
-does: nothing reconnects a part during a session.
-`exposed_under(frame)`, in-process, is a read, not a fault. It answers the
-settings the simulated camera's sensor exposed a frame under, so a test judges a frame by
-what made it, never by its pixels.
+A fault is armed for the next command, not the one in flight. A removed camera
+stays removed after `clear()`, as on a real scope: nothing reconnects a part
+during a session.
 
 ```python
 scope.simulation.drop_replies('motor', 1)   # the motor board misses its next reply

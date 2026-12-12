@@ -233,6 +233,29 @@ def test_the_settings_table_names_the_read_that_answers_each_setting(session):
     assert wrong == {}, f'row read cell, what setting does: {wrong}'
 
 
+def test_an_unpublished_setting_has_no_row_and_is_still_stored(session):
+    # Unpublished is off the reference, not out of the store: each path is
+    # still a setting a new install holds, read in-process by its path.
+    reference = (REPO_ROOT / 'docs' / 'api-reference.md').read_text(encoding='utf-8')
+    published = {
+        re.search(r'</a>`([^`]+)`', line).group(1)
+        for line in reference.splitlines()
+        if line.startswith('| <a id="setting.')
+    }
+    stored = {path for path, _ in settings_paths._leaf_paths(session.settings_snapshot)}
+    on_the_table = {
+        path
+        for path in settings_paths.UNPUBLISHED_SETTINGS
+        if path.replace('*', '<channel>') in published
+    }
+    unstored = {
+        path
+        for path in settings_paths.UNPUBLISHED_SETTINGS
+        if path.replace('*', LED0) not in stored
+    }
+    assert (on_the_table, unstored) == (set(), set())
+
+
 def test_a_wire_get_setting_of_an_owned_setting_names_its_read(session):
     with TestClient(build_app(session)) as client:
         refused = client.get('/api/v1/setting', params={'path': 'scale_bar.enabled'})

@@ -119,14 +119,6 @@ def test_a_wait_and_a_handshake_refuse_a_timeout(session, value):
 def test_a_camera_diagnostic_refuses_a_time(session, value):
     diagnostics = session.scope.diagnostics
     _refused(lambda: diagnostics.run_camera_bandwidth_test(2, timeout_s=value), 'timeout_s')
-    _refused(
-        lambda: diagnostics.run_grab_lifecycle_benchmark(1, inter_cycle_delay_s=value),
-        'inter_cycle_delay_s',
-    )
-    _refused(
-        lambda: diagnostics.run_grab_lifecycle_benchmark(1, slow_threshold_s=value),
-        'slow_threshold_s',
-    )
     _refused(lambda: diagnostics.run_pylon_diagnostic_probe(duration_s=value), 'duration_s')
 
 
