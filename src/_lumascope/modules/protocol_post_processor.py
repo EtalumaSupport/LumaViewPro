@@ -25,8 +25,8 @@ from _lumascope.modules.exceptions import (
     PostProcessingOperation,
     PostProcessingRefusedError,
     VideoNotFinishedError,
-    system_words,
 )
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.objectives_loader import objective_short_name
 from _lumascope.modules.protocol_post_processing_helper import ProtocolPostProcessingHelper
 from _lumascope.modules.protocol_post_processing_result import PostProcResult

@@ -22,6 +22,7 @@ from _lumascope.lib.lumascope_error import (
     NoticeLevel,
     RefusalCause,
     _Umbrella,
+    system_words,
 )
 from _lumascope.lib.stage_interlock import (
     INTERLOCK_OF_REFUSAL,
@@ -94,16 +95,6 @@ Holder.__doc__ = 'What holds the microscope when a refusal names its holder.'
 def _holder(kind: str | None) -> Holder | None:
     """The holder a refusal names, from the claim's kind or a member; None for none."""
     return None if kind is None else Holder(kind)
-
-
-def system_words(error: BaseException) -> str:
-    """The system's words for *error*, never Python's rendering of the errno and path.
-
-    An error raised with a message alone states no ``strerror``, and an error
-    that is not the system's (a file that does not parse) has none; its
-    message is its words.
-    """
-    return getattr(error, 'strerror', None) or str(error)
 
 
 def kept_clause(recording_format: 'RecordingFormat') -> str:

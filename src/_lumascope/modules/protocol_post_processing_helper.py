@@ -11,7 +11,7 @@ import _lumascope.modules.image_utils as image_utils
 import _lumascope.modules.path_utils as path_utils
 import _lumascope.modules.recording_frames as recording_frames
 from _lumascope.modules.acquire_mode import AcquireMode
-from _lumascope.modules.exceptions import system_words
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.protocol import Protocol, StoredNames
 from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
 from _lumascope.modules import post_derivation

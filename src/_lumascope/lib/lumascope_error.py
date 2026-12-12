@@ -18,6 +18,16 @@ from enum import StrEnum
 from typing import ClassVar, Protocol
 
 
+def system_words(error: BaseException) -> str:
+    """The system's words for *error*, never Python's rendering of the errno and path.
+
+    An error raised with a message alone states no ``strerror``, and an error
+    that is not the system's (a file that does not parse) has none; its
+    message is its words.
+    """
+    return getattr(error, 'strerror', None) or str(error)
+
+
 class RemedyLike(Protocol):
     """An outcome's remedy as the root declares it: what ``Remedy`` is.
 

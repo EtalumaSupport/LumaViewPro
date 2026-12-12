@@ -11,7 +11,8 @@ import datetime
 
 import pytest
 
-from _lumascope.modules.exceptions import RecordIncompleteError, system_words
+from _lumascope.modules.exceptions import RecordIncompleteError
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
 
 

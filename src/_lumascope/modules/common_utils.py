@@ -17,7 +17,8 @@ import psutil
 from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import path_utils
-from _lumascope.modules.exceptions import Refusal, system_words
+from _lumascope.modules.exceptions import Refusal
+from _lumascope.lib.lumascope_error import system_words
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping

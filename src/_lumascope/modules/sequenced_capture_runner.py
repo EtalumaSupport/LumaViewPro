@@ -79,9 +79,9 @@ from _lumascope.modules.exceptions import (
     _RunStartError,
     SingleScanNotice,
     ValueClampedNotice,
-    system_words,
     unknown_positions_sentence,
 )
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.lib.stage_interlock import INTERLOCK_WORDS, REFUSED_BEFORE_MOTION
 from _lumascope.modules.protocol import Protocol
 import _lumascope.modules.path_utils as path_utils

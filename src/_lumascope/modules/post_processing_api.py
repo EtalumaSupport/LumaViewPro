@@ -56,8 +56,8 @@ from _lumascope.modules.exceptions import (
     PostProcessingFailedError,
     PostProcessingOperation,
     PostProcessingRefusedError,
-    system_words,
 )
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.live_work import WorkItem
 from _lumascope.modules.notification_center import cause_in_words
 from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread

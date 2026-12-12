@@ -14,8 +14,8 @@ from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     InstallationFileError,
     SettingsFileNotReplacedError,
-    system_words,
 )
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.path_utils import read_installation_file, resolve_data_file
 from _lumascope.modules.python_values import python_values
 

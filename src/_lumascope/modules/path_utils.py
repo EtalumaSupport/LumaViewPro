@@ -26,8 +26,8 @@ from _lumascope.modules.exceptions import (
     Refusal,
     RefusalCause,
     a_type_named,
-    system_words,
 )
+from _lumascope.lib.lumascope_error import system_words
 
 
 MAX_COLLISION_SUFFIX = 999

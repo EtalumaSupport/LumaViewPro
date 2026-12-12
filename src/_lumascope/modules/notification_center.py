@@ -45,8 +45,8 @@ from _lumascope.modules.exceptions import (
     Refusal,
     RefusalCause,
     Remedy,
-    system_words,
 )
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules import wall_time
 from _lumascope.modules.api_surface import api, api_fields
 
