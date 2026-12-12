@@ -23,6 +23,7 @@ from kivy.properties import BooleanProperty, StringProperty
 from kivy.uix.popup import Popup
 
 import _lumascope.modules.app_context as _app_ctx
+from _lumascope.lib.fans import Fan, FanSpeed
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import gui_logger
 from _lumascope.modules.config_helpers import get_manual_video_max_duration
@@ -83,6 +84,18 @@ class AdvancedSettings(Popup, SettingControls):
     firmware_waiting = BooleanProperty(False)
     _firmware_offer = None
 
+    # The fans row: a control for each fan the unit has, as
+    # scope.capabilities.fans states them on open; nothing for a unit with
+    # none or whose fans are not known. What each shows is the board's own
+    # answer to read_fans, read on open and after each setting. Named fan_*
+    # first, never on_*: Kivy reads an on_ name as an event, and a kv rule
+    # bound to such a property is never run again when it changes.
+    fan_on_off_fitted = BooleanProperty(False)
+    fan_pwm_fitted = BooleanProperty(False)
+    fan_on_off_text = StringProperty('')
+    fan_pwm_text = StringProperty('')
+    fans_text = StringProperty('')
+
     # True while the modal is open: closed, it needs no redraw, since it
     # fills from the store when it opens.
     shown = False
@@ -134,6 +147,78 @@ class AdvancedSettings(Popup, SettingControls):
         self.stim_supported = _app_ctx.ctx.scope.capabilities.has_firmware_stim
 
         run_reported(self._show_firmware_offer, None, 'FIRMWARE_OFFER')
+
+        # None, the fans not known, draws no control: the bring-up already
+        # told why, and every fan member would refuse it.
+        fitted = caps.fans or ()
+        self.fan_on_off_fitted = Fan.ON_OFF in fitted
+        self.fan_pwm_fitted = Fan.PWM in fitted
+        if fitted:
+            self._read_fans()
+
+    # The on/off fan's speeds as the row's picker names them.
+    _FAN_SPEED_WORDS: typing.ClassVar[dict[FanSpeed, str]] = {
+        FanSpeed.HIGH: 'High',
+        FanSpeed.LOW: 'Low',
+        FanSpeed.OFF: 'Off',
+    }
+
+    def _read_fans(self) -> None:
+        """Ask the board how its fans are driven, then show its answer.
+
+        On the diagnostics executor, never the motion lane, which a home or a
+        run holds: read_fans answers off the lane, and the GUI thread does not
+        wait on the serial exchange.
+        """
+        ctx = _app_ctx.ctx
+        motion = ctx.scope.motion
+        read = {}
+        submit_reported(
+            lambda: read.update(state=motion.read_fans()),
+            lambda: self._show_fans(read.get('state')),
+            'FAN_READ',
+            lane=ctx.session.executor_bundle.diagnostics_executor,
+        )
+
+    def _show_fans(self, state) -> None:
+        """Show the fans as the board stated them; '--' where the read failed, whose
+        failure was reported."""
+        if state is None:
+            self.fan_on_off_text = '--'
+            self.fan_pwm_text = '--'
+            self.fans_text = 'The fans cool the electronics.'
+            return
+        if state.on_off_fan is not None:
+            self.fan_on_off_text = self._FAN_SPEED_WORDS[state.on_off_fan]
+        if state.pwm_fan_pct is not None:
+            self.fan_pwm_text = str(state.pwm_fan_pct)
+            show_on_slider(self.ids['pwm_fan_slider'], state.pwm_fan_pct)
+        self.fans_text = f'The fans cool the electronics. Tachometer: {state.tachometer_rpm} rpm'
+
+    def pick_on_off_fan(self, word: str) -> None:
+        """Set the on/off fan to the speed picked; the row then shows what the board states."""
+        ctx = _app_ctx.ctx
+        motion = ctx.scope.motion
+        speed = next(s for s, shown in self._FAN_SPEED_WORDS.items() if shown == word)
+        submit_reported(
+            lambda: motion.set_on_off_fan(speed),
+            self._read_fans,
+            'ON_OFF_FAN',
+            lane=ctx.motion_executor,
+        )
+
+    def pwm_fan_slider(self) -> None:
+        """Set the PWM fan to the percent the slider was released at."""
+        ctx = _app_ctx.ctx
+        motion = ctx.scope.motion
+        pct = int(self.ids['pwm_fan_slider'].value)
+        gui_logger.slider('PWM_FAN_PCT', pct)
+        submit_reported(
+            lambda: motion.set_pwm_fan_pct(pct),
+            self._read_fans,
+            'PWM_FAN_PCT',
+            lane=ctx.motion_executor,
+        )
 
     def _show_firmware_offer(self) -> None:
         """Show what an update of the LED board would install, as the session offers it.
@@ -453,6 +538,7 @@ kv = Builder.load_string(
 #:import LIVE_VIEW_FPS_LIMIT _lumascope.modules.settings_paths.LIVE_VIEW_FPS_LIMIT
 #:import CAPTURE_SHOWN_S_RANGE _lumascope.modules.settings_paths.CAPTURE_SHOWN_S_RANGE
 #:import VIDEO_MAX_FPS_LIMIT _lumascope.modules.settings_paths.VIDEO_MAX_FPS_LIMIT
+#:import PWM_PERCENT_RANGE _lumascope.lib.fans.PWM_PERCENT_RANGE
 #:import ACCELERATION_PCT_MIN _lumascope.modules.lumascope_api._constants.ACCELERATION_PCT_MIN
 #:import ACCELERATION_PCT_MAX _lumascope.modules.lumascope_api._constants.ACCELERATION_PCT_MAX
 
@@ -675,6 +761,89 @@ kv = Builder.load_string(
                     text_size: self.width, None
                     size_hint_y: None
                     height: '36dp' if root.firmware_status and root.firmware_offered else 0
+
+            # Full width, below the LED board's: a row for each fan the unit
+            # has. Each row collapses with its control when the unit lacks
+            # that fan, and the box when it has neither, so an invisible
+            # control cannot take a neighbor's click.
+            BoxLayout:
+                id: fan_box
+                orientation: 'vertical'
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(10), 0
+                BoxLayout:
+                    orientation: 'horizontal'
+                    size_hint_y: None
+                    height: '30dp' if root.fan_on_off_fitted else 0
+                    opacity: 1 if root.fan_on_off_fitted else 0
+                    disabled: not root.fan_on_off_fitted
+                    spacing: dp(6)
+                    Label:
+                        text: 'Fan'
+                        tooltip_text: 'The on/off fan, as the board drives it now.\\nThe setting is kept and set again at each start.'
+                        font_size: '12sp'
+                        halign: 'left'
+                        valign: 'middle'
+                        text_size: self.size
+                    PickSpinner:
+                        id: on_off_fan_spinner
+                        disabled: app.lock.run_lockout or not root.fan_on_off_fitted
+                        sync_height: True
+                        size_hint_x: None
+                        width: '100dp'
+                        text: root.fan_on_off_text
+                        values: list(root._FAN_SPEED_WORDS.values())
+                        font_size: '12sp'
+                        option_cls: 'SpinnerOption0'
+                        log_name: 'ON_OFF_FAN'
+                        on_pick: root.pick_on_off_fan(args[1])
+                BoxLayout:
+                    orientation: 'horizontal'
+                    size_hint_y: None
+                    height: '30dp' if root.fan_pwm_fitted else 0
+                    opacity: 1 if root.fan_pwm_fitted else 0
+                    disabled: not root.fan_pwm_fitted
+                    spacing: dp(6)
+                    Label:
+                        text: 'PWM Fan (%)'
+                        tooltip_text: 'The PWM fan, as the board drives it now.\\nThe setting is kept and set again at each start.'
+                        size_hint_x: None
+                        width: '80dp'
+                        font_size: '12sp'
+                        halign: 'left'
+                        valign: 'middle'
+                        text_size: self.size
+                    ModSlider:
+                        id: pwm_fan_slider
+                        disabled: app.lock.run_lockout or not root.fan_pwm_fitted
+                        min: PWM_PERCENT_RANGE[0]
+                        max: PWM_PERCENT_RANGE[1]
+                        value: PWM_PERCENT_RANGE[1]
+                        step: 1
+                        cursor_size: '20dp','20dp'
+                        cursor_image: build_file('data/icons/slider_cursor.png')
+                        value_track: True
+                        value_track_width: dp(5)
+                        on_release: root.pwm_fan_slider()
+                    TextInput:
+                        size_hint_x: None
+                        width: '40dp'
+                        multiline: False
+                        font_size: '12sp'
+                        padding: ['4dp', (self.height-self.line_height)/2]
+                        halign: 'right'
+                        text: root.fan_pwm_text
+                        readonly: True
+                Label:
+                    text: root.fans_text
+                    font_size: '11sp'
+                    halign: 'left'
+                    valign: 'top'
+                    text_size: self.width, None
+                    size_hint_y: None
+                    height: '24dp' if root.fan_on_off_fitted or root.fan_pwm_fitted else 0
+                    opacity: 1 if root.fan_on_off_fitted or root.fan_pwm_fitted else 0
 
             SectionHeader:
                 text: 'Camera'
