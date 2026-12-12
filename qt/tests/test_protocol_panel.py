@@ -17,6 +17,9 @@ import pytest
 
 from qt.testing import make_installation
 
+# The title a refused path is shown under, the refusal's type's.
+PATH_REFUSED_TITLE = 'Path Not Available'
+
 pytestmark = pytest.mark.slow
 
 REPORT_MARK = 'PROTOCOL_PANEL_REPORT '
@@ -198,23 +201,35 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         # Load brings the saved two steps back; New builds one BF step per well of the 96-well plate.
         assert report['steps_after_load'] == 2
         assert report['file_after_load'] == 'qt_protocol.tsv'
-        # New over unsaved changes asks first, holding the window, and
-        # the answer is recorded in Kivy's words (P23).
+        # An edit marks the name unsaved; the save above cleared it (P20).
+        assert report['file_after_edit'] == 'qt_protocol.tsv (unsaved changes)'
+        # New over unsaved changes asks Save, Don't Save or Cancel first,
+        # holding the window, the answer recorded in Kivy's words (P23).
+        # The buttons in the platform's order, which Qt sets by their roles.
         assert report['new_question'] == {
             'title': 'Unsaved Changes',
-            'buttons': ['Discard', 'Cancel'],
+            'buttons': sorted(['Save', "Don't Save", 'Cancel']),
             'holds': True,
         }
-        assert report['new_responses'] == ['Unsaved Changes=CONFIRM:Discard']
+        # A Save the API refuses is shown, and the protocol stays: no New ran.
+        assert report['refused_save_outcomes'] == [PATH_REFUSED_TITLE]
+        assert report['steps_after_refused_save'] == 2
+        assert report['file_after_refused_save'] == 'qt_protocol.tsv (unsaved changes)'
+        # Saved, the New then ran (the steps below).
+        assert report['saved_before_new'] is True
+        assert report['new_responses'] == [
+            'Unsaved Changes=CONFIRM:Save',
+            'Unsaved Changes=CONFIRM:Save',
+        ]
         assert report['steps_after_new'] == 96
         assert report['table_rows_after_new'] == 96
         # A new protocol's name box is blank, under Kivy's hint.
         assert report['file_after_new'] == ''
 
         # Nothing was refused but what the pass asked to be.
-        assert sorted(titles) == sorted(['No Channel Set to Acquire', 'Protocol Refused']), report[
-            'outcomes'
-        ]
+        assert sorted(titles) == sorted(
+            ['No Channel Set to Acquire', 'Protocol Refused', PATH_REFUSED_TITLE]
+        ), report['outcomes']
         assert installation.errors_log().count('[ERROR]') == 0, installation.errors_log()[-4000:]
     finally:
         installation.remove()

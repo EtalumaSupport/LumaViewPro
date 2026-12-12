@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The window's two questions, as Kivy's ``show_confirmation_popup`` and ``show_choice_popup``.
+"""The window's questions, as Kivy's ``show_confirmation_popup`` and ``show_choice_popup``, and Save, Don't Save or Cancel.
 
 Pins ``qt.questions``: each box holds the whole window (``qt.modality``), its
 decide-later or cancel button is the one Escape presses, and the showing, the
@@ -125,6 +125,55 @@ def test_a_choice_offers_not_now_and_records_the_choice_in_kivys_words(monkeypat
     _pump_until(app, lambda: len(answers) == 2)
     assert answers == [1, 'later']
     assert records[1:] == [('Turret Slot', 'LATER:Not Now'), ('closed', 'Turret Slot')]
+
+
+def test_a_save_question_offers_save_dont_save_and_cancel_and_greys_save_when_it_cannot(
+    monkeypatch,
+):
+    """Before unsaved work is lost: Save, Don't Save or Cancel, recorded in Kivy's words.
+
+    Save and Don't Save each run their own answer; Escape is the Cancel,
+    which runs neither; Save is greyed when the caller says it cannot save.
+    """
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    records = _records(monkeypatch)
+    answers: list[str] = []
+
+    def save_question(*, can_save: bool = True):
+        box = questions.ask_to_save(
+            None,
+            'Unsaved Changes',
+            'Save them first?',
+            on_save=lambda: answers.append('save'),
+            on_discard=lambda: answers.append('discard'),
+            can_save=can_save,
+        )
+        app.processEvents()
+        return box
+
+    box = save_question()
+    assert modality.holds(box)
+    assert sorted(b.text() for b in box.buttons()) == sorted(['Save', "Don't Save", 'Cancel'])
+    next(b for b in box.buttons() if b.text() == 'Save').click()
+    app.processEvents()
+    box = save_question()
+    next(b for b in box.buttons() if b.text() == "Don't Save").click()
+    app.processEvents()
+    assert answers == ['save', 'discard']
+
+    records.clear()
+    box = save_question()
+    QTest.keyClick(box, Qt.Key.Key_Escape)
+    # Escape animates its button's click, which lands after a short timer.
+    _pump_until(app, lambda: len(records) == 3)
+    assert answers == ['save', 'discard']
+    assert records[1:] == [('Unsaved Changes', 'CANCEL:Cancel'), ('closed', 'Unsaved Changes')]
+
+    box = save_question(can_save=False)
+    enabled = {b.text(): b.isEnabled() for b in box.buttons()}
+    assert enabled == {'Save': False, "Don't Save": True, 'Cancel': True}
+    box.reject()
+    app.processEvents()
 
 
 def test_a_question_closed_without_a_button_gives_its_cancel_or_later_once(monkeypatch):

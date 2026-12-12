@@ -12,7 +12,9 @@ host's reading owes one, is answered OK as a person does (an
 application-modal box left up holds the drive's every pump), closes three times as the title bar does
 (``request_close``), each with the Protocol panel's interval typed and still
 focused: a valid interval, answered Cancel; a refused one; and a refused one
-followed by a press on the panel's background, answered Exit, which closes.
+followed by a press on the panel's background. The installation remembers
+no protocol, so the panel's has no file: that close is answered Save, and its
+Save As cancelled, which stops it; then Don't Save, which closes.
 The close's question is the window's modal box, answered by pressing its
 button, its words recorded. It prints, on one
 line after the mark, what each close did.
@@ -32,15 +34,19 @@ _report: dict = {}
 
 
 def _drive(host, arguments) -> None:
-    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtCore import QPoint, Qt, QTimer
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QMessageBox
+    from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
     from qt.panels.protocol import ProtocolPanel
     from qt.tests.host_drive import Steps
 
     from _lumascope.modules import gui_logger, host_resources
 
+    # Qt's own file dialog, not macOS's save panel: a cancel ends Qt's
+    # dialog, where the panel's modal loop runs on after it is hidden. What
+    # the drive checks is the close's answer to a cancelled Save As.
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs)
     asked: list[str] = []
     # The answers as the interactions log records them.
     responses: list[str] = []
@@ -111,7 +117,25 @@ def _drive(host, arguments) -> None:
         )
         app.processEvents()
         host.request_close()
-        answer('Confirm Exit')
+        # The protocol has no file, so Save opens Save As; cancelled, it stops the close.
+        save_as: list[str] = []
+
+        def cancel_save_as() -> None:
+            for dialog in host.window.findChildren(QFileDialog):
+                if dialog.isVisible():
+                    save_as.append(dialog.windowTitle())
+                    dialog.reject()
+
+        QTimer.singleShot(0, cancel_save_as)
+        answer('Save')
+        _report['save_cancelled'] = {
+            'asked': list(asked),
+            'save_as': save_as,
+            'closing': host._closing_begun,
+        }
+        asked.clear()
+        host.request_close()
+        answer("Don't Save")
         _report['after_background'] = {'asked': list(asked), 'closing': host._closing_begun}
         _report['responses'] = responses
 

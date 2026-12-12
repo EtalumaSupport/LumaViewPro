@@ -168,13 +168,20 @@ def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved
     """A typed interval is committed before the close asks, and the question names the unsaved protocol.
 
     A refused interval stops the close and asks nothing; after a press on
-    the panel's background, a later input, the close goes ahead, as Kivy's.
+    the panel's background, a later input, the close asks Save, Don't Save
+    or Cancel: for a protocol with no file, a Save whose Save As is
+    cancelled stops it, and Don't Save closes.
     """
     import os
     import subprocess
     import sys
 
     installation = make_installation(prefix='lvp_qt_close_q_test_')
+    # No remembered protocol: the panel's has no file, so the close's Save is a Save As.
+    settings_path = installation.root / 'data' / 'settings.json'
+    settings = json.loads(settings_path.read_text())
+    settings['protocol']['filepath'] = ''
+    settings_path.write_text(json.dumps(settings, indent=2))
     try:
         environment = dict(os.environ)
         environment.pop('PYTHONPATH', None)
@@ -197,11 +204,16 @@ def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved
         valid = report['valid']
         assert valid['period_s'] == 240
         (words,) = valid['asked']
-        assert 'has changes that are not saved. Exiting discards them.' in words
+        assert 'has changes that are not saved.\n\nSave them before exiting?' in words
         assert valid['closing'] is False
         assert report['focused'] == [True, True, True]
 
         assert report['refused'] == {'asked': [], 'closing': False}
+
+        cancelled = report['save_cancelled']
+        assert len(cancelled['asked']) == 1
+        assert cancelled['save_as'] == ['Save Protocol As']
+        assert cancelled['closing'] is False
 
         after = report['after_background']
         assert len(after['asked']) == 1
@@ -209,7 +221,8 @@ def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved
         # The answers recorded in Kivy's words, as its confirmation popup records them.
         assert report['responses'] == [
             'Confirm Exit=CANCEL:Cancel',
-            'Confirm Exit=CONFIRM:Confirm Exit',
+            'Confirm Exit=CONFIRM:Save',
+            "Confirm Exit=CONFIRM:Don't Save",
         ]
         assert report['exit'] == 0
     finally:

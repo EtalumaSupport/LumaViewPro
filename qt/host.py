@@ -57,6 +57,7 @@ from qt.progress_dialog import hold_the_window
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.simulation import SimulatedScope
     from _lumascope.modules.operation import Operation
+    from qt.panels import Panel
 
 logger = logging.getLogger('LVP.qt.host')
 
@@ -346,21 +347,40 @@ class QtHost:
         if gui_request.refused_in_this_input():
             logger.info('[LVP Qt    ] close stopped: a typed edit was refused')
             return
-        unsaved = [text for panel in self.window.panels if (text := panel.unsaved_changes_text())]
+        # Each panel asked once: the protocol's answer writes it out.
+        unsaved = [
+            (panel, text) for panel in self.window.panels if (text := panel.unsaved_changes_text())
+        ]
         if unsaved:
-            logger.info(f'[LVP Qt    ] close requested with unsaved changes: {" ".join(unsaved)}')
+            logger.info(
+                f'[LVP Qt    ] close requested with unsaved changes: '
+                f'{" ".join(text for _panel, text in unsaved)}'
+            )
         session = self.session
         work = session.live_work.work
-        if work or unsaved:
-            told = []
-            if work:
-                told.append(
-                    'LumaViewPro is still doing:\n'
-                    + '\n'.join(f'- {work_item_text(item)}' for item in work)
-                    + '\n\nExiting stops a running protocol or recording, keeping what it '
-                    'captured, and lets the rest finish before LumaViewPro closes.'
-                )
-            told.extend(f'{text} Exiting discards them.' for text in unsaved)
+        told = []
+        if work:
+            told.append(
+                'LumaViewPro is still doing:\n'
+                + '\n'.join(f'- {work_item_text(item)}' for item in work)
+                + '\n\nExiting stops a running protocol or recording, keeping what it '
+                'captured, and lets the rest finish before LumaViewPro closes.'
+            )
+        if unsaved:
+            # Save and Don't Save both exit, so the work's words above hold
+            # whichever is chosen; only the protocol's fate is asked.
+            told.extend(text for _panel, text in unsaved)
+            saving = [panel for panel, _text in unsaved]
+            questions.ask_to_save(
+                self.window,
+                'Confirm Exit',
+                '\n\n'.join(told) + '\n\nSave them before exiting?',
+                on_save=lambda: self._save_each_then_close(saving, session),
+                on_discard=lambda: self._close(session),
+                can_save=not session.controls_lock.controls_locked,
+            )
+            return
+        if work:
             questions.ask(
                 self.window,
                 'Confirm Exit',
@@ -371,6 +391,14 @@ class QtHost:
             )
             return
         self._close(session)
+
+    def _save_each_then_close(self, panels: list[Panel], session: ScopeSession) -> None:
+        """Save each panel's unsaved changes in turn, then close; a save cancelled or refused stops the close."""
+        if not panels:
+            self._close(session)
+            return
+        first, rest = panels[0], panels[1:]
+        first.save_then(lambda: self._save_each_then_close(rest, session))
 
     def _close(self, session: ScopeSession) -> None:
         """The close itself, once nothing stops it or the person confirmed it."""

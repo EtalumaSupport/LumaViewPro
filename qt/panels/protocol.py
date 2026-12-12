@@ -116,6 +116,8 @@ class ProtocolPanel(Panel):
         self._in_flight = 0
         # The steps table is read again only when a change may have touched it.
         self._steps_dirty = True
+        # Whether the protocol has unsaved changes, as last read with its steps.
+        self._unsaved = False
         self._closed = False
 
         outer = QVBoxLayout(self)
@@ -494,19 +496,34 @@ class ProtocolPanel(Panel):
         name = 'The new protocol' if protocol.file_path is None else protocol.file_path.name
         return f'{name} has changes that are not saved.'
 
+    def save_then(self, then: Callable[[], None]) -> None:
+        """Save the protocol as Save does (Save As when it has no file), then ``then``; nothing more if the save is cancelled or refused."""
+        protocol = self.protocol
+        if protocol.file_path is not None:
+            path: str | None = str(protocol.file_path)
+        else:
+            path = self._choose_save_path()
+        if path is None:
+            return
+        self._save(protocol, path)
+        # A refused save is shown by its request, and what was asked does not run.
+        if gui_request.refused_in_this_input():
+            return
+        then()
+
     def _ask_before_replacing(self, replace: Callable[[], None]) -> None:
-        """Run ``replace``, a New or a Load, once the person agrees to lose unsaved changes."""
+        """Run ``replace``, a New or a Load, once unsaved changes are saved or the person chooses not to save them."""
         unsaved = self.unsaved_changes_text()
         if unsaved is None:
             replace()
             return
-        questions.ask(
+        questions.ask_to_save(
             self,
             'Unsaved Changes',
-            f'{unsaved} Discard them?',
-            'Discard',
-            'Cancel',
-            on_confirm=replace,
+            f'{unsaved} Save them first?',
+            on_save=lambda: self.save_then(replace),
+            on_discard=replace,
+            can_save=not self.session.controls_lock.controls_locked,
         )
 
     def _new_pressed(self) -> None:
@@ -544,6 +561,10 @@ class ProtocolPanel(Panel):
 
     def _load_pressed(self) -> None:
         gui_logger.button('FILE_CHOOSE_OPEN', 'context=load_protocol')
+        # Asked before the picker, as a desktop app asks before Open.
+        self._ask_before_replacing(self._choose_and_load)
+
+    def _choose_and_load(self) -> None:
         path, _filter = QFileDialog.getOpenFileName(
             self, 'Load Protocol', str(self.session.setting('live_folder')), 'Protocol (*.tsv)'
         )
@@ -551,7 +572,7 @@ class ProtocolPanel(Panel):
             gui_logger.select('FILE_CHOOSE', 'context=load_protocol canceled')
             return
         gui_logger.select('FILE_CHOOSE', f'context=load_protocol path={path}')
-        self._ask_before_replacing(lambda: self.load(path, navigate=True))
+        self.load(path, navigate=True)
 
     def load(self, path: str, *, navigate: bool) -> None:
         """Open the protocol at ``path`` through the Session and show it; ``navigate`` goes to its first step."""
@@ -638,6 +659,12 @@ class ProtocolPanel(Panel):
         gui_logger.button('FILE_SAVE_OPEN', 'context=saveas_protocol')
         # The protocol shown as the dialog opens is the one saved.
         protocol = self.protocol
+        path = self._choose_save_path()
+        if path is not None:
+            self._save(protocol, path)
+
+    def _choose_save_path(self) -> str | None:
+        """The file the person chose to save the protocol as; None when they cancelled."""
         dialog = QFileDialog(
             self, 'Save Protocol As', str(self.session.setting('live_folder')), 'Protocol (*.tsv)'
         )
@@ -645,10 +672,10 @@ class ProtocolPanel(Panel):
         dialog.setDefaultSuffix('tsv')
         if not dialog.exec() or not dialog.selectedFiles():
             gui_logger.select('FILE_SAVE', 'context=saveas_protocol canceled')
-            return
+            return None
         path = dialog.selectedFiles()[0]
         gui_logger.select('FILE_SAVE', f'context=saveas_protocol path={path}')
-        self._save(protocol, path)
+        return path
 
     def save(self, path: str) -> None:
         """Save the panel's protocol to ``path``, as Save As does once a file is chosen."""
@@ -838,11 +865,6 @@ class ProtocolPanel(Panel):
         if self._in_flight:
             return
         protocol = self.protocol
-        # A new protocol's box is blank, under its hint, as Kivy's.
-        name = protocol.file_path.name if protocol.file_path is not None else self._kept_name
-        if self.file_name.text() != name:
-            self.file_name.setText(name)
-            gui_logger.display('PROTOCOL_FILE', name)
         self.capture_root.show_text(protocol.file_name_prefix)
         for box, seconds, unit in (
             (self.period, protocol.period_s, 60),
@@ -861,7 +883,21 @@ class ProtocolPanel(Panel):
                 advisory = self.session.protocol_size_advisory(protocol)
                 self.advisory.setText('' if advisory is None else advisory.message)
                 self.advisory.setVisible(advisory is not None)
+            # Read only here, where a change may have touched the protocol:
+            # each read writes it out.
+            self._unsaved = protocol.has_unsaved_changes
+        self._draw_name()
         self._draw_pointer()
+
+    def _draw_name(self) -> None:
+        protocol = self.protocol
+        # A new protocol's box is blank, under its hint, as Kivy's, until it has changes.
+        name = protocol.file_path.name if protocol.file_path is not None else self._kept_name
+        if self._unsaved:
+            name = f'{name} (unsaved changes)'.lstrip()
+        if self.file_name.text() != name:
+            self.file_name.setText(name)
+            gui_logger.display('PROTOCOL_FILE', name)
 
     def _draw_labware(self) -> None:
         plate = self.session.labware_id

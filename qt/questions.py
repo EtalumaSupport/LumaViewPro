@@ -1,8 +1,9 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The window's two questions, as Kivy's ``show_confirmation_popup`` and ``show_choice_popup`` (``ui/notification_popup.py``).
+"""The window's questions, as Kivy's ``show_confirmation_popup`` and ``show_choice_popup`` (``ui/notification_popup.py``).
 
 Every question the window puts to a person is one of these: confirm or
-cancel, or one of several choices or decide later. Each holds the whole
+cancel; Save, Don't Save or Cancel; or one of several choices or decide
+later. Each holds the whole
 window, as Kivy's popup does, STOP alone live behind it (``qt.modality``),
 without blocking the event loop: the
 answer arrives through its callback. Each records its showing
@@ -67,6 +68,41 @@ def _box(
     return box
 
 
+def _confirm_or_cancel(
+    parent: QWidget | None,
+    title: str,
+    message: str,
+    confirms: Sequence[tuple[str, QMessageBox.ButtonRole, Callable[[], None], bool]],
+    cancel_text: str,
+    on_cancel: Callable[[], None] | None,
+) -> QMessageBox:
+    """Ask ``message`` with a button per confirm, each ``(words, role, on_confirm, enabled)``, and a cancel button."""
+    buttons: list[tuple[QAbstractButton, str, Callable[[], None]]] = []
+
+    def answered(button: QAbstractButton | None) -> None:
+        for confirm, words, on_confirm in buttons:
+            if button is confirm:
+                gui_logger.popup_response(title, f'CONFIRM:{words}')
+                on_confirm()
+                return
+        # Escape and the title bar's close are the cancel, so no close goes unanswered.
+        words = cancel_text if button is not None else _NO_BUTTON
+        gui_logger.popup_response(title, f'CANCEL:{words}')
+        if on_cancel is not None:
+            on_cancel()
+
+    box = _box(parent, title, message, answered)
+    for words, role, on_confirm, enabled in confirms:
+        confirm = box.addButton(words, role)
+        confirm.setEnabled(enabled)
+        buttons.append((confirm, words, on_confirm))
+    cancel = box.addButton(cancel_text, QMessageBox.ButtonRole.RejectRole)
+    box.setEscapeButton(cancel)
+    gui_logger.dialog(title, message)
+    box.show()
+    return box
+
+
 def ask(
     parent: QWidget | None,
     title: str,
@@ -77,26 +113,42 @@ def ask(
     on_cancel: Callable[[], None] | None = None,
 ) -> QMessageBox:
     """Ask ``message`` with a confirm and a cancel button; ``on_confirm`` or ``on_cancel`` runs with the answer."""
-    confirm: QAbstractButton | None = None
+    return _confirm_or_cancel(
+        parent,
+        title,
+        message,
+        [(confirm_text, QMessageBox.ButtonRole.AcceptRole, on_confirm, True)],
+        cancel_text,
+        on_cancel,
+    )
 
-    def answered(button: QAbstractButton | None) -> None:
-        if button is not None and button is confirm:
-            gui_logger.popup_response(title, f'CONFIRM:{confirm_text}')
-            on_confirm()
-            return
-        # Escape and the title bar's close are the cancel, so no close goes unanswered.
-        words = cancel_text if button is not None else _NO_BUTTON
-        gui_logger.popup_response(title, f'CANCEL:{words}')
-        if on_cancel is not None:
-            on_cancel()
 
-    box = _box(parent, title, message, answered)
-    confirm = box.addButton(confirm_text, QMessageBox.ButtonRole.AcceptRole)
-    cancel = box.addButton(cancel_text, QMessageBox.ButtonRole.RejectRole)
-    box.setEscapeButton(cancel)
-    gui_logger.dialog(title, message)
-    box.show()
-    return box
+def ask_to_save(
+    parent: QWidget | None,
+    title: str,
+    message: str,
+    on_save: Callable[[], None],
+    on_discard: Callable[[], None],
+    *,
+    can_save: bool,
+) -> QMessageBox:
+    """Ask Save, Don't Save or Cancel before unsaved work is lost, as a desktop app asks; Cancel runs nothing.
+
+    Recorded ``CONFIRM:Save``, ``CONFIRM:Don't Save`` or ``CANCEL:Cancel``.
+    Save is greyed when ``can_save`` is False, as the panel's own Save is
+    while a run holds the scope, leaving Don't Save and Cancel.
+    """
+    return _confirm_or_cancel(
+        parent,
+        title,
+        message,
+        [
+            ('Save', QMessageBox.ButtonRole.AcceptRole, on_save, can_save),
+            ("Don't Save", QMessageBox.ButtonRole.DestructiveRole, on_discard, True),
+        ],
+        'Cancel',
+        None,
+    )
 
 
 def ask_choice(

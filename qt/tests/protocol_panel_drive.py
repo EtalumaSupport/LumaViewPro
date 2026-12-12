@@ -317,25 +317,56 @@ def main() -> None:
         pump_until(lambda: False, 3.0)
 
         # New on the 96-well plate with BF acquiring: a step per well. A
-        # period typed first leaves the protocol unsaved, so New asks.
+        # period typed first leaves the protocol unsaved, marked on its name, so New asks.
         type_into(panel.period, '4')
+        pump_until(settled, 10)
+        report['file_after_edit'] = panel.file_name.text()
         responses: list[str] = []
         real_response = gui_logger.popup_response
         gui_logger.popup_response = lambda title, response: (
             responses.append(f'{title}={response}'),
             real_response(title, response),
         )
-        panel.new_button.click()
-        asked = modality.held_by()
-        report['new_question'] = None
-        if asked is not None:
-            report['new_question'] = {
+
+        def answer_new(words: str) -> dict | None:
+            """Press New and answer its question with ``words``; what the question showed."""
+            panel.new_button.click()
+            asked = modality.held_by()
+            if asked is None:
+                return None
+            shown = {
                 'title': asked.text(),
-                'buttons': [button.text() for button in asked.buttons()],
+                'buttons': sorted(button.text() for button in asked.buttons()),
                 'holds': modality.holds(asked),
             }
-            discard = next(b for b in asked.buttons() if b.text() == 'Discard')
-            discard.click()
+            from PySide6.QtCore import Qt
+            from PySide6.QtTest import QTest
+
+            # Pressed through the box's window, as a person's press arrives:
+            # each answer is an input of its own, so a refusal is this answer's.
+            button = next(b for b in asked.buttons() if b.text() == words)
+            QTest.mouseClick(
+                asked.windowHandle(),
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+                button.mapTo(asked, button.rect().center()),
+            )
+            return shown
+
+        # Save, with a folder where the protocol's file is: the API refuses
+        # the save, so the protocol stays and no New runs.
+        saved.unlink()
+        saved.mkdir()
+        outcomes_before = len(report['outcomes'])
+        report['new_question'] = answer_new('Save')
+        pump_until(settled, 20)
+        report['refused_save_outcomes'] = [o['title'] for o in report['outcomes'][outcomes_before:]]
+        report['steps_after_refused_save'] = panel.protocol.num_steps
+        report['file_after_refused_save'] = panel.file_name.text()
+        saved.rmdir()
+        # Save, the file writable again: the protocol is saved, then the New goes ahead.
+        answer_new('Save')
+        report['saved_before_new'] = saved.is_file()
         report['new_responses'] = responses
         pump_until(settled, 60)
         report['steps_after_new'] = panel.protocol.num_steps

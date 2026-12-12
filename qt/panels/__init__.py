@@ -189,6 +189,15 @@ class Panel(QWidget):
         """
         return None
 
+    def save_then(self, then: Callable[[], None]) -> None:
+        """Save what ``unsaved_changes_text`` names, as the panel's own Save does, then ``then``; on the UI thread.
+
+        Asked when the person answers Save to the close's question. A save
+        the person cancels or the API refuses runs nothing more, so the
+        close does not go on. The default has nothing to save.
+        """
+        then()
+
     def close_panel(self) -> None:
         """Called once, on the UI thread, as the window closes, before the session shuts down.
 
