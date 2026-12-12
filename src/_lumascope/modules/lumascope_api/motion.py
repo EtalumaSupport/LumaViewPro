@@ -2259,7 +2259,10 @@ class MotionAPI:
         Composition wiring for ``Lumascope.initialize``, on a scope whose
         motor controller is connected, before any host serves: the bodies,
         never the guarded setters. A fan with no choice stored is left as
-        the board started it. Each problem is kept on the motor part of the
+        the board started it. A controller whose firmware drives no fan (every
+        firmware before 5.0) has no fans to the person: nothing is set,
+        recorded or told, and the stored choices are kept for a board that
+        drives them. Each problem is kept on the motor part of the
         bring-up record and told once: fans the board would not state
         (``'fans_unread'``, the choices kept, since which fans the unit has
         is not known); a choice the board refused (``'fan_not_set'``, the
@@ -2268,6 +2271,8 @@ class MotionAPI:
         told (``FanOffNotice``), so a person learns at each start that the
         fan is off.
         """
+        if not isinstance(self._driver, DrivesFans):
+            return
         fitted = self._scope.capabilities.fans
         if fitted is None:
             fault = self._driver.fans_at_connect

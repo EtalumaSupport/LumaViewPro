@@ -177,12 +177,19 @@ def test_a_board_that_would_not_state_its_fans_is_up_and_refuses_every_fan_comma
     assert refused == dict.fromkeys(('read', 'on/off', 'pwm'), 'fans_not_known')
 
 
-def test_a_board_whose_firmware_drives_no_fan_has_none_and_refuses_naming_the_fan(
-    tmp_path, closing
+def test_a_board_whose_firmware_drives_no_fan_has_none_says_nothing_and_keeps_the_choices(
+    tmp_path, closing, centre_posts
 ):
-    """The field firmware's board (the fast tier's simulated one) drives no fan."""
+    """The field firmware's board (the fast tier's simulated one) drives no
+    fan: a person is told nothing of fans at bring-up, the stored choices are
+    kept for a board that drives them, and a fan command is refused naming
+    the fan."""
     session = ScopeSession.create(
-        complete_settings(microscope='LS850', live_folder=str(tmp_path)),
+        complete_settings(
+            microscope='LS850',
+            live_folder=str(tmp_path),
+            motion={'fan': {'on_off': 'off', 'pwm_pct': 30}},
+        ),
         simulate=True,
         warn_pre_release=False,
     )
@@ -190,7 +197,12 @@ def test_a_board_whose_firmware_drives_no_fan_has_none_and_refuses_naming_the_fa
     motion = session.scope.motion
 
     assert session.scope.capabilities.fans == ()
-    assert motion.on_off_fan is None
+    assert (motion.on_off_fan, motion.pwm_fan_pct) == (FanSpeed.OFF, 30)
+    told = {post.reason for post in centre_posts}
+    assert not told & {FanAbsentNotice.reason, FanOffNotice.reason}, told
+    assert not [
+        s for s in session.bring_up_record.substitutions if s.setting.startswith('motion.fan')
+    ]
     with pytest.raises(HardwareCommandRefusedError) as refused:
         motion.read_fans()
     assert (refused.value.reason, refused.value.missing.part) == (
