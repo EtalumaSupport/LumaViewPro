@@ -1107,8 +1107,8 @@ Route: `GET /api/v1/channel_settings`.
 
 `channel`'s settings, every one, as `set_channel_settings` writes them.
 
-A setting the channel does not carry reads None (stimulation on a
-transmitted channel). On a scope with no Z axis `autofocus` reads
+A setting the channel does not carry reads None (the composite
+threshold on a transmitted channel). On a scope with no Z axis `autofocus` reads
 False, as a run and a protocol build read it; the stored setting is
 not changed.
 
@@ -3124,11 +3124,6 @@ def set_channel_settings(
     display_color: str | None = NOT_THIS_FIELD,
     composite_brightness_threshold_pct: float = NOT_THIS_FIELD,
     video_duration_s: float = NOT_THIS_FIELD,
-    stim_enabled: bool = NOT_THIS_FIELD,
-    stim_illumination_ma: float = NOT_THIS_FIELD,
-    stim_frequency_hz: float = NOT_THIS_FIELD,
-    stim_pulse_width_ms: float = NOT_THIS_FIELD,
-    stim_pulse_count: int = NOT_THIS_FIELD,
 ) -> ChannelSettings
 ```
 
@@ -3154,7 +3149,7 @@ value the camera or the LED refuses is not stored and the earlier
 one stays. `auto_gain` False named with a gain or an exposure
 means those values, the loop off; named alone, it keeps what the
 loop reached (the lock, read by `channel_auto_gain_lock`).
-Setting a channel to acquire stops it stimulating. While a run or a
+While a run or a
 diagnostic holds the scope the values are stored only and put on at
 its end; while a home holds it, a value the shown channel's camera
 or LED would take is refused.
@@ -3174,11 +3169,6 @@ or LED would take is refused.
 - `display_color`: The channel's color as `'#rrggbb'`; None, the catalog's.
 - `composite_brightness_threshold_pct`: The brightness, as a percentage of full scale, below which the channel's pixels add nothing to a composite.
 - `video_duration_s`: How long a video step of the channel records, in s.
-- `stim_enabled`: The channel stimulates.
-- `stim_illumination_ma`: The stimulation's LED current, in mA.
-- `stim_frequency_hz`: The stimulation's pulse rate, in Hz.
-- `stim_pulse_width_ms`: Each stimulation pulse's length, in ms.
-- `stim_pulse_count`: How many pulses a stimulation gives.
 
 **Returns**
 
@@ -3187,7 +3177,7 @@ The channel's settings as stored once the write is done, the lock's values and t
 **Raises**
 
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel; `'gain_range_inverted'`, `auto_gain` True while the stored auto-gain range has its minimum gain above its maximum.
-- `SettingRefusedError`: `'not_offered'`, a field this channel does not carry, a control it does not offer (stimulation on a channel that does not stimulate, False Color on transmitted light), its read None; `'wrong_kind'` or `'out_of_range'`, a value its setting does not take, a focus that is not finite among them. The sentence names the field as it was passed (`Ex405's composite_brightness_threshold_pct`); `path` is the setting's (`Ex405.composite_brightness_threshold`).
+- `SettingRefusedError`: `'not_offered'`, a field this channel does not carry, a control it does not offer (False Color on transmitted light), its read None; `'wrong_kind'` or `'out_of_range'`, a value its setting does not take, a focus that is not finite among them. The sentence names the field as it was passed (`Ex405's composite_brightness_threshold_pct`); `path` is the setting's (`Ex405.composite_brightness_threshold`).
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved.
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope does not have `channel` and the write sets it to acquire, turns its auto-gain on or saves its focus; `'scope_held'`, as described above, or the write is the shown channel's illumination, its LED is lit at 0 mA, the value is above 0 mA, and a manual recording runs (a recording keeps the light it started under). Nothing is stored.
 - `CameraSettingFailedError`: the shown channel's camera did not take its gain, exposure or auto-gain, `'camera_rejected'`, it refused one or its driver raised from the write (chained), or `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; or `'camera_read_failed'`, a gain or exposure, on any channel, while the camera's gain and exposure range is unread, naming them, none sent. Nothing is stored.
@@ -11249,8 +11239,8 @@ Read from the session (`ScopeSession.channel_settings`), every field
 is the channel's stored value; None is that value where the setting
 takes None (`acquire` nothing, `focus_z_um` never saved,
 `display_color` no override), and None for a setting the
-channel does not carry (stimulation is a fluorescence channel's; the
-composite threshold a fluorescence or luminescence channel's).
+channel does not carry (the composite threshold is a fluorescence or
+luminescence channel's).
 
 As a Layer Settings row (`Protocol.channel_settings`), a field is None
 where its cell is blank, where a row inferred from the channel's first
@@ -11258,7 +11248,7 @@ step cannot supply it, and for every field the row has no column for
 (`focus_z_um` onwards): applied, the channel keeps what it holds.
 
 A field's range is its setting's row in the reference's Settings table
-(`stim_frequency_hz` is `<channel>.stim_frequency_hz`); a value
+(`gain_db` is `<channel>.gain_db`); a value
 outside it is refused where it is written.
 
 **Fields**
@@ -11274,11 +11264,6 @@ outside it is refused where it is written.
 - <a id="ChannelSettings.frames_summed"></a>`frames_summed`: `int | None = None` -- How many frames a capture sums.
 - <a id="ChannelSettings.gain_db"></a>`gain_db`: `float | None = None` -- The camera gain, in dB.
 - <a id="ChannelSettings.illumination_ma"></a>`illumination_ma`: `float | None = None` -- The LED current, in mA.
-- <a id="ChannelSettings.stim_enabled"></a>`stim_enabled`: `bool | None = None` -- The channel stimulates.
-- <a id="ChannelSettings.stim_frequency_hz"></a>`stim_frequency_hz`: `float | None = None` -- The stimulation's pulse rate, in Hz.
-- <a id="ChannelSettings.stim_illumination_ma"></a>`stim_illumination_ma`: `float | None = None` -- The stimulation's LED current, in mA.
-- <a id="ChannelSettings.stim_pulse_count"></a>`stim_pulse_count`: `int | None = None` -- How many pulses a stimulation gives.
-- <a id="ChannelSettings.stim_pulse_width_ms"></a>`stim_pulse_width_ms`: `float | None = None` -- Each stimulation pulse's length, in ms.
 - <a id="ChannelSettings.video_duration_s"></a>`video_duration_s`: `float | None = None` -- How long a video step of the channel records, in s.
 
 <a id="ChannelSliders"></a>
@@ -13371,7 +13356,6 @@ tuple.
 - <a id="ScopeCapabilities.camera_supports_line_noise_reduction"></a>`camera_supports_line_noise_reduction`: `bool | None = False` -- True when the camera has the line-noise-reduction filter, which smooths horizontal stripes. None when the probe failed as the camera came up: whether the camera has it is not known, the saved setting is kept unapplied, and a write probes the camera live.
 - <a id="ScopeCapabilities.camera_timestamp_tick_hz"></a>`camera_timestamp_tick_hz`: `int | None` -- The rate of the camera's frame timestamp clock in Hz, or None for a camera whose frames carry no timestamp.
 - <a id="ScopeCapabilities.frame_rules"></a>`frame_rules`: `Mapping[FrameValiditySource, FrameRule] = ...` -- For each frame-validity source, the frames a change of it waits before a frame counts, on every camera: the largest count the record measured for the source over the microscopes the camera was measured on, with the run and microscope in its `provenance`, else the shipped count with none. Read once at bring-up from the camera's timing record.
-- <a id="ScopeCapabilities.has_firmware_stim"></a>`has_firmware_stim`: `bool = False` -- True when the LED firmware runs a stimulation pulse train itself (LED firmware 3.0.8 and later). Paced from the host, a pulse under about 20 ms is unreliable, since the USB bridge batches back-to-back writes; the firmware's train keeps its edges to under a microsecond.
 - <a id="ScopeCapabilities.has_focus"></a>`has_focus`: `bool` -- True when `axes` holds Z.
 - <a id="ScopeCapabilities.has_turret"></a>`has_turret`: `bool` -- Whether this scope has a turret: T in `axes` when the motor board came up, else the declared model's. A turret scope whose board did not come up has a turret in an unknown slot.
 - <a id="ScopeCapabilities.has_xy_stage"></a>`has_xy_stage`: `bool` -- True when `axes` holds X and Y.
@@ -18368,7 +18352,6 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.show_step_locations"></a>`show_step_locations` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | The GUI's stage map marks the loaded protocol's step positions. |
 | <a id="setting.protocol_led_on"></a>`protocol_led_on` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | Going to a protocol step lights the step's channel at its current, on the step's first visit; off leaves every channel dark. A run is not changed. |
 | <a id="setting.keep_led_between_steps"></a>`keep_led_between_steps` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | A run keeps the LED lit across a move when the next capture uses the same channel; off for an autofocus scan. |
-| <a id="setting.stimulation_enabled"></a>`stimulation_enabled` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | The GUI shows the stimulation controls on the fluorescence channels, on a board whose firmware stimulates. |
 | <a id="setting.lvp_lock_port"></a>`lvp_lock_port` | `43101` | number | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | The local port the single-instance lock holds, so one program at a time drives a scope from this installation; read before the settings are prepared. |
 | <a id="setting.rest_api.enabled"></a>`rest_api.enabled` | `false` | bool | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | Whether the GUI serves the REST API beside its window. |
 | <a id="setting.rest_api.port"></a>`rest_api.port` | `8000` | number | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | The TCP port the REST server listens on. |
@@ -18386,8 +18369,3 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.channel.video_duration_s"></a>`<channel>.video_duration_s` | BF, PC, DF, Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `5` | number | above 0 and at most 3600 | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.video_duration_s`](#ChannelSettings.video_duration_s) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
 | <a id="setting.channel.false_color"></a>`<channel>.false_color` | Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `true` | bool | true or false | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.false_color`](#ChannelSettings.false_color) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
 | <a id="setting.channel.composite_brightness_threshold_pct"></a>`<channel>.composite_brightness_threshold_pct` | Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `50` | number | between 0 and 100 | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.composite_brightness_threshold_pct`](#ChannelSettings.composite_brightness_threshold_pct) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
-| <a id="setting.channel.stim_enabled"></a>`<channel>.stim_enabled` | Ex405, Ex488, Ex550, Ex589, Ex640 `false` | bool | true or false | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.stim_enabled`](#ChannelSettings.stim_enabled) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
-| <a id="setting.channel.stim_illumination_ma"></a>`<channel>.stim_illumination_ma` | Ex405, Ex488, Ex550, Ex589, Ex640 `100` | number | at least 0 | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.stim_illumination_ma`](#ChannelSettings.stim_illumination_ma) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
-| <a id="setting.channel.stim_frequency_hz"></a>`<channel>.stim_frequency_hz` | Ex405, Ex488, Ex550, Ex589, Ex640 `1` | number | between 0.5 and 6 | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.stim_frequency_hz`](#ChannelSettings.stim_frequency_hz) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
-| <a id="setting.channel.stim_pulse_width_ms"></a>`<channel>.stim_pulse_width_ms` | Ex405, Ex488, Ex550, Ex589, Ex640 `10` | number | between 5 and 25 | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.stim_pulse_width_ms`](#ChannelSettings.stim_pulse_width_ms) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
-| <a id="setting.channel.stim_pulse_count"></a>`<channel>.stim_pulse_count` | Ex405, Ex488, Ex550, Ex589, Ex640 `100` | number | a whole number between 1 and 300 | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.stim_pulse_count`](#ChannelSettings.stim_pulse_count) | [`channel_settings`](#ScopeSession.channel_settings) | -- |

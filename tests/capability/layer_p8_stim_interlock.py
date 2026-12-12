@@ -1,67 +1,51 @@
-"""P8: the stim/acquire interlock -- can a headless caller construct the
-combination the GUI makes unrepresentable (stim enabled AND acquire set)?
+"""P8: the stim/acquire interlock -- can a headless caller store a channel that
+both acquires and stimulates?
 
-Two voids, both measured by running the pair through the API:
-  * nothing below ui/ refuses the pair -- it is stored, assembled, built into
-    a protocol, accepted by prepare() and run to completion;
-  * nothing below ui/ executes stimulation at all.
-Stimulation is not available in the GUI either until the new firmware ships
-(Eric, 2026-09-21), so the second void is expected to stay open until then.
+The Session makes the pair unrepresentable in both orders: setting a channel
+to acquire stops it stimulating, and turning its stimulation on stops it
+acquiring, each in the same write. Measured through the API, as a script
+writes.
+
+One void stays: nothing below ui/ executes stimulation at all. Stimulation is
+not available in the GUI either until the new firmware ships (Eric,
+2026-09-21), so it is expected to stay open until then.
 """
 
-import pathlib
 import sys
-import time
 import traceback
 import harness
-from tests.stock_channels import LED0, LED1
+from tests.stock_channels import LED0
 
 s, live = harness.make_session('p8', home=True)
 try:
-    from _lumascope.modules import config_helpers
-
     lay = LED0
     s.set_setting('stimulation_enabled', True)
-    s.set_channel_settings(lay, acquire='image')
-    s.set_channel_settings(lay, stim_enabled=True)  # the GUI forbids this pair
-    s.set_channel_settings(LED1, acquire='image')
-    snap = s.settings_snapshot[lay]
-    print(f'1: stored pair -> acquire={snap["acquire"]!r} stim_enabled={snap["stim_enabled"]!r}')
-    print('2: session.get_channel_configs:', s.get_channel_configs([lay])[lay]['acquire'])
-    cfg = config_helpers.get_composite_capture_config_from_settings(
-        s.settings_snapshot, s.scope.objective_helper, position=s.plate_position
-    )
-    proto = s.scope.protocols.create_protocol(input_config=cfg)
-    steps = proto.steps()
-    row = steps[steps['channel'] == lay]
-    harness.check('a script can build a protocol from settings holding the pair', len(row) > 0)
-    _acq = row['Acquire'].iloc[0] if len(row) else None
-    # A protocol carries no stimulation: the step states its capture alone.
-    print(f'4: protocol step for {lay} -> Acquire={_acq!r}')
 
-    # run it and see whether prepare() refuses the illegal pair
-    s.scope.motion.home('ALL')
-    time.sleep(2)
-    s.scope.imaging.enable_streaming()
-    runner = s.protocol_runner
-    refused = False
-    try:
-        run = runner.start_composite(parent_dir=pathlib.Path(live) / 'C')
-        print('5: prepare()/start_composite with the illegal pair -> ACCEPTED')
-        print('5: outcome', run.result(timeout=180).status)
-    except Exception as e:
-        refused = True
-        print('5: REFUSED', type(e).__name__, e)
-    harness.void(
-        'prepare() refuses a layer set to both acquire and stimulate',
-        refused,
-        'the interlock lives only in the GUI; the API accepts and runs the pair',
+    s.set_channel_settings(lay, acquire='image')
+    s.set_channel_stimulation(lay, stim_enabled=True)
+    snap = s.settings_snapshot[lay]
+    print(
+        f'1: acquire, then stimulate -> acquire={snap["acquire"]!r} stim_enabled={snap["stim_enabled"]!r}'
+    )
+    harness.check(
+        'turning stimulation on stops the channel acquiring',
+        (snap['acquire'], snap['stim_enabled']) == (None, True),
+    )
+
+    s.set_channel_settings(lay, acquire='image')
+    snap = s.settings_snapshot[lay]
+    print(
+        f'2: stimulate, then acquire -> acquire={snap["acquire"]!r} stim_enabled={snap["stim_enabled"]!r}'
+    )
+    harness.check(
+        'setting the channel to acquire stops it stimulating',
+        (snap['acquire'], snap['stim_enabled']) == ('image', False),
     )
 
     executors = [
         m for m in ('fire_stim', 'run_stim', 'stimulate') if hasattr(s.scope.illumination, m)
     ]
-    print('6: any stim EXECUTOR below ui/?', executors or 'NONE')
+    print('3: any stim EXECUTOR below ui/?', executors or 'NONE')
     harness.void(
         'a stimulation executor exists below ui/',
         bool(executors),

@@ -1094,6 +1094,10 @@ def _settings_table() -> str:
     rows, by_channel_key = [], collections.defaultdict(list)
     for path, shipped in settings_paths._leaf_paths(shipped_template()):
         channel, _, key = path.partition('.')
+        if path in settings_paths.UNPUBLISHED_SETTINGS or (
+            channel in channels and f'*.{key}' in settings_paths.UNPUBLISHED_SETTINGS
+        ):
+            continue
         if channel in channels:
             by_channel_key[key].append((channel, shipped))
             continue

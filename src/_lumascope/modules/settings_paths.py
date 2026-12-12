@@ -162,6 +162,21 @@ PREFERENCES: typing.Final[frozenset[str]] = frozenset(
     }
 )
 
+# A setting stored, ranged and written as any other but not published: the
+# reference's settings table has no row for it. Stimulation's, kept for the
+# GUI's controls until stimulation returns in the shape its re-add gives it.
+# ``*`` stands for any channel.
+UNPUBLISHED_SETTINGS: typing.Final[frozenset[str]] = frozenset(
+    {
+        'stimulation_enabled',
+        '*.stim_enabled',
+        '*.stim_illumination_ma',
+        '*.stim_frequency_hz',
+        '*.stim_pulse_width_ms',
+        '*.stim_pulse_count',
+    }
+)
+
 # A switch: its kind, true or false, is its whole range. ``*`` stands for
 # any channel.
 KIND_IS_THE_RANGE: typing.Final[frozenset[str]] = frozenset(
@@ -758,7 +773,7 @@ def refused_channel_values(
     The one table of channel ranges, read for values that are not yet in the
     settings: a protocol step's, or its Layer Settings row's. ``values``
     maps a ranged number under the channel (``'exposure_ms'``,
-    ``'video_duration_s'``, ``'stim_frequency_hz'``) to its value. The
+    ``'video_duration_s'``) to its value. The
     rule is the channel's whatever ``channel`` names, so a step whose color is
     no channel is still judged; ``channel`` names the refusal's path. No
     hardware limit is judged: a value past one is clamped where it is

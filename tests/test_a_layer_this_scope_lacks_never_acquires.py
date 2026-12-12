@@ -199,7 +199,7 @@ def test_an_update_from_a_layer_that_stimulates_and_acquires_nothing_is_refused(
     ls850.add_step(protocol)
     before = protocol.steps()
     ls850.set_channel_settings(LED0, acquire=None)
-    ls850.set_channel_settings(LED0, stim_enabled=True)
+    ls850.set_channel_stimulation(LED0, stim_enabled=True)
 
     with pytest.raises(ProtocolRunRefusedError) as refused:
         ls850.update_step(protocol, 0, channel=LED0)

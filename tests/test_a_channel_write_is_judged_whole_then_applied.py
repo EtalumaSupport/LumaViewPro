@@ -154,7 +154,7 @@ class TestALoadedLayerIsAppliedLikeAnyWrite:
 
     def test_a_layer_that_acquires_stops_its_channel_stimulating(self, session):
         # OP-64: one channel does not capture and stimulate at once.
-        session.set_channel_settings(STIM_CHANNEL, stim_enabled=True)
+        session.set_channel_stimulation(STIM_CHANNEL, stim_enabled=True)
 
         session.apply_channel_settings(_layers(**{STIM_CHANNEL: _row()}))
 

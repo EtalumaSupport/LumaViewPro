@@ -143,10 +143,12 @@ class ChannelControl(BoxLayout):
         field: str,
         cast=float,
         lane=None,
+        stimulation=False,
     ) -> bool:
         """Hand a typed channel value to the settings writer; True when the store changed.
 
-        Parses the text and writes it through ``set_channel_settings``. The Session
+        Parses the text and writes it through ``set_channel_settings``, or a
+        stimulation setting through ``set_channel_stimulation``. The Session
         decides what is stored: it refuses a value outside the setting's range,
         telling the person, and stores a value past the hardware's limit (a
         gain, exposure, illumination or sum) at the limit, telling the person
@@ -165,6 +167,8 @@ class ChannelControl(BoxLayout):
                 that lane: the write runs there and the box shows the store
                 once it has, and this answers False, the store not yet read.
                 None for a setting that is stored only, written here.
+            stimulation: ``field`` is a stimulation setting, which
+                ``set_channel_stimulation`` writes.
         """
         settings = _app_ctx.ctx.settings
 
@@ -230,8 +234,10 @@ class ChannelControl(BoxLayout):
             )
             return False
 
+        session = _app_ctx.ctx.session
+        write = session.set_channel_stimulation if stimulation else session.set_channel_settings
         run_reported(
-            lambda: _app_ctx.ctx.session.set_channel_settings(self.channel, **{field: raw}),
+            lambda: write(self.channel, **{field: raw}),
             show_stored,
             record_name,
         )
@@ -487,19 +493,19 @@ class ChannelControl(BoxLayout):
         logger.info('[LVP Main  ] ChannelControl.stim_freq_slider()')
         frequency = self.ids['stim_freq_slider'].value
         gui_logger.slider(f'STIM_FREQ_{self.channel}', frequency)
-        _app_ctx.ctx.session.set_channel_settings(self.channel, stim_frequency_hz=frequency)
+        _app_ctx.ctx.session.set_channel_stimulation(self.channel, stim_frequency_hz=frequency)
 
     def stim_pulse_count_slider(self):
         logger.info('[LVP Main  ] ChannelControl.stim_pulse_count_slider()')
         pulse_count = int(self.ids['stim_pulse_count_slider'].value)
         gui_logger.slider(f'STIM_PULSE_COUNT_{self.channel}', pulse_count)
-        _app_ctx.ctx.session.set_channel_settings(self.channel, stim_pulse_count=pulse_count)
+        _app_ctx.ctx.session.set_channel_stimulation(self.channel, stim_pulse_count=pulse_count)
 
     def stim_pulse_width_slider(self):
         logger.info('[LVP Main  ] ChannelControl.stim_pulse_width_slider()')
         pulse_width = int(self.ids['stim_pulse_width_slider'].value)
         gui_logger.slider(f'STIM_PULSE_WIDTH_{self.channel}', pulse_width)
-        _app_ctx.ctx.session.set_channel_settings(self.channel, stim_pulse_width_ms=pulse_width)
+        _app_ctx.ctx.session.set_channel_stimulation(self.channel, stim_pulse_width_ms=pulse_width)
 
     def stim_freq_text(self):
         logger.info('[LVP Main  ] ChannelControl.stim_freq_text()')
@@ -507,6 +513,7 @@ class ChannelControl(BoxLayout):
             'stim_freq_text',
             'stim_freq_slider',
             'stim_frequency_hz',
+            stimulation=True,
         )
 
     def stim_pulse_count_text(self):
@@ -516,6 +523,7 @@ class ChannelControl(BoxLayout):
             'stim_pulse_count_slider',
             'stim_pulse_count',
             cast=int,
+            stimulation=True,
         )
 
     def stim_pulse_width_text(self):
@@ -525,13 +533,16 @@ class ChannelControl(BoxLayout):
             'stim_pulse_width_slider',
             'stim_pulse_width_ms',
             cast=int,
+            stimulation=True,
         )
 
     def stim_ill_slider(self):
         logger.info('[LVP Main  ] ChannelControl.stim_ill_slider()')
         illumination = round(self.ids['stim_ill_slider'].value)
         gui_logger.slider(f'STIM_ILL_{self.channel}', illumination)
-        _app_ctx.ctx.session.set_channel_settings(self.channel, stim_illumination_ma=illumination)
+        _app_ctx.ctx.session.set_channel_stimulation(
+            self.channel, stim_illumination_ma=illumination
+        )
         new_text = str(illumination)
         if self.ids['stim_ill_text'].text != new_text:
             self.ids['stim_ill_text'].text = new_text
@@ -543,6 +554,7 @@ class ChannelControl(BoxLayout):
             'stim_ill_slider',
             'stim_illumination_ma',
             cast=int,
+            stimulation=True,
         )
 
     def false_color(self):
@@ -589,13 +601,12 @@ class ChannelControl(BoxLayout):
         logger.info('[LVP Main  ] ChannelControl.update_stim_enable()')
         enabled = self.ids['stim_enable_btn'].active
         gui_logger.toggle(f'STIM_{self.channel}', enabled)
-        # One write: a channel that stimulates captures nothing.
+        # The Session stops the channel acquiring when it stimulates; the
+        # acquire switch is drawn off to match.
+        ctx.session.set_channel_stimulation(self.channel, stim_enabled=enabled)
         if enabled:
-            ctx.session.set_channel_settings(self.channel, acquire=None, stim_enabled=True)
             self.ids['acquire_none'].active = True
             self.ids['acquire_none'].state = 'down'
-        else:
-            ctx.session.set_channel_settings(self.channel, stim_enabled=False)
 
         self.update_stim_controls_visibility()
 
