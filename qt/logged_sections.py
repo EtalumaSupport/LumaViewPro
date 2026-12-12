@@ -13,11 +13,11 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import QToolBox, QWidget
+from PySide6.QtWidgets import QStyle, QToolBox, QWidget
 
 from _lumascope.modules import gui_logger
 from qt.panels import Section
-from qt.style import HeaderLevel, chevron
+from qt.style import HeaderLevel, triangle
 
 
 class LoggedSections(QToolBox):
@@ -42,15 +42,16 @@ class LoggedSections(QToolBox):
         self._choosing = False
         for section in sections:
             self.addItem(page(section), section.title)
-        self._draw_chevrons()
+        self._draw_triangles()
         self.currentChanged.connect(self._changed)
 
-    def _draw_chevrons(self) -> None:
-        # The chevron is the item's icon, not a glyph in its title: a
+    def _draw_triangles(self) -> None:
+        # The triangle is the item's icon, not a glyph in its title: a
         # header's title is read back as the section's title.
+        icon_px = self.style().pixelMetric(QStyle.PixelMetric.PM_SmallIconSize, None, self)
         for index in range(self.count()):
             is_open = index == self.currentIndex()
-            self.setItemIcon(index, chevron(is_open, self._level.chevron_px))
+            self.setItemIcon(index, triangle(is_open, self._level, icon_px))
 
     @property
     def sections(self) -> list[Section]:
@@ -69,7 +70,7 @@ class LoggedSections(QToolBox):
         return False
 
     def _changed(self, index: int) -> None:
-        self._draw_chevrons()
+        self._draw_triangles()
         if not self._choosing and index >= 0:
             gui_logger.select(self._log_group, self._sections[index].log_item)
         self.opened(index)

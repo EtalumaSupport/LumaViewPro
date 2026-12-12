@@ -34,7 +34,7 @@ import functools
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QComboBox, QLayout, QProxyStyle, QStyle, QStyleOption, QWidget
 
 from _lumascope.lib.build_files import build_file
@@ -173,13 +173,21 @@ def kivy_palette() -> QPalette:
     return palette
 
 
+# The solid triangle on Kivy's panel fold tabs (``data/icons/*_arrow_*_arc.png``).
+_KIVY_TRIANGLE = (39, 163, 206)
+_WHITE = (255, 255, 255)
+
+
 @dataclass(frozen=True)
 class HeaderLevel:
-    """How one level of the left panel's accordions draws its headers: its tool box's name, sheet and chevron."""
+    """How one level of the left panel's accordions draws its headers: its tool box's name, sheet and triangle."""
 
     name: str
     sheet: str
-    chevron_px: int
+    # The triangle's width, and its colour on a closed and on an open header.
+    triangle_px: int
+    closed_rgb: tuple[int, int, int]
+    open_rgb: tuple[int, int, int]
 
 
 # The two levels of the left panel's headers, drawn as most desktop side
@@ -187,10 +195,14 @@ class HeaderLevel:
 # level. A tool box draws its bars in the platform's style otherwise, light
 # on Windows. Each sheet names its tool box: a sheet on the outer tool box
 # reaches the nested one for every property the nested one does not set.
+# Neither pads a header top or bottom: a tab's vertical padding moves its
+# icon up by as much and leaves its words, so the triangle would sit above
+# them.
 #
-# A section header: full width, square, bold, a chevron at its leading
-# edge; closed a dark grey well apart from a button's slate, open Kivy's
-# blue, the one place that blue fills a header.
+# A section header: full width, square, bold, a triangle at its leading
+# edge, the fold tabs' blue, white on the open header; closed a dark grey
+# well apart from a button's slate, open Kivy's blue, the one place that
+# blue fills a header.
 SECTION_HEADERS = HeaderLevel(
     name='sections',
     sheet="""
@@ -199,13 +211,15 @@ QToolBox#sections::tab {
     background: rgb(60, 60, 60);
     border: none;
     border-bottom: 1px solid rgb(20, 20, 20);
-    padding: 5px 4px;
+    padding: 0px 4px;
     font-size: 13px;
     font-weight: bold;
 }
 QToolBox#sections::tab:selected { background: rgb(50, 164, 206); }
 """,
-    chevron_px=12,
+    triangle_px=10,
+    closed_rgb=_KIVY_TRIANGLE,
+    open_rgb=_WHITE,
 )
 # A tool header, under a section: unfilled, its words lighter; the open one
 # white and bold on a faint tint, marked by a blue leading edge.
@@ -217,7 +231,7 @@ QToolBox#tools::tab {
     background: transparent;
     border: none;
     border-left: 3px solid transparent;
-    padding: 4px;
+    padding: 0px 4px;
 }
 QToolBox#tools::tab:selected {
     color: white;
@@ -226,25 +240,42 @@ QToolBox#tools::tab:selected {
     border-left: 3px solid rgb(50, 164, 206);
 }
 """,
-    chevron_px=10,
+    triangle_px=8,
+    closed_rgb=_KIVY_TRIANGLE,
+    open_rgb=_KIVY_TRIANGLE,
 )
 
 
-def chevron(is_open: bool, px: int) -> QIcon:
-    """A white chevron ``px`` square: pointing down when its header is open, right when closed."""
-    pixmap = QPixmap(px, px)
+def triangle(is_open: bool, level: HeaderLevel, icon_px: int) -> QIcon:
+    """A solid triangle centred in an ``icon_px`` square: pointing down when its header is open, right when closed.
+
+    Drawn at the size of the slot it goes in, since a smaller picture is
+    drawn at the slot's top-left, above the header's words.
+    """
+    scale = 2
+    pixmap = QPixmap(icon_px * scale, icon_px * scale)
+    pixmap.setDevicePixelRatio(scale)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    pen = QPen(QColor(255, 255, 255))
-    pen.setWidthF(1.6)
-    painter.setPen(pen)
-    a, b, c = px * 0.25, px * 0.5, px * 0.75
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(*(level.open_rgb if is_open else level.closed_rgb)))
+    centre = icon_px / 2
+    half = level.triangle_px / 2
+    # As wide across its base as it is long, so it reads the same both ways.
     if is_open:
-        points = [QPointF(a, b * 0.8), QPointF(b, c * 0.95), QPointF(c, b * 0.8)]
+        points = [
+            QPointF(centre - half, centre - half / 2),
+            QPointF(centre + half, centre - half / 2),
+            QPointF(centre, centre + half / 2 * 1.5),
+        ]
     else:
-        points = [QPointF(b * 0.8, a), QPointF(c * 0.95, b), QPointF(b * 0.8, c)]
-    painter.drawPolyline(points)
+        points = [
+            QPointF(centre - half / 2, centre - half),
+            QPointF(centre - half / 2, centre + half),
+            QPointF(centre + half / 2 * 1.5, centre),
+        ]
+    painter.drawPolygon(points)
     painter.end()
     return QIcon(pixmap)
 

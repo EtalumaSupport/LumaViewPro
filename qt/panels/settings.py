@@ -52,6 +52,7 @@ from qt.panels.settings_controls import (
     SettingRows,
     show_row,
 )
+from qt.panels.rows import narrow
 from qt.panels.settings_support import SupportActions
 
 if TYPE_CHECKING:
@@ -331,8 +332,10 @@ class MicroscopeSettingsPanel(Panel):
         report.clicked.connect(self._support.generate_support_report)
         zip_logs = QPushButton('Zip Logs Only')
         zip_logs.clicked.connect(self._support.zip_logs_only)
+        # At Kivy's narrow share, centred, as the panel's other text buttons:
+        # a full-width button reads as a section header.
         for button in (self._advanced_button, report, zip_logs):
-            column.addWidget(button)
+            column.addWidget(narrow(button))
         return actions
 
     # ---- events from the API ----
