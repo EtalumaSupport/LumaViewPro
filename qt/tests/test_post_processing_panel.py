@@ -45,6 +45,8 @@ def _drive(installation) -> dict:
 def test_the_panels_build_count_and_report_on_a_saved_z_stack():
     """Each build's folder asked at the press, Z-Project, Quick Enhance, a switch, a refused folder, a method round trip and a count.
 
+    - The open tool is as tall as its controls: the next tool's header
+      follows its last control, never held down by an empty band.
     - Each build runs under Kivy's progress popup, holding the window,
       titled and worded as Kivy's, which shows the build's own words for what
       it made and then goes (PP14-PP16, PP57, PP24-PP40's titles).
@@ -76,6 +78,8 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
             ['Object Analysis', 'OBJECT_ANALYSIS'],
         ]
         assert shown['open_at_start'] == 'Create Video'
+        # The open tool is as tall as its controls, so the closed tools' headers follow them.
+        assert shown['gap_under_open_tool'] < 20, shown['gap_under_open_tool']
         # Each build section's rows in Kivy's order, words and tooltips (PP19, PP21, PP23,
         # PP25, PP27, PP29, PP33; Quick Enhance's buttons carry no tooltip, PP38).
         fps_tip = (

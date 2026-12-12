@@ -65,6 +65,7 @@ from qt.panels.post_processing_cell_count import CellCountPanel
 from qt.panels.post_processing_graphing import GraphingPanel
 from qt.panels.post_processing_work import ask_folder, button, run_build
 from qt.panels.rows import narrow
+from qt.style import TOOL_HEADERS
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged
@@ -116,8 +117,8 @@ _STITCH_TIPS = {
 }
 
 
-# Tall enough for the open section under the six titles.
-TOOLS_MIN_HEIGHT = 420
+# How far the tools sit in from their section's edge.
+TOOLS_INDENT_PX = 12
 
 
 def _page(*rows) -> QWidget:
@@ -267,8 +268,7 @@ class PostProcessingPanel(Panel):
             Section('Quick Enhance', 'QUICK_ENHANCE', enhance_page),
             Section('Object Analysis', 'OBJECT_ANALYSIS', analysis_page),
         ]
-        self.tools = LoggedSections('POST_PROCESSING_TOOL', sections)
-        self.tools.setMinimumHeight(TOOLS_MIN_HEIGHT)
+        self.tools = LoggedSections('POST_PROCESSING_TOOL', sections, TOOL_HEADERS)
         # What a person works, grayed together while the session locks it.
         self._locked = (
             video_page,
@@ -277,9 +277,12 @@ class PostProcessingPanel(Panel):
             zproject_page,
         )
 
+        # The tools sit indented under their section, as tall as the open
+        # tool's controls, so the closed tools' headers follow those controls.
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.tools, 1)
+        layout.setContentsMargins(TOOLS_INDENT_PX, 0, 0, 0)
+        layout.addWidget(self.tools)
+        layout.addStretch(1)
 
         self.session.add_status_listener(self._status_edge)
         self.session.add_settings_listener(self._settings_stored)

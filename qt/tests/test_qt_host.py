@@ -356,11 +356,13 @@ def test_the_window_is_laid_out_as_kivys_image_under_two_fold_tab_panels_and_the
 
 
 def test_the_window_is_drawn_in_kivys_colours_whatever_the_platforms_theme():
-    """The side panels are Kivy's dark grey and the section bars Kivy's, on any platform, in light mode too.
+    """The side panels are Kivy's dark grey and the section headers the window's own, on any platform, in light mode too.
 
     The platform's own palette is light on Windows and on macOS in light
     mode, where the panels came out white and the headings tinted for a dark
-    panel all but vanished; the window states Kivy's colours itself.
+    panel all but vanished; the window states its colours itself. An open
+    section header is Kivy's blue; a closed one a dark grey, well apart from
+    a button's slate, so a header is not read as a button.
     """
     import os
     import subprocess
@@ -389,7 +391,7 @@ def test_the_window_is_drawn_in_kivys_colours_whatever_the_platforms_theme():
         'left_section': [29, 29, 29],
         'right_panel': [29, 29, 29],
         'open_bar': [50, 164, 206],
-        'closed_bar': [88, 88, 88],
+        'closed_bar': [60, 60, 60],
     }
 
 

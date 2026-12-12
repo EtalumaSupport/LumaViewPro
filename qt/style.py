@@ -31,8 +31,10 @@ every control from the palette, the same on every platform.
 from __future__ import annotations
 
 import functools
+from dataclasses import dataclass
 
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import QComboBox, QLayout, QProxyStyle, QStyle, QStyleOption, QWidget
 
 from _lumascope.lib.build_files import build_file
@@ -171,18 +173,80 @@ def kivy_palette() -> QPalette:
     return palette
 
 
-# Kivy's accordion bars (``AccordionItem``): a closed bar grey, the open bar
-# Kivy's blue, the words white. A tool box draws its bars in the platform's
-# style otherwise, light on Windows.
-SECTION_BARS_SHEET = """
-QToolBox::tab {
+@dataclass(frozen=True)
+class HeaderLevel:
+    """How one level of the left panel's accordions draws its headers: its tool box's name, sheet and chevron."""
+
+    name: str
+    sheet: str
+    chevron_px: int
+
+
+# The two levels of the left panel's headers, drawn as most desktop side
+# panels draw theirs, so a header reads as neither a button nor the other
+# level. A tool box draws its bars in the platform's style otherwise, light
+# on Windows. Each sheet names its tool box: a sheet on the outer tool box
+# reaches the nested one for every property the nested one does not set.
+#
+# A section header: full width, square, bold, a chevron at its leading
+# edge; closed a dark grey well apart from a button's slate, open Kivy's
+# blue, the one place that blue fills a header.
+SECTION_HEADERS = HeaderLevel(
+    name='sections',
+    sheet="""
+QToolBox#sections::tab {
     color: white;
-    background: rgb(88, 88, 88);
+    background: rgb(60, 60, 60);
     border: none;
+    border-bottom: 1px solid rgb(20, 20, 20);
+    padding: 5px 4px;
+    font-size: 13px;
+    font-weight: bold;
+}
+QToolBox#sections::tab:selected { background: rgb(50, 164, 206); }
+""",
+    chevron_px=12,
+)
+# A tool header, under a section: unfilled, its words lighter; the open one
+# white and bold on a faint tint, marked by a blue leading edge.
+TOOL_HEADERS = HeaderLevel(
+    name='tools',
+    sheet="""
+QToolBox#tools::tab {
+    color: rgb(200, 200, 200);
+    background: transparent;
+    border: none;
+    border-left: 3px solid transparent;
     padding: 4px;
 }
-QToolBox::tab:selected { background: rgb(50, 164, 206); }
-"""
+QToolBox#tools::tab:selected {
+    color: white;
+    font-weight: bold;
+    background: rgb(38, 44, 48);
+    border-left: 3px solid rgb(50, 164, 206);
+}
+""",
+    chevron_px=10,
+)
+
+
+def chevron(is_open: bool, px: int) -> QIcon:
+    """A white chevron ``px`` square: pointing down when its header is open, right when closed."""
+    pixmap = QPixmap(px, px)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(255, 255, 255))
+    pen.setWidthF(1.6)
+    painter.setPen(pen)
+    a, b, c = px * 0.25, px * 0.5, px * 0.75
+    if is_open:
+        points = [QPointF(a, b * 0.8), QPointF(b, c * 0.95), QPointF(c, b * 0.8)]
+    else:
+        points = [QPointF(b * 0.8, a), QPointF(c * 0.95, b), QPointF(b * 0.8, c)]
+    painter.drawPolyline(points)
+    painter.end()
+    return QIcon(pixmap)
 
 
 # Kivy's RoundedButton and RoundedToggleButton (``ui/lumaviewpro.kv``), in 0-255.

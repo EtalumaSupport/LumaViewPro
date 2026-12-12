@@ -26,7 +26,13 @@ sys.path.insert(0, str(ROOT))
 
 from qt.testing import Installation, isolated_session  # noqa: E402
 
-from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QPushButton  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QAbstractButton,
+    QApplication,
+    QCheckBox,
+    QLabel,
+    QPushButton,
+)
 
 from qt import modality  # noqa: E402
 
@@ -190,6 +196,23 @@ def main() -> None:
         tools = panel.tools
         sections = [(section.title, section.log_item) for section in tools.sections]
         open_at_start = tools.itemText(tools.currentIndex())
+        # The open tool is as tall as its controls: the next tool's header
+        # follows its last control, with no empty band between them.
+        app.processEvents()
+        open_page = tools.widget(tools.currentIndex())
+        last_bottom = max(
+            child.mapTo(panel, child.rect().bottomLeft()).y()
+            for child in open_page.findChildren(QWidget)
+            if child.isVisible()
+        )
+        next_header = [
+            button
+            for button in tools.findChildren(QAbstractButton)
+            if button.objectName() == 'qt_toolbox_toolboxbutton'
+        ][tools.currentIndex() + 1]
+        gap_under_open_tool = (
+            next_header.mapTo(panel, next_header.rect().topLeft()).y() - last_bottom
+        )
 
         pages = {
             section.title: _controls(tools.widget(index))
@@ -417,6 +440,7 @@ def main() -> None:
                     'enhance_grayed': enhance_grayed,
                     'enhance_back': enhance_back,
                     'open_at_start': open_at_start,
+                    'gap_under_open_tool': gap_under_open_tool,
                     'slices': [p.name for p in slices],
                     'projected': projected,
                     'projection_popup': projection_popup.seen(),

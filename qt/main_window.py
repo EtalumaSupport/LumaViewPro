@@ -48,7 +48,7 @@ from qt.objective_question import ObjectiveAsker
 from qt.panels import Panel, PanelContext, Place, Section
 from qt.panels.motion_stage_map import StageMap
 from qt.panels.registry import PANELS
-from qt.style import ROUNDED_BUTTON_SHEET, kivy_font
+from qt.style import ROUNDED_BUTTON_SHEET, SECTION_HEADERS, kivy_font
 
 if TYPE_CHECKING:
     from _lumascope.modules.live_work import WorkItem
@@ -289,7 +289,7 @@ class LeftSections(LoggedSections):
 
     def __init__(self, sections: list[Section], stage_map: StageMap) -> None:
         self._stage_map = stage_map
-        super().__init__('SETTINGS_SECTION', sections, page=_section_page)
+        super().__init__('SETTINGS_SECTION', sections, SECTION_HEADERS, page=_section_page)
         self._place_map()
 
     def opened(self, index: int) -> None:
