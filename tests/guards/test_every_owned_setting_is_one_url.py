@@ -12,12 +12,8 @@ both. Its subject is a class's members, the ones the server routes. A static
 read: no session.
 """
 
-from _lumascope.modules import settings_paths
+from _lumascope.modules import scope_session, settings_paths
 from _lumascope.modules.api_surface import API, mark_of, sets_of
-from _lumascope.modules.lumascope_api.camera import CameraAPI
-from _lumascope.modules.scope_session import ScopeSession
-
-_OWNERS = {'ScopeSession': ScopeSession, 'CameraAPI': CameraAPI}
 
 
 def _unread(table: dict[str, settings_paths.SettingMember]) -> list[str]:
@@ -26,7 +22,7 @@ def _unread(table: dict[str, settings_paths.SettingMember]) -> list[str]:
     # setting reads it.
     offenders = []
     for path, member in sorted(table.items()):
-        owner = _OWNERS[member.owner]
+        owner = scope_session._owner_of(member)
         writer = getattr(owner, member.name)
         setter_read = sets_of(writer)
         if mark_of(writer) != API:
@@ -54,9 +50,11 @@ def test_a_row_whose_action_names_no_read_is_named():
     # published: each named, so a new action cannot leave setting
     # answering its setting.
     planted = {
-        'bookmark': settings_paths.SettingMember('ScopeSession', 'save_bookmark'),
+        'bookmark': settings_paths.SettingMember(
+            settings_paths.SettingOwner.SESSION, 'save_bookmark'
+        ),
         'objective_confirmed': settings_paths.SettingMember(
-            'ScopeSession', 'confirm_objective', 'get_channel_configs'
+            settings_paths.SettingOwner.SESSION, 'confirm_objective', 'get_channel_configs'
         ),
     }
     assert _unread(planted) == [

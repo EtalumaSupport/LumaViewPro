@@ -361,8 +361,11 @@ def _apply_handle_trace(settings: dict) -> None:
 
 
 def _owner_of(member: settings_paths.SettingMember) -> type:
-    """The class an owned setting's member is declared on, which the table names by its name."""
-    return {'ScopeSession': ScopeSession, 'CameraAPI': CameraAPI}[member.owner]
+    """The class an owned setting's member is declared on, one per ``SettingOwner``."""
+    return {
+        settings_paths.SettingOwner.SESSION: ScopeSession,
+        settings_paths.SettingOwner.CAMERA: CameraAPI,
+    }[member.owner]
 
 
 def owned_setting_read(path: str) -> tuple[settings_paths.SettingMember, str] | None:

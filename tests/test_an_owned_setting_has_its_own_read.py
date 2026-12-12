@@ -13,7 +13,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from _lumascope.modules import settings_paths
+from _lumascope.modules import scope_session, settings_paths
 from _lumascope.modules.api_surface import API, mark_of, sets_of
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
@@ -21,7 +21,6 @@ from _lumascope.modules.exceptions import (
     ObjectiveUnknownError,
     PositionOutOfRangeError,
 )
-from _lumascope.modules.lumascope_api.camera import CameraAPI
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
 from tests.ast_seams import REPO_ROOT
@@ -177,7 +176,7 @@ def test_get_setting_refuses_a_setting_with_its_own_read_and_names_it(session):
     wrong = {}
     for pattern, member in settings_paths.SETTINGS_WITH_A_MEMBER.items():
         path = pattern.replace('*', LED0, 1)
-        owner = ScopeSession if member.owner == 'ScopeSession' else CameraAPI
+        owner = scope_session._owner_of(member)
         writer = getattr(owner, member.name)
         try:
             session.setting(path)

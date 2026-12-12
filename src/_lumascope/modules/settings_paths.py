@@ -54,14 +54,33 @@ from _lumascope.modules.python_values import python_values
 from _lumascope.modules.tiling_config import OVERLAP_PERCENT_RANGE, TilingGrids
 
 
+class SettingOwner(enum.StrEnum):
+    """A class whose member changes a setting: its name, and its route from the API root.
+
+    The one list of them: every reader of a setting's owner reads it here,
+    and ``scope_session._owner_of`` turns a row into its class.
+    """
+
+    route: str
+
+    def __new__(cls, value: str, route: str) -> SettingOwner:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.route = route
+        return member
+
+    SESSION = 'ScopeSession', ''
+    CAMERA = 'CameraAPI', 'scope.camera'
+
+
 @dataclasses.dataclass(frozen=True)
 class SettingMember:
     """The member that changes a setting: its owning class and its name.
 
-    ``owner`` is ``'ScopeSession'`` or ``'CameraAPI'``, the class the member
-    is looked up on; ``path`` is where a caller reaches it from the API
-    root, which is the session: the member's own name on the session, and
-    ``scope.camera.<name>`` on the camera, so a REST client is sent to the
+    ``owner`` is the class the member is looked up on; ``path`` is where a
+    caller reaches it from the API root, which is the session: the member's
+    own name on the session, and ``<route>.<name>`` on another owner
+    (``scope.camera.<name>`` on the camera), so a REST client is sent to the
     route that exists.
 
     ``read`` names the owner's member that reads the setting when the
@@ -70,7 +89,7 @@ class SettingMember:
     among others, so the table says where it is read.
     """
 
-    owner: str
+    owner: SettingOwner
     name: str
     read: str | None = None
 
@@ -80,20 +99,21 @@ class SettingMember:
 
     def path_of(self, name: str) -> str:
         """The path from the API root of the owner's member ``name``: the setter's read, say."""
-        return name if self.owner == 'ScopeSession' else f'scope.camera.{name}'
+        route = self.owner.route
+        return f'{route}.{name}' if route else name
 
     @property
     def words(self) -> str:
         """The member as a refusal names it."""
-        return f'ScopeSession.{self.name}' if self.owner == 'ScopeSession' else self.path
+        return self.path if self.owner.route else f'{self.owner}.{self.name}'
 
 
 def _session(name: str, *, read: str | None = None) -> SettingMember:
-    return SettingMember('ScopeSession', name, read)
+    return SettingMember(SettingOwner.SESSION, name, read)
 
 
 def _camera(name: str) -> SettingMember:
-    return SettingMember('CameraAPI', name)
+    return SettingMember(SettingOwner.CAMERA, name)
 
 
 # A setting changed by its own member, because the member does more than

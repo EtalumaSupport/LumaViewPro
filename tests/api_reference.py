@@ -62,11 +62,10 @@ from _lumascope.modules.api_surface import (
     stop_of,
 )
 from _lumascope.modules.exceptions import Notice, Quiet, Refusal, ServerRefusedError
-from _lumascope.modules.lumascope_api.camera import CameraAPI
 from _lumascope.modules.image_utils import _FORMER_KEYS_READ_BACK, FILE_FACTS, FactKind
 from _lumascope.modules.lumascope_api.frame_record import FrameRecord
 from _lumascope.modules.run_events import RunEvents
-from _lumascope.modules.scope_session import ScopeSession, owned_setting_read
+from _lumascope.modules.scope_session import ScopeSession, _owner_of, owned_setting_read
 from _lumascope.rest import problems
 from _lumascope.rest.app import PREFIX, served
 from _lumascope.rest.events import _OFF_THE_STREAM, STREAM_EVENTS, _event_name
@@ -1066,7 +1065,7 @@ def _written_by(path: str) -> str:
     member = settings_paths.member_for(path)
     if member is not None:
         # As set_setting refuses it: a member no wire carries is the host's.
-        owner = {'ScopeSession': ScopeSession, 'CameraAPI': CameraAPI}[member.owner]
+        owner = _owner_of(member)
         mark = mark_of(getattr(owner, member.name))
         key = f'{member.owner}.{member.name}'
         if mark == API:
