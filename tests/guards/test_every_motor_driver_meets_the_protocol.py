@@ -9,7 +9,7 @@ would have come up short at its first use, and nothing would have said so
 before a scope did.
 
 So the protocols in ``drivers/protocols.py`` (the motor board's, and the
-four that go with a capability) are held here:
+five that go with a capability) are held here:
 
 * every motor driver has every member, taking the protocol's parameters;
 * a driver with one member of a capability's protocol has them all;
@@ -44,6 +44,7 @@ def _capability_protocols():
         protocols.DrivesAFan,
         protocols.ReportsDriverStatus,
         protocols.ReadsMotorRegisters,
+        protocols.StatesBoardFacts,
     )
 
 

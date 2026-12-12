@@ -12377,11 +12377,15 @@ answer, or a reply that could not be read.
 
 **Fields**
 
+- <a id="MotorBoardInfo.build"></a>`build`: `str | None` -- The commit a 5.0 board's files were compiled from; None on the field and 3.0 firmwares, which state none.
 - <a id="MotorBoardInfo.command_set"></a>`command_set`: `MotorCommandSet | None` -- `MotorCommandSet.TEXT` for a board with a text command channel; None for one without (the TMCM-6110, which speaks binary datagrams) and for no board.
 - <a id="MotorBoardInfo.firmware_date"></a>`firmware_date`: `str | None` -- The date INFO carried.
 - <a id="MotorBoardInfo.firmware_version"></a>`firmware_version`: `str | None` -- The parsed version, or `'original'` for a board that answered INFO with no version string.
 - <a id="MotorBoardInfo.model"></a>`model`: `str | None` -- The scope model the board itself reports (`'LS850T'`).
+- <a id="MotorBoardInfo.motors_found"></a>`motors_found`: `tuple[Axis, ...] | None` -- The axes whose motor a 5.0 board found answering at its boot, in the order X, Y, Z, T, empty for none; it refuses nothing, the unit file saying which axes the unit has. None when the board read none, having no usable unit file, and on the field and 3.0 firmwares.
+- <a id="MotorBoardInfo.reset_cause"></a>`reset_cause`: `str | None` -- Why a 5.0 board's microcontroller last started before the connect: `'power'`, `'commanded'` (a restart the board was told to make), or the runtime's number for another cause; None on the field and 3.0 firmwares.
 - <a id="MotorBoardInfo.serial_number"></a>`serial_number`: `str | None` -- The board's serial number.
+- <a id="MotorBoardInfo.uid"></a>`uid`: `str | None` -- The unique id, in hex, of a 5.0 board's microcontroller; None on the field and 3.0 firmwares.
 
 <a id="NamespaceHealth"></a>
 ## `lumascope.NamespaceHealth`
@@ -14738,7 +14742,7 @@ Which axis a camera's auto loop moves first toward its target.
 ### `lumascope.Axis`
 
 Returned by: [`MotionAPI.axes_without_position`](#MotionAPI.axes_without_position).  
-Held in: [`AxisStateUnknownError.axes_without_position`](#AxisStateUnknownError.axes_without_position), [`PositionOutOfRangeError.axis`](#PositionOutOfRangeError.axis), [`ProtocolRunRefusedError.axes_without_position`](#ProtocolRunRefusedError.axes_without_position), [`RunOutcome.axes_without_position`](#RunOutcome.axes_without_position), [`ScopeCapabilities.axes`](#ScopeCapabilities.axes).  
+Held in: [`AxisStateUnknownError.axes_without_position`](#AxisStateUnknownError.axes_without_position), [`MotorBoardInfo.motors_found`](#MotorBoardInfo.motors_found), [`PositionOutOfRangeError.axis`](#PositionOutOfRangeError.axis), [`ProtocolRunRefusedError.axes_without_position`](#ProtocolRunRefusedError.axes_without_position), [`RunOutcome.axes_without_position`](#RunOutcome.axes_without_position), [`ScopeCapabilities.axes`](#ScopeCapabilities.axes).  
 Taken by: [`MotionAPI.axis_limits`](#MotionAPI.axis_limits), [`SimulationAPI.fail_home`](#SimulationAPI.fail_home), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).
 
 An axis a motion member names: a stage axis, or the turret, T.

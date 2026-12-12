@@ -7,13 +7,18 @@ be read as a model, a serial number stamped into every saved image. They
 answer ``MotorBoardInfo`` and ``LedBoardInfo``, every unknown None, and the
 LED answer leaves whether a board is connected to ``led_connected``. Each
 board's command set is a member of its own set, ``MotorCommandSet`` and
-``LedCommandSet``.
+``LedCommandSet``. A 5.0 motor board's record also carries what its
+``INFO`` stated of itself (its build, its chip, why it last started, the
+motors it found), each None on the field firmware.
 """
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
+from _lumascope.drivers.firmware_packages import MOTOR_BUILD, read_package
 from _lumascope.modules.lumascope_api.diagnostics import (
     LedBoardInfo,
     LedCommandSet,
@@ -41,6 +46,10 @@ def test_a_connected_board_reports_its_identity(session):
         firmware_version='2.0.1',
         firmware_date=None,
         command_set=MotorCommandSet.TEXT,
+        build=None,
+        uid=None,
+        reset_cause=None,
+        motors_found=None,
     )
     led = session.scope.diagnostics.led_info
     assert led == LedBoardInfo(
@@ -66,9 +75,34 @@ def test_with_no_motor_board_every_field_is_unknown(tmp_path):
         complete_settings(live_folder=str(tmp_path / 'live'), microscope='LS620'), simulate=True
     )
     try:
-        assert s.scope.diagnostics.motor_info == MotorBoardInfo(None, None, None, None, None)
+        assert s.scope.diagnostics.motor_info == MotorBoardInfo(*[None] * 9)
     finally:
         s.shutdown()
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_board_reports_what_its_info_stated_of_itself(tmp_path):
+    s = ScopeSession.create(
+        complete_settings(
+            live_folder=str(tmp_path / 'live'),
+            microscope='LS850',
+            simulator_tier='firmware',
+            simulator_firmware='5.0',
+        ),
+        simulate=True,
+    )
+    try:
+        motor = s.scope.diagnostics.motor_info
+        axes = s.scope.capabilities.axes
+    finally:
+        s.shutdown()
+    assert (motor.firmware_version, motor.build, motor.reset_cause) == (
+        '5.0.0',
+        read_package(MOTOR_BUILD).build,
+        'power',
+    )
+    assert set(motor.motors_found) == set(axes)
+    assert re.fullmatch('[0-9a-f]{16}', motor.uid)
 
 
 def test_with_no_led_board_every_field_is_unknown(session, monkeypatch):

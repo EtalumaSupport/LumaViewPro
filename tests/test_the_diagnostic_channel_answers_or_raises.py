@@ -7,12 +7,15 @@ response'``, ``'Board not connected'``, ``'Error: <msg>'`` -- and a caller
 that did not tell them from a reply wrote them as a register value, a
 position or a version. Now a board that is not there is refused as every
 command for it is, a board that does not answer raises the driver's error,
-and a firmware ``ERROR:`` line is the board's reply.
+and a firmware ``ERROR:`` line is the board's reply. A typed read answers
+on every board whose firmware reads it, the 5.0 board among them, and is
+refused by the part on a controller that has none.
 """
 
 import pytest
 
 from _lumascope.drivers.exceptions import BoardNoReplyError
+from _lumascope.drivers.sim_wire.mp.tmc5072 import DRV_OLA, DRV_OLB, DRV_STST
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     HardwareCommandRefusedError,
@@ -101,6 +104,25 @@ def test_a_controller_without_driver_status_registers_or_a_fan_tachometer_is_ref
         part: ('not_on_this_scope', MissingPart(part))
         for part in (Part.MOTOR_DRIVER_STATUS, Part.MOTOR_REGISTERS, Part.FAN_CONTROL)
     }
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_board_answers_the_driver_status_its_firmware_reads(tmp_path):
+    # Z at rest, its motor present: the standstill bit, no open load.
+    session = ScopeSession.create(
+        complete_settings(
+            live_folder=str(tmp_path / 'live'),
+            microscope='LS850',
+            simulator_tier='firmware',
+            simulator_firmware='5.0',
+        ),
+        simulate=True,
+    )
+    try:
+        status = session.scope.diagnostics.read_motor_drv_status('Z')
+    finally:
+        session.shutdown()
+    assert status & (DRV_STST | DRV_OLA | DRV_OLB) == DRV_STST
 
 
 def test_a_register_read_is_refused_a_chip_or_an_address_the_chip_lacks(scope_of):

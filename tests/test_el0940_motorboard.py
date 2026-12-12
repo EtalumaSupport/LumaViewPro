@@ -8,6 +8,7 @@ move or a home is the firmware's. Nothing here has run on a board.
 """
 
 import logging
+import re
 import threading
 import time
 
@@ -24,14 +25,20 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers.registry import DriverNotLiveError, motor_registry
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID
-from _lumascope.drivers.firmware_packages import FACTORY_LED_BUILD
+from _lumascope.drivers.firmware_packages import FACTORY_LED_BUILD, MOTOR_BUILD, read_package
 from _lumascope.drivers.sim_wire.backend import (
     MOTOR_DEVICE,
     LedBoardSpec,
     MotorBoardSpec,
     SimWireBackend,
 )
-from _lumascope.drivers.sim_wire.mp.tmc5072 import XACTUAL
+from _lumascope.drivers.sim_wire.mp.tmc5072 import (
+    DRV_OLA,
+    DRV_OLB,
+    DRV_STATUS,
+    DRV_STST,
+    XACTUAL,
+)
 from _lumascope.drivers.sim_wire.port import EmulatedBoard, RegisterWrite
 from tests.language_lines import checked
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
@@ -414,6 +421,37 @@ def test_a_register_past_the_chips_map_is_the_boards_refusal():
     with pytest.raises(BoardReportedError) as refused:
         board.read_register('XY', 128)
     assert refused.value.code == 'RANGE'
+
+
+@pytest.mark.firmware_tier
+def test_a_driver_status_is_the_word_the_axis_chip_holds():
+    """``DRV`` names Z's word, the second motor of the ZT chip, at rest
+    with its motor present; T, which this unit lacks, reads open load."""
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ')
+
+    t_address, z_address = DRV_STATUS
+    status = board.read_drv_status('Z')
+
+    assert status == board.read_register('ZT', z_address)
+    assert status != board.read_register('ZT', t_address)
+    assert status & (DRV_STST | DRV_OLA | DRV_OLB) == DRV_STST
+
+
+@pytest.mark.firmware_tier
+def test_a_driver_status_of_an_axis_the_unit_lacks_is_the_boards_refusal():
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ')
+    with pytest.raises(BoardReportedError) as refused:
+        board.read_drv_status('T')
+    assert refused.value.code == 'NOT_PRESENT'
+
+
+@pytest.mark.firmware_tier
+def test_the_board_states_its_build_its_chip_why_it_started_and_its_motors():
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ')
+
+    assert board.firmware_build == read_package(MOTOR_BUILD).build
+    assert re.fullmatch('[0-9a-f]{16}', board.chip_uid)
+    assert (board.reset_cause, board.motors_found) == ('power', ('X', 'Y', 'Z'))
 
 
 @pytest.mark.firmware_tier

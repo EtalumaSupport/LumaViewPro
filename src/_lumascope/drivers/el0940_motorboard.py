@@ -26,6 +26,7 @@ the field firmware: the API's microsteps are the board's.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Mapping
 from typing import ClassVar, NamedTuple
@@ -230,6 +231,33 @@ class El0940MotorBoard(LinkedBoard):
         """None: the board's unit file states no serial number."""
         return None
 
+    @property
+    def firmware_build(self) -> str | None:
+        """The commit the board's files were compiled from, as ``INFO`` stated it."""
+        return self.info.get('build')
+
+    @property
+    def chip_uid(self) -> str | None:
+        """The board's microcontroller's unique id, in hex, as ``INFO`` stated it."""
+        return self.info.get('uid')
+
+    @property
+    def reset_cause(self) -> str | None:
+        """Why the chip last started, as ``INFO`` stated it at connect."""
+        return self.info.get('reset')
+
+    @property
+    def motors_found(self) -> tuple[str, ...] | None:
+        """The axes whose motor answered at the board's boot, as ``INFO`` stated them.
+
+        Empty when none answered; None when the board read none, having no
+        usable unit file, or stated nothing.
+        """
+        stated = self.info.get('motors')
+        if stated in (None, 'unread'):
+            return None
+        return () if stated == 'none' else tuple(stated)
+
     def detect_present_axes(self) -> list:
         """The axes the board's unit file says the unit has."""
         return list(self._parts)
@@ -353,6 +381,31 @@ class El0940MotorBoard(LinkedBoard):
                 f'REG: the board answered {values!r}', in_the_language=True
             )
         return word
+
+    def read_drv_status(self, axis: str) -> int:
+        """The DRV_STATUS word of ``axis``'s motor on its TMC5072, unsigned.
+
+        The board answers ``DRV`` with one data line, the axis, the raw word
+        and its fields: ``Z raw=0x80040000 sg=0 cs=4 stst=1 ...``.
+
+        Raises:
+            BoardReportedError: the board refused the read (``NOT_PRESENT``
+                for an axis the unit lacks, ``SAFETY`` with no usable unit
+                file), carrying its words.
+            BoardReplyUnreadableError: the reply does not carry this axis's word.
+            HardwareError: the board did not answer.
+        """
+        data = self._ask('DRV', axis).data
+        word = (
+            re.fullmatch(rf'{axis} raw=0x([0-9A-Fa-f]{{8}})(?: .*)?', data[0])
+            if len(data) == 1
+            else None
+        )
+        if word is None:
+            raise BoardReplyUnreadableError(
+                f'DRV: the board answered {data!r}', in_the_language=True
+            )
+        return int(word.group(1), 16)
 
     def limit_switch_status(self, axis: str) -> tuple[int, int]:
         """``(left, right)``: 1 made, 0 clear, as the driver reads them.

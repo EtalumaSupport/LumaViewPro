@@ -325,7 +325,17 @@ class LedCommandSet(enum.StrEnum):
     V2 = 'v2'
 
 
-@api_fields('model', 'serial_number', 'firmware_version', 'firmware_date', 'command_set')
+@api_fields(
+    'model',
+    'serial_number',
+    'firmware_version',
+    'firmware_date',
+    'command_set',
+    'build',
+    'uid',
+    'reset_cause',
+    'motors_found',
+)
 @dataclass(frozen=True)
 class MotorBoardInfo:
     """The motor board's identity, as it reported it at connect.
@@ -342,6 +352,19 @@ class MotorBoardInfo:
         command_set: ``MotorCommandSet.TEXT`` for a board with a text command
             channel; None for one without (the TMCM-6110, which speaks binary
             datagrams) and for no board.
+        build: The commit a 5.0 board's files were compiled from; None on
+            the field and 3.0 firmwares, which state none.
+        uid: The unique id, in hex, of a 5.0 board's microcontroller; None
+            on the field and 3.0 firmwares.
+        reset_cause: Why a 5.0 board's microcontroller last started before
+            the connect: ``'power'``, ``'commanded'`` (a restart the board
+            was told to make), or the runtime's number for another cause;
+            None on the field and 3.0 firmwares.
+        motors_found: The axes whose motor a 5.0 board found answering at
+            its boot, in the order X, Y, Z, T, empty for none; it refuses
+            nothing, the unit file saying which axes the unit has. None
+            when the board read none, having no usable unit file, and on
+            the field and 3.0 firmwares.
     """
 
     model: str | None
@@ -349,6 +372,10 @@ class MotorBoardInfo:
     firmware_version: str | None
     firmware_date: str | None
     command_set: MotorCommandSet | None
+    build: str | None
+    uid: str | None
+    reset_cause: str | None
+    motors_found: tuple[Axis, ...] | None
 
 
 @api_fields('firmware_version', 'firmware_date', 'command_set')
@@ -391,6 +418,20 @@ def _firmware_identity(driver: MotorBoardProtocol | LEDBoardProtocol) -> dict:
     if version is None and driver.firmware_responding:
         version = ORIGINAL_FIRMWARE
     return {'firmware_version': version, 'firmware_date': driver.firmware_date}
+
+
+def _board_facts(driver: MotorBoardProtocol) -> dict:
+    """What a 5.0 motor board's ``INFO`` stated of itself, each None on a
+    board that states none (``StatesBoardFacts``)."""
+    if not hasattr(driver, 'firmware_build'):
+        return dict.fromkeys(('build', 'uid', 'reset_cause', 'motors_found'))
+    motors = driver.motors_found
+    return {
+        'build': driver.firmware_build,
+        'uid': driver.chip_uid,
+        'reset_cause': driver.reset_cause,
+        'motors_found': None if motors is None else tuple(Axis(axis) for axis in motors),
+    }
 
 
 def _lacking(part: Part, member: str) -> HardwareCommandRefusedError:
@@ -1470,6 +1511,9 @@ class DiagnosticsAPI:
                 a manual scope; or ``'not_on_this_scope'``,
                 ``MissingPart(Part.MOTOR_DRIVER_STATUS)``, a controller that
                 reports no driver status (the TMCM-6110); nothing was read.
+            BoardReportedError: ``'board_reported_error'``, a 5.0 board refused
+                the read, ``code`` its word: ``NOT_PRESENT`` for an axis its
+                unit lacks, where the field firmware answers that chip's word.
             BoardNoReplyError: the board did not answer.
             BoardReplyUnreadableError: the board answered without the
                 axis's word.
@@ -1706,6 +1750,10 @@ class DiagnosticsAPI:
                 firmware_version=None,
                 firmware_date=None,
                 command_set=None,
+                build=None,
+                uid=None,
+                reset_cause=None,
+                motors_found=None,
             )
         driver = self._scope._motion_driver
         return MotorBoardInfo(
@@ -1713,6 +1761,7 @@ class DiagnosticsAPI:
             serial_number=driver.get_serial_number(),
             **_firmware_identity(driver),
             command_set=MotorCommandSet.TEXT if driver.takes_text_commands else None,
+            **_board_facts(driver),
         )
 
     @api

@@ -6,7 +6,7 @@
 a motor driver, whichever board it drives: every member is one a caller
 uses, and a member that goes with a capability is on that capability's own
 protocol (``TakesTextCommands``, ``DrivesAFan``, ``ReportsDriverStatus``,
-``ReadsMotorRegisters``).
+``ReadsMotorRegisters``, ``StatesBoardFacts``).
 ``tests/guards/test_every_motor_driver_meets_the_protocol.py`` holds every
 motor driver to it and every read above the drivers to its members, so a
 member the API calls and some driver lacks fails the suite.
@@ -158,6 +158,26 @@ class ReadsMotorRegisters(Protocol):
     # chip's register map (0 to 127). A read the chip clears on reading
     # (GSTAT, RAMP_STAT's event bits) clears it.
     def read_register(self, chip: str, address: int) -> int: ...
+
+
+@runtime_checkable
+class StatesBoardFacts(Protocol):
+    """A motor driver whose board's ``INFO`` stated its build, its chip and
+    why it last started, read at connect with no exchange.
+
+    Each word is the board's, None when its ``INFO`` stated none.
+    """
+
+    # The commit the board's files were compiled from.
+    firmware_build: str | None
+    # The unique id of the board's microcontroller, in hex.
+    chip_uid: str | None
+    # Why the chip last started: 'power', 'commanded', or the runtime's
+    # number for another cause.
+    reset_cause: str | None
+    # The axes whose motor answered at boot, in the order XYZT, empty for
+    # none; None when the board read none, having no usable unit file.
+    motors_found: tuple[str, ...] | None
 
 
 @dataclass(frozen=True)
