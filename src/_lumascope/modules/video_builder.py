@@ -25,8 +25,8 @@ from _lumascope.modules.exceptions import (
     Quiet,
     RefusalCause,
     VideoNotFinishedError,
-    system_words,
 )
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.api_surface import ProgressCallback
 from _lumascope.modules.notification_center import cause_in_words
 from _lumascope.modules.protocol_post_processor import (

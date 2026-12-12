@@ -15,6 +15,7 @@ from _lumascope.modules.exceptions import (
     InstallationFileError,
     SettingsFileNotReplacedError,
 )
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.path_utils import read_installation_file, resolve_data_file
 from _lumascope.modules.python_values import python_values
 
@@ -229,7 +230,7 @@ def read_settings_json(
     except json.JSONDecodeError as e:
         raise SettingsFileError(f'{path}: not valid JSON ({e})') from e
     except (OSError, UnicodeDecodeError) as e:
-        raise SettingsFileError(f'{path}: could not be read ({e})') from e
+        raise SettingsFileError(f'{path}: could not be read ({system_words(e)})') from e
     # Valid JSON the reader cannot hold: an integer past Python's digit
     # limit, or nesting past the recursion limit.
     except (ValueError, RecursionError) as e:

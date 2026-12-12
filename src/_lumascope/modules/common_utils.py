@@ -18,6 +18,7 @@ from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import path_utils
 from _lumascope.modules.exceptions import Refusal
+from _lumascope.lib.lumascope_error import system_words
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -1628,8 +1629,9 @@ def room_to_start(
         return NoRoomToStart(
             reason='capture_location_unusable',
             message=(
-                f'The free space at {folder} cannot be read ({e}), so {what} cannot start '
-                'there. Check the drive or choose another save location, then try again.'
+                f'The free space at {folder} cannot be read ({system_words(e)}), so {what} '
+                'cannot start there. Check the drive or choose another save location, then '
+                'try again.'
             ),
         )
     if fits:

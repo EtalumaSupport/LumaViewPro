@@ -26,8 +26,8 @@ from _lumascope.modules.exceptions import (
     Refusal,
     RefusalCause,
     a_type_named,
-    system_words,
 )
+from _lumascope.lib.lumascope_error import system_words
 
 
 MAX_COLLISION_SUFFIX = 999
@@ -814,7 +814,7 @@ def read_installation_file(path: str | pathlib.Path) -> dict:
     except json.JSONDecodeError as e:
         raise InstallationFileError(path, f'is not valid JSON ({e})') from e
     except (OSError, UnicodeDecodeError) as e:
-        raise InstallationFileError(path, f'cannot be read ({e})') from e
+        raise InstallationFileError(path, f'cannot be read ({system_words(e)})') from e
     # The three refusals above, and valid JSON the parser cannot hold: an
     # integer past Python's digit limit, or nesting past the recursion limit.
     except (ValueError, RecursionError) as e:

@@ -38,8 +38,8 @@ from _lumascope.modules.exceptions import (
     PostProcessingFailedError,
     PostProcessingOperation,
     PostProcessingRefusedError,
-    system_words,
 )
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.notification_center import cause_in_words, notifications
 from _lumascope.modules.api_surface import ProgressCallback, api_fields
 

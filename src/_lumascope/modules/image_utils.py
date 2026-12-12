@@ -25,8 +25,8 @@ from _lumascope.modules.exceptions import (
     InputFramesUnusableError,
     Limits,
     a_type_named,
-    system_words,
 )
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.channel_record import GRAY, Color, stored_key
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_mode as image_mode

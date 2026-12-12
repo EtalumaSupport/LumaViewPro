@@ -21,7 +21,8 @@ import threading
 import httpx
 import pytest
 
-from _lumascope.modules.exceptions import RestServerNotStartedError, system_words
+from _lumascope.modules.exceptions import RestServerNotStartedError
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.live_work import SessionLifecycle
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.server import BesideState, ServedBeside

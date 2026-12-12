@@ -88,6 +88,7 @@ def test_a_stop_counts_what_arrived_after_the_grab_loops_last_pass():
     cam = object.__new__(fx2driver.FX2Camera)
     cam._fx2 = SimpleNamespace(stream=stream, stop_stream=lambda: None)
     cam._state_lock = threading.Lock()
+    cam._longest_stop_s = None
     cam._grab_wanted = True
     cam._grabbing = True
     cam._grab_thread = None

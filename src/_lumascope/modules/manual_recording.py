@@ -64,8 +64,8 @@ from _lumascope.modules.exceptions import (
     VideoFramesDroppedError,
     VideoNotFinishedError,
     VideoWriterFailedError,
-    system_words,
 )
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.lumascope_api.frame_record import (
     ClockMapping,
     TimestampSource,
