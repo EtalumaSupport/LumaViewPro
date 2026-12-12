@@ -138,6 +138,20 @@ def test_a_stored_frame_counts_the_bytes_it_took_on_the_link(session):
     assert (bytes_1 - bytes_0) == (frames_1 - frames_0) * wire
 
 
+def test_a_stop_of_the_grab_is_recorded_for_the_slow_stop_judge(session):
+    # A Classic's stop counts toward longest_stop_s as every other driver's
+    # does, so the session's slow-stop notice can state it; the stop and the
+    # start go through the API the hosts use.
+    imaging = session.scope.imaging
+    imaging.disable_streaming()
+    try:
+        stop_s = session.scope._camera_driver.longest_stop_s
+        assert stop_s is not None and stop_s >= 0.0
+    finally:
+        imaging.enable_streaming()
+    assert imaging.read_streaming()
+
+
 def test_840_ma_reaches_the_peripheral_as_0xfe(session):
     session.scope._led_driver.led_on(3, 840)
     try:

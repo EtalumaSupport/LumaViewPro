@@ -2846,7 +2846,11 @@ class FX2Camera(Camera):
             return
         _cam_log.info('fx2 stop_grabbing')
         self._grabbing = False
+        # The device's stop alone is timed, never the grab thread's join that
+        # follows, which waits on LVP's thread, not on the camera.
+        t0 = time.perf_counter()
         self._fx2.stop_stream()
+        self._record_stop(time.perf_counter() - t0)
 
         if self._grab_thread is not None:
             self._grab_thread.join(timeout=3.0)
