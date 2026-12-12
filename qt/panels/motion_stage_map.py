@@ -4,7 +4,8 @@
 Everything it draws is read from the API at paint time: the plate is
 ``scope.labware(session.labware_id)``; the stage's reach is the API's
 answer for that plate (``MotionAPI.plate_reach``), so the map holds no copy
-of the plate's mounting, the stage frame or the travel; the crosshair is where X
+of the plate's mounting, the stage frame or the travel (with no stage to
+answer, the default travel's outline, as Kivy's); the crosshair is where X
 and Y are (``axis_positions``) and the ring is the well under where they are
 going (``target_positions``). The crosshair and the ring are drawn only
 while X and Y both know their position.
@@ -30,6 +31,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPainterPath, QPaintEvent, QPen, QPixmap
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from _lumascope.modules.common_utils import DEFAULT_STAGE_TRAVEL_UM
 from _lumascope.modules.scope_parts import Board
 
 if TYPE_CHECKING:
@@ -116,12 +118,18 @@ class StageMap(QWidget):
     def _reach_mm(self, labware: Labware) -> QRectF | None:
         """The rectangle of ``labware`` the stage reaches, in plate mm (``MotionAPI.plate_reach``).
 
-        None, and nothing drawn, with no XY stage, its controller not up, or
-        an axis with no travel limits: the API has no reach to answer.
+        With no XY stage, or its controller not up, the API has no reach to
+        answer, and the outline is the default travel's from the plate's
+        origin, as Kivy's map draws it. None, and nothing drawn, for an axis
+        with no travel limits.
         """
         scope = self._session.scope
         if not scope.capabilities.has_xy_stage or Board.MOTOR in scope.unconnected_parts:
-            return None
+            one = scope.runtime_state.stage_to_plate(0.0, 0.0, labware_id=labware.id)
+            other = scope.runtime_state.stage_to_plate(
+                DEFAULT_STAGE_TRAVEL_UM['x'], DEFAULT_STAGE_TRAVEL_UM['y'], labware_id=labware.id
+            )
+            return QRectF(QPointF(one.x_mm, one.y_mm), QPointF(other.x_mm, other.y_mm)).normalized()
         x_reach = scope.motion.plate_reach('X', labware_id=labware.id)
         y_reach = scope.motion.plate_reach('Y', labware_id=labware.id)
         if x_reach is None or y_reach is None:
