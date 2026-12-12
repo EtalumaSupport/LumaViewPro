@@ -31,7 +31,7 @@ UNITS = Words(
     {
         'ns', 'us', 'ms', 's', 'min', 'h',
         'nm', 'um', 'mm', 'um2', 'px', 'px2',
-        'db', 'ma', 'v', 'mw', 'w', 'c', 'deg', 'pct', 'hz', 'fps', 'mbps',
+        'db', 'ma', 'v', 'mw', 'w', 'c', 'deg', 'pct', 'hz', 'fps', 'rpm', 'mbps',
         'bits', 'bytes', 'kb', 'mb', 'gb', 'ticks',
     }
 )  # fmt: skip

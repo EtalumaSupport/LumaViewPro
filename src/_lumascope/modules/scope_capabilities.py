@@ -39,6 +39,8 @@ from _lumascope.lib.real_numbers import is_integer_number
 from _lumascope.drivers.exceptions import HardwareError
 from _lumascope.drivers.null_ledboard import NullLEDBoard
 from _lumascope.drivers.null_motorboard import NullMotionBoard
+from _lumascope.drivers.protocols import DrivesFans
+from _lumascope.lib.fans import Fan
 from _lumascope.lvp_logger import logger
 from _lumascope.modules.api_surface import api_fields
 from _lumascope.modules.frame_validity import FrameRule, FrameValidity, FrameValiditySource
@@ -112,6 +114,22 @@ def _has_turret(
         return Axis.T in axes
     entry = scope_models.get(model) if model else None
     return entry is not None and entry.has_turret
+
+
+def _fans_fitted(motion: MotorBoardProtocol) -> tuple[Fan, ...] | None:
+    """The fans the motor board stated fitted at connect, in ``Fan``'s order.
+
+    Empty for a board whose driver drives no fan, and for none at all; None
+    when the board refused to state them or answered what could not be read
+    (the bring-up record's motor part carries its words).
+    """
+    if not isinstance(motion, DrivesFans):
+        return ()
+    stated = motion.fans_at_connect
+    if isinstance(stated, HardwareError):
+        return None
+    fitted = {Fan.ON_OFF: stated.on_off is not None, Fan.PWM: stated.pwm_pct is not None}
+    return tuple(fan for fan in Fan if fitted[fan])
 
 
 def _declared_max_frame(
@@ -295,6 +313,7 @@ class CameraShutter(enum.StrEnum):
     'camera_supports_high_conversion_gain',
     'camera_supports_line_noise_reduction',
     'camera_timestamp_tick_hz',
+    'fans',
     'frame_rules',
     'has_focus',
     'has_turret',
@@ -441,6 +460,14 @@ class ScopeCapabilities:
             Black Target). None when the probe failed as the camera came
             up: whether the camera has it is not known; a write, and the
             camera-state snapshot, probe the camera live.
+        fans: The fans the motor board drives on this unit, as the board
+            stated them when it came up: ``Fan.ON_OFF``, ``Fan.PWM``, both or
+            neither. Empty with no motor board, or one whose firmware drives
+            no fan (every firmware before 5.0). None when the 5.0 board
+            refused to state them (its unit file's ``Fan`` is not usable):
+            which fans the unit has is not known, and the bring-up record's
+            motor part says why (``'fans_unread'``). A fan not here is never
+            driven.
     """
 
     # ---- Motion ----
@@ -490,6 +517,9 @@ class ScopeCapabilities:
     # for a camera with no named settings -- a Classic's, the simulated
     # camera -- and with no camera. Unpublished, as the read is.
     camera_node_maps: tuple[str, ...] = ()
+
+    # ---- Motor board ----
+    fans: tuple[Fan, ...] | None = ()
 
     # ---- Cross-cutting feature flags ----
     # True when the LED firmware runs a stimulation pulse train itself (LED
@@ -696,6 +726,7 @@ class ScopeCapabilities:
             has_focus='Z' in axes,
             has_xy_stage=('X' in axes and 'Y' in axes),
             has_turret=_has_turret(axes, motion, scope_models, model),
+            fans=_fans_fitted(motion),
             sensor_pitch_um=sensor_pitch_um,
             lens_focal_length_mm=lens_focal_length_mm,
             led_addresses=led_addresses,

@@ -143,6 +143,7 @@ from _lumascope.modules.finite_number import (
     refuse_unless_wait_s,
 )
 from _lumascope.modules.lumascope_api.camera import CameraAPI
+from _lumascope.modules.lumascope_api.motion import MotionAPI
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill, SumProgress
 from _lumascope.modules.lumascope_api.runtime_state import slots_holding
 from _lumascope.modules.manual_capture import ManualCaptureController
@@ -365,6 +366,7 @@ def _owner_of(member: settings_paths.SettingMember) -> type:
     return {
         settings_paths.SettingOwner.SESSION: ScopeSession,
         settings_paths.SettingOwner.CAMERA: CameraAPI,
+        settings_paths.SettingOwner.MOTION: MotionAPI,
     }[member.owner]
 
 
@@ -2498,7 +2500,10 @@ class ScopeSession:
                 the simulator boots it by, or one marking no axis present;
                 ``'not_offered'``, a register table its ``IniFiles`` names
                 that the simulated firmware does not carry (``argument``
-                names the scope's ``sim_unit_config`` throughout).
+                names the scope's ``sim_unit_config`` throughout);
+                ``'needs_simulated_firmware'``, the record's ``motor_fan``
+                for a scope whose motor board is not the simulated 5.0
+                motor firmware (``argument`` ``sim_motor_fan``).
             SettingRefusedError: ``'wrong_kind'`` or ``'out_of_range'``, a
                 value in ``settings`` the writer refuses: a dict handed to a
                 session is a write of every key at once, held to the same
@@ -2669,6 +2674,7 @@ class ScopeSession:
                 sim_drift=simulated_scope.drift,
                 sim_camera_supports_high_conversion_gain=simulated_scope.camera_supports_high_conversion_gain,
                 sim_unit_config=simulated_scope.unit_config,
+                sim_motor_fan=simulated_scope.motor_fan,
                 sim_firmware=(
                     SimulatorFirmware(settings['simulator_firmware'])
                     if simulate

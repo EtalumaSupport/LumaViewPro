@@ -449,7 +449,9 @@ def _no_camera_found(exc: BaseException | None) -> bool:
 
 # The problems each part that came up can meet coming up, the one a person
 # acts on first last: on the camera, a camera that has gone outranks a stream
-# that did not start, which outranks a setting it did not take.
+# that did not start, which outranks a setting it did not take; on the motor
+# controller, stages moving at an acceleration limit nobody chose outrank fans
+# it would not state, which outrank a saved fan setting it refused.
 _PROBLEM_ORDER: dict[Board, tuple[PartReason, ...]] = {
     Board.CAMERA: (
         PartReason.SETTINGS_NOT_APPLIED,
@@ -457,7 +459,11 @@ _PROBLEM_ORDER: dict[Board, tuple[PartReason, ...]] = {
         PartReason.CAMERA_LEFT,
     ),
     Board.LED: (PartReason.SAFETY_OFF_FAILED,),
-    Board.MOTOR: (PartReason.ACCELERATION_NOT_SET,),
+    Board.MOTOR: (
+        PartReason.FAN_NOT_SET,
+        PartReason.FANS_UNREAD,
+        PartReason.ACCELERATION_NOT_SET,
+    ),
 }
 
 
@@ -784,6 +790,7 @@ class Lumascope:
         sim_firmware: str,
         motorconfig_defaults: dict,
         unit_config: Mapping[str, object] | None,
+        fan: Mapping[str, object] | None,
     ) -> tuple[MotorBoardProtocol, object | None]:
         """The simulated scope's motor board, on the tier asked for, and
         the simulated board behind it that presents its faults: the driver
@@ -793,6 +800,8 @@ class Lumascope:
         A ``unit_config`` (refused before this on every board but the
         firmware tiers' EL-0940 on the field firmware) is booted in place of
         the model's own board, so the board's name and axes are the unit's.
+        A ``fan`` (refused before this on every board but the firmware
+        tiers' EL-0940 on the 5.0 firmware) is the unit file's ``Fan``.
 
         ``axes`` and ``motor_board`` are the ones the catalog gives the
         model: a model that names no motor board has none, so it gets the
@@ -846,7 +855,13 @@ class Lumascope:
 
         timing = _wire_timing(sim_tier)
         spec = (
-            MotorBoardSpec(model, axes, dialect=str(sim_firmware), timing=timing)
+            MotorBoardSpec(
+                model,
+                axes,
+                dialect=str(sim_firmware),
+                timing=timing,
+                **({} if fan is None else {'fan': tuple(fan.items())}),
+            )
             if unit_config is None
             else MotorBoardSpec.for_unit(unit_config, timing=timing)
         )
@@ -960,6 +975,7 @@ class Lumascope:
         sim_drift: bool = False,
         sim_camera_supports_high_conversion_gain: bool = False,
         sim_unit_config: Mapping[str, object] | None = None,
+        sim_motor_fan: Mapping[str, object] | None = None,
         sim_firmware: str = SimulatorFirmware.FIELD,
         sim_led_firmware: str = SimulatorFirmware.FIELD,
         sim_camera_usb_bindings: 'tuple[SimulatedUsbBinding, ...]' = (),
@@ -1071,6 +1087,11 @@ class Lumascope:
                 LED board and the camera. Only the simulated motor firmware
                 runs it, so it is refused on real hardware, on the
                 ``'fast'`` tier and on a model with no EL-0940 motor board.
+            sim_motor_fan: The ``Fan`` the simulated 5.0 motor board's unit
+                file states, in place of both fans fitted. Only the
+                simulated 5.0 motor firmware reads it, so it is refused on
+                real hardware, on the ``'fast'`` tier, on the field
+                firmware and on a model with no EL-0940 motor board.
             sim_firmware: Which firmware the simulated EL-0940 motor board
                 runs on the ``'firmware'`` and ``'realistic'`` tiers:
                 ``'field'`` (default) is the firmware in the field, behind
@@ -1118,6 +1139,8 @@ class Lumascope:
                 ``'needs_simulated_firmware'``, ``sim_unit_config`` for a
                 scope whose motor board is not the simulated field motor
                 firmware;
+                ``'needs_simulated_firmware'``, ``sim_motor_fan`` for a scope
+                whose motor board is not the simulated 5.0 motor firmware;
                 ``'missing_key'`` or ``'wrong_kind'``, a ``sim_unit_config``
                 without the ``Microscope``, ``Axis Present`` or ``IniFiles``
                 the simulator boots it by, or marking no axis present;
@@ -1145,6 +1168,7 @@ class Lumascope:
                 sim_camera_supports_high_conversion_gain,
             ),
             ('sim_unit_config', sim_unit_config, sim_unit_config is not None),
+            ('sim_motor_fan', sim_motor_fan, sim_motor_fan is not None),
             ('sim_firmware', sim_firmware, sim_firmware != SimulatorFirmware.FIELD),
             (
                 'sim_led_firmware',
@@ -1219,6 +1243,17 @@ class Lumascope:
             if sim_unit_config is not None:
                 _refuse_an_unbootable_unit_config(
                     sim_unit_config, sim_tier, sim_firmware, sim_motor_board
+                )
+            if sim_motor_fan is not None and (
+                sim_motor_board != MotorBoardFamily.EL_0940
+                or sim_tier == 'fast'
+                or sim_firmware != SimulatorFirmware.V5_0
+            ):
+                raise ArgumentRefusedError(
+                    'needs_simulated_firmware',
+                    argument='sim_motor_fan',
+                    value=sim_motor_fan,
+                    board='a simulated scope not on the 5.0 motor firmware',
                 )
             for argument, given in (
                 ('sim_camera_usb_bindings', bool(sim_camera_usb_bindings)),
@@ -1298,6 +1333,7 @@ class Lumascope:
                 sim_firmware,
                 motorconfig_defaults,
                 sim_unit_config,
+                sim_motor_fan,
             )
             # A simulated manual scope gets the null board and its record, as
             # the bench finds none: not detected, and not missing once the
@@ -1863,7 +1899,10 @@ class Lumascope:
         ``'settings_not_applied'``), and so is a camera that leaves during
         those writes (``'camera_left'``). A motor controller that does not take
         the stored acceleration limit is recorded the same way, on its part
-        (cause ``'acceleration_not_set'``), and moves at the limit it holds.
+        (cause ``'acceleration_not_set'``), and moves at the limit it holds;
+        so are fans it would not state (``'fans_unread'``) and a stored fan
+        choice it refused (``'fan_not_set'``), each fan then running as the
+        board started it (``MotionAPI._apply_fan_choices``).
 
         Args:
             config: ScopeInitConfig instance with all scope-level settings.
@@ -2077,6 +2116,7 @@ class Lumascope:
             except HardwareError as fault:
                 self._record_part_problem(Board.MOTOR, PartReason.ACCELERATION_NOT_SET, fault)
                 notifications.report_outcome(fault, solicited=False, category='Motion')
+            self.motion._apply_fan_choices()
         # Last: the one-time release of the camera start gate, once the
         # capture pixel format above has been applied with the gate closed.
         # A start that fails is what bring-up found about the camera, kept

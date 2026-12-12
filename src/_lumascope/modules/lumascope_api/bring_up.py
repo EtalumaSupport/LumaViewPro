@@ -98,6 +98,8 @@ class PartReason(enum.StrEnum):
     SETTINGS_NOT_APPLIED = 'settings_not_applied', 'settings not applied'
     CAMERA_LEFT = 'camera_left', 'left during bring-up'
     ACCELERATION_NOT_SET = 'acceleration_not_set', 'acceleration limit not set'
+    FANS_UNREAD = 'fans_unread', 'fans not read'
+    FAN_NOT_SET = 'fan_not_set', 'saved fan setting not applied'
 
 
 # A reason's words inside a list of parts.
@@ -167,7 +169,7 @@ class PartStatus:
 @api_fields('saved', 'setting', 'used')
 @dataclass(frozen=True)
 class Substitution:
-    """A saved setting the camera could not take, and what bring-up used instead.
+    """A saved setting the hardware could not take, and what bring-up used instead.
 
     What becomes of the saved value is the setting's own rule, not this
     record's: the record says what was saved and what ran. The binning the
@@ -179,11 +181,14 @@ class Substitution:
     Attributes:
         setting: What was substituted: ``'binning'``, ``'frame'``, or the
             settings path of a camera feature the camera lacks
-            (``'camera.high_conversion_gain'``, ``'camera.line_noise_reduction'``).
+            (``'camera.high_conversion_gain'``, ``'camera.line_noise_reduction'``),
+            or of a fan the unit lacks (``'motion.fan.on_off'``,
+            ``'motion.fan.pwm_pct'``), whose choice is cleared.
         saved: The value the settings held: the binning factor, the frame's
-            (width, height) in pixels, or True for a feature.
+            (width, height) in pixels, True for a feature, or a fan's choice.
         used: The value bring-up ran with in its place: the camera's
-            binning factor, the fitted frame's (width, height), or False.
+            binning factor, the fitted frame's (width, height), False, or
+            None for a fan, which nothing drives.
     """
 
     setting: str

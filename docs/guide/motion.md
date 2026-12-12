@@ -182,6 +182,20 @@ refused (`'stage_unpowered_before_motion'`); a move is not checked against the
 stage's power. `read_interlocks()` asks the board which are tripped now. No other
 model has one.
 
+### Fans
+
+A motor board on the 5.0 firmware drives the unit's fans: the on/off fan,
+`high`, `low` or `off`, and the PWM fan, a percent from 0 to 100.
+`scope.capabilities.fans` names the ones fitted (`Fan.ON_OFF`, `Fan.PWM`);
+it is empty on every earlier firmware, and None when the board would not
+state its fans. `read_fans()` answers what each is doing now and the
+tachometer's count, during a run or a home as well. `set_on_off_fan(speed)`
+and `set_pwm_fan_pct(pct)` set a fan and store the choice, which every
+bring-up sets again; `on_off_fan` and `pwm_fan_pct` read the stored choice,
+None when the fan runs as the board started it. A fan the unit lacks is
+refused `'not_on_this_scope'`. The fans cool the electronics: a stored `off`
+is told at every start.
+
 ### The turret
 
 A scope with a turret (`scope.capabilities.has_turret`) moves

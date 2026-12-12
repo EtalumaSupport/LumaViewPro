@@ -10,6 +10,7 @@ the sub-API files.
 import dataclasses
 import enum
 
+from _lumascope.lib.fans import PWM_PERCENT_RANGE
 from _lumascope.lib.real_numbers import is_integer_number
 from _lumascope.modules.finite_number import refuse_unless_finite_number
 from _lumascope.modules.exceptions import (
@@ -92,6 +93,33 @@ def refuse_acceleration_pct(val_pct: object) -> None:
             limits=Limits(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX),
             takes=takes,
         )
+
+
+def refuse_pwm_fan_pct(pct: object) -> int:
+    """``pct`` as the whole percent the PWM fan is set to, refused unless it is one.
+
+    The one check of the range, for the motion API's setter and a stored
+    value at load.
+
+    Raises:
+        ArgumentRefusedError: ``'not_a_number'``, ``pct`` is not a
+            finite number; ``'wrong_kind'``, it has a fraction;
+            ``'out_of_range'``, it is outside 0 to 100 (``limits``).
+    """
+    refuse_unless_finite_number(pct, 'pct')
+    low, high = PWM_PERCENT_RANGE
+    takes = f'a whole number from {low} to {high}'
+    if not is_integer_number(pct):
+        raise ArgumentRefusedError('wrong_kind', argument='pct', value=pct, takes=takes)
+    if not low <= pct <= high:
+        raise ArgumentRefusedError(
+            'out_of_range',
+            argument='pct',
+            value=pct,
+            limits=Limits(low, high),
+            takes=takes,
+        )
+    return int(pct)
 
 
 def refuse_inverted_gain_range(settings: dict, argument: str) -> None:

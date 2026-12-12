@@ -232,6 +232,7 @@ type BoardConfigValue = str | int | float | bool | list | dict | None
     'drift',
     'camera_supports_high_conversion_gain',
     'unit_config',
+    'motor_fan',
     'classic_running_lumaview_firmware',
     'unidentified_usb_devices',
 )
@@ -331,6 +332,15 @@ class SimulatedScope:
             ``realistic`` simulator tiers, on a model with an EL-0940 motor
             board, with the ``simulator_firmware`` setting ``field``. None
             boots the model's own board.
+        motor_fan: The ``Fan`` the simulated 5.0 motor board's unit file
+            states (``{'HiLo': 'fitted' | 'none', 'PWM': 'none' | <percent>}``),
+            so a unit with one fan, none, or a ``Fan`` the board cannot use
+            comes up as it would on a bench: the board answers ``FAN`` from
+            it and refuses it when it is not usable. Only the simulated 5.0
+            motor firmware reads it: the ``firmware`` and ``realistic``
+            tiers, on a model with an EL-0940 motor board, with the
+            ``simulator_firmware`` setting ``5.0``. None is both of the
+            board's fans fitted, the PWM fan at 100 %.
         classic_running_lumaview_firmware: Whether the simulated FX2 is
             found still running LumaView's firmware (USB ``04B4:1004``, on
             LumaView's libusbK driver), as a Classic LumaView ran last is
@@ -370,6 +380,7 @@ class SimulatedScope:
     slide: Slide = Slide.CELLS
     camera_supports_high_conversion_gain: bool = False
     unit_config: Mapping[str, BoardConfigValue] | None = None
+    motor_fan: Mapping[str, BoardConfigValue] | None = None
     ronchi_lines_per_mm: float | None = None
     slide_images: str | None = None
     drift: bool = False

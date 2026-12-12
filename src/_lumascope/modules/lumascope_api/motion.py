@@ -42,6 +42,8 @@ from _lumascope.drivers.exceptions import (
     MotionInterlockError,
 )
 from _lumascope.drivers.null_motorboard import NullMotionBoard
+from _lumascope.drivers.protocols import DrivesFans
+from _lumascope.lib.fans import Fan, FanSpeed
 from _lumascope.lib import profile_trace
 from _lumascope.lvp_logger import logger
 from _lumascope.lib.log_helpers import VERBOSE
@@ -52,6 +54,8 @@ from _lumascope.modules.exceptions import (
     AxisStateUnknownError,
     ClampedToTravel,
     ControlSessionRefusedError,
+    FanAbsentNotice,
+    FanOffNotice,
     HardwareCommandRefusedError,
     HomingFailedError,
     HomingFaultError,
@@ -68,6 +72,7 @@ from _lumascope.modules.exceptions import (
     TRY_AGAIN,
 )
 from _lumascope.modules.scope_parts import Board, Part
+from _lumascope.modules.lumascope_api.bring_up import PartReason, Substitution
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.activity_claim import (
     Taking,
@@ -155,6 +160,7 @@ from _lumascope.lib.stage_interlock import (
 from _lumascope.modules.axes import Axis, AxisState, HomeTarget, PlateAxis, StageAxis
 from _lumascope.modules.lumascope_api.runtime_state import refuse_unless_frame_point
 from _lumascope.modules.lumascope_api._constants import (
+    refuse_pwm_fan_pct,
     AxisPosition,
     MOTOR_POSITION_LIMIT,
     TurretStatus,
@@ -361,6 +367,60 @@ class TurretChanged:
     """
 
     status: TurretStatus
+
+
+@api_fields('on_off_fan', 'pwm_fan_pct', 'tachometer_rpm')
+@dataclasses.dataclass(frozen=True)
+class FanState:
+    """The motor board's fans as the board states them when asked.
+
+    Attributes:
+        on_off_fan: What the on/off fan is set to; None when the unit has
+            none.
+        pwm_fan_pct: The PWM fan's percent; None when the unit has none.
+        tachometer_rpm: The speed counted on the tachometer line over the
+            board's last second. Both fans pulse the one line, so with both
+            fitted it is their pulses together; 0 for a fan with no
+            tachometer wire as for one stopped. None when no fan is fitted.
+    """
+
+    on_off_fan: FanSpeed | None
+    pwm_fan_pct: int | None
+    tachometer_rpm: int | None
+
+
+@dataclasses.dataclass(frozen=True)
+class _FanRow:
+    """One fan: the member that sets it, its stored choice, the part a refusal
+    names when the unit lacks it, how a notice names it, and the judge of a
+    choice (the value written, or ``ArgumentRefusedError``)."""
+
+    member: str
+    setting: str
+    part: Part
+    words: str
+    judge: Callable[[object], FanSpeed | int]
+
+
+# The one table over the fans: every refusal, write, store and bring-up step
+# for a fan reads its row. The board's one write takes either fan's value,
+# its kind naming the fan.
+_FANS: Mapping[Fan, _FanRow] = {
+    Fan.ON_OFF: _FanRow(
+        'set_on_off_fan',
+        'motion.fan.on_off',
+        Part.ON_OFF_FAN,
+        'on/off fan',
+        functools.partial(refuse_unless_offered, FanSpeed, argument='speed'),
+    ),
+    Fan.PWM: _FanRow(
+        'set_pwm_fan_pct',
+        'motion.fan.pwm_pct',
+        Part.PWM_FAN,
+        'PWM fan',
+        refuse_pwm_fan_pct,
+    ),
+}
 
 
 class MotionAPI:
@@ -2016,6 +2076,225 @@ class MotionAPI:
         self.refuse_absent('set_acceleration_limit_pct')
         refuse_acceleration_pct(limit_pct)
         self._driver.set_acceleration_limits(val_pct=limit_pct)
+
+    # ------------------------------------------------------------------
+    # The fans
+    # ------------------------------------------------------------------
+
+    def _refuse_fan(self, member: str, fan: Fan | None) -> None:
+        """Refuse a fan command this scope cannot carry; ``fan`` None for the read of both.
+
+        Raises:
+            HardwareCommandRefusedError: as ``refuse_absent``;
+                ``'fans_not_known'``, chained from the board's refusal at
+                connect; ``'not_on_this_scope'``, the fan's part, for a fan
+                not fitted, and the on/off fan's for a controller that
+                drives no fan.
+        """
+        self.refuse_absent(member)
+        if not isinstance(self._driver, DrivesFans):
+            missing = MissingPart(_FANS[fan or Fan.ON_OFF].part)
+            raise HardwareCommandRefusedError(missing.reason, member, missing=missing)
+        fitted = self._scope.capabilities.fans
+        if fitted is None:
+            raise HardwareCommandRefusedError('fans_not_known', member) from (
+                self._driver.fans_at_connect
+            )
+        if fan is not None and fan not in fitted:
+            missing = MissingPart(_FANS[fan].part)
+            raise HardwareCommandRefusedError(missing.reason, member, missing=missing)
+
+    @api(reads=True)
+    def read_fans(self) -> FanState:
+        """The fans as the motor board states them now.
+
+        Asked of the driver directly, not queued on the motion lane, as
+        ``read_interlocks`` is: it answers while a run, a home or another
+        client's control session holds the scope, waiting only for the
+        board's one exchange in flight. Which fans the unit has is
+        ``capabilities.fans``.
+
+        Returns:
+            FanState: Each fan as the board's pins drive it, and the
+            tachometer's count.
+
+        Raises:
+            HardwareCommandRefusedError: ``'scope_disconnected'`` after the
+                scope's shutdown; ``'not_connected'`` or ``'axis_absent'``,
+                no motor controller;
+                ``'not_on_this_scope'``, ``MissingPart(Part.ON_OFF_FAN)``, a
+                controller whose firmware drives no fan (every firmware
+                before 5.0); ``'fans_not_known'``, the controller did not
+                state its fans when it came up. Nothing was asked.
+            BoardNoReplyError: ``'board_no_reply'``, the board did not answer.
+            BoardPortFailedError: ``'board_port_failed'``, the port to the
+                board failed or is not open.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, the
+                board's answer could not be read.
+            BoardReportedError: ``'board_reported_error'``, the board refused
+                the read.
+        """
+        self._refuse_fan('read_fans', None)
+        now = self._driver.read_fans()
+        return FanState(now.on_off, now.pwm_pct, now.tachometer_rpm)
+
+    @api(sets='on_off_fan', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
+    @_guarded_write
+    def set_on_off_fan(self, speed: FanSpeed) -> None:
+        """Set the on/off fan high, low or off, and store it.
+
+        Stored (``motion.fan.on_off``) in the same lane task, once the board
+        took it, and set again at every bring-up over how the board starts
+        it (high). The fan cools the electronics; off is allowed, and a
+        stored off is told at each start, as a caution.
+
+        Args:
+            speed: The speed: high, low or off.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'`` or
+                ``'axis_absent'``, no motor controller;
+                ``'not_on_this_scope'``, ``MissingPart(Part.ON_OFF_FAN)``,
+                the unit has no on/off fan or its controller drives none;
+                ``'fans_not_known'``, the controller did not state its fans
+                when it came up. Asked before the value; nothing was sent.
+            ArgumentRefusedError: ``'not_offered'``, ``speed`` is not a
+                ``FanSpeed``.
+            BoardNoReplyError: the board did not answer; nothing is stored.
+            BoardPortFailedError: the board's port is closed or failed;
+                nothing is stored.
+            BoardReportedError: the board refused the setting; nothing is
+                stored.
+        """
+        self._dispatch_motion(
+            self._set_and_store_fan_impl,
+            'set_on_off_fan',
+            args=(Fan.ON_OFF, speed),
+            timeout_s=self._MOTION_WAIT_BASE_S,
+        )
+
+    @api
+    @property
+    def on_off_fan(self) -> FanSpeed | None:
+        """The on/off fan's stored setting, which every bring-up sets; None
+        when none is stored and the fan runs as the board starts it (high).
+
+        What the fan does now is ``read_fans``. Answers whether or not the
+        unit has the fan.
+
+        Raises:
+            ConfigurationDefectError: ``'scope_not_composed'``, no session
+                has bound this scope, so it has no settings to read.
+        """
+        stored = self._scope.read_setting(_FANS[Fan.ON_OFF].setting)
+        return None if stored is None else FanSpeed(stored)
+
+    @api(sets='pwm_fan_pct', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
+    @_guarded_write
+    def set_pwm_fan_pct(self, pct: int) -> None:
+        """Set the PWM fan to a whole percent, and store it.
+
+        Stored (``motion.fan.pwm_pct``) in the same lane task, once the
+        board took it, and set again at every bring-up over the percent the
+        unit's own file starts it at.
+
+        Args:
+            pct: A whole number from 0 to 100.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'`` or
+                ``'axis_absent'``, no motor controller;
+                ``'not_on_this_scope'``, ``MissingPart(Part.PWM_FAN)``, the
+                unit has no PWM fan or its controller drives none;
+                ``'fans_not_known'``, the controller did not state its fans
+                when it came up. Asked before the value; nothing was sent.
+            ArgumentRefusedError: ``'not_a_number'``, ``'wrong_kind'`` or
+                ``'out_of_range'``, ``pct`` is not a whole number from 0 to
+                100 (``limits``).
+            BoardNoReplyError: the board did not answer; nothing is stored.
+            BoardPortFailedError: the board's port is closed or failed;
+                nothing is stored.
+            BoardReportedError: the board refused the setting; nothing is
+                stored.
+        """
+        self._dispatch_motion(
+            self._set_and_store_fan_impl,
+            'set_pwm_fan_pct',
+            args=(Fan.PWM, pct),
+            timeout_s=self._MOTION_WAIT_BASE_S,
+        )
+
+    @api
+    @property
+    def pwm_fan_pct(self) -> int | None:
+        """The PWM fan's stored percent, which every bring-up sets; None when
+        none is stored and the fan runs at the percent the unit's file
+        starts it at.
+
+        What the fan does now is ``read_fans``. Answers whether or not the
+        unit has the fan.
+
+        Raises:
+            ConfigurationDefectError: ``'scope_not_composed'``, no session
+                has bound this scope, so it has no settings to read.
+        """
+        return self._scope.read_setting(_FANS[Fan.PWM].setting)
+
+    def _set_fan_impl(self, fan: Fan, choice: object) -> FanSpeed | int:
+        """Set ``fan`` to ``choice`` on the board: presence first, then the
+        value; the value written, as its row's judge gives it."""
+        row = _FANS[fan]
+        self._refuse_fan(row.member, fan)
+        written = row.judge(choice)
+        self._driver.set_fan(written)
+        return written
+
+    def _set_and_store_fan_impl(self, fan: Fan, choice: object) -> None:
+        written = self._set_fan_impl(fan, choice)
+        self._scope._store_settings({_FANS[fan].setting: written})
+
+    def _apply_fan_choices(self) -> None:
+        """Bring-up's fan step: set each fan to the person's stored choice.
+
+        Composition wiring for ``Lumascope.initialize``, on a scope whose
+        motor controller is connected, before any host serves: the bodies,
+        never the guarded setters. A fan with no choice stored is left as
+        the board started it. Each problem is kept on the motor part of the
+        bring-up record and told once: fans the board would not state
+        (``'fans_unread'``, the choices kept, since which fans the unit has
+        is not known); a choice the board refused (``'fan_not_set'``, the
+        choice kept). A choice for a fan the unit lacks is cleared, recorded
+        as a substitution and told (``FanAbsentNotice``). A stored off is
+        told (``FanOffNotice``), so a person learns at each start that the
+        fan is off.
+        """
+        fitted = self._scope.capabilities.fans
+        if fitted is None:
+            fault = self._driver.fans_at_connect
+            self._scope._record_part_problem(Board.MOTOR, PartReason.FANS_UNREAD, fault)
+            notifications.report_outcome(fault, solicited=False, category='Motion')
+            return
+        for fan, row in _FANS.items():
+            choice = self._scope.read_setting(row.setting)
+            if choice is None:
+                continue
+            if fan not in fitted:
+                self._scope._store_settings({row.setting: None})
+                self._scope._bring_up_substitutions.append(
+                    Substitution(row.setting, saved=choice, used=None)
+                )
+                notifications.report_outcome(
+                    FanAbsentNotice(row.words), solicited=False, category='Motion'
+                )
+                continue
+            try:
+                written = self._set_fan_impl(fan, choice)
+            except HardwareError as fault:
+                self._scope._record_part_problem(Board.MOTOR, PartReason.FAN_NOT_SET, fault)
+                notifications.report_outcome(fault, solicited=False, category='Motion')
+                continue
+            if written == FanSpeed.OFF:
+                notifications.report_outcome(FanOffNotice(), solicited=False, category='Motion')
 
     # ------------------------------------------------------------------
     # Stateful method bodies.

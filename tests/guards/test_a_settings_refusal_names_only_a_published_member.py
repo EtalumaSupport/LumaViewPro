@@ -18,14 +18,16 @@ from __future__ import annotations
 
 from _lumascope.modules import api_surface, settings_paths
 from _lumascope.modules.exceptions import ArgumentRefusedError, SettingRefusedError
-from _lumascope.modules.lumascope_api.camera import CameraAPI
-from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.scope_session import _owner_of
 
 
 def _published(path: str) -> bool:
-    """Whether the member at ``path`` from the session (``scope.camera.<name>`` or ``<name>``) is published."""
-    owner, _, name = path.rpartition('.')
-    member = getattr(CameraAPI if owner == 'scope.camera' else ScopeSession, name, None)
+    """Whether the member at ``path`` from the session (``<route>.<name>`` on
+    an owner the settings table routes to, ``<name>`` on the session) is
+    published; the owners are the table's own, so a new one is never missed."""
+    route, _, name = path.rpartition('.')
+    owner = next(o for o in settings_paths.SettingOwner if o.route == route)
+    member = getattr(_owner_of(settings_paths.SettingMember(owner, name)), name, None)
     return member is not None and api_surface.mark_of(member) is not None
 
 

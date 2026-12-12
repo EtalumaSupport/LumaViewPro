@@ -906,6 +906,46 @@ class CameraFeatureAbsentNotice(Notice, Exception):  # noqa: N818 -- a notice, n
         )
 
 
+class FanAbsentNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """A fan setting saved for a fan this unit does not have; it is now cleared.
+
+    A fan not fitted is driven by nothing, so the saved choice is replaced
+    by none, as a camera feature the camera lacks is saved off.
+
+    Attributes:
+        fan: The fan, in words (``'PWM fan'``).
+    """
+
+    title = 'Saved Fan Setting Not Available'
+    notice_level = NoticeLevel.CAUTION
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'fan_absent': None}
+
+    def __init__(self, fan: str):
+        self.fan = fan
+        super().__init__(
+            f'The saved settings set the {fan}, which this microscope does not have; '
+            'the setting is now cleared.'
+        )
+
+
+class FanOffNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """The on/off fan was turned off at start-up, as the saved settings say.
+
+    Told once a start, so a person who turned it off in an earlier session
+    learns it is off; the fan cools the electronics.
+    """
+
+    title = 'Fan Off'
+    notice_level = NoticeLevel.CAUTION
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'fan_off': None}
+
+    def __init__(self):
+        super().__init__(
+            "The microscope's on/off fan is off, as it was saved. The fan cools the "
+            'electronics; it stays off until it is set high or low.'
+        )
+
+
 class ChannelBlockSupersededNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
     """The motor board carries the old Layers block, which is no longer read.
 
@@ -4657,7 +4697,10 @@ class HardwareCommandRefusedError(Refusal, Exception):
     to drive the fan. Nothing was driven. So does a move whose drive needs a
     position the controller did not report (``'position_unread'``): the
     relative base, or Z for the backlash approach. Nothing was driven and
-    the axis keeps its state.
+    the axis keeps its state. So does a fan command on a motor controller
+    that would not state its fans when it came up (``'fans_not_known'``):
+    which fans the unit has is not known, so nothing was sent; the board's
+    words are the refusal's cause and the bring-up record's motor part.
     So does a move or a home the stage's own interlock refused before
     anything moved: ``'lid_open_before_motion'``, the lid is open, or
     ``'stage_unpowered_before_motion'``, the stage has no power; the refused
@@ -4690,6 +4733,9 @@ class HardwareCommandRefusedError(Refusal, Exception):
             ``'position_unread'`` -- the move's drive needs a position the
             motor controller did not report: the relative base, or Z for the
             backlash approach.
+            ``'fans_not_known'`` -- the motor controller did not state its fans
+            when it came up, so no fan is read or set until the application
+            restarts.
             ``'axis_absent'`` -- the scope does not have the motion part
             asked for. ``'not_on_this_scope'`` -- the scope does not have
             another part asked for, such as an LED channel or fan control.
@@ -4731,6 +4777,7 @@ class HardwareCommandRefusedError(Refusal, Exception):
         'scope_disconnected': RefusalCause.RESTART,
         'monitor_ended': RefusalCause.RESTART,
         'position_unread': RefusalCause.STATE,
+        'fans_not_known': RefusalCause.RESTART,
         'lid_open_before_motion': RefusalCause.STATE,
         'stage_unpowered_before_motion': RefusalCause.STATE,
         'not_connected': RefusalCause.RESTART,
@@ -4760,6 +4807,7 @@ class HardwareCommandRefusedError(Refusal, Exception):
         'axis_absent': 'Not on This Microscope',
         'not_on_this_scope': ProtocolRunRefusedError.titles['not_on_this_scope'],
         'position_unread': 'Motor Controller Not Responding',
+        'fans_not_known': 'Fans Not Known',
         'lid_open_before_motion': INTERLOCK_TITLES['lid_open'],
         'stage_unpowered_before_motion': INTERLOCK_TITLES['stage_unpowered'],
         'other_led_lit': RecordingRefusedError.titles['other_led_lit'],
@@ -4798,10 +4846,12 @@ INTERLOCK_REASONS = frozenset(REFUSED_BEFORE_MOTION.values())
 
 # The refusals that describe the hardware's state rather than who holds the
 # scope: no board, a board that did not report a position (the turret home's
-# Z park), an interlock. A home refused for one of them is reported where it
+# Z park) or would not state its fans, an interlock. A home refused for one of them is reported where it
 # was asked for, as a missing board is; any other refusal of a home is a
 # caller's defect.
-HARDWARE_STATE_REASONS = frozenset({'not_connected', 'position_unread'}) | INTERLOCK_REASONS
+HARDWARE_STATE_REASONS = (
+    frozenset({'not_connected', 'position_unread', 'fans_not_known'}) | INTERLOCK_REASONS
+)
 
 
 @api_fields('address', 'axis', 'channel', 'part')
@@ -4914,6 +4964,11 @@ def _command_refused_sentence(reason: str, holder: Holder | None) -> str:
         return (
             'The motor controller did not report the stage position, so the move '
             'was not sent. Try again; if it repeats, check the USB cable.'
+        )
+    if reason == 'fans_not_known':
+        return (
+            'The motor controller did not say which fans it has when it came up, so '
+            'no fan was read or set. Check its fan settings, then restart LumaViewPro.'
         )
     if reason in INTERLOCK_REASONS:
         return INTERLOCK_WORDS[INTERLOCK_OF_REFUSAL[reason]]

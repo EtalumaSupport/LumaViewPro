@@ -12,7 +12,9 @@ where it is going, whether it is at rest, its switches and whether it is
 homed are asked with ``POS`` each time and never remembered. What the
 unit is built from (its axes, each part's scale, travel and ramp) is asked
 once, with ``CONFIG`` at connect: the board reads its unit file at boot and
-it cannot change while the board runs.
+it cannot change while the board runs. Which fans the unit has is asked
+once too, with ``FAN`` beside ``CONFIG``; what each fan is set to is the
+board's, asked each time.
 
 A home is the board's. ``HOME`` is answered as soon as the home has started
 and states the longest it can run; this driver then asks ``POS`` until the
@@ -35,6 +37,7 @@ from _lumascope.drivers import motion_units
 from _lumascope.drivers.board_link import LinkedBoard, key_values
 from _lumascope.drivers.exceptions import (
     BoardReplyUnreadableError,
+    BoardReportedError,
     HardwareError,
     MotionNotCompletedError,
     _PartAbsentError,
@@ -46,9 +49,10 @@ from _lumascope.drivers.motorconfig import (
     MotorConfig,
     read_only_axes_config,
 )
-from _lumascope.drivers.protocols import AxisPositionNow
+from _lumascope.drivers.protocols import AxisPositionNow, FansNow
 from _lumascope.drivers.registry import motor_registry
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
+from _lumascope.lib.fans import FanSpeed
 from _lumascope.lib.real_numbers import whole_number_in
 
 logger = logging.getLogger('LVP.drivers.el0940_motorboard')
@@ -66,6 +70,9 @@ IN_A_HOME = 0x20
 
 # What ``POS`` states for every axis of a home a ``STOP`` ended.
 ENDED_BY_STOP = 'stopped'
+
+# The on/off fan's speeds by ``FAN``'s word for each.
+_SPEEDS = {speed.value: speed for speed in FanSpeed}
 
 # The stop velocity autofocus's coarse passes run Z at: a faster stop whose
 # final position drifts. The resting value is the part's, which ``CONFIG``
@@ -168,11 +175,15 @@ class El0940MotorBoard(LinkedBoard):
     Found, asked and closed as `LinkedBoard` says: it never raises for
     finding none.
 
+    A board that states its unit and refuses to state its fans (its unit
+    file's ``Fan`` unusable) is connected, its axes up, the refusal kept as
+    ``fans_at_connect``.
+
     Raises:
         HardwareError: a 5.0 motor board was found and did not state its
             unit (``BoardReportedError`` with code ``SAFETY`` when it has
-            no usable unit file, carrying the board's words); its port is
-            closed first.
+            no usable unit file, carrying the board's words), or stopped
+            answering before it stated its fans; its port is closed first.
     """
 
     # The text-command door speaks the field firmware's verbs.
@@ -187,12 +198,14 @@ class El0940MotorBoard(LinkedBoard):
         self.motorconfig = MotorConfig(motorconfig_defaults)
         self._parts: dict[str, AxisPart] = {}
         self.axes_config = read_only_axes_config({})
+        self.fans_at_connect: FansNow | HardwareError = FansNow(None, None, None)
 
         super().__init__(backend)
         if not self.found:
             return
         try:
             self._parts = read_parts(self._ask('CONFIG').data)
+            self.fans_at_connect = self._fans_at_connect()
         except HardwareError:
             self.disconnect()
             raise
@@ -217,8 +230,23 @@ class El0940MotorBoard(LinkedBoard):
         )
         logger.info(
             f'{self.LABEL} Connected on {self.port}: firmware {self.firmware_version}, '
-            f'axes {"".join(self._parts)}'
+            f'axes {"".join(self._parts)}, fans {self.fans_at_connect}'
         )
+
+    def _fans_at_connect(self) -> FansNow | HardwareError:
+        """The fans as the board states them, or its refusal or an answer
+        that cannot be read, which are the fans' alone: the axes are up.
+
+        Raises:
+            HardwareError: the board did not answer, or its port failed: a
+                board that answered ``CONFIG`` and then not ``FAN`` has lost
+                its link, not its fans.
+        """
+        try:
+            return self.read_fans()
+        except (BoardReportedError, BoardReplyUnreadableError) as refused:
+            logger.warning(f'{self.LABEL} FAN at connect: {refused}')
+            return refused
 
     # ------------------------------------------------------------------
     # The unit
@@ -562,3 +590,48 @@ class El0940MotorBoard(LinkedBoard):
                 f'not homed: {", ".join(not_homed) or "none"}'
             )
         logger.info(f'{self.LABEL} {what}: homed {"".join(now)}')
+
+    # ------------------------------------------------------------------
+    # The fans
+    # ------------------------------------------------------------------
+
+    def read_fans(self) -> FansNow:
+        """The fans as the board's pins drive them now, and the tachometer's count.
+
+        Raises:
+            BoardReportedError: the board refused (``SAFETY``: its unit file
+                states no usable ``Fan``), carrying its words.
+            BoardReplyUnreadableError: the answer does not state both fans
+                in ``FAN``'s words, or states an ``rpm`` that is no whole
+                number.
+            HardwareError: the board did not answer.
+        """
+        values = self._ask('FAN').values
+        stated = key_values(values)
+        hilo, pwm = stated.get('hilo'), stated.get('pwm')
+        on_off = None if hilo == 'none' else _SPEEDS.get(hilo)
+        percent = None if pwm == 'none' else whole_number_in(pwm or '')
+        rpm = whole_number_in(stated['rpm']) if 'rpm' in stated else None
+        fitted = hilo != 'none' or pwm != 'none'
+        if (
+            (on_off is None and hilo != 'none')
+            or (percent is None and pwm != 'none')
+            or ('rpm' in stated) != fitted
+            or ('rpm' in stated and rpm is None)
+        ):
+            raise BoardReplyUnreadableError(
+                f'FAN: the board answered {values!r}', in_the_language=True
+            )
+        return FansNow(on_off, percent, rpm)
+
+    def set_fan(self, setting: FanSpeed | int) -> None:
+        """Set the on/off fan to a speed, or the PWM fan to a whole percent
+        (0 to 100): ``FAN``'s one argument, whose kind names the fan.
+
+        Raises:
+            BoardReportedError: the board refused (``NOT_PRESENT`` with that
+                fan not fitted, ``RANGE`` for a percent past 0 to 100,
+                ``SAFETY`` with no usable unit file), carrying its words.
+            HardwareError: the board did not answer.
+        """
+        self._ask('FAN', str(setting))

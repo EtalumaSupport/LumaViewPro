@@ -69,11 +69,14 @@ class TestTheRefusalsWords:
         assert (lid.title, str(lid)) == ('Lid Open', LID_WORDS)
         assert (power.title, str(power)) == ('No Stage Power', POWER_WORDS)
 
-    def test_the_hardware_state_reasons_are_no_board_an_unread_position_and_the_interlocks(self):
+    def test_the_hardware_state_reasons_are_no_board_an_unread_position_unknown_fans_and_the_interlocks(
+        self,
+    ):
         assert {'lid_open_before_motion', 'stage_unpowered_before_motion'} == INTERLOCK_REASONS
         assert {
             'not_connected',
             'position_unread',
+            'fans_not_known',
             'lid_open_before_motion',
             'stage_unpowered_before_motion',
         } == HARDWARE_STATE_REASONS

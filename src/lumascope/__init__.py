@@ -36,6 +36,10 @@ from _lumascope.drivers.simulated_specimen import (
 from _lumascope.drivers.usb_driver_binding import (
     UsbIdentityState,
 )
+from _lumascope.lib.fans import (
+    Fan,
+    FanSpeed,
+)
 from _lumascope.lib.lumascope_error import (
     Fault,
     LumascopeError,
@@ -269,6 +273,7 @@ from _lumascope.modules.lumascope_api.imaging import (
     SlowCameraStop,
 )
 from _lumascope.modules.lumascope_api.motion import (
+    FanState,
     Interlock,
     MotionAPI,
     PositionChanged,
@@ -539,6 +544,9 @@ __all__ = [
     'EntryKind',
     'ExcludedInput',
     'FailedCapture',
+    'Fan',
+    'FanSpeed',
+    'FanState',
     'Fault',
     'FieldOfView',
     'FileWriterNotStuckError',

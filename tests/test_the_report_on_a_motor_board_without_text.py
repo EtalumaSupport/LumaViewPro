@@ -18,6 +18,7 @@ import re
 import pytest
 
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
+from _lumascope.lib.fans import FanSpeed
 from _lumascope.modules.exceptions import MissingPart
 from _lumascope.modules.lumascope_api.diagnostics import MotorCommandSet
 from _lumascope.modules.scope_parts import Part
@@ -93,8 +94,10 @@ def test_a_5_0_boards_report_carries_every_section_its_firmware_answers(tmp_path
     )
     try:
         session.startup_motion()
+        session.scope.motion.set_on_off_fan(FanSpeed.LOW)
         sent = _text_sent(monkeypatch, session)
         out = _report(session, tmp_path)
+        after = session.scope.motion.read_fans()
     finally:
         session.shutdown()
         session.scope.disconnect()
@@ -108,6 +111,9 @@ def test_a_5_0_boards_report_carries_every_section_its_firmware_answers(tmp_path
     assert f'FULLINFO:\n{NO_MOTOR_TEXT}' in info
 
     status = (out / 'firmware_info' / 'motor_status.txt').read_text()
+    assert '\nFans:\n  On/off fan: low\n  PWM fan: 100 %\n' in status, status
+    assert (after.on_off_fan, after.pwm_fan_pct) == (FanSpeed.LOW, 100), 'the report set no fan'
+    assert '(the fans share one tachometer line)' in status
     positions, drvstat = status.split('\nMotor Driver Status:\n')
     rows = {
         axis: json.loads(row) for axis, row in re.findall(r'^  ([XYZT]): (.*)$', positions, re.M)
@@ -148,6 +154,7 @@ def test_an_ls720s_report_states_each_read_its_controller_lacks(tmp_path, monkey
     assert status == (
         f'Motor Positions:\n  {_lacks(Part.MOTOR_POSITIONS)}\n'
         f'\nMotor Driver Status:\n  {_lacks(Part.MOTOR_DRIVER_STATUS)}\n'
+        f'\nFans:\n  {_lacks(Part.ON_OFF_FAN)}\n'
     )
     registers = (out / 'hardware_checks' / 'motor_driver_registers.txt').read_text()
     assert f'{_lacks(Part.MOTOR_REGISTERS)}\n' in registers

@@ -1,0 +1,199 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The motor board's fans through the API (``MotionAPI``'s fan members).
+
+Which fans a unit has is ``capabilities.fans``, the 5.0 board's answer at
+connect; ``read_fans`` states them now; each setter sets its fan and stores
+the choice, which every bring-up sets again; a fan the unit lacks, a board
+that would not state its fans and a board whose firmware drives none are
+refused before anything is sent. Pinned on the simulated 5.0 motor
+firmware, whose unit file's ``Fan`` each test chooses. Nothing here has run
+on a board.
+"""
+
+import pytest
+
+from _lumascope.lib.fans import Fan, FanSpeed
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    ControlSessionRefusedError,
+    FanAbsentNotice,
+    FanOffNotice,
+    HardwareCommandRefusedError,
+)
+from _lumascope.modules.lumascope_api.simulation import SimulatedScope
+from _lumascope.modules.scope_parts import Board, Part
+from _lumascope.modules.scope_session import ScopeSession
+from tests.settings_fixtures import complete_settings
+from tests.test_a_run_needs_every_axis_position import COMPLETION_TIMEOUT
+
+_ON_OFF_FAN = {'HiLo': 'fitted', 'PWM': 'none'}
+
+
+def _session(tmp_path, *, fan=None, motor_fan=None, **settings) -> ScopeSession:
+    """A simulated LS850 on the 5.0 motor firmware, its unit file's ``Fan``
+    ``motor_fan`` (None: both fans), with ``fan`` the stored choices."""
+    return ScopeSession.create(
+        complete_settings(
+            microscope='LS850',
+            live_folder=str(tmp_path),
+            simulator_tier='firmware',
+            simulator_firmware='5.0',
+            motion={'fan': {'on_off': None, 'pwm_pct': None, **(fan or {})}},
+            **settings,
+        ),
+        simulate=True,
+        simulated_scope=SimulatedScope(motor_fan=motor_fan),
+        warn_pre_release=False,
+    )
+
+
+@pytest.fixture
+def closing():
+    sessions = []
+    yield sessions.append
+    for session in sessions:
+        session.shutdown()
+        session.scope.disconnect()
+
+
+def _motor_part(session):
+    (motor,) = [part for part in session.bring_up_record.parts if part.board == Board.MOTOR]
+    return motor
+
+
+@pytest.mark.firmware_tier
+def test_each_fan_is_set_stored_and_read_back_and_answers_during_a_home(tmp_path, closing):
+    session = _session(tmp_path)
+    closing(session)
+    motion = session.scope.motion
+
+    assert session.scope.capabilities.fans == (Fan.ON_OFF, Fan.PWM)
+    assert (motion.on_off_fan, motion.pwm_fan_pct) == (None, None), 'none stored, as shipped'
+    assert (motion.read_fans().on_off_fan, motion.read_fans().pwm_fan_pct) == (FanSpeed.HIGH, 100)
+
+    motion.set_on_off_fan(FanSpeed.LOW)
+    motion.set_pwm_fan_pct(40)
+
+    now = motion.read_fans()
+    assert (now.on_off_fan, now.pwm_fan_pct) == (FanSpeed.LOW, 40)
+    assert (motion.on_off_fan, motion.pwm_fan_pct) == (FanSpeed.LOW, 40)
+    assert session.setting('motion.fan') == {'on_off': 'low', 'pwm_pct': 40}
+
+    homing = motion.start_home()
+    during = motion.read_fans()
+    homing.result(timeout=COMPLETION_TIMEOUT)
+    assert (during.on_off_fan, during.pwm_fan_pct) == (FanSpeed.LOW, 40)
+
+
+@pytest.mark.firmware_tier
+def test_a_choice_that_is_no_speed_or_a_percent_past_100_is_refused_and_nothing_is_stored(
+    tmp_path, closing
+):
+    session = _session(tmp_path)
+    closing(session)
+    motion = session.scope.motion
+
+    refused = {}
+    for name, write in (
+        ('medium', lambda: motion.set_on_off_fan('medium')),
+        ('101', lambda: motion.set_pwm_fan_pct(101)),
+    ):
+        with pytest.raises(ArgumentRefusedError) as raised:
+            write()
+        refused[name] = raised.value.reason
+
+    assert refused == {'medium': 'not_offered', '101': 'out_of_range'}
+    assert (motion.on_off_fan, motion.pwm_fan_pct) == (None, None)
+
+
+@pytest.mark.firmware_tier
+def test_a_fan_write_while_another_holds_the_scope_is_refused_and_the_fan_is_unchanged(
+    tmp_path, closing
+):
+    """Refused as every write is while a control session is held, though
+    the fans are read then."""
+    session = _session(tmp_path)
+    closing(session)
+    motion = session.scope.motion
+    session_id = session.take_control('plate reader').control_session_id
+    try:
+        with pytest.raises(ControlSessionRefusedError) as refused:
+            motion.set_on_off_fan(FanSpeed.OFF)
+        now = motion.read_fans()
+    finally:
+        session.end_control(session_id)
+
+    assert refused.value.reason == 'control_session_held'
+    assert (now.on_off_fan, motion.on_off_fan) == (FanSpeed.HIGH, None)
+
+
+@pytest.mark.firmware_tier
+def test_a_stored_choice_is_set_at_bring_up_and_one_for_a_fan_the_unit_lacks_is_cleared(
+    tmp_path, closing, centre_posts
+):
+    """A unit with the on/off fan alone, with ``off`` and a PWM percent
+    stored: the off is set over the board's start and told once; the
+    percent, for a fan the unit lacks, is cleared, recorded and told."""
+    session = _session(tmp_path, motor_fan=_ON_OFF_FAN, fan={'on_off': 'off', 'pwm_pct': 30})
+    closing(session)
+    motion = session.scope.motion
+
+    assert session.scope.capabilities.fans == (Fan.ON_OFF,)
+    assert motion.read_fans().on_off_fan == FanSpeed.OFF
+    (cleared,) = [
+        sub for sub in session.bring_up_record.substitutions if sub.setting == 'motion.fan.pwm_pct'
+    ]
+    assert (cleared.saved, cleared.used, motion.pwm_fan_pct) == (30, None, None)
+    told = [post.reason for post in centre_posts]
+    assert told.count(FanOffNotice.reason) == 1
+    assert told.count(FanAbsentNotice.reason) == 1
+
+    with pytest.raises(HardwareCommandRefusedError) as refused:
+        motion.set_pwm_fan_pct(50)
+    assert (refused.value.reason, refused.value.missing.part) == ('not_on_this_scope', Part.PWM_FAN)
+
+
+@pytest.mark.firmware_tier
+def test_a_board_that_would_not_state_its_fans_is_up_and_refuses_every_fan_command(
+    tmp_path, closing
+):
+    session = _session(tmp_path, motor_fan={'HiLo': 'maybe', 'PWM': 'none'})
+    closing(session)
+    motion = session.scope.motion
+
+    assert session.scope.capabilities.fans is None
+    motor = _motor_part(session)
+    assert (motor.up, motor.reason) == (True, 'fans_unread')
+    assert set(session.scope.capabilities.axes) == {'X', 'Y', 'Z'}
+    refused = {}
+    for name, command in (
+        ('read', motion.read_fans),
+        ('on/off', lambda: motion.set_on_off_fan(FanSpeed.LOW)),
+        ('pwm', lambda: motion.set_pwm_fan_pct(50)),
+    ):
+        with pytest.raises(HardwareCommandRefusedError) as raised:
+            command()
+        refused[name] = raised.value.reason
+    assert refused == dict.fromkeys(('read', 'on/off', 'pwm'), 'fans_not_known')
+
+
+def test_a_board_whose_firmware_drives_no_fan_has_none_and_refuses_naming_the_fan(
+    tmp_path, closing
+):
+    """The field firmware's board (the fast tier's simulated one) drives no fan."""
+    session = ScopeSession.create(
+        complete_settings(microscope='LS850', live_folder=str(tmp_path)),
+        simulate=True,
+        warn_pre_release=False,
+    )
+    closing(session)
+    motion = session.scope.motion
+
+    assert session.scope.capabilities.fans == ()
+    assert motion.on_off_fan is None
+    with pytest.raises(HardwareCommandRefusedError) as refused:
+        motion.read_fans()
+    assert (refused.value.reason, refused.value.missing.part) == (
+        'not_on_this_scope',
+        Part.ON_OFF_FAN,
+    )

@@ -6,7 +6,8 @@
 a motor driver, whichever board it drives: every member is one a caller
 uses, and a member that goes with a capability is on that capability's own
 protocol (``TakesTextCommands``, ``ReportsDriverStatus``,
-``ReadsMotorRegisters``, ``ReportsPositionsNow``, ``StatesBoardFacts``).
+``ReadsMotorRegisters``, ``ReportsPositionsNow``, ``StatesBoardFacts``,
+``DrivesFans``).
 ``tests/guards/test_every_motor_driver_meets_the_protocol.py`` holds every
 motor driver to it and every read above the drivers to its members, so a
 member the API calls and some driver lacks fails the suite.
@@ -24,6 +25,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
+
+from _lumascope.drivers.exceptions import HardwareError
+from _lumascope.lib.fans import FanSpeed
 
 
 @runtime_checkable
@@ -184,6 +188,38 @@ class StatesBoardFacts(Protocol):
     # The axes whose motor answered at boot, in the order XYZT, empty for
     # none; None when the board read none, having no usable unit file.
     motors_found: tuple[str, ...] | None
+
+
+@dataclass(frozen=True)
+class FansNow:
+    """The board's fans as it states them at the read.
+
+    Attributes:
+        on_off: What the on/off fan is set to; None when it is not fitted.
+        pwm_pct: The PWM fan's percent; None when it is not fitted.
+        tachometer_rpm: The speed the shared tachometer line counted over the board's
+            last second, both fans' pulses together; None when no fan is
+            fitted.
+    """
+
+    on_off: FanSpeed | None
+    pwm_pct: int | None
+    tachometer_rpm: int | None
+
+
+@runtime_checkable
+class DrivesFans(Protocol):
+    """A motor driver whose board drives the unit's fans and states them."""
+
+    # The fans as the board stated them at connect, or the board's refusal
+    # to state them (no usable fans in its unit file), which leaves the axes
+    # up. Read once: which fans are fitted cannot change while the board runs.
+    fans_at_connect: FansNow | HardwareError
+
+    # The fans as the board states them now.
+    def read_fans(self) -> FansNow: ...
+    # A speed sets the on/off fan, a whole percent (0 to 100) the PWM fan.
+    def set_fan(self, setting: FanSpeed | int) -> None: ...
 
 
 @dataclass(frozen=True)

@@ -40,6 +40,7 @@ from _lumascope.drivers.sim_wire.mp.tmc5072 import (
     XACTUAL,
 )
 from _lumascope.drivers.sim_wire.port import EmulatedBoard, RegisterWrite
+from _lumascope.lib.fans import FanSpeed
 from tests.language_lines import checked
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 from tests.wire_boards import motor_5_0_on_the_wire, motor_by_auto_on_the_wire
@@ -327,6 +328,7 @@ def test_a_home_still_running_past_the_boards_bound_is_stopped_and_fails():
                 'amax=30000 dmax=30000 vmax=800000 vstop=10',
                 'OK',
             ],
+            'FAN': ['OK hilo=none pwm=none'],
             'HOME': ['OK bound_ms=100'],
             'POS': ['OK X=5,9,20'],
             'STOP': ['OK'],
@@ -356,6 +358,7 @@ def test_a_whole_answer_the_driver_cannot_read_is_raised_as_the_5_0_boards():
             'amax=30000 dmax=30000 vmax=800000 vstop=10',
             'OK',
         ],
+        'FAN': ['OK hilo=none pwm=none'],
         'HOME': ['OK bound_ms=100'],
         'POS': ['OK X=5,9,20'],
         'STOP': ['OK'],
@@ -517,3 +520,80 @@ def test_a_board_that_goes_away_is_a_failed_port_and_no_longer_connected():
     assert board.is_connected() is False
     with pytest.raises(BoardPortFailedError, match='not connected'):
         board.motor_stop()
+
+
+# The unit file's ``Fan`` of each unit the 5.0 board can drive.
+_BOTH_FANS = (('HiLo', 'fitted'), ('PWM', 100))
+_ON_OFF_FAN = (('HiLo', 'fitted'), ('PWM', 'none'))
+_NO_FAN = (('HiLo', 'none'), ('PWM', 'none'))
+
+
+def test_the_fans_are_the_boards_answer_at_connect_and_after_each_write():
+    """Each unit's fans as the board states them: the on/off fan started
+    high, the PWM fan at its file's percent, a fan not fitted None, and no
+    count with no fan; a write is read back from the board's pins."""
+    stated = {}
+    for name, fan in (('both', _BOTH_FANS), ('on/off', _ON_OFF_FAN), ('none', _NO_FAN)):
+        board, _backend = motor_5_0_on_the_wire(axes='XYZ', fan=fan)
+        at_connect, now = board.fans_at_connect, board.read_fans()
+        assert (at_connect.on_off, at_connect.pwm_pct) == (now.on_off, now.pwm_pct), name
+        stated[name] = (now.on_off, now.pwm_pct, now.tachometer_rpm is None)
+
+    assert stated == {
+        'both': (FanSpeed.HIGH, 100, False),
+        'on/off': (FanSpeed.HIGH, None, False),
+        'none': (None, None, True),
+    }
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ', fan=_BOTH_FANS)
+    board.set_fan(FanSpeed.LOW)
+    board.set_fan(40)
+    assert (board.read_fans().on_off, board.read_fans().pwm_pct) == (FanSpeed.LOW, 40)
+
+
+def test_a_fan_the_unit_lacks_is_refused_by_the_board():
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ', fan=_ON_OFF_FAN)
+
+    with pytest.raises(BoardReportedError) as refused:
+        board.set_fan(40)
+
+    assert refused.value.code == 'NOT_PRESENT'
+
+
+def test_a_board_that_refuses_to_state_its_fans_is_connected_with_its_axes_up():
+    """A unit file whose ``Fan`` the board cannot use: the board refuses
+    ``FAN`` (``SAFETY``), and the connect keeps the refusal, its axes up."""
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ', fan=(('HiLo', 'maybe'), ('PWM', 'none')))
+
+    assert board.detect_present_axes() == ['X', 'Y', 'Z']
+    assert isinstance(board.fans_at_connect, BoardReportedError)
+    assert board.fans_at_connect.code == 'SAFETY'
+
+
+def test_a_fan_answer_the_driver_cannot_read_is_kept_as_unreadable_with_the_axes_up():
+    # a stand-in by design: the motor build writes every FAN answer in its
+    # shape, so no simulated board can write another (a simulator gap: no
+    # fault removes a key from a reply).
+    unit = {
+        'INFO': ['OK board=motor fw=5.0.0 proto=1'],
+        'CONFIG': [
+            '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
+            'amax=30000 dmax=30000 vmax=800000 vstop=10',
+            'OK',
+        ],
+    }
+    unreadable = {
+        'a word not high, low, off or none': 'OK hilo=medium pwm=none rpm=0',
+        'a percent that is no whole number': 'OK hilo=none pwm=4.5 rpm=0',
+        'a fan fitted and no count': 'OK hilo=high pwm=none',
+        'a count with no fan': 'OK hilo=none pwm=none rpm=0',
+        'one fan unstated': 'OK hilo=high rpm=0',
+    }
+    kept = {}
+    for shape, answer in unreadable.items():
+        board = El0940MotorBoard(
+            motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS,
+            backend=_OnePortBackend(_AnsweringPort({**unit, 'FAN': [answer]})),
+        )
+        kept[shape] = (type(board.fans_at_connect), board.detect_present_axes())
+
+    assert kept == dict.fromkeys(unreadable, (BoardReplyUnreadableError, ['X']))

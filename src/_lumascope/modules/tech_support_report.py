@@ -906,6 +906,23 @@ def _write_axis_section(f, heading: str, entries: dict, show=str) -> None:
         f.write(f'  {ax}: {show(value)}\n')
 
 
+def _write_fans(f, reading: object) -> None:
+    """Write the fans as the board stated them, or the one statement standing for them."""
+    f.write('\nFans:\n')
+    if isinstance(reading, _NotOnThisBoard):
+        f.write(f'  {_statement(reading.sentence)}\n')
+        return
+    if isinstance(reading, _NotRead):
+        f.write(f'  {reading}\n')
+        return
+    on_off, percent = reading.on_off_fan, reading.pwm_fan_pct
+    f.write(f'  On/off fan: {"not fitted" if on_off is None else on_off}\n')
+    f.write(f'  PWM fan: {"not fitted" if percent is None else f"{percent} %"}\n')
+    if reading.tachometer_rpm is not None:
+        shared = ' (the fans share one tachometer line)' if None not in (on_off, percent) else ''
+        f.write(f'  Tachometer: {reading.tachometer_rpm} rpm{shared}\n')
+
+
 def _driver_status(value) -> str:
     """An axis's driver status as written: its DRV_STATUS word in hex, as the
     register read writes it, a read that did not go through, or that the
@@ -1274,6 +1291,14 @@ class FirmwareDiagnostics:
                 return {'not_applicable': status.sentence}
             result[ax] = status
         return result
+
+    def get_fans(self) -> object:
+        """The fans as the board states them now: a ``FanState``, ``_NotOnThisBoard``
+        for a board that drives none, or ``_NotRead``. Asked of the driver
+        directly, so it answers while another activity holds the scope; it
+        sets no fan.
+        """
+        return _capability_reading(self._scope.motion.read_fans)
 
     def get_motor_positions_all(self) -> dict:
         """Each axis's count, target and limit switches, as the board states them now.
@@ -1708,11 +1733,13 @@ class TechSupportReport:
 
             positions = self.diag.get_motor_positions_all()
             drvstat = self.diag.get_driver_status_all()
+            fans = self.diag.get_fans()
             with open(d / 'motor_status.txt', 'w', encoding='utf-8') as f:
                 _write_axis_section(
                     f, 'Motor Positions', positions, lambda v: json.dumps(v, default=str)
                 )
                 _write_axis_section(f, '\nMotor Driver Status', drvstat, _driver_status)
+                _write_fans(f, fans)
 
         i2c = self.diag.get_i2c_scan()
         led_readings = self.diag.get_led_readings()
@@ -1731,8 +1758,8 @@ class TechSupportReport:
         The board queries go through the raw command channel, which the
         lane refuses to anyone but the holder. What the drivers cached at
         connect -- model, serial number, firmware versions -- still goes in,
-        and so does the typed driver-status read, which takes the
-        board's own lock and is not refused.
+        and so do the typed driver-status and fan reads, which take the
+        board's own lock and are not refused.
         """
         d = tmp / 'firmware_info'
         d.mkdir()
@@ -1754,10 +1781,12 @@ class TechSupportReport:
                 f.write(f'{Board.MOTOR.label} (cached at connect):\n{motor_info}\n\n')
                 f.write(f'{_serial_line(sn)}\n{skipped}')
             drvstat = self.diag.get_driver_status_all()
+            fans = self.diag.get_fans()
             with open(d / 'motor_status.txt', 'w', encoding='utf-8') as f:
                 f.write('Motor Positions: not read.\n')
                 f.write(skipped)
                 _write_axis_section(f, '\nMotor Driver Status', drvstat, _driver_status)
+                _write_fans(f, fans)
         with open(d / 'peripherals.txt', 'w', encoding='utf-8') as f:
             f.write('I2C Scan and LED Readings: not read.\n')
             f.write(skipped)

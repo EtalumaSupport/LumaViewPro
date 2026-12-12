@@ -155,7 +155,11 @@
     "video_recording_format": "mp4",
     "motion": {
         "acceleration_max_pct": 100,
-        "restore_after_home": false
+        "restore_after_home": false,
+        "fan": {
+            "on_off": null,
+            "pwm_pct": null
+        }
     },
     "video": {
         "max_fps": 0,
