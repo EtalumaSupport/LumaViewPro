@@ -506,3 +506,25 @@ def test_each_field_keeps_its_own_width_and_a_slider_row_fills_its_row(session):
         window.close()
         app.setStyleSheet(sheet_before)
         app.setStyle(QStyleFactory.create(style_before))
+
+
+def test_the_scale_bar_is_under_display_before_the_crosshairs(session):
+    """The scale bar check box sits in Display, above Crosshairs as in Kivy's list (Eric, gui 54 and 57)."""
+    app, session = session
+    from PySide6.QtWidgets import QFormLayout, QGroupBox
+
+    panel, window = _panel(session, _LiveViewStandIn())
+    try:
+        # The redraw the panel queued as it was built runs while it is open.
+        app.processEvents()
+        display = panel._scale_bar.parentWidget()
+        assert isinstance(display, QGroupBox)
+        assert display.title() == 'Display'
+        form = display.layout()
+        assert isinstance(form, QFormLayout)
+        scale_bar_row, _ = form.getWidgetPosition(panel._scale_bar)
+        crosshairs_row, _ = form.getWidgetPosition(panel._crosshairs)
+        assert scale_bar_row < crosshairs_row
+    finally:
+        panel.close_panel()
+        window.close()
