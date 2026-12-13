@@ -28,7 +28,6 @@ Nothing is restored: the install changes code and the unit's file alone,
 and the backup is for a person, or support, to read.
 """
 
-import ast
 import hashlib
 import json
 import logging
@@ -65,14 +64,6 @@ _CALIBRATION = 'cal.json'
 # Its ``INFO`` states ``motors=unread`` when it could not take it.
 MOTOR_UNIT_FILE = 'motorconfig2.json'
 _UNIT_FILE_UNREAD = 'unread'
-
-# Prints the board's MicroPython version and the .mpy format it loads. The
-# runtimes before 1.19 name the format ``mpy``; its low byte is the version.
-_RUNTIME_ON_BOARD = (
-    'import sys\n'
-    "m=getattr(sys.implementation,'_mpy',getattr(sys.implementation,'mpy',0))\n"
-    "print(repr(('.'.join(str(n) for n in sys.implementation.version[:3]),m&255)))\n"
-)
 
 _CODE_SUFFIXES = ('.py', '.mpy')
 
@@ -267,7 +258,7 @@ def _read(files: BoardFiles, board: str) -> _OnBoard:
             has changed.
     """
     try:
-        version, mpy = ast.literal_eval(files.run(_RUNTIME_ON_BOARD).decode().strip())
+        version, mpy = files.runtime()
         listing = files.listing()
     except HardwareError as ex:
         raise FirmwareUpdateFailedError('backup_failed', str(ex), board=board) from ex

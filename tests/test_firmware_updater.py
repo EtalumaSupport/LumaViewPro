@@ -449,3 +449,18 @@ def test_a_boards_backup_holds_every_file_it_holds_the_unit_file_among_them(boar
 
     assert _files(tmp_path / 'b' / 'files') == held
     assert _files(board.folder) == held
+
+
+@pytest.mark.firmware_tier
+def test_a_board_at_its_prompt_is_backed_up_and_left_at_its_prompt(board, tmp_path):
+    """A board whose firmware is gone or raised sits at MicroPython's
+    prompt: the backup reads it, records that nothing answered, and closes
+    with the board as it found it, never as a firmware that failed to
+    start."""
+    (board.folder / 'cal.json').write_bytes(b'a calibration')
+
+    back_up_board(PYSERIAL, 'mpy://led', 'led', tmp_path / 'b')
+
+    assert _files(tmp_path / 'b' / 'files') == {'cal.json': b'a calibration'}
+    assert json.loads((tmp_path / 'b' / 'MANIFEST.json').read_text())['answered'] == []
+    assert _files(board.folder) == {'cal.json': b'a calibration'}

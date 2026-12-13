@@ -27,6 +27,7 @@ motor board comes back un-homed.
     files.answered  # the INFO lines of the firmware that came back
 """
 
+import ast
 import contextlib
 import hashlib
 import logging
@@ -103,6 +104,14 @@ _SWAP_ON_BOARD = (
     'try:\n os.remove({bak!r})\nexcept OSError as e:\n if e.args[0]!=2:\n  raise\n'
     'try:\n os.rename({name!r},{bak!r})\nexcept OSError as e:\n if e.args[0]!=2:\n  raise\n'
     'os.rename({tmp!r},{name!r})\n'
+)
+
+# Prints the board's MicroPython version and the .mpy format it loads. The
+# runtimes before 1.19 name the format ``mpy``; its low byte is the version.
+_RUNTIME_ON_BOARD = (
+    'import sys\n'
+    "m=getattr(sys.implementation,'_mpy',getattr(sys.implementation,'mpy',0))\n"
+    "print(repr(('.'.join(str(n) for n in sys.implementation.version[:3]),m&255)))\n"
 )
 
 # Removes the files ``names`` lists, a file that is not there skipped.
@@ -317,6 +326,19 @@ class BoardFiles:
         with self._told(f'removing {", ".join(names)}'):
             self._transport.exec(_REMOVE_ON_BOARD.format(names=names))
         logger.info(f'{self._label} removed {", ".join(names)}')
+
+    def runtime(self) -> tuple[str, int]:
+        """The board's MicroPython version and the .mpy format it loads. A
+        read: unlike `run`, it changes nothing that starts at the restart,
+        so a board found at its prompt may still close at its prompt.
+
+        Raises:
+            BoardReportedError: the board raised.
+            HardwareError: as `_told` raises.
+        """
+        with self._told('reading its MicroPython'):
+            printed = self._transport.exec(_RUNTIME_ON_BOARD)
+        return ast.literal_eval(printed.decode().strip())
 
     def run(self, code: str) -> bytes:
         """Run ``code`` on the board and return what it printed.
