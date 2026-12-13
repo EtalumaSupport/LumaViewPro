@@ -93,7 +93,8 @@ refuses; never guess a name, and never hard-code a range the API answers.
    that waits, on the UI thread, and never wrap a call in try/except to show
    what it raised.
 7. Show what the outcome listener is handed when its `shown` is True (its
-   heading and detail), on the UI thread. Show nothing you caught yourself.
+   heading and detail), on the UI thread, holding the window until it is read
+   when its `interrupts` is True. Show nothing you caught yourself.
 8. Live view: scope.imaging.add_frame_listener(fn) delivers each frame on the
    camera's thread, which has 24 ms for every listener. Call
    scope.imaging.display_pixels(frame, max_width=...) there and post the
@@ -199,6 +200,10 @@ A quiet outcome, such as a move a later move replaced, is never delivered. The
 words are the API's own: each outcome's heading (its title, led by
 `Warning:` or `Caution:` at those levels) and detail, which name
 LumaViewPro as the program to restart when a part has to be opened afresh.
+Whether one holds the window until it is read is the API's answer too, the
+outcome's `interrupts`: a fault, a refusal, a warning, an offer and an
+unclassified report do; a caution or a plain notice is shown without
+holding anything.
 
 A raise in the window's own code, inside a toolkit callback, goes to the
 toolkit's hook, not to LumaViewPro (rule 9): handed to

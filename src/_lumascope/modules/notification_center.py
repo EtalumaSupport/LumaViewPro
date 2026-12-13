@@ -409,6 +409,29 @@ class Notification:
             return f'{self.notice_level.value.capitalize()}: {self.title}'
         return self.title
 
+    @api(in_process=True)
+    @property
+    def interrupts(self) -> bool:
+        """Whether a display holds the window until the person has read it.
+
+        True for a fault, a refusal (of the press just made or of work
+        nobody pressed for), a notice at ``NoticeLevel.WARNING``, a
+        notification that offers a ``remedy`` (an offer is a question
+        waiting on its answer), and an ``UNCLASSIFIED`` post, which is at
+        WARNING or above. False for a notice at CAUTION or no level, asked
+        for or not. Whether someone asked decides nothing; ``shown`` still
+        says whether to display it at all.
+
+        Read, never stored, from ``kind``, ``notice_level`` and ``remedy``,
+        so a wire client composes the same answer from those fields.
+
+        Raises:
+            Nothing.
+        """
+        if self.kind == OutcomeKind.NOTICE:
+            return self.notice_level == NoticeLevel.WARNING or self.remedy is not None
+        return True
+
 
 @dataclass
 class _RunScope:

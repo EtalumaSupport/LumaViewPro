@@ -277,8 +277,12 @@ never delivered. `fatal` marks one that reaches a person even while an
 unattended run mutes the rest. A notice also carries its `notice_level`
 (`warning`, `caution` or `none`; None for any other kind), and a display heads
 it with `heading`: `Warning: <title>` or `Caution: <title>` at those levels,
-else the title. Over REST the event carries `notice_level` and `title`, from
-which a client composes the same heading.
+else the title. `interrupts` says whether a display holds the window until
+the person has read it: True for a fault, a refusal, a `warning` notice, one
+that offers a `remedy`, and an `unclassified` report; False for a `caution` or
+`none` notice, whether or not someone asked. Over REST the event carries
+`notice_level` and `title`, from which a client composes the same heading, and
+`kind`, `notice_level` and `remedy`, from which it composes `interrupts`.
 
 ```python
 heard = []

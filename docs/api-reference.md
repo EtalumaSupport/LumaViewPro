@@ -11674,6 +11674,7 @@ them all.
 | Member | Summary |
 |---|---|
 | [`heading`](#Notification.heading) | What a display heads it with: `Warning: <title>` or `Caution: <title>` for a notice at that level, else the title. |
+| [`interrupts`](#Notification.interrupts) | Whether a display holds the window until the person has read it. |
 
 **Fields**
 
@@ -11709,6 +11710,29 @@ Read, never stored: `title` stays the type's, so the repeat
 window, an operation's key and every record that names a title
 read the same string whatever the level. A wire client composes
 it from `notice_level` and `title`.
+
+<a id="Notification.interrupts"></a>
+### `Notification.interrupts`
+
+```python
+interrupts: bool  # property
+```
+
+Marks: in-process; reads (changes nothing).  
+Raises nothing.
+
+Whether a display holds the window until the person has read it.
+
+True for a fault, a refusal (of the press just made or of work
+nobody pressed for), a notice at `NoticeLevel.WARNING`, a
+notification that offers a `remedy` (an offer is a question
+waiting on its answer), and an `UNCLASSIFIED` post, which is at
+WARNING or above. False for a notice at CAUTION or no level, asked
+for or not. Whether someone asked decides nothing; `shown` still
+says whether to display it at all.
+
+Read, never stored, from `kind`, `notice_level` and `remedy`,
+so a wire client composes the same answer from those fields.
 
 <a id="Objective"></a>
 ## `lumascope.Objective`
