@@ -155,6 +155,17 @@ def main() -> None:
 
         report['section_controls'] = controls(section.widget)
         report['footer_controls'] = controls(section.footer)
+        report['run_button_heights'] = sorted({b.height() for b in panel.runs._buttons.values()})
+        # The left panel's one heading style: the footer's heading is the section's.
+        headings = {
+            label.text(): label.styleSheet()
+            for holder in (section.widget, section.footer)
+            for label in holder.findChildren(QLabel)
+            if label.text() in ('Time Settings', 'Execute Protocol')
+        }
+        report['execute_heading_as_time_settings'] = (
+            headings['Execute Protocol'] == headings['Time Settings'] != ''
+        )
 
         def settled() -> bool:
             return panel._in_flight == 0
@@ -292,12 +303,12 @@ def main() -> None:
         # Run Full Protocol, then its Stop.
         outcomes_before = len(report['outcomes'])
         panel.runs.press('protocol')
-        report['protocol_went_live'] = pump_until(
-            lambda: 'remaining' in panel.runs._buttons['protocol'].text(), 30
-        )
+        status = panel.runs.protocol_status
+        report['protocol_went_live'] = pump_until(lambda: 'remaining' in status.text(), 30)
         report['protocol_text_while_live'] = panel.runs._buttons['protocol'].text()
-        pump_until(lambda: 'Next scan' in panel.runs._buttons['protocol'].text(), 60)
-        report['protocol_text_between_scans'] = panel.runs._buttons['protocol'].text()
+        report['protocol_status_while_live'] = [status.text(), status.isVisibleTo(page)]
+        pump_until(lambda: 'Next scan' in status.text(), 60)
+        report['protocol_status_between_scans'] = status.text()
         page.grab().save(str(SHOTS / 'protocol_panel_full_run.png'))
         panel.runs.press('protocol')
         report['protocol_text_after_stop_press'] = panel.runs._buttons['protocol'].text()
@@ -305,6 +316,7 @@ def main() -> None:
             lambda: panel.runs._buttons['protocol'].text() == 'Run Full Protocol', 120
         )
         report['protocol_status'] = str(panel.runs._started['protocol'].result().status)
+        report['protocol_status_after_stop'] = [status.text(), status.isVisibleTo(page)]
         report['protocol_outcomes'] = [o['title'] for o in report['outcomes'][outcomes_before:]]
 
         # Load the saved file back: two steps, its name, no unsaved changes.

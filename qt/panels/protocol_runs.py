@@ -7,16 +7,17 @@ Whether a press means Stop is the engine's answer -- is the run this button
 started still live (``Operation.progress()``) -- and every refusal is the
 engine's ``prepare()``, raised and reported by the executor; the buttons
 only show what the engine reports. Four looks, each read from the API at
-each draw: running (a full protocol's with the scans left and the time to
-the next scan), stopping, writing the finished run's files, idle.
+each draw: running, stopping, writing the finished run's files, idle. A
+full protocol's scans left and the time to its next scan are a status line
+under its button while it runs.
 
 A run's events (``RunEvents``) draw it here: each step it reaches moves the
 panel's step pointer, and each frame it captures is held on the live view
 briefly. How a run ended is the engine's notification, as in Kivy.
 
-The buttons are Kivy's run footer, stacked and narrow: Autofocus All Steps,
-the Execute Protocol heading, Run One Scan, and Run Full Protocol, twice as
-tall. The panel gives them to the window as its section's footer, in view
+The buttons are Kivy's run footer, stacked, narrow and one height:
+Autofocus All Steps, the Execute Protocol heading (the left panel's one
+heading style), Run One Scan, and Run Full Protocol with its status line. The panel gives them to the window as its section's footer, in view
 whatever the section's scroll, so a run's Stop is always reachable.
 """
 
@@ -28,6 +29,7 @@ from pathlib import Path
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from _lumascope.lib.build_files import build_file
@@ -35,13 +37,12 @@ from _lumascope.modules import gui_logger, gui_request, live_work, wall_time
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.timedelta_formatter import strfdelta
 from qt.panels.held_frames import hold_brief
-from qt.panels.rows import narrow
+from qt.panels.rows import heading, narrow
 from qt.style import kivy_padded
 
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
     from _lumascope.modules.protocol import Protocol
-    from _lumascope.modules.sequenced_capture_runner import RunProgress
     from qt.panels.protocol import ProtocolPanel
 
 # A running scan's or protocol's background, as Kivy's.
@@ -61,7 +62,6 @@ class _RunButton:
     idle_text: str
     running_text: str
     tooltip: str
-    height: int
     abort_background: bool  # drawn red while running, as Kivy's abort texture
 
 
@@ -75,7 +75,6 @@ _BUTTONS = (
         'Autofocus All Steps',
         'Running Autofocus Scan',
         'Perform autofocus on all Steps\nand save focus for each Step\nno images are saved ',
-        30,
         False,
     ),
     _RunButton(
@@ -86,7 +85,6 @@ _BUTTONS = (
         'Run One Scan',
         'Abort One Scan',
         'Acquire one Interval of data',
-        30,
         True,
     ),
     _RunButton(
@@ -95,32 +93,33 @@ _BUTTONS = (
         'RUN',
         'ABORT_PROTOCOL',
         'Run Full Protocol',
-        '',
+        'Abort Full Protocol',
         'Initiate complete Protocol for the full Duration',
-        60,
         True,
     ),
 )
 
 
-def _protocol_remaining_text(progress: RunProgress) -> str | None:
-    """The Full Protocol button's running words, from the run's own record; None without a count."""
+def _protocol_status_text(run: Operation | None) -> str:
+    """The Full Protocol's status line, from the run's own record: empty unless it runs with a count."""
+    progress = None if run is None else run.progress()
+    if progress is None or not progress.is_live or progress.is_stopping:
+        return ''
     scans_remaining = progress.scans_remaining
     if scans_remaining is None:
-        return None
-    lines = [f'{scans_remaining} {"scan" if scans_remaining == 1 else "scans"} remaining']
+        return ''
+    parts = [f'{scans_remaining} {"scan" if scans_remaining == 1 else "scans"} remaining']
     if progress.is_scanning:
-        lines.append('Scanning')
+        parts.append('Scanning')
     elif progress.next_scan_at is not None:
         # Whole seconds up: the words reach 0 only when the instant has come.
         left_s = math.ceil((progress.next_scan_at - wall_time.now()).total_seconds())
         if left_s > 0:
             fmt = '{H}h {M:02}m' if left_s >= 3600 else '{M}m {S:02}s'
-            lines.append(f'Next scan in {strfdelta(tdelta=left_s, fmt=fmt, inputtype="seconds")}')
+            parts.append(f'Next scan in {strfdelta(tdelta=left_s, fmt=fmt, inputtype="seconds")}')
         else:
-            lines.append('Next scan starting now')
-    lines.append('Press to ABORT')
-    return '\n'.join(lines)
+            parts.append('Next scan starting now')
+    return ', '.join(parts)
 
 
 def _running_text(run: Operation | None, look: _RunButton) -> str | None:
@@ -130,8 +129,6 @@ def _running_text(run: Operation | None, look: _RunButton) -> str | None:
         return None
     if progress.is_stopping:
         return 'Stopping...'
-    if look.trigger == 'protocol':
-        return _protocol_remaining_text(progress)
     return look.running_text
 
 
@@ -155,14 +152,11 @@ class ProtocolRuns(QWidget):
         self._buttons: dict[str, QPushButton] = {}
         for look in _BUTTONS:
             if look.trigger == 'scan':
-                heading = QLabel('Execute Protocol')
-                heading.setStyleSheet('font-size: 16px;')
-                heading.setFixedHeight(30)
-                column.addWidget(heading)
+                column.addWidget(heading('Execute Protocol'))
             button = QPushButton(look.idle_text)
             button.setCheckable(True)
             button.setToolTip(look.tooltip)
-            button.setFixedHeight(look.height)
+            button.setFixedHeight(30)
             if look.abort_background:
                 # Checked is running: Kivy's red abort texture behind the words.
                 button.setStyleSheet(
@@ -171,6 +165,12 @@ class ProtocolRuns(QWidget):
             button.clicked.connect(lambda _checked=False, look=look: self._pressed(look))
             self._buttons[look.trigger] = button
             column.addWidget(narrow(button))
+        # Under Run Full Protocol, shown only while it says something.
+        self.protocol_status = QLabel()
+        self.protocol_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.protocol_status.setWordWrap(True)
+        self.protocol_status.hide()
+        column.addWidget(self.protocol_status)
 
     # ---- presses ----
 
@@ -307,6 +307,11 @@ class ProtocolRuns(QWidget):
                 button.setText(text)
             gui_logger.display(f'RUN_BUTTON_{look.trigger.upper()}', f'{text} held={held}')
             button.setEnabled(not held and look.trigger not in self._pending)
+        status = _protocol_status_text(self._started.get('protocol'))
+        if self.protocol_status.text() != status:
+            self.protocol_status.setText(status)
+            self.protocol_status.setVisible(bool(status))
+            gui_logger.display('RUN_STATUS_PROTOCOL', status)
         self._keep_ticking(any_live or files is not None)
 
     def _keep_ticking(self, wanted: bool) -> None:

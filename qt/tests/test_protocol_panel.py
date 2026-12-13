@@ -51,7 +51,7 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
     """Add is refused with no channel acquiring and adds with BF; a refused duration and z-stack step are
     reported and the boxes show what is stored; Save writes the file and remembers it; Run One Scan saves a
     frame per step, holds them on the live view and shows its outcome; Apply Z-Stacking stacks each step;
-    Run Full Protocol counts its scans down and its Stop aborts it; Load and New replace the protocol;
+    Run Full Protocol says Abort while it runs, counts its scans down under it, and its Stop aborts it; Load and New replace the protocol;
     a Delete after the Session's protocol is replaced, before the panel draws it, names no step and is refused.
     """
     installation = make_installation(prefix='lvp_qt_protocol_test_')
@@ -127,6 +127,10 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
             ),
         ]
 
+        # One height for every run button, and Execute Protocol in the section's heading style.
+        assert report['run_button_heights'] == [30]
+        assert report['execute_heading_as_time_settings'] is True
+
         assert report['file_after_start'] == 'new_default_protocol.tsv'
         assert report['steps_after_start'] == 0
 
@@ -193,11 +197,15 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['apply_went_to_step']
 
         # Run Full Protocol: the scans counted down, the wait to the next one, then its Stop aborts it.
+        # The button says what a press does; the count and the wait are the status line under it.
         assert report['protocol_went_live']
-        assert report['protocol_text_while_live'].startswith('2 scans remaining')
-        assert 'Next scan in' in report['protocol_text_between_scans']
+        assert report['protocol_text_while_live'] == 'Abort Full Protocol'
+        words, shown = report['protocol_status_while_live']
+        assert words.startswith('2 scans remaining') and shown
+        assert 'Next scan in' in report['protocol_status_between_scans']
         assert report['protocol_stopped']
         assert report['protocol_status'] == 'aborted'
+        assert report['protocol_status_after_stop'] == ['', False]
 
         # Load brings the saved two steps back; New builds one BF step per well of the 96-well plate.
         assert report['steps_after_load'] == 2
