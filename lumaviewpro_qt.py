@@ -203,7 +203,7 @@ def main(argv: list[str]) -> int:
 
     from _lumascope.lib.build_files import build_file
     from qt.live_view import request_gl_format
-    from qt.style import KivyLayoutStyle, kivy_palette
+    from qt.style import OPTION_LIST_SHEET, KivyLayoutStyle, kivy_palette
 
     # The GL format is the process's default before the application exists.
     request_gl_format()
@@ -220,6 +220,7 @@ def main(argv: list[str]) -> int:
     app.setWindowIcon(QIcon(build_file('data/icons/icon.png')))
     app.setStyle(KivyLayoutStyle())
     app.setPalette(kivy_palette())
+    app.setStyleSheet(OPTION_LIST_SHEET)
 
     # One LumaViewPro per installation: taken before the window opens, so a
     # second launch exits before it touches the scope.

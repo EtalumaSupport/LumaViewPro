@@ -10,7 +10,9 @@ It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
 the start has finished, draws the side panels as the window draws them and
 reads the colour most of the left panel's open section and of the right panel
 is drawn in, and the colour of a closed section bar and of the open one; then
-closes.
+opens each drop-down of every left section, in turn, and reads its open
+list's ground and the lightest colour along its first row not chosen, the
+row's words; then closes.
 It prints, on one line after the mark, what it read.
 """
 
@@ -47,8 +49,23 @@ def _colour_at_right_end(bar) -> list[int]:
     return [colour.red(), colour.green(), colour.blue()]
 
 
+def _open_list_colours(combo) -> dict:
+    """The open list of ``combo``: its ground beside a row not chosen, and the lightest colour along that row."""
+    view = combo.view()
+    image = view.viewport().grab().toImage()
+    scale = image.devicePixelRatio()
+    row = view.visualRect(combo.model().index(1 if combo.currentIndex() == 0 else 0, 0))
+    y = int(row.center().y() * scale)
+    ground = image.pixelColor(int((row.left() + 2) * scale), y)
+    words = max((image.pixelColor(x, y) for x in range(image.width())), key=lambda c: c.lightness())
+    return {
+        'ground': [ground.red(), ground.green(), ground.blue()],
+        'words': [words.red(), words.green(), words.blue()],
+    }
+
+
 def _drive(host, arguments) -> None:
-    from PySide6.QtWidgets import QAbstractButton
+    from PySide6.QtWidgets import QAbstractButton, QComboBox
 
     from qt.tests.host_drive import Steps
 
@@ -69,8 +86,39 @@ def _drive(host, arguments) -> None:
         _report['right_panel'] = _most_drawn_colour(right)
         _report['open_bar'] = _colour_at_right_end(bars[open_index])
         _report['closed_bar'] = _colour_at_right_end(bars[open_index + 1])
-        # This drive replaces the automatic finish, so it closes the window itself.
-        host.request_close()
+        # Every drop-down a left section shows when opened, each opened in turn.
+        drop_downs = []
+        for index in range(sections.count()):
+            title = sections.itemText(index)
+            window.select_panel(title)
+            drop_downs += [
+                (title, combo)
+                for combo in sections.widget(index).findChildren(QComboBox)
+                if combo.isVisibleTo(sections.widget(index)) and combo.count() > 1
+            ]
+        _report['open_lists'] = []
+        open_next(drop_downs)
+
+    @steps.closing_on_raise
+    def open_next(drop_downs) -> None:
+        if not drop_downs:
+            # This drive replaces the automatic finish, so it closes the window itself.
+            host.request_close()
+            return
+        (title, combo), rest = drop_downs[0], drop_downs[1:]
+        host.window.select_panel(title)
+        combo.showPopup()
+
+        @steps.closing_on_raise
+        def read(met: bool) -> None:
+            _report['open_lists'].append(
+                {'section': title, 'first': combo.itemText(0), 'shown': met}
+                | _open_list_colours(combo)
+            )
+            combo.hidePopup()
+            steps.later(lambda: open_next(rest))
+
+        steps.wait(lambda: combo.view().isVisible(), read)
 
     host.run_when_started(when_started)
 

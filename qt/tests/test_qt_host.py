@@ -423,7 +423,10 @@ def test_the_window_is_drawn_in_kivys_colours_whatever_the_platforms_theme():
     mode, where the panels came out white and the headings tinted for a dark
     panel all but vanished; the window states its colours itself. An open
     section header is Kivy's blue; a closed one a dark grey, well apart from
-    a button's slate, so a header is not read as a button.
+    a button's slate, so a header is not read as a button. A drop-down's open
+    list is white words on Kivy's option grey in every left section, a framed
+    one too: under a section's stylesheet a palette set on the list was put
+    back, and the list's words were black on the dark panel.
     """
     import os
     import subprocess
@@ -447,6 +450,7 @@ def test_the_window_is_drawn_in_kivys_colours_whatever_the_platforms_theme():
         report = json.loads(line[len(mark) :])
     finally:
         installation.remove()
+    open_lists = report.pop('open_lists')
     assert report == {
         'exit': 0,
         'left_section': [29, 29, 29],
@@ -454,6 +458,14 @@ def test_the_window_is_drawn_in_kivys_colours_whatever_the_platforms_theme():
         'open_bar': [50, 164, 206],
         'closed_bar': [60, 60, 60],
     }
+    # Microscope Settings' drop-downs sit in framed sections, each with a stylesheet of its own.
+    assert sum(entry['section'] == 'Microscope Settings' for entry in open_lists) >= 2, open_lists
+    unreadable = [
+        entry
+        for entry in open_lists
+        if not entry['shown'] or entry['ground'] != [88, 88, 88] or min(entry['words']) < 230
+    ]
+    assert not unreadable, unreadable
 
 
 def _run_start_fails_drive(*flags: str) -> dict:
