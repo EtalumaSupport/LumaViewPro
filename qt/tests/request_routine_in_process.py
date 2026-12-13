@@ -95,9 +95,10 @@ def test_a_refused_start_up_open_is_reported_once_unasked(session, posts, tmp_pa
     app, session = session
     from qt.panels.protocol import ProtocolPanel
 
+    # Remembered by a save of the shown protocol, then made unreadable.
     broken = pathlib.Path(tmp_path) / 'broken.tsv'
+    session.save_protocol(session.shown_protocol, broken)
     broken.write_text('not a protocol\n')
-    session.set_protocol_filepath(str(broken))
     panel = ProtocolPanel(panel_context(session))
 
     panel.start_questions_settled()

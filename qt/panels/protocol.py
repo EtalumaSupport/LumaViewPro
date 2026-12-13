@@ -1,9 +1,10 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The Protocol panel: the person's protocol, its steps, its z-stack and tiling, and its runs.
 
-The panel holds the protocol a person is editing (New, Load and Save act on
-it), as the Kivy window's protocol panel does; the protocol is the API's
-object, and every change to it is a Session member (``new_protocol``,
+The panel shows the protocol a person is editing, the Session's
+``shown_protocol`` (New, Load and Save act on it), and keeps none of its
+own, as the Kivy window's protocol panel; the protocol is the API's
+object, and every change to it is a Session member (``new_shown_protocol``,
 ``open_protocol``, ``save_protocol``, ``add_step``, ``update_step``,
 ``delete_step``, ``rename_step``, ``set_protocol_schedule``,
 ``set_protocol_file_name_prefix``, ``set_protocol_labware``, ``apply_tiling``,
@@ -104,9 +105,6 @@ class ProtocolPanel(Panel):
         super().__init__(context)
         session = self.session
         capabilities = session.scope.capabilities
-        # Until the remembered protocol is opened, an empty one, so the panel
-        # always draws a protocol.
-        self.protocol: Protocol = session.create_empty_protocol()
         # The step shown, from 0; -1 for none.
         self.curr_step = -1
         # The name of a remembered protocol the start-up open refused, kept on
@@ -358,6 +356,11 @@ class ProtocolPanel(Panel):
     def sections(self) -> list[Section]:
         return [Section(self.title, self.log_item, self, self._map_holder, self.runs)]
 
+    @property
+    def protocol(self) -> Protocol:
+        """The protocol the person has open, the Session's: read at each use, never kept."""
+        return self.session.shown_protocol
+
     def start_questions_settled(self) -> None:
         """Open the protocol the last session left, once the start's questions are settled.
 
@@ -539,20 +542,17 @@ class ProtocolPanel(Panel):
         built: list[Protocol] = []
 
         def _build() -> None:
-            protocol = self.session.new_protocol(
+            protocol = self.session.new_shown_protocol(
                 tiling=tiling, use_zstacking=use_zstacking, period_s=period_s, duration_s=duration_s
             )
             built.append(protocol)
             gui_logger.protocol_action('NEW', f'steps={protocol.num_steps}')
-            # A new protocol has no file: none is opened at the next start.
-            self.session.set_protocol_filepath('')
 
         def _adopt_built() -> None:
             # The move to the first step comes last, once the protocol is the
-            # panel's, and is sent to the worker as every go-to is (Kivy's
+            # shown one, and is sent to the worker as every go-to is (Kivy's
             # ``new_protocol_ex``): it waits on the lanes.
             if built:
-                self.protocol = built[0]
                 self._kept_name = ''
                 self.curr_step = -1
                 self.go_to_step(0)
@@ -585,8 +585,7 @@ class ProtocolPanel(Panel):
         )
 
     def _adopt(self, protocol: Protocol, *, navigate: bool) -> None:
-        """Make ``protocol``, opened by the Session, the panel's and draw it."""
-        self.protocol = protocol
+        """Draw ``protocol``, which the Session has just opened as the shown protocol."""
         self._kept_name = ''
         self.curr_step = 0 if protocol.num_steps > 0 else -1
         # Tiling is baked into the steps; the picker shows the grid they carry.
@@ -684,14 +683,9 @@ class ProtocolPanel(Panel):
     def _save(self, protocol: Protocol, path: str) -> None:
         gui_logger.protocol_action('SAVE', path)
 
-        def _write() -> None:
-            written = self.session.save_protocol(protocol, path)
-            # Reached only once the file is written; only the panel's own
-            # protocol is the one the next start opens.
-            if protocol is self.protocol:
-                self.session.set_protocol_filepath(str(written))
-
-        self._edit('SAVE_PROTOCOL', _write)
+        # The Session makes the file the next start's when this is still the
+        # shown protocol, and not when a New replaced it while Save As was open.
+        self._edit('SAVE_PROTOCOL', lambda: self.session.save_protocol(protocol, path))
 
     def _capture_root_typed(self, text: str) -> None:
         gui_logger.text_input('CAPTURE_ROOT', text)
