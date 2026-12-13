@@ -17,7 +17,8 @@ briefly. How a run ended is the engine's notification, as in Kivy.
 
 The buttons are Kivy's run footer, stacked, narrow and one height:
 Autofocus All Steps, the Execute Protocol heading (the left panel's one
-heading style), Run One Scan, and Run Full Protocol with its status line. The panel gives them to the window as its section's footer, in view
+heading style), Run One Scan, and Run Full Protocol with its status line.
+The panel gives them to the window as its section's footer, in view
 whatever the section's scroll, so a run's Stop is always reachable.
 """
 
