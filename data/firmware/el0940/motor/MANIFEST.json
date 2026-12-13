@@ -1,11 +1,11 @@
 {
   "board": "motor",
-  "build": "584ad82c",
+  "build": "dc5f231e",
   "micropython": "v1.29.0",
   "files": {
     "build_id.mpy": {
       "size": 66,
-      "sha256": "b7327aa7119b0c6bbc8648d0aa4be8795a420608d23e5be4bd24d24d951b1e1e"
+      "sha256": "cb7a52bb7800366dd27489b6c2b0afca0609dfa869d4b9dd3593bd47ec1770b6"
     },
     "commands.mpy": {
       "size": 2045,
