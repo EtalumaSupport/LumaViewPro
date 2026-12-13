@@ -51,7 +51,8 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
     """Add is refused with no channel acquiring and adds with BF; a refused duration and z-stack step are
     reported and the boxes show what is stored; Save writes the file and remembers it; Run One Scan saves a
     frame per step, holds them on the live view and shows its outcome; Apply Z-Stacking stacks each step;
-    Run Full Protocol counts its scans down and its Stop aborts it; Load and New replace the protocol.
+    Run Full Protocol counts its scans down and its Stop aborts it; Load and New replace the protocol;
+    a Delete after the Session's protocol is replaced, before the panel draws it, names no step and is refused.
     """
     installation = make_installation(prefix='lvp_qt_protocol_test_')
     try:
@@ -201,6 +202,12 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         # Load brings the saved two steps back; New builds one BF step per well of the 96-well plate.
         assert report['steps_after_load'] == 2
         assert report['file_after_load'] == 'qt_protocol.tsv'
+        # The pointer names its protocol: once the Session's is replaced and
+        # before the panel draws it, a Delete names no step and is refused.
+        assert report['pointer_before_swap'] == 1
+        assert report['pointer_after_swap'] == -1
+        assert report['delete_in_swap'] == ['No Such Step']
+        assert report['steps_after_delete_in_swap'] == 2
         # An edit marks the name unsaved; the save above cleared it (P20).
         assert report['file_after_edit'] == 'qt_protocol.tsv (unsaved changes)'
         # New over unsaved changes asks Save, Don't Save or Cancel first,
@@ -228,7 +235,7 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
 
         # Nothing was refused but what the pass asked to be.
         assert sorted(titles) == sorted(
-            ['No Channel Set to Acquire', 'Protocol Refused', PATH_REFUSED_TITLE]
+            ['No Channel Set to Acquire', 'Protocol Refused', 'No Such Step', PATH_REFUSED_TITLE]
         ), report['outcomes']
         assert installation.errors_log().count('[ERROR]') == 0, installation.errors_log()[-4000:]
     finally:

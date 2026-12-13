@@ -105,8 +105,8 @@ class ProtocolPanel(Panel):
         super().__init__(context)
         session = self.session
         capabilities = session.scope.capabilities
-        # The step shown, from 0; -1 for none.
-        self.curr_step = -1
+        # The step shown, from 0, with the protocol it was set against; read through ``curr_step``.
+        self._step_pointer: tuple[Protocol, int] = (self.protocol, -1)
         # The name of a remembered protocol the start-up open refused, kept on
         # screen over the empty protocol so the person knows which to reload.
         self._kept_name = ''
@@ -360,6 +360,24 @@ class ProtocolPanel(Panel):
     def protocol(self) -> Protocol:
         """The protocol the person has open, the Session's: read at each use, never kept."""
         return self.session.shown_protocol
+
+    @property
+    def curr_step(self) -> int:
+        """The current step's index in the shown protocol; -1 for none.
+
+        Kept with the protocol it was set against: a Load, New or the
+        start-up open replaces the Session's protocol on the worker before
+        the panel draws it, and in that window the index would name a step
+        of a protocol the person has not seen. It names no step instead, so
+        a press on the current step is refused by the API rather than acting
+        on that one.
+        """
+        protocol, index = self._step_pointer
+        return index if protocol is self.protocol else -1
+
+    @curr_step.setter
+    def curr_step(self, index: int) -> None:
+        self._step_pointer = (self.protocol, index)
 
     def start_questions_settled(self) -> None:
         """Open the protocol the last session left, once the start's questions are settled.

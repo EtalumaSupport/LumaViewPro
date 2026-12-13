@@ -316,6 +316,24 @@ def main() -> None:
         # The load went to its first step; New while the stage moves is refused.
         pump_until(lambda: False, 3.0)
 
+        # A Load replaces the Session's protocol on the worker before the
+        # panel draws it. In that window the pointer names no step, so a
+        # Delete is refused rather than removing the old index's step from
+        # the protocol the person has not yet seen.
+        panel.next_button.click()
+        pump_until(settled, 30)
+        pump_until(lambda: False, 3.0)
+        report['pointer_before_swap'] = panel.curr_step
+        swapped = session.open_protocol(str(saved))
+        report['pointer_after_swap'] = panel.curr_step
+        outcomes_before = len(report['outcomes'])
+        panel.delete_button.click()
+        pump_until(lambda: settled() and len(report['outcomes']) > outcomes_before, 20)
+        report['delete_in_swap'] = [o['title'] for o in report['outcomes'][outcomes_before:]]
+        report['steps_after_delete_in_swap'] = swapped.num_steps
+        panel._adopt(swapped, navigate=False)
+        pump_until(settled, 10)
+
         # New on the 96-well plate with BF acquiring: a step per well. A
         # period typed first leaves the protocol unsaved, marked on its name, so New asks.
         type_into(panel.period, '4')
