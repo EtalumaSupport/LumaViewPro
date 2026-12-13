@@ -123,6 +123,54 @@ def test_a_take_back_that_raises_at_the_close_is_shown_and_the_window_still_clos
         installation.remove()
 
 
+def _plugins_read(*flags: str) -> dict:
+    """Start the window with ``flags``; the plugins its session loaded and its engineering mode at the start's end."""
+    import os
+    import subprocess
+    import sys
+
+    installation = make_installation(prefix='lvp_qt_plugins_test_')
+    try:
+        environment = dict(os.environ)
+        environment.pop('PYTHONPATH', None)
+        done = subprocess.run(
+            [sys.executable, '-m', 'qt.tests.plugins_drive', *flags],
+            cwd=installation.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stderr[-4000:]
+        mark = 'PLUGINS_DRIVE_REPORT '
+        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
+        report = json.loads(line[len(mark) :])
+        assert report['exit'] == 0, report
+        return report
+    finally:
+        installation.remove()
+
+
+def test_the_window_loads_the_plugins_and_no_engineering_leaves_out_the_engineering_plugin():
+    """By the start's end the session has its plugins, the built-in stitcher among them, as Kivy's has.
+
+    ``--no-engineering`` leaves the engineering plugin out and engineering
+    mode off. Without it, engineering mode is on exactly when the engineering
+    plugin is installed here and loaded, since its load switches it on.
+    """
+    left_out = _plugins_read('--no-engineering')
+    assert left_out['asked'] is True
+    assert 'stitcher' in left_out['loaded']
+    assert 'etaluma_engineering' not in left_out['loaded']
+    assert left_out['not_loaded'] == []
+    assert left_out['engineering_mode'] is False
+
+    plain = _plugins_read()
+    assert 'stitcher' in plain['loaded']
+    assert plain['not_loaded'] == []
+    assert plain['engineering_mode'] is ('etaluma_engineering' in plain['loaded'])
+
+
 def test_the_closing_box_holds_the_window_until_the_close_ends():
     """While LumaViewPro closes, its Closing box stays and nothing behind it can be pressed, as Kivy's.
 

@@ -135,6 +135,8 @@ def _drive(host, arguments) -> None:
 
 if __name__ == '__main__':
     lumaviewpro_qt._finish_automatically = _drive
-    code = start_host_here(['--simulate', '--quit-after=0'], background=True)
+    # Without the engineering plugin, as a customer's install has none: its
+    # load turns engineering mode on, and the start is read with it off.
+    code = start_host_here(['--simulate', '--quit-after=0', '--no-engineering'], background=True)
     print(REPORT_MARK + json.dumps({'exit': code, **_report}))
     sys.exit(0)

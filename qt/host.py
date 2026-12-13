@@ -77,6 +77,8 @@ class HostOptions:
         simulated: The simulated scope's record and faults; None for the
             declared model with none.
         skip_motion: Run no startup motion.
+        no_engineering: Leave out the engineering plugin, as if it were
+            not installed (``load_plugins``).
     """
 
     installation_path: str
@@ -84,6 +86,7 @@ class HostOptions:
     simulate: bool = False
     simulated: SimulatedScope | None = None
     skip_motion: bool = False
+    no_engineering: bool = False
 
 
 class OpenGlNotAvailableError(Fault, RuntimeError):
@@ -240,6 +243,12 @@ class QtHost:
         )
 
     def _fit(self, session: ScopeSession) -> None:
+        # The plugins first: the engineering plugin's load turns engineering
+        # mode on, which the panels read as they are built, and a plugin may
+        # set the metrics cadence the startup motion's end reads. The
+        # session's close unloads them, as its first step; no plugin widget
+        # lives on this window's thread to be let go of sooner.
+        session.load_plugins(no_engineering=self.options.no_engineering)
         self._fitted = True
         self.hold_watch.set_session(session)
         self.window.fit(session, self.rest)

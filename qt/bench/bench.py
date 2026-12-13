@@ -126,6 +126,7 @@ def _host_flags(
     if target == 'qt':
         return [
             *simulate,
+            '--no-engineering',
             '--light',
             f'--quit-after={close_after:g}',
             f'--screenshot={shot}',

@@ -72,6 +72,11 @@ def _arguments(argv: list[str]):
         '--skip-startup-motion', action='store_true', help='run no startup motion (home, turret)'
     )
     parser.add_argument(
+        '--no-engineering',
+        action='store_true',
+        help='leave out the engineering plugin, as if it were not installed',
+    )
+    parser.add_argument(
         '--quit-after',
         type=float,
         help='close the window this many seconds after the start finished',
@@ -243,6 +248,7 @@ def main(argv: list[str]) -> int:
                 simulate=arguments.simulate,
                 simulated=simulated,
                 skip_motion=arguments.skip_startup_motion,
+                no_engineering=arguments.no_engineering,
             )
         )
     except OpenGlNotAvailableError as no_opengl:
