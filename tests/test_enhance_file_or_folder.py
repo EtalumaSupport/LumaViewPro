@@ -85,6 +85,38 @@ def test_a_target_that_is_not_there_is_refused_on_the_lane(tmp_path, monkeypatch
     )
 
 
+def test_a_target_under_a_folder_it_may_not_search_is_refused_in_the_systems_words(tmp_path):
+    """A target that cannot be looked at is not "not there": it is read,
+    and the read's refusal says why."""
+    import os
+    import sys
+
+    import pytest
+
+    from _lumascope.modules.exceptions import PostProcessingRefusedError
+    from _lumascope.modules.scope_session import ScopeSession
+    from tests.settings_fixtures import complete_settings
+
+    if sys.platform == 'win32' or os.geteuid() == 0:
+        pytest.skip('a folder mode binds neither on Windows nor for root')
+    shut = tmp_path / 'shut'
+    shut.mkdir()
+    _write_source(shut / 'source.tif')
+    session = ScopeSession.create(
+        complete_settings(live_folder=str(tmp_path / 'live')), simulate=True
+    )
+    shut.chmod(0)
+    try:
+        with pytest.raises(PostProcessingRefusedError) as refused:
+            session.post_processing.enhance(shut / 'source.tif')
+    finally:
+        shut.chmod(0o700)
+        session.shutdown()
+
+    assert refused.value.reason == 'image_unreadable'
+    assert 'source.tif' in str(refused.value) and 'Permission denied' in str(refused.value)
+
+
 def test_enhance_progress_is_counted_and_each_saved_image_reaches_the_main_viewer(tmp_path):
     from _lumascope.modules.post_processing_api import PostProcessingAPI
 

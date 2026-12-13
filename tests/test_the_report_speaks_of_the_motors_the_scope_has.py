@@ -24,7 +24,6 @@ MOTOR_FILES = (
     'firmware_info/motor_status.txt',
     'firmware_configs/motor_config.txt',
     'hardware_checks/motor_driver_registers.txt',
-    'hardware_checks/fan_test.txt',
     'motion_tests/homing_test.txt',
 )
 
@@ -75,7 +74,6 @@ def test_an_unplugged_board_on_a_motorised_scope_is_still_reported_missing(tmp_p
 
     for rel in (
         'hardware_checks/motor_driver_registers.txt',
-        'hardware_checks/fan_test.txt',
         'motion_tests/homing_test.txt',
     ):
         assert 'Motor board not connected' in (out / rel).read_text(), rel
@@ -92,7 +90,7 @@ def test_no_motor_section_names_a_part_the_scope_may_lack_or_writes_none(tmp_pat
     # The motor driver sections were headed TMC5072, the EL-0940's part, on
     # every model, and a read the firmware does not offer was written as
     # None. The LS720 runs the production 6110 driver; the LS850T's field
-    # firmware offers neither the driver status nor the fan speed.
+    # firmware does not offer the driver status.
     out = _report(tmp_path, model, tier=tier)
 
     assert not [p.name for p in out.rglob('*') if 'tmc5072' in p.name.lower()]
@@ -129,10 +127,6 @@ def test_a_manual_scope_held_by_another_activity_still_says_it_has_no_motor_boar
 
     for rel in ('firmware_info/motor_info.txt', 'firmware_info/motor_status.txt'):
         assert 'No motor board on this model' in (out / rel).read_text(), rel
-    assert (
-        'Fan: No motor board on this model'
-        in (out / 'firmware_info' / 'peripherals.txt').read_text()
-    )
 
 
 def test_a_board_that_reports_no_axes_is_not_a_homing_pass(tmp_path, monkeypatch):

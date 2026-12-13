@@ -29,10 +29,6 @@ _EXEMPT = {
     'StageAxis': 'axis letters',
     'PlateAxis': 'axis letters',
     'HomeTarget': "axis letters and 'ALL'",
-    # The camera's own GenICam chunk names.
-    'FrameChunk': "the camera's GenICam names",
-    # Dotted mount names, provisional until the freeze.
-    'UIMountPoint': 'dotted mount names',
 }
 
 

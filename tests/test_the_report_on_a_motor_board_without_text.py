@@ -7,7 +7,7 @@ the latency loop, the homing test's register cross-check -- on any connected
 board. The LS720's TMCM-6110 speaks binary datagrams, so on it every section
 would have been a page of non-answers. Now the motor info names the board's
 command set, and each section that sends text answers ``not applicable`` on
-a board without one; the homing and fan tests still run, through the API.
+a board without one; the homing test still runs, through the API.
 """
 
 import json
@@ -100,25 +100,21 @@ def test_every_text_section_says_not_applicable_and_the_board_is_sent_no_text(
     for axis, row in homing['axes'].items():
         assert row['home_response'] == 'OK', axis
         assert row['actual_after'] == row['target_after'] == NO_MOTOR_TEXT, axis
-    assert 'Fan Test' in (out / 'hardware_checks' / 'fan_test.txt').read_text()
 
 
-def test_the_typed_reads_a_board_without_text_lacks_say_not_applicable(
+def test_the_typed_read_a_board_without_text_lacks_says_not_applicable(
     session, monkeypatch, tmp_path
 ):
-    # The 6110 has no TMC5072 and no fan tachometer: its driver offers
-    # neither read, so the API answers None, which the report states.
+    # The 6110 has no TMC5072: its driver offers no driver-status read, so
+    # the API answers None, which the report states.
     _without_text(monkeypatch, session)
     monkeypatch.delattr(SimulatedMotorBoard, 'read_drv_status')
-    monkeypatch.delattr(SimulatedMotorBoard, 'read_fanspeed')
 
     out = _report(session, tmp_path)
 
     status = (out / 'firmware_info' / 'motor_status.txt').read_text()
     assert NO_MOTOR_TEXT in status.split('Motor Driver Status:')[1]
     assert 'None' not in status
-    peripherals = (out / 'firmware_info' / 'peripherals.txt').read_text()
-    assert peripherals.startswith('Fan: Not applicable: this motor board reports no fan speed')
 
 
 def test_a_text_board_is_still_asked(session, tmp_path):

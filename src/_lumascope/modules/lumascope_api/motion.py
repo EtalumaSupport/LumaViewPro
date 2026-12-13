@@ -884,7 +884,7 @@ class MotionAPI:
         only.
 
         A consult seam, not part of the L2 API surface: a member above this
-        API that acts on an axis (a fan duty, a bookmark save) asks it, so
+        API that acts on an axis (a driver-status read, a bookmark save) asks it, so
         it refuses a missing part in the words a motion command uses.
 
         Raises:
@@ -1965,25 +1965,6 @@ class MotionAPI:
         """
         self.refuse_absent('read_limit_switches', axis)
         return self._driver.limit_switch_status(axis=axis)
-
-    def get_limit_switch_status_all_axes(self) -> dict:
-        """Get limit switch status for all axes.
-
-        Returns:
-            dict: Axis name -> the ``(left, right)`` pair described on
-            ``read_limit_switches``. Covers only the axes the board
-            reports, so a scope without a turret has no "T" key.
-
-        Raises:
-            HardwareCommandRefusedError: ``'not_connected'``, no motor
-                controller (see ``refuse_absent``).
-            HardwareError: the board did not answer an axis's read.
-        """
-        self.refuse_absent('get_limit_switch_status_all_axes')
-        resp = {}
-        for axis in self._scope.capabilities.axes:
-            resp[axis] = self.read_limit_switches(axis=axis)
-        return resp
 
     @_guarded_write
     def set_acceleration_limit_pct(self, limit_pct: int) -> None:
@@ -5282,6 +5263,13 @@ class MotionAPI:
                     moving_axes = [
                         ax for ax, st in self._axis_state.items() if st == AxisState.MOVING
                     ]
+                    # Cleared in the hold that found every axis at rest: a
+                    # move goes MOVING in this lock and sets the wake after
+                    # it, so a move that starts once the lock is let go
+                    # wakes the sleep below. Cleared after the lock, that
+                    # move's wake was erased and it was never judged.
+                    if not moving_axes:
+                        self._motion_wake.clear()
 
                 # A stall clock left over from a finished move would fault
                 # the axis's NEXT move at whatever time the old entry says,
@@ -5295,7 +5283,6 @@ class MotionAPI:
 
                 if not moving_axes:
                     # All axes arrived -- go back to sleep
-                    self._motion_wake.clear()
                     break
 
                 # Query firmware for each MOVING axis

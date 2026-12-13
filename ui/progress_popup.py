@@ -201,7 +201,7 @@ kv = Builder.load_string(
             size_hint: 1, 0.2
 
         Button:
-            text: 'Cancel'
+            text: 'Close'
             size_hint: 1, 0.2
             on_release: root.cancel()
 """

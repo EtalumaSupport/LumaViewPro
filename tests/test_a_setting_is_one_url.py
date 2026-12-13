@@ -134,6 +134,17 @@ def test_each_setting_is_written_by_put_and_answered_its_read(client):
     assert wrong == {}
 
 
+def test_a_channel_write_naming_stimulation_is_refused_and_stores_nothing(client):
+    # Stimulation is not published: a client holding the old argument name
+    # is told so, rather than the value being dropped or stored.
+    before = client.get('/api/v1/channel_settings', params={'channel': LED0}).json()
+
+    put = client.put('/api/v1/channel_settings', json={'channel': LED0, 'stim_enabled': True})
+
+    after = client.get('/api/v1/channel_settings', params={'channel': LED0}).json()
+    assert (put.status_code, put.json().get('reason'), after) == (422, 'invalid_request', before)
+
+
 def test_a_setter_has_no_route_of_its_own(client):
     documented = client.get('/api/v1/openapi.json').json()['paths']
     # A member's PUT, named for its setter; the server's own (a file's

@@ -672,11 +672,6 @@ class Lumascope:
         # while it calls disconnect().
         self._disconnect_lock = threading.RLock()
         self._simulated = simulated
-        # Whether this scope's model has a motor board. Until initialize()
-        # reads the model's catalogue entry, a missing board counts as
-        # disconnected: holding an unconfigured scope to every board is the
-        # answer that cannot admit a run on a board that fell off.
-        self._has_motor_board = True
 
         # Driver slot defaults -- __init__ overrides _camera_driver with
         # the driver bring-up connects.
@@ -1822,7 +1817,6 @@ class Lumascope:
                 anything is written.
         """
         self._refuse_after_bring_up('initialize')
-        self._has_motor_board = config.expects_motion
         self._report_bring_up(config)
         if self.camera_connected:
             self._log_camera_uptime()
@@ -2640,19 +2634,19 @@ class Lumascope:
             and self._motion_driver.is_connected()
         )
 
-    @api
     @property
     def has_motor_board(self) -> bool:
         """Whether this scope's model has a motor board at all.
 
         False for a manual scope (an LS620, LS560 or LS460): it is complete
-        without one, so its absence is not a disconnection. Set from the
-        model's catalog entry when the scope is brought up; True before that.
-
-        Raises:
-            Nothing.
+        without one, so its absence is not a disconnection. The bring-up
+        record's motor part's ``expected``, set from the model's catalog
+        entry when the scope is brought up; True before that, so a missing
+        board counts as disconnected until the model is known: holding an
+        unconfigured scope to every board is the answer that cannot admit a
+        run on a board that fell off.
         """
-        return self._has_motor_board
+        return self._bring_up_parts[Board.MOTOR].expected
 
     @property
     def led_connected(self) -> bool:
@@ -3072,7 +3066,7 @@ class Lumascope:
         # A read logs nothing: it is polled, and each caller that acts on a
         # missing part names it in its own refusal or ending.
         led = self.led_connected
-        motion = self.motor_connected or not self._has_motor_board
+        motion = self.motor_connected or not self.has_motor_board
         camera = self.camera_connected
         return tuple(
             part

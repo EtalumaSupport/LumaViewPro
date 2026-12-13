@@ -37,7 +37,11 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from tests.settings_fixtures import channel_settings_writer, settings_writer
+from tests.settings_fixtures import (
+    channel_settings_writer,
+    channel_stimulation_writer,
+    settings_writer,
+)
 from tests.stock_channels import LED0
 
 
@@ -141,7 +145,8 @@ def settings(handler_globals):
     handler_globals['_app_ctx'].ctx.settings = s
     handler_globals['_app_ctx'].ctx.set_setting = settings_writer(s)
     handler_globals['_app_ctx'].ctx.session = SimpleNamespace(
-        set_channel_settings=channel_settings_writer(s)
+        set_channel_settings=channel_settings_writer(s),
+        set_channel_stimulation=channel_stimulation_writer(s),
     )
     return s
 

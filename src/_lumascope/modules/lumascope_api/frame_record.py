@@ -190,6 +190,7 @@ class LightTiming(enum.StrEnum):
     'gain_db',
     'gain_source',
     'held_channel',
+    'high_conversion_gain',
     'illumination_by_address_ma',
     'illumination_timing',
     'judgments',
@@ -217,6 +218,9 @@ class FrameRecord:
         black_level: The camera's black level parameter the frame was taken
             at, in the camera's own units (``CameraAPI.read_black_level``).
             None for a recorded frame: no frame reports it.
+        high_conversion_gain: Whether the camera's high conversion gain was
+            on, as the camera last took it (``CameraAPI.high_conversion_gain``);
+            False on a camera without the mode; None when not known.
         illumination_by_address_ma: Drive current of each LED address lit for the
             frame, by address. An address that was off is absent.
         illumination_timing: When those currents were read
@@ -267,6 +271,7 @@ class FrameRecord:
     gain_db: float | None
     gain_source: SettingSource | None
     black_level: float | None
+    high_conversion_gain: bool | None
     illumination_by_address_ma: Mapping[int, float]
     illumination_timing: LightTiming
     frames_summed: int
@@ -340,6 +345,7 @@ def grab_record(
     read_exposure_ms: Callable[[], float],
     read_gain_db: Callable[[], float],
     black_level: float | None,
+    high_conversion_gain: bool | None,
     lit: Mapping[int, float],
     frames_summed: int,
     frame_significant_bits: int,
@@ -378,6 +384,7 @@ def grab_record(
         gain_db=gain_db,
         gain_source=gain_source,
         black_level=black_level,
+        high_conversion_gain=high_conversion_gain,
         illumination_by_address_ma=lit,
         illumination_timing=LightTiming.BEFORE_GRAB,
         frames_summed=frames_summed,
@@ -403,6 +410,7 @@ def delivered_frame_record(
     frame_significant_bits: int,
     lit: Mapping[int, float],
     held_channel: str | None,
+    high_conversion_gain: bool | None,
     binning: int,
     camera_model: str | None,
     camera_timestamp_tick_hz: int | None,
@@ -413,11 +421,11 @@ def delivered_frame_record(
     there would be a second camera call per frame. So the frame states only
     what it carries -- exposure, gain, ticks and frame id from its chunks,
     none where it has no chunks, since a setting can change while the
-    recording runs -- and what was true as it arrived: the LEDs lit and the
-    channel the camera held. The binning, camera and tick rate are the
-    recording's, fixed while it runs. No black level (no frame reports
-    it), no judgments (a recorded frame is never judged), no clock
-    mapping, saturation or auto-gain lock.
+    recording runs -- and what was true as it arrived: the LEDs lit, the
+    channel the camera held and its conversion gain. The binning, camera
+    and tick rate are the recording's, fixed while it runs. No black level
+    (no frame reports it), no judgments (a recorded frame is never judged),
+    no clock mapping, saturation or auto-gain lock.
     """
     facts = _chunk_facts(chunks)
     return FrameRecord(
@@ -427,6 +435,7 @@ def delivered_frame_record(
         gain_db=facts.gain_db,
         gain_source=SettingSource.FRAME if facts.gain_db is not None else None,
         black_level=None,
+        high_conversion_gain=high_conversion_gain,
         illumination_by_address_ma=lit,
         illumination_timing=LightTiming.ON_ARRIVAL,
         frames_summed=1,

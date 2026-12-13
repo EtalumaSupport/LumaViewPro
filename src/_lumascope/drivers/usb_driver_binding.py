@@ -23,11 +23,9 @@ import platform
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
-from typing import ClassVar
 
 from _lumascope.drivers.exceptions import CameraUsbDriverUnusableError, CameraUsbLookupFailedError
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID
-from _lumascope.lib.lumascope_error import RefusalCause
 
 # The USB vendors a Lumascope is built from, by vendor ID as Windows writes
 # it in a hardware ID: the Classic's FX2, the cameras, the EL-0940 boards.
@@ -246,14 +244,6 @@ _WORDS = {
 }
 
 
-class _PropertyTypeUnreadError(CameraUsbLookupFailedError):
-    """A property a binding is decided by could not be read: Windows did not give it, or gave it
-    in a type LumaViewPro does not read."""
-
-    causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_usb_property_unread': None}
-    title = 'Camera USB Property Unread'
-
-
 def binding_from(device: DeviceProperties, ours: set[str]) -> DeviceBinding:
     """The device's binding, from the properties Windows gave.
 
@@ -268,7 +258,7 @@ def binding_from(device: DeviceProperties, ours: set[str]) -> DeviceBinding:
     """
     deciding = {name: why for name, why in device.unreadable.items() if name in _DECIDING}
     if deciding:
-        raise _PropertyTypeUnreadError(
+        raise CameraUsbLookupFailedError(
             f'{device.instance_id}: a property its binding is decided by could not be read: '
             + ', '.join(f'{name} ({why})' for name, why in deciding.items())
         )

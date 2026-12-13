@@ -65,7 +65,7 @@ class _Microscope(ms.MicroscopeSettings):
 
 
 class _Protocols(ps.ProtocolSettings):
-    """The real class, with only the widget tree stubbed."""
+    """The real class, with only the widget tree stubbed; its protocol is the session's shown one."""
 
     def __init__(self):
         # a stand-in by design: Kivy is stubbed in the test process; the subject is the handler's record
@@ -74,12 +74,6 @@ class _Protocols(ps.ProtocolSettings):
             'acquire_zstack_id': SimpleNamespace(active=False),
             'step_name_input': SimpleNamespace(text=''),
         }
-        # Unchanged since it was saved, so New asks nothing first.
-        self._protocol = SimpleNamespace(
-            period_s=20 * 60.0,
-            duration_s=48 * 3600.0,
-            has_unsaved_changes=False,
-        )
 
     def update_step_ui(self):
         pass
@@ -133,6 +127,8 @@ def test_a_new_protocol_the_session_refuses_is_still_recorded(session, monkeypat
     with pytest.raises(ProtocolRunRefusedError) as refused:
         session.new_protocol()
     assert refused.value.reason == 'no_acquiring_channel'
+    # The shown protocol is bring-up's empty one, unchanged, so New asks nothing first.
+    assert session.shown_protocol.has_unsaved_changes is False
     monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(session=session))
     caplog.clear()
 
@@ -158,7 +154,7 @@ def test_change_on_an_empty_protocol_is_recorded_and_refused_by_the_session(
     stage = SimpleNamespace(set_protocol_steps=lambda protocol: None)
     monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(session=session, stage=stage))
     panel = _Protocols()
-    panel._protocol = session.create_empty_protocol()
+    assert session.shown_protocol.num_steps == 0, "the shown protocol is bring-up's empty one"
     panel.curr_step = -1
 
     with caplog.at_level(logging.INFO, logger=_GUI_LOG):

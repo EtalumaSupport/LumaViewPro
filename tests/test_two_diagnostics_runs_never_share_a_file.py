@@ -2,12 +2,12 @@
 
 """Two diagnostics runs inside one second leave two files, or say why not.
 
-The grab-lifecycle benchmark and the camera probe each write a JSON file named
-by what was measured and when. Named to the second, two runs of the same
-camera in one second shared a name and the later silently replaced the
-earlier: a benchmark under ``-n auto`` read back another test's file. The
-clock is frozen here so both runs ask for the same instant; the first file
-must survive, and the second run must say it could not write.
+The camera probe writes a JSON file named by what was measured and when.
+Named to the second, two runs of the same camera in one second shared a name
+and the later silently replaced the earlier: a run under ``-n auto`` read
+back another test's file. The clock is frozen here so both runs ask for the
+same instant; the first file must survive, and the second run must say it
+could not write.
 """
 
 import datetime
@@ -22,10 +22,10 @@ from _lumascope.modules.lumascope_api import Lumascope
 from _lumascope.modules.lumascope_api.camera import CameraAPI
 from _lumascope.modules.lumascope_api.diagnostics import DiagnosticsAPI
 from _lumascope.modules.lumascope_api.runtime_state import RuntimeState
-from tests.scope_fakes import build_scope, give_stub_lanes
+from tests.scope_fakes import give_stub_lanes
 
-# One instant for every run: the benchmark names its file in local time, the
-# probe in UTC, each to the microsecond.
+# One instant for every run: the probe names its file in UTC, to the
+# microsecond.
 _INSTANT = datetime.datetime(2026, 10, 1, 12, 0, 0, 123456)
 _INSTANT_UTC_NS = (
     round(_INSTANT.replace(tzinfo=datetime.UTC).timestamp()) * 1_000_000_000 + 123_456_000
@@ -42,22 +42,6 @@ def frozen_clock(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(diag, 'host_clock', types.SimpleNamespace(wall_ns=lambda: _INSTANT_UTC_NS))
     return tmp_path
-
-
-def test_two_benchmarks_in_one_instant_do_not_overwrite(frozen_clock):
-    scope = build_scope(simulate=True)
-    if not scope.imaging.read_streaming():
-        scope.imaging.enable_streaming()
-
-    first = scope.diagnostics.run_grab_lifecycle_benchmark(num_cycles=2)
-    second = scope.diagnostics.run_grab_lifecycle_benchmark(num_cycles=3)
-
-    assert first['written_to'] is not None, first['errors']
-    with open(first['written_to'], encoding='utf-8') as f:
-        assert json.load(f)['num_cycles'] == 2
-    assert second['written_to'] is None
-    assert any('Persist failed: FileExistsError' in e for e in second['errors'])
-    assert len(list((frozen_clock / 'camera_timing').iterdir())) == 1
 
 
 class _ProbeCamera:
@@ -113,16 +97,6 @@ def test_the_probe_name_carries_the_microseconds(frozen_clock):
     result = _scope_with(_ProbeCamera()).diagnostics.run_pylon_diagnostic_probe(duration_s=0.0)
 
     assert result['output_path'].endswith('__20261001T120000123456Z.json')
-
-
-def test_the_name_carries_the_microseconds(frozen_clock):
-    scope = build_scope(simulate=True)
-    if not scope.imaging.read_streaming():
-        scope.imaging.enable_streaming()
-
-    result = scope.diagnostics.run_grab_lifecycle_benchmark(num_cycles=1)
-
-    assert result['written_to'].endswith('_20261001_120000_123456.json')
 
 
 def test_a_snapshot_across_a_clock_change_states_each_end_in_its_own_offset(

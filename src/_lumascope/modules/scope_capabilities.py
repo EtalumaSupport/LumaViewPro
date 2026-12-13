@@ -296,7 +296,6 @@ class CameraShutter(enum.StrEnum):
     'camera_supports_line_noise_reduction',
     'camera_timestamp_tick_hz',
     'frame_rules',
-    'has_firmware_stim',
     'has_focus',
     'has_turret',
     'has_xy_stage',
@@ -442,11 +441,6 @@ class ScopeCapabilities:
             Black Target). None when the probe failed as the camera came
             up: whether the camera has it is not known; a write, and the
             camera-state snapshot, probe the camera live.
-        has_firmware_stim: True when the LED firmware runs a stimulation
-            pulse train itself (LED firmware 3.0.8 and later). Paced from
-            the host, a pulse under about 20 ms is unreliable, since the USB
-            bridge batches back-to-back writes; the firmware's train keeps
-            its edges to under a microsecond.
     """
 
     # ---- Motion ----
@@ -498,6 +492,11 @@ class ScopeCapabilities:
     camera_node_maps: tuple[str, ...] = ()
 
     # ---- Cross-cutting feature flags ----
+    # True when the LED firmware runs a stimulation pulse train itself (LED
+    # firmware 3.0.8 and later). Paced from the host, a pulse under about
+    # 20 ms is unreliable, since the USB bridge batches back-to-back writes;
+    # the firmware's train keeps its edges to under a microsecond.
+    # Unpublished, as stimulation is, until its re-add; the GUI reads it.
     has_firmware_stim: bool = False
 
     @classmethod

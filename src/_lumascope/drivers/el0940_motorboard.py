@@ -467,10 +467,3 @@ class El0940MotorBoard(LinkedBoard):
                 f'not homed: {", ".join(not_homed) or "none"}'
             )
         logger.info(f'{self.LABEL} {what}: homed {"".join(now)}')
-
-    # ------------------------------------------------------------------
-    # What goes with a capability the board does not have here
-    # ------------------------------------------------------------------
-
-    def supports_fan(self) -> bool:
-        return False

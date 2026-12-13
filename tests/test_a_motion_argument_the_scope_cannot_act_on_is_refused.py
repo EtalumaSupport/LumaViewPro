@@ -5,14 +5,14 @@ A name that was no axis met seven answers: five members raised a bare
 ``ValueError``, a home raised its own, ``get_axis_state`` answered
 ``'unknown'``, the position reads answered None, ``position_is_known``
 answered False, ``axis_limits`` raised whatever the driver raised, and
-the drive-status read passed it to the driver. A home took ``'all'``, and a
-fan duty of 101 reached the board. Each is now one check, asked first,
+the drive-status read passed it to the driver, and a home took ``'all'``.
+Each is now one check, asked first,
 refused with ``ArgumentRefusedError`` whose cause is the request's, so a
 client is told to change it rather than to retry: a name outside the axis
 set the member takes is ``'not_offered'`` (``Axis``, ``StageAxis``,
 ``HomeTarget``). An axis the model lacks is
 still a name, and keeps the answer a missing axis gives. A value that is not
-a name or a number at all -- None, ``True``, NaN for a duty -- is the
+a name or a number at all -- None, ``True``, NaN -- is the
 ``@api`` door's (``tests/test_an_argument_of_another_type_is_refused_at_the_door.py``).
 """
 
@@ -134,33 +134,6 @@ def test_a_plate_target_for_z_is_refused_at_the_door(tmp_path):
         assert (refusal.value, refusal.offered) == ('Z', ('X', 'Y'))
     finally:
         session.shutdown()
-
-
-@pytest.mark.parametrize(
-    'duty, reason',
-    [
-        (101, 'out_of_range'),
-        (-1, 'out_of_range'),
-    ],
-)
-def test_a_fan_duty_off_the_percent_scale_is_refused_and_nothing_is_written(
-    scope, monkeypatch, duty, reason
-):
-    written = []
-    monkeypatch.setattr(scope._motion_driver, 'set_fan_duty', written.append)
-
-    refusal = _refused(lambda: scope.diagnostics.set_motor_fan_duty(duty), reason)
-
-    assert refusal.argument == 'duty_pct'
-    assert written == []
-
-
-def test_a_fan_duty_on_the_scale_is_written(scope, monkeypatch):
-    written = []
-    monkeypatch.setattr(scope._motion_driver, 'set_fan_duty', written.append)
-    scope.diagnostics.set_motor_fan_duty(0)
-    scope.diagnostics.set_motor_fan_duty(100)
-    assert written == [0, 100]
 
 
 def test_a_reason_takes_offered_values_exactly_when_its_words_name_them():

@@ -54,7 +54,7 @@ _GAPS = {
     'query FULLINFO': _IDENTITY,
     'query CONFIG': 'CONFIG is not answered',
     'query VOLTAGE': _NEWER_FIRMWARE,
-    'query FANSPEED': _NEWER_FIRMWARE,
+    'query FANSPEED': _ERROR_WORDING,
     'query_multiline MOTORDETECT': _NEWER_FIRMWARE,
     'query_multiline CURRENT': _NEWER_FIRMWARE,
     'query_multiline DRVSTAT': _ERROR_WORDING,

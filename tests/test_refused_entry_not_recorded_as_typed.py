@@ -102,13 +102,12 @@ def test_a_capture_root_records_and_stores_what_was_typed(emitted, monkeypatch):
         widget = _Widget('my/run:1')
 
         class _Panel(ProtocolSettings):
-            """The real class, with only the widget tree stubbed."""
+            """The real class, with only the widget tree stubbed; it edits the session's shown protocol."""
 
-            def __init__(self, protocol):
+            def __init__(self):
                 self.ids = {'capture_root': widget}
-                self._protocol = protocol
 
-        panel = _Panel(session.create_empty_protocol())
+        panel = _Panel()
         panel.update_capture_root(widget.text)
 
         typed = [v for n, v in emitted if n == 'CAPTURE_ROOT']
@@ -140,12 +139,11 @@ class _Spinner:
 
 
 class _Labware(ps.ProtocolSettings):
-    """The real protocol panel, holding only the labware spinner (kv text '')."""
+    """The real protocol panel, holding only the labware spinner (kv text ''); its protocol is the session's shown one."""
 
     def __init__(self):
         # a stand-in by design: Kivy is stubbed in the test process; the subject is the handler's record
         self.ids = {'labware_spinner': _Spinner('', self.select_labware)}
-        self._protocol = None
         self.picks = 0
 
     def select_labware(self):

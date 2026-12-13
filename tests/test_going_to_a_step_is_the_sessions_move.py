@@ -470,7 +470,7 @@ class TestTheStepIntoItsLayer:
             if isinstance(values, dict) and 'stim_enabled' in values
         ]
         for layer in stimulating:
-            no_motor_session.set_channel_settings(layer, stim_pulse_count=7)
+            no_motor_session.set_channel_stimulation(layer, stim_pulse_count=7)
 
         def stimulation(layer):
             held = no_motor_session.settings[layer]

@@ -63,6 +63,7 @@ _FORWARDERS = (app_context.AppContext,)
 # The reads at the pin, by receiver: each a member a client reaches round
 # the surface for. The four single builds are the GUI's until its builds
 # move onto ``build`` (NEXT_DOCS "A combined post-processing option").
+# Stimulation's two are the Kivy controls', unpublished until its re-add.
 _PINNED: dict[str, int] = {
     'CameraAPI.known_setting_limits': 1,
     'DeliveredRate.megabytes_per_s': 1,
@@ -79,11 +80,12 @@ _PINNED: dict[str, int] = {
     'Protocol.step_row': 6,
     'RuntimeState.plate_transform': 2,
     'RuntimeState.turret_config': 2,
+    'ScopeCapabilities.has_firmware_stim': 3,
     'ScopeSession.clear_current_turret_objective': 1,
     'ScopeSession.save_all_bookmarks': 1,
     'ScopeSession.save_focus': 1,
     'ScopeSession.set_acceleration_limit_pct': 1,
-    'ScopeSession.set_protocol_filepath': 2,
+    'ScopeSession.set_channel_stimulation': 6,
 }
 
 
@@ -434,6 +436,18 @@ class Walk:
         elif isinstance(s, ast.ClassDef):
             for base in s.bases:
                 self.expression(base, env)
+            # A property's return annotation is what ``self.<name>`` holds, in
+            # every method of the class, before or after the property's line.
+            for member in s.body:
+                if (
+                    isinstance(member, ast.FunctionDef)
+                    and any(
+                        isinstance(d, ast.Name) and d.id == 'property'
+                        for d in member.decorator_list
+                    )
+                    and (returned := class_named(self.module, member.returns))
+                ):
+                    self.self_members.setdefault(s.name, {})[member.name] = Instance(returned)
             self.body(s.body, dict(env), s.name)
         elif isinstance(s, (ast.Import, ast.ImportFrom)):
             for name, found in _imports([s], self.module.__package__).items():
@@ -750,6 +764,22 @@ def test_the_walk_follows_a_global_and_a_self_attribute():
 
             def later(self):
                 self.session.scope.camera.active
+        """
+    ) == ['CameraAPI.active']
+
+
+def test_the_walk_follows_a_property_of_the_clients_own_class():
+    assert _reads(
+        """
+        from _lumascope.modules.lumascope_api.camera import CameraAPI
+
+        class Panel:
+            def earlier(self):
+                self.camera.active
+
+            @property
+            def camera(self) -> CameraAPI:
+                return None
         """
     ) == ['CameraAPI.active']
 

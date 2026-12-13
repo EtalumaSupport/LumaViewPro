@@ -119,24 +119,18 @@ class SimulatedMotorBoard:
         'move_delay': 0.0,
         'simulate_move_duration': False,  # Truly instant -- for unit tests only
         'fast_move_duration': 0.0,
-        'fan_spin_up_s': 0.0,
-        'fan_spin_down_s': 0.0,
     }
     TIMING_FAST: ClassVar[dict] = {
         'cmd_delay': 0.001,  # 1ms minimum -- nothing returns instantly
         'move_delay': 0.0,
         'simulate_move_duration': True,  # Simulates brief move duration
         'fast_move_duration': 0.003,  # 3ms per move in fast mode
-        'fan_spin_up_s': 0.003,
-        'fan_spin_down_s': 0.003,
     }
     TIMING_REALISTIC: ClassVar[dict] = {
         'cmd_delay': 0.003,  # ~3ms serial round-trip
         'move_delay': 0.0,  # homing uses HOMING_DURATIONS instead
         'simulate_move_duration': True,
         'fast_move_duration': 0.0,  # Use ramp-calculated duration
-        'fan_spin_up_s': 2.0,  # the real board's fan, as MotorBoard states it
-        'fan_spin_down_s': 3.0,
     }
 
     def __init__(
@@ -248,19 +242,7 @@ class SimulatedMotorBoard:
         self._move_delay = preset['move_delay']
         self._simulate_move_duration = preset['simulate_move_duration']
         self._fast_move_duration = preset.get('fast_move_duration', 0.0)
-        self._fan_spin_up_s = preset['fan_spin_up_s']
-        self._fan_spin_down_s = preset['fan_spin_down_s']
         self._timing_mode = mode
-
-    @property
-    def fan_spin_up_s(self) -> float:
-        """How long the fan takes to reach speed from a stop, on this timing."""
-        return self._fan_spin_up_s
-
-    @property
-    def fan_spin_down_s(self) -> float:
-        """How long the fan takes to stop from speed, on this timing."""
-        return self._fan_spin_down_s
 
     def report_model(self, model: str | None) -> Callable[[], None]:
         """The board names ``model`` as its own -- None for no model -- whatever it is.
@@ -422,10 +404,6 @@ class SimulatedMotorBoard:
     def supports_stopping_a_home(self) -> bool:
         """As ``MotorBoard``: a home holds the exchange the STOP needs."""
         return False
-
-    def supports_fan(self) -> bool:
-        """Sim firmware supports every command family."""
-        return True
 
     def supports_diagnostics(self) -> bool:
         """Sim firmware supports every command family."""
@@ -664,8 +642,6 @@ class SimulatedMotorBoard:
         # the raw-text branches need to mirror the same content.
         if cmd == 'VOLTAGE':
             return '24V=OK 5V=N/A 3V3=N/A 1V2=N/A'
-        if cmd == 'FANSPEED':
-            return 'FANSPEED 1500 RPM'
         if cmd == 'MOTORDETECT':
             return (
                 'X: detected=True configured=True\n'
@@ -683,12 +659,6 @@ class SimulatedMotorBoard:
         if cmd.startswith('DRVSTAT_'):
             axis = cmd[len('DRVSTAT_') :]
             return f'{axis}: raw=0x80000000 SG=0 CS=0 STANDSTILL'
-
-        # Fan speed setter -- `FAN:<value>` (real firmware accepts a duty
-        # cycle 0-100). Tech-support pulses it 50 -> 0 to verify the
-        # tachometer responds; sim just acks. (Read side is FANSPEED.)
-        if cmd.startswith('FAN:'):
-            return f'FAN OK ({cmd[4:]})'
 
         # Emergency stop. Real firmware halts all motion and resets
         # target=actual on every axis; sim mirrors that.
@@ -1431,13 +1401,6 @@ class SimulatedMotorBoard:
     def read_drv_status(self, axis: str) -> int | None:
         """Simulated TMC5072 DRV_STATUS register -- returns 0 (no fault flags)."""
         return 0
-
-    def read_fanspeed(self) -> int | None:
-        """Simulated fan tachometer -- returns nominal RPM."""
-        return 1200
-
-    def set_fan_duty(self, duty_pct: int) -> None:
-        """Simulated fan PWM duty -- takes the 0..100 the diagnostics API has checked."""
 
     def wait_for_position(self, axis: str, timeout: float = 5.0) -> bool:
         """Simulated wait -- position is always reached instantly.

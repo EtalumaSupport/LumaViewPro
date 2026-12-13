@@ -102,8 +102,9 @@ Given `settings_file`, the session saves every accepted write
 itself, within a second and at shutdown, once the scope is up. While the
 settings are provisional (`session.bring_up_record.settings_set_aside` is
 not None), or when the scope found no hardware at bring-up, writes are kept
-unsaved and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`). Without `settings_file` nothing is
-saved, which is what a test or a one-off script usually wants. Pass it,
+unsaved; while provisional the session says so once
+(`SettingsNotSavedNotice`, `'settings_provisional'`), and with no hardware it
+logs it. Without `settings_file` nothing is saved, which is what a test or a one-off script usually wants. Pass it,
 `settings_file=ScopeSession.user_settings_file(root)`, only when your
 program's writes should become LumaViewPro's stored settings: a simulated
 session given it saves what it confirmed, a simulated objective among them,
@@ -192,8 +193,9 @@ Bring-up has happened by the time `create` returns. What
 it found -- a camera not found, a stored value replaced, a part missing -- is
 reported as outcomes. To hear them, pass your listener to `create`
 (`outcome_listener=`). A client that comes later reads the record instead
-(each part's `up`, and `missing`, the parts this scope should have and lacks)
-and `scope.has_motor_board` (False for a model with no motion). The record's
+(each part's `up` and `expected`, False for a part the model does not have,
+such as a manual scope's motor board; and `missing`, the parts this scope
+should have and lacks). The record's
 `substitutions` and `settings_set_aside` name what bring-up replaced:
 
 ```python
@@ -275,8 +277,12 @@ never delivered. `fatal` marks one that reaches a person even while an
 unattended run mutes the rest. A notice also carries its `notice_level`
 (`warning`, `caution` or `none`; None for any other kind), and a display heads
 it with `heading`: `Warning: <title>` or `Caution: <title>` at those levels,
-else the title. Over REST the event carries `notice_level` and `title`, from
-which a client composes the same heading.
+else the title. `interrupts` says whether a display holds the window until
+the person has read it: True for a fault, a refusal, a `warning` notice, one
+that offers a `remedy`, and an `unclassified` report; False for a `caution` or
+`none` notice, whether or not someone asked. Over REST the event carries
+`notice_level` and `title`, from which a client composes the same heading, and
+`kind`, `notice_level` and `remedy`, from which it composes `interrupts`.
 
 ```python
 heard = []

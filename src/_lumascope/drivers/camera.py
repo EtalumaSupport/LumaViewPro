@@ -1202,8 +1202,8 @@ class Camera(ABC):
         Measured by the driver around its SDK's own stop, for every stop that
         returned, whoever asked for it; a stop that raised is an unplug's or a
         fault's and is not counted. Never cleared, so a stalled stop followed
-        by fast ones still reads. None while no stop is recorded, and always
-        on a driver that times none. Reading it changes nothing.
+        by fast ones still reads. None while no stop is recorded. Reading it
+        changes nothing.
         """
         with self._state_lock:
             return self._longest_stop_s

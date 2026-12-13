@@ -92,9 +92,9 @@ upper back wall.
 
 When LumaViewPro starts, it looks for the microscope's camera, its LED board
 and, on a Lumascope with motors, its motor controller. If none of them is
-found, you'll see "No Hardware Detected" once, with an offer to continue in
-software-only mode: you can design protocols and look through the controls,
-but nothing is captured. If just one part is missing, the message names it,
+found, you'll see "No Microscope Connected" once. LumaViewPro carries on
+without it: you can design protocols and look through the controls, but
+nothing is captured. If just one part is missing, the message names it,
 for example "Camera not found. Check USB cable and power." While no camera is connected, the image
 area shows a picture of a camera and a USB cable.
 

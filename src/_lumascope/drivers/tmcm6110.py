@@ -975,9 +975,6 @@ class Tmcm6110Board:
         abort ``motor_stop`` sets."""
         return True
 
-    def supports_fan(self) -> bool:
-        return False
-
     def supports_diagnostics(self) -> bool:
         return False
 

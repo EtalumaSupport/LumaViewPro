@@ -417,6 +417,8 @@ def generate_image_metadata(
         )
     if frame_record.black_level is not None:
         _frame_settings['black_level'] = frame_record.black_level
+    if frame_record.high_conversion_gain is not None:
+        _frame_settings['high_conversion_gain'] = frame_record.high_conversion_gain
 
     # Spectral identity from the resolved channel record. Written whatever
     # rung identity resolved from, and a null value is ABSENT: broadband

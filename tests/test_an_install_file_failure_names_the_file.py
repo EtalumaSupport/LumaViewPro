@@ -98,6 +98,7 @@ def test_an_unreadable_catalogue_path_names_the_file(tmp_path, loader, name):
         loader(installation_path=tmp_path)
 
     assert failure.value.file_path == tmp_path / 'data' / name
+    assert '[Errno' not in str(failure.value), "told in the system's words, not Python's"
 
 
 def _objectives_with(change) -> str:

@@ -186,10 +186,11 @@ def _check_step(step: dict, where: str) -> None:
 
 
 def injectable_faults() -> dict:
-    """The simulator faults a walk may inject, by name: the writes REST serves.
+    """The simulator faults a walk may inject, by name: every write a caller may make.
 
-    ``SimulationAPI``'s members marked for the wire, not in-process, and not
-    reads, as their own marks say; the walk adds no rule of its own. Imported
+    ``SimulationAPI``'s marked members that are not reads, as their own
+    marks say: those REST serves and the engineering ones a caller in the
+    process makes, which the walk is; the walk adds no rule of its own. Imported
     here rather than at the top: the scope's modules load the project's
     logger, which a walk that injects nothing need not load before the app
     sets up.
@@ -200,7 +201,7 @@ def injectable_faults() -> dict:
     return {
         name: member
         for name, member in vars(SimulationAPI).items()
-        if api_surface.mark_of(member) == api_surface.API and not api_surface.reads_of(member)
+        if api_surface.mark_of(member) is not None and not api_surface.reads_of(member)
     }
 
 

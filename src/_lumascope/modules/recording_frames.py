@@ -296,7 +296,7 @@ def arrival(
     The light is one read of the LEDs, so the channel a frame is named for
     and the currents its record states cannot disagree. Called on the camera
     callback, under ``frame_fact``'s rule that nothing here raises: the LED
-    states and the held channel are memory reads.
+    states, the held channel and the conversion gain are memory reads.
 
     Args:
         scope: The scope the recording runs against.
@@ -319,6 +319,7 @@ def arrival(
             frame_significant_bits=frame.significant_bits,
             lit=dict(snapshot_lit_pairs(readings)),
             held_channel=scope.camera.get_held_channel(),
+            high_conversion_gain=scope.camera.high_conversion_gain,
             binning=camera.binning,
             camera_model=camera.camera_model,
             camera_timestamp_tick_hz=camera.camera_timestamp_tick_hz,

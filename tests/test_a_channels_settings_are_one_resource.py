@@ -46,16 +46,15 @@ def test_a_write_stores_the_fields_named_and_answers_the_record_the_read_answers
     before = session.channel_settings(STIM_CHANNEL)
 
     answered = session.set_channel_settings(
-        STIM_CHANNEL, gain_db=7.5, frames_summed=3, video_duration_s=8.0, stim_frequency_hz=2.0
+        STIM_CHANNEL, gain_db=7.5, frames_summed=3, video_duration_s=8.0
     )
 
     assert answered == session.channel_settings(STIM_CHANNEL)
     assert answered == dataclasses.replace(
-        before, gain_db=7.5, frames_summed=3, video_duration_s=8.0, stim_frequency_hz=2.0
+        before, gain_db=7.5, frames_summed=3, video_duration_s=8.0
     )
     assert session.settings[STIM_CHANNEL]['frames_summed'] == 3
     assert session.settings[STIM_CHANNEL]['video_duration_s'] == 8.0
-    assert session.settings[STIM_CHANNEL]['stim_frequency_hz'] == 2.0
 
 
 def test_none_is_a_value_written(session):
@@ -86,7 +85,7 @@ def test_a_refused_field_is_named_as_the_caller_passed_it(session):
     with pytest.raises(SettingRefusedError) as out_of_range:
         session.set_channel_settings(STIM_CHANNEL, composite_brightness_threshold_pct=150)
     with pytest.raises(SettingRefusedError) as not_carried:
-        session.set_channel_settings('BF', stim_frequency_hz=2.0)
+        session.set_channel_stimulation('BF', stim_frequency_hz=2.0)
 
     assert (out_of_range.value.reason, out_of_range.value.path, out_of_range.value.limits) == (
         'out_of_range',
@@ -135,12 +134,12 @@ def test_an_illumination_above_the_led_board_is_stored_at_its_maximum_and_told(
 def test_a_stimulation_current_above_the_led_board_is_stored_at_its_maximum(session, centre_posts):
     board_max = session.scope.capabilities.max_led_ma
 
-    session.set_channel_settings(STIM_CHANNEL, stim_illumination_ma=board_max + 1)
+    session.set_channel_stimulation(STIM_CHANNEL, stim_illumination_ma=board_max + 1)
 
     assert session.channel_settings(STIM_CHANNEL).stim_illumination_ma == board_max
     (told,) = _clamp_notices(centre_posts)
     assert (
-        f'{STIM_CHANNEL} stim_illumination_ma {board_max + 1.0!r} was set to {float(board_max)!r}'
+        f'{STIM_CHANNEL} stim_illumination_ma {board_max + 1!r} was set to {float(board_max)!r}'
         in told
     )
 
@@ -183,9 +182,12 @@ def test_a_field_the_channel_does_not_carry_is_refused_and_read_none(session):
     before = session.settings_snapshot
 
     with pytest.raises(SettingRefusedError) as refused:
-        session.set_channel_settings('BF', gain_db=4.0, stim_frequency_hz=2.0)
+        session.set_channel_settings('BF', gain_db=4.0, composite_brightness_threshold_pct=50)
 
-    assert (refused.value.reason, refused.value.path) == ('not_offered', 'BF.stim_frequency_hz')
+    assert (refused.value.reason, refused.value.path) == (
+        'not_offered',
+        'BF.composite_brightness_threshold_pct',
+    )
     assert session.settings_snapshot == before
     record = session.channel_settings('BF')
     assert (record.stim_frequency_hz, record.composite_brightness_threshold_pct) == (None, None)
@@ -201,7 +203,7 @@ def test_one_stimulation_field_leaves_the_others(session):
     )
     stim = {field: session.settings[STIM_CHANNEL][field] for field in stim_fields}
 
-    session.set_channel_settings(STIM_CHANNEL, stim_pulse_count=42)
+    session.set_channel_stimulation(STIM_CHANNEL, stim_pulse_count=42)
 
     assert {field: session.settings[STIM_CHANNEL][field] for field in stim_fields} == {
         **stim,
@@ -235,9 +237,25 @@ def test_auto_gain_off_alone_answers_what_the_loop_reached(session):
 
 
 def test_acquiring_stops_the_channel_stimulating(session):
-    session.set_channel_settings(STIM_CHANNEL, stim_enabled=True)
+    session.set_channel_stimulation(STIM_CHANNEL, stim_enabled=True)
 
     answered = session.set_channel_settings(STIM_CHANNEL, acquire=AcquireMode.IMAGE)
+
+    assert (answered.acquire, answered.stim_enabled) == (AcquireMode.IMAGE, False)
+
+
+def test_stimulating_stops_the_channel_acquiring_in_the_same_write(session):
+    session.set_channel_settings(STIM_CHANNEL, acquire=AcquireMode.IMAGE)
+
+    answered = session.set_channel_stimulation(STIM_CHANNEL, stim_enabled=True)
+
+    assert (answered.acquire, answered.stim_enabled) == (None, True)
+
+
+def test_stimulation_off_leaves_what_the_channel_acquires(session):
+    session.set_channel_settings(STIM_CHANNEL, acquire=AcquireMode.IMAGE)
+
+    answered = session.set_channel_stimulation(STIM_CHANNEL, stim_enabled=False)
 
     assert (answered.acquire, answered.stim_enabled) == (AcquireMode.IMAGE, False)
 
@@ -257,13 +275,16 @@ def test_a_channel_the_scope_lacks_is_refused_acquiring(session):
 
 
 def test_every_stored_channel_setting_is_a_field_of_the_one_write(session):
-    """A key a channel's block holds with no field of the same name would have no writer."""
+    """A key a channel's block holds with no field of the same name would have no writer.
+
+    Each field is written by the published write or, stimulation's, by its
+    in-process twin.
+    """
     fields = [f.name for f in dataclasses.fields(ChannelSettings)]
     keywords = [
         name
-        for name, parameter in inspect.signature(
-            ScopeSession.set_channel_settings
-        ).parameters.items()
+        for writer in (ScopeSession.set_channel_settings, ScopeSession.set_channel_stimulation)
+        for name, parameter in inspect.signature(writer).parameters.items()
         if parameter.kind is inspect.Parameter.KEYWORD_ONLY
     ]
     template = session.scope.settings_template

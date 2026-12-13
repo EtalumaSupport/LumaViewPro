@@ -2,7 +2,7 @@
 """Regression test: MotorBoard._diagnostic_query suppresses
 FIRMWARE ERROR warnings on legacy firmware.
 
-DRVSTAT_<axis> / FANSPEED / FAN:<duty> are diagnostic commands
+DRVSTAT_<axis> and VOLTAGE are diagnostic commands
 added to motor firmware revisions after 2024-09-10. On the legacy
 firmware still in the field, each of these returns
 ``ERROR: command 'X' not found``, and pre-fix the WARNING
@@ -31,7 +31,6 @@ import logging
 
 import pytest
 
-from _lumascope.drivers.exceptions import HardwareError
 from _lumascope.lib.log_helpers import VERBOSE
 from tests.wire_boards import motor_on_the_wire
 
@@ -73,20 +72,6 @@ class TestDiagnosticQueryCapabilityProbe:
         )
         assert _exchanged(caplog, 'DRVSTAT_Z'), 'the probe never reached the board'
         assert _firmware_errors(caplog, 'DRVSTAT_Z') == []
-
-    def test_an_unsupported_fanspeed_is_no_reading_and_no_warning(self, field_board, caplog):
-        with caplog.at_level(VERBOSE, logger='LVP.serial'):
-            result = field_board.read_fanspeed()
-        assert result is None
-        assert _exchanged(caplog, 'FANSPEED'), 'the probe never reached the board'
-        assert _firmware_errors(caplog, 'FANSPEED') == []
-
-    def test_a_refused_fan_write_raises_and_keeps_its_warning(self, field_board, caplog):
-        # Support is supports_fan's answer, asked first: the write itself is
-        # not a probe, so an ERROR to it is a fault and keeps its warning.
-        with caplog.at_level(VERBOSE, logger='LVP.serial'), pytest.raises(HardwareError):
-            field_board.set_fan_duty(0)
-        assert len(_firmware_errors(caplog, 'FAN:0')) == 1
 
     def test_diagnostic_query_returns_response_when_supported(self):
         """When firmware supports the command, the response passes

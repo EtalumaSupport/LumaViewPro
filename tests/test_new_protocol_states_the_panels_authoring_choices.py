@@ -1,10 +1,11 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """New Protocol and Add hand the Session the choices only the panel knows.
 
-The protocol panel builds its protocol through `ScopeSession.new_protocol`,
-the same call a script makes. Tiling and z-stacking are that member's
-arguments, not stored settings, and so is the schedule on screen, which
-the panel's protocol holds:
+The protocol panel builds its protocol through
+`ScopeSession.new_shown_protocol`, which builds as `new_protocol`, the call a
+script makes, does. Tiling and z-stacking are that member's arguments, not
+stored settings, and so is the schedule on screen, which the shown protocol
+holds:
 neither survives a restart, so nothing but the running widgets can say what
 the user chose. A caller that leaves them to the member's defaults gets 1x1
 and no z-stack, and the protocol it builds is well-formed, validates clean,
@@ -25,19 +26,25 @@ PERIOD_S = 7 * 60.0
 DURATION_S = 3 * 3600.0
 
 
+def _on_screen() -> SimpleNamespace:
+    """The shown protocol, whose schedule New starts from; unchanged since it
+    was saved, so New asks nothing first."""
+    # a stand-in by design: the subject is what the panel hands the
+    # Session's builder, which is the catcher here.
+    return SimpleNamespace(period_s=PERIOD_S, duration_s=DURATION_S, has_unsaved_changes=False)
+
+
 class _Panel(ps.ProtocolSettings):
-    """The real class with construction bypassed and the two widgets present."""
+    """The real class with construction bypassed and the two widgets present.
+
+    Its protocol is the context's session's ``shown_protocol``.
+    """
 
     def __init__(self, tiling: str, use_zstacking: bool):
         self.ids = {
             'tiling_size_spinner': SimpleNamespace(text=tiling),
             'acquire_zstack_id': SimpleNamespace(active=use_zstacking),
         }
-        # The protocol on screen, whose schedule New starts from; unchanged
-        # since it was saved, so New asks nothing first.
-        self._protocol = SimpleNamespace(
-            period_s=PERIOD_S, duration_s=DURATION_S, has_unsaved_changes=False
-        )
 
     def update_step_ui(self):
         # The redraw runs whatever the outcome; the stand has no stage to draw.
@@ -53,11 +60,11 @@ def _drive_new_protocol(monkeypatch, *, tiling: str, use_zstacking: bool) -> dic
     """
     asked: dict = {}
 
-    def new_protocol(**choices):
+    def new_shown_protocol(**choices):
         asked.update(choices)
         raise ProtocolRunRefusedError(reason='zstack_not_configured', message='m')
 
-    session = SimpleNamespace(new_protocol=new_protocol)
+    session = SimpleNamespace(new_shown_protocol=new_shown_protocol, shown_protocol=_on_screen())
     monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(session=session))
 
     _Panel(tiling, use_zstacking).new_protocol()
@@ -97,7 +104,9 @@ def _drive_add(monkeypatch, *, use_zstacking: bool) -> dict:
         raise ProtocolRunRefusedError(reason='zstack_not_configured', message='m')
 
     monkeypatch.setattr(
-        _app_ctx, 'ctx', SimpleNamespace(session=SimpleNamespace(add_step=add_step))
+        _app_ctx,
+        'ctx',
+        SimpleNamespace(session=SimpleNamespace(add_step=add_step, shown_protocol=_on_screen())),
     )
     panel = _Panel('1x1', use_zstacking)
     panel.curr_step = 0
@@ -159,12 +168,13 @@ def test_new_protocol_goes_ahead_while_a_finished_run_s_files_drain(monkeypatch)
     """Building a protocol writes nothing the drain holds, and the API does
     not refuse it: the drain is no reason for the GUI to say no."""
     session = SimpleNamespace(
-        new_protocol=MagicMock(
+        new_shown_protocol=MagicMock(
             side_effect=ProtocolRunRefusedError(reason='files_writing', message='m')
         ),
+        shown_protocol=_on_screen(),
     )
     monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(session=session))
 
     _Panel('1x1', False).new_protocol()
 
-    assert session.new_protocol.called, 'New Protocol was refused by a drain'
+    assert session.new_shown_protocol.called, 'New Protocol was refused by a drain'

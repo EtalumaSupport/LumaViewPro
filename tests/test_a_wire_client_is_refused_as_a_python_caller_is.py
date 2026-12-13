@@ -339,18 +339,23 @@ def test_a_setting_only_the_host_moves_is_refused_as_host_only_not_sent_to_a_mis
 ):
     """The live folder confines every path a wire caller sends, so the two
     settings' setters have no route: the live folder's is in-process, the
-    protocol file's not published. A wire write to either setting is refused
-    as the host's, never with advice to call a member the wire has no route
-    for, and names the in-process setter alone."""
+    protocol file's private to the Session, written only by the members
+    that decide the person's protocol. A wire write to either setting is
+    refused as the host's, never with advice to call a member the wire has
+    no route for, and names the in-process setter alone."""
     before = session.settings_snapshot
     for path, setter, named in (
         ('live_folder', 'set_live_folder', 'set_live_folder'),
-        ('protocol.filepath', 'set_protocol_filepath', None),
+        ('protocol.filepath', '_set_protocol_filepath', None),
     ):
         body = {'path': path, 'value': '/elsewhere'}
         answer = _problem(client.put('/api/v1/setting', json=body), 422)
         assert (answer['reason'], answer['member']) == ('host_only', named)
-        assert client.post(f'/api/v1/{setter}', json={}).status_code == 404
+        # The setter is real in-process, so the route's absence is the
+        # contract and not a name that no longer exists.
+        assert callable(getattr(session, setter)), f'{setter} is gone from the Session'
+        unrouted = _problem(client.post(f'/api/v1/{setter}', json={}), 404)
+        assert unrouted['reason'] == 'not_found', unrouted
     assert session.settings_snapshot == before
 
 

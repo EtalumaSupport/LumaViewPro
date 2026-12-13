@@ -238,22 +238,6 @@ def test_a_setting_only_the_installation_sets_is_refused(session, path, value):
     assert session.settings_snapshot == before
 
 
-def test_a_remembered_protocol_is_stored_and_forgotten(session):
-    session.set_protocol_filepath('/data/plate.tsv')
-    assert session.settings['protocol']['filepath'] == '/data/plate.tsv'
-    session.set_protocol_filepath('')
-    assert session.settings['protocol']['filepath'] == ''
-
-
-def test_a_remembered_relative_path_is_the_data_roots(session):
-    # As the shipped default './data/new_default_protocol.tsv' is at load.
-    session.set_protocol_filepath('data/plate.tsv')
-
-    assert session.settings['protocol']['filepath'] == os.path.join(
-        session.scope.installation_path, 'data', 'plate.tsv'
-    )
-
-
 def test_a_live_folder_no_file_system_can_name_is_refused(session):
     before = session.settings_snapshot
     with pytest.raises(SettingRefusedError) as refused:

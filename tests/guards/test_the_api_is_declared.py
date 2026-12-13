@@ -246,8 +246,9 @@ def test_the_reference_names_no_engineering_member(
     from _lumascope.modules.api_surface import is_engineering
 
     engineering = {k: m for k, m in marked.items() if not m.field and is_engineering(m.value)}
-    # The walk reached them: the camera's, the LEDs', the imaging pair and diagnostics' ten.
-    assert len(engineering) >= 16, sorted(engineering)
+    # The walk reached them: the camera's, the LEDs', the imaging pair,
+    # diagnostics' and the simulator's seventeen faults.
+    assert len(engineering) >= 36, sorted(engineering)
     # A bare name another published member also has is that member's, not this one's.
     public = {m.member for k, m in marked.items() if k not in engineering}
     spans = set(re.findall(r'`([\w.]+)`', rendered))
@@ -1057,7 +1058,6 @@ _VERSION = 'a version, as its source writes it'
 _COLOUR = 'a colour as text, or a channel key naming one'
 _NUMBER_TEXT = 'a number given as its text'
 _COLUMN = 'a column of the results file read'
-_RECORD_KEYS = "a record's keys, not a set (TODO.md, outside W5b)"
 _PROVENANCE = "the measuring run's record, as the characterization writes it"
 _LISTENER = "a listener's own name"
 _TAG = "the caller's tag for a snapshot"
@@ -1114,7 +1114,6 @@ OPEN_STRINGS: dict[str, str] = {
     'DegradedOutput.fallback_message field': _PROSE,
     'DisconnectFailure.reason field': _REASON,
     'DiagnosticsAPI.read_camera_temperatures_degc return': _CAMERA,
-    'DiagnosticsAPI.motor_fan_spin_times return': _RECORD_KEYS,
     'DiagnosticsAPI.read_camera_node parameter name': _CAMERA,
     'DiagnosticsAPI.read_camera_node parameter node_map': _CAMERA,
     'DiagnosticsAPI.run_led_selftest return': _BOARD,

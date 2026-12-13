@@ -77,6 +77,7 @@ from _lumascope.modules.exceptions import (
     CameraDriverRepairRefusedError,
     CatalogNameRefusedError,
     ConfigError,
+    ConfigurationDefectError,
     ControlSessionRefusedError,
     DiagnosticRefusedError,
     FileWriterNotStuckError,
@@ -180,8 +181,8 @@ from _lumascope.modules.api_surface import (
 DIAGNOSTIC_EXIT_RUN_IDLE_WAIT_S = 120.0
 
 # How long the full support report may run before "Slow task" means
-# anything: it homes, sweeps the fan, times the serial link and copies the
-# files, which the report itself tells the person takes 5-10 minutes.
+# anything: it homes, times the serial link and copies the files, which
+# the report itself tells the person takes 5-10 minutes.
 # Module-level because the decorator runs at class-body time. Budget row:
 # support_report_slow_task_s in PERFORMANCE_BUDGETS.md.
 SUPPORT_REPORT_SLOW_TASK_S = 600.0
@@ -824,6 +825,8 @@ class _BroughtUpFrom(typing.NamedTuple):
     'in_flight_named',
     'open_protocol',
     'open_remembered_protocol',
+    'shown_protocol',
+    'new_shown_protocol',
     'as_a_guarded_write',
     'status_at_edge',
     'attach_metrics_display',
@@ -989,6 +992,16 @@ class ScopeSession:
         # BF, and so does the store.
         self._shown_channel = common_utils.DEFAULT_CHANNEL
         self._shown_channel_listeners: list = []
+        # The protocol the person has open, the one store of it: the window
+        # shows it, New, Load and Save act on it, and its file is the one the
+        # next start opens. None until bring-up builds an empty one. The lock
+        # holds a change of it together with the write of the next start's
+        # file, and Save's question of it together with that write, so a Save
+        # on one thread and a Load on another never leave the file naming one
+        # protocol while another is shown. Taken before settings_lock, never
+        # under it.
+        self._shown_protocol: Protocol | None = None
+        self._shown_protocol_lock = threading.Lock()
         # The objective question as last told, the event's one store: None
         # until the first startup motion ends, and written only by the
         # bundle's OBJECTIVE_QUESTION worker, which asks one at a time, so the
@@ -2287,11 +2300,11 @@ class ScopeSession:
                 installation's ``user_settings_file(installation_path)`` on
                 a scope, and none when simulating. None (the default)
                 saves nothing: a script's or a test's handed dict stays in
-                memory. Writes are kept unsaved, and the session says so
-                once (``'settings_provisional'`` or ``'settings_unmeasured'``), while the settings are
-                provisional or when the scope found no hardware at
-                bring-up. Saving starts once the scope is up, so a factory
-                that raises writes no file.
+                memory. Writes are kept unsaved while the settings are
+                provisional, and the session says so once
+                (``'settings_provisional'``), and when the scope found no
+                hardware at bring-up, which it logs. Saving starts once
+                the scope is up, so a factory that raises writes no file.
             on_progress: Told before each of bring-up's steps (each part
                 connected, then the scope configured), with the share of
                 the steps already done, 0 to 75, and the step's words, on
@@ -2316,20 +2329,19 @@ class ScopeSession:
                 without ``simulate``: a real scope's file lane writes to a
                 real drive, and only a simulated scope's boards and camera
                 take a fault. ``'needs_simulated_camera'``, the record's
-                ``camera_stall``, ``focal_spread_um`` or
+                ``focal_spread_um`` or
                 ``camera_supports_high_conversion_gain`` for a model simulated with an FX2
                 or with ``camera_present`` False (``argument`` names the
-                scope's ``sim_camera_stall``, ``sim_focal_spread_um`` or
+                scope's ``sim_focal_spread_um`` or
                 ``sim_camera_supports_high_conversion_gain``).
-                ``'not_injectable_on_board'``, its ``model_answer``,
-                ``refused_stream_starts``, ``refused_camera_writes``,
-                ``refused_camera_reads``, ``camera_usb_bindings`` or
+                ``'not_injectable_on_board'``, its
+                ``refused_camera_writes`` or
                 ``classic_running_lumaview_firmware`` for a scope whose
                 board or camera cannot show it;
-                ``'fault_unknown'``, its ``refused_stream_starts``,
-                ``refused_camera_writes`` or ``refused_camera_reads`` with
+                ``'fault_unknown'``, its
+                ``refused_camera_writes`` with
                 ``camera_present`` False, a camera the scope does not have;
-                ``'fault_bound'``, a negative ``refused_stream_starts`` or a
+                ``'fault_bound'``, a
                 refusal's count below 1; ``'not_offered'``, a node or an
                 answer the camera's write does not give. ``'wrong_kind'``, a block of
                 ``settings`` that is not the kind the shipped template holds
@@ -2965,6 +2977,10 @@ class ScopeSession:
         session._place_old_channel_blocks(old_channel_blocks)
         session._configure_scope(replaced)
         session._stop_acquiring_absent_channels()
+        # After the configuration, which has replaced a stored plate no
+        # protocol can name: the person has a protocol from here on, on the
+        # plate the scope is on.
+        session._shown_protocol = session.create_empty_protocol()
         sweep_recording_scratch(session.setting('live_folder'))
         # The one marker for "the session is up": a host measures its own
         # consumer's start against it. It says whether the camera is
@@ -3471,7 +3487,7 @@ class ScopeSession:
         exposure beside it is those values with the camera's loop off, and
         alone keeps what the loop reached (``channel_auto_gain_lock``); a
         value past the hardware's limit is set at it and told
-        (``'value_clamped'``); a channel set to acquire stops stimulating.
+        (``'value_clamped'``).
         While a run or a diagnostic
         holds the scope the rows are stored only, and its end puts the shown
         channel on.
@@ -3537,8 +3553,11 @@ class ScopeSession:
         The block holds each channel set to acquire an image or a video, with
         the values its controls hold now; loading the file puts them back
         (the window's Load).
-        What the GUI opens at its next start-up is not changed: a
-        script's scratch save is not the person's protocol.
+        A save of the protocol the person has open (the window's Save and
+        Save As) makes the file the one the next start opens; a save of any
+        other protocol leaves that file as it was: a script's scratch save
+        is not the person's protocol, and neither is a protocol a New
+        replaced while its Save As was open.
 
         The protocol then has no unsaved changes, its file is this one, and
         its Layer Settings are the block written (``Protocol.has_unsaved_changes``,
@@ -3569,9 +3588,13 @@ class ScopeSession:
                 if record.acquire is not None:
                     records[name] = protocol_row_of(record)
         fingerprint = protocol.to_file(file_path=path, channel_settings=records)
-        protocol.record_saved(
-            fingerprint, pathlib.Path(os.path.abspath(path)), channel_settings=records
-        )
+        written = pathlib.Path(os.path.abspath(path))
+        protocol.record_saved(fingerprint, written, channel_settings=records)
+        # Reached only once the file is written: a failed save leaves the
+        # next start's file the one still on disk.
+        with self._shown_protocol_lock:
+            if protocol is self._shown_protocol:
+                self._set_protocol_filepath(str(written))
         return path
 
     @api(reads=True)
@@ -3602,8 +3625,8 @@ class ScopeSession:
     def channel_settings(self, channel: str) -> ChannelSettings:
         """``channel``'s settings, every one, as ``set_channel_settings`` writes them.
 
-        A setting the channel does not carry reads None (stimulation on a
-        transmitted channel). On a scope with no Z axis ``autofocus`` reads
+        A setting the channel does not carry reads None (the composite
+        threshold on a transmitted channel). On a scope with no Z axis ``autofocus`` reads
         False, as a run and a protocol build read it; the stored setting is
         not changed.
 
@@ -3645,11 +3668,6 @@ class ScopeSession:
         display_color: str | None = NOT_THIS_FIELD,
         composite_brightness_threshold_pct: float = NOT_THIS_FIELD,
         video_duration_s: float = NOT_THIS_FIELD,
-        stim_enabled: bool = NOT_THIS_FIELD,
-        stim_illumination_ma: float = NOT_THIS_FIELD,
-        stim_frequency_hz: float = NOT_THIS_FIELD,
-        stim_pulse_width_ms: float = NOT_THIS_FIELD,
-        stim_pulse_count: int = NOT_THIS_FIELD,
     ) -> ChannelSettings:
         """Write any of ``channel``'s settings, judged whole: all of them are stored, or none.
 
@@ -3670,7 +3688,7 @@ class ScopeSession:
         one stays. ``auto_gain`` False named with a gain or an exposure
         means those values, the loop off; named alone, it keeps what the
         loop reached (the lock, read by ``channel_auto_gain_lock``).
-        Setting a channel to acquire stops it stimulating. While a run or a
+        While a run or a
         diagnostic holds the scope the values are stored only and put on at
         its end; while a home holds it, a value the shown channel's camera
         or LED would take is refused.
@@ -3694,11 +3712,6 @@ class ScopeSession:
                 of full scale, below which the channel's pixels add nothing
                 to a composite.
             video_duration_s: How long a video step of the channel records, in s.
-            stim_enabled: The channel stimulates.
-            stim_illumination_ma: The stimulation's LED current, in mA.
-            stim_frequency_hz: The stimulation's pulse rate, in Hz.
-            stim_pulse_width_ms: Each stimulation pulse's length, in ms.
-            stim_pulse_count: How many pulses a stimulation gives.
 
         Returns:
             The channel's settings as stored once the write is done, the
@@ -3710,8 +3723,7 @@ class ScopeSession:
                 stored auto-gain range has its minimum gain above its
                 maximum.
             SettingRefusedError: ``'not_offered'``, a field this channel
-                does not carry, a control it does not offer (stimulation on
-                a channel that does not stimulate, False Color on
+                does not carry, a control it does not offer (False Color on
                 transmitted light), its read
                 None; ``'wrong_kind'`` or ``'out_of_range'``, a value
                 its setting does not take, a focus that is not finite among
@@ -3747,6 +3759,63 @@ class ScopeSession:
             for field, value in locals().items()
             if field in _CHANNEL_FIELDS and value is not NOT_THIS_FIELD
         }
+        return self._set_channel_fields(channel, asked, member='set_channel_settings')
+
+    @_guarded_write
+    def set_channel_stimulation(
+        self,
+        channel: str,
+        *,
+        stim_enabled: bool = NOT_THIS_FIELD,
+        stim_illumination_ma: float = NOT_THIS_FIELD,
+        stim_frequency_hz: float = NOT_THIS_FIELD,
+        stim_pulse_width_ms: float = NOT_THIS_FIELD,
+        stim_pulse_count: int = NOT_THIS_FIELD,
+    ) -> ChannelSettings:
+        """Write any of ``channel``'s stimulation settings, as ``set_channel_settings`` writes the others.
+
+        Not API: stimulation is off the published surface until it returns
+        in the shape its re-add gives it, and this is the in-process write
+        the GUI's stimulation controls make meanwhile. One write routine
+        with ``set_channel_settings``, so each value is judged, clamped and
+        refused as that member's are. Turning stimulation on stops the
+        channel acquiring in the same write, as setting a channel to
+        acquire stops it stimulating: one channel does not capture and
+        stimulate at once.
+
+        Args:
+            channel: The channel written.
+            stim_enabled: The channel stimulates.
+            stim_illumination_ma: The stimulation's LED current, in mA.
+            stim_frequency_hz: The stimulation's pulse rate, in Hz.
+            stim_pulse_width_ms: Each stimulation pulse's length, in ms.
+            stim_pulse_count: How many pulses a stimulation gives.
+
+        Returns:
+            The channel's settings as stored once the write is done.
+
+        Raises:
+            As ``set_channel_settings``: ``SettingRefusedError``
+            ``'not_offered'`` for a channel that does not stimulate among
+            them.
+        """
+        # Read first, before any other name is bound, as set_channel_settings'.
+        asked = {
+            field: value
+            for field, value in locals().items()
+            if field in _CHANNEL_FIELDS and value is not NOT_THIS_FIELD
+        }
+        if asked.get('stim_enabled') is True:
+            asked['acquire'] = None
+        return self._set_channel_fields(channel, asked, member='set_channel_stimulation')
+
+    def _set_channel_fields(
+        self, channel: str, asked: Mapping[str, object], *, member: str
+    ) -> ChannelSettings:
+        """Judge and write ``asked``, ``channel``'s fields by name, whole: the one write of a channel's settings by a caller.
+
+        ``member`` is the caller's name, as a refusal names it.
+        """
         refuse_unknown_channel(channel)
         # Before the ranges: a field the channel does not carry has no
         # setting to judge a value against.
@@ -3768,11 +3837,11 @@ class ScopeSession:
             or fields.get('focus_z_um') is not None
         ):
             self.scope.channel_identity.refuse_unless_on_scope(
-                channel, 'set_channel_settings', then='take these settings'
+                channel, member, then='take these settings'
             )
         self._write_channels(
             self._ask_channel_write({channel: fields}),
-            member='set_channel_settings',
+            member=member,
             then_camera=True,
         )
         return self.channel_settings(channel)
@@ -4004,6 +4073,30 @@ class ScopeSession:
                 ('Z',), recording=True, then='make a new protocol'
             )
         return self.scope.protocols.create_protocol(input_config=config)
+
+    @_guarded_write
+    def new_shown_protocol(
+        self,
+        *,
+        tiling: str = '1x1',
+        use_zstacking: bool = False,
+        period_s: float | None = None,
+        duration_s: float | None = None,
+    ) -> 'Protocol':
+        """Build a protocol as ``new_protocol`` does and make it the one the person has open.
+
+        The window's New: the protocol built is ``shown_protocol``, and the
+        next start opens no file, since none holds it until it is saved.
+        A refused build changes neither.
+
+        Raises:
+            As ``new_protocol``.
+        """
+        protocol = self.new_protocol(
+            tiling=tiling, use_zstacking=use_zstacking, period_s=period_s, duration_s=duration_s
+        )
+        self._show_protocol(protocol, '')
+        return protocol
 
     @api
     def create_empty_protocol(self) -> 'Protocol':
@@ -6338,12 +6431,44 @@ class ScopeSession:
             )
         return tuple(entries)
 
+    @property
+    def shown_protocol(self) -> 'Protocol':
+        """The protocol the person has open: the one the window shows, and New, Load and Save act on.
+
+        Bring-up makes it an empty protocol on the scope's plate;
+        ``open_protocol``, ``new_shown_protocol`` and
+        ``open_remembered_protocol`` replace it, and a ``save_protocol`` of
+        it makes its file the one the next start opens. A host's, not on
+        the wire: a wire client's protocol is its own handle.
+
+        Raises:
+            ConfigurationDefectError: ``'scope_not_composed'``, a session
+                that was not brought up (``ScopeSession.create``) has none.
+        """
+        shown = self._shown_protocol
+        if shown is None:
+            raise ConfigurationDefectError(
+                'scope_not_composed',
+                'this session was not brought up, so no protocol is open: '
+                'bring it up with ScopeSession.create',
+            )
+        return shown
+
+    def _show_protocol(self, protocol: 'Protocol', file_path: str) -> None:
+        """Make ``protocol`` the person's and ``file_path`` the next start's file, in one hold."""
+        with self._shown_protocol_lock:
+            self._shown_protocol = protocol
+            self._set_protocol_filepath(file_path)
+
     @_guarded_write
-    def set_protocol_filepath(self, file_path: str) -> None:
+    def _set_protocol_filepath(self, file_path: str) -> None:
         """Remember ``file_path`` as the protocol to open at the next start; ``''`` forgets it.
 
         The one writer of ``protocol.filepath``, which the next start opens,
-        stored as it is at load.
+        stored as it is at load. Called only by the members that decide
+        which protocol is the person's (``open_protocol``,
+        ``new_shown_protocol``, ``save_protocol``,
+        ``open_remembered_protocol``).
 
         Args:
             file_path: The protocol file to open at the next start; one given
@@ -6360,15 +6485,14 @@ class ScopeSession:
 
     @_guarded_write
     def open_protocol(self, file_path: FilePath) -> 'Protocol':
-        """Load the protocol at ``file_path`` with its Layer Settings, and remember it.
+        """Load the protocol at ``file_path`` with its Layer Settings, and make it the person's.
 
-        The GUI's Load: ``load_protocol``, then ``apply_channel_settings``, then
-        ``set_protocol_filepath``, so the next start opens it. The path is
-        written last, once the scope is on the protocol's plate and the channel
-        controls hold its settings: a refused file leaves the remembered path
-        where it was.
-
-        A file that is refused or fails to load leaves no path remembered.
+        The GUI's Load: ``load_protocol``, then ``apply_channel_settings``;
+        then the protocol is ``shown_protocol`` and its file the one the next
+        start opens. Both are written last, once the scope is on the
+        protocol's plate and the channel controls hold its settings: a
+        refused file leaves the shown protocol and the remembered path where
+        they were.
 
         Raises:
             PathRefusedError: ``'path_not_found'``, nothing is at
@@ -6393,21 +6517,24 @@ class ScopeSession:
         self.apply_channel_settings(protocol)
         # The file opened, by its absolute path: a relative one was opened
         # against the working folder, which the next start may not share.
-        self.set_protocol_filepath(os.path.abspath(file_path))
+        self._show_protocol(protocol, os.path.abspath(file_path))
         return protocol
 
     @_guarded_write
     def open_remembered_protocol(self) -> 'Protocol | None':
         """Load the protocol the last start left behind, with its Layer Settings.
 
-        The start-up half of ``set_protocol_filepath``: ``open_protocol`` on the
+        The start-up half of ``open_protocol``: ``open_protocol`` on the
         remembered path. A path is forgotten only when there is no
         file left to remember, or the file cannot be read. A refusal keeps it:
         the file is real and was chosen, and what is wrong (the turret's
         glass, the plate, a channel, the file's contents) can be put right and
         the protocol loaded again.
 
-        The GUI's start-up adoption.
+        The GUI's start-up adoption. When nothing opens, whatever the
+        answer or the raise, ``shown_protocol`` is an empty protocol made
+        then, on the plate the scope is on: a refusal after the open moved
+        the scope to the file's plate leaves it there.
 
         Returns:
             The protocol, or None when no path is remembered or no file is
@@ -6423,22 +6550,29 @@ class ScopeSession:
             ConfigError: As ``load_protocol``; the path is kept.
             HardwareCommandRefusedError: As ``load_protocol``; the path is
                 kept.
+            CameraSettingFailedError: As ``open_protocol``; the path is kept.
         """
         with self.settings_lock:
             file_path = self._settings['protocol']['filepath']
-        # Asked before any path test: Path('') is the working folder, which
-        # exists, so an empty path would be loaded and fail as a fault.
-        if not file_path:
-            return None
+        opened = None
         try:
-            return self.open_protocol(file_path)
+            # Asked before any path test: Path('') is the working folder, which
+            # exists, so an empty path would be loaded and fail as a fault.
+            if not file_path:
+                return None
+            opened = self.open_protocol(file_path)
+            return opened
         except PathRefusedError as gone:
             logger.info(f'[Session   ] The remembered protocol is gone ({gone}); forgotten.')
-            self.set_protocol_filepath('')
+            self._set_protocol_filepath('')
             return None
         except ProtocolNotLoadedError:
-            self.set_protocol_filepath('')
+            self._set_protocol_filepath('')
             raise
+        finally:
+            if opened is None:
+                with self._shown_protocol_lock:
+                    self._shown_protocol = self.create_empty_protocol()
 
     def _store_settings(self, updates: dict[str, object]) -> None:
         """Put each of ``updates`` (dotted path to value) in the live settings, under one ``settings_lock`` hold.
@@ -6514,8 +6648,9 @@ class ScopeSession:
         a write would wait on itself.
 
         A save withheld -- the settings provisional, or no hardware this
-        session -- leaves every write in effect and in memory, and is told
-        once per reason. A write the drive refuses is reported where it
+        session -- leaves every write in effect and in memory: the first is
+        told once, the second logged once, since the person was told no
+        microscope is connected. A write the drive refuses is reported where it
         fails, and the file there is unchanged.
         """
         file = self._settings_file
@@ -6530,9 +6665,17 @@ class ScopeSession:
         if withheld is not None:
             if withheld not in self._unsaved_told:
                 self._unsaved_told.add(withheld)
-                notifications.report_outcome(
-                    SettingsNotSavedNotice(withheld, file), solicited=False, category='Settings'
-                )
+                if withheld == 'settings_provisional':
+                    notifications.report_outcome(
+                        SettingsNotSavedNotice(file), solicited=False, category='Settings'
+                    )
+                else:
+                    # Logged, not told: the person was told no microscope is
+                    # connected, and that the settings go unsaved adds nothing.
+                    logger.info(
+                        f'settings not saved to {file}: no microscope came up this session, '
+                        'so the per-channel values are defaults, not values measured on a scope'
+                    )
             return
         snapshot = self._copy_of_the_store()
         t0 = time.monotonic()
@@ -6977,9 +7120,9 @@ class ScopeSession:
         """Make the full Tech Support Report: the boards, the motors, the camera and the files.
 
         Blocks for minutes. The hardware steps hold the scope for a
-        diagnostic, so a run cannot start under a homing or a fan sweep; a
-        report started while a run holds the scope skips those steps and
-        says so in the ZIP. What the hardware answers when a step fails is
+        diagnostic, so a run cannot start under a homing; a report started
+        while a run holds the scope skips those steps and says so in the
+        ZIP. What the hardware answers when a step fails is
         written into the ZIP; the report does not stop for it.
 
         Args:
@@ -8523,8 +8666,8 @@ class ScopeSession:
         move against a reference the caller asked not to establish. The
         skip is logged, and no outcome is told.
 
-        A scope whose model has no motor board (``scope.has_motor_board``
-        False) has nothing to home, so it issues no startup motion either;
+        A scope whose model has no motor board (the bring-up record's motor
+        part not ``expected``) has nothing to home, so it issues no startup motion either;
         nor does one whose motor board bring-up recorded as missing, which
         bring-up's own report has already named. A skip takes nothing; it
         is live work (``'startup'``) until it ends, so the close waits for it.

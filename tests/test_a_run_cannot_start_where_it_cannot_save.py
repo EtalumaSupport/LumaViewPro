@@ -81,6 +81,25 @@ class TestTheEngineRefuses:
             'the reason code is what a REST or SDK caller branches on'
         )
 
+    @needs_posix_permissions
+    def test_a_save_location_under_a_folder_it_may_not_search_is_refused(self, executor, tmp_path):
+        """A level the system will not let the check look at cannot be reached.
+
+        Python 3.13's pathlib raised a raw ``PermissionError`` out of
+        ``prepare()`` here, and 3.14's walked past the level as missing.
+        """
+        shut = tmp_path / 'shut'
+        (shut / 'live').mkdir(parents=True)
+        shut.chmod(0)
+        try:
+            with pytest.raises(ProtocolRunRefusedError) as refusal:
+                _prepare(executor, tmp_path, shut / 'live' / 'ProtocolData')
+        finally:
+            shut.chmod(0o700)
+
+        assert refusal.value.reason == 'capture_location_unusable'
+        assert 'Permission denied' in refusal.value.message, refusal.value.message
+
     def test_a_save_location_behind_a_file_is_refused(self, executor, tmp_path):
         """The configured save folder names something that is not a folder.
 

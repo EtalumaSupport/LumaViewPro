@@ -5,9 +5,9 @@ A customer lost two runs to Windows Update on one day: a graphics driver
 installed under LumaViewPro's window closed it, and a restart for an update
 stopped the next run overnight, with no word before either. The session
 reads what Windows says (``windows_update.read_windows_update``) once at its
-startup motion's end and at each full protocol run's start, and tells
-``WindowsUpdateNotice`` when a restart is waiting or Windows Update can
-reach an update source. The read is queued on the diagnostics lane, so no
+startup motion's end and at each full protocol run's start, logs every
+fact, and tells ``WindowsUpdateNotice`` only when a restart is waiting: that
+Windows Update can reach an update source is logged, never told. The read is queued on the diagnostics lane, so no
 motion, capture, Stop or run waits on it. Off Windows nothing is read.
 """
 
@@ -46,16 +46,6 @@ _RESTART_WORDS = (
 _MANUAL_WORDS = 'See "Setting up Windows for a time-lapse" in the user manual.'
 
 
-def _updates_words(driver: str) -> str:
-    return (
-        f'Windows Update may install updates{driver} or restart this PC during a run, which '
-        'closes LumaViewPro. Before a long run, pause updates (Settings > Windows Update) or '
-        'disconnect from the network.'
-    )
-
-
-_UPDATES_WORDS = _updates_words(', including a graphics driver,')
-
 # The real reader, bound before the suite's fixture replaces it.
 _REAL_READ = windows_update.read_windows_update
 
@@ -77,29 +67,19 @@ def _facts(**changed) -> WindowsUpdateFacts:
 # ---------------------------------------------------------------- the judge
 
 
-def test_each_state_of_the_pc_is_told_in_the_words_for_it():
+def test_only_a_restart_waiting_is_told_and_in_its_words():
+    told = f'{_RESTART_WORDS} {_MANUAL_WORDS}'
     cases = {
         'offline, nothing waiting': (_facts(), None),
-        'a restart waiting, offline': (
-            _facts(restart_waiting=True),
-            f'{_RESTART_WORDS} {_MANUAL_WORDS}',
-        ),
-        'online': (_facts(internet=True, network=True), f'{_UPDATES_WORDS} {_MANUAL_WORDS}'),
-        'online, drivers excluded by policy': (
-            _facts(internet=True, network=True, drivers_excluded=True),
-            f'{_updates_words("")} {_MANUAL_WORDS}',
-        ),
-        'a policy-named update server on a network with no internet': (
-            _facts(network=True, update_server='http://wsus.example:8530'),
-            f'{_UPDATES_WORDS} {_MANUAL_WORDS}',
-        ),
-        'a policy-named update server and no network': (
-            _facts(update_server='http://wsus.example:8530'),
-            None,
-        ),
+        'a restart waiting, offline': (_facts(restart_waiting=True), told),
         'a restart waiting, online': (
             _facts(restart_waiting=True, internet=True, network=True),
-            f'{_RESTART_WORDS} {_UPDATES_WORDS} {_MANUAL_WORDS}',
+            told,
+        ),
+        'online, nothing waiting': (_facts(internet=True, network=True), None),
+        'a policy-named update server on a network, nothing waiting': (
+            _facts(network=True, update_server='http://wsus.example:8530'),
+            None,
         ),
     }
     wrong = [
@@ -222,7 +202,6 @@ def test_the_policies_an_it_department_sets_are_read(monkeypatch):
 
     assert facts.update_server == 'http://wsus.example:8530'
     assert facts.drivers_excluded
-    assert facts.update_source_reachable
 
 
 def test_a_policy_windows_will_not_let_it_read_is_a_refused_read(monkeypatch):
@@ -367,7 +346,7 @@ def test_a_full_protocol_run_is_told_at_its_start_as_an_answer_to_it(
     tmp_path, monkeypatch, centre_posts
 ):
     with open_composite_session(headless_settings(tmp_path)) as (session, runner):
-        reader = _Reader(monkeypatch, _facts(internet=True, network=True))
+        reader = _Reader(monkeypatch, _facts(restart_waiting=True))
         assert _run(runner, tmp_path).status == 'completed'
         _drained(session)
 

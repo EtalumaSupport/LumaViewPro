@@ -11,6 +11,7 @@ import _lumascope.modules.image_utils as image_utils
 import _lumascope.modules.path_utils as path_utils
 import _lumascope.modules.recording_frames as recording_frames
 from _lumascope.modules.acquire_mode import AcquireMode
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.protocol import Protocol, StoredNames
 from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
 from _lumascope.modules import post_derivation
@@ -18,6 +19,11 @@ from _lumascope.modules.protocol_post_record import ProtocolPostRecord
 from _lumascope.modules.tiling_config import TilingGrids
 
 from _lumascope.lvp_logger import logger
+
+
+# What a look answers when no file is there to read. A file, or a path the
+# system will not let us look at, is read, and the read says why it cannot be.
+_NOT_A_FILE = (path_utils.At.NOTHING, path_utils.At.FOLDER, path_utils.At.OTHER)
 
 
 def _raw_row(
@@ -116,7 +122,8 @@ class RunRecord:
             return ProtocolPostRecord.read_rows(self.post_record_file)
         except Exception as e:
             raise ValueError(
-                f'The post-processing record {self.post_record_file.name} could not be read ({e}).'
+                f'The post-processing record {self.post_record_file.name} could not be read '
+                f'({system_words(e)}).'
             ) from e
 
 
@@ -203,30 +210,23 @@ class ProtocolPostProcessingHelper:
         """
 
         # If provided a file, change to the parent folder
-        try:
-            if not path.is_dir():
-                path = path.parent
-        except Exception:
-            return None
+        if path_utils.what_is_at(path) is not path_utils.At.FOLDER:
+            path = path.parent
 
         loc_data = {}
 
-        # Search for the protocol execution record TSV in the current directory and the parent directory
+        # Search for the protocol execution record TSV in the current
+        # directory and the parent directory. A record the system will not
+        # let us look at is read, so its refusal says why.
         protocol_execution_record_filename = ProtocolExecutionRecord.DEFAULT_FILENAME
-        protocol_execution_record_file_loc = path / protocol_execution_record_filename
-        if protocol_execution_record_file_loc.is_file():
-            protocol_root_dir = path
+        for protocol_root_dir in (path, path.parent):
+            protocol_execution_record_file_loc = (
+                protocol_root_dir / protocol_execution_record_filename
+            )
+            if path_utils.what_is_at(protocol_execution_record_file_loc) not in _NOT_A_FILE:
+                break
         else:
-            try:
-                protocol_execution_record_file_loc = (
-                    path.parent / protocol_execution_record_filename
-                )
-                if protocol_execution_record_file_loc.is_file():
-                    protocol_root_dir = path.parent
-                else:
-                    return None
-            except Exception:
-                return None
+            return None
 
         loc_data['protocol_root_dir'] = protocol_root_dir
         loc_data['protocol_execution_record'] = protocol_execution_record_file_loc
@@ -236,17 +236,18 @@ class ProtocolPostProcessingHelper:
             )
         except (OSError, ValueError) as e:
             raise ValueError(
-                f'The run record {protocol_execution_record_file_loc.name} could not be read ({e}).'
+                f'The run record {protocol_execution_record_file_loc.name} could not be read '
+                f'({system_words(e)}).'
             ) from e
         loc_data['execution_record'] = protocol_execution_record
 
         # Search for the post-processing record TSV
         post_record_filename = ProtocolPostRecord.DEFAULT_FILENAME
         post_record_file_loc = protocol_root_dir / post_record_filename
-        if post_record_file_loc.is_file():
-            loc_data['protocol_post_record'] = post_record_file_loc
-        else:
+        if path_utils.what_is_at(post_record_file_loc) in _NOT_A_FILE:
             loc_data['protocol_post_record'] = None
+        else:
+            loc_data['protocol_post_record'] = post_record_file_loc
 
         # Search for the protocol TSV
         protocol_file_relative_loc = protocol_execution_record.protocol_file_loc()
@@ -259,7 +260,7 @@ class ProtocolPostProcessingHelper:
                 f'The run record names its protocol as {str(protocol_file_relative_loc)!r}, '
                 f'which is outside the run folder {protocol_root_dir}.'
             )
-        if not protocol_file_loc.is_file():
+        if path_utils.what_is_at(protocol_file_loc) in _NOT_A_FILE:
             raise ValueError(
                 f'The run record names its protocol as {str(protocol_file_relative_loc)!r}, '
                 f'which is not in the run folder {protocol_root_dir}.'
@@ -294,7 +295,7 @@ class ProtocolPostProcessingHelper:
                 unit=StoredNames.KEPT,
             )
         except Exception as e:
-            raise ValueError(f'Unable to load protocol file: {e}') from e
+            raise ValueError(f'Unable to load protocol file: {system_words(e)}') from e
         return RunRecord(
             root=protocol_tsvs['protocol_root_dir'],
             protocol=protocol,
@@ -487,8 +488,8 @@ class ProtocolPostProcessingHelper:
                 except OSError as move_error:
                     msg = (
                         f'The post-processing record {record_loc.name} could not be '
-                        f'read ({e}) or moved aside ({move_error}). Close any program '
-                        f'holding it open, or remove it, then retry.'
+                        f'read ({system_words(e)}) or moved aside ({system_words(move_error)}). '
+                        f'Close any program holding it open, or remove it, then retry.'
                     )
                     return {
                         'status': False,

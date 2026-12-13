@@ -1251,6 +1251,7 @@ class ImagingAPI:
             read_exposure_ms=lambda: self._camera._read_fresh('exposure_ms'),
             read_gain_db=lambda: self._camera._read_fresh('gain_db'),
             black_level=self._black_level_for_record(),
+            high_conversion_gain=self._camera.high_conversion_gain,
             lit=dict(lit),
             frames_summed=frames_summed,
             frame_significant_bits=frame_significant_bits,

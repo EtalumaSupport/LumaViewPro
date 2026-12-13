@@ -12,9 +12,9 @@ pausing updates or disconnecting from the network afterwards doesn't stop
 Windows from installing those or restarting for them during the run.
 
 LumaViewPro shows the notice "Windows Can Stop a Run" when it starts and
-when a protocol run starts, if a restart is waiting or Windows Update can
-reach the computer. It can't tell whether updates are paused, so it shows
-the notice on a computer with paused updates that is connected to a network.
+when a protocol run starts, if Windows is waiting to restart the computer
+to finish updates. It doesn't warn just because the computer is connected
+to a network, so before a long run, follow the steps on this page yourself.
 
 ## Keeping the computer awake {#sec-windows-power}
 

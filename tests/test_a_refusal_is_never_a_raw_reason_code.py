@@ -63,19 +63,23 @@ class _ProtocolSettingsStarter(ps.ProtocolSettings):
             'tiling_size_spinner': SimpleNamespace(text='1x1'),
             'acquire_zstack_id': SimpleNamespace(active=False),
         }
-        # The protocol on screen, whose schedule New starts from.
-        # Unchanged since it was saved, so New asks nothing first.
-        self._protocol = SimpleNamespace(period_s=None, duration_s=None, has_unsaved_changes=False)
 
 
 class TestARefusedProtocolCreation:
     def test_it_shows_no_raw_reason_code(self, monkeypatch, popups):
-        session = SimpleNamespace(new_protocol=MagicMock(side_effect=ZSTACK_NO_RANGE))
+        session = SimpleNamespace(
+            new_shown_protocol=MagicMock(side_effect=ZSTACK_NO_RANGE),
+            # The protocol on screen, whose schedule New starts from.
+            # Unchanged since it was saved, so New asks nothing first.
+            shown_protocol=SimpleNamespace(
+                period_s=None, duration_s=None, has_unsaved_changes=False
+            ),
+        )
         monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(session=session))
 
         _ProtocolSettingsStarter().new_protocol()
 
-        assert session.new_protocol.called, (
+        assert session.new_shown_protocol.called, (
             'the click never reached the builder -- the test is not exercising the refusal'
         )
         assert popups == [], (

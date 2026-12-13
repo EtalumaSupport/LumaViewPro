@@ -82,9 +82,9 @@ def test_a_bool_is_never_a_number(session):
 
 def test_a_float_is_not_a_whole_number(session):
     _refused(
-        lambda: session.scope.diagnostics.set_motor_fan_duty(50.0),
-        'DiagnosticsAPI.set_motor_fan_duty',
-        'duty_pct',
+        lambda: session.scope.camera.frame_at_binning(2.0),
+        'CameraAPI.frame_at_binning',
+        'binning',
     )
     _refused(
         lambda: session.scope.camera.set_frame_size(math.nan, 400),

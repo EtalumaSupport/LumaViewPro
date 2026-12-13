@@ -218,6 +218,13 @@ class TestTheRecord:
         assert record.illumination_timing is LightTiming.ON_ARRIVAL
         assert record.held_channel == sim_scope.camera.get_held_channel()
 
+    def test_a_frame_states_the_conversion_gain_the_camera_held_as_it_arrived(self, sim_scope):
+        # Off on a camera without the mode is its state, held once written.
+        sim_scope.camera.set_high_conversion_gain(False)
+        record = _arrival(sim_scope, chunks=None).record
+
+        assert record.high_conversion_gain is False
+
     def test_a_frame_without_chunks_states_no_exposure_or_gain(self, sim_scope):
         """A setting can change while a recording runs, so a frame with no
         value of its own states none rather than a read from another moment."""

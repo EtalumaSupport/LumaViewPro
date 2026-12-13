@@ -163,17 +163,18 @@ class TestAnEmptyPathIsNoSavedProtocol:
         """A run of an unsaved protocol leaves the remembered path empty.
         Path('') is the working folder and exists, so loading it raised and
         an ERROR with a traceback said a fault happened where none did. The
-        Session answers None for an empty path without loading
-        (test_the_remembered_protocol_is_forgotten_only_when_gone); the
-        panel then adopts the empty protocol and reports nothing."""
+        Session answers None for an empty path without loading, its shown
+        protocol then an empty one it made
+        (test_the_remembered_protocol_is_forgotten_only_when_gone,
+        test_the_shown_protocol_is_the_sessions); the panel draws that
+        protocol, builds none of its own and reports nothing."""
         import logging
         from types import SimpleNamespace
 
         import _lumascope.modules.app_context as _app_ctx
-        from tests.settings_fixtures import protocol_filepath_writer, settings_writer
+        from tests.settings_fixtures import settings_writer
         from ui.protocol_settings import ProtocolSettings
 
-        empty = object()
         settings = {'protocol': {'filepath': ''}}
         monkeypatch.setattr(
             _app_ctx,
@@ -182,11 +183,11 @@ class TestAnEmptyPathIsNoSavedProtocol:
                 settings=settings,
                 worker_pool=object(),
                 set_setting=settings_writer(settings),
-                set_protocol_filepath=protocol_filepath_writer(settings),
-                session=SimpleNamespace(
-                    create_empty_protocol=lambda: empty,
-                    open_remembered_protocol=lambda: None,
-                ),
+                # a stand-in by design: the subject is the panel's start-up
+                # branch; the Session's answer is its collaborator, and a
+                # protocol the panel built itself would fail here as a
+                # member this session lacks.
+                session=SimpleNamespace(open_remembered_protocol=lambda: None),
             ),
         )
         adopted = []
@@ -204,8 +205,7 @@ class TestAnEmptyPathIsNoSavedProtocol:
         assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
         assert any('No saved protocol loaded at startup' in r.getMessage() for r in caplog.records)
         assert settings['protocol']['filepath'] == ''
-        # The panel still adopts the empty protocol and draws it.
-        assert stand._protocol is empty
+        # The panel draws the Session's empty protocol.
         assert drawn == ['schedule', 'steps']
 
 
@@ -240,10 +240,7 @@ class TestARefusedStartupLoadIsShown:
             SimpleNamespace(
                 settings=settings,
                 worker_pool=object(),
-                session=SimpleNamespace(
-                    create_empty_protocol=lambda: object(),
-                    open_remembered_protocol=refused,
-                ),
+                session=SimpleNamespace(open_remembered_protocol=refused),
             ),
         )
         stand = SimpleNamespace(

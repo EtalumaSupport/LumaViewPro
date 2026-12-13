@@ -7,11 +7,10 @@ a program no supported way to hold it off. It installs a graphics driver
 under LumaViewPro's window, which closes LumaViewPro, and it restarts the
 PC for an update, which stops the run; a run on a customer's PC was lost
 each way, with no word before either. LumaViewPro reads what Windows says
-through interfaces Microsoft supports, and ``judge`` names what can stop a
-run; the session tells it (``WindowsUpdateNotice``).
-
-Whether updates are paused has no supported interface, so a paused PC that
-can reach an update source is told too. Off Windows nothing is read.
+through interfaces Microsoft supports and logs it with every read; ``judge``
+names the one state told, a restart waiting, and the session tells it
+(``WindowsUpdateNotice``). That the PC can reach an update source is logged,
+not told. Off Windows nothing is read.
 """
 
 from __future__ import annotations
@@ -55,11 +54,6 @@ class WindowsUpdateFacts:
     network: bool
     update_server: str | None
     drivers_excluded: bool
-
-    @property
-    def update_source_reachable(self) -> bool:
-        """Windows Update can reach a source of updates: the internet, or a policy-named server on any network."""
-        return self.internet or (self.update_server is not None and self.network)
 
 
 def read_local_machine_value(path: str, name: str) -> object:
@@ -176,15 +170,8 @@ def _refused(interface: str, error) -> OSError:
 
 
 def judge(facts: WindowsUpdateFacts) -> WindowsUpdateNotice | None:
-    """The notice for what in ``facts`` can stop a run; None when nothing can."""
-    reachable = facts.update_source_reachable
-    if not (facts.restart_waiting or reachable):
-        return None
-    return WindowsUpdateNotice(
-        restart_waiting=facts.restart_waiting,
-        update_source_reachable=reachable,
-        drivers_excluded=facts.drivers_excluded,
-    )
+    """The notice when ``facts`` has a restart waiting; None otherwise, the rest of the facts only logged."""
+    return WindowsUpdateNotice() if facts.restart_waiting else None
 
 
 def log_line(facts: WindowsUpdateFacts, read_s: float) -> str:

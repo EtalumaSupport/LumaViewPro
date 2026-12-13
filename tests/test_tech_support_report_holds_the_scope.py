@@ -1,8 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The support report's hardware steps hold the scope, or skip and say so.
 
-The report's LED selftest, LED leakage check, fan sweep and homing test
-drive the hardware. Nothing arbitrated them: the report button stays live
+The report's LED selftest, LED leakage check and homing test drive the
+hardware. Nothing arbitrated them: the report button stays live
 during runs, and a report pressed during a recording homed the stage under
 it. The steps now run under the session's diagnostic claim. When another
 activity holds the scope the claim is refused: every step that sends a
@@ -16,14 +16,13 @@ from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.tech_support_report import TechSupportReport
 from tests.scope_fakes import session_on_a_simulated_scope
 
-WRITING_STEPS = ('_step_firmware_tests', '_step_led_checks', '_step_fan_test', '_step_homing_test')
+WRITING_STEPS = ('_step_firmware_tests', '_step_led_checks', '_step_homing_test')
 BOARD_QUERY_STEPS = ('_step_configbackup', '_step_motor_driver_registers', '_step_serial_latency')
 ALWAYS_STEPS = ('_step_firmware_info', '_step_camera_diagnostics')
 READING_STEPS = BOARD_QUERY_STEPS + ALWAYS_STEPS
 SKIPPED_FILES = (
     'firmware_tests/led_selftest.txt',
     'hardware_checks/led_leakage.txt',
-    'hardware_checks/fan_test.txt',
     'motion_tests/homing_test.txt',
     'firmware_configs/config_backup.txt',
     'hardware_checks/motor_driver_registers.txt',

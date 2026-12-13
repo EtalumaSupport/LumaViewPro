@@ -626,7 +626,7 @@ class TestTheRunsOwnWorkRunsUnderItsClaim:
 class TestTheSupportReportUnderItsClaim:
     @pytest.mark.slow
     def test_its_writing_steps_reach_the_hardware(self, tmp_path):
-        """The report's LED, fan and homing steps run under its diagnostic
+        """The report's LED and homing steps run under its diagnostic
         claim on a real session, and none of them is refused by the lanes."""
         from _lumascope.modules.scope_session import ScopeSession
         from _lumascope.modules.tech_support_report import TechSupportReport
@@ -643,9 +643,8 @@ class TestTheSupportReportUnderItsClaim:
         for axis in ('X', 'Y', 'Z'):
             block = homing.split(f'{axis} axis:')[1].split('axis:')[0]
             assert 'Home response: OK' in block, homing
-        for rel in ('hardware_checks/led_leakage.txt', 'hardware_checks/fan_test.txt'):
-            text = (tmp_path / rel).read_text()
-            assert 'SKIPPED' not in text and 'refused' not in text.lower(), (rel, text)
+        leakage = (tmp_path / 'hardware_checks' / 'led_leakage.txt').read_text()
+        assert 'SKIPPED' not in leakage and 'refused' not in leakage.lower(), leakage
 
 
 class TestAnInlineCallAsksTheClaim:

@@ -1391,6 +1391,7 @@ def _a_full_still(
     bf_address = scope.channel_identity.find('BF').led_addresses[0]
     record = frame_record(
         black_level=0.0,
+        high_conversion_gain=True,
         illumination_by_address_ma={bf_address: 50.0},
         frame_significant_bits=significant_bits,
         camera_timestamp_ticks=123,
@@ -1468,6 +1469,7 @@ def test_every_key_a_save_records_reads_back_from_the_file(
         True,
         'BF',
     )
+    assert read['high_conversion_gain'] is True
 
 
 def test_a_stills_record_reads_back_value_for_value_from_ome_and_imagej(

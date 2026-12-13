@@ -55,8 +55,8 @@ from _lumascope.modules.exceptions import (
     VideoFramesDroppedError,
     VideoNotFinishedError,
     VideoWriterFailedError,
-    system_words,
 )
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.run_events import RunEvents, VideoPhase, VideoProgress, deliver
 from _lumascope.modules.run_outcome import RunEnding, RunStatus
 from _lumascope.modules.notification_center import cause_in_words, notifications

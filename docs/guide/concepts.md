@@ -397,7 +397,7 @@ the control session. Its routes are [The control session](rest.md#the-control-se
 - **What passes.** A stop is never refused and needs no session; in Python it
   is made outside the block. The display preferences stay open to everyone
   (the GUI's own: `show_tooltips`, `show_step_locations`, `live_view_fps`,
-  `capture_shown_s`, `stimulation_enabled`, `focus_score_enabled`,
+  `capture_shown_s`, `focus_score_enabled`,
   `preview_host_downscale`; written by path, they change nothing but
   LumaViewPro's window). Making a protocol (`create_empty_protocol`,
   `new_protocol`) writes nothing to the scope, so it passes; editing one,

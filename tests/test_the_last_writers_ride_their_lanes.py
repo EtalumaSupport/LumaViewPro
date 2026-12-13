@@ -1,15 +1,15 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The public members that transmitted beside the lanes now go through them.
 
-Acceleration, the LED restore, the raw diagnostic channel, the fan duty, LED
-engineering mode, streaming start and stop, the grab benchmark and the Pylon
-probe each wrote to a board or the camera on the caller's thread, so a REST
-or script call landed in the middle of a run or a diagnostic with nothing to
-refuse it. Each is now one task on its device's lane: refused to anyone not
-acting under the holder's taking, and run on the lane's worker for the
-holder. The camera temperature read goes on the camera lane too -- it sets a
-selector that must not interleave with another camera write -- but a hold
-does not refuse it, so the temperature log keeps running through a run.
+Acceleration, the LED restore, the raw diagnostic channel, LED engineering
+mode, streaming start and stop and the Pylon probe each wrote to a board or
+the camera on the caller's thread, so a REST or script call landed in the
+middle of a run or a diagnostic with nothing to refuse it. Each is now one
+task on its device's lane: refused to anyone not acting under the holder's
+taking, and run on the lane's worker for the holder. The camera temperature
+read goes on the camera lane too -- it sets a selector that must not
+interleave with another camera write -- but a hold does not refuse it, so
+the temperature log keeps running through a run.
 """
 
 from unittest.mock import patch
@@ -74,13 +74,6 @@ _GATED = [
         'io',
     ),
     (
-        'set_motor_fan_duty',
-        lambda sc: sc.diagnostics.set_motor_fan_duty(0),
-        '_motion_driver',
-        'set_fan_duty',
-        'motion',
-    ),
-    (
         'enter_led_engineering_mode',
         lambda sc: sc.diagnostics.enter_led_engineering_mode(timeout_s=1),
         '_led_driver',
@@ -106,13 +99,6 @@ _GATED = [
         lambda sc: sc.imaging.enable_streaming(),
         '_camera_driver',
         'open_and_start',
-        'camera',
-    ),
-    (
-        'run_grab_lifecycle_benchmark',
-        lambda sc: sc.diagnostics.run_grab_lifecycle_benchmark(num_cycles=1),
-        '_camera_driver',
-        'stop_grabbing',
         'camera',
     ),
 ]

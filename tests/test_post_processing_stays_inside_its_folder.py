@@ -12,6 +12,9 @@ outside the folder. Each is refused, and a refused build writes no output.
 from __future__ import annotations
 
 import datetime
+import os
+import sys
+
 import numpy as np
 import pytest
 
@@ -141,6 +144,26 @@ def test_a_malformed_record_is_refused_not_raised(tmp_path, record):
 
     assert refused.value.reason == 'protocol_data_unreadable'
     assert 'protocol_record.tsv could not be read' in str(refused.value)
+
+
+@pytest.mark.skipif(
+    sys.platform == 'win32' or os.geteuid() == 0,
+    reason='a folder mode binds neither on Windows nor for root',
+)
+def test_a_run_folder_it_may_not_search_is_refused_in_the_systems_words(tmp_path):
+    # Its record cannot be looked at, which is not "no run here": the record
+    # is read, and the read's refusal says why.
+    folder = _run_folder(tmp_path)
+    folder.chmod(0)
+    try:
+        with pytest.raises(PostProcessingRefusedError) as refused:
+            _project(folder)
+    finally:
+        folder.chmod(0o700)
+
+    assert refused.value.reason == 'protocol_data_unreadable'
+    assert 'protocol_record.tsv could not be read' in str(refused.value), refused.value
+    assert 'Permission denied' in str(refused.value), refused.value
 
 
 def test_a_step_naming_an_output_outside_the_folder_is_refused_and_nothing_is_written(tmp_path):

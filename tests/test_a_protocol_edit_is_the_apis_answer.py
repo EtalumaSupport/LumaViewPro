@@ -27,9 +27,12 @@ from tests.scope_fakes import home_sim_scope
 
 
 class _Panel(ps.ProtocolSettings):
-    """The real class, with only the widget tree and the navigation stubbed."""
+    """The real class, with only the widget tree and the navigation stubbed.
 
-    def __init__(self, protocol):
+    Its protocol is the Session's shown one (``ScopeSession.shown_protocol``).
+    """
+
+    def __init__(self):
         self.ids = {
             'protocol_filename': SimpleNamespace(text='plate.tsv'),
             'capture_root': SimpleNamespace(text='root'),
@@ -39,7 +42,6 @@ class _Panel(ps.ProtocolSettings):
             'capture_period': SimpleNamespace(text=''),
             'capture_dur': SimpleNamespace(text=''),
         }
-        self._protocol = protocol
         self.curr_step = 0
         self.moves = []
         self.redraws = 0
@@ -51,18 +53,21 @@ class _Panel(ps.ProtocolSettings):
         self.redraws += 1
 
 
-# The protocol the context remembers, by the absolute path the Session stores.
-REMEMBERED = '/data/plate.tsv'
+@pytest.fixture
+def remembered(gui_ctx, tmp_path):
+    """The shown protocol saved as ``plate.tsv``, the file the next start opens, by the path the Session stores."""
+    session = gui_ctx.session
+    return str(session.save_protocol(session.shown_protocol, tmp_path / 'plate.tsv'))
 
 
 @pytest.fixture
-def ctx(gui_ctx, monkeypatch):
-    """The GUI's context over an unhomed simulated session, remembering ``REMEMBERED``.
+def ctx(gui_ctx, remembered, monkeypatch):
+    """The GUI's context over an unhomed simulated session, remembering ``remembered``.
 
     The stage is the test's own widget: the Kivy tree never runs here.
     """
+    assert gui_ctx.settings['protocol']['filepath'] == remembered
     gui_ctx.stage = MagicMock()
-    gui_ctx.set_protocol_filepath(REMEMBERED)
     monkeypatch.setattr(ps.gui_logger, 'protocol_action', lambda *a, **kw: None)
     monkeypatch.setattr(ps.gui_logger, 'button', lambda *a, **kw: None)
     # The Load waits on the camera lane, so it runs off the inline boundary.
@@ -94,9 +99,9 @@ def _titles(centre_posts):
 
 class TestAddStep:
     def test_an_accepted_step_is_gone_to_last(self, homed):
-        protocol = homed.session.new_protocol()
+        protocol = homed.session.new_shown_protocol()
         before = protocol.num_steps
-        panel = _Panel(protocol)
+        panel = _Panel()
 
         panel.insert_step(after_current_step=True)
 
@@ -108,8 +113,8 @@ class TestAddStep:
     def test_a_refused_step_is_shown_once_and_not_navigated_to(self, ctx, centre_posts):
         # Unhomed, the scope does not know where its axes stand, so the
         # Session refuses the step (position_unknown).
-        protocol = ctx.session.create_empty_protocol()
-        panel = _Panel(protocol)
+        protocol = ctx.session.shown_protocol
+        panel = _Panel()
 
         panel.insert_step(after_current_step=True)
 
@@ -122,8 +127,8 @@ class TestAddStep:
 
 class TestModifyStep:
     def test_the_name_field_and_the_shown_layer_reach_the_api(self, homed):
-        protocol = homed.session.new_protocol()
-        panel = _Panel(protocol)
+        protocol = homed.session.new_shown_protocol()
+        panel = _Panel()
         panel.ids['step_name_input'].text = 'my_step'
 
         panel.modify_step()
@@ -133,9 +138,9 @@ class TestModifyStep:
         assert 'my_step' in row['Name']
 
     def test_a_refused_modify_is_shown_once(self, homed, centre_posts):
-        protocol = homed.session.new_protocol()
+        protocol = homed.session.new_shown_protocol()
         named = protocol.step_row(step_index=0)['Name']
-        panel = _Panel(protocol)
+        panel = _Panel()
         panel.ids['step_name_input'].text = 'my_step'
         with calling(Caller.REST):
             homed.session.take_control('plate reader')
@@ -149,8 +154,8 @@ class TestModifyStep:
 
 class TestNewProtocol:
     def test_an_accepted_protocol_is_adopted_and_has_no_file(self, homed):
-        previous = homed.session.create_empty_protocol()
-        panel = _Panel(previous)
+        previous = homed.session.shown_protocol
+        panel = _Panel()
 
         panel.new_protocol()
 
@@ -160,16 +165,16 @@ class TestNewProtocol:
         assert (panel.ids['protocol_filename'].text, panel.ids['capture_root'].text) == ('', '')
         assert panel.moves == [0]
 
-    def test_a_refused_build_is_shown_once_and_adopts_nothing(self, ctx, centre_posts):
+    def test_a_refused_build_is_shown_once_and_adopts_nothing(self, ctx, centre_posts, remembered):
         # No layer acquires on the template, so the Session refuses the build.
-        previous = ctx.session.create_empty_protocol()
-        panel = _Panel(previous)
+        previous = ctx.session.shown_protocol
+        panel = _Panel()
 
         panel.new_protocol()
 
         assert len(centre_posts) == 1, _titles(centre_posts)
-        assert panel._protocol is previous
-        assert ctx.settings['protocol']['filepath'] == REMEMBERED
+        assert ctx.session.shown_protocol is previous
+        assert ctx.settings['protocol']['filepath'] == remembered
 
 
 class TestSave:
@@ -183,7 +188,7 @@ class TestSave:
         return popups
 
     def test_a_saved_protocol_is_remembered_under_its_new_name(self, ctx, own_popups, tmp_path):
-        panel = _Panel(ctx.session.create_empty_protocol())
+        panel = _Panel()
         target = tmp_path / 'other.tsv'
 
         panel.save_protocol_as(panel._protocol, str(target))
@@ -194,9 +199,9 @@ class TestSave:
         assert own_popups == []
 
     def test_a_failed_save_is_shown_once_and_the_previous_name_stays(
-        self, ctx, centre_posts, own_popups, tmp_path
+        self, ctx, centre_posts, own_popups, tmp_path, remembered
     ):
-        panel = _Panel(ctx.session.create_empty_protocol())
+        panel = _Panel()
         locked = tmp_path / 'locked'
         locked.mkdir()
         locked.chmod(0o500)
@@ -207,7 +212,7 @@ class TestSave:
 
         assert own_popups == [], 'the outcome is shown by the one reporter'
         assert _titles(centre_posts) == ['Protocol Not Saved']
-        assert ctx.settings['protocol']['filepath'] == REMEMBERED
+        assert ctx.settings['protocol']['filepath'] == remembered
         assert panel.ids['protocol_filename'].text == 'plate.tsv'
 
 
@@ -224,13 +229,14 @@ class TestLoad:
         return popups
 
     def _refused_load(self, ctx, path):
-        previous = ctx.session.create_empty_protocol()
-        panel = _Panel(previous)
+        previous = ctx.session.shown_protocol
+        remembered = ctx.settings['protocol']['filepath']
+        panel = _Panel()
 
         panel.load_protocol(filepath=str(path), navigate=True)
 
-        assert panel._protocol is previous
-        assert ctx.settings['protocol']['filepath'] == REMEMBERED
+        assert ctx.session.shown_protocol is previous
+        assert ctx.settings['protocol']['filepath'] == remembered
         assert panel.ids['protocol_filename'].text == 'plate.tsv'
         assert panel.moves == []
 
@@ -278,8 +284,8 @@ class TestLoad:
         plate, layer settings and path are already in place, not the one it
         had beside a path naming another file."""
         homed.stage.set_protocol_steps.side_effect = RuntimeError('the stage could not draw')
-        previous = homed.session.create_empty_protocol()
-        panel = _Panel(previous)
+        previous = homed.session.shown_protocol
+        panel = _Panel()
         panel.ids['labware_spinner'] = SimpleNamespace(text='')
 
         panel.load_protocol(filepath=str(tsv), navigate=True)
@@ -299,7 +305,7 @@ class TestLoad:
         is the app's write, and records no pick: a person's pick is recorded
         by the spinner itself, from the pick."""
         monkeypatch.setattr(ps, 'reset_acquire_ui', lambda: None)
-        panel = _Panel(homed.session.create_empty_protocol())
+        panel = _Panel()
         panel.ids['labware_spinner'] = SimpleNamespace(text=shown_plate)
 
         with caplog.at_level(logging.INFO, logger='LVP.gui_interactions'):
@@ -329,10 +335,13 @@ class TestTheStartupLoad:
         panel shows only the kept file's name, and this is where the person
         learns why it did not load. The Session keeps a refused file's path
         (open_remembered_protocol's own tests); the panel writes none."""
-        homed.set_protocol_filepath(str(tsv))
+        # The last start's Load, then the scope back on the 96 well plate,
+        # so the start-up open is a plate change a recording refuses.
+        homed.session.open_protocol(tsv)
+        homed.session.select_labware('96 well microplate')
         recording = homed.session._activity_claim.try_claim('recording')
         monkeypatch.setattr(ps.ProtocolSettings, 'update_step_ui', lambda self: None)
-        panel = _Panel(homed.session.create_empty_protocol())
+        panel = _Panel()
         centre_posts.clear()
         caplog.clear()
         try:
@@ -371,9 +380,9 @@ class TestCaptureRoot:
     def test_a_root_refused_under_another_clients_control_is_shown_once_and_the_field_keeps_the_protocols(
         self, held, centre_posts
     ):
-        protocol = held.create_empty_protocol()
+        protocol = held.shown_protocol
         kept = protocol.file_name_prefix
-        panel = _Panel(protocol)
+        panel = _Panel()
         panel.ids['capture_root'].text = 'typed'
 
         panel.update_capture_root('typed')

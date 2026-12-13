@@ -52,8 +52,9 @@ def asked(monkeypatch):
     return questions
 
 
-def _panel(ctx, protocol):
-    panel = _Panel(protocol)
+def _panel(ctx):
+    """The panel, drawing the Session's shown protocol."""
+    panel = _Panel()
     ctx.motion_settings = SimpleNamespace(ids={'protocol_settings_id': panel})
     return panel
 
@@ -76,8 +77,8 @@ def _edited(ctx, protocol):
 
 class TestNew:
     def test_an_unchanged_protocol_is_replaced_unasked(self, ctx, asked):
-        previous = ctx.session.new_protocol()
-        panel = _panel(ctx, previous)
+        previous = ctx.session.new_shown_protocol()
+        panel = _panel(ctx)
 
         panel.new_protocol()
 
@@ -85,8 +86,8 @@ class TestNew:
         assert panel._protocol is not previous
 
     def test_an_edited_protocol_is_kept_on_cancel(self, ctx, asked):
-        previous = _edited(ctx, ctx.session.new_protocol())
-        panel = _panel(ctx, previous)
+        previous = _edited(ctx, ctx.session.new_shown_protocol())
+        panel = _panel(ctx)
 
         panel.new_protocol()
 
@@ -102,8 +103,8 @@ class TestNew:
         assert panel._protocol is previous, 'nothing is built until the person answers'
 
     def test_an_edited_protocol_is_replaced_on_discard(self, ctx, asked):
-        previous = _edited(ctx, ctx.session.new_protocol())
-        panel = _panel(ctx, previous)
+        previous = _edited(ctx, ctx.session.new_shown_protocol())
+        panel = _panel(ctx)
 
         panel.new_protocol()
         asked[0]['on_confirm']()
@@ -126,10 +127,11 @@ class TestLoad:
         self, ctx, asked, other, tmp_path, monkeypatch
     ):
         monkeypatch.setattr(file_dialogs.gui_logger, 'select', lambda *a, **kw: None)
-        mine = ctx.session.load_protocol(
+        mine = ctx.session.open_protocol(
             ctx.session.save_protocol(ctx.session.new_protocol(), tmp_path / 'mine.tsv')
         )
-        panel = _panel(ctx, _edited(ctx, mine))
+        _edited(ctx, mine)
+        panel = _panel(ctx)
 
         self._pick(other)
 
@@ -142,8 +144,8 @@ class TestLoad:
     ):
         monkeypatch.setattr(file_dialogs.gui_logger, 'select', lambda *a, **kw: None)
         monkeypatch.setattr(ps, 'reset_acquire_ui', lambda: None)
-        previous = ctx.session.new_protocol()
-        panel = _panel(ctx, previous)
+        ctx.session.new_shown_protocol()
+        panel = _panel(ctx)
         panel.ids['labware_spinner'] = SimpleNamespace(text='')
 
         self._pick(other)
@@ -157,9 +159,9 @@ class TestSave:
         mine = tmp_path / 'mine.tsv'
         protocol = _edited(
             ctx,
-            ctx.session.load_protocol(ctx.session.save_protocol(ctx.session.new_protocol(), mine)),
+            ctx.session.open_protocol(ctx.session.save_protocol(ctx.session.new_protocol(), mine)),
         )
-        panel = _panel(ctx, protocol)
+        panel = _panel(ctx)
 
         panel.save_protocol()
 
@@ -170,7 +172,8 @@ class TestSave:
     def test_a_protocol_with_no_file_opens_save_as(self, ctx, monkeypatch):
         opened = []
         monkeypatch.setattr(file_dialogs, 'FileSaveBTN', _opening(opened))
-        panel = _panel(ctx, ctx.session.new_protocol())
+        ctx.session.new_shown_protocol()
+        panel = _panel(ctx)
 
         panel.save_protocol()
 
@@ -186,8 +189,8 @@ class TestSave:
         )
         monkeypatch.setattr(file_dialogs.gui_logger, 'select', lambda *a, **kw: None)
         monkeypatch.setattr(file_dialogs.gui_logger, 'button', lambda *a, **kw: None)
-        opened_for = _edited(ctx, ctx.session.new_protocol())
-        panel = _panel(ctx, opened_for)
+        opened_for = _edited(ctx, ctx.session.new_shown_protocol())
+        panel = _panel(ctx)
         file_dialogs.FileSaveBTN.choose(SimpleNamespace(context=''), 'saveas_protocol')
         asked.clear()
         panel.new_protocol()
@@ -211,15 +214,16 @@ class TestSave:
         Refused as the plate change a recording forbids: the file is on the
         6 well plate, the scope on the 96.
         """
+        # The last start's Load of the kept file, then the scope back on the 96.
         ctx.session.select_labware('6 well microplate')
         kept = ctx.session.save_protocol(ctx.session.new_protocol(), tmp_path / 'kept.tsv')
+        ctx.session.open_protocol(kept)
         ctx.session.select_labware('96 well microplate')
         before = kept.read_text()
-        ctx.set_protocol_filepath(str(kept))
         opened = []
         monkeypatch.setattr(file_dialogs, 'FileSaveBTN', _opening(opened))
         monkeypatch.setattr(ps.ProtocolSettings, 'update_step_ui', lambda self: None)
-        panel = _panel(ctx, ctx.session.create_empty_protocol())
+        panel = _panel(ctx)
         recording = ctx.session._activity_claim.try_claim('recording')
         try:
             panel.load_persisted_protocol()
@@ -266,8 +270,8 @@ class TestTheClose:
                 panel.ids[box].focus = False
 
     def test_a_typed_period_is_committed_and_then_counts(self, ctx):
-        protocol = ctx.session.new_protocol()
-        panel = _panel(ctx, protocol)
+        protocol = ctx.session.new_shown_protocol()
+        panel = _panel(ctx)
         self._typing(panel, 'capture_period', '3')
         self._idle(panel)
 
@@ -278,8 +282,8 @@ class TestTheClose:
     def test_a_refused_typed_period_stops_the_close(self, ctx, centre_posts, monkeypatch):
 
         monkeypatch.setattr('_lumascope.modules.gui_request._input_frame', lambda: 41)
-        protocol = ctx.session.new_protocol()
-        panel = _panel(ctx, protocol)
+        ctx.session.new_shown_protocol()
+        panel = _panel(ctx)
         self._typing(panel, 'capture_period', '0.005')
         self._idle(panel)
 

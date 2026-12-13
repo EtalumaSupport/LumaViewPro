@@ -18,6 +18,7 @@ see too.
 """
 
 import copy
+import inspect
 import json
 import logging
 import pathlib
@@ -26,6 +27,7 @@ import tempfile
 
 from _lumascope.modules import settings_init, settings_paths
 from _lumascope.modules.python_values import python_values
+from _lumascope.modules.scope_session import ScopeSession
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 _TEMPLATE = _REPO_ROOT / 'data' / 'settings.json'
@@ -160,18 +162,24 @@ def settings_writer(settings: dict):
     return set_setting
 
 
-def channel_settings_writer(settings: dict):
-    """A ``set_channel_settings(channel, **fields)`` for a fake context holding ``settings``.
+def _channel_writer(settings: dict, member):
+    """A fake of the Session's channel writer ``member`` over ``settings``: its fields, each judged then stored.
 
-    What ``ScopeSession.set_channel_settings`` does to the live dict: each
-    field judged against the shipped template at its key, the field's own
-    name, then stored, so a widget
-    that writes a value the Session would refuse fails here too. A channel's
-    path is the Session's member's, which ``settings_writer`` refuses.
+    A field ``member`` does not take is refused as the member refuses it,
+    a ``TypeError``, so a widget that writes a field through the other
+    writer fails here too.
     """
     template = shipped_template()
+    taken = {
+        name
+        for name, parameter in inspect.signature(member).parameters.items()
+        if parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    }
 
-    def set_channel_settings(channel: str, **fields: object) -> None:
+    def write(channel: str, **fields: object) -> None:
+        not_taken = sorted(set(fields) - taken)
+        if not_taken:
+            raise TypeError(f'{member.__name__}() got unexpected keyword arguments {not_taken}')
         for field, value in fields.items():
             value = python_values(value)
             path = f'{channel}.{field}'
@@ -182,7 +190,28 @@ def channel_settings_writer(settings: dict):
                 holder = holder[block]
             holder[leaf] = value
 
-    return set_channel_settings
+    return write
+
+
+def channel_settings_writer(settings: dict):
+    """A ``set_channel_settings(channel, **fields)`` for a fake context holding ``settings``.
+
+    What ``ScopeSession.set_channel_settings`` does to the live dict: each
+    field judged against the shipped template at its key, the field's own
+    name, then stored, so a widget
+    that writes a value the Session would refuse fails here too. A channel's
+    path is the Session's member's, which ``settings_writer`` refuses.
+    """
+    return _channel_writer(settings, ScopeSession.set_channel_settings)
+
+
+def channel_stimulation_writer(settings: dict):
+    """A ``set_channel_stimulation(channel, **fields)`` for a fake context holding ``settings``.
+
+    As ``channel_settings_writer``, for the stimulation fields, which
+    ``ScopeSession.set_channel_stimulation`` alone writes.
+    """
+    return _channel_writer(settings, ScopeSession.set_channel_stimulation)
 
 
 def as_channel_writes(set_setting):
@@ -199,12 +228,3 @@ def as_channel_writes(set_setting):
             set_setting(f'{channel}.{field}', value)
 
     return set_channel_settings
-
-
-def protocol_filepath_writer(settings: dict):
-    """A ``set_protocol_filepath(file_path)`` for a fake context holding ``settings``."""
-
-    def set_protocol_filepath(file_path: str) -> None:
-        settings['protocol']['filepath'] = file_path
-
-    return set_protocol_filepath

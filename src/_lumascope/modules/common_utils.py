@@ -16,7 +16,9 @@ import psutil
 
 from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 from _lumascope.lvp_logger import logger
+from _lumascope.modules import path_utils
 from _lumascope.modules.exceptions import Refusal
+from _lumascope.lib.lumascope_error import system_words
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -1558,13 +1560,17 @@ def check_disk_space_ok(path: str | os.PathLike, required_mb: float) -> tuple[bo
         (ok, free_mb) -- ok is True iff free_mb >= required_mb.
 
     Raises:
-        OSError / PermissionError: propagated from psutil.disk_usage so
-            callers can decide whether to swallow (best-effort probes)
-            or abort (load-bearing probes).
+        OSError / PermissionError: propagated from psutil.disk_usage, or
+            the system's refusal to let a level of ``path`` be looked at
+            (one under a folder this process may not search), which is
+            never passed over as missing, so callers can decide whether
+            to swallow (best-effort probes) or abort (load-bearing probes).
     """
     probe = pathlib.Path(path)
-    while not probe.exists() and probe.parent != probe:
+    while (at := path_utils.what_is_at(probe)) is path_utils.At.NOTHING and probe.parent != probe:
         probe = probe.parent
+    if isinstance(at, OSError):
+        raise at
     disk = psutil.disk_usage(str(probe))
     free_mb = disk.free / (1024**2)
     return (free_mb >= required_mb, free_mb)
@@ -1623,8 +1629,9 @@ def room_to_start(
         return NoRoomToStart(
             reason='capture_location_unusable',
             message=(
-                f'The free space at {folder} cannot be read ({e}), so {what} cannot start '
-                'there. Check the drive or choose another save location, then try again.'
+                f'The free space at {folder} cannot be read ({system_words(e)}), so {what} '
+                'cannot start there. Check the drive or choose another save location, then '
+                'try again.'
             ),
         )
     if fits:

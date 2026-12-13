@@ -186,9 +186,10 @@ def test_every_engineering_member_is_in_process_and_served_nowhere(client, sessi
                 walk(child)
 
     walk(session)
-    # The camera's four (W3b) and diagnostics' ten: a walk that reached
-    # neither object would pass the two checks below on nothing.
-    assert len(engineering) >= 14
+    # The camera's four (W3b), diagnostics' and the simulator's seventeen
+    # faults: a walk that reached none of them would pass the two checks
+    # below on nothing.
+    assert len(engineering) >= 36
     assert {n: m for n, m in engineering.items() if m != IN_PROCESS} == {}
 
     paths = client.get('/api/v1/openapi.json').json()['paths']

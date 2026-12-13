@@ -200,6 +200,47 @@ class TestTheAutoGainLimitsAreShown:
         assert heard == []
 
 
+def test_a_fault_a_refusal_a_warning_an_offer_and_an_unclassified_post_interrupt(centre_posts):
+    """Whether a display holds the window until the notification is read is
+    the API's answer, read from what the post is: a fault, a refusal, a
+    WARNING notice, an offer and an unclassified post hold it; a CAUTION or
+    no-level notice does not. Whether someone asked decides nothing."""
+    offer = exc.Remedy(exc.RemedyName.RECOVER_FILE_WRITER, 'Recover', 'Leave it')
+    notifications.report_outcome(
+        exc.RunFailedToStartError(reason='start_failed', message='m'),
+        solicited=False,
+        category='Test',
+    )
+    for solicited in (True, False):
+        notifications.report_outcome(
+            exc.ProtocolRunRefusedError('already_running', 'A run is live.'),
+            solicited=solicited,
+            category='Test',
+        )
+    notifications.report_outcome(exc.WindowsUpdateNotice(), solicited=False, category='Test')
+    for solicited in (True, False):
+        notifications.report_outcome(
+            exc.ExposureAtMaximumNotice(200.0, 20.0), solicited=solicited, category='Test'
+        )
+    notifications.report_outcome(exc.HyperstacksSavingNotice(), solicited=True, category='Test')
+    notifications.notice('Test', 'An offer', 'm', remedy=offer)
+    notifications.warning('Test', 'A direct warning', 'm')
+    notifications.info('Test', 'A direct note', 'm')
+
+    assert [(n.kind, n.notice_level, n.solicited, n.interrupts) for n in centre_posts] == [
+        (OutcomeKind.FAULT, None, False, True),
+        (OutcomeKind.REFUSAL, None, True, True),
+        (OutcomeKind.REFUSAL, None, False, True),
+        (OutcomeKind.NOTICE, NoticeLevel.WARNING, False, True),
+        (OutcomeKind.NOTICE, NoticeLevel.CAUTION, True, False),
+        (OutcomeKind.NOTICE, NoticeLevel.CAUTION, False, False),
+        (OutcomeKind.NOTICE, NoticeLevel.NONE, True, False),
+        (OutcomeKind.NOTICE, None, False, True),
+        (OutcomeKind.UNCLASSIFIED, None, False, True),
+        (OutcomeKind.NOTICE, None, False, False),
+    ]
+
+
 def test_an_exposure_exactly_at_the_floor_is_not_called_below_it():
     # The lock calls an exposure at the floor AT_MINIMUM (<=); on the
     # simulator a fluorescence channel at its 1 ms slider minimum is
@@ -214,9 +255,7 @@ def test_a_notice_is_headed_by_its_level_under_its_types_title(centre_posts):
     the title, and the title stays the type's, so every record that names a
     title reads the same string. A refusal has no level."""
     for outcome in (
-        exc.WindowsUpdateNotice(
-            restart_waiting=True, update_source_reachable=False, drivers_excluded=False
-        ),
+        exc.WindowsUpdateNotice(),
         exc.ExposureAtMaximumNotice(200.0, 20.0),
         exc.HyperstacksSavingNotice(),
         exc.ProtocolRunRefusedError('already_running', 'A run is live.'),

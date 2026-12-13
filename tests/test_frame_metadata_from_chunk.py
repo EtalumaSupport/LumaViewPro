@@ -61,7 +61,7 @@ def _imaging(chunk_reads=None):
     camera = object.__new__(CameraAPI)
     camera._scope = scope
     camera._camera_cache_lock = threading.Lock()
-    camera._camera_cache = {'binning': 1}
+    camera._camera_cache = {'binning': 1, 'high_conversion_gain': False}
     camera._state_lock = threading.Lock()
     camera._held_channel = None
     # The fresh reads a frame's record takes on the lane, beside the grab.

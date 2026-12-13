@@ -80,10 +80,10 @@ _SCOPE_TAIL_NAMES = Words({'scope', '_scope'})
 # an allowlist without an expiry is a permanent exemption.
 _ALLOWED_MISSING: dict[str, str] = {}
 
-# Floor for the not-vacuous self-check. Set from the measured count at
-# introduction, well below it, so ordinary code churn does not trip it
-# but a scanner that has stopped matching anything does.
-_MIN_SCOPE_PROBE_SITES = 3
+# Floor for the not-vacuous self-check: a scanner that has stopped
+# matching anything finds none. Two sites are left since the fan probes
+# went, so a floor above one would trip on ordinary code churn.
+_MIN_SCOPE_PROBE_SITES = 1
 
 
 @dataclass(frozen=True)

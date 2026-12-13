@@ -21,7 +21,7 @@ try:
     s.set_channel_settings(lay, autofocus=True)
     s.set_channel_settings(lay, acquire='video')
     s.set_channel_settings(lay, video_duration_s=7)
-    s.set_channel_settings(
+    s.set_channel_stimulation(
         lay,
         stim_frequency_hz=3,
         stim_pulse_width_ms=25,

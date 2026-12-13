@@ -1085,11 +1085,6 @@ def _step_record(row: Mapping) -> StepRecord:
     'display_color',
     'composite_brightness_threshold_pct',
     'video_duration_s',
-    'stim_enabled',
-    'stim_illumination_ma',
-    'stim_frequency_hz',
-    'stim_pulse_width_ms',
-    'stim_pulse_count',
 )
 @dataclasses.dataclass(frozen=True)
 class ChannelSettings:
@@ -1099,8 +1094,8 @@ class ChannelSettings:
     is the channel's stored value; None is that value where the setting
     takes None (``acquire`` nothing, ``focus_z_um`` never saved,
     ``display_color`` no override), and None for a setting the
-    channel does not carry (stimulation is a fluorescence channel's; the
-    composite threshold a fluorescence or luminescence channel's).
+    channel does not carry (the composite threshold is a fluorescence or
+    luminescence channel's).
 
     As a Layer Settings row (``Protocol.channel_settings``), a field is None
     where its cell is blank, where a row inferred from the channel's first
@@ -1108,7 +1103,7 @@ class ChannelSettings:
     (``focus_z_um`` onwards): applied, the channel keeps what it holds.
 
     A field's range is its setting's row in the reference's Settings table
-    (``stim_frequency_hz`` is ``<channel>.stim_frequency_hz``); a value
+    (``gain_db`` is ``<channel>.gain_db``); a value
     outside it is refused where it is written.
 
     Attributes:
@@ -1128,11 +1123,6 @@ class ChannelSettings:
             full scale, below which the channel's pixels add nothing to a
             composite.
         video_duration_s: How long a video step of the channel records, in s.
-        stim_enabled: The channel stimulates.
-        stim_illumination_ma: The stimulation's LED current, in mA.
-        stim_frequency_hz: The stimulation's pulse rate, in Hz.
-        stim_pulse_width_ms: Each stimulation pulse's length, in ms.
-        stim_pulse_count: How many pulses a stimulation gives.
     """
 
     acquire: AcquireMode | None
@@ -1147,6 +1137,8 @@ class ChannelSettings:
     display_color: str | None = None
     composite_brightness_threshold_pct: float | None = None
     video_duration_s: float | None = None
+    # Stimulation's, not published: read in-process (the GUI's controls)
+    # until stimulation returns in the shape its re-add gives it.
     stim_enabled: bool | None = None
     stim_illumination_ma: float | None = None
     stim_frequency_hz: float | None = None

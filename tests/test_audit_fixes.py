@@ -280,8 +280,6 @@ class TestSettingsSnapshot:
 
         ctx.set_setting('video.max_fps', 14)
         assert session.settings['video']['max_fps'] == 14
-        ctx.set_protocol_filepath('/data/plate.tsv')
-        assert session.settings['protocol']['filepath'] == '/data/plate.tsv'
         live = pathlib.Path(session.settings['live_folder']) / 'chosen'
         ctx.set_live_folder(str(live))
         assert session.settings['live_folder'] == str(live) and live.is_dir()

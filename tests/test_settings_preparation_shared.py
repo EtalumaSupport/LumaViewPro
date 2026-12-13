@@ -267,6 +267,25 @@ def test_a_settings_file_not_in_utf8_is_refused_whatever_the_locale(tmp_path):
         settings_init.read_settings_json(str(path))
 
 
+def test_a_settings_file_the_system_will_not_open_is_refused_in_its_words(tmp_path):
+    """Told as the system says it ("Is a directory", "Permission denied"),
+    never as Python's ``[Errno N] ...: '<full path>'``."""
+    path = tmp_path / 'current.json'
+    path.mkdir()
+    try:
+        open(path, encoding='utf-8').close()
+    except OSError as refused:
+        system = refused.strerror
+    else:
+        pytest.fail('a folder opened as a file (precondition)')
+
+    with pytest.raises(settings_init.SettingsFileError) as failure:
+        settings_init.read_settings_json(str(path))
+
+    assert f'could not be read ({system})' in str(failure.value), str(failure.value)
+    assert '[Errno' not in str(failure.value), str(failure.value)
+
+
 def test_a_template_lacking_a_needed_key_is_the_installations_refusal_naming_it(tmp_path):
     """A short template is the installation's fault, never the user's file set aside."""
     data_dir = _data_dir(tmp_path)

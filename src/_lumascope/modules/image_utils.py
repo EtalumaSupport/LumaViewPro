@@ -25,8 +25,8 @@ from _lumascope.modules.exceptions import (
     InputFramesUnusableError,
     Limits,
     a_type_named,
-    system_words,
 )
+from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.channel_record import GRAY, Color, stored_key
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_mode as image_mode
@@ -655,6 +655,9 @@ FILE_FACTS: dict[str, FileFact] = {
     # The camera's own black level parameter, in the camera's own units: no
     # unit is written because none is common to every camera.
     'black_level': FileFact(FactKind.CHANNEL, 'BlackLevel'),
+    # The camera-wide mode, not a channel's: it changes the counts per
+    # electron, so a reader cannot compare two frames' brightness without it.
+    'high_conversion_gain': FileFact(FactKind.SHARED, 'HighConversionGain'),
     # ExposureTime is per frame; a summed image integrates this many of them,
     # and without the count the file's exposure understates its integration.
     # A sum of such frames integrates more than its count says, so it states none.
@@ -861,9 +864,10 @@ def _refused_by_the_system(path: pathlib.Path, ex: OSError) -> InputFramesUnusab
 def _refuse_unless_present(path: pathlib.Path) -> None:
     """Refuse a non-TIFF file the system cannot reach, as a TIFF's open does.
 
-    Its decoder answers a missing or locked file with no reason, and a file
-    in a folder the system will not search makes ``Path.exists`` itself
-    raise, so the file is asked after once, here.
+    Its decoder answers a missing or locked file with no reason, and
+    ``Path.exists`` answers a file in a folder the system will not search
+    differently by Python version (it raises up to 3.13, says False from
+    3.14), so the file is asked after once, here, in the system's words.
     """
     try:
         path.stat()
