@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 import typing
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -34,6 +34,9 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
+    QStyle,
+    QStyleOptionFrame,
     QVBoxLayout,
     QWidget,
 )
@@ -59,8 +62,44 @@ if TYPE_CHECKING:
     from lumascope import OpticsChanged, SettingsChanged
 
 
-# A frame box takes digits only; an empty box is put back, not sent.
-_DIGITS = r'\d{0,6}'
+# A frame box takes digits only, at most this many; an empty box is put
+# back, not sent. The box is as wide as the most it takes.
+_FRAME_DIGITS = 6
+_DIGITS = rf'\d{{0,{_FRAME_DIGITS}}}'
+
+# The space QLineEdit keeps between its frame and its words on each side
+# (Qt's own, ``QLineEditPrivate::horizontalMargin``), which its size hint
+# counts and no public member states.
+_LINE_EDIT_TEXT_MARGIN = 2
+
+
+class _FrameBox(QLineEdit):
+    """A frame side's box, as wide as its most digits in its font now, and no wider."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setValidator(QRegularExpressionValidator(_DIGITS))
+        self.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+
+    def sizeHint(self) -> QSize:
+        # QLineEdit's own hint, counted the same way, for the digits in
+        # place of its 17 'x's.
+        option = QStyleOptionFrame()
+        self.initStyleOption(option)
+        margins = self.textMargins()
+        text = (
+            self.fontMetrics().horizontalAdvance('9' * _FRAME_DIGITS)
+            + 2 * _LINE_EDIT_TEXT_MARGIN
+            + margins.left()
+            + margins.right()
+        )
+        size = QSize(text, super().sizeHint().height())
+        return self.style().sizeFromContents(QStyle.ContentsType.CT_LineEdit, option, size, self)
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
 
 _BINNING_DEPTH_HINT = (
     '8-bit mode saves at 8 bits: the added range from binning is not kept. '
@@ -199,20 +238,20 @@ class MicroscopeSettingsPanel(Panel):
         frame = QWidget()
         frame_row = QHBoxLayout(frame)
         frame_row.setContentsMargins(0, 0, 0, 0)
-        self._frame_width = QLineEdit()
-        self._frame_height = QLineEdit()
+        self._frame_width = _FrameBox()
+        self._frame_height = _FrameBox()
         for edit, record, axis in (
             (self._frame_width, 'FRAME_WIDTH', 'width'),
             (self._frame_height, 'FRAME_HEIGHT', 'height'),
         ):
-            edit.setValidator(QRegularExpressionValidator(_DIGITS))
-            edit.setAlignment(Qt.AlignmentFlag.AlignRight)
             edit.editingFinished.connect(
                 lambda e=edit, r=record, a=axis: self._frame_committed(e, r, a)
             )
         frame_row.addWidget(self._frame_width)
         frame_row.addWidget(QLabel('x'))
         frame_row.addWidget(self._frame_height)
+        # The row's width beyond the boxes goes after them, not into the 'x'.
+        frame_row.addStretch(1)
         form.addRow(
             self._tip(
                 QLabel('Frame size'),

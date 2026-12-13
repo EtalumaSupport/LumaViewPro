@@ -37,7 +37,15 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
-from PySide6.QtWidgets import QLayout, QProxyStyle, QStyle, QStyleOption, QWidget
+from PySide6.QtWidgets import (
+    QFormLayout,
+    QLayout,
+    QProxyStyle,
+    QStyle,
+    QStyleHintReturn,
+    QStyleOption,
+    QWidget,
+)
 
 from _lumascope.lib.build_files import build_file
 from _lumascope.modules.exceptions import InstallationFileError
@@ -113,6 +121,21 @@ class KivyLayoutStyle(QProxyStyle):
         if metric == QStyle.PixelMetric.PM_ScrollBarExtent:
             return SCROLL_BAR_PX
         return super().pixelMetric(metric, option, widget)
+
+    def styleHint(
+        self,
+        hint: QStyle.StyleHint,
+        option: QStyleOption | None = None,
+        widget: QWidget | None = None,
+        returnData: QStyleHintReturn | None = None,
+    ) -> int:
+        if hint == QStyle.StyleHint.SH_FormLayoutFieldGrowthPolicy:
+            # Fusion stretches every form field to the form's width, so a
+            # drop-down of short words spans the side panel. A field keeps
+            # its own width, as on macOS's own style; a field made to
+            # stretch (a slider row) still fills its row.
+            return QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow.value
+        return super().styleHint(hint, option, widget, returnData)
 
 
 # Kivy's colours by role, in 0-255. The panel is Kivy's ``rgba: 0.1, 0.1,
