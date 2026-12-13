@@ -262,6 +262,15 @@ def test_a_wheel_notch_on_the_armed_z_slider_moves_z_kivys_tenth_of_a_um():
     assert wheel['after'] - wheel['before'] == pytest.approx(0.1, abs=0.03)
 
 
+def test_home_on_the_clicked_z_slider_moves_nothing_and_an_arrow_moves_z_a_tenth_of_a_um():
+    """The Z slider takes the arrows alone: Home would drive the objective to the floor of its travel."""
+    report, _errors = _drive('LS850')
+    keys = report['keys_z']
+    assert keys['focused']
+    assert keys['after_home'] == pytest.approx(keys['before'], abs=0.03)
+    assert keys['after_up'] - keys['after_home'] == pytest.approx(0.1, abs=0.03)
+
+
 def test_find_focus_sweeps_from_the_floor_holds_autofocus_and_stops_on_a_second_press():
     """Kivy's Find Focus: the same run as Autofocus started from the stage floor, wherever Z stands."""
     report, _errors = _drive('LS850')

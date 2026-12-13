@@ -1,12 +1,18 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """A slider the mouse wheel moves only once it is clicked, as Kivy's ``ModSlider`` (``ui/mod_slider.py``).
 
-Every slider in the window is one of these. A click on a slider arms it,
-and disarms the one armed before; it draws a cyan border while armed and
-disarms when the pointer leaves it. While it is armed, each wheel step
-moves it one ``singleStep``, five with Shift; away from the person raises
-the value. An unarmed slider lets the wheel through, so the panel under it
-scrolls. It takes no keys, as Kivy's takes none.
+Every slider in the window is one of these. A click on a slider arms its
+wheel, and disarms the one armed before; the pointer leaving disarms it.
+While it is armed, each wheel step moves it one ``singleStep``, five with
+Shift; away from the person raises the value. An unarmed slider lets the
+wheel through, so the panel under it scrolls.
+
+A click also gives it the keyboard focus, and while it has the focus it
+takes keys, as a slider in a desktop app does (Kivy's takes none): an
+arrow steps it one ``singleStep``, PgUp and PgDn a ``pageStep``, Home and
+End to its ends. A slider made with ``page_and_end_keys=False`` takes the
+arrows alone, and lets the other keys through. It draws a cyan border
+while it has the focus, so the border marks the slider that takes keys.
 
 It looks as Kivy's: a 5 px track, the part from the minimum to the handle
 in its ``track`` color (Kivy's white unless the slider names one), and an
@@ -17,8 +23,9 @@ goes on from it, as Kivy's slider jumps to a touch; Qt's own press would
 move it a page toward the press.
 
 ``set_by_hand`` is the one signal a slider's owner writes on: the person
-let go of it (a drag, a press on its track) or stepped it with the wheel,
-as Kivy's ``on_release``. ``valueChanged`` alone is no request: it also
+let go of it (a drag, a press on its track) or stepped it with the wheel
+or a key, each auto-repeat of a held key a step of its own, as Kivy's
+``on_release``. ``valueChanged`` alone is no request: it also
 fires during a drag and, unblocked, on a display write.
 """
 
@@ -28,7 +35,16 @@ import pathlib
 import weakref
 
 from PySide6.QtCore import QEvent, QPoint, Qt, Signal
-from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen, QWheelEvent
+from PySide6.QtGui import (
+    QColor,
+    QFocusEvent,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QWheelEvent,
+)
 from PySide6.QtWidgets import QSlider, QStyle, QStyleOptionSlider, QWidget
 
 from _lumascope.lib.build_files import build_file
@@ -38,7 +54,11 @@ from qt.wheel import rolled_angle
 _NOTCH = 120
 # Shift moves the wheel's step five times, as Kivy's.
 _SHIFT_STEPS = 5
-_ARMED_BORDER = QColor.fromRgbF(0.1, 0.8, 1.0, 1.0)
+_ARROW_KEYS = frozenset({Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down})
+_PAGE_AND_END_KEYS = frozenset(
+    {Qt.Key.Key_PageUp, Qt.Key.Key_PageDown, Qt.Key.Key_Home, Qt.Key.Key_End}
+)
+_FOCUS_BORDER = QColor.fromRgbF(0.1, 0.8, 1.0, 1.0)
 # Kivy's value track: 5 dp wide, white unless a slider names its color.
 _TRACK_PX = 5
 _KIVY_TRACK = (1.0, 1.0, 1.0)
@@ -63,9 +83,11 @@ class ArmedSlider(QSlider):
         track: tuple[float, float, float] = _KIVY_TRACK,
         cursor: str = 'slider_cursor',
         cursor_size: tuple[int, int] = (20, 20),
+        page_and_end_keys: bool = True,
     ) -> None:
         super().__init__(orientation, parent)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self._keys = _ARROW_KEYS | _PAGE_AND_END_KEYS if page_and_end_keys else _ARROW_KEYS
         self._armed = False
         self._wheel_angle = 0
         self._cursor = pathlib.Path(build_file(f'data/icons/{cursor}.png')).as_posix()
@@ -120,12 +142,9 @@ class ArmedSlider(QSlider):
         if not self._armed:
             self._armed = True
             self._wheel_angle = 0
-            self.update()
 
     def _disarm(self) -> None:
-        if self._armed:
-            self._armed = False
-            self.update()
+        self._armed = False
         if ArmedSlider._armed_ref is not None and ArmedSlider._armed_ref() is self:
             ArmedSlider._armed_ref = None
 
@@ -177,6 +196,16 @@ class ArmedSlider(QSlider):
         self._disarm()
         super().leaveEvent(event)
 
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() not in self._keys:
+            # Not this slider's key: its dialog or panel takes it.
+            event.ignore()
+            return
+        before = self.value()
+        super().keyPressEvent(event)
+        if self.value() != before:
+            self.set_by_hand.emit()
+
     def wheelEvent(self, event: QWheelEvent) -> None:
         if not self._armed:
             # Not this slider's: the panel under it scrolls.
@@ -197,11 +226,19 @@ class ArmedSlider(QSlider):
 
     # -- drawing --------------------------------------------------------------
 
+    def focusInEvent(self, event: QFocusEvent) -> None:
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:
+        super().focusOutEvent(event)
+        self.update()
+
     def paintEvent(self, event: QPaintEvent) -> None:
         super().paintEvent(event)
-        if self._armed:
+        if self.hasFocus():
             painter = QPainter(self)
-            pen = QPen(_ARMED_BORDER)
+            pen = QPen(_FOCUS_BORDER)
             pen.setWidthF(1.5)
             painter.setPen(pen)
             painter.drawRect(self.rect().adjusted(1, 1, -1, -1))

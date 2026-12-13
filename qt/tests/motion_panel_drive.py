@@ -306,6 +306,25 @@ def main() -> None:
         settle()
         report['wheel_z'] = {'armed': slider.armed, 'before': z_armed, 'after': at('Z')}
 
+        # The clicked slider has the keys, sent to the window as a key press is:
+        # Home moves nothing, an arrow 0.1 um.
+        QTest.keyClick(slider.window().windowHandle(), Qt.Key.Key_Home)
+        pump_until(lambda: False, 0.3)
+        pump_until(idle, 20)
+        z_after_home = at('Z')
+        QTest.keyClick(slider.window().windowHandle(), Qt.Key.Key_Up)
+        pump_until(lambda: False, 0.3)
+        pump_until(idle, 20)
+        settle()
+        report['keys_z'] = {
+            'focused': slider.hasFocus(),
+            'before': report['wheel_z']['after'],
+            'after_home': z_after_home,
+            'after_up': at('Z'),
+        }
+        slider.clearFocus()
+        advance_input()
+
         # Enter on the box as it shows Z: a commit, Kivy's CommitInput's, to where it is.
         records_before = len(recorded)
         shown_z = panel._z_box.text()

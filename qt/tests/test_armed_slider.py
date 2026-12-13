@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Every slider in the window takes the wheel only once clicked, as Kivy's ``ModSlider``.
+"""Every slider in the window takes the wheel only once clicked, as Kivy's ``ModSlider``, and keys once focused.
 
 Pins ``qt.armed_slider.ArmedSlider``'s contract, and ``ValueRow``'s writes
 through it:
@@ -10,14 +10,19 @@ through it:
   same roll, and a sideways scroll without Shift moves nothing;
 - the pointer leaving disarms it;
 - a press on the track, off the handle, puts the handle at the press, as
-  Kivy's slider jumps to a touch, and its let-go is one ``set_by_hand``.
-A row writes once per notch. No session: the offscreen platform carries the
+  Kivy's slider jumps to a touch, and its let-go is one ``set_by_hand``;
+- clicked, it has the focus and takes keys, as a desktop app's slider:
+  the arrows a step, PgUp and PgDn a page, Home and End its ends, each one
+  ``set_by_hand``; one made for the arrows alone lets the other keys
+  through and stays where it is;
+- the cyan border is drawn while it has the focus, and goes with it.
+A row writes once per notch, and once per key. No session: the offscreen platform carries the
 widgets.
 """
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QWheelEvent
+from PySide6.QtGui import QKeyEvent, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QScrollArea, QVBoxLayout, QWidget
 
@@ -149,18 +154,94 @@ def test_arming_one_slider_disarms_the_other_and_leaving_disarms(panel):
     assert second.value() == 50
 
 
-def test_an_armed_slider_draws_kivys_cyan_border(panel):
+def edge_of(slider):
+    return slider.grab().toImage().pixelColor(1, slider.height() // 2)
+
+
+def test_the_focused_slider_draws_the_cyan_border_and_it_goes_with_the_focus(panel):
+    """The border marks the slider that takes keys: still there once the pointer leaves, gone with the focus."""
     _area, first, second = panel
     click(first)
-    edge = first.grab().toImage().pixelColor(1, first.height() // 2)
-    plain = second.grab().toImage().pixelColor(1, second.height() // 2)
+    QApplication.sendEvent(first, QEvent(QEvent.Type.Leave))
+    edge = edge_of(first)
     assert (edge.red(), edge.blue()) == pytest.approx((26, 255), abs=40)
-    assert plain != edge
+    assert edge_of(second) != edge
+    click(second)
+    assert edge_of(first) != edge
+
+
+def test_a_key_to_the_window_reaches_a_slider_only_once_it_is_clicked(panel):
+    """Sent to the window, as a key press is, so the focus decides which widget takes it."""
+    area, first, _second = panel
+    sets = []
+    first.set_by_hand.connect(lambda: sets.append(first.value()))
+    QTest.keyClick(area.windowHandle(), Qt.Key.Key_Right)
+    assert first.value() == 50
+    assert sets == []
+    click(first)
+    sets.clear()  # the click's own let-go
+    QTest.keyClick(area.windowHandle(), Qt.Key.Key_Right)
+    assert sets == [51]
+
+
+def test_a_clicked_slider_takes_the_arrows_pages_and_ends_each_one_set_by_hand(panel):
+    _area, first, _second = panel
+    first.setPageStep(10)
+    click(first)
+    assert first.hasFocus()
+    sets = []
+    first.set_by_hand.connect(lambda: sets.append(first.value()))
+    for key in (
+        Qt.Key.Key_Right,
+        Qt.Key.Key_Up,
+        Qt.Key.Key_Left,
+        Qt.Key.Key_PageUp,
+        Qt.Key.Key_PageDown,
+        Qt.Key.Key_End,
+        Qt.Key.Key_Home,
+    ):
+        QTest.keyClick(first, key)
+    # A held arrow's auto-repeats are each a step.
+    for _ in range(3):
+        QApplication.sendEvent(
+            first,
+            QKeyEvent(
+                QEvent.Type.KeyPress, Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier, '', True
+            ),
+        )
+    assert sets == [51, 52, 51, 61, 51, 100, 0, 1, 2, 3]
+
+
+def test_a_slider_for_the_arrows_alone_lets_the_pages_and_ends_through(app):
+    """The Z slider's keys: Home or End would send the objective to an end of its travel."""
+    slider = ArmedSlider(Qt.Orientation.Vertical, page_and_end_keys=False)
+    slider.setRange(0, 100)
+    slider.setValue(50)
+    slider.resize(60, 300)
+    slider.show()
+    QTest.qWaitForWindowExposed(slider)
+    try:
+        slider.setFocus()
+        sets = []
+        slider.set_by_hand.connect(lambda: sets.append(slider.value()))
+        passed_on = []
+        for key in (Qt.Key.Key_Home, Qt.Key.Key_End, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
+            event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
+            QApplication.sendEvent(slider, event)
+            passed_on.append(not event.isAccepted())
+        assert passed_on == [True] * 4
+        assert sets == []
+        QTest.keyClick(slider, Qt.Key.Key_Up)
+        QTest.keyClick(slider, Qt.Key.Key_Down)
+        QTest.keyClick(slider, Qt.Key.Key_Down)
+        assert sets == [51, 50, 49]
+    finally:
+        slider.close()
 
 
 @pytest.mark.parametrize('live', [False, True])
-def test_a_row_writes_once_for_each_wheel_notch(app, live):
-    """Live or not, a notch is one write: a live row's change, any other's set_by_hand."""
+def test_a_row_writes_once_for_each_wheel_notch_and_each_key(app, live):
+    """Live or not, a notch or a key is one write: a live row's change, any other's set_by_hand."""
     row = ValueRow('Gain', decimals=1, live=live)
     row.set_range(0, 10, 0.5)
     row.show_value(2.0)
@@ -173,7 +254,15 @@ def test_a_row_writes_once_for_each_wheel_notch(app, live):
         written.clear()
         wheel(row._slider, 1)
         wheel(row._slider, 1, shift=True)
-        assert written == [(2.5, Gesture.SLIDER), (5.0, Gesture.SLIDER)]
+        # To the window, as a key press is: the click's focus sends it to the slider.
+        QTest.keyClick(row.windowHandle(), Qt.Key.Key_Right)
+        QTest.keyClick(row.windowHandle(), Qt.Key.Key_Home)
+        assert written == [
+            (2.5, Gesture.SLIDER),
+            (5.0, Gesture.SLIDER),
+            (5.5, Gesture.SLIDER),
+            (0.0, Gesture.SLIDER),
+        ]
     finally:
         row.close()
 

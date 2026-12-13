@@ -96,6 +96,12 @@ def test_the_illumination_slider_stores_where_it_was_moved(driven):
     assert results['dragged_illumination_box'] == f'{results["dragged_illumination_target"]:g}'
 
 
+def test_an_arrow_on_the_clicked_illumination_slider_stores_one_step(driven):
+    results, _errors = driven
+    assert results['arrowed_illumination_target'] != results['dragged_illumination_target']
+    assert results['arrowed_illumination_stored'] is True
+
+
 def test_the_led_button_lights_the_shown_channel_and_the_histogram_draws(driven):
     results, _errors = driven
     assert results['led_toggled'] is True
@@ -153,7 +159,7 @@ def test_nothing_is_logged_as_an_error(driven):
 
 
 def test_a_drawer_has_kivys_sections_in_kivys_order_with_kivys_words(driven):
-    """Kivy's <ChannelControl>: its headings in order, their tooltips, each row's words; no slider takes keys."""
+    """Kivy's <ChannelControl>: its headings in order, their tooltips, each row's words."""
     results, _errors = driven
     assert results['headings'] == [
         ['Illumination', ''],
@@ -184,7 +190,6 @@ def test_a_drawer_has_kivys_sections_in_kivys_order_with_kivys_words(driven):
         ['False Color', 'Apply false emission color to image'],
         ['Log', "Show the histogram's counts on a log scale"],
     ]
-    assert results['slider_takes_keys'] is False
 
 
 def test_a_typed_entry_is_recorded_as_kivys(driven):

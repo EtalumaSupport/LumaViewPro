@@ -21,6 +21,11 @@ edit.
 While the person is in the box nothing written from code is shown:
 ``show_text`` holds the newest text, and the box shows it as they leave, if
 they left it unedited. Left edited, the commit's redraw writes it.
+
+Esc in an edited box puts back the text it showed, as Esc does in a
+desktop app's field: the newest written from code, else the text it held
+when the person came in; it commits nothing, and the person stays in the
+box. Esc in an unedited box is not the box's: its dialog takes it.
 """
 
 from __future__ import annotations
@@ -41,6 +46,8 @@ class CommitBox(QLineEdit):
         self._held: str | None = None
         # True through a focus-out that is no leaving (another window in front, a popup).
         self._still_in_the_box = False
+        # The text the box showed as the person came in, which Esc puts back.
+        self._shown_at_entry = ''
         self.editingFinished.connect(self._commit_if_edited)
 
     def show_text(self, text: str) -> None:
@@ -55,10 +62,15 @@ class CommitBox(QLineEdit):
     def put_back(self, text: str) -> None:
         """Show ``text`` now, the person's entry with it, focused or not."""
         self._held = None
+        self._shown_at_entry = text
         self.setText(text)
         self.setModified(False)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Escape and self.isModified():
+            event.accept()
+            self.put_back(self._held if self._held is not None else self._shown_at_entry)
+            return
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             event.accept()
             text = self.text()
@@ -76,6 +88,13 @@ class CommitBox(QLineEdit):
         self.setModified(False)
         self._held = None
         self.committed.emit(self.text())
+
+    def focusInEvent(self, event: QFocusEvent) -> None:
+        # Back in a box left edited (from another window, a popup): the
+        # person is still mid-entry, and what it showed stays as it was.
+        if not self.isModified():
+            self._shown_at_entry = self.text()
+        super().focusInEvent(event)
 
     def focusOutEvent(self, event: QFocusEvent) -> None:
         # The window went behind another, or a popup opened: the person is

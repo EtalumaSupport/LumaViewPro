@@ -6,14 +6,17 @@ Pins the box's contract:
 - leaving it edited commits;
 - leaving it unedited commits nothing;
 - a write from code while the person is in it is shown as they leave it
-  unedited, and dropped when they leave it edited.
+  unedited, and dropped when they leave it edited;
+- Esc in it edited puts back what it showed, the newest write from code
+  first, commits nothing then or on leaving, and keeps the person in it;
+  Esc in it unedited reaches its dialog.
 No session: the offscreen platform carries the widgets.
 """
 
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QVBoxLayout, QWidget
 
 from qt.commit_box import CommitBox
 
@@ -113,3 +116,46 @@ def test_a_box_left_while_its_window_is_not_in_front_commits_once(form):
         assert committed == ['9']
     finally:
         elsewhere.close()
+
+
+def test_esc_on_an_edited_box_puts_back_what_it_showed_and_commits_nothing(form):
+    app, box, other, committed = form
+    into(app, box)
+    box.selectAll()
+    QTest.keyClicks(box, '7')
+    QTest.keyClick(box, Qt.Key.Key_Escape)
+    assert box.text() == '12.5' and box.hasFocus()
+    other.setFocus()
+    app.processEvents()
+    assert committed == []
+
+
+def test_esc_puts_back_the_newest_write_from_code_over_what_it_showed_at_entry(form):
+    app, box, _other, committed = form
+    into(app, box)
+    box.show_text('13.0')
+    box.selectAll()
+    QTest.keyClicks(box, '7')
+    QTest.keyClick(box, Qt.Key.Key_Escape)
+    assert box.text() == '13.0' and committed == []
+
+
+def test_esc_on_an_unedited_box_reaches_its_dialog(form):
+    app, _box, _other, _committed = form
+    dialog = QDialog()
+    box = CommitBox(dialog)
+    box.show_text('3')
+    dialog.show()
+    QTest.qWaitForWindowExposed(dialog)
+    box.setFocus()
+    app.processEvents()
+    QTest.keyClick(box, Qt.Key.Key_Escape)
+    assert dialog.result() == QDialog.DialogCode.Rejected and not dialog.isVisible()
+    # Edited, Esc is the box's: the dialog stays.
+    dialog.show()
+    QTest.qWaitForWindowExposed(dialog)
+    box.setFocus()
+    QTest.keyClicks(box, '4')
+    QTest.keyClick(box, Qt.Key.Key_Escape)
+    assert dialog.isVisible() and box.text() == '3'
+    dialog.close()

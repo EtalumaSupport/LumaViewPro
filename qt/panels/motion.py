@@ -340,12 +340,15 @@ class MotionPanel(Panel):
         jog_column.setLayout(jogs)
         row.addWidget(jog_column)
 
-        # Kivy's Z slider: a cyan track and the objective for a handle.
+        # Kivy's Z slider: a cyan track and the objective for a handle. The
+        # arrows alone, a tenth of a um a press: Home or End would drive the
+        # objective to an end of its travel in one key.
         self._z_slider = ArmedSlider(
             Qt.Orientation.Vertical,
             track=(51 / 255, 181 / 255, 229 / 255),
             cursor='objective',
             cursor_size=(30, 40),
+            page_and_end_keys=False,
         )
         # The travel is display: a move past it is the API's refusal,
         # whatever the slider offers.

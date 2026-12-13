@@ -28,7 +28,7 @@ RESULT = pathlib.Path(sys.argv[2])
 SHOT = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else None
 enter(Installation(ROOT))
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -184,9 +184,6 @@ def main() -> None:
         [panel._false_color.text(), panel._false_color.toolTip()],
         [panel._log_histogram.text(), panel._log_histogram.toolTip()],
     ]
-    results['slider_takes_keys'] = any(
-        row._slider.focusPolicy() != Qt.FocusPolicy.NoFocus for _spec, row in panel._rows.values()
-    )
     results['channel_bars'] = [
         {'title': bar.text(), 'tooltip': bar.toolTip()} for bar in panel._channel_buttons.buttons()
     ]
@@ -278,6 +275,27 @@ def main() -> None:
     results['dragged_illumination_stored'] = pump_until(lambda: stored('illumination_ma') == target)
     settle()
     results['dragged_illumination_box'] = illumination._box.text()
+
+    # A click on the handle gives the slider the keys; an arrow is one step, stored.
+    handle = QPoint(
+        round(
+            slider.width()
+            * (slider.value() - slider.minimum())
+            / (slider.maximum() - slider.minimum())
+        ),
+        slider.height() // 2,
+    )
+    QTest.mouseClick(slider, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, handle)
+    settle()
+    stepped = illumination._value_at(slider.value() + 1)
+    # To the window, as a key press is: the click's focus sends it to the slider.
+    QTest.keyClick(slider.window().windowHandle(), Qt.Key.Key_Right)
+    results['arrowed_illumination_target'] = stepped
+    results['arrowed_illumination_stored'] = pump_until(
+        lambda: stored('illumination_ma') == stepped
+    )
+    slider.clearFocus()
+    advance_input()
 
     # The LED button lights the shown channel, and its words follow.
     lit_before = session.shown_channel.lit
