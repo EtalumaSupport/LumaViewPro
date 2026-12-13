@@ -3,16 +3,19 @@
 
 Given to ``ScopeSession.create`` as ``outcome_listener``, so it hears
 bring-up too. It decides nothing: whether a notification is shown is the
-center's ``shown``; its title and words are the outcome's own, and it
-draws no icon, as Kivy's draws none. A
-notification carrying a remedy is an offer, whose confirm asks the Session
-to apply it (``ScopeSession.apply_remedy``); a notification with an
-``operation_key`` replaces the box still open for the same operation, the
-newer by the notifications' own timestamps.
+center's ``shown``; its heading and words are the outcome's own
+(``Notification.heading``, ``detail``), and it draws no icon, as Kivy's
+draws none. A notification carrying a remedy is an offer, whose confirm
+asks the Session to apply it (``ScopeSession.apply_remedy``); a
+notification with an ``operation_key`` replaces the box still open for the
+same operation, the newer by the notifications' own timestamps.
 
-A notice's box is not modal: a person keeps using the window while one is
-up. An offer is a question, asked through ``qt.questions`` as every
-question is, holding the window as Kivy's confirmation popup does.
+Whether a box holds the window is the API's ``Notification.interrupts``.
+One that interrupts holds it until read, STOP alone live behind it
+(``qt.modality``), and stays above any box opened after it; an offer is a
+question, asked through ``qt.questions`` as every question is. One that
+does not interrupt holds nothing: a person keeps using the window while it
+is up. No box closes on a press outside it.
 """
 
 from __future__ import annotations
@@ -20,12 +23,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.notification_center import Notification
 from _lumascope.modules.scope_session import ScopeSession
-from qt import questions
+from qt import modality, questions
 
 
 logger = logging.getLogger('LVP.qt.notifications')
@@ -80,25 +84,31 @@ class OutcomePresenter:
         self._by_operation[key] = (self._open_box(n), n.monotonic_s)
 
     def _open_box(self, n: Notification) -> QMessageBox:
+        heading = n.heading
         logger.info(
-            f'[Popup    ] show notification -- {gui_logger.one_line(n.title)}: {gui_logger.one_line(n.detail)}'
+            f'[Popup    ] show notification -- {gui_logger.one_line(heading)}: {gui_logger.one_line(n.detail)}'
         )
         remedy = n.remedy
         if remedy is not None:
-            # An offer is a question, asked as every question is: it holds the window, as Kivy's.
+            # An offer is a question, asked as every question is: it holds the window.
             box = questions.ask(
                 self._parent,
-                n.title,
+                heading,
                 n.detail,
                 remedy.confirm_text,
                 remedy.cancel_text,
                 on_confirm=lambda: self._apply_remedy(remedy),
             )
         else:
-            box = questions.headed(QMessageBox(self._parent), n.title, n.detail)
-            box.setModal(False)
+            box = questions.headed(QMessageBox(self._parent), heading, n.detail)
+            # Gone once closed, as a question's box is, so the hold forgets it.
+            box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            if n.interrupts:
+                modality.hold(box, stays_on_top=True)
+            else:
+                box.setModal(False)
             box.setStandardButtons(QMessageBox.StandardButton.Ok)
-            gui_logger.dialog(n.title, n.detail)
+            gui_logger.dialog(heading, n.detail)
             box.show()
         box.finished.connect(lambda _result: self._closed(box, n))
         self._open.add(box)
@@ -122,4 +132,4 @@ class OutcomePresenter:
             del self._by_operation[key]
         if n.remedy is None:
             # An offer's close is recorded by the question routine.
-            gui_logger.dialog_closed(n.title)
+            gui_logger.dialog_closed(n.heading)

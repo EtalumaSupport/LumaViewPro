@@ -71,3 +71,23 @@ def test_a_box_shown_over_a_held_box_holds_it_too():
     for box in (over, under):
         box.hide()
     window.close()
+
+
+def test_a_box_kept_on_top_stays_above_a_box_shown_after_it():
+    """A notice that holds the window stays above a question opened after it, as Kivy's: read first, it is
+    what takes the input, and once it closes the question does."""
+    QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    window, _stop, _other, _pressed = _window()
+    notice = QMessageBox(window)
+    notice.setText('Notice')
+    modality.hold(notice, stays_on_top=True)
+    notice.show()
+    QApplication.processEvents()
+    question = _held_box(window, 'Question')
+    assert modality.held_by() is notice
+
+    notice.hide()
+    QApplication.processEvents()
+    assert modality.held_by() is question
+    question.hide()
+    window.close()

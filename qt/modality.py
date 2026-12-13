@@ -12,7 +12,10 @@ to Qt; one application event filter drops the input meant for anything
 outside the box on top, and puts that box back in front.
 
 Boxes stack: the one shown last takes the input, and the ones under it
-are held as the window is. A box's own child windows (a drop-down's list,
+are held as the window is. A box held to stay on top (a notice) is put
+back above any box shown after it, as Kivy puts its open notices back
+over a popup as it opens: what just happened is read before the question
+that follows it. A box's own child windows (a drop-down's list,
 a menu) are inside it.
 """
 
@@ -58,6 +61,8 @@ class _Hold(QObject):
         super().__init__()
         self.boxes: list[QWidget] = []
         self.live: list[QWidget] = []
+        # The boxes kept above every box shown after them.
+        self.on_top: list[QWidget] = []
 
     def top(self) -> QWidget | None:
         for box in reversed(self.boxes):
@@ -67,11 +72,22 @@ class _Hold(QObject):
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if event.type() == QEvent.Type.Show and watched in self.boxes:
-            # Shown again, it is on top again.
+            # Shown again, it is on top again, under the boxes kept on top,
+            # which go back above it oldest first.
             self.boxes.remove(watched)
             self.boxes.append(watched)
+            if watched not in self.on_top:
+                for box in self.on_top:
+                    self.boxes.remove(box)
+                    self.boxes.append(box)
+                    if box.isVisible():
+                        box.raise_()
             return False
         if event.type() not in _INPUT or not isinstance(watched, QWidget):
+            return False
+        if event.type() == QEvent.Type.Close and not event.spontaneous():
+            # The program's own close (a box replaced by a newer outcome of
+            # its operation, a take-down), not a person's: it passes.
             return False
         top = self.top()
         if top is None or _within(watched, top):
@@ -91,7 +107,7 @@ class _Hold(QObject):
         return True
 
     def forget(self, widget: QWidget) -> None:
-        for held in (self.boxes, self.live):
+        for held in (self.boxes, self.live, self.on_top):
             if widget in held:
                 held.remove(widget)
 
@@ -107,11 +123,16 @@ def _the_hold() -> _Hold:
     return _hold
 
 
-def hold(box: QWidget) -> None:
-    """Make ``box`` hold the window while it is on the screen; called before it is shown."""
+def hold(box: QWidget, *, stays_on_top: bool = False) -> None:
+    """Make ``box`` hold the window while it is on the screen; called before it is shown.
+
+    ``stays_on_top`` keeps it above every held box shown after it.
+    """
     the_hold = _the_hold()
     box.setWindowModality(Qt.WindowModality.NonModal)
     the_hold.boxes.append(box)
+    if stays_on_top:
+        the_hold.on_top.append(box)
     # The box itself, not the signal's argument: a destroyed object's
     # wrapper is not the one held.
     box.destroyed.connect(lambda _gone=None, box=box: the_hold.forget(box))

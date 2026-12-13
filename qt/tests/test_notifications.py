@@ -10,7 +10,7 @@ import time
 
 from PySide6.QtWidgets import QApplication
 
-from _lumascope.modules.notification_center import NotificationCenter
+from _lumascope.modules.notification_center import NotificationCenter, Severity
 from _lumascope.modules.scope_session import ScopeSession
 from qt.dispatch import install_ui_dispatcher
 from qt.notifications import OutcomePresenter
@@ -94,6 +94,147 @@ def test_a_shown_box_draws_no_icon_whatever_its_severity():
             if box.icon() != QMessageBox.Icon.NoIcon
         }
         assert drawn == {}
+    finally:
+        for box in presenter.open_boxes:
+            box.close()
+        ScopeSession.set_ui_dispatcher(None)
+
+
+def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_one_that_does_not_holds_nothing(
+    monkeypatch,
+):
+    """``Notification.interrupts`` decides the hold, the box heads with ``Notification.heading``.
+
+    A CAUTION notice is shown and holds nothing: the window behind it takes
+    a press. A WARNING notice holds the window: only STOP is pressed behind
+    it, a press outside it leaves it open, and once read the window is free.
+    Each box shows, and its opening and close record, the heading with its
+    level, as Kivy's popup records its title.
+    """
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+
+    from _lumascope.modules import gui_logger
+    from _lumascope.modules.exceptions import (
+        DuplicateCaptureFilenamesNotice,
+        ExposureAtMaximumNotice,
+    )
+    from qt import modality
+
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    install_ui_dispatcher()
+    records: list[tuple[str, str]] = []
+    monkeypatch.setattr(gui_logger, 'dialog', lambda title, body: records.append(('open', title)))
+    monkeypatch.setattr(
+        gui_logger, 'dialog_closed', lambda title: records.append(('closed', title))
+    )
+    pressed: list[str] = []
+    window = QWidget()
+    stop = QPushButton('STOP')
+    other = QPushButton('Capture')
+    stop.clicked.connect(lambda: pressed.append('STOP'))
+    other.clicked.connect(lambda: pressed.append('Capture'))
+    row = QHBoxLayout(window)
+    row.addWidget(stop)
+    row.addWidget(other)
+    modality.keep_live(stop)
+    window.show()
+    center = NotificationCenter()
+    # A stand-in by design: no remedy is confirmed here, so no session is handed.
+    presenter = OutcomePresenter(lambda use: None)
+    presenter.set_parent(window)
+    # Heard at every severity, as the Session registers its outcome listener.
+    center.add_listener(presenter.listener, min_severity=Severity.DEBUG)
+
+    def shown() -> list:
+        return [box for box in presenter.open_boxes if box.isVisible()]
+
+    def pump_until(done) -> None:
+        deadline = time.monotonic() + 5
+        while not done() and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+
+    try:
+        center.report_outcome(
+            ExposureAtMaximumNotice(100.0, 20.0), solicited=True, category='UI:AUTO_GAIN'
+        )
+        pump_until(lambda: len(shown()) == 1)
+        (caution,) = shown()
+        assert caution.text() == 'Caution: Exposure at the Maximum'
+        assert modality.held_by() is None
+        QTest.mouseClick(other, Qt.MouseButton.LeftButton)
+        assert pressed == ['Capture']
+        caution.close()
+        pump_until(lambda: not shown())
+
+        center.report_outcome(
+            DuplicateCaptureFilenamesNotice(colliding_steps=2, shared_names=1),
+            solicited=False,
+            category='UI:LOAD_PROTOCOL',
+        )
+        pump_until(lambda: len(shown()) == 1)
+        (warning,) = shown()
+        assert warning.text() == 'Warning: Duplicate Filenames in Protocol'
+        assert modality.held_by() is warning
+        QTest.mouseClick(other, Qt.MouseButton.LeftButton)
+        QTest.mouseClick(stop, Qt.MouseButton.LeftButton)
+        assert pressed == ['Capture', 'STOP']
+        assert warning.isVisible()
+        warning.close()
+        pump_until(lambda: not shown())
+        assert modality.held_by() is None
+        QTest.mouseClick(other, Qt.MouseButton.LeftButton)
+        assert pressed == ['Capture', 'STOP', 'Capture']
+
+        assert records == [
+            ('open', 'Caution: Exposure at the Maximum'),
+            ('closed', 'Caution: Exposure at the Maximum'),
+            ('open', 'Warning: Duplicate Filenames in Protocol'),
+            ('closed', 'Warning: Duplicate Filenames in Protocol'),
+        ]
+    finally:
+        for box in presenter.open_boxes:
+            box.close()
+        window.close()
+        ScopeSession.set_ui_dispatcher(None)
+
+
+def test_a_held_box_under_another_is_still_replaced_by_its_operations_newer_outcome():
+    """Both holding the window, the older refusal under a later notice: the newer refusal of the
+    older's operation still replaces it, since the hold stops a person's close, not the window's."""
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    install_ui_dispatcher()
+    center = NotificationCenter()
+    # A stand-in by design: no remedy is confirmed here, so no session is handed.
+    presenter = OutcomePresenter(lambda use: None)
+    center.add_listener(presenter.listener, min_severity=Severity.DEBUG)
+
+    def shown_words() -> set[str]:
+        return {box.informativeText() for box in presenter.open_boxes if box.isVisible()}
+
+    def pump_until(done) -> None:
+        deadline = time.monotonic() + 5
+        while not done() and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+
+    try:
+        center.warning(
+            'UI:PROTOCOL_PERIOD', 'Protocol Refused', 'the first', operation_key='k', solicited=True
+        )
+        center.warning('UI:OTHER', 'Another', 'on top', solicited=True)
+        pump_until(lambda: shown_words() == {'the first', 'on top'})
+        center.warning(
+            'UI:PROTOCOL_PERIOD',
+            'Protocol Refused',
+            'the second',
+            operation_key='k',
+            solicited=True,
+        )
+        pump_until(lambda: shown_words() == {'the second', 'on top'})
+        assert shown_words() == {'the second', 'on top'}
     finally:
         for box in presenter.open_boxes:
             box.close()
