@@ -244,6 +244,31 @@ def test_a_runtime_copied_ends_with_the_boards_port(mounts, file_ports, tmp_path
     assert bootloader.copy_runtime(uf2, drive, backend) == 'scripted://motor'
 
 
+def test_a_drive_leaving_is_its_mount_leaving_with_no_file_on_it_read(mounts, tmp_path):
+    """The bootrom leaves as it takes the image, and a drive on its way out
+    can still be listed while its files fail to read: the wait for it to
+    leave watches the mount alone. The info file here refuses every read."""
+    drive = _drive(tmp_path / 'A')
+    uf2 = _image(tmp_path)
+    polls = []
+
+    def listed_for_one_more_poll():
+        polls.append(None)
+        if not (drive / uf2.name).exists():
+            return drive
+        return drive if len(polls) <= 2 else None
+
+    mounts.append(listed_for_one_more_poll)
+    backend = _Listed('scripted://motor')
+    (drive / 'INFO_UF2.TXT').chmod(0)
+    try:
+        assert bootloader.copy_runtime(uf2, drive, backend) == 'scripted://motor'
+    finally:
+        (drive / 'INFO_UF2.TXT').chmod(0o644)
+
+    assert len(polls) >= 2, 'the wait never saw the drive listed after the copy'
+
+
 def test_an_image_the_drive_stays_after_is_not_taken(mounts, tmp_path):
     drive = _drive(tmp_path / 'A')
     mounts.append(drive)

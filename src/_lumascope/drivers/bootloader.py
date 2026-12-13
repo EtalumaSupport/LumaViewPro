@@ -225,12 +225,19 @@ def _copy(uf2: pathlib.Path, drive: pathlib.Path) -> None:
             ) from ex
         logger.info(f'{_LABEL} the copy ended as the drive left: {system_words(ex)}')
     deadline = time.monotonic() + LEAVE_S
-    while drive in bootloader_drives():
+    while _mounted(drive):
         if time.monotonic() >= deadline:
             raise BoardBootloaderError(
                 'uf2_not_taken', f'{drive} still there {LEAVE_S:.0f} s after {uf2.name}'
             )
         time.sleep(_POLL_S)
+
+
+def _mounted(drive: pathlib.Path) -> bool:
+    """Whether ``drive`` is still mounted, read from the mount table alone:
+    a drive on its way out can still be listed while its files fail to
+    read, so its leaving is its mount leaving."""
+    return any(pathlib.Path(p.mountpoint) == drive for p in psutil.disk_partitions())
 
 
 def _one_drive() -> pathlib.Path | None:

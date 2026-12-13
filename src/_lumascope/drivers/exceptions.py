@@ -492,7 +492,7 @@ _BOOTLOADER_FAILED_WORDS: Mapping[str, str] = {
     ),
     'two_boards': (
         'Two motor boards are connected ({detail}). Disconnect every board but the one to '
-        'bring up. Nothing on either board was changed.'
+        'work on. Nothing on either board was changed.'
     ),
     'port_held': (
         'The motor board on {detail} could not be opened: another program holds its port. '
