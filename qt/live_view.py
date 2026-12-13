@@ -817,16 +817,23 @@ class LiveView(QOpenGLWidget):
                 steps > 0, bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             )
             return
-        factor = ZOOM_IN_STEP if steps > 0 else ZOOM_OUT_STEP
+        # The wheel zooms about the cursor.
+        self._zoom_about(self._to_ndc(event.position()), steps > 0)
+
+    def zoom_step(self, zoom_in: bool) -> None:
+        """One wheel notch of zoom, in or out, about the view's centre: the zoom keys'."""
+        self._zoom_about(QPointF(0.0, 0.0), zoom_in)
+
+    def _zoom_about(self, point: QPointF, zoom_in: bool) -> None:
+        """One step of zoom within its range, the image point at ``point`` (NDC) staying there."""
+        factor = ZOOM_IN_STEP if zoom_in else ZOOM_OUT_STEP
         zoom = min(ZOOM_MAX, max(ZOOM_MIN, self._zoom * factor))
         if zoom == self._zoom:
             return
-        # Zoom about the cursor: the image point under it stays under it.
-        cursor = self._to_ndc(event.position())
         scale = zoom / self._zoom
         self._pan = QPointF(
-            cursor.x() - (cursor.x() - self._pan.x()) * scale,
-            cursor.y() - (cursor.y() - self._pan.y()) * scale,
+            point.x() - (point.x() - self._pan.x()) * scale,
+            point.y() - (point.y() - self._pan.y()) * scale,
         )
         if zoom == ZOOM_MIN:
             self._pan = QPointF(0.0, 0.0)

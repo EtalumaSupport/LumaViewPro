@@ -49,7 +49,7 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
     copy beside it; Record starts and its Stop ends a recording;
     Objective Control's Autofocus runs once and is drawn back; Composite is refused by the engine with too
     few channels and runs with two; a refused save folder is reported and the stored folder kept; Freeze
-    holds the picture and lets it go; the row is Kivy's icons in Kivy's order, with Kivy's tooltips.
+    holds the picture and lets it go; the zoom keys fit, show 1:1 and step the zoom; the row is Kivy's icons in Kivy's order, with Kivy's tooltips.
     """
     installation = make_installation(prefix='lvp_qt_capture_test_')
     try:
@@ -134,6 +134,15 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
 
         assert report['fits'] == 1
         assert report['one_to_ones'] == 1
+        # The zoom keys, Ctrl on Windows and Cmd on macOS: Fit, 1:1, zoom in
+        # by = or +, zoom out; the window's own, so each press is one call.
+        assert report['shortcuts'] == [['Ctrl+-'], ['Ctrl+0'], ['Ctrl+1'], ['Ctrl+=', 'Ctrl++']]
+        assert report['keys_active'] is True
+        assert report['keyed'] == {
+            'fits': 2,
+            'one_to_ones': 2,
+            'zoom_steps': [True, True, False],
+        }
         # Freeze, pressed twice: the picture frozen then let go, the button shown so,
         # each press recorded as Kivy's, with whether it was frozen as pressed (W19).
         assert report['freeze'] == [[True, True], [False, False]]

@@ -48,6 +48,7 @@ class RecordingLiveView:
         self.held: list[dict] = []
         self.fits = 0
         self.one_to_ones = 0
+        self.zoom_steps: list[bool] = []
         self.frozen = False
         self.crosshairs_shown = False
 
@@ -66,6 +67,9 @@ class RecordingLiveView:
     def one_to_one(self) -> None:
         self.one_to_ones += 1
 
+    def zoom_step(self, zoom_in: bool) -> None:
+        self.zoom_steps.append(zoom_in)
+
 
 def recording_gl_live_view(session):
     """The real live view, its held frames and Fits recorded as the recorder's are."""
@@ -77,6 +81,7 @@ def recording_gl_live_view(session):
             self.held: list[dict] = []
             self.fits = 0
             self.one_to_ones = 0
+            self.zoom_steps: list[bool] = []
 
         def show_held(self, image, significant_bits, *, seconds, channel, label) -> None:
             self.held.append(held_record(image, significant_bits, seconds, channel, label))
@@ -91,6 +96,10 @@ def recording_gl_live_view(session):
         def one_to_one(self) -> None:
             self.one_to_ones += 1
             super().one_to_one()
+
+        def zoom_step(self, zoom_in: bool) -> None:
+            self.zoom_steps.append(zoom_in)
+            super().zoom_step(zoom_in)
 
     return RecordingGLLiveView()
 
@@ -215,6 +224,35 @@ def main() -> None:
         report['fits'] = live_view.fits
         panel._one_to_one.click()
         report['one_to_ones'] = live_view.one_to_ones
+
+        # The zoom keys, the window's shortcuts, read from the widget tree and pressed.
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QKeySequence, QShortcut
+        from PySide6.QtTest import QTest
+
+        portable = QKeySequence.SequenceFormat.PortableText
+        report['shortcuts'] = sorted(
+            # QShortcut.keys() is Qt's list of key sequences, not a dict's keys.
+            [key.toString(portable) for key in shortcut.keys()]  # noqa: SIM118
+            for shortcut in panel.findChildren(QShortcut)
+        )
+        panel.activateWindow()
+        pump_until(lambda: panel.isActiveWindow(), 5)
+        report['keys_active'] = panel.isActiveWindow()
+        ctrl = Qt.KeyboardModifier.ControlModifier
+        for key, modifiers in (
+            (Qt.Key.Key_0, ctrl),
+            (Qt.Key.Key_1, ctrl),
+            (Qt.Key.Key_Equal, ctrl),
+            (Qt.Key.Key_Plus, ctrl),
+            (Qt.Key.Key_Minus, ctrl),
+        ):
+            QTest.keyClick(panel, key, modifiers)
+        report['keyed'] = {
+            'fits': live_view.fits,
+            'one_to_ones': live_view.one_to_ones,
+            'zoom_steps': live_view.zoom_steps,
+        }
 
         # Freeze holds the live picture and lets it go, the button drawn from the view's freeze.
         from _lumascope.modules import gui_logger

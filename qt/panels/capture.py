@@ -15,6 +15,9 @@ What it offers, each a request to the API and nothing decided here:
 - Freeze: the live picture held on its last frame, or let go
   (``LiveView.set_frozen``); the display's alone, so never locked.
 - Fit: the whole frame in the live view.
+- The zoom keys, the common viewer's: Ctrl+0 (Cmd on macOS) is Fit, Ctrl+1
+  is 1:1, Ctrl+= (or Ctrl++) and Ctrl+- zoom in and out about the view's
+  centre by one wheel notch (``LiveView.zoom_step``).
 - STOP: ``stop_motion``, lit while the session says a press has something
   to stop, shown on a scope with a motorised axis.
 
@@ -38,7 +41,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton
 
 from _lumascope.modules import gui_logger, gui_request, image_utils
@@ -114,6 +117,18 @@ class CapturePanel(Panel):
             'one2one', 'Show live image as\n1 camera pixel to 1 screen pixel'
         )
         self._one_to_one.clicked.connect(self._one_to_one_image)
+        # Qt names the Command key Ctrl on macOS. The shortcuts are the
+        # window's, live while no box holds it.
+        live_view = context.live_view
+        for keys, action in (
+            (['Ctrl+0'], self._fit_image),
+            (['Ctrl+1'], self._one_to_one_image),
+            (['Ctrl+=', QKeySequence.StandardKey.ZoomIn], lambda: live_view.zoom_step(True)),
+            ([QKeySequence.StandardKey.ZoomOut], lambda: live_view.zoom_step(False)),
+        ):
+            shortcut = QShortcut(self)
+            shortcut.setKeys([QKeySequence(key) for key in keys])
+            shortcut.activated.connect(action)
         self._stop = QPushButton('STOP')
         self._stop.setFixedSize(ICON_SIZE)
         self._stop.setStyleSheet(STOP_STYLE)

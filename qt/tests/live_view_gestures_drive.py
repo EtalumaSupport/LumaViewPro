@@ -162,6 +162,31 @@ def main() -> None:
             'image_w': live_view.image_size[0],
             'shown_device_w': fitted_w * live_view.zoom * live_view.devicePixelRatioF(),
         }
+        # A zoom key's step: about the view's centre, the image point there staying there.
+        live_view.fit()
+        corner = QPointF(live_view.width() * 0.8, live_view.height() * 0.3)
+        QApplication.sendEvent(
+            live_view,
+            QWheelEvent(
+                corner,
+                QPointF(live_view.mapToGlobal(corner.toPoint())),
+                QPoint(),
+                QPoint(0, 120),
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+                Qt.ScrollPhase.NoScrollPhase,
+                False,
+            ),
+        )
+        middle = QPointF(live_view.width() / 2, live_view.height() / 2)
+        steps = [[live_view.zoom, live_view._fraction_at(middle)]]
+        for zoom_in in (True, True, False):
+            live_view.zoom_step(zoom_in)
+            steps.append([live_view.zoom, live_view._fraction_at(middle)])
+        for _step in range(5):
+            live_view.zoom_step(False)
+        steps.append([live_view.zoom, live_view._fraction_at(middle)])
+        report['zoom_steps'] = steps
         live_view.fit()
         session.take_control('a test client')
         pump_until(lambda: session.controls_lock.controls_locked, 10)
