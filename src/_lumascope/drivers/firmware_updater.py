@@ -207,6 +207,20 @@ def back_up(files: BoardFiles, port: str, board: str, backup_to: pathlib.Path) -
     return _write_backup(files, port, board, _read(files, board), backup_to)
 
 
+def back_up_board(
+    backend: SerialBackend, port: str, board: str, backup_to: pathlib.Path
+) -> list[str]:
+    """Every file the board on ``port`` holds read into ``backup_to``, as
+    `back_up` reads them, in a session of its own; the board as it was
+    after.
+
+    Raises:
+        FirmwareUpdateFailedError: ``backup_failed``.
+    """
+    with _session(backend, port, board) as files:
+        return back_up(files, port, board, backup_to)
+
+
 def _session(backend: SerialBackend, port: str, board: str) -> BoardFiles:
     """A file session on ``port``.
 

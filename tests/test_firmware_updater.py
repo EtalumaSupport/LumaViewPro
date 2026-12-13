@@ -26,6 +26,7 @@ from _lumascope.drivers.firmware_updater import (
     MOTOR_UNIT_FILE,
     TRIED,
     back_up,
+    back_up_board,
     install_led_build,
     install_motor_build,
     read_unit_file,
@@ -433,3 +434,18 @@ def test_a_motor_build_stating_its_unit_file_unread_fails_the_install(board, tmp
     assert told.value.reason == 'unit_file_not_taken'
     assert told.value.backup == tmp_path / 'b'
     assert str(told.value).startswith("The motor board's new firmware is running")
+
+
+@pytest.mark.firmware_tier
+def test_a_boards_backup_holds_every_file_it_holds_the_unit_file_among_them(board, tmp_path):
+    """The tool's backup reads whatever the board holds, where it once read
+    a fixed list of names that missed the 5.0 build's unit file; the board
+    is as it was after."""
+    held = _field_board(board.folder)
+    (board.folder / MOTOR_UNIT_FILE).write_bytes(UNIT_FILE)
+    held[MOTOR_UNIT_FILE] = UNIT_FILE
+
+    back_up_board(PYSERIAL, 'mpy://led', 'motor', tmp_path / 'b')
+
+    assert _files(tmp_path / 'b' / 'files') == held
+    assert _files(board.folder) == held

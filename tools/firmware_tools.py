@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Firmware management tools -- config backup, INI push, homing validation.
+"""Firmware management tools -- bring-up, erase, backup, INI push, homing validation.
 
 All tools use the production driver stack (SerialBoard/MotorBoard/LEDBoard,
-and BoardFiles for a board's files).
-A 5.0 build is installed on an LED board by install_led_build in
-src/_lumascope/drivers/firmware_updater.py.
+BoardFiles for a board's files, and the bootloader driver for a .uf2).
+A 5.0 build is installed by src/_lumascope/drivers/firmware_updater.py,
+on an LED board by its update and on a motor board by bring-up here.
 
 Usage:
-    python -m tools.firmware_tools backup              # backup all config files
+    python -m tools.firmware_tools bring-up <unit folder> --erase-image <uf2> --runtime <uf2>
+                                                        # a motor board from any state to the
+                                                        # 5.0 build with the unit's file
+    python -m tools.firmware_tools erase --erase-image <uf2>
+                                                        # backed up, erased, left unprovisioned
+    python -m tools.firmware_tools backup              # backup every file on the board
     python -m tools.firmware_tools push-ini             # push latest INI files to board
     python -m tools.firmware_tools homing-test          # 50-cycle homing endurance
     python -m tools.firmware_tools homing-test --cycles 100 --axes Z T
@@ -18,6 +23,7 @@ Usage:
 import argparse
 import sys
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -25,11 +31,21 @@ from pathlib import Path
 _LVP_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_LVP_ROOT / 'src'))
 
+from _lumascope.drivers import bootloader
 from _lumascope.drivers.board_files import BoardFiles
-from _lumascope.drivers.exceptions import HardwareError
+from _lumascope.drivers.exceptions import (
+    BoardBootloaderError,
+    FirmwareUpdateFailedError,
+    HardwareError,
+)
+from _lumascope.drivers.firmware_packages import MOTOR_BUILD, read_package
+from _lumascope.drivers.firmware_updater import (
+    back_up_board,
+    install_motor_build,
+    read_unit_file,
+)
 from _lumascope.drivers.motorboard import MotorBoard
-from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL
-from _lumascope.drivers.serialboard import SerialBoard
+from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
 from _lumascope.modules.motor_defaults import read_motor_defaults
 from _lumascope.modules.path_utils import resolve_data_file
 
@@ -55,15 +71,30 @@ def _connect_motor_board():
     return board
 
 
-def _motor_board_port(label):
+def _motor_board_port():
     """The motor board's port, found by its USB identity and not opened: a
-    file session opens the port itself."""
-    vid, pid = EL0940_MOTOR_USB_ID
-    board = SerialBoard(vid, pid, label)
-    if not board.found:
+    file session opens the port itself. Exits 1 when none is listed, or two."""
+    try:
+        port = bootloader.motor_board_port(PYSERIAL)
+    except BoardBootloaderError as e:
+        print(f'ERROR: {e}')
+        sys.exit(1)
+    if port is None:
+        vid, pid = EL0940_MOTOR_USB_ID
         print(f'ERROR: Board not found (VID=0x{vid:04X}, PID=0x{pid:04X})')
         sys.exit(1)
-    return board.port
+    return port
+
+
+def _timestamped(kind):
+    return Path(f'build/{kind}_{datetime.now().strftime("%Y%m%d_%H%M%S")}')
+
+
+def _step(told: Callable[[str], None], words: str):
+    """Tell a step's start; the returned call tells its end, with its time."""
+    told(f'{words}...')
+    started = time.monotonic()
+    return lambda result='done': told(f'  {result} ({time.monotonic() - started:.1f} s)')
 
 
 # ---------------------------------------------------------------------------
@@ -89,49 +120,125 @@ def cmd_info(args):
 
 
 def cmd_backup(args):
-    """Backup all config files from motor board through a file session.
+    """Back up every file on the motor board through a file session.
 
     Exits 1, saying what failed, when the session or a read fails."""
-    port = _motor_board_port('[Backup]')
-
-    # Create backup directory
-    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-    backup_dir = Path(args.output) if args.output else Path(f'build/config_backup_{timestamp}')
-    backup_dir.mkdir(parents=True, exist_ok=True)
-
+    port = _motor_board_port()
+    backup_dir = Path(args.output) if args.output else _timestamped('config_backup')
+    print(f'Backing up {port} to {backup_dir}')
     try:
-        print('Opening a file session...')
-        with BoardFiles(PYSERIAL, port, '[Backup]') as files:
-            on_board = files.names()
-            print(f'Files on board: {on_board}')
-
-            # Backup each file
-            config_files = [
-                'motorconfig.json',
-                'xymotorconfig.ini',
-                'ztmotorconfig.ini',
-                'ztmotorconfig2.ini',
-                'main.py',
-            ]
-            backed_up = []
-            for filename in config_files:
-                if filename not in on_board:
-                    print(f'  {filename}: not present, skipping')
-                    continue
-                data = files.read(filename)
-                out_path = backup_dir / filename
-                out_path.write_bytes(data)
-                print(f'  {filename}: {len(data)} bytes -> {out_path}')
-                backed_up.append(filename)
-    except HardwareError as e:
+        backed_up = back_up_board(PYSERIAL, port, 'motor', backup_dir)
+    except (FirmwareUpdateFailedError, HardwareError) as e:
         print(f'ERROR: Backup failed: {e}')
         sys.exit(1)
-
-    if files.answered:
-        print(f'Firmware running: {" ".join(files.answered)[:60]}')
-    else:
-        print('No firmware answered, before the session or after it: the board is as it was.')
+    for path in backed_up:
+        print(f'  {path}')
     print(f'\nBackup complete: {len(backed_up)} files -> {backup_dir}')
+
+
+# ---------------------------------------------------------------------------
+# erase and bring-up
+# ---------------------------------------------------------------------------
+
+
+def erase(
+    backend: SerialBackend, erase_image: Path, backup_to: Path, told: Callable[[str], None]
+) -> tuple[Path, list[str] | None]:
+    """The motor board backed up when a session enters it, then erased, and
+    left waiting in its bootloader: unprovisioned.
+
+    Returns:
+        Its drive, and each file's path backed up; None when no backup was
+        taken.
+
+    Raises:
+        BoardBootloaderError: the bootloader step that failed, by its reason.
+        FirmwareUpdateFailedError: ``backup_failed``; nothing on the board
+            changed.
+        HardwareError: the board answered, and its answer was damaged.
+    """
+    told(f'Backup folder: {backup_to}')
+    done = _step(told, 'To the bootloader')
+    drive, backed_up = bootloader.to_the_bootloader(backend, backup_to, told)
+    done(f'in its bootloader at {drive}')
+    done = _step(told, f'Erasing with {erase_image.name}')
+    drive = bootloader.copy_erase_image(erase_image, drive)
+    done(f'erased, waiting in its bootloader at {drive}')
+    return drive, backed_up
+
+
+def bring_up(
+    backend: SerialBackend,
+    unit_folder: Path,
+    erase_image: Path,
+    runtime: Path,
+    backup_to: Path,
+    told: Callable[[str], None],
+) -> str:
+    """The motor board from any state to the 5.0 build this LumaViewPro
+    carries, holding the unit's ``motorconfig2.json``.
+
+    The unit's file is read before anything is touched; then the board is
+    erased (`erase`), its MicroPython copied on, and the build installed
+    with the unit's file.
+
+    Returns:
+        What the running build states of its motors.
+
+    Raises:
+        FirmwareUpdateFailedError: ``no_unit_file`` before anything is
+            touched, or the install's step that failed.
+        BoardBootloaderError: the bootloader step that failed, by its reason.
+        HardwareError: the board answered, and its answer was damaged.
+        OSError, ValueError: the build carried cannot be read.
+    """
+    unit_file = read_unit_file(unit_folder)
+    package = read_package(MOTOR_BUILD)
+    told(f'Unit file: {unit_folder / "motorconfig2.json"}; build {package.build}')
+    drive, backed_up = erase(backend, erase_image, backup_to, told)
+    done = _step(told, f'MicroPython from {runtime.name}')
+    port = bootloader.copy_runtime(runtime, drive, backend)
+    done(f'answering on {port}')
+    done = _step(told, f'Installing build {package.build} with the unit file')
+    motors = install_motor_build(
+        backend,
+        port,
+        package,
+        unit_file=unit_file,
+        backed_up_to=backup_to if backed_up is not None else None,
+    )
+    done(f'build {package.build} running, motors={motors}')
+    return motors
+
+
+def _run_on_the_board(step: Callable[[], object]) -> None:
+    """Run a bring-up or an erase; a failure is printed and exits 1."""
+    try:
+        step()
+    except (BoardBootloaderError, FirmwareUpdateFailedError, HardwareError, OSError) as e:
+        print(f'ERROR: {e}')
+        sys.exit(1)
+
+
+def cmd_erase(args):
+    """Back up the motor board, erase it and leave it in its bootloader."""
+    backup_to = Path(args.output) if args.output else _timestamped('board_backup')
+    _run_on_the_board(lambda: erase(PYSERIAL, Path(args.erase_image), backup_to, print))
+
+
+def cmd_bring_up(args):
+    """Bring the motor board up from any state to the 5.0 build."""
+    backup_to = Path(args.output) if args.output else _timestamped('board_backup')
+    _run_on_the_board(
+        lambda: bring_up(
+            PYSERIAL,
+            Path(args.unit_folder),
+            Path(args.erase_image),
+            Path(args.runtime),
+            backup_to,
+            print,
+        )
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -157,7 +264,7 @@ def cmd_push_ini(args):
             print(f'ERROR: Source file not found: {src}')
             sys.exit(1)
 
-    port = _motor_board_port('[INI Push]')
+    port = _motor_board_port()
 
     try:
         print('Opening a file session...')
@@ -423,12 +530,32 @@ def main():
     sub.add_parser('info', help='Show motor board info')
 
     # backup
-    p_backup = sub.add_parser('backup', help='Backup config files from board')
+    p_backup = sub.add_parser('backup', help='Backup every file on the motor board')
     p_backup.add_argument(
         '--output',
         '-o',
         default=None,
         help='Output directory (default: build/config_backup_<timestamp>)',
+    )
+
+    # erase
+    p_erase = sub.add_parser(
+        'erase', help='Back up the motor board, erase it and leave it in its bootloader'
+    )
+    p_erase.add_argument('--erase-image', required=True, help='The erase .uf2')
+    p_erase.add_argument(
+        '--output', '-o', default=None, help='Backup folder (default: build/board_backup_<time>)'
+    )
+
+    # bring-up
+    p_up = sub.add_parser(
+        'bring-up', help='The motor board from any state to the 5.0 build with its unit file'
+    )
+    p_up.add_argument('unit_folder', help="The folder holding the unit's motorconfig2.json")
+    p_up.add_argument('--erase-image', required=True, help='The erase .uf2')
+    p_up.add_argument('--runtime', required=True, help='The MicroPython .uf2')
+    p_up.add_argument(
+        '--output', '-o', default=None, help='Backup folder (default: build/board_backup_<time>)'
     )
 
     # push-ini
@@ -466,6 +593,8 @@ def main():
     commands = {
         'info': cmd_info,
         'backup': cmd_backup,
+        'erase': cmd_erase,
+        'bring-up': cmd_bring_up,
         'push-ini': cmd_push_ini,
         'homing-test': cmd_homing_test,
     }
