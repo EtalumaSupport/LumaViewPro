@@ -1,12 +1,20 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Kivy's two shared row shapes in its left panel: a section heading, and a narrow centered row."""
+"""The left panel's shared row shapes: a section heading, a framed section under it, and a narrow centered row."""
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
+from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QWidget
 
 # Kivy's section headings (Adjust Focus, Turret Selection, Acquire Z Stack): 16 sp, in its cyan.
 _HEADING_STYLE = 'color: rgb(51, 181, 229); font-size: 16px;'
+# A framed section: a light frame, the heading's words centred on its top
+# edge (Eric, gui 53 and 54: the cyan heading everywhere, a box per section).
+_SECTION_BOX_STYLE = (
+    'QGroupBox { border: 1px solid rgb(88, 88, 88); border-radius: 4px;'
+    ' margin-top: 15px; padding-top: 10px; }'
+    f' QGroupBox::title {{ {_HEADING_STYLE} subcontrol-origin: margin;'
+    ' subcontrol-position: top center; padding: 0 6px; }'
+)
 # Kivy's narrow rows (Reset Turret Objective, Assign Objective, the Z box,
 # Acquire): this share of the column's width, centered.
 NARROW = 0.6
@@ -19,6 +27,13 @@ def heading(text: str, tooltip: str = '') -> QLabel:
     label.setFixedHeight(30)
     label.setToolTip(tooltip)
     return label
+
+
+def section_box(text: str) -> QGroupBox:
+    """A framed section, its title the section heading's words, centred on the frame's top edge."""
+    box = QGroupBox(text)
+    box.setStyleSheet(_SECTION_BOX_STYLE)
+    return box
 
 
 def narrow(widget: QWidget) -> QWidget:

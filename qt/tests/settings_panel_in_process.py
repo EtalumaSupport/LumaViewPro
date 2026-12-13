@@ -394,3 +394,52 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
     finally:
         panel.close_panel()
         window.close()
+
+
+def test_each_section_is_framed_under_its_heading_centred_on_the_frame(session):
+    """Microscope, Camera, Saving and Display: each a frame, its title in the left panel's cyan heading, centred on top.
+
+    The left panel's one heading style (Eric, gui 53) and a box per section
+    (gui 54), read from the drawn pixels: the title's cyan sits in the
+    frame's top band, its middle at the frame's middle, and the frame's line
+    runs down its left edge.
+    """
+    app, session = session
+    from PySide6.QtWidgets import QGroupBox
+
+    cyan = (51, 181, 229)
+    frame_grey = (88, 88, 88)
+
+    def near(rgb, want, slack=40) -> bool:
+        return all(abs(a - b) <= slack for a, b in zip(rgb, want, strict=True))
+
+    panel, window = _panel(session, _LiveViewStandIn())
+    try:
+        window.resize(420, 1200)
+        app.processEvents()
+        boxes = {box.title(): box for box in panel.findChildren(QGroupBox)}
+        drawn = {}
+        for title in ('Microscope', 'Camera', 'Saving', 'Display'):
+            box = boxes[title]
+            image = box.grab().toImage()
+            width, height = image.width(), image.height()
+            title_xs = [
+                x
+                for y in range(0, 22)
+                for x in range(width)
+                if near(image.pixelColor(x, y).getRgb()[:3], cyan)
+            ]
+            middle = (min(title_xs) + max(title_xs)) / 2 if title_xs else None
+            left_edge = [image.pixelColor(x, height // 2).getRgb()[:3] for x in range(0, 3)]
+            drawn[title] = {
+                'title_drawn_in_cyan': bool(title_xs),
+                'title_centred': middle is not None and abs(middle - width / 2) <= 0.05 * width,
+                'framed_on_the_left': any(near(rgb, frame_grey, 25) for rgb in left_edge),
+            }
+        assert drawn == {
+            title: {'title_drawn_in_cyan': True, 'title_centred': True, 'framed_on_the_left': True}
+            for title in ('Microscope', 'Camera', 'Saving', 'Display')
+        }
+    finally:
+        panel.close_panel()
+        window.close()

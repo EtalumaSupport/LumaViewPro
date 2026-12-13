@@ -52,7 +52,7 @@ from qt.panels.settings_controls import (
     SettingRows,
     show_row,
 )
-from qt.panels.rows import narrow
+from qt.panels.rows import narrow, section_box
 from qt.panels.settings_support import SupportActions
 
 if TYPE_CHECKING:
@@ -171,7 +171,7 @@ class MicroscopeSettingsPanel(Panel):
         return widget
 
     def _build_microscope(self) -> QGroupBox:
-        box = QGroupBox('Microscope')
+        box = section_box('Microscope')
         form = QFormLayout(box)
         self._model = QLabel()
         self._model.setWordWrap(True)
@@ -194,7 +194,7 @@ class MicroscopeSettingsPanel(Panel):
         return box
 
     def _build_camera(self) -> QGroupBox:
-        box = QGroupBox('Camera')
+        box = section_box('Camera')
         form = QFormLayout(box)
         frame = QWidget()
         frame_row = QHBoxLayout(frame)
@@ -261,7 +261,7 @@ class MicroscopeSettingsPanel(Panel):
         return box
 
     def _build_saving(self) -> QGroupBox:
-        box = QGroupBox('Saving')
+        box = section_box('Saving')
         form = QFormLayout(box)
         # A picker too wide beside its label (Sequenced image format) goes
         # under it, so the rows fit the panel; the form's own wrap.
@@ -303,7 +303,7 @@ class MicroscopeSettingsPanel(Panel):
         return box
 
     def _build_display(self) -> QGroupBox:
-        box = QGroupBox('Display')
+        box = section_box('Display')
         form = QFormLayout(box)
         self._crosshairs = QCheckBox()
         self._crosshairs.clicked.connect(self._crosshairs_clicked)
