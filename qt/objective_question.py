@@ -6,7 +6,11 @@ tells each change of ``objective_question``'s answer
 (``add_objective_question_listener``), whatever caused it, a turret move, an
 answer, a run's end or another client's control session ending alike.
 ``ObjectiveAsker`` shows the question told last in one box: it holds the
-window (``qt.modality``), with no close button, Cancel the one way to leave it unanswered. A question told
+window (``qt.modality``); Cancel, Esc and the title bar's close each leave
+it unanswered, recorded CANCEL once. It has no default button: it opens
+unasked with the Session's proposal chosen, so an Enter meant for another
+box would set an objective, and the image scale, nobody chose; Confirm
+takes a click. A question told
 while the box is open replaces it, since the turret moved to another
 unassigned slot; None told closes it unanswered, since an answer sent then
 would be refused or stale. A person's Assign Objective asks
@@ -26,9 +30,8 @@ from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
-    QHBoxLayout,
+    QDialogButtonBox,
     QLabel,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -163,7 +166,7 @@ class ObjectiveAsker:
 
 
 class _ObjectiveBox(QDialog):
-    """The question on screen: the catalogue under its makers, Cancel and Confirm; it holds the window, with no close button."""
+    """The question on screen: the catalogue under its makers, Cancel and Confirm in the platform's order; it holds the window."""
 
     def __init__(
         self, session: ScopeSession, question: ObjectiveQuestion, parent: QWidget | None
@@ -172,10 +175,6 @@ class _ObjectiveBox(QDialog):
         self.closed_with: Callable[[str | None], None] = lambda chosen: None
         self.setWindowTitle(_TITLE)
         modality.hold(self)
-        self.setWindowFlags(
-            (self.windowFlags() | Qt.WindowType.CustomizeWindowHint)
-            & ~Qt.WindowType.WindowCloseButtonHint
-        )
         if question.turret_slot is not None:
             first_line = (
                 f'Please confirm the objective installed at turret position {question.turret_slot}.'
@@ -204,36 +203,35 @@ class _ObjectiveBox(QDialog):
             self._choices.findData(question.proposed, Qt.ItemDataRole.UserRole)
         )
 
-        cancel = QPushButton('Cancel')
-        confirm = QPushButton('Confirm')
-        cancel.clicked.connect(self._cancel_pressed)
+        # Confirm takes the Yes role, which every platform's order places
+        # where it places an accept: a button box makes its first accept
+        # button the default as it shows, and the box has none.
+        buttons = QDialogButtonBox()
+        cancel = buttons.addButton('Cancel', QDialogButtonBox.ButtonRole.RejectRole)
+        confirm = buttons.addButton('Confirm', QDialogButtonBox.ButtonRole.YesRole)
+        for button in (cancel, confirm):
+            button.setAutoDefault(False)
+        cancel.clicked.connect(self.reject)
         confirm.clicked.connect(self._confirm_pressed)
-        buttons = QHBoxLayout()
-        buttons.addWidget(cancel)
-        buttons.addWidget(confirm)
         layout = QVBoxLayout(self)
         words = QLabel(self._words)
         words.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(words)
         layout.addWidget(self._choices, 0, Qt.AlignmentFlag.AlignHCenter)
-        layout.addLayout(buttons)
+        layout.addWidget(buttons)
         self.finished.connect(self._finished)
 
     def show_question(self) -> None:
         gui_logger.dialog(_TITLE, self._words)
         self.show()
 
-    def keyPressEvent(self, event) -> None:
-        # Escape is a close, and the box has none: Cancel is the one way out.
-        if event.key() == Qt.Key.Key_Escape:
-            return
-        super().keyPressEvent(event)
-
-    # The response is recorded at the press, as Kivy's: a box taken down
-    # unanswered (replaced, or closed by None told) is no person's answer.
-    def _cancel_pressed(self) -> None:
+    # The response is recorded at the person's gesture, as Kivy's: Cancel,
+    # Esc and the title bar's close all reach reject(); a box taken down
+    # unanswered (replaced, or closed by None told) is done() without it,
+    # and is no person's answer.
+    def reject(self) -> None:
         gui_logger.popup_response(_TITLE, 'CANCEL')
-        self.reject()
+        super().reject()
 
     def _confirm_pressed(self) -> None:
         chosen = self._choices.currentData(Qt.ItemDataRole.UserRole)

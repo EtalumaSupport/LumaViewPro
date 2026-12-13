@@ -19,6 +19,7 @@ import threading  # noqa: E402
 
 import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 from qt import modality  # noqa: E402
@@ -89,14 +90,24 @@ def window(started):
     _nothing_owed(session)
 
 
+def _button(box, text: str) -> QPushButton:
+    return next(b for b in box.findChildren(QPushButton) if b.text() == text)
+
+
 def _cancel(app, box) -> None:
-    box.findChildren(QPushButton)[0].click()
+    _button(box, 'Cancel').click()
     app.processEvents()
 
 
 def _confirm(app, box) -> None:
-    box.findChildren(QPushButton)[1].click()
+    _button(box, 'Confirm').click()
     app.processEvents()
+
+
+def _cancels_recorded(caplog) -> int:
+    return sum(
+        1 for r in caplog.records if r.getMessage().startswith('POPUP_RESPONSE CANCEL | Objective')
+    )
 
 
 def _by_another_client(work) -> None:
@@ -134,8 +145,8 @@ def test_a_question_told_before_the_start_ends_waits_for_it(started):
         _nothing_owed(session)
 
 
-def test_a_told_question_is_one_box_holding_the_window_with_no_close_and_cancel_settles_writing_nothing(
-    started, window
+def test_a_told_question_is_one_box_holding_the_window_and_cancel_settles_writing_nothing(
+    started, window, caplog
 ):
     app, session = started
     slot = session.scope.motion.turret_status.slot
@@ -144,12 +155,50 @@ def test_a_told_question_is_one_box_holding_the_window_with_no_close_and_cancel_
     pump_until(app, lambda: window.box is not None, 10)
     box = window.box
     assert modality.holds(box)
-    assert not box.windowFlags() & Qt.WindowType.WindowCloseButtonHint
-    assert [b.text() for b in box.findChildren(QPushButton)] == ['Cancel', 'Confirm']
+    buttons = box.findChildren(QPushButton)
+    assert sorted(b.text() for b in buttons) == ['Cancel', 'Confirm']
+    assert not any(b.isDefault() for b in buttons)
 
     _cancel(app, box)
     assert window.box is None and window.settled == [True, True]
     assert session.scope.runtime_state.turret_config()[slot] is None
+    assert _cancels_recorded(caplog) == 1
+
+
+@pytest.mark.parametrize('gesture', ['escape', 'title_bar_close'])
+def test_esc_and_the_title_bars_close_are_cancel_recorded_once_writing_nothing(
+    started, window, caplog, gesture
+):
+    """The platform's ways out of a box: each is Cancel, one CANCEL record, the slot left empty."""
+    app, session = started
+    slot = session.scope.motion.turret_status.slot
+    session.clear_current_turret_objective()
+    pump_until(app, lambda: window.box is not None, 10)
+    box = window.box
+    if gesture == 'escape':
+        QTest.keyClick(box.windowHandle(), Qt.Key.Key_Escape)
+    else:
+        box.windowHandle().close()
+    app.processEvents()
+    assert window.box is None and window.settled == [True, True]
+    assert session.scope.runtime_state.turret_config()[slot] is None
+    assert _cancels_recorded(caplog) == 1
+
+
+def test_enter_answers_nothing_the_box_stays_open_with_the_proposal_unconfirmed(
+    started, window, caplog
+):
+    """No default button: an Enter meant for another box must not set an objective nobody chose."""
+    app, session = started
+    slot = session.scope.motion.turret_status.slot
+    session.clear_current_turret_objective()
+    pump_until(app, lambda: window.box is not None, 10)
+    box = window.box
+    QTest.keyClick(box.windowHandle(), Qt.Key.Key_Return)
+    app.processEvents()
+    assert window.box is box and box.isVisible() and window.settled == [True]
+    assert session.scope.runtime_state.turret_config()[slot] is None
+    assert not [r for r in caplog.records if 'POPUP_RESPONSE' in r.getMessage()]
 
 
 def test_a_confirm_assigns_the_slot_the_box_named_and_settles(started, window):
