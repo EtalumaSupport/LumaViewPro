@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Firmware management tools -- bring-up, erase, backup, INI push, homing validation.
+"""Firmware management tools -- bring-up, erase, backup, restore, INI push, homing validation.
 
 All tools use the production driver stack (SerialBoard/MotorBoard/LEDBoard,
 BoardFiles for a board's files, and the bootloader driver for a .uf2).
@@ -13,8 +13,11 @@ Usage:
                                                         # 5.0 build with the unit's file
     python -m tools.firmware_tools erase --erase-image <uf2>
                                                         # backed up, erased, left unprovisioned
-    python -m tools.firmware_tools backup              # backup every file on the board
-    python -m tools.firmware_tools push-ini             # push latest INI files to board
+    python -m tools.firmware_tools backup [--board led] # backup every file on the board
+    python -m tools.firmware_tools restore <folder> [--board led]
+                                                        # the board backed up, then a backup
+                                                        # or a plain folder of files put on it
+    python -m tools.firmware_tools push-ini [--dry-run] # backup, then push latest INI files
     python -m tools.firmware_tools homing-test          # 50-cycle homing endurance
     python -m tools.firmware_tools homing-test --cycles 100 --axes Z T
     python -m tools.firmware_tools info                 # show board info
@@ -43,6 +46,7 @@ from _lumascope.drivers.firmware_updater import (
     back_up_board,
     install_motor_build,
     read_unit_file,
+    restore_board,
 )
 from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
@@ -71,17 +75,17 @@ def _connect_motor_board():
     return board
 
 
-def _motor_board_port():
-    """The motor board's port, found by its USB identity and not opened: a
+def _board_port(board):
+    """The ``board``'s port, found by its USB identity and not opened: a
     file session opens the port itself. Exits 1 when none is listed, or two."""
     try:
-        port = bootloader.motor_board_port(PYSERIAL)
+        port = bootloader.board_port(PYSERIAL, board)
     except BoardBootloaderError as e:
         print(f'ERROR: {e}')
         sys.exit(1)
     if port is None:
-        vid, pid = EL0940_MOTOR_USB_ID
-        print(f'ERROR: Board not found (VID=0x{vid:04X}, PID=0x{pid:04X})')
+        vid, pid = bootloader.BOARD_USB_ID[board]
+        print(f'ERROR: {board} board not found (VID=0x{vid:04X}, PID=0x{pid:04X})')
         sys.exit(1)
     return port
 
@@ -119,21 +123,53 @@ def cmd_info(args):
 # ---------------------------------------------------------------------------
 
 
-def cmd_backup(args):
-    """Back up every file on the motor board through a file session.
+def _back_up(board, port, backup_dir):
+    """Back up every file on ``board`` through a file session.
 
     Exits 1, saying what failed, when the session or a read fails."""
-    port = _motor_board_port()
-    backup_dir = Path(args.output) if args.output else _timestamped('config_backup')
     print(f'Backing up {port} to {backup_dir}')
     try:
-        backed_up = back_up_board(PYSERIAL, port, 'motor', backup_dir)
+        backed_up = back_up_board(PYSERIAL, port, board, backup_dir)
     except (FirmwareUpdateFailedError, HardwareError) as e:
         print(f'ERROR: Backup failed: {e}')
         sys.exit(1)
     for path in backed_up:
         print(f'  {path}')
-    print(f'\nBackup complete: {len(backed_up)} files -> {backup_dir}')
+    print(f'Backup complete: {len(backed_up)} files -> {backup_dir}')
+
+
+def cmd_backup(args):
+    """Back up every file on the board through a file session."""
+    backup_dir = Path(args.output) if args.output else _timestamped('config_backup')
+    _back_up(args.board, _board_port(args.board), backup_dir)
+
+
+# ---------------------------------------------------------------------------
+# restore
+# ---------------------------------------------------------------------------
+
+
+def cmd_restore(args):
+    """Back the board up, then put a backup or a plain folder on it.
+
+    Exits 1, saying what failed and where the board's files are, when any
+    step fails."""
+    port = _board_port(args.board)
+    backup_to = Path(args.output) if args.output else _timestamped('board_backup')
+    print(f'Restoring {args.folder} to the {args.board} board on {port}')
+    print(f'Backing it up first to {backup_to}')
+    try:
+        restored = restore_board(PYSERIAL, port, args.board, Path(args.folder), backup_to)
+    except FirmwareUpdateFailedError as e:
+        print(f'ERROR: {e}')
+        sys.exit(1)
+    print(f'MicroPython {restored.micropython}')
+    if not restored.checked:
+        print('Nothing recorded to compare the firmware with; it answered:')
+    else:
+        print('The firmware the backup recorded answered:')
+    for line in restored.answered or ('(nothing)',):
+        print(f'  {line}')
 
 
 # ---------------------------------------------------------------------------
@@ -247,7 +283,9 @@ def cmd_bring_up(args):
 
 
 def cmd_push_ini(args):
-    """Push latest INI files from data/firmware/ to motor board.
+    """Push latest INI files from data/firmware/ to motor board, backing the
+    board up first; with ``--dry-run``, say what would be written and open
+    no port.
 
     Exits 1, saying what failed, when the session or a write fails; a file
     the board's hash does not confirm is a failed write."""
@@ -264,7 +302,13 @@ def cmd_push_ini(args):
             print(f'ERROR: Source file not found: {src}')
             sys.exit(1)
 
-    port = _motor_board_port()
+    if args.dry_run:
+        for name in ini_files:
+            print(f'Would write {name} ({(ini_dir / name).stat().st_size} bytes)')
+        return
+
+    port = _board_port('motor')
+    _back_up('motor', port, Path(args.output) if args.output else _timestamped('config_backup'))
 
     try:
         print('Opening a file session...')
@@ -530,12 +574,25 @@ def main():
     sub.add_parser('info', help='Show motor board info')
 
     # backup
-    p_backup = sub.add_parser('backup', help='Backup every file on the motor board')
+    p_backup = sub.add_parser('backup', help='Backup every file on the board')
+    p_backup.add_argument('--board', choices=('motor', 'led'), default='motor')
     p_backup.add_argument(
         '--output',
         '-o',
         default=None,
         help='Output directory (default: build/config_backup_<timestamp>)',
+    )
+
+    # restore
+    p_restore = sub.add_parser(
+        'restore', help='Back the board up, then put a backup or a plain folder of files on it'
+    )
+    p_restore.add_argument(
+        'folder', help='A backup (MANIFEST.json and files/) or a plain folder of files'
+    )
+    p_restore.add_argument('--board', choices=('motor', 'led'), default='motor')
+    p_restore.add_argument(
+        '--output', '-o', default=None, help='Backup folder (default: build/board_backup_<time>)'
     )
 
     # erase
@@ -559,9 +616,18 @@ def main():
     )
 
     # push-ini
-    p_ini = sub.add_parser('push-ini', help='Push INI files to motor board')
+    p_ini = sub.add_parser('push-ini', help='Back up the motor board, then push INI files')
     p_ini.add_argument(
         '--files', nargs='+', default=None, help='Specific INI files to push (default: all 3)'
+    )
+    p_ini.add_argument(
+        '--output',
+        '-o',
+        default=None,
+        help='Backup folder (default: build/config_backup_<timestamp>)',
+    )
+    p_ini.add_argument(
+        '--dry-run', action='store_true', help='Say what would be written; open no port'
     )
 
     # homing-test
@@ -593,6 +659,7 @@ def main():
     commands = {
         'info': cmd_info,
         'backup': cmd_backup,
+        'restore': cmd_restore,
         'erase': cmd_erase,
         'bring-up': cmd_bring_up,
         'push-ini': cmd_push_ini,

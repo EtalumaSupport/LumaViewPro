@@ -1,7 +1,9 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """A build installed on a board is the build the board then runs, or the
 caller is told the stage that failed (`firmware_updater.install_led_build`,
-`firmware_updater.install_motor_build`).
+`firmware_updater.install_motor_build`); a board restored holds what its
+backup held, or the caller is told the stage that failed
+(`firmware_updater.restore_board`).
 
 The install runs through mpremote's own code on a real MicroPython
 (``mpy://``), which runs the folder's ``main.py`` at its start and after a
@@ -12,6 +14,7 @@ desktop runtime has.
 A port that fails at its open is scripted (``scripted://``).
 """
 
+import hashlib
 import json
 from dataclasses import replace
 
@@ -30,6 +33,7 @@ from _lumascope.drivers.firmware_updater import (
     install_led_build,
     install_motor_build,
     read_unit_file,
+    restore_board,
 )
 from _lumascope.drivers.serial_backend import PYSERIAL
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
@@ -465,3 +469,161 @@ def test_a_board_at_its_prompt_is_backed_up_and_left_at_its_prompt(board, tmp_pa
     assert _files(tmp_path / 'b' / 'files') == {'cal.json': b'a calibration'}
     assert json.loads((tmp_path / 'b' / 'MANIFEST.json').read_text())['answered'] == []
     assert _files(board.folder) == {'cal.json': b'a calibration'}
+
+
+# ---------------------------------------------------------------------------
+# A board put back from a backup, or from a plain folder of files
+# ---------------------------------------------------------------------------
+
+
+def _restore(folder, backup_to, port='mpy://led'):
+    return restore_board(PYSERIAL, port, 'led', folder, backup_to)
+
+
+def _rewrite_manifest(backup, **changed):
+    """The backup's manifest with its fields ``changed``, each file's entry
+    recomputed from the file as it now is."""
+    manifest = json.loads((backup / 'MANIFEST.json').read_text())
+    manifest.update(changed)
+    manifest['files'] = {
+        path.name: {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+        for path in sorted((backup / 'files').iterdir())
+        for data in [path.read_bytes()]
+    }
+    (backup / 'MANIFEST.json').write_text(json.dumps(manifest))
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_board_restored_from_its_updates_backup_holds_exactly_the_field_files(
+    board, tmp_path
+):
+    """The bench's way back from 5.0 to the field firmware: the update's own
+    backup put back leaves the board holding what it held before the update,
+    and the field firmware the backup recorded answers."""
+    held = _field_board(board.folder)
+    _install(backup_to=tmp_path / 'update')
+
+    restored = _restore(tmp_path / 'update', tmp_path / 'before_restore')
+
+    assert _files(board.folder) == held
+    assert restored.checked
+    assert 'Firmware: 2024-02-01' in restored.answered
+    assert _files(tmp_path / 'before_restore' / 'files') == dict(stub_package().files) | {
+        'cal.json': held['cal.json'],
+        'main.py.bak': held['main.py.bak'],
+    }
+
+
+@pytest.mark.firmware_tier
+def test_a_backup_whose_file_differs_from_its_manifest_is_refused_with_the_board_untouched(
+    board, tmp_path
+):
+    held = _field_board(board.folder)
+    back_up_board(PYSERIAL, 'mpy://led', 'led', tmp_path / 'b')
+    (tmp_path / 'b' / 'files' / 'cal.json').write_bytes(b'damaged')
+    (board.folder / 'main.py').write_bytes(b'the firmware now')
+
+    with pytest.raises(FirmwareUpdateFailedError) as told:
+        _restore(tmp_path / 'b', tmp_path / 'before_restore')
+
+    assert told.value.reason == 'backup_damaged'
+    assert 'cal.json' in str(told.value)
+    assert _files(board.folder) == held | {'main.py': b'the firmware now'}
+    assert not (tmp_path / 'before_restore').exists()
+
+
+def test_a_folder_holding_a_folder_is_refused_before_any_port_is_opened(file_ports, tmp_path):
+    """No port named here exists: a restore that opened one would fail the
+    backup instead."""
+    (tmp_path / 'plain' / 'lib').mkdir(parents=True)
+    (tmp_path / 'plain' / 'main.py').write_bytes(FIELD_MAIN)
+
+    with pytest.raises(FirmwareUpdateFailedError) as told:
+        _restore(tmp_path / 'plain', tmp_path / 'b', port='scripted://absent')
+
+    assert told.value.reason == 'folders_not_restored'
+    assert not (tmp_path / 'b').exists()
+
+
+@pytest.mark.firmware_tier
+def test_a_backup_taken_on_another_micropython_is_refused_with_the_board_untouched(board, tmp_path):
+    held = _field_board(board.folder)
+    back_up_board(PYSERIAL, 'mpy://led', 'led', tmp_path / 'b')
+    _rewrite_manifest(tmp_path / 'b', micropython='1.19.1')
+
+    with pytest.raises(FirmwareUpdateFailedError) as told:
+        _restore(tmp_path / 'b', tmp_path / 'before_restore')
+
+    assert told.value.reason == 'runtime_differs'
+    assert '1.19.1' in str(told.value)
+    assert told.value.backup == tmp_path / 'before_restore'
+    assert _files(board.folder) == held
+
+
+@pytest.mark.firmware_tier
+def test_a_restored_5_0_board_stating_another_build_fails_as_not_the_firmware_restored(
+    board, tmp_path
+):
+    """A backup whose files start another build than the one its manifest
+    recorded answering."""
+    _install(backup_to=tmp_path / 'first')
+    back_up_board(PYSERIAL, 'mpy://led', 'led', tmp_path / 'b')
+    (tmp_path / 'b' / 'files' / 'build_id.py').write_bytes(b"BOARD = 'led'\nBUILD = '0badc0de'\n")
+    _rewrite_manifest(tmp_path / 'b')
+
+    with pytest.raises(FirmwareUpdateFailedError) as told:
+        _restore(tmp_path / 'b', tmp_path / 'before_restore')
+
+    assert told.value.reason == 'not_the_firmware_restored'
+    assert told.value.backup == tmp_path / 'before_restore'
+
+
+@pytest.mark.firmware_tier
+def test_a_backup_that_recorded_no_answer_is_restored_and_says_nothing_was_compared(
+    board, tmp_path
+):
+    held = _field_board(board.folder)
+    back_up_board(PYSERIAL, 'mpy://led', 'led', tmp_path / 'b')
+    _rewrite_manifest(tmp_path / 'b', answered=[])
+    (board.folder / 'main.py').write_bytes(b'the firmware now')
+
+    restored = _restore(tmp_path / 'b', tmp_path / 'before_restore')
+
+    assert _files(board.folder) == held
+    assert not restored.checked
+    assert 'Firmware: 2024-02-01' in restored.answered
+
+
+@pytest.mark.firmware_tier
+def test_a_plain_folder_replaces_the_code_and_markers_and_keeps_every_data_file(board, tmp_path):
+    """The field LED main.py alone, onto a board on the 5.0 build: the
+    build's modules and its trial marker go, the board's data files stay,
+    and nothing is compared, a plain folder recording no firmware."""
+    _install(backup_to=tmp_path / 'first')
+    (board.folder / 'motorconfig.json').write_bytes(b'{"the unit": 1}')
+    (board.folder / 'trial').write_bytes(b'')
+    plain = tmp_path / 'plain'
+    plain.mkdir()
+    (plain / 'main.py').write_bytes(FIELD_MAIN)
+
+    restored = _restore(plain, tmp_path / 'before_restore')
+
+    assert _files(board.folder) == {'main.py': FIELD_MAIN, 'motorconfig.json': b'{"the unit": 1}'}
+    assert not restored.checked
+    assert 'Firmware: 2024-02-01' in restored.answered
+
+
+@pytest.mark.firmware_tier
+def test_a_backup_of_a_board_at_its_prompt_is_restored_to_its_prompt(board, tmp_path):
+    """A backup that recorded nothing answering is put back as it was:
+    the board ends at its prompt, which is the state asked for, not a
+    firmware that failed to start."""
+    (board.folder / 'cal.json').write_bytes(b'a calibration')
+    back_up_board(PYSERIAL, 'mpy://led', 'led', tmp_path / 'b')
+    (board.folder / 'main.py').write_bytes(FIELD_MAIN)
+
+    restored = _restore(tmp_path / 'b', tmp_path / 'before_restore')
+
+    assert _files(board.folder) == {'cal.json': b'a calibration'}
+    assert restored.answered == ()
+    assert not restored.checked

@@ -18,7 +18,7 @@ image's the board's port. Each failure raises `BoardBootloaderError` with
 its reason.
 
 Two drives cannot be told apart by a copy, so a second is refused, never
-guessed at; so is a second motor board.
+guessed at; so is a second board of one kind.
 """
 
 import logging
@@ -36,7 +36,11 @@ from _lumascope.drivers.exceptions import (
     BoardPortFailedError,
 )
 from _lumascope.drivers.firmware_updater import back_up
-from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, SerialBackend
+from _lumascope.drivers.serial_backend import (
+    EL0940_LED_USB_ID,
+    EL0940_MOTOR_USB_ID,
+    SerialBackend,
+)
 from _lumascope.lib.lumascope_error import system_words
 
 logger = logging.getLogger('LVP.drivers.bootloader')
@@ -94,16 +98,20 @@ def bootloader_drives() -> list[pathlib.Path]:
     return drives
 
 
-def motor_board_port(backend: SerialBackend) -> str | None:
-    """The port the one motor board lists, by its USB identity; None when
-    none is listed.
+# Each board's USB identity, by the board as a build names it.
+BOARD_USB_ID = {'motor': EL0940_MOTOR_USB_ID, 'led': EL0940_LED_USB_ID}
+
+
+def board_port(backend: SerialBackend, board: str) -> str | None:
+    """The port the one ``board`` (``motor`` or ``led``) lists, by its USB
+    identity; None when none is listed.
 
     Raises:
         BoardBootloaderError: ``two_boards``.
     """
-    ports = [p.device for p in backend.comports() if (p.vid, p.pid) == EL0940_MOTOR_USB_ID]
+    ports = [p.device for p in backend.comports() if (p.vid, p.pid) == BOARD_USB_ID[board]]
     if len(ports) > 1:
-        raise BoardBootloaderError('two_boards', ', '.join(ports))
+        raise BoardBootloaderError('two_boards', f'{board} boards on {", ".join(ports)}')
     return ports[0] if ports else None
 
 
@@ -136,7 +144,7 @@ def to_the_bootloader(
     if drive is not None:
         told(f'The board is in its bootloader already: {drive}')
         return drive, None
-    port = motor_board_port(backend)
+    port = board_port(backend, 'motor')
     if port is None:
         told('No motor board is listed on USB.')
         return _by_hand(told), None
@@ -193,7 +201,7 @@ def copy_runtime(uf2: pathlib.Path, drive: pathlib.Path, backend: SerialBackend)
     """
     _copy(uf2, drive)
     deadline = time.monotonic() + RETURN_S
-    while (port := motor_board_port(backend)) is None:
+    while (port := board_port(backend, 'motor')) is None:
         if time.monotonic() >= deadline:
             raise BoardBootloaderError(
                 'board_did_not_return', f'no port in {RETURN_S:.0f} s after {uf2.name}'

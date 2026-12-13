@@ -1,6 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """A motor board reaches its bootloader by the route its state allows, and a
-``.uf2`` copied to it is judged by what comes back (`bootloader`).
+``.uf2`` copied to it is judged by what comes back; each board's port is
+found by its own USB identity (`bootloader`).
 
 The simulator has no bootloader drive, so a drive here is a folder of the
 test's, listed as a mount: a stand-in by design until the bench record says
@@ -18,7 +19,7 @@ from serial.tools.list_ports_common import ListPortInfo
 
 from _lumascope.drivers import bootloader
 from _lumascope.drivers.exceptions import BoardBootloaderError
-from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL
+from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID, PYSERIAL
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.protocol_scripted import ScriptedBoard
 
@@ -163,6 +164,43 @@ def test_a_board_a_session_enters_is_backed_up_and_then_sent_to_its_bootloader(
     assert {p.name: p.read_bytes() for p in backed_up.iterdir()} == {
         p.name: p.read_bytes() for p in motor_board.iterdir()
     }
+
+
+class _ListedAs:
+    """A listing of ports, each under the USB identity given: a stand-in by
+    design, the listing being what the lookup reads and the simulator's bus
+    listing one board of each kind."""
+
+    def __init__(self, *ports):
+        self.ports = ports
+
+    def comports(self):
+        listed = []
+        for port, (vid, pid) in self.ports:
+            info = ListPortInfo(port, skip_link_detection=True)
+            info.vid, info.pid = vid, pid
+            listed.append(info)
+        return listed
+
+
+def test_each_board_is_found_by_its_own_usb_identity():
+    listed = _ListedAs(('COM3', EL0940_MOTOR_USB_ID), ('COM4', EL0940_LED_USB_ID))
+
+    assert bootloader.board_port(listed, 'motor') == 'COM3'
+    assert bootloader.board_port(listed, 'led') == 'COM4'
+    assert bootloader.board_port(_ListedAs(('COM3', EL0940_MOTOR_USB_ID)), 'led') is None
+
+
+def test_two_boards_of_one_kind_are_refused_naming_the_kind():
+    listed = _ListedAs(
+        ('COM3', EL0940_MOTOR_USB_ID), ('COM4', EL0940_LED_USB_ID), ('COM5', EL0940_LED_USB_ID)
+    )
+
+    with pytest.raises(BoardBootloaderError) as told:
+        bootloader.board_port(listed, 'led')
+
+    assert told.value.reason == 'two_boards'
+    assert 'led boards on COM4, COM5' in str(told.value)
 
 
 def test_two_motor_boards_are_refused(mounts, file_ports, tmp_path):

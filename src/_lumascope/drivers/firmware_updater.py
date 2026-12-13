@@ -24,8 +24,9 @@ Each step raises `FirmwareUpdateFailedError` with its reason when it fails:
    the unit holds: the LED board's calibration when it held one, the motor
    board's unit file always.
 
-Nothing is restored: the install changes code and the unit's file alone,
-and the backup is for a person, or support, to read.
+The install restores nothing after itself: it changes code and the unit's
+file alone. `restore_board` is the backup's reader: it puts a backup, or a
+folder of files, back on a board, backing the board up first.
 """
 
 import hashlib
@@ -35,8 +36,9 @@ import pathlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from _lumascope.drivers.board_files import BoardFiles, stated_by_a_5_0_board
+from _lumascope.drivers.board_files import BoardFiles, firmware_stated, stated_by_a_5_0_board
 from _lumascope.drivers.exceptions import (
+    BoardNoReplyError,
     BoardReportedError,
     FirmwareUpdateFailedError,
     HardwareError,
@@ -210,6 +212,226 @@ def back_up_board(
     """
     with _session(backend, port, board) as files:
         return back_up(files, port, board, backup_to)
+
+
+@dataclass(frozen=True)
+class Restored:
+    """What a restore left answering.
+
+    Attributes:
+        answered: The lines the restarted firmware answered ``INFO`` with.
+        checked: Whether they were checked against the firmware a backup
+            recorded; False for a plain folder, and for a backup that
+            recorded no answer, which has nothing to compare.
+        micropython: The board's MicroPython version.
+    """
+
+    answered: tuple[str, ...]
+    checked: bool
+    micropython: str
+
+
+def restore_board(
+    backend: SerialBackend,
+    port: str,
+    board: str,
+    folder: pathlib.Path,
+    backup_to: pathlib.Path,
+) -> Restored:
+    """Put ``folder`` on the ``board`` on ``port``, in one session, the
+    board backed up first.
+
+    ``folder`` is a backup, as `back_up` writes one (``MANIFEST.json`` and
+    ``files/``), or a plain folder of files. A backup leaves the board
+    holding exactly its files, and the firmware that answers must be the
+    one its manifest recorded. A plain folder's files are written and the
+    code files and the build's markers it lacks removed; every other file
+    the board holds stays.
+
+    Args:
+        backend: The serial backend the port is on.
+        port: The board's port, by name.
+        board: The board, as a build names it (``led``, ``motor``).
+        folder: The backup, or the plain folder.
+        backup_to: The folder the board's files are backed up to first,
+            which must not exist yet.
+
+    Raises:
+        FirmwareUpdateFailedError: ``backup_damaged`` or
+            ``folders_not_restored`` before the board is opened;
+            ``backup_failed`` or ``runtime_differs`` with nothing on the
+            board changed; ``install_failed``, ``firmware_did_not_start``,
+            ``firmware_did_not_answer`` or ``not_the_firmware_restored``
+            after it has.
+    """
+    manifest, wanted = _restore_source(folder, board)
+    logger.info(f'{_LABEL} {port}: restoring {folder}, backup to {backup_to}')
+    with _session(backend, port, board) as files:
+        on_board = _read(files, board)
+        _write_backup(files, port, board, on_board, backup_to)
+        if manifest is not None and manifest['micropython'] != on_board.micropython:
+            raise FirmwareUpdateFailedError(
+                'runtime_differs',
+                f'the board runs MicroPython {on_board.micropython}; the backup was taken on '
+                f'{manifest["micropython"]}',
+                board=board,
+                backup=backup_to,
+            )
+        _put(
+            files,
+            board,
+            wanted,
+            on_board,
+            everything_else=manifest is not None,
+            backup_to=backup_to,
+        )
+        answered = _restarted(
+            files, board, backup_to, none_recorded=manifest is not None and not manifest['answered']
+        )
+    checked = manifest is not None and _same_firmware(
+        manifest['answered'], answered, board, backup_to
+    )
+    logger.info(f'{_LABEL} {port}: {folder} restored, answering {answered!r}')
+    return Restored(answered=answered, checked=checked, micropython=on_board.micropython)
+
+
+def _restore_source(folder: pathlib.Path, board: str) -> tuple[dict | None, dict[str, bytes]]:
+    """A restore's folder read: its manifest when it is a backup, else None,
+    and each file to write by its name.
+
+    Raises:
+        FirmwareUpdateFailedError: ``backup_damaged`` or
+            ``folders_not_restored``; no board has been touched.
+    """
+    try:
+        if (folder / 'MANIFEST.json').is_file():
+            manifest = json.loads((folder / 'MANIFEST.json').read_text())
+            source = folder / 'files'
+        else:
+            manifest = None
+            source = folder
+        entries = sorted(source.iterdir())
+        folders = [entry.name for entry in entries if entry.is_dir()]
+        if folders:
+            raise FirmwareUpdateFailedError('folders_not_restored', ', '.join(folders), board=board)
+        wanted = {entry.name: entry.read_bytes() for entry in entries}
+    except (OSError, ValueError) as ex:
+        raise FirmwareUpdateFailedError('backup_damaged', system_words(ex), board=board) from ex
+    if manifest is not None:
+        recorded = manifest['files']
+        held = {
+            name: {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+            for name, data in wanted.items()
+        }
+        differing = sorted(
+            name for name in set(recorded) | set(held) if recorded.get(name) != held.get(name)
+        )
+        if differing:
+            raise FirmwareUpdateFailedError(
+                'backup_damaged',
+                f'{", ".join(differing)} not as {folder / "MANIFEST.json"} records',
+                board=board,
+            )
+    return manifest, wanted
+
+
+def _put(
+    files: BoardFiles,
+    board: str,
+    wanted: Mapping[str, bytes],
+    on_board: _OnBoard,
+    *,
+    everything_else: bool,
+    backup_to: pathlib.Path,
+) -> None:
+    """The restore's writes: ``main.py`` removed first, so a start before
+    the restore ends runs nothing; the files ``wanted`` lacks removed,
+    every one when ``everything_else``, else the code files and the
+    markers; each file written, ``main.py`` last.
+
+    Raises:
+        FirmwareUpdateFailedError: ``install_failed``.
+    """
+    lacking = [
+        name
+        for name, is_folder in on_board.listing
+        if not is_folder
+        and name not in wanted
+        and (everything_else or name.endswith(_CODE_SUFFIXES) or name in (TRIAL, TRIED))
+    ]
+    try:
+        files.remove(['main.py'])
+        files.remove(lacking)
+        for name, data in wanted.items():
+            if name != 'main.py':
+                files.write(name, data)
+        if 'main.py' in wanted:
+            files.write('main.py', wanted['main.py'])
+    except HardwareError as ex:
+        raise FirmwareUpdateFailedError(
+            'install_failed', str(ex), board=board, backup=backup_to
+        ) from ex
+
+
+def _restarted(
+    files: BoardFiles, board: str, backup_to: pathlib.Path, *, none_recorded: bool
+) -> tuple[str, ...]:
+    """The close: the lines the restarted firmware answered.
+
+    Args:
+        none_recorded: Whether the backup put back recorded that nothing
+            answered: a board at its prompt or silent when it was taken,
+            which the restore puts back so, and which answers none.
+
+    Raises:
+        FirmwareUpdateFailedError: ``firmware_did_not_start`` or
+            ``firmware_did_not_answer``.
+    """
+    try:
+        return files.close()
+    except (BoardReportedError, BoardNoReplyError) as ex:
+        if none_recorded:
+            logger.info(f'{_LABEL} nothing answered after the restore, as recorded: {ex}')
+            return ()
+        reason = (
+            'firmware_did_not_start'
+            if isinstance(ex, BoardReportedError)
+            else 'firmware_did_not_answer'
+        )
+        raise FirmwareUpdateFailedError(reason, str(ex), board=board, backup=backup_to) from ex
+    except HardwareError as ex:
+        raise FirmwareUpdateFailedError(
+            'firmware_did_not_answer', str(ex), board=board, backup=backup_to
+        ) from ex
+
+
+def _same_firmware(
+    recorded: list[str], answered: tuple[str, ...], board: str, backup_to: pathlib.Path
+) -> bool:
+    """Whether ``answered`` was checked against the firmware ``recorded``:
+    a 5.0 board's ``board=`` and ``build=``, any other firmware's name;
+    False when ``recorded`` states neither.
+
+    Raises:
+        FirmwareUpdateFailedError: ``not_the_firmware_restored``.
+    """
+    recorded = tuple(recorded)
+    stated = stated_by_a_5_0_board(recorded)
+    if stated is not None:
+        now = stated_by_a_5_0_board(answered) or {}
+        same = (now.get('board'), now.get('build')) == (stated.get('board'), stated.get('build'))
+    elif firmware_stated(recorded) is not None:
+        same = firmware_stated(answered) == firmware_stated(recorded)
+    else:
+        return False
+    if not same:
+        raise FirmwareUpdateFailedError(
+            'not_the_firmware_restored',
+            f'it answered {answered!r}; the backup recorded {recorded!r}',
+            board=board,
+            backup=backup_to,
+        )
+    return True
 
 
 def _session(backend: SerialBackend, port: str, board: str) -> BoardFiles:

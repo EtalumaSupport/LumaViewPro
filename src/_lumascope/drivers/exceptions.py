@@ -423,6 +423,21 @@ _UPDATE_FAILED_WORDS: Mapping[str, str] = {
         "The {board} board's new firmware is running but did not take the unit's file "
         '({detail}). Send a support report to Etaluma support.'
     ),
+    'backup_damaged': (
+        'The {board} board was not restored: the folder to restore cannot be read, or its files '
+        'are not the ones its manifest records ({detail}). Nothing on the board was changed.'
+    ),
+    'folders_not_restored': (
+        'The {board} board was not restored: the folder to restore holds a folder, {detail}, '
+        'which a restore does not write. Nothing on the board was changed.'
+    ),
+    'runtime_differs': (
+        'The {board} board was not restored: {detail}. Nothing on the board was changed.'
+    ),
+    'not_the_firmware_restored': (
+        "The {board} board's files were restored, but the board answers as another firmware "
+        'than the backup recorded ({detail}).'
+    ),
 }
 
 # The board an update's words name, by the board its build is for.
@@ -430,7 +445,8 @@ _BOARD_NAMED: Mapping[str, str] = {'led': 'LED', 'motor': 'motor'}
 
 
 class FirmwareUpdateFailedError(Fault, Exception):
-    """A board's firmware update failed, at the stage its reason names.
+    """A board's firmware update, or its restore, failed, at the stage its
+    reason names.
 
     Not a ``HardwareError``: a backup that cannot be written to this
     computer fails it too. The words say whether the board was changed and,
@@ -460,6 +476,15 @@ class FirmwareUpdateFailedError(Fault, Exception):
             new firmware states it did not take it.
         ``'unit_file_not_taken'`` -- the new firmware states it did not read
             the unit's file written with it.
+        ``'backup_damaged'`` -- a restore's folder cannot be read, or a
+            backup's files are not the ones its manifest records; nothing on
+            the board changed.
+        ``'folders_not_restored'`` -- a restore's folder holds a folder;
+            nothing on the board changed.
+        ``'runtime_differs'`` -- the board's MicroPython is not the one the
+            backup was taken on; nothing on the board changed.
+        ``'not_the_firmware_restored'`` -- the restored board answers as
+            another firmware than its backup recorded.
 
     Attributes:
         board: The board updated, as its build names it (``led``, ``motor``).
@@ -491,8 +516,8 @@ _BOOTLOADER_FAILED_WORDS: Mapping[str, str] = {
         'remove its routing jumper.'
     ),
     'two_boards': (
-        'Two motor boards are connected ({detail}). Disconnect every board but the one to '
-        'work on. Nothing on either board was changed.'
+        'Two boards of one kind are connected ({detail}). Disconnect every board but the one '
+        'to work on. Nothing on either board was changed.'
     ),
     'port_held': (
         'The motor board on {detail} could not be opened: another program holds its port. '
@@ -526,7 +551,7 @@ class BoardBootloaderError(Fault, Exception):
     Outcomes:
         ``'two_bootloader_drives'`` -- more than one board is in its
             bootloader.
-        ``'two_boards'`` -- more than one motor board is listed.
+        ``'two_boards'`` -- more than one board of the kind sought is listed.
         ``'port_held'`` -- the board's port could not be opened.
         ``'no_bootloader_drive'`` -- no board came up in its bootloader in
             the wait's bound.
