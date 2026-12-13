@@ -17,8 +17,8 @@ Each step raises `FirmwareUpdateFailedError` with its reason when it fails:
    nothing, then every other code file that is not the build's, so no
    source module shadows a compiled one and no old ``boot.py`` runs first;
    the unit's files written, each module, ``trial``, and the build's
-   ``main.py`` last; then the ``.bak`` of each name written removed. Every
-   other file, an LED unit's calibration among them, stays as it was.
+   ``main.py`` last. Every other file, an LED unit's calibration and its
+   own ``.bak`` files among them, stays as it was.
 3. The read-back: the close restarts the board, and the firmware's own
    ``INFO`` answer must state the build installed, and that it took what
    the unit holds: the LED board's calibration when it held one, the motor
@@ -374,7 +374,6 @@ def _install(
             files.write(name, package.files[name])
         files.write(TRIAL, b'')
         files.write('main.py', package.files['main.py'])
-        files.remove([f'{name}.bak' for name in (*unit_files, *modules, TRIAL, 'main.py')])
     except HardwareError as ex:
         raise FirmwareUpdateFailedError(
             'install_failed', str(ex), board=package.board, backup=backup_to

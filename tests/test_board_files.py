@@ -65,8 +65,11 @@ def _on_the_script() -> BoardFiles:
 
 
 @pytest.mark.firmware_tier
-def test_a_write_that_passes_its_hash_is_under_its_name_and_the_old_file_is_the_bak(runtime):
+def test_a_write_that_passes_its_hash_replaces_its_file_and_touches_no_other(runtime):
+    """The write keeps no spare: a unit's own ``main.py.bak``, a name the
+    write once took for the file it replaced, is as the unit left it."""
     (runtime.folder / 'main.py').write_bytes(b'the old firmware')
+    (runtime.folder / 'main.py.bak').write_bytes(b"the unit's own")
     files = _on_the_runtime()
 
     files.write('main.py', EVERY_BYTE)
@@ -75,7 +78,21 @@ def test_a_write_that_passes_its_hash_is_under_its_name_and_the_old_file_is_the_
     assert files.read('main.py') == EVERY_BYTE
     files.leave_running('pass')
     assert (runtime.folder / 'main.py').read_bytes() == EVERY_BYTE
-    assert (runtime.folder / 'main.py.bak').read_bytes() == b'the old firmware'
+    assert (runtime.folder / 'main.py.bak').read_bytes() == b"the unit's own"
+
+
+@pytest.mark.firmware_tier
+def test_a_write_of_a_name_the_board_lacks_leaves_a_unit_file_of_its_bak_name(runtime):
+    """The case that lost a unit's ``main.py.bak`` on the bench: ``main.py``
+    absent, its ``.bak`` name held by the unit."""
+    (runtime.folder / 'main.py.bak').write_bytes(b"the unit's own")
+    files = _on_the_runtime()
+
+    files.write('main.py', b'the new firmware')
+
+    files.leave_running('pass')
+    assert (runtime.folder / 'main.py').read_bytes() == b'the new firmware'
+    assert (runtime.folder / 'main.py.bak').read_bytes() == b"the unit's own"
 
 
 @pytest.mark.firmware_tier
@@ -89,22 +106,21 @@ def test_a_write_the_board_hashes_differently_raises_and_leaves_the_old_file(run
 
     files.leave_running('pass')
     assert (runtime.folder / 'cal.json').read_bytes() == b'the old calibration'
-    assert not (runtime.folder / 'cal.json.bak').exists()
 
 
 @pytest.mark.firmware_tier
-def test_a_swap_the_board_refuses_raises_as_the_boards_error_and_leaves_the_old_file(runtime):
-    (runtime.folder / 'cal.json').write_bytes(b'the old calibration')
-    # A folder where the backup goes: the board cannot remove it as a file.
-    (runtime.folder / 'cal.json.bak').mkdir()
-    (runtime.folder / 'cal.json.bak' / 'kept').write_bytes(b'')
+def test_a_swap_the_board_refuses_raises_as_the_boards_error_and_leaves_what_was_there(runtime):
+    # A folder holding a file under the name: the board cannot rename a
+    # file over it.
+    (runtime.folder / 'cal.json').mkdir()
+    (runtime.folder / 'cal.json' / 'kept').write_bytes(b'the old calibration')
     files = _on_the_runtime()
 
     with pytest.raises(BoardReportedError, match=r'putting cal\.json in place: the board raised'):
         files.write('cal.json', b'the new calibration')
 
     files.leave_running('pass')
-    assert (runtime.folder / 'cal.json').read_bytes() == b'the old calibration'
+    assert (runtime.folder / 'cal.json' / 'kept').read_bytes() == b'the old calibration'
 
 
 @pytest.mark.firmware_tier

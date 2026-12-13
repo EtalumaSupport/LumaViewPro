@@ -7,9 +7,9 @@ mpremote is its reference implementation. The session here uses mpremote's
 the read and the write, and adds what a board in an instrument needs round
 them:
 
-- A write goes to a temporary name, is hashed on the board, and is swapped in
-  by one command, the file it replaces kept as ``.bak``: the old file stays
-  until the new one is whole on the board.
+- A write goes to a temporary name, is hashed on the board, and is renamed
+  over the file it replaces: the old file stays until the new one is whole
+  on the board, and no spare is left beside it.
 - A read is compared with the board's own hash of the file.
 - Closing restarts the firmware and waits for its answer to ``INFO``; a
   board that had no firmware answering when the session opened, and that
@@ -96,15 +96,11 @@ _HASH_ON_BOARD = (
     '  h.update(b[:n])\n'
 )
 
-# Puts a verified temporary file under its name, the file it replaces kept
-# as ``.bak``. Errno 2 is a file that is not there, which is no failure of
-# either step before the last; anything else raises on the board.
-_SWAP_ON_BOARD = (
-    'import os\n'
-    'try:\n os.remove({bak!r})\nexcept OSError as e:\n if e.args[0]!=2:\n  raise\n'
-    'try:\n os.rename({name!r},{bak!r})\nexcept OSError as e:\n if e.args[0]!=2:\n  raise\n'
-    'os.rename({tmp!r},{name!r})\n'
-)
+# Puts a verified temporary file under its name, over the file it replaces.
+# Littlefs replaces an existing target in one atomic commit, so the old file
+# stands until the new one is whole; a spare under another name would sit in
+# the unit's own namespace and destroy a file the unit holds under it.
+_SWAP_ON_BOARD = 'import os\nos.rename({tmp!r},{name!r})\n'
 
 # Prints the board's MicroPython version and the .mpy format it loads. The
 # runtimes before 1.19 name the format ``mpy``; its low byte is the version.
@@ -286,8 +282,8 @@ class BoardFiles:
         """Put ``data`` on the board as the file ``name``.
 
         The bytes go to ``<name>.tmp``; once the board's hash of that file is
-        the hash of ``data`` it is renamed to ``name``, the file it replaces
-        to ``<name>.bak``. Until then the old file is untouched; a
+        the hash of ``data`` it is renamed over ``name``, which keeps no
+        spare of the file it replaces. Until then the old file is untouched; a
         temporary file that failed its hash stays, and the next write of the
         name replaces it.
 
@@ -310,7 +306,7 @@ class BoardFiles:
                 f'{name} is unchanged',
             )
         with self._told(f'putting {name} in place'):
-            self._transport.exec(_SWAP_ON_BOARD.format(name=name, tmp=tmp, bak=f'{name}.bak'))
+            self._transport.exec(_SWAP_ON_BOARD.format(name=name, tmp=tmp))
         logger.info(f'{self._label} wrote {name} ({len(data)} bytes, hashed on the board)')
 
     def remove(self, names: list[str]) -> None:

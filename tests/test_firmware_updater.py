@@ -120,14 +120,15 @@ def _files(folder) -> dict[str, bytes]:
 
 def _field_board(folder) -> dict[str, bytes]:
     """A field LED board as a bench may leave one: its firmware, a source
-    copy of a module, a boot.py, a trial's leftovers, a unit's own .bak and
-    the board's calibration; what it holds."""
+    copy of a module, a boot.py, a trial's leftovers, a unit's own
+    ``main.py.bak``, under a name the install's writes once took for their
+    spare, and the board's calibration; what it holds."""
     (folder / 'main.py').write_bytes(FIELD_MAIN)
     (folder / 'led.py').write_bytes(b'# a bench copy of the LED module\n')
     (folder / 'boot.py').write_bytes(b'pass\n')
     (folder / TRIED).write_bytes(b'')
     (folder / 'led.py.tmp').write_bytes(b'half a write')
-    (folder / 'notes.bak').write_bytes(b"the unit's own")
+    (folder / 'main.py.bak').write_bytes(b"the unit's own")
     (folder / 'cal.json').write_text(json.dumps({'1': [60.9, 890]}))
     return _files(folder)
 
@@ -146,8 +147,8 @@ def test_a_field_board_ends_holding_the_build_and_its_own_files_with_everything_
     board, tmp_path
 ):
     """The build's files are on the board and answering: every code file
-    that is not the build's is gone, as are the trial's leftovers and the
-    .bak of each name written; the unit's own files are as they were; and
+    that is not the build's is gone, as are the trial's leftovers; the
+    unit's own files, its main.py.bak among them, are as they were; and
     the backup holds every file the board held, with a manifest of each."""
     held = _field_board(board.folder)
     package = stub_package()
@@ -158,7 +159,7 @@ def test_a_field_board_ends_holding_the_build_and_its_own_files_with_everything_
     assert after == {
         **package.files,
         'cal.json': held['cal.json'],
-        'notes.bak': held['notes.bak'],
+        'main.py.bak': held['main.py.bak'],
     }
     assert _files(tmp_path / 'backup' / 'files') == held
     manifest = json.loads((tmp_path / 'backup' / 'MANIFEST.json').read_text())
@@ -251,8 +252,8 @@ def test_a_file_that_reads_back_other_than_the_board_hashed_fails_the_backup_wit
     board, tmp_path
 ):
     held = _field_board(board.folder)
-    (board.folder / 'notes.bak').write_bytes(b'CORRUPTME')
-    held['notes.bak'] = b'CORRUPTME'
+    (board.folder / 'main.py.bak').write_bytes(b'CORRUPTME')
+    held['main.py.bak'] = b'CORRUPTME'
     board.to_host = (b'CORRUPTME', b'CORRUPTMF')
 
     with pytest.raises(FirmwareUpdateFailedError) as told:
