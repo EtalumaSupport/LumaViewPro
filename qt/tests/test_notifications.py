@@ -195,9 +195,16 @@ def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_on
             ('closed', 'Warning: Duplicate Filenames in Protocol'),
         ]
     finally:
+        from PySide6.QtCore import QEvent
+
         for box in presenter.open_boxes:
             box.close()
         window.close()
+        # A closed box is deleted later, and its close connection holds the
+        # presenter, which holds the window. Deleted while this test still holds
+        # the window: left to a later test, the box's deletion frees the last
+        # hold on its own parent, whose deletion deletes the box again.
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         ScopeSession.set_ui_dispatcher(None)
 
 
