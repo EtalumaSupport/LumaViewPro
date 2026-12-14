@@ -214,11 +214,11 @@ class Chip:
             self.converting = None
             return
         if mode != MODE_SINGLE:
-            raise ValueError(f'ADC: mode {mode} is not modelled; the single conversion is')
+            raise ValueError(f'ADC: mode {mode} is not modeled; the single conversion is')
         enabled = [n for n in range(16) if self.regs[CH0 + n] & CH_EN]
         if len(enabled) != 1:
             raise ValueError(
-                f'ADC: a single conversion with channels {enabled} enabled; one is modelled'
+                f'ADC: a single conversion with channels {enabled} enabled; one is modeled'
             )
         self.regs[STATUS] |= RDY
         self.converting = (enabled[0], self.ticks_us())
@@ -248,11 +248,11 @@ class Chip:
         elif reference == REF_INTERNAL:
             vref = INTERNAL_REF_V
         else:
-            raise ValueError('ADC: an external reference is not modelled; the board has none')
+            raise ValueError('ADC: an external reference is not modeled; the board has none')
         positive, negative = channel_reg >> 5 & 0x1F, channel_reg & 0x1F
         for ain in (positive, negative):
             if ain > 16:
-                raise ValueError(f'ADC: input {ain} is not modelled; AIN0 to AIN16 are')
+                raise ValueError(f'ADC: input {ain} is not modeled; AIN0 to AIN16 are')
         vin = self.input_volts(positive) - self.input_volts(negative)
         if setup & BIPOLAR:
             code = round((vin / vref + 1) * (1 << 23))
