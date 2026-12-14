@@ -1,4 +1,4 @@
-"""Camera capability flags -- ``is_color_native``, ``buffer_bit_depth`` and the deepest depth.
+"""Camera capability flags -- ``is_color_native``, ``buffer_bit_depth`` and the full-depth depth.
 
 Phase 1c.1 of the color audit / mono-native restructure. The flags
 surface through ``scope.capabilities`` so downstream allocators size
@@ -12,18 +12,16 @@ flags off the camera instance.
 
 from __future__ import annotations
 
-import re
-from types import SimpleNamespace
-
 import pytest
 
 from _lumascope.drivers.camera import Camera
-from _lumascope.drivers.camera_profiles import CameraProfile, GainInfo
+from _lumascope.drivers import camera_profiles
 from _lumascope.drivers.fx2driver import FX2Camera
 from _lumascope.drivers.idscamera import IDSCamera
 from _lumascope.drivers.pyloncamera import PylonCamera
 from _lumascope.drivers.simulated_camera import SimulatedCamera
-from tests.scope_fakes import capabilities_of
+from _lumascope.modules import image_mode
+from tests.scope_fakes import capabilities_of, stub_camera
 
 
 class TestBaseCameraDefaults:
@@ -96,47 +94,21 @@ class TestScopeCapabilitiesIntegration:
     camera instance and surfaces them on the immutable capability snapshot,
     on a scope with no boards and no model."""
 
-    def _stub_camera(self, is_color_native=False, native_bit_depth=16):
-        cam = SimpleNamespace(
-            model_name='STUB',
-            device_serial=None,
-            device_firmware=None,
-            active=None,
-            get_binning_size=lambda: 1,
-            timestamp_tick_frequency_hz=None,
-            is_color_native=is_color_native,
-            native_bit_depth=native_bit_depth,
-            # a stand-in by design: the capability reads the driver's depth
-            # rule; this one is the base rule (the format name's bit count).
-            significant_bits_for_format=lambda name: int(re.search(r'(\d+)', name).group(1)),
-            # The base driver's SDK label (none), which a real driver inherits.
-            get_sdk_info=lambda: Camera.get_sdk_info(None),
-            # The base driver's maps of named settings (none), which a real driver inherits.
-            node_maps=lambda: Camera.node_maps(None),
-            profile=CameraProfile(
-                pixel_formats=['Mono8'],
-                exposure_max_us=10000,
-                gain=GainInfo(),
-            ),
-            get_max_frame_size=lambda: {'width': 1024, 'height': 768},
-        )
-        return cam
-
     def test_mono_camera_surfaces_defaults(self):
-        caps = capabilities_of(self._stub_camera())
+        caps = capabilities_of(stub_camera())
         assert caps.camera_is_color is False
         assert caps.buffer_bit_depth == 16
-        assert caps.max_camera_significant_bits == 8
+        assert caps.camera_full_depth_bits == 8
 
     def test_an_8bit_buffer_camera_surfaces_8(self):
-        caps = capabilities_of(self._stub_camera(native_bit_depth=8))
+        caps = capabilities_of(stub_camera(native_bit_depth=8))
         assert caps.buffer_bit_depth == 8
 
     def test_color_camera_surfaces_true(self):
         """Phase 2 activation path: a hypothetical color-native camera
         reports is_color_native=True. Phase 1 ships the flag plumbing
         so Phase 2 can flip the flag without touching capabilities."""
-        caps = capabilities_of(self._stub_camera(is_color_native=True))
+        caps = capabilities_of(stub_camera(is_color_native=True))
         assert caps.camera_is_color is True
 
     def test_no_camera_safe_defaults(self):
@@ -146,7 +118,7 @@ class TestScopeCapabilitiesIntegration:
         caps = capabilities_of(None)
         assert caps.camera_is_color is False
         assert caps.buffer_bit_depth == 16
-        assert caps.max_camera_significant_bits is None
+        assert caps.camera_full_depth_bits is None
         assert caps.camera_supports_black_level is False
 
 
@@ -192,3 +164,34 @@ class TestU3L34ProfileMatch:
         from _lumascope.drivers.camera_profiles import lookup_profile
 
         assert lookup_profile('SomeOtherCamera-9000').driver == 'unknown'
+
+
+_DRIVERS = {
+    'pylon': PylonCamera,
+    'ids': IDSCamera,
+    'simulated': SimulatedCamera,
+    'fx2': FX2Camera,
+    # The fallback profile of a body no entry names; the IDS driver swaps in
+    # its own, so the one that keeps it is a Basler's.
+    'unknown': PylonCamera,
+}
+
+
+def test_every_profiled_camera_keeps_8_or_12_bits_at_full_depth():
+    """The depth a full-depth mode keeps (``camera_full_depth_bits``) is 8 or
+    12 on every camera LVP ships a profile for: the format the full-depth
+    selection takes, through its own driver's depth rule. A profile whose
+    full-depth format would deliver another depth fails here, naming it."""
+    offenders = []
+    for key, profile in (*camera_profiles._PROFILES, ('Unknown', camera_profiles._DEFAULT)):
+        driver_cls = _DRIVERS[profile.driver]
+        chosen = image_mode.select_capture_pixel_format(
+            image_mode.FULL_DEPTH_CAPTURE_BITS, profile.pixel_formats
+        )
+        # a stand-in by design: the class stands for its instance, since the
+        # depth rule reads only class facts and a driver's constructor opens
+        # its camera.
+        bits = driver_cls.significant_bits_for_format(driver_cls, chosen)
+        if bits not in (8, 12):
+            offenders.append(f'{key}: {chosen} keeps {bits} bits')
+    assert not offenders, '\n'.join(offenders)

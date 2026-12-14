@@ -7936,8 +7936,8 @@ The depth of the frames the camera delivers now, in bits.
 `set_image_mode`, answered from the pixel format the camera last
 reported or took, with no camera read. A frame states its own
 (`Frame.significant_bits`), and so does a summed still
-(`CapturedStill.significant_bits`). The deepest the camera offers
-is `capabilities.max_camera_significant_bits`.
+(`CapturedStill.significant_bits`). The depth a full-depth image
+mode keeps is `capabilities.camera_full_depth_bits`.
 
 **Raises**
 
@@ -12795,6 +12795,7 @@ tuple.
 - <a id="ScopeCapabilities.axes"></a>`axes`: `tuple[Axis, ...]` -- The axes this scope has: `('Z',)` for an LS820, `('X', 'Y', 'Z')` for an LS850, `('X', 'Y', 'Z', 'T')` for an LS850T, `()` with no motor board (an LS460, LS560 or LS620).
 - <a id="ScopeCapabilities.camera_binning_sizes"></a>`camera_binning_sizes`: `tuple[int, ...]` -- The binning factors the camera offers; empty with no camera, or one that offers none.
 - <a id="ScopeCapabilities.camera_firmware_version"></a>`camera_firmware_version`: `str | None` -- The firmware version the camera reports at connect, or None (a Classic's camera reports none).
+- <a id="ScopeCapabilities.camera_full_depth_bits"></a>`camera_full_depth_bits`: `int | None = None` -- The depth a single frame keeps in a full-depth image mode: 12 on a camera where such a mode takes a 12-bit pixel format, 8 where it takes the camera's 8-bit one (a Classic's). A sum or a binned frame can carry more, stated on the capture (`CapturedStill.significant_bits`). None with no camera, or one whose formats are unknown. The depth of the frames it delivers now, which follows `set_image_mode`, is `imaging.significant_bits`.
 - <a id="ScopeCapabilities.camera_gain_has_digital"></a>`camera_gain_has_digital`: `bool` -- True when the camera's profile documents a digital gain stage above its analog one; False with none, or with no camera.
 - <a id="ScopeCapabilities.camera_has_clock_latch"></a>`camera_has_clock_latch`: `bool | None = False` -- True when the host can latch the camera's timestamp clock and read it, which maps the camera's clock onto the host's: each capture's `FrameRecord.clock_mapping`. False on a camera without a latch (IDS, a Classic's), or whose tick rate is unknown, as it is for a camera whose frames do not carry their start on that clock; its frames carry no mapping. None when the latch probe failed as the camera came up; its frames then carry no mapping either.
 - <a id="ScopeCapabilities.camera_is_color"></a>`camera_is_color`: `bool = False` -- True when the camera delivers 3-channel color frames; False for a mono camera, as every shipped one is, and when the camera is unknown.
@@ -12819,7 +12820,6 @@ tuple.
 - <a id="ScopeCapabilities.led_addresses"></a>`led_addresses`: `tuple[int, ...] | None` -- The LED board addresses the installed board drives: 0 to 7 on an EL-0940's board, 0 to 3 on a Classic's; None when the scope came up without its LED board.
 - <a id="ScopeCapabilities.led_channels"></a>`led_channels`: `tuple[str, ...]` -- The channels of this model that light an LED, from its identity, so a scope that came up without its LED board still names its model's LEDs.
 - <a id="ScopeCapabilities.lens_focal_length_mm"></a>`lens_focal_length_mm`: `float | None` -- The tube lens focal length in mm, from the motor board's optics configuration, else the installation's model entry; with `sensor_pitch_um` and an objective's focal length it gives that objective's um per pixel. None when neither says; never a default.
-- <a id="ScopeCapabilities.max_camera_significant_bits"></a>`max_camera_significant_bits`: `int | None = None` -- The deepest depth the camera delivers over its pixel formats: 12 for a camera that offers Mono12, 8 for one that streams only 8 bits. None with no camera, or one whose formats are unknown. The depth of the frames it delivers now, which follows `set_image_mode`, is `imaging.significant_bits`.
 - <a id="ScopeCapabilities.max_led_ma"></a>`max_led_ma`: `int | None` -- The most current, in mA, the connected LED board drives a channel at; None when the scope came up without its LED board.
 - <a id="ScopeCapabilities.max_led_total_ma"></a>`max_led_total_ma`: `int | None` -- The most current, in mA, the connected LED board drives across all its channels at once; None for a board with no such limit, and when the scope came up without its LED board. A light that would pass it is refused (`'led_total_exceeded'`).
 - <a id="ScopeCapabilities.sensor_pitch_um"></a>`sensor_pitch_um`: `float | None` -- The camera sensor's pixel pitch in um, from the motor board's optics configuration, else the installation's model entry (a Classic), else the camera's own pitch; None when none says, and then the scope measures nothing (field of view, scale bar, plate coordinates). Never a default: a guessed pixel size is written into every image and cannot be told from a measured one.

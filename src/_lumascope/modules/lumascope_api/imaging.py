@@ -2337,8 +2337,8 @@ class ImagingAPI:
         ``set_image_mode``, answered from the pixel format the camera last
         reported or took, with no camera read. A frame states its own
         (``Frame.significant_bits``), and so does a summed still
-        (``CapturedStill.significant_bits``). The deepest the camera offers
-        is ``capabilities.max_camera_significant_bits``.
+        (``CapturedStill.significant_bits``). The depth a full-depth image
+        mode keeps is ``capabilities.camera_full_depth_bits``.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, the scope has no

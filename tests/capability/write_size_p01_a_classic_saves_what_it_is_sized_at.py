@@ -64,14 +64,14 @@ def body(session):
     figure(
         'the camera',
         {
-            'max_camera_significant_bits': scope.capabilities.max_camera_significant_bits,
+            'camera_full_depth_bits': scope.capabilities.camera_full_depth_bits,
             'camera_is_color': scope.capabilities.camera_is_color,
             'frame': scope.camera.frame_size.to_dict(),
         },
     )
     check(
         'the camera states its depth (a run is sized only when it does)',
-        scope.capabilities.max_camera_significant_bits is not None,
+        scope.capabilities.camera_full_depth_bits is not None,
     )
     session.show_channel('BF')
     scope.illumination.led_on('BF', BF_PERCENT)

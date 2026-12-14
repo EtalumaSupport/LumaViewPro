@@ -293,6 +293,41 @@ def capabilities_of(camera=None, led=_NO_LED_BOARD):
     )
 
 
+def stub_camera(pixel_formats=('Mono8',), is_color_native=False, native_bit_depth=16):
+    """A camera that came up offering ``pixel_formats``, for the capabilities
+    a scope builds from it (``capabilities_of``): the base driver's depth rule
+    and its other answers, with no frame size read back as active."""
+    import re
+    from types import SimpleNamespace
+
+    from _lumascope.drivers.camera import Camera
+    from _lumascope.drivers.camera_profiles import CameraProfile, GainInfo
+
+    return SimpleNamespace(
+        model_name='STUB',
+        device_serial=None,
+        device_firmware=None,
+        active=None,
+        get_binning_size=lambda: 1,
+        timestamp_tick_frequency_hz=None,
+        is_color_native=is_color_native,
+        native_bit_depth=native_bit_depth,
+        # a stand-in by design: the capability reads the driver's depth
+        # rule; this one is the base rule (the format name's bit count).
+        significant_bits_for_format=lambda name: int(re.search(r'(\d+)', name).group(1)),
+        # The base driver's SDK label (none), which a real driver inherits.
+        get_sdk_info=lambda: Camera.get_sdk_info(None),
+        # The base driver's maps of named settings (none), which a real driver inherits.
+        node_maps=lambda: Camera.node_maps(None),
+        profile=CameraProfile(
+            pixel_formats=list(pixel_formats),
+            exposure_max_us=10000,
+            gain=GainInfo(),
+        ),
+        get_max_frame_size=lambda: {'width': 1024, 'height': 768},
+    )
+
+
 def give_camera_capabilities(scope, camera):
     """Give a `Lumascope.__new__` stub the capabilities a built scope reads off `camera`.
 

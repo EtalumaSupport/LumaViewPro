@@ -45,9 +45,9 @@ class FrameSizing:
 
     Attributes:
         frame: The frames the camera delivers, in pixels after binning.
-        camera_bits: The most bits the camera delivers in any of its formats
-            (8 on an FX2): a single frame at full depth stays one byte a pixel
-            on an 8-bit camera.
+        full_depth_bits: The depth a single frame keeps in a full-depth mode
+            (``ScopeCapabilities.camera_full_depth_bits``; 8 on an FX2): such
+            a frame stays one byte a pixel where it is 8.
         color_native: True for a camera that delivers 3-channel color.
         capture_depth: The image mode's capture depth (8, or 12 for a
             full-depth mode).
@@ -60,7 +60,7 @@ class FrameSizing:
     """
 
     frame: FrameSize
-    camera_bits: int
+    full_depth_bits: int
     color_native: bool
     capture_depth: int
     save_encoding: str
@@ -81,11 +81,11 @@ class FrameSizing:
         Raises:
             Nothing.
         """
-        if frame is None or capabilities.max_camera_significant_bits is None:
+        if frame is None or capabilities.camera_full_depth_bits is None:
             return None
         return cls(
             frame=frame,
-            camera_bits=capabilities.max_camera_significant_bits,
+            full_depth_bits=capabilities.camera_full_depth_bits,
             color_native=capabilities.camera_is_color,
             capture_depth=capture_config.capture_depth,
             save_encoding=capture_config.save_encoding,
@@ -103,7 +103,7 @@ class FrameSizing:
         """The bytes one saved TIFF frame of ``channel`` holds, uncompressed.
 
         The writers' own rules: the image is 8-bit in the 8-bit mode, and for
-        a single frame from an 8-bit camera; otherwise a 16-bit container,
+        a single frame a full-depth mode keeps at 8 bits; otherwise a 16-bit container,
         a sum on every camera included (``ImagingAPI`` capture). A 16-bit
         frame shown in a color is widened to RGB by the ``'rgb'`` encoding
         (``image_utils.maybe_apply_false_color``); a color camera's frame is
@@ -116,7 +116,7 @@ class FrameSizing:
         """
         if self.capture_depth == 8:
             container = 1
-        elif sum_count > 1 or self.camera_bits > 8:
+        elif sum_count > 1 or self.full_depth_bits > 8:
             container = 2
         else:
             container = 1
