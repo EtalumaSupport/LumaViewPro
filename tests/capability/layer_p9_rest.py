@@ -50,7 +50,7 @@ try:
     time.sleep(2)
     z = sc.motion.get_current_position('Z')
     show('motion.get_current_position(Z)', z)
-    s.set_channel_settings(lay, focus_z_um=z)  # == save_focus's layer write
+    s.set_channel_settings(lay, focus_z_um=z)  # == save_channel_focus's write, at a held Z
     show(f'settings[{LED0}][focus]', s.settings_snapshot[lay]['focus_z_um'])
     proto = sc.protocols.create_protocol(input_config=s.get_sequenced_capture_config())
     show('protocol.modify_step_z_height', proto.modify_step_z_height(step_index=0, z=z + 5))

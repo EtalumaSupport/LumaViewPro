@@ -623,7 +623,7 @@ class ChannelControl(BoxLayout):
         ctx = _app_ctx.ctx
         logger.info('[LVP Main  ] ChannelControl.save_focus()')
         run_reported(
-            lambda: ctx.session.save_focus(self.channel),
+            lambda: ctx.session.save_channel_focus(self.channel),
             None,
             f'SAVE_FOCUS_{self.channel}',
         )

@@ -78,7 +78,6 @@ _PINNED: dict[str, int] = {
     'RuntimeState.turret_config': 2,
     'ScopeCapabilities.has_firmware_stim': 3,
     'ScopeSession.clear_current_turret_objective': 1,
-    'ScopeSession.save_focus': 1,
     'ScopeSession.set_acceleration_limit_pct': 1,
     'ScopeSession.set_channel_stimulation': 6,
 }

@@ -605,7 +605,7 @@ def _z_saved_then_moved_away(session) -> float:
     saved = limits.min_um + (limits.max_um - limits.min_um) / 3
     motion.start_move_z(saved).result()
     session.save_bookmark(['Z'])
-    session.save_focus('BF')
+    session.save_channel_focus('BF')
     motion.start_move_z(saved + (limits.max_um - limits.min_um) / 3).result()
     return motion.get_current_position('Z')
 

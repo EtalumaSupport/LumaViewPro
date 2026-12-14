@@ -38,7 +38,7 @@ _KEEPERS = (
     (_SESSION, 'ScopeSession', 'plate_position_on', 'get_current_plate_position'),
     (_SESSION, 'ScopeSession', 'add_step', 'plate_position_on'),
     (_SESSION, 'ScopeSession', 'update_step', 'plate_position_on'),
-    (_SESSION, 'ScopeSession', 'save_focus', 'focus_z_um'),
+    (_SESSION, 'ScopeSession', 'save_channel_focus', 'focus_z_um'),
     (_SESSION, 'ScopeSession', 'save_all_bookmarks', 'focus_z_um'),
     (_SESSION, 'ScopeSession', 'apply_focus_to_channel_steps', 'focus_z_um'),
     (_RUNNER, 'ProtocolRunner', 'start_composite', 'plate_position_on'),

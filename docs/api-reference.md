@@ -462,6 +462,7 @@ Session things are its members; hardware is `scope`
 | [`retire_set_aside_settings`](#ScopeSession.retire_set_aside_settings) | Resolve the provisional-settings state: retire the file set aside. |
 | [`save_all_bookmarks`](#ScopeSession.save_all_bookmarks) | Save the live Z as the Z bookmark and as the focus of every channel this scope has. |
 | [`save_bookmark`](#ScopeSession.save_bookmark) | Save where the stage is on `axes` as the bookmark (the window's bookmark buttons). |
+| [`save_channel_focus`](#ScopeSession.save_channel_focus) | Save the live Z as `channel`'s focus; no protocol step changes. |
 | [`save_protocol`](#ScopeSession.save_protocol) | Write a protocol to a file, with this session's Layer Settings. |
 | [`scale_bar_enabled`](#ScopeSession.scale_bar_enabled) | Whether captures, and a window's live picture that asks, carry the scale bar, as `set_scale_bar_enabled` set it. |
 | [`select_labware`](#ScopeSession.select_labware) | Make `labware_id` the current plate. Returns the plate selected, as `labware_id` reads it. |
@@ -2898,6 +2899,47 @@ The values stored, as `bookmark` reads them; an axis not in `axes` is None.
 - 409: [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ScopeSession.save_channel_focus"></a>
+### `ScopeSession.save_channel_focus`
+
+```python
+def save_channel_focus(self, channel: str) -> float
+```
+
+Marks: enters: `guarded_write`.  
+Route: `POST /api/v1/save_channel_focus`.
+
+Save the live Z as `channel`'s focus; no protocol step changes.
+
+The channel's focus is where New builds each of the channel's steps.
+A step's Z is set by Add (the live Z), Change, Apply to Steps
+(`apply_focus_to_channel_steps`) or an autofocus scan, never by
+saving a focus.
+
+**Args**
+
+- `channel`: The channel whose focus is saved.
+
+**Returns**
+
+The Z stored as the channel's focus, in micrometers.
+
+**Raises**
+
+- `ProtocolRunRefusedError`: `'positions_unreachable'` -- this scope has no Z axis. Nothing is written.
+- `AxisStateUnknownError`: Z lost its reference. Nothing is written.
+- `AxisMovingError`: `'axis_moving'`, Z is moving, so its number is a place it is passing through. Nothing is written.
+- `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel.
+- `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope has no `channel`.
+- `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved. Nothing is written.
+
+**Outcomes by REST status**
+
+- 409: [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`positions_unreachable`](#reason-positions_unreachable); [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.save_protocol"></a>
 ### `ScopeSession.save_protocol`
@@ -17626,6 +17668,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/retire_set_aside_settings` | [`ScopeSession.retire_set_aside_settings`](#ScopeSession.retire_set_aside_settings) |
 | `POST` | `/api/v1/save_all_bookmarks` | [`ScopeSession.save_all_bookmarks`](#ScopeSession.save_all_bookmarks) |
 | `POST` | `/api/v1/save_bookmark` | [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark) |
+| `POST` | `/api/v1/save_channel_focus` | [`ScopeSession.save_channel_focus`](#ScopeSession.save_channel_focus) |
 | `POST` | `/api/v1/save_protocol` | [`ScopeSession.save_protocol`](#ScopeSession.save_protocol) |
 | `GET` | `/api/v1/scale_bar_enabled` | [`ScopeSession.scale_bar_enabled`](#ScopeSession.scale_bar_enabled) |
 | `PUT` | `/api/v1/scale_bar_enabled` | [`ScopeSession.set_scale_bar_enabled`](#ScopeSession.set_scale_bar_enabled) |

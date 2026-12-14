@@ -5,7 +5,7 @@ The Autofocus button wrote the Z its run chose straight into the GUI's
 settings dict, past the Session, with no check that the number was one this
 scope's Z could reach, though every new step of the layer is born at it.
 ``ScopeSession.set_channel_settings`` is the door for a caller holding a number;
-``save_focus`` and ``apply_focus_to_channel_steps`` write through the same
+``save_channel_focus`` and ``apply_focus_to_channel_steps`` write through the same
 path.
 """
 
@@ -95,8 +95,8 @@ def test_a_scope_with_no_z_refuses_a_focus(tmp_path):
         s.shutdown()
 
 
-def test_save_focus_and_apply_to_steps_write_through_the_one_path():
-    for member in ('save_focus', 'apply_focus_to_channel_steps'):
+def test_save_channel_focus_and_apply_to_steps_write_through_the_one_path():
+    for member in ('save_channel_focus', 'apply_focus_to_channel_steps'):
         node = find_def(
             'src/_lumascope/modules/scope_session.py', member, class_name='ScopeSession'
         )

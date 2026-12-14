@@ -80,7 +80,6 @@ RETIRED = {
     'channel_acquire': 'channel_settings().acquire',
     'set_channel_auto_gain': 'set_channel_settings(auto_gain=...)',
     'channel_auto_gain': 'channel_settings().auto_gain',
-    'save_channel_focus': 'set_channel_settings(focus_z_um=...)',
     'saved_focus_z_um': 'channel_settings().focus_z_um',
     'focus_z': 'focus_z_um',
     'jog_step': 'jog_step_um',

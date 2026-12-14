@@ -49,7 +49,9 @@ def _compile(method_name: str, globals_: dict):
 def _panel_with(protocol, selected_step):
     """A real AppContext whose Protocol panel holds ``protocol``; the session records the call."""
     panel = SimpleNamespace(_protocol=protocol, curr_step=selected_step, update_step_ui=MagicMock())
-    session = SimpleNamespace(save_focus=MagicMock(), apply_focus_to_channel_steps=MagicMock())
+    session = SimpleNamespace(
+        save_channel_focus=MagicMock(), apply_focus_to_channel_steps=MagicMock()
+    )
     ctx = AppContext(
         session=session,
         motion_settings=SimpleNamespace(ids={'protocol_settings_id': panel}),
@@ -76,7 +78,7 @@ def test_save_focus_hands_the_session_the_channel_alone():
 
     _compile('save_focus', globals_)(me)
 
-    session.save_focus.assert_called_once_with(LED0)
+    session.save_channel_focus.assert_called_once_with(LED0)
 
 
 def test_apply_focus_hands_the_session_the_panels_protocol():

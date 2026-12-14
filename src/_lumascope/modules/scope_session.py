@@ -4295,8 +4295,9 @@ class ScopeSession:
             label=label,
         )
 
+    @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def save_focus(self, channel: str) -> float:
+    def save_channel_focus(self, channel: str) -> float:
         """Save the live Z as ``channel``'s focus; no protocol step changes.
 
         The channel's focus is where New builds each of the channel's steps.
@@ -4323,7 +4324,7 @@ class ScopeSession:
                 could not be resolved. Nothing is written.
         """
         self.scope.channel_identity.refuse_unless_on_scope(
-            channel, 'save_focus', then='take a focus'
+            channel, 'save_channel_focus', then='take a focus'
         )
         z = self.scope.protocols.focus_z_um(then='save the focus')
         stored = self._store_channel_focus(channel, z)
