@@ -10,7 +10,9 @@
 #
 # SPI is the board's chips: the model module and the chip-select wiring the
 # board's settings (`sim_board.json`, in the working directory the port
-# gives the child) name. The model is built on the first transfer, and each
+# gives the child) name. The model is built on the first transfer, handed
+# the clock and a reader of the pins (an LED channel's current depends on
+# its enable pin), and each
 # transfer goes, as sent, to the chip whose select pin the firmware holds
 # low; the chip frames it. So one stub serves every board: GP1 is the XY
 # TMC5072 on the motor board and the DAC on the LED board.
@@ -174,7 +176,7 @@ def _the_board():
         with open('sim_board.json', encoding='utf-8') as f:
             sim = json.load(f)
         model = __import__(sim['model'])
-        _board = model.build(sim, time.ticks_us, time.ticks_diff)
+        _board = model.build(sim, time.ticks_us, time.ticks_diff, _pin_value)
         _oracle = bool(sim['oracle'])
         _chip_select = tuple((pin, name) for pin, name in sim['chip_select'])
     return _board

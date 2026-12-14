@@ -66,9 +66,11 @@ FAR_SWITCH_MM = {'X': 119.98, 'Y': 79.87}
 
 # Which chip sits behind which chip-select pin on each board, as its firmware
 # drives them: the motor firmware's XY_chip = Pin(1) and ZT_chip = Pin(5),
-# the LED firmware's chip = Pin(1) in front of its DAC.
+# the LED firmware's chip = Pin(1) in front of its DAC, and LED Controller
+# 3.0.7's adc_cs = Pin(9) in front of its AD7173-8, which the field firmware
+# never selects.
 MOTOR_CHIP_SELECT = ((1, 'XY'), (5, 'ZT'))
-LED_CHIP_SELECT = ((1, 'DAC'),)
+LED_CHIP_SELECT = ((1, 'DAC'), (9, 'ADC'))
 
 # The LED board's enable switch in front of each DAC channel, in channel
 # order: the LED firmware's enable_pins, of which the field firmware drives
@@ -340,6 +342,18 @@ class MotorBoardSpec:
 LED_DIALECT = 'field'
 
 
+def led_board_settings(timing: str, oracle: bool) -> dict:
+    """The simulated LED board's `sim_board.json`: its chips and their
+    wiring, as every LED board's firmware sees them, whoever starts it."""
+    return {
+        'model': 'led_board',
+        'chip_select': LED_CHIP_SELECT,
+        'enable_pins': LED_ENABLE_PINS,
+        'timing': timing,
+        'oracle': oracle,
+    }
+
+
 @dataclass(frozen=True)
 class LedBoardSpec:
     """The simulated LED board: which scope, which firmware, which clock."""
@@ -375,20 +389,14 @@ class LedBoardSpec:
 
     def image(self) -> BoardImage:
         runtime, files, firmware = _firmware('led', self.firmware, self.build)
-        files['sim_board.json'] = json.dumps(
-            {
-                'model': 'dac80508',
-                'chip_select': LED_CHIP_SELECT,
-                'enable_pins': LED_ENABLE_PINS,
-                'oracle': self.oracle,
-            }
-        ).encode()
+        files['sim_board.json'] = json.dumps(led_board_settings(self.timing, self.oracle)).encode()
         return BoardImage(
             runtime=runtime,
             files=files,
             module_path=_module_path(self.timing),
-            # No firmware detects a fault in its DAC, so there is none to
-            # inject: a fault no firmware reaction shows tests nothing.
+            # No firmware detects a fault in its DAC, and no LED build carried
+            # here reads its ADC, so there is none to inject: a fault no
+            # firmware reaction shows tests nothing.
             fault_targets=(),
             fault_names=(),
             label=f'[sim led {self.model} fw {firmware} {self.timing}]',

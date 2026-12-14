@@ -15,7 +15,8 @@
 # What each channel is driving is the model's state: whether its enable
 # switch is closed (the board's enable pin for that channel, high), whether
 # the channel is powered, and its code. The enable pins are GPIOs, not SPI,
-# so the model is told which pins they are and reads them when asked.
+# so the model is told which pins they are and reads them when asked. The
+# board it sits on, beside its ADC, is `led_board`.
 
 try:
     from collections.abc import Callable
@@ -42,9 +43,8 @@ SOFT_RESET = 0b1010
 _RESET = {CONFIG: 0, GAIN: 0}
 
 
-class Board:
-    """The LED board's one SPI chip, and the enable pin in front of each of
-    its channels."""
+class Dac:
+    """The DAC, and the enable pin in front of each of its channels."""
 
     def __init__(self, enable_pins: tuple) -> None:
         self.state_pins = tuple(enable_pins)
@@ -78,10 +78,3 @@ class Board:
                 for ch, pin in enumerate(self.state_pins)
             ]
         }
-
-
-def build(
-    sim: dict, ticks_us: 'Callable[[], int]', ticks_diff: 'Callable[[int, int], int]'
-) -> Board:
-    """The board's chips, as `machine` builds them at the first transfer."""
-    return Board(tuple(sim['enable_pins']))

@@ -590,10 +590,14 @@ class Board:
 
 
 def build(
-    sim: dict, ticks_us: 'Callable[[], int]', ticks_diff: 'Callable[[int, int], int]'
+    sim: dict,
+    ticks_us: 'Callable[[], int]',
+    ticks_diff: 'Callable[[int, int], int]',
+    pin_value: 'Callable[[int], int]',
 ) -> Board:
     """The board's chips, as `machine` builds them at the first transfer: from
-    the unit config the firmware itself reads at boot."""
+    the unit config the firmware itself reads at boot. The motor board's
+    chips read no pin, so `pin_value` goes unused."""
     with open('motorconfig.json', encoding='utf-8') as f:
         motorconfig = json.load(f)
     return Board(motorconfig, sim, ticks_us, ticks_diff)

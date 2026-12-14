@@ -45,7 +45,9 @@ from _lumascope.drivers.sim_wire.mp import tmc5072
 from tests.sim_wire_bench import FRESH, led_on_args
 
 sys.path.insert(0, str(pathlib.Path('src/_lumascope/drivers/sim_wire/mp').resolve()))
+import ad7173
 import dac80508
+import led_board
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 
 
@@ -180,7 +182,7 @@ def _code(channel, code):
 
 
 def _dac_booted():
-    dac = dac80508.Board(LED_ENABLE_PINS)
+    dac = dac80508.Dac(LED_ENABLE_PINS)
     for frame in (SOFT_RESET, CONFIG_6_7_DOWN, GAIN_1X):
         dac.datagram('DAC', frame)
     return dac
@@ -223,13 +225,210 @@ class TestTheDac:
 
     def test_a_frame_is_three_bytes_and_miso_answers_zeros(self):
         # The firmware only writes; nothing drives MISO back.
-        assert dac80508.Board(LED_ENABLE_PINS).datagram('DAC', bytes((0x05, 0x00, 0x0A))) == bytes(
-            3
-        )
+        assert dac80508.Dac(LED_ENABLE_PINS).datagram('DAC', bytes((0x05, 0x00, 0x0A))) == bytes(3)
 
     def test_a_transfer_that_is_not_a_dac_frame_is_refused(self):
         with pytest.raises(ValueError, match='3-byte'):
-            dac80508.Board(LED_ENABLE_PINS).datagram('DAC', bytes(5))
+            dac80508.Dac(LED_ENABLE_PINS).datagram('DAC', bytes(5))
+
+
+class _Clock:
+    """A microsecond clock a test moves."""
+
+    def __init__(self):
+        self.now = 0
+
+    def ticks_us(self):
+        return self.now
+
+    @staticmethod
+    def ticks_diff(a, b):
+        return a - b
+
+
+def _adc(input_volts, timing='instant', clock=None):
+    clock = clock or _Clock()
+    return ad7173.Chip(
+        ad7173.DEVICE_ID, input_volts, 5.0, timing == 'instant', clock.ticks_us, clock.ticks_diff
+    )
+
+
+def _write(adc, register, value):
+    size = ad7173.SIZES[register]
+    adc.datagram(bytes((register,)) + value.to_bytes(size, 'big'))
+
+
+def _read(adc, register):
+    size = ad7173.SIZES[register] + (
+        1 if register == ad7173.DATA and adc.regs[ad7173.IFMODE] & ad7173.DATA_STAT else 0
+    )
+    out = adc.datagram(bytes((ad7173.READ | register,)) + bytes(size))
+    return int.from_bytes(out[1:], 'big')
+
+
+# 3.0.7's setup: AVDD1 reference, bipolar, every buffer on.
+_SETUP_AVDD1_BIPOLAR = 0x1000 | 0x0C00 | 0x0300 | 0x30
+_SETUP_INTERNAL_UNIPOLAR = 0x0300 | 0x20
+
+
+def _one_channel(adc, ain, setup=_SETUP_AVDD1_BIPOLAR, negative=16):
+    """Every channel register off but channel 0, set to one input against
+    another through setup 0, then a single conversion started."""
+    _write(adc, ad7173.SETUPCON0, setup)
+    for n in range(16):
+        _write(adc, ad7173.CH0 + n, 0)
+    _write(adc, ad7173.CH0, ad7173.CH_EN | ain << 5 | negative)
+    _write(adc, ad7173.ADCMODE, ad7173.MODE_SINGLE << 4)
+
+
+class TestTheAdc:
+    def test_the_id_register_reads_the_device_id(self):
+        assert _read(_adc(lambda ain: 0.0), ad7173.ID) == ad7173.DEVICE_ID
+
+    def test_a_single_conversion_codes_its_input_against_the_negative_one_and_states_its_channel(
+        self,
+    ):
+        """Bipolar against AVDD1: 0x800000 at no difference, a full 2**23 a
+        reference. Unipolar against the internal 2.5 V: 2**24 a reference.
+        The status byte names channel 0 with RDY low; reading DATA raises
+        RDY again."""
+        volts = {3: 2.5, 16: 1.25}
+        codes = []
+        for setup in (_SETUP_AVDD1_BIPOLAR, _SETUP_INTERNAL_UNIPOLAR):
+            adc = _adc(volts.get)
+            _one_channel(adc, 3, setup)
+            assert _read(adc, ad7173.STATUS) == 0
+            codes.append(_read(adc, ad7173.DATA))
+            assert _read(adc, ad7173.STATUS) & ad7173.RDY
+        assert codes == [0x800000 + 0x800000 // 4, 0x800000]
+
+    def test_in_realistic_timing_rdy_falls_only_once_the_conversion_time_has_passed(self):
+        clock = _Clock()
+        adc = _adc({0: 1.0, 16: 1.0}.get, 'realistic', clock)
+        _one_channel(adc, 0)
+        clock.now = ad7173.CONVERSION_US - 1
+        assert _read(adc, ad7173.STATUS) & ad7173.RDY
+        clock.now = ad7173.CONVERSION_US
+        assert not _read(adc, ad7173.STATUS) & ad7173.RDY
+
+    def test_an_input_past_the_code_range_is_clamped_with_the_error_flag(self):
+        adc = _adc({0: 5.0, 16: -1.0}.get)
+        _one_channel(adc, 0)
+        assert _read(adc, ad7173.STATUS) == ad7173.ADC_ERROR
+        assert _read(adc, ad7173.DATA) == ad7173.CODE_MAX
+
+    def test_data_stat_appends_the_status_byte_to_data(self):
+        adc = _adc({0: 1.0, 16: 1.0}.get)
+        _write(adc, ad7173.IFMODE, ad7173.DATA_STAT)
+        _one_channel(adc, 0)
+        assert _read(adc, ad7173.DATA) == 0x800000 << 8
+
+    def test_each_fault_shows_in_the_status_byte(self):
+        """never_ready: RDY stays high; error_flag: a conversion in range
+        completes with the error flag."""
+        status = {}
+        for fault in ad7173.FAULTS:
+            adc = _adc({0: 1.0, 16: 1.0}.get)
+            adc.set_fault(fault, True)
+            _one_channel(adc, 0)
+            status[fault] = _read(adc, ad7173.STATUS)
+        assert status == {ad7173.NEVER_READY: ad7173.RDY, ad7173.ERROR_FLAG: ad7173.ADC_ERROR}
+
+    def test_a_reset_returns_the_registers_and_drops_the_conversion(self):
+        adc = _adc(lambda ain: 0.0)
+        adc.set_fault(ad7173.NEVER_READY, True)
+        _one_channel(adc, 0)
+        adc.datagram(bytes([0xFF] * ad7173.RESET_BYTES))
+        assert (_read(adc, ad7173.STATUS), _read(adc, ad7173.CH0), adc.converting) == (
+            ad7173.RDY,
+            ad7173.CH_EN,
+            None,
+        )
+
+    def test_a_write_is_reported_as_the_register_write_it_makes_and_a_read_or_reset_as_none(self):
+        adc = _adc(lambda ain: 0.0)
+        assert [
+            adc.written(bytes((ad7173.CH0 + 2, 0x81, 0xD0))),
+            adc.written(bytes((ad7173.READ | ad7173.ID, 0, 0))),
+            adc.written(bytes([0xFF] * ad7173.RESET_BYTES)),
+        ] == [(None, ad7173.CH0 + 2, 0x81D0), None, None]
+
+    def test_a_transfer_that_is_not_one_whole_access_is_refused(self):
+        refused = {}
+        frames = {
+            'WEN high': bytes((0x80 | ad7173.ID | ad7173.READ, 0, 0)),
+            'too short': bytes((ad7173.READ | ad7173.DATA, 0)),
+            'no such register': bytes((0x05, 0, 0)),
+            'read-only': bytes((ad7173.ID, 0x12, 0x34)),
+        }
+        for name, frame in frames.items():
+            with pytest.raises(ValueError) as caught:
+                _adc(lambda ain: 0.0).datagram(frame)
+            refused[name] = str(caught.value)
+        assert 'WEN' in refused['WEN high']
+        assert '2-byte transfer' in refused['too short']
+        assert 'is not one of' in refused['no such register']
+        assert 'read-only' in refused['read-only']
+
+    def test_a_single_conversion_of_two_enabled_channels_is_refused(self):
+        adc = _adc(lambda ain: 0.0)
+        _write(adc, ad7173.CH0 + 1, ad7173.CH_EN)
+        with pytest.raises(ValueError, match=r'channels \[0, 1\] enabled'):
+            _write(adc, ad7173.ADCMODE, ad7173.MODE_SINGLE << 4)
+
+
+def _board(high=LED_ENABLE_PINS):
+    clock = _Clock()
+    board = led_board.Board(
+        {'enable_pins': LED_ENABLE_PINS, 'timing': 'instant'},
+        clock.ticks_us,
+        clock.ticks_diff,
+        _pins(high=set(high)),
+    )
+    for frame in (SOFT_RESET, bytes((0x03, 0x04, 0x00)), GAIN_1X):
+        board.datagram('DAC', frame)
+    return board
+
+
+def _sense_code(board, channel):
+    _one_channel(board.adc, led_board.SENSE_INPUTS[channel])
+    return _read(board.adc, ad7173.DATA)
+
+
+def _bipolar(volts):
+    return round((volts - led_board.AIN16_V) / 5.0 * 0x800000 + 0x800000)
+
+
+class TestTheSenseInputs:
+    def test_a_lit_channels_sense_input_reads_its_drive_by_the_nominal_and_3_0_7s_conversion(self):
+        """Channel 3 at the nominal's code for 100 mA reads 100 mA's sense
+        voltage; channel 2, dark, reads the conversion's baseline."""
+        board = _board()
+        board.datagram('DAC', _code(3, 890 + 6094))
+        ma = 6094 / 60.936
+        assert (_sense_code(board, 3), _sense_code(board, 2)) == (
+            _bipolar(ma * 0.00684 - 0.085),
+            _bipolar(-0.085),
+        )
+
+    def test_a_channel_with_its_enable_pin_low_drives_nothing_whatever_its_code(self):
+        board = _board(high=())
+        board.datagram('DAC', _code(3, 890 + 6094))
+        assert _sense_code(board, 3) == _bipolar(-0.085)
+
+    def test_a_cathode_reads_ain16_so_its_code_is_the_bipolar_zero(self):
+        board = _board()
+        board.datagram('DAC', _code(3, 890 + 6094))
+        _one_channel(board.adc, led_board.CATHODE_INPUTS[3])
+        assert _read(board.adc, ad7173.DATA) == 0x800000
+
+    def test_a_fault_is_the_adcs_and_no_other_chips(self):
+        board = _board()
+        board.set_fault(led_board.ADC, ad7173.NEVER_READY, True)
+        with pytest.raises(ValueError, match='unknown fault target'):
+            board.set_fault(led_board.DAC, ad7173.NEVER_READY, True)
+        _one_channel(board.adc, 0)
+        assert _read(board.adc, ad7173.STATUS) == ad7173.RDY
 
 
 @pytest.mark.firmware_tier
