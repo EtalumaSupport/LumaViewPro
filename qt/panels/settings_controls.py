@@ -79,14 +79,45 @@ RECORDING_FORMAT_LABELS = {
     RecordingFormat.HYPERSTACK: 'Hyperstack',
 }
 
-# The image mode picker's labels. The mode is set through the camera's
-# member, not as a row, so these are read by the panel itself.
-IMAGE_MODE_LABELS = {
-    ImageMode.EIGHT_BIT: '8-bit',
-    ImageMode.SCIENTIFIC: 'Scientific (full depth)',
-    ImageMode.SCALED: 'Scaled (full depth)',
-    ImageMode.FALSE_COLOR_RGB: 'RGB (full depth)',
-}
+
+def _named_depth(full_depth_bits: int | None) -> str | None:
+    """``'12-bit'`` where a full-depth mode keeps more than 8 bits, else None.
+
+    On an 8-bit camera "Scientific (8-bit)" beside "8-bit" would read as the
+    same choice; what a full-depth mode adds there is a sum's or a binned
+    frame's range, which the tip says.
+    """
+    if full_depth_bits is None or full_depth_bits <= 8:
+        return None
+    return f'{full_depth_bits}-bit'
+
+
+def image_mode_labels(full_depth_bits: int | None) -> dict[ImageMode, str]:
+    """The image mode picker's labels, for a camera whose full-depth modes keep ``full_depth_bits``.
+
+    ``full_depth_bits`` is ``ScopeCapabilities.camera_full_depth_bits``. The
+    mode is set through the camera's member, not as a row, so these are
+    read by the panel itself.
+    """
+    depth = _named_depth(full_depth_bits) or 'full depth'
+    return {
+        ImageMode.EIGHT_BIT: '8-bit',
+        ImageMode.SCIENTIFIC: f'Scientific ({depth})',
+        ImageMode.SCALED: f'Scaled ({depth})',
+        ImageMode.FALSE_COLOR_RGB: f'RGB ({depth})',
+    }
+
+
+def image_mode_tip(full_depth_bits: int | None) -> str:
+    """The image mode picker's tip, naming the depth a full-depth mode keeps as its labels do."""
+    depth = _named_depth(full_depth_bits)
+    kept = f"the camera's {depth} pixels" if depth else 'the pixel depth the camera delivers'
+    return (
+        'How images are saved: 8-bit; or at full depth, keeping\n'
+        f'{kept} (more for a sum or a binned frame):\n'
+        'scientific (right-aligned, dark in Windows), scaled\n'
+        '(bright everywhere) or RGB (false color).'
+    )
 
 
 def _label_of(labels: dict) -> Callable[[object], str]:

@@ -47,12 +47,13 @@ from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
 from qt.panels import Panel, PanelContext
 from qt.panels.settings_controls import (
-    IMAGE_MODE_LABELS,
     LIVE_IMAGE_FORMAT,
     SEQUENCED_IMAGE_FORMAT,
     SHOW_TOOLTIPS,
     VIDEO_RECORDING_FORMAT,
     SettingRows,
+    image_mode_labels,
+    image_mode_tip,
     show_row,
 )
 from qt.panels.rows import narrow, section_box
@@ -180,6 +181,11 @@ class MicroscopeSettingsPanel(Panel):
         # Values each picker's items stand for, in item order.
         self._binning_labels: list[str] = []
         self._mode_values: list[str] = []
+        # Capabilities are set once, at the scope's construction, so the
+        # depth the labels name is read once.
+        full_depth_bits = self.session.scope.capabilities.camera_full_depth_bits
+        self._mode_labels = image_mode_labels(full_depth_bits)
+        self._mode_tip = image_mode_tip(full_depth_bits)
         self._advanced = None
         self._support = SupportActions(self.session, self)
 
@@ -287,9 +293,7 @@ class MicroscopeSettingsPanel(Panel):
         form.addRow(
             self._tip(
                 QLabel('Image mode'),
-                'How images are saved: 8-bit; or at full depth, keeping the\n'
-                'pixel depth the camera delivers: scientific (right-aligned,\n'
-                'dark in Windows), scaled (bright everywhere) or RGB (false color).',
+                self._mode_tip,
             ),
             self._image_mode,
         )
@@ -435,7 +439,7 @@ class MicroscopeSettingsPanel(Panel):
 
     def _image_mode_picked(self, index: int) -> None:
         mode = self._mode_values[index]
-        gui_logger.select('IMAGE_MODE', IMAGE_MODE_LABELS.get(mode, mode))
+        gui_logger.select('IMAGE_MODE', self._mode_labels.get(mode, mode))
         camera = self.session.scope.camera
         gui_request.submit_reported(
             lambda: camera.set_image_mode(mode),
@@ -573,7 +577,7 @@ class MicroscopeSettingsPanel(Panel):
         if values != self._mode_values:
             self._mode_values = values
             self._image_mode.clear()
-            self._image_mode.addItems([IMAGE_MODE_LABELS.get(value, value) for value in values])
+            self._image_mode.addItems([self._mode_labels.get(value, value) for value in values])
         self._image_mode.setCurrentIndex(values.index(stored))
 
     def started(self) -> None:

@@ -528,3 +528,47 @@ def test_the_scale_bar_is_under_display_before_the_crosshairs(session):
     finally:
         panel.close_panel()
         window.close()
+
+
+def test_the_image_modes_name_the_depth_the_api_states_a_full_depth_mode_keeps(session):
+    """The image mode picker names the depth ``camera_full_depth_bits`` states (Eric, gui 57 and 59).
+
+    The simulated camera's full-depth modes keep 12 bits, so its labels say
+    12-bit, read from the API rather than written into the panel.
+    """
+    app, session = session
+    from _lumascope.modules.image_mode import available_modes
+
+    assert session.scope.capabilities.camera_full_depth_bits == 12
+    panel, window = _panel(session, _LiveViewStandIn())
+    try:
+        app.processEvents()
+        shown = [panel._image_mode.itemText(i) for i in range(panel._image_mode.count())]
+        assert shown[: len(available_modes())] == [
+            '8-bit',
+            'Scientific (12-bit)',
+            'Scaled (12-bit)',
+            'RGB (12-bit)',
+        ]
+    finally:
+        panel.close_panel()
+        window.close()
+
+
+def test_a_full_depth_label_names_its_depth_only_past_8_bits():
+    """12 bits is named; 8 (a Classic's) or an unknown depth keeps "(full depth)" (Eric's Q2 A, gui 59).
+
+    "Scientific (8-bit)" beside "8-bit" would read as the same choice.
+    """
+    from _lumascope.modules.image_mode import ImageMode
+    from qt.panels.settings_controls import image_mode_labels, image_mode_tip
+
+    cases = {12: '12-bit', 8: 'full depth', None: 'full depth'}
+    wrong = {
+        bits: image_mode_labels(bits)[ImageMode.SCIENTIFIC]
+        for bits, depth in cases.items()
+        if image_mode_labels(bits)[ImageMode.SCIENTIFIC] != f'Scientific ({depth})'
+    }
+    assert wrong == {}
+    assert "camera's 12-bit pixels" in image_mode_tip(12)
+    assert '8-bit pixels' not in image_mode_tip(8)
