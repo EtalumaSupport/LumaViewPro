@@ -139,9 +139,11 @@ The detail is [concepts.md](guide/concepts.md).
 
 ## The map
 
-A first program: run [`first_still.py`](api_examples/first_still.py) on the
-simulator, as [its README](api_examples/README.md) says, and change it from
-there. For every task, read four sections of [concepts.md](guide/concepts.md)
+New to LumaViewPro's API: [getting-started.md](guide/getting-started.md)
+installs it from source, checks the install, and runs your client (Python,
+`curl` or MATLAB) on a simulated scope, then on a real one. A first program:
+run [`first_still.py`](api_examples/first_still.py) on the simulator, as
+[its README](api_examples/README.md) says, and change it from there. For every task, read four sections of [concepts.md](guide/concepts.md)
 first: [Words this guide uses](guide/concepts.md#words-this-guide-uses),
 [Outcomes](guide/concepts.md#outcomes),
 [Bringing a session up](guide/concepts.md#bringing-a-session-up) and
@@ -158,6 +160,7 @@ for MATLAB; its [README](api_examples/README.md) says how to run them.
 
 | Task | Start from | Example | Read |
 |---|---|---|---|
+| Install from source and check it; serve a simulated scope or a real one, and run a client against it | the install script; `python -m lumascope.rest` | `first_still` | [getting-started.md](guide/getting-started.md) |
 | Bring a session up; read and write its settings | `ScopeSession.create` (`simulate=True` for the simulator), `session.startup_motion()`, `session.set_setting` | `first_still` | [concepts.md](guide/concepts.md), [python.md](guide/python.md), [rest.md](guide/rest.md) |
 | Move the stage, the focus or the turret, by stage position or on the plate | `scope.motion`'s `home`, `move_z`, `move_xy`, `move_to_well`, `move_turret`, which wait, in-process; over REST their `start_` forms (`start_home`, `start_move_z`, `start_move_xy`, `start_move_to_well`, `start_move_turret`), read as jobs; `scope.motion.axis_limits` bounds every move | `motion` | [motion.md](guide/motion.md) |
 | Light a channel; set the camera | `session.show_channel`, the channel a capture is named for; `scope.illumination.led_on`, `leds_off`; `session.set_channel_settings`; `scope.camera.set_exposure_ms`, `set_gain_db` | `channel_settings` | [light-and-camera.md](guide/light-and-camera.md) |
