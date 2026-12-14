@@ -347,6 +347,7 @@ class Walk:
             # A picture of a control the screen does not show is a picture of
             # something else, so it is refused where a press would be.
             widget = self._resolve(step['path'])
+            _move_the_mouse_to(*widget.to_window(*widget.center))
             self._check_reachable(widget, step['path'])
             yield from _until_drawers_settle(widget, step['path'])
         yield 0
@@ -361,6 +362,10 @@ class Walk:
                     )
             if not _wholly_in_window(widget):
                 raise WalkStepError(f'{step["path"]} is not wholly inside the window')
+        else:
+            # The window as a person using it sees it: what shows only while
+            # the mouse moves (the camera toolbar) is shown.
+            _move_the_mouse_to(*Window.mouse_pos)
         if not self._picture(path, widget):
             raise WalkStepError(f'the window picture {step["name"]!r} was not written')
 
@@ -497,6 +502,9 @@ class Walk:
         answer step (``answering``) is told False and answers the new popup;
         any other step stops.
         """
+        # A person brings the mouse to a control before pressing it, and what
+        # shows only while the mouse moves (the camera toolbar) shows then.
+        _move_the_mouse_to(*target.to_window(*target.center))
         self._check_usable(target, path)
         yield from _until_drawers_settle(target, path)
         # A popup fading out after its dismiss still takes every touch until
@@ -542,6 +550,17 @@ class Walk:
 def _stop_the_app() -> None:
     """Stop the app as a platform quit does: its ``on_stop`` closes the session."""
     App.get_running_app().stop()
+
+
+def _move_the_mouse_to(x: float, y: float) -> None:
+    """Move the window's mouse to ``(x, y)``, as a person's hand does: always a move.
+
+    A property set to the value it holds dispatches nothing, so a mouse
+    already at the point is first moved off it by a pixel.
+    """
+    if tuple(Window.mouse_pos) == (x, y):
+        Window.mouse_pos = (x + 1, y)
+    Window.mouse_pos = (x, y)
 
 
 def _describe(step: dict) -> str:

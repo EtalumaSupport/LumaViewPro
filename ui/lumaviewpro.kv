@@ -290,6 +290,7 @@
 
     # Camera Controls
     # ------------------------------
+    # Shown while the mouse moves, hidden once it rests (MainDisplay.toolbar_shown).
     BoxLayout:
         id: toolbar_id
         orientation: 'horizontal'
@@ -405,7 +406,8 @@
         # is declared after them. Declared after the homing banner too, so
         # nothing draws over it. Never locked: it is the control a run, a
         # home or a recording leaves live. Shown only on a scope with a
-        # motorised axis. A stop-sign octagon, flat side up.
+        # motorised axis: with the row, and on its own while lit, when the
+        # rest of the row hides. A stop-sign octagon, flat side up.
         Widget:
             size_hint: None, None
             size: '30dp', '40dp'
@@ -421,7 +423,7 @@
             background_color: 0, 0, 0, 0
             size_hint: None, None
             size: '40dp', '40dp'
-            opacity: 1 if root.stage_has_motors else 0
+            opacity: 1 if root.stage_has_motors and (root.toolbar_shown or root.something_to_stop) else 0
             # Grayed while the Session says a press has nothing to stop;
             # never pressable where it is not shown.
             disabled: not (root.stage_has_motors and root.something_to_stop)

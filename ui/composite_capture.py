@@ -122,6 +122,11 @@ class CompositeCapture(FloatLayout):
             _start, self._composite_request_done, 'COMPOSITE_CAPTURE', lane=_app_ctx.ctx.worker_pool
         )
 
+    def composite_live(self) -> bool:
+        """Whether the composite this button started is still running, as the engine says."""
+        run = self._composite_run
+        return run is not None and run.progress().is_live
+
     def _composite_request_done(self):
         self.composite_pending = False
         self.draw_composite_button()
@@ -138,8 +143,7 @@ class CompositeCapture(FloatLayout):
         """
         ctx = _app_ctx.ctx
         self.composite_held = ctx.session.held_by_other(self._composite_run)
-        run = self._composite_run
-        live = run is not None and run.progress().is_live
+        live = self.composite_live()
         self.ids['composite_btn'].state = 'down' if live else 'normal'
         gui_logger.display(
             'COMPOSITE_BUTTON', f'{"Stop" if live else "Composite"} held={self.composite_held}'
