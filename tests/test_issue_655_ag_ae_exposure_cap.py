@@ -14,8 +14,8 @@ Fix
 ---
 AG/AE gets its own per-channel-class exposure ceiling, separate from
 the manual exposure-slider limits:
-  transmitted (BF/PC/DF) = 50 ms, fluorescence = 200 ms,
-  luminescence = 1000 ms.
+  transmitted (BF/PC/DF) = 50 ms, fluorescence = 200 ms; luminescence
+  offers no auto-gain, so it has no ceiling.
 The ceilings ship in settings['auto_gain']['max_exposure_ms'][<class>], set per
 install there; AutoGainSettings.for_channel takes a layer's from that
 map, and the ceiling is plumbed down to the driver, which
@@ -57,8 +57,8 @@ PYLON_SRC = REPO / 'src/_lumascope/drivers' / 'pyloncamera.py'
 
 
 def test_the_shipped_ceilings_per_channel_class():
-    """Transmitted 50 ms, fluorescence 200 ms, luminescence 1000 ms, from
-    the shipped settings, the one store of the ceilings."""
+    """Transmitted 50 ms, fluorescence 200 ms, from the shipped settings,
+    the one store of the ceilings."""
     shipped = json.loads((REPO / 'data' / 'settings.json').read_text())['auto_gain']
     expected = {
         'BF': 50.0,
@@ -67,7 +67,6 @@ def test_the_shipped_ceilings_per_channel_class():
         LED0: 200.0,
         LED1: 200.0,
         LED2: 200.0,
-        'Lumi': 1000.0,
     }
     for layer, cap in expected.items():
         assert AutoGainSettings.for_channel(layer, shipped).max_exposure_ms == cap, (
@@ -84,18 +83,13 @@ def _stored_with_ceilings(ceilings):
 def test_each_layer_takes_its_class_from_the_map():
     """The composition answers each layer with its class's entry of the
     stored ceilings."""
-    stored = _stored_with_ceilings(
-        {'transmitted': 11.0, 'fluorescence': 123.0, 'luminescence': 456.0}
-    )
+    stored = _stored_with_ceilings({'transmitted': 11.0, 'fluorescence': 123.0})
     assert AutoGainSettings.for_channel('BF', stored).max_exposure_ms == 11.0
     assert AutoGainSettings.for_channel(LED2, stored).max_exposure_ms == 123.0
-    assert AutoGainSettings.for_channel('Lumi', stored).max_exposure_ms == 456.0
 
 
 def test_unknown_layer_takes_the_fluorescence_cap():
-    stored = _stored_with_ceilings(
-        {'transmitted': 11.0, 'fluorescence': 123.0, 'luminescence': 456.0}
-    )
+    stored = _stored_with_ceilings({'transmitted': 11.0, 'fluorescence': 123.0})
     assert AutoGainSettings.for_channel('Nonexistent', stored).max_exposure_ms == 123.0
 
 
@@ -232,7 +226,6 @@ def test_a_run_arms_the_camera_at_the_ceiling_the_settings_hold(tmp_path, monkey
             ag_ae_max_exposure_ms={
                 'transmitted': 50.0,
                 'fluorescence': 123.0,
-                'luminescence': 1000.0,
             },
         ),
         simulate=True,

@@ -48,8 +48,8 @@ def session(tmp_path_factory):
 def test_a_nested_setting_is_written(session):
     session.set_setting('video.max_fps', 25)
     assert session.settings['video']['max_fps'] == 25
-    session.set_channel_settings('BF', frames_summed=3)
-    assert session.settings['BF']['frames_summed'] == 3
+    session.set_channel_settings(LED0, frames_summed=3)
+    assert session.settings[LED0]['frames_summed'] == 3
 
 
 def test_a_leaf_with_no_shipped_value_takes_the_kind_it_holds_when_set(session):
@@ -399,13 +399,13 @@ def test_a_write_into_the_live_settings_raises_at_any_depth_and_changes_nothing(
 
 
 def test_a_copy_of_the_live_settings_is_a_plain_dict_its_holder_may_edit(session):
-    session.set_channel_settings('BF', frames_summed=2)
+    session.set_channel_settings(LED0, frames_summed=2)
 
-    copied = copy.deepcopy(session.settings['BF'])
+    copied = copy.deepcopy(session.settings[LED0])
     copied['frames_summed'] = 7
 
     assert type(copied) is dict
-    assert session.channel_settings('BF').frames_summed == 2
+    assert session.channel_settings(LED0).frames_summed == 2
 
 
 def test_a_write_into_a_channel_config_changes_no_setting(session):

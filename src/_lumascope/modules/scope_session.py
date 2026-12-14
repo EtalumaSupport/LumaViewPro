@@ -51,7 +51,11 @@ from _lumascope.modules import (
     wall_time,
     windows_update,
 )
-from _lumascope.modules.channel_record import ChannelSliders, refuse_unknown_channel
+from _lumascope.modules.channel_record import (
+    ChannelSliders,
+    offered_or_off,
+    refuse_unknown_channel,
+)
 from _lumascope.modules.composition import COMPOSED_BY_CREATE, refuse_unless_composed
 from _lumascope.modules.activity_claim import (
     SCOPE_HOLDING_KINDS,
@@ -3341,9 +3345,9 @@ class ScopeSession:
 
         The protocol comes back with no unsaved changes, its file this one
         (``Protocol.has_unsaved_changes``, ``Protocol.file_path``), unless
-        it turned on a control its channel does not offer (False Color on
-        transmitted light): that control is
-        turned off and told once (``'protocol_controls_not_offered'``), and
+        it turned on a control its channel does not offer (False Color or
+        Sum on transmitted light, auto-gain on luminescence): that control
+        is turned off and told once (``'protocol_controls_not_offered'``), and
         the protocol reads as changed, so a save keeps it so.
 
         Args:
@@ -3479,7 +3483,7 @@ class ScopeSession:
         (not in ``common_utils.get_channels()``), or this scope does not have,
         is logged and dropped. A value for a control its channel does not
         offer is left out: the protocol's load turned it off
-        (``ProtocolAPI.load_protocol``).
+        (``load_protocol``).
 
         Every row is judged before any is stored, and is written as any
         channel write is: the shown channel's row is on the camera, and on
@@ -3723,9 +3727,9 @@ class ScopeSession:
                 stored auto-gain range has its minimum gain above its
                 maximum.
             SettingRefusedError: ``'not_offered'``, a field this channel
-                does not carry, a control it does not offer (False Color on
-                transmitted light), its read
-                None; ``'wrong_kind'`` or ``'out_of_range'``, a value
+                does not carry, a control it does not offer (False Color or
+                a Sum on transmitted light, auto-gain on luminescence), its
+                read None; ``'wrong_kind'`` or ``'out_of_range'``, a value
                 its setting does not take, a focus that is not finite among
                 them. The sentence names the field as it was passed
                 (``Ex405's composite_brightness_threshold_pct``); ``path``
@@ -3932,6 +3936,10 @@ class ScopeSession:
             frames_summed: How many frames are summed into the image; above
                 100, 100 are, the record's ``frames_summed`` says 100, and the
                 capture, once taken, reports one ``'value_clamped'`` notice.
+                Above 1 only under a channel that sums, the one named or, with
+                none named, the one the camera holds: fluorescence and
+                luminescence sum, transmitted light does not (its
+                ``channel_settings`` read ``frames_summed`` None).
             sum_delay_s: The wait, in seconds, between summed frames.
             exposed_after_call: True keeps only a frame exposed after this
                 call, for a caller that changed what the camera sees outside
@@ -3945,7 +3953,8 @@ class ScopeSession:
         Raises:
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a
                 channel; ``'out_of_range'``, ``frames_summed`` is not a whole number
-                of at least 1; ``'not_a_number'`` or ``'out_of_range'``, a time is not a wait
+                of at least 1; ``'not_offered'``, it is above 1 under a channel
+                that does not sum (``offered`` ``(1,)``); ``'not_a_number'`` or ``'out_of_range'``, a time is not a wait
                 from 0 to 30 days, or the wait for the capture
                 and every frame of its sum together is longer. Nothing is
                 captured.
@@ -5937,7 +5946,7 @@ class ScopeSession:
     def _a_bound_the_shown_camera_takes(self, path: str) -> bool:
         """Whether ``path`` is an auto-gain bound, which the camera takes while the shown channel is on auto-gain."""
         with self.settings_lock:
-            auto_gain = self._settings[self._shown_channel]['auto_gain']
+            auto_gain = offered_or_off(self._settings[self._shown_channel], 'auto_gain')
         return auto_gain and (path == 'auto_gain' or path.startswith('auto_gain.'))
 
     def _offered_fields(
@@ -5947,7 +5956,7 @@ class ScopeSession:
 
         A protocol step and a Layer Settings row hold a column for every
         control on every channel; the protocol's load turned each one its
-        channel does not offer off (``ProtocolAPI.load_protocol``), so
+        channel does not offer off (``load_protocol``), so
         leaving it out changes nothing the channel does. A caller naming
         its fields is refused one instead (``_refuse_fields_not_offered``).
         """
@@ -5967,7 +5976,8 @@ class ScopeSession:
         The channel's block is the statement of what it offers, the
         template's, which the load holds it to
         (``settings_init.prepare_loaded``): stimulation on a channel that
-        does not stimulate, False Color on transmitted light.
+        does not stimulate, False Color or a Sum on transmitted light,
+        auto-gain on luminescence.
 
         Raises:
             SettingRefusedError: ``'not_offered'``, naming the first such

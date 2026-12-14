@@ -32,6 +32,7 @@ from _lumascope.modules.lumascope_api._constants import ACCELERATION_PCT_MAX
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.settings_paths import _leaf_paths
 from tests.settings_fixtures import complete_settings, shipped_template
+from tests.stock_channels import LED0
 
 TEMPLATE = pathlib.Path(__file__).resolve().parents[1] / 'data' / 'settings.json'
 LOGGER = logging.getLogger(__name__)
@@ -79,8 +80,8 @@ def test_a_hand_dict_comes_up_with_every_template_key_and_is_told_nothing(tmp_pa
         ('motion.acceleration_max_pct', ACCELERATION_PCT_MAX + 400, 'out_of_range'),
         # A fraction where a whole number is held is the wrong kind of number.
         ('motion.acceleration_max_pct', 62.5, 'wrong_kind'),
-        ('BF.frames_summed', 2.5, 'wrong_kind'),
-        ('BF.frames_summed', 0, 'out_of_range'),
+        (f'{LED0}.frames_summed', 2.5, 'wrong_kind'),
+        (f'{LED0}.frames_summed', 0, 'out_of_range'),
         # A number setting given anything but a finite number.
         ('motion.acceleration_max_pct', '50', 'not_a_number'),
         ('motion.acceleration_max_pct', None, 'not_a_number'),
@@ -219,11 +220,14 @@ def test_a_count_written_as_a_whole_float_is_stored_as_an_int_and_captured(tmp_p
     rather than refusing a float count.
     """
     session = ScopeSession.create(
-        complete_settings(live_folder=str(tmp_path), BF={'frames_summed': 2.0}), simulate=True
+        complete_settings(live_folder=str(tmp_path), **{LED0: {'frames_summed': 2.0}}),
+        simulate=True,
     )
     try:
-        stored = session.settings['BF']['frames_summed']
+        stored = session.settings[LED0]['frames_summed']
         assert (stored, type(stored)) == (2, int)
+        # Under a channel that sums.
+        session.show_channel(LED0)
         record = session.capture_still(
             frames_summed=stored, force_to_8bit=False, accept_dark=True, timeout_s=2.0
         ).record

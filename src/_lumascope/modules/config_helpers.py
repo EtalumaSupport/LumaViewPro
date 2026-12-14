@@ -30,6 +30,7 @@ from _lumascope.modules.channel_record import (
     ChannelSliders,
     Modality,
     SliderSpan,
+    offered_or_off,
     release_channel,
 )
 from _lumascope.modules.labware_loader import WellPlateLoader
@@ -106,15 +107,16 @@ def get_channel_configs(settings: dict, specific_channels: list | None = None) -
         video_duration_s = channel_config['video_duration_s']
 
         autofocus = channel_config['autofocus']
-        # A transmitted channel offers no False Color, so its block carries
-        # none and its steps are built with it off.
-        false_color = 'false_color' in channel_config and channel_config['false_color']
+        # A control the channel does not offer is not in its block, and its
+        # steps are built with it off: False Color and Sum on transmitted
+        # light, auto-gain on luminescence.
+        false_color = offered_or_off(channel_config, 'false_color')
         illumination = round(
             channel_config['illumination_ma'], common_utils.max_decimal_precision('illumination')
         )
-        frames_summed = channel_config['frames_summed']
+        frames_summed = offered_or_off(channel_config, 'frames_summed')
         gain = round(channel_config['gain_db'], common_utils.max_decimal_precision('gain'))
-        auto_gain = common_utils.to_bool(channel_config['auto_gain'])
+        auto_gain = common_utils.to_bool(offered_or_off(channel_config, 'auto_gain'))
         exposure = round(
             channel_config['exposure_ms'], common_utils.max_decimal_precision('exposure')
         )
@@ -1022,16 +1024,16 @@ DEFAULT_AG_AE_MIN_EXPOSURE_MS = {
     Modality.LUMINESCENCE: 1.0,
 }
 
-# The axis auto-gain moves first per channel class, by the light it images.
-# Transmitted light is bright and steady: exposure first keeps gain at its
-# floor, where it does not track noise and bounce (gain-first made a red
-# brightfield's brightness hunt). Emitted light bleaches: gain first keeps
-# the LED on for the shortest time, exposure growing past the class floor
-# only once gain is at its limit.
+# The axis auto-gain moves first per channel class, by the light it images:
+# the one table of the classes that arm, since a luminescence channel offers
+# no auto-gain. Transmitted light is bright and steady: exposure first keeps
+# gain at its floor, where it does not track noise and bounce (gain-first
+# made a red brightfield's brightness hunt). Fluorescence bleaches: gain
+# first keeps the LED on for the shortest time, exposure growing past the
+# class floor only once gain is at its limit.
 AG_AE_PROFILE = {
     Modality.TRANSMITTED: AutoGainProfile.MINIMIZE_GAIN,
     Modality.FLUORESCENCE: AutoGainProfile.MINIMIZE_EXPOSURE,
-    Modality.LUMINESCENCE: AutoGainProfile.MINIMIZE_EXPOSURE,
 }
 
 

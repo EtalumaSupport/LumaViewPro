@@ -87,6 +87,7 @@ NOT_WRITERS = MemberNames(
         'sanitize_step_name',
         'size_advisory',
         'step_list_revision',
+        'steps_with_controls_not_offered',
         'step_records',
         'step_row',
         'steps',

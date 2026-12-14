@@ -736,8 +736,8 @@ class TestEveryStepValueReachesTheLayer:
 
         layer = no_motor_session.settings['BF']
         for column, key in STEP_TO_SETTINGS.items():
-            if key == 'false_color':
-                # BF offers no False Color: the step's cell is left out.
+            if key in ('false_color', 'frames_summed'):
+                # BF offers no False Color and no Sum: the step's cell is left out.
                 assert key not in layer
                 continue
             assert layer[key] == step[column], f"{key} did not take the step's {column}"

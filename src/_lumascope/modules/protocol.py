@@ -42,7 +42,7 @@ from _lumascope.modules.finite_number import (
     refuse_unless_finite_number,
 )
 from _lumascope.modules.python_values import python_values
-from _lumascope.modules.channel_record import refuse_unknown_channel
+from _lumascope.modules.channel_record import CONTROL_OFF, refuse_unknown_channel
 from _lumascope.modules.request_fields import (
     key_path,
     refuse_unless_kind,
@@ -1173,10 +1173,13 @@ _CHANNEL_SETTINGS_CELLS = (
     ('Sum', 'frames_summed', _int_cell),
 )
 
-# The switches among them, each a step column of the same name too: the
-# controls a channel may not offer (``Protocol.drop_controls_not_offered``).
-_SWITCH_CELLS = tuple(
-    (column, field) for column, field, cell in _CHANNEL_SETTINGS_CELLS if cell is _bool_cell
+# The Layer Settings columns among them, each a step column of the same
+# name too, with the value that is off
+# (``Protocol.drop_controls_not_offered``).
+_DROPPABLE_CELLS = tuple(
+    (column, field, CONTROL_OFF[field])
+    for column, field, _ in _CHANNEL_SETTINGS_CELLS
+    if field in CONTROL_OFF
 )
 
 
@@ -1899,10 +1902,11 @@ class Protocol:
 
         Not published: ``ScopeSession.load_protocol`` calls it once the file
         is read, with each channel's offered fields. Every protocol LVP has
-        written holds a False Color and an Auto Gain cell for every channel,
-        and an earlier release could save a transmitted step with False
-        Color on that nobody chose; the protocol still loads and runs, with
-        the control off. A step's cell becomes False, since a step's column
+        written holds a False Color, an Auto Gain and a Sum cell for every
+        channel, and an earlier release could save a transmitted step with
+        False Color on that nobody chose; the protocol still loads and
+        runs, with the control off. A step's cell becomes the control's off
+        value (``CONTROL_OFF``: False, or a Sum of 1), since a step's column
         holds a value and off is what its run does; a row's cell becomes
         blank, None, since an applied row leaves out a field its channel
         does not carry. A cell already off is left as it is.
@@ -1914,33 +1918,66 @@ class Protocol:
         Returns:
             ``(where, channel, column)`` for each control turned off:
             ``where`` the step's name or ``'Layer Settings'``, ``column``
-            the cell's (``'False_Color'``).
+            the cell's (``'False_Color'``, ``'Auto_Gain'``, ``'Sum'``).
         """
         dropped = []
         steps = self._config['steps']
-        for idx in steps.index:
-            channel = steps.at[idx, 'channel']
-            for column, field in _SWITCH_CELLS:
-                if channel in offered and field not in offered[channel] and steps.at[idx, column]:
-                    steps.at[idx, column] = False
-                    dropped.append((steps.at[idx, 'Name'], channel, column))
+        for idx, column, off in self._step_controls_not_offered(offered):
+            steps.at[idx, column] = off
+            dropped.append((steps.at[idx, 'Name'], steps.at[idx, 'channel'], column))
         rows = self._config.get('channel_settings') or {}
         for channel, row in rows.items():
             blanked = [
-                (column, field)
-                for column, field in _SWITCH_CELLS
+                (column, field, off)
+                for column, field, off in _DROPPABLE_CELLS
                 if channel in offered
                 and field not in offered[channel]
                 and getattr(row, field) is not None
             ]
             dropped.extend(
                 ('Layer Settings', channel, column)
-                for column, field in blanked
-                if getattr(row, field)
+                for column, field, off in blanked
+                if getattr(row, field) != off
             )
             if blanked:
-                rows[channel] = dataclasses.replace(row, **{field: None for _, field in blanked})
+                rows[channel] = dataclasses.replace(row, **{field: None for _, field, _ in blanked})
         return dropped
+
+    def steps_with_controls_not_offered(
+        self, offered: Mapping[str, Collection[str]]
+    ) -> list[tuple[str, str, str]]:
+        """Each step's control that is on where its channel does not offer it; the protocol is unchanged.
+
+        Not published: the run's door asks it (``ProtocolAPI.
+        refuse_controls_not_offered``) of a protocol that did not come
+        through ``ScopeSession.load_protocol``, whose drop would have turned
+        each one off (``drop_controls_not_offered``).
+
+        Args:
+            offered: As ``drop_controls_not_offered`` takes it.
+
+        Returns:
+            ``(step name, channel, column)`` for each, in step order.
+        """
+        steps = self._config['steps']
+        return [
+            (steps.at[idx, 'Name'], steps.at[idx, 'channel'], column)
+            for idx, column, _ in self._step_controls_not_offered(offered)
+        ]
+
+    def _step_controls_not_offered(
+        self, offered: Mapping[str, Collection[str]]
+    ) -> list[tuple[object, str, object]]:
+        """``(step index, column, off value)`` for each step's control on where its channel does not offer it."""
+        steps = self._config['steps']
+        return [
+            (idx, column, off)
+            for idx in steps.index
+            for column, field, off in _DROPPABLE_CELLS
+            if steps.at[idx, 'channel'] in offered
+            and field not in offered[steps.at[idx, 'channel']]
+            and steps.at[idx, column] != off
+        ]
 
     def _channel_settings_inferred_from_steps(self) -> dict[str, ChannelSettings]:
         """Each channel's record, typed, from its steps.

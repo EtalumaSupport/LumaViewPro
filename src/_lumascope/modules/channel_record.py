@@ -447,6 +447,23 @@ class OldChannelName:
     stock_key: str
 
 
+CONTROL_OFF: Mapping[str, object] = types.MappingProxyType(
+    {'auto_gain': False, 'false_color': False, 'frames_summed': 1, 'stim_enabled': False}
+)
+"""Each control a channel may not offer, by its ``ChannelSettings`` field, and the value that is off.
+
+A channel's block does not carry a control the channel does not offer,
+and what it does is that control off: a reader of an absent one reads
+this value (``offered_or_off``). A stored or step value other than it is
+on, so a load that drops it says so. Sum is a count: off is one frame.
+"""
+
+
+def offered_or_off(block: Mapping[str, object], field: str) -> object:
+    """A channel block's ``field``, a control in ``CONTROL_OFF``: its value, or off when not offered."""
+    return block[field] if field in block else CONTROL_OFF[field]
+
+
 def refuse_unknown_channel(channel: object, argument: str = 'channel') -> None:
     """Refuse a value that is not one of this release's channels.
 

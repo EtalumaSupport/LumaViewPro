@@ -68,7 +68,9 @@ def judge(session, label, path, expect=None):
     )
     if expect is not None:
         check(f'{label}: named {expect}', channel == expect, f'named {channel}')
-    if stored['auto_gain']:
+    # Read through the session: a channel that offers no auto-gain
+    # (luminescence) carries none in its block, and reads None.
+    if session.channel_settings(channel).auto_gain:
         void(f'{label}: exposure and gain are the layer stored', False, f'{channel} auto-gain on')
     else:
         check(

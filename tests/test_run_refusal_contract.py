@@ -692,6 +692,10 @@ RUNNER_REFUSAL_COVERAGE = {
         'tests/test_an_old_protocol_runs_the_leds_it_was_made_with.py::'
         'test_on_a_unit_without_the_led_an_old_name_is_its_stock_key'
     ),
+    'controls_not_offered': (
+        'tests/test_a_channel_offers_only_its_controls.py::'
+        'test_a_run_below_the_session_that_turns_on_a_control_not_offered_is_refused'
+    ),
     'objectives_require_turret': (
         'tests/test_a_protocol_needs_its_objectives_on_the_turret.py::TestTheRuleItself'
     ),

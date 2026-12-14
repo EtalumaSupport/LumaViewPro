@@ -32,6 +32,7 @@ from _lumascope.modules.protocol import ChannelSettings
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
 from tests.scope_fakes import channel_reading
+from tests.stock_channels import LED0
 from tests.test_adding_a_step_is_an_api_capability import session  # noqa: F401 -- pytest fixture
 
 STIM_CHANNEL = 'Ex405'
@@ -73,9 +74,9 @@ def test_a_write_with_one_value_refused_stores_none_of_them(session):
     before = session.settings_snapshot
 
     with pytest.raises(SettingRefusedError) as refused:
-        session.set_channel_settings('BF', gain_db=4.0, frames_summed=0)
+        session.set_channel_settings(LED0, gain_db=4.0, frames_summed=0)
 
-    assert (refused.value.reason, refused.value.path) == ('out_of_range', 'BF.frames_summed')
+    assert (refused.value.reason, refused.value.path) == ('out_of_range', f'{LED0}.frames_summed')
     assert session.settings_snapshot == before
 
 
@@ -107,15 +108,15 @@ def _clamp_notices(centre_posts):
 
 
 def test_a_sum_above_100_frames_is_stored_at_100_and_told(session, centre_posts):
-    before = session.settings['BF']['frames_summed']
+    before = session.settings[LED0]['frames_summed']
 
-    assert session.set_channel_settings('BF', frames_summed=150).frames_summed == 100
+    assert session.set_channel_settings(LED0, frames_summed=150).frames_summed == 100
 
-    assert session.settings['BF']['frames_summed'] == 100
+    assert session.settings[LED0]['frames_summed'] == 100
     # Told by the field the caller wrote, which is the setting's key.
     (told,) = _clamp_notices(centre_posts)
-    assert 'BF frames_summed 150 was set to 100' in told
-    session.set_channel_settings('BF', frames_summed=before)
+    assert f'{LED0} frames_summed 150 was set to 100' in told
+    session.set_channel_settings(LED0, frames_summed=before)
 
 
 def test_an_illumination_above_the_led_board_is_stored_at_its_maximum_and_told(

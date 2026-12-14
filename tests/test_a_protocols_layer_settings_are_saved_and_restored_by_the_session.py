@@ -68,7 +68,7 @@ def _layer_fields(session, layer):
         'false_color',
         'frames_summed',
     )
-    # A layer carries only the controls it offers: BF no False Color.
+    # A layer carries only the controls it offers: BF no False Color or Sum.
     return {key: session.settings[layer][key] for key in keys if key in session.settings[layer]}
 
 
@@ -84,7 +84,6 @@ def _only_bf_acquiring(session):
         gain_db=2.5,
         auto_gain=False,
         exposure_ms=12.0,
-        frames_summed=2,
     )
 
 
@@ -103,7 +102,7 @@ class TestSaveThenRestore:
         protocol = session.new_protocol()
         written = session.save_protocol(protocol, tmp_path / 'plate.tsv')
 
-        _set_layer(session, 'BF', illumination_ma=99.0, frames_summed=1)
+        _set_layer(session, 'BF', illumination_ma=99.0, gain_db=1.0)
         _set_layer(session, LED1, acquire='image')
         loaded = session.load_protocol(written)
         session.apply_channel_settings(loaded)

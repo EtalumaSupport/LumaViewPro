@@ -15,7 +15,11 @@ camera's lane, so it is refused while other work holds the scope
 (`'scope_held'`), and while another client holds [the control
 session](concepts.md#the-control-session) (`'control_session_held'`). The image keeps the depth the image
 mode captures; `force_to_8bit=True` converts it to 8 bits. `frames_summed`
-sums 1 to 100 frames (one above 100 sums 100 and reports `'value_clamped'`).
+sums 1 to 100 frames (one above 100 sums 100 and reports `'value_clamped'`),
+above 1 only under a channel that sums: fluorescence and luminescence do,
+transmitted light does not, and a sum under it is refused `'not_offered'`. The
+channel judged is the one named, or with none named the one the camera holds;
+after a raw camera write the camera holds none, and the still sums as asked.
 `still.significant_bits` is the image's depth. The record's
 `illumination_by_address_ma` is keyed by LED board address; `scope.channel_identity` maps
 a channel to its addresses.

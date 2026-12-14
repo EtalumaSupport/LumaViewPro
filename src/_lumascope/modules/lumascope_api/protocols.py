@@ -1090,6 +1090,41 @@ class ProtocolsAPI:
             missing=MissingPart(Part.CHANNEL, channel=missing[0]),
         )
 
+    def refuse_controls_not_offered(self, protocol: Protocol) -> None:
+        """Refuse a protocol with a step that turns on a control its channel does not offer.
+
+        Auto-gain on luminescence, a Sum above 1 or False Color on
+        transmitted light: what a channel offers is what its block carries.
+        A protocol loaded through ``ScopeSession.load_protocol`` has each
+        one turned off and told; one read here (``load_protocol``) or built
+        in memory meets it only at the run's start, which asks this after
+        ``refuse_absent_channels``, so every channel named is this scope's.
+
+        A consult seam, not part of the L2 API surface: an L2 caller meets
+        this refusal at a run's start.
+
+        Raises:
+            ProtocolRunRefusedError: reason ``controls_not_offered``, naming the
+                steps, their channels and the controls.
+        """
+        channels = set(protocol.steps()['channel'])
+        offered = {channel: self._scope.read_setting(channel).keys() for channel in channels}
+        refused = protocol.steps_with_controls_not_offered(offered)
+        if not refused:
+            return
+        listed = common_utils.first_few(
+            [f'{name} ({channel} {column.replace("_", " ")})' for name, channel, column in refused],
+            separator=', ',
+        )
+        self._refuse(
+            reason='controls_not_offered',
+            message=(
+                f'{len(refused)} step control(s) are on where their channel does not offer '
+                f'them, so the protocol cannot be run: {listed}. Turn each off (a Sum of 1), '
+                'or open the protocol in LumaViewPro, which turns them off.'
+            ),
+        )
+
     def refuse_unaddressable_objectives(self, objective_ids: Iterable[str]) -> None:
         """Refuse unless this scope can put every objective named here in the light path.
 

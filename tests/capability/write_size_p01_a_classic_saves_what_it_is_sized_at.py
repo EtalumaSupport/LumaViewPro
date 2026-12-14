@@ -30,7 +30,8 @@ from _lumascope.modules.write_size import FrameSizing
 
 CASES = (('Ex488', True), ('Ex488', False), ('BF', True))
 SUMS = (1, 3)
-BF_PERCENT = 5
+SHOWN = 'Ex488'
+SHOWN_MA = 5
 
 
 def _sizing(session, mode, frame):
@@ -73,8 +74,10 @@ def body(session):
         'the camera states its depth (a run is sized only when it does)',
         scope.capabilities.camera_full_depth_bits is not None,
     )
-    session.show_channel('BF')
-    scope.illumination.led_on('BF', BF_PERCENT)
+    # Shown and lit on a channel that sums: a sum under transmitted light is
+    # refused, and a manual still is refused while another channel's LED is lit.
+    session.show_channel(SHOWN)
+    scope.illumination.led_on(SHOWN, SHOWN_MA)
     offenders = []
     try:
         for mode in image_mode.ImageMode:
@@ -114,32 +117,32 @@ def body(session):
                     f'{mode} saved still', False, f'saved as {saved_file.suffix}, not a TIFF'
                 )
                 continue
-            bf = session.settings['BF']
-            # BF offers no False Color, so its block carries none.
-            assert 'false_color' not in bf
+            shown = session.channel_settings(SHOWN)
             with tifffile.TiffFile(saved_file) as tif:
                 page = tif.pages[0]
                 file_bytes = int(np.prod(page.shape)) * page.dtype.itemsize
             sized = _sizing(session, mode, scope.camera.frame_size).saved_frame_bytes(
-                channel='BF', sum_count=bf['frames_summed'], false_color_on=False
+                channel=SHOWN,
+                sum_count=shown.frames_summed,
+                false_color_on=shown.false_color,
             )
             figure(
                 f'{mode} saved still',
                 {
                     'file': saved_file.name,
                     'page': f'{page.dtype} {page.shape}',
-                    'frames_summed': bf['frames_summed'],
+                    'frames_summed': shown.frames_summed,
                     'file_pixel_bytes': file_bytes,
                     'sized_bytes': sized,
                 },
             )
             if sized != file_bytes:
                 offenders.append(
-                    f'{mode} saved still (BF, sum {bf["sum"]}): sized {sized}, '
+                    f'{mode} saved still ({SHOWN}, sum {shown.frames_summed}): sized {sized}, '
                     f'the file holds {file_bytes}'
                 )
     finally:
-        scope.illumination.led_off('BF')
+        scope.illumination.led_off(SHOWN)
     check(
         'every case saves the bytes the rule sizes it at',
         not offenders,

@@ -17,6 +17,7 @@ from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
+from tests.stock_channels import LED0
 from tests.test_validate_steps import _make_protocol, _valid_step
 
 
@@ -86,13 +87,18 @@ def test_a_file_whose_layer_settings_sum_more_than_100_frames_loads_and_applies_
 ):
     # The 100 frames a capture may sum is a ceiling, not a range: the file
     # keeps what it says, and applying it stores 100, as a typed 101 does.
-    edited = _edited(session, tmp_path, ('Layer', 'BF'), {'Sum': '101'})
+    # On a fluorescence channel: transmitted light offers no sum.
+    session.set_channel_settings(LED0, acquire='image')
+    try:
+        edited = _edited(session, tmp_path, ('Layer', LED0), {'Sum': '101'})
 
-    protocol = session.load_protocol(str(edited))
-    session.apply_channel_settings(protocol)
+        protocol = session.load_protocol(str(edited))
+        session.apply_channel_settings(protocol)
+    finally:
+        session.set_channel_settings(LED0, acquire=None)
 
-    assert protocol.channel_settings['BF'].frames_summed == 101
-    assert session.settings['BF']['frames_summed'] == 100
+    assert protocol.channel_settings[LED0].frames_summed == 101
+    assert session.settings[LED0]['frames_summed'] == 100
 
 
 def test_a_protocol_built_in_memory_is_refused_by_the_apply_storing_nothing(session):

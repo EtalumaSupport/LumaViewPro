@@ -741,6 +741,28 @@ class ImagingAPI:
         self._write_bench_knob('set_gev_inter_packet_delay', delay_ticks=delay_ticks)
 
     # --- Capture ---
+    def _refuse_a_sum_not_offered(self, sum_count: int) -> None:
+        """Refuse a sum under a held channel that offers none (transmitted light).
+
+        On the camera's lane, before any frame, so the channel judged is the
+        one the frame is taken under: the one the camera holds, a named
+        still's hold having come first. A camera that holds no channel (a
+        raw camera write came after the last) sums as it is set.
+
+        Raises:
+            ArgumentRefusedError: ``'not_offered'``, ``sum_count`` above 1
+                while the held channel does not carry ``frames_summed``;
+                ``offered`` is ``(1,)``.
+        """
+        if sum_count == 1:
+            return
+        channel = self._camera.get_held_channel()
+        if channel is None or 'frames_summed' in self._scope.read_setting(channel):
+            return
+        raise ArgumentRefusedError(
+            'not_offered', argument='frames_summed', value=sum_count, offered=(1,)
+        )
+
     def _capture_still_impl(
         self,
         force_to_8bit: bool = True,
@@ -818,6 +840,8 @@ class ImagingAPI:
                 ``'camera_not_streaming'``, connected but not grabbing.
                 Nothing reports either here: the raise is the report, so a
                 live-view auto-gain arm is not re-armed on a removal.
+            ArgumentRefusedError: ``'not_offered'``, as
+                ``_refuse_a_sum_not_offered`` says.
 
         The capture honors invalidation across its whole window: hardware
         state changing between the drain's settle and the grab's return is
@@ -837,6 +861,7 @@ class ImagingAPI:
         """
         # A capture refused at its call records nothing; every capture past
         # it records its evidence in last_capture_info, frame or not.
+        self._refuse_a_sum_not_offered(sum_count)
         if not self._scope.camera_connected:
             raise _camera_not_connected(member)
 
@@ -1455,7 +1480,9 @@ class ImagingAPI:
                 frames for one that passes its checks, once the stale ones are
                 passed over; 0, the default, gives each one try.
             frames_summed: Frames summed into the image, for noise reduction; a
-                sum's array is uint16.
+                sum's array is uint16. Above 1 only on a channel that sums
+                (fluorescence, luminescence): the one named, or the one the
+                camera holds.
             sum_delay_s: Seconds between summed frames.
             sum_iteration_callback: Called after each summed frame with how
                 far the sum has got (``SumProgress``), on the camera's lane.
@@ -1476,7 +1503,10 @@ class ImagingAPI:
 
         Raises:
             ArgumentRefusedError: ``'out_of_range'``, ``frames_summed`` is not a
-                whole number of at least 1; ``'not_a_number'`` or
+                whole number of at least 1; ``'not_offered'``, it is above 1
+                and the channel the frame is taken under (``channel``, else
+                the one the camera holds) does not sum, before any frame;
+                ``'not_a_number'`` or
                 ``'out_of_range'``, a time is not a wait from 0 to 30 days, or
                 the wait for the capture and every frame of its sum together
                 is longer; given ``channel``, ``'channel_unknown'``,

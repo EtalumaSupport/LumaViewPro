@@ -101,7 +101,7 @@ def test_a_stored_ceiling_no_write_could_store_is_replaced_and_told(tmp_path):
     shipped = json.loads(TEMPLATE.read_text())['auto_gain']['max_exposure_ms']
 
     def edit(current):
-        current['auto_gain']['max_exposure_ms'] = {'fluorescence': math.nan, 'luminescence': True}
+        current['auto_gain']['max_exposure_ms'] = {'fluorescence': math.nan, 'transmitted': True}
 
     settings, told = _prepare(tmp_path, edit)
 
@@ -109,10 +109,10 @@ def test_a_stored_ceiling_no_write_could_store_is_replaced_and_told(tmp_path):
     replaced = {path: (saved, by) for path, saved, by in told}
     assert set(replaced) == {
         'auto_gain.max_exposure_ms.fluorescence',
-        'auto_gain.max_exposure_ms.luminescence',
+        'auto_gain.max_exposure_ms.transmitted',
     }
     assert math.isnan(replaced['auto_gain.max_exposure_ms.fluorescence'][0])
-    assert replaced['auto_gain.max_exposure_ms.luminescence'] == (True, shipped['luminescence'])
+    assert replaced['auto_gain.max_exposure_ms.transmitted'] == (True, shipped['transmitted'])
 
 
 def test_a_stored_ceiling_in_range_is_kept(tmp_path):

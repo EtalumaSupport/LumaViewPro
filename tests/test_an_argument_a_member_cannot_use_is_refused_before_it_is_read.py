@@ -215,11 +215,11 @@ def test_every_argument_a_member_cannot_use_is_refused_with_its_reason(session):
 
 
 def test_the_stored_auto_gain_settings_arm_the_camera(session):
-    # The settings composed from the stored block for each kind of light are
-    # the record the camera's auto-gain takes, so a stored settings file arms
-    # it unrefused on every channel.
+    # The settings composed from the stored block for each kind of light that
+    # offers auto-gain are the record the camera's auto-gain takes, so a
+    # stored settings file arms it unrefused on each.
     stored = session.setting('auto_gain')
-    for channel in ('BF', LED0, 'Lumi'):
+    for channel in ('BF', LED0):
         session.scope.camera.set_auto_gain(
             CameraAutoMode.CONTINUOUS, AutoGainSettings.for_channel(channel, stored)
         )

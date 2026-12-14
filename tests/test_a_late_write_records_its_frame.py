@@ -42,6 +42,7 @@ from tests.test_manual_capture_member import (
     over_the_first_well,
 )
 from tests.protocol_fixtures import protocol_of
+from tests.stock_channels import LED0
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -50,7 +51,7 @@ WRITE_HELD_S = 1.0
 FILES_TIMEOUT_S = 30.0
 
 
-def _step(name, index, *, x, gain, sum_count=1, autofocus=False):
+def _step(name, index, *, x, gain, sum_count=1, autofocus=False, channel='BF'):
     # A protocol file is named from the step's Well field, so each step's is
     # distinct -- and deliberately NOT the well its position lies in: the field
     # goes stale when a step is moved, so the file's well must not come from it.
@@ -60,7 +61,7 @@ def _step(name, index, *, x, gain, sum_count=1, autofocus=False):
         'Y': 20.0,
         'Z': 5000.0,
         'Auto_Focus': autofocus,
-        'channel': 'BF',
+        'channel': channel,
         'False_Color': False,
         'Illumination': 1.0,
         'Gain': gain,
@@ -202,9 +203,10 @@ class TestALateWriteRecordsItsFrame:
 
     def test_a_summed_file_says_how_many_frames_it_sums(self, tmp_path, monkeypatch):
         """The exposure a summed file records is per frame; the file says how
-        many frames were summed, so the integration can be recovered."""
+        many frames were summed, so the integration can be recovered. On a
+        fluorescence channel: transmitted light offers no sum."""
         files = _run_with_every_write_held(
-            tmp_path, monkeypatch, [_step('C1', 0, x=20.0, gain=1.0, sum_count=3)]
+            tmp_path, monkeypatch, [_step('C1', 0, x=20.0, gain=1.0, sum_count=3, channel=LED0)]
         )
 
         metadata, _ = files['C1']

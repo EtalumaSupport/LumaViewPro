@@ -148,6 +148,12 @@ read, and refused when a run starts. A step's gain, exposure or current past
 this scope's camera or LED board, or a `Sum` above 100, is not such a value: it
 runs at the limit
 ([Intent and what was delivered](concepts.md#intent-and-what-was-delivered)).
+A step or Layer Settings row that turns on a control its channel does not offer
+(a `Sum` above 1 or `False_Color` on transmitted light, `Auto_Gain` on
+luminescence) loads with it off, told once (`'protocol_controls_not_offered'`),
+and the protocol reads as changed. A protocol that did not come through the
+session's `load_protocol` (one built in memory) keeps it, and its run is
+refused `'controls_not_offered'`.
 
 ### Runs
 

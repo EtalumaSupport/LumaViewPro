@@ -123,16 +123,18 @@ class ChannelControl(BoxLayout):
 
     def _refresh_sum_depth_hint(self):
         """Show the depth-loss hint below the Sum control only when this channel
-        sums in an 8-bit mode (the summed range is truncated on save).
+        sums in an 8-bit mode (the summed range is truncated on save); a
+        channel that offers no Sum (its read None) sums nothing.
         """
         if 'sum_depth_hint_row' not in self.ids:
             return
         scope_display = getattr(_app_ctx.ctx, 'scope_display', None)
         if scope_display is None:
             return
-        sum_count = _app_ctx.ctx.settings[self.channel]['frames_summed']
-        self.sum_depth_hint_active = image_mode.depth_truncation_warning_active(
-            sum_count, scope_display.image_mode
+        sum_count = _app_ctx.ctx.session.channel_settings(self.channel).frames_summed
+        self.sum_depth_hint_active = (
+            sum_count is not None
+            and image_mode.depth_truncation_warning_active(sum_count, scope_display.image_mode)
         )
         gui_logger.display(f'SUM_DEPTH_HINT_{self.channel}', self.sum_depth_hint_active)
 
@@ -895,14 +897,15 @@ class ChannelControl(BoxLayout):
     def effective_auto_gain(self) -> bool:
         """The auto-gain enable actually in force for this channel's camera.
 
-        The API's answer for the saved preference (settings[channel]['auto_gain']):
-        a camera without hardware auto-gain runs manual, and its Auto Gain/Exp
+        The API's answer for the saved preference (the channel's
+        ``channel_settings`` ``auto_gain``; None, off, on a channel that offers
+        none): a camera without hardware auto-gain runs manual, and its Auto Gain/Exp
         control is hidden. Read, never written back, so a capable camera's
         saved preference survives a swap to a camera without it and back.
         """
         ctx = _app_ctx.ctx
         return ctx.scope.camera.applied_auto_gain_for(
-            ctx.settings[self.channel]['auto_gain']
+            ctx.session.channel_settings(self.channel).auto_gain is True
         ).applied
 
     def apply_settings(self):

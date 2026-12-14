@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules import image_utils
 from _lumascope.rest.app import build_app
-from tests.test_manual_capture_member import _capture, _open_session, _settings
+from tests.test_manual_capture_member import _capture, _open_session, _settings, _show_summing
 from tests.stock_channels import LED0
 
 
@@ -41,10 +41,10 @@ def summed(tmp_path):
     """A lit 12-bit frame summed three times, saved, with a client."""
     settings = _settings(tmp_path)
     settings['image_mode'] = image_mode.ImageMode.SCIENTIFIC
-    settings['BF']['frames_summed'] = 3
     with _open_session(settings) as session:
+        _show_summing(session, 3)
         session.scope.motion.move_z(session.scope._camera_driver.get_nominal_focal_z())
-        session.scope.illumination.led_on('BF', 200.0)
+        session.scope.illumination.led_on(LED0, 200.0)
         stills = _capture(session, bullseye=False, crosshairs=False)
         with TestClient(build_app(session)) as client:
             yield session, client, stills
