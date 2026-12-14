@@ -8148,6 +8148,21 @@ class ScopeSession:
         refuse_unless_turret_slot(slot)
         return self._settings['turret_objectives'][slot]
 
+    @api
+    @property
+    def turret_objectives(self) -> dict[int, str | None]:
+        """Every turret slot's objective at once: slot (1-4) to what ``turret_objective`` reads.
+
+        None for a slot that holds none. Empty on a scope with no turret
+        (``capabilities.has_turret``), where ``turret_objective`` refuses
+        every slot: a map of no slots is the answer, not a refusal. A copy:
+        changing it changes no assignment (``assign_turret_objective`` does).
+
+        Raises:
+            Nothing.
+        """
+        return self.scope.runtime_state.turret_config()
+
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def clear_turret_objective(self, slot: int) -> None:

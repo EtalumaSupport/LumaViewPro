@@ -67,7 +67,7 @@ def _go_to_far_step(session, start: bool = False):
 def _other_objective(session) -> str:
     # Another slot's, so a pick that did start would turn the turret.
     current = session.scope.runtime_state.get_current_objective_id()
-    held = session.scope.runtime_state.turret_config().values()
+    held = session.turret_objectives.values()
     return next(key for key in held if key not in (None, current))
 
 

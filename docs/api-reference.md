@@ -497,6 +497,7 @@ Session things are its members; hardware is `scope`
 | [`take_control`](#ScopeSession.take_control) | Take the one control session: from now on only work in it writes to the scope. |
 | [`tiling_config`](#ScopeSession.tiling_config) | The tiling grids this installation offers: the scope's copy, read at bring-up. |
 | [`turret_objective`](#ScopeSession.turret_objective) | The objective bound to the turret's `slot`, or None while it holds none. |
+| [`turret_objectives`](#ScopeSession.turret_objectives) | Every turret slot's objective at once: slot (1-4) to what `turret_objective` reads. |
 | [`turret_slot_questions`](#ScopeSession.turret_slot_questions) | What to ask about `protocol`'s turret slots: one question per objective, or none. |
 | [`unload_plugins`](#ScopeSession.unload_plugins) | Unload each loaded plugin, last loaded first. |
 | [`update_step`](#ScopeSession.update_step) | Rewrite a step of `protocol` from this session's settings and live position. |
@@ -4289,6 +4290,24 @@ slot's in the light path (`objective_id`).
 **Outcomes by REST status**
 
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+
+<a id="ScopeSession.turret_objectives"></a>
+### `ScopeSession.turret_objectives`
+
+```python
+turret_objectives: dict[int, str | None]  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/turret_objectives`.  
+Raises nothing.
+
+Every turret slot's objective at once: slot (1-4) to what `turret_objective` reads.
+
+None for a slot that holds none. Empty on a scope with no turret
+(`capabilities.has_turret`), where `turret_objective` refuses
+every slot: a map of no slots is the answer, not a refusal. A copy:
+changing it changes no assignment (`assign_turret_objective` does).
 
 <a id="ScopeSession.turret_slot_questions"></a>
 ### `ScopeSession.turret_slot_questions`
@@ -17794,6 +17813,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/tiling_config` | [`ScopeSession.tiling_config`](#ScopeSession.tiling_config) |
 | `GET` | `/api/v1/turret_objective` | [`ScopeSession.turret_objective`](#ScopeSession.turret_objective) |
 | `PUT` | `/api/v1/turret_objective` | [`ScopeSession.assign_turret_objective`](#ScopeSession.assign_turret_objective) |
+| `GET` | `/api/v1/turret_objectives` | [`ScopeSession.turret_objectives`](#ScopeSession.turret_objectives) |
 | `GET` | `/api/v1/turret_slot_questions` | [`ScopeSession.turret_slot_questions`](#ScopeSession.turret_slot_questions) |
 | `POST` | `/api/v1/update_step` | [`ScopeSession.update_step`](#ScopeSession.update_step) |
 | `GET` | `/api/v1/zstack_slice_count` | [`ScopeSession.zstack_slice_count`](#ScopeSession.zstack_slice_count) |

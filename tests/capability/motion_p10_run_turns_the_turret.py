@@ -97,9 +97,7 @@ def main():
             motion.home('T')
             motion.move_turret(1)
         slots = {
-            slot: objective
-            for slot, objective in session.scope.runtime_state.turret_config().items()
-            if objective
+            slot: objective for slot, objective in session.turret_objectives.items() if objective
         }
         start_slot = motion.turret_status.slot
         figure('turret slots assigned', slots)
