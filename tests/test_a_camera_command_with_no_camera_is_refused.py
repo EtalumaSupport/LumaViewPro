@@ -329,8 +329,15 @@ def test_with_no_camera_go_to_step_is_refused_before_anything_moves(
     scope = session.scope
     position = {axis: scope.motion.get_current_position(axis) for axis in scope.capabilities.axes}
     before = _camera_store(session)
+    protocol = _protocol()
 
-    _assert_names_the_camera(_refused(lambda: session.start_go_to_step(_protocol(), 0)))
+    _assert_names_the_camera(
+        _refused(
+            lambda: session.start_go_to_step(
+                protocol, 0, step_list_revision=protocol.step_list_revision
+            )
+        )
+    )
 
     assert {
         axis: scope.motion.get_current_position(axis) for axis in scope.capabilities.axes
@@ -348,9 +355,16 @@ def test_with_no_camera_go_to_step_under_a_held_scope_names_the_holder_first(mak
     """
     session = _camera_less(make_session, 'LS850')
     refused = []
+    protocol = _protocol()
 
     def a_click_from_another_thread() -> None:
-        refused.append(_refused(lambda: session.start_go_to_step(_protocol(), 0)))
+        refused.append(
+            _refused(
+                lambda: session.start_go_to_step(
+                    protocol, 0, step_list_revision=protocol.step_list_revision
+                )
+            )
+        )
 
     # The claim's own thread acts under it; the click comes from another.
     with session.diagnostic_claim():

@@ -27,6 +27,7 @@ from _lumascope.modules.exceptions import (
     ProtocolNotLoadedError,
     ProtocolNotSavedError,
     ProtocolRunRefusedError,
+    Quiet,
     Refusal,
     RefusalCause,
     SettingRefusedError,
@@ -538,6 +539,29 @@ class StepNotFoundError(Refusal, ProtocolError):
         super().__init__(words)
         self.index = index
         self.num_steps = num_steps
+
+
+class StepListChangedError(Quiet, ProtocolError):
+    """A step named by its index against a list that has changed since: nothing was done.
+
+    Quiet: the change was the caller's own later edit (a Delete, an Add, a
+    reorder), which says where the person is now, so the press it outran is
+    logged and shown to nobody, as a superseded move is. A REST caller is
+    answered 409, and reads the list again.
+
+    Attributes:
+        reason: ``'step_list_changed'``.
+        index: The index the caller named.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'step_list_changed': RefusalCause.STATE}
+    title = 'Step List Changed'
+
+    def __init__(self, index: int):
+        super().__init__(
+            f'the step list changed after step {index + 1} was chosen; nothing was done.'
+        )
+        self.index = index
 
 
 class StepEditRefusedError(Refusal, ProtocolError):
@@ -1719,7 +1743,7 @@ class Protocol:
             if runnable and key in self._config:
                 _refuse_unless_runnable(key, self._config[key])
 
-        # Cache for num_steps -- invalidated by _step_list_changed().
+        # Cache for num_steps -- invalidated by _changing_step_list().
         # num_steps was called 35x per step during real-HW protocol runs, so
         # caching len(self._config['steps']) is a measurable win (M14 follow-up).
         self._num_steps_cache: int | None = None
@@ -2550,18 +2574,57 @@ class Protocol:
             return
         raise StepNotFoundError(idx, num_steps)
 
+    @api
     @property
     def step_list_revision(self) -> int:
         """A count that changes whenever the step list does, for a reader to tell it changed.
+
+        A member that names a step by its index takes the revision its caller
+        read the index against (``ScopeSession.start_go_to_step``), and
+        refuses one the list has moved past.
 
         Raises:
             Nothing.
         """
         return self._step_list_revision
 
-    def _step_list_changed(self) -> None:
-        self._num_steps_cache = None
+    @contextlib.contextmanager
+    def _changing_step_list(self) -> Iterator[None]:
+        """Hold one change of the step list: the revision moves before the change and after it.
+
+        A reader on another thread that reads the revision, then a step, then
+        the revision again sees one number twice only when no change ran
+        between: a change it caught part-way has moved the count on at least
+        one side (``step_row_at``). A count moved only after the change would
+        let a read land between the new list and its count.
+        """
         self._step_list_revision += 1
+        try:
+            yield
+        finally:
+            self._num_steps_cache = None
+            self._step_list_revision += 1
+
+    def step_row_at(self, step_index: int, *, revision: int) -> pd.Series:
+        """Step ``step_index``, as ``step_row`` answers it, from the list the caller read at ``revision``.
+
+        The one read of a step named by an index another thread chose: an
+        edit on the UI thread takes no lock against it, so the revision is
+        read on both sides of the step, and a change between, or under way,
+        refuses it.
+
+        Raises:
+            StepListChangedError: ``'step_list_changed'``, the list is no
+                longer the one at ``revision``, or a change of it is under way.
+            StepNotFoundError: ``step_index`` is not a step of this protocol.
+        """
+        # An odd count is a change under way (``_changing_step_list``).
+        if self._step_list_revision != revision or revision % 2:
+            raise StepListChangedError(step_index)
+        row = self.step_row(step_index=step_index)
+        if self._step_list_revision != revision:
+            raise StepListChangedError(step_index)
+        return row
 
     def _reorder_steps(self, order: Collection[int]) -> None:
         """Store the steps in ``order``, a permutation of their positions, and record the change.
@@ -2570,8 +2633,9 @@ class Protocol:
         when ``_set_steps`` stored it. The frame is renumbered 0..n-1, as
         ``_set_steps`` numbers it.
         """
-        self._config['steps'] = self._config['steps'].iloc[order].reset_index(drop=True)
-        self._step_list_changed()
+        reordered = self._config['steps'].iloc[order].reset_index(drop=True)
+        with self._changing_step_list():
+            self._config['steps'] = reordered
 
     def _set_steps(self, df: pd.DataFrame) -> None:
         """Assign the steps DataFrame and record that the step list changed.
@@ -2579,8 +2643,8 @@ class Protocol:
         All code paths that replace self._config['steps'] should go through
         this helper so the cache and the revision stay consistent; a
         reorder, which changes no cell, goes through ``_reorder_steps``. In-place
-        row mutations (e.g. delete_step's drop(inplace=True)) must call
-        _step_list_changed() explicitly.
+        row mutations (e.g. delete_step's drop(inplace=True)) must run inside
+        _changing_step_list() explicitly.
 
         A steps frame always carries the full column schema, at any row
         count. The expansions build their replacement with
@@ -2637,8 +2701,8 @@ class Protocol:
                     if column in df.columns
                 }
             ).reset_index(drop=True)
-        self._config['steps'] = df
-        self._step_list_changed()
+        with self._changing_step_list():
+            self._config['steps'] = df
 
     @classmethod
     def _typed_steps(cls, df: pd.DataFrame) -> pd.DataFrame:
@@ -2936,9 +3000,9 @@ class Protocol:
 
     def delete_step(self, step_index: int) -> None:
         self._refuse_unless_in_range(step_index)
-        self._config['steps'].drop(index=step_index, axis=0, inplace=True)
-        self._config['steps'].reset_index(drop=True, inplace=True)
-        self._step_list_changed()
+        with self._changing_step_list():
+            self._config['steps'].drop(index=step_index, axis=0, inplace=True)
+            self._config['steps'].reset_index(drop=True, inplace=True)
 
     def modify_labware(
         self,

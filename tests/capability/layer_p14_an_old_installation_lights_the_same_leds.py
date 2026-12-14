@@ -65,7 +65,7 @@ def _steps(session, scope, protocol):
     illumination = scope.illumination
     steps = []
     for index in range(protocol.num_steps):
-        session.go_to_step(protocol, index)
+        session.go_to_step(protocol, index, step_list_revision=protocol.step_list_revision)
         lit = sorted(
             [r.address, r.illumination_ma] for r in illumination.led_states if r.state.name == 'LIT'
         )

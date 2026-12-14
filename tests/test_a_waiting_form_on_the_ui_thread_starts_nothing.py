@@ -58,6 +58,12 @@ def _far_step(session):
     return _protocol(_PLATE, _step(20.0, 20.0, 5000.0, objective))
 
 
+def _go_to_far_step(session, start: bool = False):
+    protocol = _far_step(session)
+    go = session.start_go_to_step if start else session.go_to_step
+    return go(protocol, 0, step_list_revision=protocol.step_list_revision)
+
+
 def _other_objective(session) -> str:
     # Another slot's, so a pick that did start would turn the turret.
     current = session.scope.runtime_state.get_current_objective_id()
@@ -82,7 +88,7 @@ _WAITING_FORMS = {
         PlateLocation(x_mm=60.0, y_mm=40.0, z_um=None)
     ),
     'move_to_well': lambda s, r, d: s.scope.motion.move_to_well('H12'),
-    'go_to_step': lambda s, r, d: s.go_to_step(_far_step(s), 0),
+    'go_to_step': lambda s, r, d: _go_to_far_step(s),
     'home': lambda s, r, d: s.scope.motion.home('Z'),
     'move_turret': lambda s, r, d: s.scope.motion.move_turret(
         2 if s.scope.motion.turret_status.slot == 1 else 1
@@ -142,7 +148,7 @@ def test_going_to_a_step_from_the_ui_thread_is_refused_before_it_moves(ui, tmp_p
         session.scope._motion_driver.set_timing_mode('realistic')
         drain_objective_question(session)
 
-        how, answer = ui.call(lambda: session.start_go_to_step(_far_step(session), 0))
+        how, answer = ui.call(lambda: _go_to_far_step(session, start=True))
         started = session.in_flight_named()
 
         assert how == 'raised' and isinstance(answer, BlockingCallRefusedError), (how, answer)

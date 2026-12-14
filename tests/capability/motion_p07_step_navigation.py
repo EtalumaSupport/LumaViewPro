@@ -54,7 +54,7 @@ def body(s):
     check('find_nearest_step resolves a click to a step index', idx >= 0, f'idx={idx}')
 
     step = protocol.step_row(step_index=idx)
-    s.go_to_step(protocol, idx)
+    s.go_to_step(protocol, idx, step_list_revision=protocol.step_list_revision)
     m.wait_until_finished_moving()
     here = s.plate_position
     check(

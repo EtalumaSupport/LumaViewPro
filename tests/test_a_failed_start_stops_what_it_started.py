@@ -97,7 +97,7 @@ def test_a_camera_refusal_after_the_moves_stops_them(open_session, member):
     session.scope.simulation.refuse_camera_write('gain', 'raise', count=5)
 
     with pytest.raises(CameraSettingFailedError):
-        getattr(session, member)(protocol, 0)
+        getattr(session, member)(protocol, 0, step_list_revision=protocol.step_list_revision)
 
     assert not motion.is_any_axis_moving()
     assert motion.get_current_positions()['X'] < target_x
@@ -113,11 +113,13 @@ def test_a_preview_refusal_after_the_moves_stops_them_and_the_step_is_not_gone_t
     session.scope.simulation.refuse_led_write(count=1)
 
     with pytest.raises(BoardPortFailedError):
-        session.start_go_to_step(protocol, 0)
+        session.start_go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
 
     assert not motion.is_any_axis_moving()
     session.scope.simulation.clear()
-    session.start_go_to_step(protocol, 0).result(timeout=_WAIT_S)
+    session.start_go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision).result(
+        timeout=_WAIT_S
+    )
     lit = [r.channel for r in session.scope.illumination.led_states if r.state == LedState.LIT]
     assert lit == [channel]
 
@@ -143,7 +145,7 @@ def test_a_failure_while_another_activity_holds_the_scope_sends_no_stop(open_ses
     session.scope.simulation.drop_replies('motor', count=1, command='STOP')
 
     with pytest.raises(HardwareCommandRefusedError) as raised:
-        session.start_go_to_step(protocol, 0)
+        session.start_go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
 
     assert raised.value.reason == 'scope_held'
     homing[0].result(timeout=_WAIT_S)

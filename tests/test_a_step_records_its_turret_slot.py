@@ -115,7 +115,7 @@ class TestEachStepKeepsItsOwnSlot:
 
         assert _targets(session, protocol) == [2, 1, 2]
         for idx, slot in enumerate((2, 1, 2)):
-            session.go_to_step(protocol, idx)
+            session.go_to_step(protocol, idx, step_list_revision=protocol.step_list_revision)
             session.scope.motion.wait_until_finished_moving(timeout_s=30)
             assert session.scope.motion.turret_status.slot == slot
 

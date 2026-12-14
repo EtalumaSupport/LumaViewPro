@@ -905,7 +905,30 @@ class ProtocolsAPI:
                 it means (``turret_slot_questions``).
             CatalogNameRefusedError: as ``stage_targets``.
         """
-        step = protocol.step_row(step_index=step_index)
+        return self.targets_of_step(
+            protocol,
+            step_index,
+            protocol.step_row(step_index=step_index),
+            stage_offset=stage_offset,
+        )
+
+    def targets_of_step(
+        self,
+        protocol: Protocol,
+        step_index: int,
+        step: pd.Series,
+        *,
+        stage_offset: StageOffset | None = None,
+    ) -> StepTargets:
+        """The motor targets of ``step``, step ``step_index`` of ``protocol`` as its caller read it.
+
+        ``step_targets``'s conversion, for a caller that holds its read of
+        the step (``ScopeSession.start_go_to_step``), so the targets are of
+        the row it read whatever the list holds by now.
+
+        Raises:
+            As ``step_targets``, but for ``StepNotFoundError``.
+        """
         # This step's own fields, not the protocol's frame: a run asks it at every step.
         lacking = [axis for axis in self._driven_axes() if step[axis] is None]
         if lacking:

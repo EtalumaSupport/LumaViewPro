@@ -4932,7 +4932,7 @@ class ScopeSession:
 
     @api(in_process=True, admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def go_to_step(self, protocol: 'Protocol', step_index: int) -> None:
+    def go_to_step(self, protocol: 'Protocol', step_index: int, *, step_list_revision: int) -> None:
         """Go to step ``step_index`` of ``protocol``; return once the camera holds the step's channel and the stage has arrived.
 
         What ``start_go_to_step`` does, then the started operation's
@@ -4943,8 +4943,12 @@ class ScopeSession:
         Args:
             protocol: The protocol whose step is gone to.
             step_index: The step gone to, counted from 0.
+            step_list_revision: ``protocol.step_list_revision`` as the caller
+                read it when it chose ``step_index``.
 
         Raises:
+            StepListChangedError: ``'step_list_changed'``, as
+                ``start_go_to_step``. Nothing changes.
             StepNotFoundError: as ``start_go_to_step``. Nothing changes.
             ProtocolRunRefusedError: ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'turret_slot_reassigned'``,
@@ -4985,11 +4989,13 @@ class ScopeSession:
                 ``'blocking_on_worker'``, called on a lane's worker. Nothing
                 was started.
         """
-        self._start_go_to_step(protocol, step_index, 'go_to_step').result()
+        self._start_go_to_step(protocol, step_index, step_list_revision, 'go_to_step').result()
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def start_go_to_step(self, protocol: 'Protocol', step_index: int) -> 'Operation[None]':
+    def start_go_to_step(
+        self, protocol: 'Protocol', step_index: int, *, step_list_revision: int
+    ) -> 'Operation[None]':
         """Start going to step ``step_index`` of ``protocol`` (the window's click on a step).
 
         Every refusal is asked before anything moves. Then one task on the
@@ -5029,11 +5035,22 @@ class ScopeSession:
         it is taken at the step's settings. It waits on the camera lane, so
         it is refused on the UI thread: call it from a worker.
 
+        The step is named by its index in the list the caller read: the
+        step is read once, as the call begins, against
+        ``step_list_revision``, and everything after goes to that step, so
+        an edit of the list made while this waits changes nothing it does.
+
         Args:
             protocol: The protocol whose step is gone to.
             step_index: The step gone to, counted from 0.
+            step_list_revision: ``protocol.step_list_revision`` as the caller
+                read it when it chose ``step_index``.
 
         Raises:
+            StepListChangedError: ``'step_list_changed'``, the step list has
+                changed since ``step_list_revision`` was read, or a change of
+                it is under way, so ``step_index`` may name another step; a
+                quiet outcome. Nothing changes.
             StepNotFoundError: ``step_index`` is not a step of ``protocol``.
                 Nothing changes.
             ProtocolRunRefusedError: ``'step_position_missing'``, the step
@@ -5101,25 +5118,29 @@ class ScopeSession:
         scope by then, or no STOP can be sent, nothing is sent and the
         raise goes on as it is.
         """
-        return self._start_go_to_step(protocol, step_index, 'start_go_to_step')
+        return self._start_go_to_step(protocol, step_index, step_list_revision, 'start_go_to_step')
 
-    def _start_go_to_step(self, protocol: 'Protocol', step_index: int, member: str) -> Operation:
+    def _start_go_to_step(
+        self, protocol: 'Protocol', step_index: int, step_list_revision: int, member: str
+    ) -> Operation:
         """``start_go_to_step``, its refusals naming ``member``: the one body of both go-to-step members."""
         refuse_waiting_on_ui_thread(member)
         # The lock below is held across waits on the motion and LED lanes, so
         # a lane's worker may not take it: it could wait on a holder that is
         # waiting on that worker.
         refuse_blocking_on_a_lane_worker(member)
-        # Read before the start, as the lanes read it: the step this call
-        # was made for, whatever the list holds once the lanes have run.
-        channel = protocol.step_row(step_index=step_index)['channel']
+        # The one read of the step, against the list the caller chose it
+        # from: an edit on the UI thread takes no lock against this worker,
+        # so every later use is of this row, whatever the list holds by then.
+        step = protocol.step_row_at(step_index, revision=step_list_revision)
+        channel = step['channel']
         # One go-to-step at a time, from its refusals to the camera's channel:
         # two interleaved across their lanes would leave the stage at one step
         # and the channel, the preview and the record at the other.
         with self._going_to_a_step, self._a_channel_change(channel, member):
             try:
                 with self.scope.motion.starting_together() as started:
-                    self._go_to_step_on_the_lanes(protocol, step_index, started)
+                    self._go_to_step_on_the_lanes(protocol, step_index, step, started)
                     self.apply_channel_camera(channel)
             except BaseException:
                 # The record the lane wrote names a step the stage did not reach.
@@ -5130,7 +5151,7 @@ class ScopeSession:
         return started[0]
 
     def _go_to_step_on_the_lanes(
-        self, protocol: 'Protocol', step_index: int, started: list[Operation]
+        self, protocol: 'Protocol', step_index: int, step, started: list[Operation]
     ) -> None:
         """Go to a step: its refusals, its moves on the motion lane, its channel and preview on the LED board's.
 
@@ -5142,12 +5163,10 @@ class ScopeSession:
             step_channel_values_refused,
         )
 
-        step = protocol.step_row(step_index=step_index)
-        # Converted here, from the step read above, so the lane moves to the
-        # step this call was made for whatever the list holds by then; the
+        # Converted from the step as the caller's call read it; the
         # conversion asks first whether the scope can put the step's
         # objective in the light path.
-        targets = self.scope.protocols.step_targets(protocol, step_index)
+        targets = self.scope.protocols.targets_of_step(protocol, step_index, step)
         self.scope.channel_identity.refuse_unless_on_scope(
             step['channel'], 'go_to_step', then='be gone to'
         )

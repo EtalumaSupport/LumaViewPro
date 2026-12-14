@@ -353,7 +353,7 @@ class TestGoingToAStepWaitsOffTheLane:
         puller = _pull_the_cable_mid_move(session, ('X', 'Y', 'Z'), monkeypatch)
 
         with pytest.raises(MoveNotCompletedError) as exc:
-            session.go_to_step(protocol, 0)
+            session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
         puller.join()
 
         assert exc.value.reason == 'board_lost'
@@ -366,7 +366,7 @@ class TestGoingToAStepWaitsOffTheLane:
 
         def _go():
             try:
-                session.go_to_step(protocol, 0)
+                session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
             except Exception as e:  # reported by the assertion below
                 errors.append(e)
 
@@ -432,9 +432,11 @@ class TestAStartedGoToStep:
         motion._driver.set_timing_mode('realistic')
         protocol = self._two_step_protocol(session)
 
-        session.start_go_to_step(protocol, 0)
+        session.start_go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
         assert motion.is_any_axis_moving(), 'the started form returned after the stage arrived'
-        session.start_go_to_step(protocol, 1).result(timeout=_TRAVEL_WAIT_S)
+        session.start_go_to_step(
+            protocol, 1, step_list_revision=protocol.step_list_revision
+        ).result(timeout=_TRAVEL_WAIT_S)
 
         step_two = session.scope.protocols.step_targets(protocol, 1)
         assert motion.get_current_position('X') == pytest.approx(step_two.x_um, abs=1.0)
@@ -447,7 +449,7 @@ class TestAStartedGoToStep:
         step = session.scope.protocols.step_targets(protocol, 1)
 
         seen = _after(
-            session.start_go_to_step(protocol, 1),
+            session.start_go_to_step(protocol, 1, step_list_revision=protocol.step_list_revision),
             lambda op: {
                 'ended': op.exception(),
                 'states': {axis: motion.get_axis_state(axis) for axis in 'XYZ'},

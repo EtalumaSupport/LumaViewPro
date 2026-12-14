@@ -169,7 +169,7 @@ def test_a_step_above_the_led_board_is_stored_at_its_maximum_and_told(session, c
     step = {**_step(60.0, 40.0, 5000.0, _objective_of(session)), 'Illumination': board_max + 1}
     protocol = _layers(step, BF=_row())
 
-    session.go_to_step(protocol, 0)
+    session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
 
     assert session.settings['BF']['illumination_ma'] == board_max
     assert protocol.step_row(step_index=0)['Illumination'] == board_max + 1
@@ -233,7 +233,7 @@ class TestAutoGainIsNotStoredOnWithARangeNoArmCanTake:
         targets = session.scope.motion.target_positions
 
         with pytest.raises(ArgumentRefusedError) as refused:
-            session.start_go_to_step(protocol, 0)
+            session.start_go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
 
         assert refused.value.reason == 'gain_range_inverted'
         assert session.scope.motion.target_positions == targets

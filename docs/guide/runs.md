@@ -96,8 +96,11 @@ with a video step keeps 2 GB more, the room a recording's frames keep free
 while they write. A manual recording is refused so below 2.5 GB free, and a
 build below 2 GB. A start whose drive's free space cannot be read is
 refused `capture_location_unusable`.
-`start_go_to_step(protocol, step_index)` moves the scope to a step: its
-objective, its X, Y and Z. `session.start_go_to_channel_focus(channel)` moves
+`start_go_to_step(protocol, step_index, step_list_revision=...)` moves the
+scope to a step: its objective, its X, Y and Z. The index is the one the
+caller chose from the list at `Protocol.step_list_revision`, read with it;
+a list changed since is refused `step_list_changed`, and nothing moves.
+`session.start_go_to_channel_focus(channel)` moves
 Z to a channel's saved focus, the one an autofocus saves.
 
 A protocol says whether it has changed since it was built, loaded or saved

@@ -358,6 +358,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`SettingsFileError`](#SettingsFileError)
 - [`SettingsFileNotReplacedError`](#SettingsFileNotReplacedError)
 - [`StepEditRefusedError`](#StepEditRefusedError)
+- [`StepListChangedError`](#StepListChangedError)
 - [`StepNotFoundError`](#StepNotFoundError)
 - [`SupportReportNotSavedError`](#SupportReportNotSavedError)
 - [`UiDispatcherNotSetError`](#UiDispatcherNotSetError)
@@ -1579,7 +1580,13 @@ for.
 ### `ScopeSession.go_to_step`
 
 ```python
-def go_to_step(self, protocol: Protocol, step_index: int) -> None
+def go_to_step(
+    self,
+    protocol: Protocol,
+    step_index: int,
+    *,
+    step_list_revision: int,
+) -> None
 ```
 
 Marks: in-process; enters: `lane_call`, `guarded_write`.
@@ -1595,9 +1602,11 @@ refuses. A refusal names `go_to_step`.
 
 - `protocol`: The protocol whose step is gone to.
 - `step_index`: The step gone to, counted from 0.
+- `step_list_revision`: `protocol.step_list_revision` as the caller read it when it chose `step_index`.
 
 **Raises**
 
+- `StepListChangedError`: `'step_list_changed'`, as `start_go_to_step`. Nothing changes.
 - `StepNotFoundError`: as `start_go_to_step`. Nothing changes.
 - `ProtocolRunRefusedError`: `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_reassigned'`, `'objective_in_several_slots'`, `'objective_not_mounted'` or `'values_out_of_range'`, as `start_go_to_step`. Nothing changes.
 - `ArgumentRefusedError`: `'channel_unknown'` or `'gain_range_inverted'`, as `start_go_to_step`. Nothing changes.
@@ -1614,6 +1623,7 @@ refuses. A refusal names `go_to_step`.
 
 **Outcomes**
 
+- [`StepListChangedError`](#StepListChangedError): [`step_list_changed`](#reason-step_list_changed)
 - [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`objective_not_mounted`](#reason-objective_not_mounted), [`step_position_missing`](#reason-step_position_missing), [`values_out_of_range`](#reason-values_out_of_range)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held), [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
@@ -1635,7 +1645,13 @@ refuses. A refusal names `go_to_step`.
 ### `ScopeSession.start_go_to_step`
 
 ```python
-def start_go_to_step(self, protocol: Protocol, step_index: int) -> Operation[None]
+def start_go_to_step(
+    self,
+    protocol: Protocol,
+    step_index: int,
+    *,
+    step_list_revision: int,
+) -> Operation[None]
 ```
 
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `guarded_write`.  
@@ -1680,13 +1696,20 @@ the camera before this returns, so a still asked after
 it is taken at the step's settings. It waits on the camera lane, so
 it is refused on the UI thread: call it from a worker.
 
+The step is named by its index in the list the caller read: the
+step is read once, as the call begins, against
+`step_list_revision`, and everything after goes to that step, so
+an edit of the list made while this waits changes nothing it does.
+
 **Args**
 
 - `protocol`: The protocol whose step is gone to.
 - `step_index`: The step gone to, counted from 0.
+- `step_list_revision`: `protocol.step_list_revision` as the caller read it when it chose `step_index`.
 
 **Raises**
 
+- `StepListChangedError`: `'step_list_changed'`, the step list has changed since `step_list_revision` was read, or a change of it is under way, so `step_index` may name another step; a quiet outcome. Nothing changes.
 - `StepNotFoundError`: `step_index` is not a step of `protocol`. Nothing changes.
 - `ProtocolRunRefusedError`: `'step_position_missing'`, the step has no position on an axis the scope drives. This scope cannot put the step's objective in the light path: on a turret scope `'turret_objectives_unassigned'`, no slot carries it, or `'turret_slot_reassigned'` or `'objective_in_several_slots'`, the slot the step meant is no longer one slot carrying it; without a turret `'objective_not_mounted'`, it is not the selected objective. `'values_out_of_range'`, a value the step would store in its channels is outside its channel setting's range, each named by column and bound. Nothing changes. A value past the hardware's limit is stored at the limit and told, a `value_clamped` notice, not refused.
 - `ArgumentRefusedError`: `'channel_unknown'`, the step's color is not a channel; `'gain_range_inverted'`, the step turns auto-gain on while the stored auto-gain range has its minimum gain above its maximum. Nothing changes.
@@ -1712,7 +1735,7 @@ raise goes on as it is.
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`objective_not_mounted`](#reason-objective_not_mounted); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`StepListChangedError`](#StepListChangedError): [`step_list_changed`](#reason-step_list_changed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`objective_not_mounted`](#reason-objective_not_mounted); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`step_position_missing`](#reason-step_position_missing), [`values_out_of_range`](#reason-values_out_of_range); [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`gain_range_inverted`](#reason-gain_range_inverted); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved); [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`CameraSettingFailedError`](#CameraSettingFailedError): [`camera_read_failed`](#reason-camera_read_failed), [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -12507,6 +12530,7 @@ A protocol: its steps, its plate and its schedule, and the file it is read from 
 | [`num_scans`](#Protocol.num_scans) | How many scans a full run of the protocol takes: its duration over its period, whole. |
 | [`num_steps`](#Protocol.num_steps) | How many steps the protocol holds. |
 | [`period_s`](#Protocol.period_s) | How often the protocol scans, in seconds; 0 or None for one scan. |
+| [`step_list_revision`](#Protocol.step_list_revision) | A count that changes whenever the step list does, for a reader to tell it changed. |
 | [`step_records`](#Protocol.step_records) | Every step, in order, as its record: the step table in one read. |
 | [`tiling`](#Protocol.tiling) | The tile grid this protocol's steps carry. |
 
@@ -12674,6 +12698,23 @@ Route: `GET /api/v1/handles/Protocol/{handle_id}/period_s`.
 Raises nothing.
 
 How often the protocol scans, in seconds; 0 or None for one scan.
+
+<a id="Protocol.step_list_revision"></a>
+### `Protocol.step_list_revision`
+
+```python
+step_list_revision: int  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/handles/Protocol/{handle_id}/step_list_revision`.  
+Raises nothing.
+
+A count that changes whenever the step list does, for a reader to tell it changed.
+
+A member that names a step by its index takes the revision its caller
+read the index against (`ScopeSession.start_go_to_step`), and
+refuses one the list has moved past.
 
 <a id="Protocol.step_records"></a>
 ### `Protocol.step_records`
@@ -16989,6 +17030,25 @@ a z-stack. A refusal, as a missing step is.
 
 Reason `step_value_refused`: cause request, REST 422.
 
+<a id="StepListChangedError"></a>
+### `lumascope.StepListChangedError`
+
+A quiet outcome; bases `Quiet`, `ProtocolError`.
+
+A step named by its index against a list that has changed since: nothing was done.
+
+Quiet: the change was the caller's own later edit (a Delete, an Add, a
+reorder), which says where the person is now, so the press it outran is
+logged and shown to nobody, as a superseded move is. A REST caller is
+answered 409, and reads the list again.
+
+**Attributes**
+
+- `reason`: `'step_list_changed'`.
+- `index`: The index the caller named.
+
+Reason `step_list_changed`: cause state, REST 409.
+
 <a id="StepNotFoundError"></a>
 ### `lumascope.StepNotFoundError`
 
@@ -17389,6 +17449,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-stalled"></a>`stalled` | fault | -- | REST 500 | Motor Axis Stalled | -- | [`MoveFaultError`](#MoveFaultError) |
 | <a id="reason-start_failed"></a>`start_failed` | fault | -- | reported, never an answer | Run Failed to Start | -- | -- |
 | <a id="reason-status_unread"></a>`status_unread` | fault | -- | REST 500 | Motor Position Unknown | -- | [`MoveFaultError`](#MoveFaultError) |
+| <a id="reason-step_list_changed"></a>`step_list_changed` | quiet outcome | state | REST 409 | Step List Changed | -- | [`StepListChangedError`](#StepListChangedError) |
 | <a id="reason-step_position_missing"></a>`step_position_missing` | refusal | request | REST 422 | Step Has No Position | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-step_value_refused"></a>`step_value_refused` | refusal | request | REST 422 | Step Not Changed | -- | [`StepEditRefusedError`](#StepEditRefusedError) |
 | <a id="reason-still_moving"></a>`still_moving` | quiet outcome | state | REST 409 | Still Moving | -- | [`MoveWaitExpiredError`](#MoveWaitExpiredError) |
@@ -17480,6 +17541,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/num_scans` | [`Protocol.num_scans`](#Protocol.num_scans) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/num_steps` | [`Protocol.num_steps`](#Protocol.num_steps) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/period_s` | [`Protocol.period_s`](#Protocol.period_s) |
+| `GET` | `/api/v1/handles/Protocol/{handle_id}/step_list_revision` | [`Protocol.step_list_revision`](#Protocol.step_list_revision) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/step_records` | [`Protocol.step_records`](#Protocol.step_records) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/tiling` | [`Protocol.tiling`](#Protocol.tiling) |
 | `GET` | `/api/v1/held_by_other` | [`ScopeSession.held_by_other`](#ScopeSession.held_by_other) |

@@ -131,7 +131,7 @@ def test_going_to_a_step_holding_an_out_of_range_value_starts_no_move_and_stores
     position = session.scope.motion.target_positions['X']
 
     with pytest.raises(ProtocolRunRefusedError) as refused:
-        session.start_go_to_step(protocol, 0)
+        session.start_go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
 
     assert refused.value.reason == 'values_out_of_range'
     assert 'Step 1' in str(refused.value) and 'Exposure:' in str(refused.value)

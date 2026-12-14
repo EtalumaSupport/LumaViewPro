@@ -58,23 +58,25 @@ def go_to_step(
     step_list_revision = protocol.step_list_revision
     session = ctx.session
 
+    def replaced() -> bool:
+        # A New or a Load while this click waits shows another protocol; the
+        # one clicked in is no longer the panel's.
+        return protocol_settings._protocol is not protocol
+
     def superseded() -> bool:
         # An edit to the step list (Delete, Add, a new or loaded protocol)
         # can land while this click waits on the lane or while the stage
         # moves, and it places the pointer itself. Against the changed list
-        # step_index names another step or none: going there would move the
-        # scope to a step the person did not pick, and writing the pointer
-        # back would put it on a step the panel does not show, or past the
-        # end of the list.
-        return (
-            protocol_settings._protocol is not protocol
-            or protocol.step_list_revision != step_list_revision
-        )
+        # step_index names another step or none: writing the pointer back
+        # would put it on a step the panel does not show, or past the end of
+        # the list.
+        return replaced() or protocol.step_list_revision != step_list_revision
 
     def call():
-        if superseded():
+        if replaced():
             return None
-        return session.start_go_to_step(protocol, step_index)
+        # The Session refuses a list changed since this click read it.
+        return session.start_go_to_step(protocol, step_index, step_list_revision=step_list_revision)
 
     def on_moved():
         if superseded():

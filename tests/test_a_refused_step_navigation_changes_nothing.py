@@ -136,9 +136,9 @@ def nav_env(gui_ctx, monkeypatch):
     went = []
     real_go = ScopeSession.start_go_to_step
 
-    def _start_go_to_step(self, protocol, step_index):
+    def _start_go_to_step(self, protocol, step_index, *, step_list_revision):
         try:
-            op = real_go(self, protocol, step_index)
+            op = real_go(self, protocol, step_index, step_list_revision=step_list_revision)
         except Exception as e:
             went.append((step_index, e))
             raise

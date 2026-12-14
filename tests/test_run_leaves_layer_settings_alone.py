@@ -139,8 +139,8 @@ class TestManualNavigationWritesNothingInTheGui:
         after_session = {}
         real_go = ScopeSession.start_go_to_step
 
-        def _start_go_to_step(self, protocol, step_index):
-            op = real_go(self, protocol, step_index)
+        def _start_go_to_step(self, protocol, step_index, *, step_list_revision):
+            op = real_go(self, protocol, step_index, step_list_revision=step_list_revision)
             order.append('session')
             after_session.update(self.settings_snapshot)
             return op

@@ -92,7 +92,7 @@ def body(session):
         idx = colors.index(color)
         step = protocol.step_row(step_index=idx)
         want = (round(float(step['Exposure']), 3), round(float(step['Gain']), 3))
-        session.go_to_step(protocol, idx)
+        session.go_to_step(protocol, idx, step_list_revision=protocol.step_list_revision)
         got = _camera(scope)
         figure(f'{color} step (exposure ms, gain dB)', want)
         figure(f'camera after go_to_step({color})', got)

@@ -90,6 +90,7 @@ NOT_WRITERS = MemberNames(
         'steps_with_controls_not_offered',
         'step_records',
         'step_row',
+        'step_row_at',
         'steps',
         'tiling',
         'to_file',

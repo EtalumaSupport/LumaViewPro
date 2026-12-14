@@ -61,6 +61,7 @@ import ui.step_navigation as nav
 import ui.ui_helpers as ui_helpers
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.exceptions import ProtocolError
+from _lumascope.modules.protocol import StepListChangedError
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
@@ -157,8 +158,8 @@ def env(gui_ctx, monkeypatch, tmp_path):
     loaded = []
     real_go = ScopeSession.start_go_to_step
 
-    def _start_go_to_step(self, protocol, step_index):
-        op = real_go(self, protocol, step_index)
+    def _start_go_to_step(self, protocol, step_index, *, step_list_revision):
+        op = real_go(self, protocol, step_index, step_list_revision=step_list_revision)
         loaded.append(protocol.step_row(step_index=step_index)['X'] - BASE_X_MM)
         return op
 
@@ -208,8 +209,15 @@ def env(gui_ctx, monkeypatch, tmp_path):
         """Let the held moves run and complete, oldest first, the stage arriving after each."""
         while held and (count is None or count > 0):
             call, on_moved = held.pop(0)
-            call()
-            on_moved()
+            # As submit_move: a raise is the reporter's, and the completion
+            # runs only when the call returned. A click the list outran is
+            # the Session's quiet refusal, shown to nobody.
+            try:
+                call()
+            except StepListChangedError:
+                pass
+            else:
+                on_moved()
             session.scope.motion.wait_until_finished_moving(timeout_s=_MOVE_WAIT_S)
             if count is not None:
                 count -= 1
