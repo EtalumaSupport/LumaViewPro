@@ -12,7 +12,10 @@ where it is going, whether it is at rest, its switches and whether it is
 homed are asked with ``POS`` each time and never remembered. What the
 unit is built from (its axes, each part's scale, travel and ramp) is asked
 once, with ``CONFIG`` at connect: the board reads its unit file at boot and
-it cannot change while the board runs. Which fans the unit has is asked
+it cannot change while the board runs. Each axis's run current is written
+back to its part's normal at connect: a level set lower lasts on the board
+until it boots, and a session that died inside a measurement would otherwise
+leave the next one moving at it. Which fans the unit has is asked
 once too, with ``FAN`` beside ``CONFIG``; what each fan is set to is the
 board's, asked each time.
 
@@ -109,6 +112,8 @@ class AxisPart(NamedTuple):
         amax: Its full acceleration, as the driver's register holds it.
         dmax: Its full deceleration, as the driver's register holds it.
         vstop: Its resting stop velocity, as the driver's register holds it.
+        irun: Its normal run current, the level (0 to 31) the board writes
+            at boot.
     """
 
     usteps_per_mm: int
@@ -117,6 +122,7 @@ class AxisPart(NamedTuple):
     amax: int
     dmax: int
     vstop: int
+    irun: int
 
 
 def read_positions(values: str) -> dict[str, AxisNow]:
@@ -158,6 +164,7 @@ def read_parts(data: tuple[str, ...]) -> dict[str, AxisPart]:
                 amax=int(stated['amax']),
                 dmax=int(stated['dmax']),
                 vstop=int(stated['vstop']),
+                irun=int(stated['irun']),
             )
         return parts
     except (KeyError, ValueError) as ex:
@@ -182,8 +189,12 @@ class El0940MotorBoard(LinkedBoard):
     Raises:
         HardwareError: a 5.0 motor board was found and did not state its
             unit (``BoardReportedError`` with code ``SAFETY`` when it has
-            no usable unit file, carrying the board's words), or stopped
-            answering before it stated its fans; its port is closed first.
+            no usable unit file, carrying the board's words; a
+            ``BoardReplyUnreadableError`` when a part states no ``irun``, a
+            build older than this driver), refused an axis's normal run
+            current (``BUSY`` while a home it was already running goes on),
+            or stopped answering before it stated its fans; its port is
+            closed first.
     """
 
     # The text-command door speaks the field firmware's verbs.
@@ -205,6 +216,8 @@ class El0940MotorBoard(LinkedBoard):
             return
         try:
             self._parts = read_parts(self._ask('CONFIG').data)
+            for axis, part in self._parts.items():
+                self.set_run_current(axis, part.irun)
             self.fans_at_connect = self._fans_at_connect()
         except HardwareError:
             self.disconnect()
@@ -524,6 +537,33 @@ class El0940MotorBoard(LinkedBoard):
             part = self._parts[axis]
             self._ask('PARAM', axis, 'AMAX', str(round(part.amax * val_pct / 100)))
             self._ask('PARAM', axis, 'DMAX', str(round(part.dmax * val_pct / 100)))
+
+    def run_current_normal(self, axis: str) -> int:
+        """``axis``'s normal run current, the level (0 to 31) ``CONFIG`` stated.
+
+        Raises:
+            HardwareError: the unit has no such axis.
+        """
+        if axis not in self._parts:
+            raise _PartAbsentError(f'Unsupported axis ({axis})')
+        return self._parts[axis].irun
+
+    def set_run_current(self, axis: str, level: int) -> None:
+        """Write ``axis``'s run current as ``level``, 0 to 31; the board
+        keeps the part's hold current and its delay.
+
+        The level lasts until another is written or the board boots. The
+        range is the API's: it refuses a level outside it before any board
+        is commanded.
+
+        Raises:
+            HardwareError: the unit has no such axis, or the board did not
+                take the write (``BoardReportedError`` with ``RANGE``, or
+                ``BUSY`` during a home).
+        """
+        if axis not in self._parts:
+            raise _PartAbsentError(f'Unsupported axis ({axis})')
+        self._ask('PARAM', axis, 'IRUN', str(level))
 
     # ------------------------------------------------------------------
     # Homing

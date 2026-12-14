@@ -49,8 +49,12 @@ from tests.wire_boards import motor_5_0_on_the_wire, motor_by_auto_on_the_wire
 # failure, never a wait a pass depends on.
 _PATIENCE_S = 30.0
 
-# The TMC5072's AMAX, DMAX and VSTOP, as offsets within one motor's registers.
-_AMAX, _DMAX, _VSTOP = 6, 8, 11
+# The TMC5072's AMAX, DMAX, VSTOP and IHOLD_IRUN, as offsets within one
+# motor's registers.
+_AMAX, _DMAX, _VSTOP, _IHOLD_IRUN = 6, 8, 11, 0x10
+
+# IHOLD_IRUN's run current, bits 8 to 12.
+_IRUN_SHIFT, _IRUN_FIELD = 8, 0x1F << 8
 
 
 def _arrived(board, axis):
@@ -325,9 +329,10 @@ def test_a_home_still_running_past_the_boards_bound_is_stopped_and_fails():
             'INFO': ['OK board=motor fw=5.0.0 proto=1'],
             'CONFIG': [
                 '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
-                'amax=30000 dmax=30000 vmax=800000 vstop=10',
+                'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',
                 'OK',
             ],
+            'PARAM': ['OK'],
             'FAN': ['OK hilo=none pwm=none'],
             'HOME': ['OK bound_ms=100'],
             'POS': ['OK X=5,9,20'],
@@ -355,9 +360,10 @@ def test_a_whole_answer_the_driver_cannot_read_is_raised_as_the_5_0_boards():
         'INFO': ['OK board=motor fw=5.0.0 proto=1'],
         'CONFIG': [
             '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
-            'amax=30000 dmax=30000 vmax=800000 vstop=10',
+            'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',
             'OK',
         ],
+        'PARAM': ['OK'],
         'FAN': ['OK hilo=none pwm=none'],
         'HOME': ['OK bound_ms=100'],
         'POS': ['OK X=5,9,20'],
@@ -510,6 +516,57 @@ def test_precision_mode_writes_the_coarse_stop_velocity_and_then_the_parts():
 
 
 @pytest.mark.firmware_tier
+def test_a_run_current_lasts_until_the_next_connect_writes_each_normal_back():
+    """A level written is the run-current field of the axis's word, the
+    hold current and its delay the part's; it lasts on the board, so the next
+    driver's connect writes every axis's normal, the level ``CONFIG`` states,
+    and a session that died inside a measurement leaves no axis reduced."""
+    first, backend = motor_5_0_on_the_wire(oracle=True)
+    simulated = backend.motor_board
+    normal = {axis: first.run_current_normal(axis) for axis in first.detect_present_axes()}
+    simulated.take_writes()
+
+    first.set_run_current('X', 3)
+    (reduced,) = [write for write in simulated.take_writes() if write.reg == _IHOLD_IRUN]
+    first.disconnect()
+    motor_5_0_on_the_wire(backend=backend)
+    at_connect = {
+        write.axis: write.value for write in simulated.take_writes() if write.reg == _IHOLD_IRUN
+    }
+
+    assert (reduced.axis, (reduced.value & _IRUN_FIELD) >> _IRUN_SHIFT) == ('X', 3)
+    assert {axis: (word & _IRUN_FIELD) >> _IRUN_SHIFT for axis, word in at_connect.items()} == (
+        normal
+    )
+    assert reduced.value & ~_IRUN_FIELD == at_connect['X'] & ~_IRUN_FIELD
+
+
+def test_a_board_whose_parts_state_no_run_current_fails_the_connect():
+    """A motor build older than the driver states no ``irun``: the connect
+    fails on the missing figure, never connects to an axis it could not put
+    back to its normal, and closes the port."""
+    # a stand-in by design: only the build vendored beside this driver runs
+    # in the simulator, and it states irun (a simulator gap: no fault removes
+    # a key from a reply).
+    port = _AnsweringPort(
+        {
+            'INFO': ['OK board=motor fw=5.0.0 proto=1'],
+            'CONFIG': [
+                '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
+                'amax=30000 dmax=30000 vmax=800000 vstop=10',
+                'OK',
+            ],
+        }
+    )
+
+    with pytest.raises(BoardReplyUnreadableError, match='CONFIG') as raised:
+        El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=_OnePortBackend(port))
+
+    assert raised.value.__cause__.args == ('irun',)
+    assert port.closed
+
+
+@pytest.mark.firmware_tier
 def test_a_board_that_goes_away_is_a_failed_port_and_no_longer_connected():
     board, backend = motor_5_0_on_the_wire()
     backend.motor_board.unplug()
@@ -577,9 +634,10 @@ def test_a_fan_answer_the_driver_cannot_read_is_kept_as_unreadable_with_the_axes
         'INFO': ['OK board=motor fw=5.0.0 proto=1'],
         'CONFIG': [
             '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
-            'amax=30000 dmax=30000 vmax=800000 vstop=10',
+            'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',
             'OK',
         ],
+        'PARAM': ['OK'],
     }
     unreadable = {
         'a word not high, low, off or none': 'OK hilo=medium pwm=none rpm=0',
