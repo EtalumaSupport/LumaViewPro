@@ -283,6 +283,25 @@ class DeliveredRate:
 
 NOT_DELIVERING = DeliveredRate(frame_rate_fps=0.0, bytes_per_s=0.0)
 
+# A frame's histogram: equal bins over the 8-bit range, of every fourth pixel
+# of every fourth row, about 16 times fewer pixels to convert and count.
+HISTOGRAM_BINS = 128
+HISTOGRAM_STRIDE = 4
+
+
+@api_fields('counts', 'seq')
+@dataclasses.dataclass(frozen=True)
+class FrameHistogram:
+    """A frame's 8-bit values, counted in 128 equal bins over 0-255.
+
+    Attributes:
+        counts: The sampled pixels in each bin, the darkest bin first.
+        seq: The ``seq`` of the frame binned.
+    """
+
+    counts: tuple[int, ...]
+    seq: int
+
 
 if TYPE_CHECKING:
     import concurrent.futures
@@ -2332,6 +2351,30 @@ class ImagingAPI:
             tmp = image_utils.convert_to_8bit(tmp, frame.significant_bits, out=out_8bit)
 
         return tmp, frame
+
+    @api
+    @property
+    def histogram(self) -> FrameHistogram | None:
+        """The newest buffered frame's histogram, for a window to draw; no camera read.
+
+        Every fourth pixel of every fourth row, converted to 8 bits as the
+        live picture is and with no scale bar, counted in 128 equal bins over
+        0-255, two 8-bit values to a bin. Binned at
+        each read; whether to read it, and how to draw the counts, are the
+        window's.
+
+        Returns:
+            FrameHistogram | None: The counts and the frame binned; None with
+                no camera, or no frame stored yet.
+
+        Raises:
+            Nothing.
+        """
+        sample, frame = self.buffered_image(force_to_8bit=True, stride=HISTOGRAM_STRIDE)
+        if sample is None:
+            return None
+        counts, _edges = np.histogram(sample, bins=HISTOGRAM_BINS, range=(0, 256))
+        return FrameHistogram(counts=tuple(int(n) for n in counts), seq=frame.seq)
 
     @api
     @property

@@ -256,6 +256,7 @@ from _lumascope.modules.lumascope_api.illumination import (
 )
 from _lumascope.modules.lumascope_api.imaging import (
     DeliveredRate,
+    FrameHistogram,
     ImagingAPI,
     SlowCameraStop,
 )
@@ -539,6 +540,7 @@ __all__ = [
     'Frame',
     'FrameCaptured',
     'FrameDepthError',
+    'FrameHistogram',
     'FramePointPlate',
     'FrameRecord',
     'FrameRule',

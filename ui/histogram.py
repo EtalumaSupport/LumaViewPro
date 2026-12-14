@@ -84,20 +84,16 @@ class Histogram(Widget):
         if not self._is_displayed(ctx):
             return
 
-        bins = 128
-
-        # Every fourth pixel of every fourth row, about 16x fewer to
-        # convert and count; the sample is the image's own pixels, with
-        # no scale bar drawn into it.
-        sampled, _ = ctx.scope.imaging.buffered_image(force_to_8bit=True, stride=4)
+        histogram = ctx.scope.imaging.histogram
         # No frame: a camera gone (the read answers none once it is) or none
         # stored yet. The live picture says so, and bars from the last frame
         # would describe one no longer there.
-        if sampled is None:
+        if histogram is None:
             self.blank()
             return
 
-        counts, _ = np.histogram(sampled, bins=bins, range=(0, 256))
+        counts = np.asarray(histogram.counts)
+        bins = len(counts)
 
         ctx.viewer.black = 0.0
         ctx.viewer.white = 1.0

@@ -121,6 +121,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`FocusFailure`](#FocusFailure)
 - [`Frame`](#Frame)
 - [`FrameCaptured`](#FrameCaptured)
+- [`FrameHistogram`](#FrameHistogram)
 - [`FramePointPlate`](#FramePointPlate)
 - [`FrameRecord`](#FrameRecord)
 - [`FrameRule`](#FrameRule)
@@ -7757,6 +7758,7 @@ rate, and whether a frame counts after a change. A still is
 | [`disable_streaming`](#ImagingAPI.disable_streaming) | Stop camera streaming, and wait. |
 | [`display_pixels`](#ImagingAPI.display_pixels) | `frame` as the live view shows it: 2-D 8-bit gray, for a window to draw. |
 | [`enable_streaming`](#ImagingAPI.enable_streaming) | Start the camera's live feed, and wait. |
+| [`histogram`](#ImagingAPI.histogram) | The newest buffered frame's histogram, for a window to draw; no camera read. |
 | [`judge_frame`](#ImagingAPI.judge_frame) | Whether `frame` counts for each source's last change, as a capture waits on it. |
 | [`pixels_with_scale_bar`](#ImagingAPI.pixels_with_scale_bar) | `frame`'s pixels with the scale bar drawn, as a capture of it would carry it. |
 | [`read_streaming`](#ImagingAPI.read_streaming) | Whether the camera is currently acquiring frames. |
@@ -7960,6 +7962,29 @@ lane, waited for up to 30 s, since a start has been measured near
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
 - 500: [`CameraStreamStartFailedError`](#CameraStreamStartFailedError): [`camera_stream_start_failed`](#reason-camera_stream_start_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+
+<a id="ImagingAPI.histogram"></a>
+### `ImagingAPI.histogram`
+
+```python
+histogram: FrameHistogram | None  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/scope/imaging/histogram`.  
+Raises nothing.
+
+The newest buffered frame's histogram, for a window to draw; no camera read.
+
+Every fourth pixel of every fourth row, converted to 8 bits as the
+live picture is and with no scale bar, counted in 128 equal bins over
+0-255, two 8-bit values to a bin. Binned at
+each read; whether to read it, and how to draw the counts, are the
+window's.
+
+**Returns**
+
+FrameHistogram | None: The counts and the frame binned; None with no camera, or no frame stored yet.
 
 <a id="ImagingAPI.judge_frame"></a>
 ### `ImagingAPI.judge_frame`
@@ -11280,6 +11305,19 @@ A `frame_captured` event, sent for each frame whose write the run's writer has t
 - <a id="FrameCaptured.frame_significant_bits"></a>`frame_significant_bits`: `int` -- The depth each summed frame was delivered at; with `frames_summed` it gives the sum's depth and full scale.
 - <a id="FrameCaptured.frames_summed"></a>`frames_summed`: `int` -- How many frames are summed into `image`; 1 for a single frame.
 - <a id="FrameCaptured.image"></a>`image`: `np.ndarray` -- The frame as its file gets it, a sum when summing; read-only.
+
+<a id="FrameHistogram"></a>
+## `lumascope.FrameHistogram`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`ImagingAPI.histogram`](#ImagingAPI.histogram).
+
+A frame's 8-bit values, counted in 128 equal bins over 0-255.
+
+**Fields**
+
+- <a id="FrameHistogram.counts"></a>`counts`: `tuple[int, ...]` -- The sampled pixels in each bin, the darkest bin first.
+- <a id="FrameHistogram.seq"></a>`seq`: `int` -- The `seq` of the frame binned.
 
 <a id="FramePointPlate"></a>
 ## `lumascope.FramePointPlate`
@@ -17647,6 +17685,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/scope/imaging/delivered_rate` | [`ImagingAPI.delivered_rate`](#ImagingAPI.delivered_rate) |
 | `POST` | `/api/v1/scope/imaging/disable_streaming` | [`ImagingAPI.disable_streaming`](#ImagingAPI.disable_streaming) |
 | `POST` | `/api/v1/scope/imaging/enable_streaming` | [`ImagingAPI.enable_streaming`](#ImagingAPI.enable_streaming) |
+| `GET` | `/api/v1/scope/imaging/histogram` | [`ImagingAPI.histogram`](#ImagingAPI.histogram) |
 | `GET` | `/api/v1/scope/imaging/read_streaming` | [`ImagingAPI.read_streaming`](#ImagingAPI.read_streaming) |
 | `GET` | `/api/v1/scope/imaging/significant_bits` | [`ImagingAPI.significant_bits`](#ImagingAPI.significant_bits) |
 | `GET` | `/api/v1/scope/labware` | [`Lumascope.labware`](#Lumascope.labware) |
