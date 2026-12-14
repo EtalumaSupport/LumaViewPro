@@ -176,8 +176,6 @@ class MicroscopeSettingsPanel(Panel):
         super().__init__(context)
         self._rows = SettingRows(self.session, self.redraw)
         self._frame_edits = _FrameEdits(self.session, self._framing_applied)
-        # Each widget and the hint it shows while tooltips are on.
-        self._tips: list[tuple[QWidget, str]] = []
         # Values each picker's items stand for, in item order.
         self._binning_labels: list[str] = []
         self._mode_values: list[str] = []
@@ -211,8 +209,10 @@ class MicroscopeSettingsPanel(Panel):
 
     # ---- building ----
 
-    def _tip(self, widget: QWidget, text: str) -> QWidget:
-        self._tips.append((widget, text))
+    @staticmethod
+    def _tip(widget: QWidget, text: str) -> QWidget:
+        # Shown or not by Show tooltips, for every hint in the window (``qt.tooltips``).
+        widget.setToolTip(text)
         return widget
 
     def _build_microscope(self) -> QGroupBox:
@@ -529,10 +529,6 @@ class MicroscopeSettingsPanel(Panel):
         gui_logger.display('JPG_DEPTH_HINT', jpg_hint)
         show_row(self._binning_hint, binning_hint)
         show_row(self._jpg_hint, jpg_hint)
-
-        show_tips = bool(session.setting('show_tooltips'))
-        for widget, text in self._tips:
-            widget.setToolTip(text if show_tips else '')
 
     def _show_labware(self) -> None:
         # A scope with no XY stage has the one plate it sits on, so the row

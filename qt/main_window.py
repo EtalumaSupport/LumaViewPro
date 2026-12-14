@@ -49,6 +49,7 @@ from qt.panels import Panel, PanelContext, Place, Section
 from qt.panels.motion_stage_map import StageMap
 from qt.panels.registry import PANELS
 from qt.style import ROUNDED_BUTTON_SHEET, SECTION_HEADERS, kivy_font
+from qt.tooltips import TooltipGate
 
 if TYPE_CHECKING:
     from _lumascope.modules.live_work import WorkItem
@@ -327,6 +328,7 @@ class MainWindow(QMainWindow):
         self.objective: ObjectiveAsker | None = None
         self.control_banner: ControlBanner | None = None
         self.homing_banner: HomingBanner | None = None
+        self._tooltips: TooltipGate | None = None
         self._session: ScopeSession | None = None
         self._ticks: list[object] = []
         self._pixel: tuple[int, int] | None = None
@@ -341,6 +343,7 @@ class MainWindow(QMainWindow):
         ``rest`` is the host's REST server beside the window, for the panels.
         """
         self._session = session
+        self._tooltips = TooltipGate(session)
         live_view = LiveView(session)
         self.live_view = live_view
         self._stack.addWidget(live_view)
@@ -447,6 +450,8 @@ class MainWindow(QMainWindow):
         for handle in self._ticks:
             self.scheduler.unschedule(handle)
         self._ticks.clear()
+        if self._tooltips is not None:
+            self._tooltips.release()
         if self.control_banner is not None:
             self.control_banner.release()
         if self.homing_banner is not None:
