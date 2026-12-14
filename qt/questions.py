@@ -24,15 +24,13 @@ from PySide6.QtWidgets import QAbstractButton, QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger
 from qt import modality
+from qt.style import POPUP_SHARE_OF_THE_WINDOW
 
 # A close with no button pressed (the title bar's, Alt+F4), recorded in Kivy's words.
 _NO_BUTTON = 'dismissed_without_button'
 
 # Every box's title bar: the box's own title is its heading.
 _BOX_WINDOW_TITLE = 'LumaViewPro'
-
-# A box is this share of its window's width, as Kivy's popups are (their size_hint's 0.6).
-_SHARE_OF_THE_WINDOW = 0.6
 
 # The box's heading and body, by the object names Qt gives them.
 _TEXT_LABELS = 'QLabel#qt_msgbox_label, QLabel#qt_msgbox_informativelabel'
@@ -69,7 +67,7 @@ class _SizedAtShow(QObject):
 
     Left to Qt, a box takes its short heading's width and the body wraps to
     it, and a width set on the box is overwritten at every show. The box is
-    made ``_SHARE_OF_THE_WINDOW`` of its window's width (of its screen's
+    made ``POPUP_SHARE_OF_THE_WINDOW`` of its window's width (of its screen's
     with no window behind it), no wider than Qt allows, by giving its text
     labels that width less the box's margins and icon column. It is done at
     the show, not when the box is headed, because an icon set afterwards
@@ -88,7 +86,7 @@ def _size(box: QMessageBox) -> None:
     screen_width = box.screen().availableGeometry().width()
     parent = box.parentWidget()
     beneath = parent.window().width() if parent is not None else screen_width
-    width = min(int(_SHARE_OF_THE_WINDOW * beneath), _widest_qt_allows(screen_width))
+    width = min(int(POPUP_SHARE_OF_THE_WINDOW * beneath), _widest_qt_allows(screen_width))
     _text_width(box, width)
     box.layout().activate()
     # With the labels at the box's width, what the layout asks beyond it is the margins and icon column.

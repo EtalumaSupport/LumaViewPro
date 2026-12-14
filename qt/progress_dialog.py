@@ -18,14 +18,13 @@ as it leaves.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QDialog,
     QLabel,
     QProgressBar,
     QPushButton,
-    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -33,12 +32,7 @@ from PySide6.QtWidgets import (
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import gui_logger
 from qt import modality
-
-# Kivy's popup is 0.6 by 0.3 of the window, its words, bar and button
-# 0.6, 0.2 and 0.2 of its height.
-_WIDTH_OF_WINDOW = 0.6
-_HEIGHT_OF_WINDOW = 0.3
-_STRETCHES = (3, 1, 1)
+from qt.style import POPUP_SHARE_OF_THE_WINDOW
 
 
 class _OnlyItsWorkClosesIt(QObject):
@@ -120,13 +114,10 @@ class ProgressDialog(QDialog):
         close = QPushButton('Close')
         close.clicked.connect(lambda checked=False: self.reject())
         layout = QVBoxLayout(self)
-        for widget, stretch in zip((self._words, self._bar, close), _STRETCHES, strict=True):
-            widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
-            layout.addWidget(widget, stretch)
-        window = _main_window(parent)
-        self.resize(
-            round(window.width() * _WIDTH_OF_WINDOW), round(window.height() * _HEIGHT_OF_WINDOW)
-        )
+        for widget in (self._words, self._bar, close):
+            layout.addWidget(widget)
+        self._share = round(_main_window(parent).width() * POPUP_SHARE_OF_THE_WINDOW)
+        self._fit()
         self.finished.connect(self._left)
         logger.info(f'[Popup    ] progress popup opened for {title}')
         gui_logger.dialog(title, words)
@@ -143,6 +134,7 @@ class ProgressDialog(QDialog):
         """Show the work's newest words."""
         if self._open and text != self._words.text():
             self._words.setText(text)
+            self._fit()
             self._record_words()
 
     def show_outcome(self, message: str) -> None:
@@ -152,6 +144,7 @@ class ProgressDialog(QDialog):
         self._showing_outcome = True
         self._bar.setValue(100)
         self._words.setText(message)
+        self._fit()
         self._record_words()
 
     def dismiss(self) -> None:
@@ -171,6 +164,29 @@ class ProgressDialog(QDialog):
         logger.info('[Popup    ] progress popup closed by user')
         gui_logger.popup_response(self._title, 'CANCEL')
         self.done(QDialog.DialogCode.Rejected)
+
+    def _fit(self) -> None:
+        """Size the popup to its words, about its centre once it is on the screen.
+
+        As wide as its share of the main window, as Kivy's, or as its longest
+        word when that cannot wrap within it (a Windows path), and as tall as
+        its layout at that width: Kivy's fixed share of the height is not
+        copied, since its bar and button then stood far taller than Qt draws
+        them, around one line. ``adjustSize`` is not used: it reads a wrapped
+        label's height at the dialog's preferred width, far narrower, and
+        gives prose blank lines.
+        """
+        layout = self.layout()
+        layout.activate()
+        width = max(self._share, layout.totalMinimumSize().width())
+        height = self.heightForWidth(width)
+        shown = self.geometry() if self.isVisible() else None
+        if shown is None:
+            self.resize(width, height)
+            return
+        fitted = QRect(0, 0, width, height)
+        fitted.moveCenter(shown.center())
+        self.setGeometry(fitted)
 
     def _record_words(self) -> None:
         text = self._words.text()
