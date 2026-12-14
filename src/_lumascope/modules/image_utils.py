@@ -3379,11 +3379,12 @@ _scale_bar_cache = {}
 def _compute_scale_bar_overlay(
     height, width, dtype, is_color, objective, binning_size, significant_bits, pixel_size_um
 ):
-    """The scale bar's geometry for one frame shape: its mask and the box that bounds it.
+    """The scale bar's geometry for one frame shape: the box that bounds it and its mask there.
 
     Returns:
-        ``(mask, box)``: the bar's and its text's pixels, and the row and column
-        slices of their bounding box, the region the bar's color is chosen from.
+        ``(mask, box)``: the bar's and its text's pixels within their bounding
+        box, and the box's row and column slices, the region the bar's color is
+        chosen from and the only region it is written in.
     """
     # Scale bar should be 1/8 to 1/4 the image length
     min_px = int(width / 8)
@@ -3500,7 +3501,7 @@ def _compute_scale_bar_overlay(
     cols = np.flatnonzero(mask.any(axis=0))
     box = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
 
-    return mask, box
+    return mask[box], box
 
 
 def add_scale_bar(
@@ -3512,7 +3513,7 @@ def add_scale_bar(
     frame_bits: int,
     capabilities: 'ScopeCapabilities',
 ) -> np.ndarray:
-    """``image`` with the scale bar drawn, on a copy; ``image`` is never written.
+    """``image`` with the scale bar drawn, on a read-only copy; ``image`` is never written.
 
     The bar is black where the frame inside the bar's box is bright and
     white where it is dark, so it shows on whatever it is drawn over,
@@ -3570,7 +3571,11 @@ def add_scale_bar(
         significant_bits,
     )
 
-    if _scale_bar_cache.get('key') != cache_key:
+    # The slot is read once: the display thread and a capture draw at once,
+    # and a slot read again after another thread replaced it would hand this
+    # frame another key's mask and box.
+    cached = _scale_bar_cache
+    if cached.get('key') != cache_key:
         mask, box = _compute_scale_bar_overlay(
             height,
             width,
@@ -3581,12 +3586,13 @@ def add_scale_bar(
             significant_bits,
             pixel_size_um,
         )
-        _scale_bar_cache = {'key': cache_key, 'mask': mask, 'box': box}
+        cached = {'key': cache_key, 'mask': mask, 'box': box}
+        _scale_bar_cache = cached
 
-    cached = _scale_bar_cache
+    box = cached['box']
     mask = cached['mask']
 
-    if float(image[cached['box']].mean()) >= ((1 << frame_bits) - 1) / 2:
+    if float(image[box].mean()) >= ((1 << frame_bits) - 1) / 2:
         value = 0
     elif dtype == np.uint8:
         value = 255
@@ -3600,8 +3606,11 @@ def add_scale_bar(
     # Write the bar's pixel value at the masked geometry. Works for black
     # (value 0) and white (the payload max) alike -- the mask carries the
     # location, so the value can be 0 without erasing the bar.
+    # Written inside the box only: a mask over the whole frame made the write
+    # most of the draw's cost.
     drawn = image.copy()
-    drawn[mask] = value
+    drawn[box][mask] = value
+    drawn.flags.writeable = False
 
     return drawn
 

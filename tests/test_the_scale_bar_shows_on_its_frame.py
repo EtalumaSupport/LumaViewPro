@@ -208,3 +208,85 @@ def test_the_setting_is_refused_while_the_scope_is_held(sim_session, kind):
     assert sim_session.scale_bar_enabled is before
     sim_session.set_scale_bar_enabled(not before)
     assert sim_session.scale_bar_enabled is (not before)
+
+
+@pytest.mark.usefixtures('_scale')
+def test_a_frame_drawn_while_another_shape_takes_the_cache_gets_its_own_bar():
+    """The cache slot is read once: a frame keeps the mask it checked, whoever replaces the slot.
+
+    Kivy's display thread and a capture draw at once; a thread that replaced
+    the slot between this draw's check and its read once handed this frame
+    the other shape's mask (an IndexError) or another objective's (a bar of
+    the wrong length).
+    """
+    small = np.zeros((300, 500), dtype=np.uint8)
+    large = np.zeros((400, 400), dtype=np.uint8)
+    expected = _add(large)
+    _add(small)
+    other_shapes_slot = image_utils._scale_bar_cache
+    _add(large)
+
+    class _ReplacedAsItIsChecked(dict):
+        # a stand-in by design: the other thread's write, placed between this
+        # draw's check of the slot and anything it reads after
+        def get(self, key, default=None):
+            image_utils._scale_bar_cache = other_shapes_slot
+            return super().get(key, default)
+
+    image_utils._scale_bar_cache = _ReplacedAsItIsChecked(image_utils._scale_bar_cache)
+    try:
+        drawn = image_utils.add_scale_bar(
+            image=large,
+            objective=_OBJECTIVE,
+            binning_size=1,
+            frames_summed=1,
+            frame_bits=8,
+            capabilities=_OPTICS,
+        )
+    finally:
+        image_utils._scale_bar_cache = {}
+
+    assert np.array_equal(drawn, expected)
+
+
+@pytest.mark.usefixtures('_scale')
+@pytest.mark.parametrize(
+    ('shape', 'dtype', 'frames_summed', 'frame_bits'),
+    [((400, 400), np.uint8, 1, 8), ((400, 400, 3), np.uint8, 1, 8), ((400, 400), np.uint16, 4, 12)],
+    ids=['mono', 'colour', 'summed'],
+)
+def test_the_bar_changes_its_pixels_and_no_others(shape, dtype, frames_summed, frame_bits):
+    """Every channel of every bar pixel is the bar's value, and every pixel off it is the frame's."""
+    rng = np.random.default_rng(0)
+    image = rng.integers(0, 40, size=shape).astype(dtype)
+    bar = _bar_pixels(shape, dtype, frames_summed=frames_summed, frame_bits=frame_bits)
+    value = _bar_value(image, frames_summed=frames_summed, frame_bits=frame_bits)
+
+    drawn = _add(image, frames_summed=frames_summed, frame_bits=frame_bits)
+
+    assert (drawn[bar] == value).all()
+    assert np.array_equal(drawn[~bar], image[~bar])
+
+
+@pytest.mark.parametrize('enabled', [True, False])
+def test_a_window_is_given_the_bar_a_capture_of_its_frame_carries(sim_scope, enabled):
+    """``pixels_with_scale_bar`` is the buffered read's drawing of the same frame, read-only, the frame unchanged.
+
+    Off, it is the frame's own pixels.
+    """
+    bind_settings_like_a_session(sim_scope, scale_bar={'enabled': enabled})
+    sim_scope._camera_driver.set_test_pattern(enabled=True, pattern='black')
+    # A capture waits for a frame, so the buffer holds one after it.
+    sim_scope.imaging.capture_image(force_to_8bit=False)
+    buffered, frame = sim_scope.imaging.buffered_image(force_to_8bit=False)
+    before = frame.image.copy()
+
+    pixels = sim_scope.imaging.pixels_with_scale_bar(frame)
+
+    assert not pixels.flags.writeable
+    assert np.array_equal(frame.image, before)
+    if enabled:
+        assert np.array_equal(pixels, buffered)
+        assert not np.array_equal(pixels, frame.image), 'no bar was drawn'
+    else:
+        assert pixels is frame.image

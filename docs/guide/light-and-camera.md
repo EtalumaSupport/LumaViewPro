@@ -218,9 +218,12 @@ for, without applying it. `set_image_mode(mode)` chooses the
 `ImageMode`: 8-bit, or 12-bit scientific, scaled or false-color. A camera that
 lacks a binning factor or a feature refuses it `CameraSettingUnsupportedError`.
 `session.set_scale_bar_enabled(True)` draws the scale bar on captured images,
-and `session.scale_bar_enabled` reads it; while a run, a recording, a home or
-a diagnostic holds the scope, a change is refused (`'scope_held'`), each
-capturing under the setting it started with.
+and `session.scale_bar_enabled` reads it. A window that shows the bar on its
+live picture uploads `scope.imaging.pixels_with_scale_bar(frame)` in place of
+`frame.image`: the same bar a capture of that frame carries, or the frame's
+own pixels when the bar is off or no objective is known. While a run, a
+recording, a home or a diagnostic holds the scope, a change is refused
+(`'scope_held'`), each capturing under the setting it started with.
 
 ```python
 from lumascope import ImageMode

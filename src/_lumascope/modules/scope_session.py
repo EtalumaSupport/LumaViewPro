@@ -8247,11 +8247,13 @@ class ScopeSession:
     def set_scale_bar_enabled(self, enabled: bool) -> None:
         """Draw the scale bar on captured images, or stop, and store it.
 
-        Stored in ``scale_bar.enabled``, which each capture reads.
+        Stored in ``scale_bar.enabled``, which each capture reads, and so
+        does a window that shows the bar on its live picture
+        (``scope.imaging.pixels_with_scale_bar``).
 
         Args:
-            enabled: True draws the scale bar on captured images; False does
-                not.
+            enabled: True draws the scale bar on captured images and on a
+                window's live picture that asks for it; False does not.
 
         Raises:
             HardwareCommandRefusedError: ``'scope_held'``, a
@@ -8270,7 +8272,7 @@ class ScopeSession:
     @api
     @property
     def scale_bar_enabled(self) -> bool:
-        """Whether captured images are drawn with the scale bar, as ``set_scale_bar_enabled`` set it.
+        """Whether captures, and a window's live picture that asks, carry the scale bar, as ``set_scale_bar_enabled`` set it.
 
         Raises:
             Nothing.

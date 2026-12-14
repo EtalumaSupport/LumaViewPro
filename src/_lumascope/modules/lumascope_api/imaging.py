@@ -2018,11 +2018,6 @@ class ImagingAPI:
             container_max = np.iinfo(np.uint16).max
             image = np.minimum(combined, container_max).astype(np.uint16)
 
-        objective = self._scope.runtime_state.get_current_objective()
-        use_scale_bar = self._resolve_use_scale_bar(
-            self._scope.read_setting('scale_bar.enabled'), objective
-        )
-
         need_8bit = force_to_8bit and image.dtype != np.uint8
 
         # A sum carries the bits it can reach; a single frame carries the
@@ -2031,15 +2026,7 @@ class ImagingAPI:
         # rendering scales a single frame against it and a sum against one
         # frame's white -- a sum is rendered brighter, which is what summing
         # is for.
-        if use_scale_bar:
-            image = image_utils.add_scale_bar(
-                image=image,
-                objective=objective,
-                binning_size=self._camera.binning,
-                frames_summed=sum_count,
-                frame_bits=frame_bits,
-                capabilities=self._scope.capabilities,
-            )
+        image = self._draw_scale_bar(image, frames_summed=sum_count, frame_bits=frame_bits)
 
         if need_8bit:
             image = image_utils.convert_sum_to_8bit(image, sum_count, frame_bits)
@@ -2309,19 +2296,7 @@ class ImagingAPI:
         if stride > 1:
             tmp = tmp[::stride, ::stride]
         else:
-            objective = self._scope.runtime_state.get_current_objective()
-            use_scale_bar = self._resolve_use_scale_bar(
-                self._scope.read_setting('scale_bar.enabled'), objective
-            )
-            if use_scale_bar:
-                tmp = image_utils.add_scale_bar(
-                    image=tmp,
-                    objective=objective,
-                    binning_size=self._camera.binning,
-                    frames_summed=1,
-                    frame_bits=frame.significant_bits,
-                    capabilities=self._scope.capabilities,
-                )
+            tmp = self._draw_scale_bar(tmp, frames_summed=1, frame_bits=frame.significant_bits)
 
         if force_to_8bit and tmp.dtype != np.uint8:
             tmp = image_utils.convert_to_8bit(tmp, frame.significant_bits, out=out_8bit)
@@ -2519,6 +2494,55 @@ class ImagingAPI:
             return dict(self._last_capture_info) if self._last_capture_info else None
 
     # --- Scale bar ---
+    @api(in_process=True)
+    def pixels_with_scale_bar(self, frame: Frame) -> np.ndarray:
+        """``frame``'s pixels with the scale bar drawn, as a capture of it would carry it.
+
+        The bar a capture of the frame draws, in the same place, length, text
+        and black or white, at the frame's own depth: a window that shows the
+        bar calls it as it uploads a new live frame and draws the result
+        through its levels and color as it would the frame. When
+        ``session.scale_bar_enabled`` is False, or no objective is known, or
+        no pixel size, it is the frame's own pixels (``frame.image``). Either
+        way the result is read-only, and the frame is never written. The
+        bar's length is for the camera's binning at the call.
+
+        Args:
+            frame: A frame the camera delivered, as a frame listener is
+                given it.
+
+        Raises:
+            ConfigurationDefectError: ``'scope_not_composed'``, no session
+                has bound this scope, so it has no scale-bar setting to read.
+        """
+        return self._draw_scale_bar(frame.image, frames_summed=1, frame_bits=frame.significant_bits)
+
+    def _draw_scale_bar(
+        self, image: np.ndarray, *, frames_summed: int, frame_bits: int
+    ) -> np.ndarray:
+        """``image`` with the scale bar drawn when the setting asks and the objective is known.
+
+        The one drawing of a frame's bar, for a capture, the buffered read and
+        a window's live frame; ``image`` itself when no bar is drawn.
+
+        Raises:
+            ConfigurationDefectError: ``'scope_not_composed'``, as
+                ``read_setting``.
+        """
+        objective = self._scope.runtime_state.get_current_objective()
+        if not self._resolve_use_scale_bar(
+            self._scope.read_setting('scale_bar.enabled'), objective
+        ):
+            return image
+        return image_utils.add_scale_bar(
+            image=image,
+            objective=objective,
+            binning_size=self._camera.binning,
+            frames_summed=frames_summed,
+            frame_bits=frame_bits,
+            capabilities=self._scope.capabilities,
+        )
+
     def _resolve_use_scale_bar(self, enabled: bool, objective) -> bool:
         """Whether to draw the scale bar, loud once when it cannot be drawn.
 
