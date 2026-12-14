@@ -19,7 +19,15 @@ What it offers, each a request to the API and nothing decided here:
   is 1:1, Ctrl+= (or Ctrl++) and Ctrl+- zoom in and out about the view's
   centre by one wheel notch (``LiveView.zoom_step``).
 - STOP: ``stop_motion``, lit while the session says a press has something
-  to stop, shown on a scope with a motorised axis.
+  to stop, shown on a scope with a motorised axis: with the row, and on its
+  own while lit, when the rest of the row hides.
+
+The row is drawn over the picture's bottom, where the scale bar and its
+label are, so its controls show while the mouse moves over the window and
+hide 3 s after it rests, never while the mouse is on the row or a
+recording or composite runs (its button is the way to stop it). A press
+where the hidden row is shows it and does nothing else. The row widget
+itself stays, so a lit STOP keeps its place and the zoom keys stay live.
 
 The Take back control banner is the window's (``qt.control_banner``), over
 the image's top center while a client holds the control session.
@@ -40,9 +48,9 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton
+from PySide6.QtCore import QEvent, QObject, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QInputDevice, QKeySequence, QShortcut
+from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QPushButton
 
 from _lumascope.modules import gui_logger, gui_request, image_utils
 from _lumascope.modules.run_events import FrameCaptured, RunEvents
@@ -65,6 +73,14 @@ STOP_GAP = 30
 # How often the panel redraws from the API: Record as a recording ends, and
 # STOP, which follows every move and home as well as the run-state edges.
 REDRAW_TICK_S = 0.2
+
+# How long the row's controls stay shown after the mouse last moved.
+ROW_IDLE_S = 3.0
+
+# What a mouse does over the window: a move shows the row; a press shows it
+# and, on the hidden row, is taken there.
+_MOVES = (QEvent.Type.MouseMove,)
+_PRESSES = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick)
 
 STOP_STYLE = (
     'QPushButton { background: #d91a1a; color: white; font-weight: bold;'
@@ -137,10 +153,8 @@ class CapturePanel(Panel):
         # Live behind every box that holds the window, whenever it is lit.
         modality.keep_live(self._stop)
 
-        row = kivy_padded(QHBoxLayout(self))
-        # Packed at its own width, as Kivy's minimum_width row, whatever width it is given.
-        row.addStretch(1)
-        for widget in (
+        # Every control the row hides as the mouse rests: all but STOP.
+        self._controls = (
             self._open_folder,
             self._choose_folder,
             self._freeze,
@@ -149,14 +163,94 @@ class CapturePanel(Panel):
             self._record,
             self._fit,
             self._one_to_one,
-        ):
+        )
+        row = kivy_padded(QHBoxLayout(self))
+        # Packed at its own width, as Kivy's minimum_width row, whatever width it is given.
+        row.addStretch(1)
+        for widget in self._controls:
+            # A hidden control keeps its width, so a lit STOP stays in its place.
+            policy = widget.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            widget.setSizePolicy(policy)
             row.addWidget(widget)
         row.addSpacing(STOP_GAP)
         row.addWidget(self._stop)
         row.addStretch(1)
 
+        # Whether the row's controls are shown: the one store of it.
+        self.row_shown = True
+        self._pointer_over_row = False
+        self._row_idle = QTimer(self)
+        self._row_idle.setSingleShot(True)
+        self._row_idle.setInterval(int(ROW_IDLE_S * 1000))
+        self._row_idle.timeout.connect(self._row_idle_ended)
+        self._row_idle.start()
+        # The application's filter sees every move over the window, with no
+        # widget tracking the mouse.
+        QApplication.instance().installEventFilter(self)
+
         self.session.add_status_listener(self._status_edge)
         self._tick = context.scheduler.schedule_interval(self.redraw, REDRAW_TICK_S)
+        self.redraw()
+
+    # ---- shown while the mouse moves ----
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """The window's mouse: a mouse's move or any press shows the row; a press on the hidden row goes no further.
+
+        Read on the window's own surface, which every move and press over it
+        reaches once, before any widget under the mouse is chosen: a press
+        let through after the row is shown would reach the control just shown.
+        """
+        kind = event.type()
+        if kind not in _MOVES and kind not in _PRESSES and kind != QEvent.Type.Leave:
+            return False
+        window = self.window().windowHandle()
+        if window is None or watched is not window:
+            return False
+        if kind == QEvent.Type.Leave:
+            # No move comes once the mouse has left the window, so the last
+            # one would hold the row shown for good.
+            self._pointer_over_row = False
+            return False
+        if kind in _MOVES and event.pointingDevice().type() == QInputDevice.DeviceType.TouchScreen:
+            # A finger's tap reaches the window as a move to its spot, then
+            # a press: shown on that move, the row would take the press.
+            return False
+        at = self.mapFrom(self.window(), event.position().toPoint())
+        self._pointer_over_row = self.rect().contains(at)
+        on_hidden_row = (
+            kind in _PRESSES
+            and not self.row_shown
+            and self._pointer_over_row
+            and not (self._stop.isVisible() and self._stop.geometry().contains(at))
+        )
+        self._show_row()
+        return on_hidden_row
+
+    def _show_row(self) -> None:
+        # The idle time counts from this move.
+        self._row_idle.start()
+        if not self.row_shown:
+            self._set_row_shown(True)
+
+    def _row_idle_ended(self) -> None:
+        # Kept while the mouse is on it, and while a recording or a composite
+        # runs, since its button is the way to stop it; asked again a delay
+        # later, so no end-of-recording edge is needed.
+        if (
+            self._pointer_over_row
+            or self.session.manual_recording.is_recording
+            or self._composite_live()
+        ):
+            self._row_idle.start()
+            return
+        self._set_row_shown(False)
+
+    def _set_row_shown(self, shown: bool) -> None:
+        self.row_shown = shown
+        for control in self._controls:
+            control.setVisible(shown)
         self.redraw()
 
     # ---- the API's events, posted to the UI thread ----
@@ -364,8 +458,7 @@ class CapturePanel(Panel):
         self._choose_folder.setEnabled(not locked)
 
         composite_held = session.held_by_other(self._composite_run)
-        run = self._composite_run
-        live = run is not None and run.progress().is_live
+        live = self._composite_live()
         self._composite.setChecked(live)
         self._composite.setEnabled(not (composite_held or self._composite_pending))
         gui_logger.display(
@@ -382,11 +475,18 @@ class CapturePanel(Panel):
 
         capabilities = session.scope.capabilities
         motors = capabilities.has_xy_stage or capabilities.has_focus or capabilities.has_turret
-        self._stop.setVisible(motors)
         lit = motors and session.something_to_stop
+        self._stop.setVisible(motors and (self.row_shown or lit))
         self._stop.setEnabled(lit)
         gui_logger.display('STOP_BUTTON', 'lit' if lit else 'grayed')
 
+    def _composite_live(self) -> bool:
+        """Whether the composite this panel's button started is still live."""
+        run = self._composite_run
+        return run is not None and run.progress().is_live
+
     def close_panel(self) -> None:
+        QApplication.instance().removeEventFilter(self)
+        self._row_idle.stop()
         self.session.remove_status_listener(self._status_edge)
         self.context.scheduler.unschedule(self._tick)
