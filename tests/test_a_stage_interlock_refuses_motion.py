@@ -278,15 +278,27 @@ class TestALidOpenedDuringAMove:
             start = ls720.motion.get_current_position('X')
             far = limits.min_um if start - limits.min_um > limits.max_um - start else limits.max_um
             driver = ls720._motion_driver
-            polled = driver.target_status
+            polled, written = driver.target_status, driver.move_abs_pos
+            x_written = threading.Event()
 
-            def lid_opens_at_the_first_poll(axis):
-                ls720.simulation.interlock(lid_open=True)
+            def write_and_say(axis, pos):
+                written(axis, pos)
+                if axis == 'X':
+                    x_written.set()
+
+            def lid_opens_once_x_is_moving(axis):
+                # The axis is MOVING before its target is written, so the
+                # monitor may poll it before the write; a lid opened then is
+                # read by the write itself, the move refused before motion.
+                if axis == 'X' and x_written.is_set():
+                    ls720.simulation.interlock(lid_open=True)
                 return polled(axis)
 
             # The X move lasts about 0.5 s of wall time on the simulator; the
-            # monitor polls at 50 Hz, so its first poll comes well before arrival.
-            driver.target_status = lid_opens_at_the_first_poll
+            # monitor polls at 50 Hz, so its first poll after the write comes
+            # well before arrival.
+            driver.move_abs_pos = write_and_say
+            driver.target_status = lid_opens_once_x_is_moving
             move = ls720.motion.start_move_xy(x_um=far)
 
             with pytest.raises(MoveStoppedError) as ended:
