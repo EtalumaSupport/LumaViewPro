@@ -460,7 +460,7 @@ Session things are its members; hardware is `scope`
 | [`retire_set_aside_settings`](#ScopeSession.retire_set_aside_settings) | Resolve the provisional-settings state: retire the file set aside. |
 | [`save_bookmark`](#ScopeSession.save_bookmark) | Save where the stage is on `axes` as the bookmark (the window's bookmark buttons). |
 | [`save_protocol`](#ScopeSession.save_protocol) | Write a protocol to a file, with this session's Layer Settings. |
-| [`scale_bar_enabled`](#ScopeSession.scale_bar_enabled) | Whether captured images are drawn with the scale bar, as `set_scale_bar_enabled` set it. |
+| [`scale_bar_enabled`](#ScopeSession.scale_bar_enabled) | Whether captures, and a window's live picture that asks, carry the scale bar, as `set_scale_bar_enabled` set it. |
 | [`select_labware`](#ScopeSession.select_labware) | Make `labware_id` the current plate. Returns the plate selected, as `labware_id` reads it. |
 | [`select_model`](#ScopeSession.select_model) | Save the operator's scope model, for a scope that does not report its own; returns it, as `selected_model` reads it. |
 | [`select_objective`](#ScopeSession.select_objective) | Make `objective_id` the active objective. Returns it, as `objective_id` reads it. |
@@ -2904,7 +2904,7 @@ Marks: reads (changes nothing).
 Route: `GET /api/v1/scale_bar_enabled`.  
 Raises nothing.
 
-Whether captured images are drawn with the scale bar, as `set_scale_bar_enabled` set it.
+Whether captures, and a window's live picture that asks, carry the scale bar, as `set_scale_bar_enabled` set it.
 
 <a id="ScopeSession.select_labware"></a>
 ### `ScopeSession.select_labware`
@@ -3338,11 +3338,13 @@ Route: `PUT /api/v1/scale_bar_enabled`; it answers [`scale_bar_enabled`](#ScopeS
 
 Draw the scale bar on captured images, or stop, and store it.
 
-Stored in `scale_bar.enabled`, which each capture reads.
+Stored in `scale_bar.enabled`, which each capture reads, and so
+does a window that shows the bar on its live picture
+(`scope.imaging.pixels_with_scale_bar`).
 
 **Args**
 
-- `enabled`: True draws the scale bar on captured images; False does not.
+- `enabled`: True draws the scale bar on captured images and on a window's live picture that asks for it; False does not.
 
 **Raises**
 
@@ -7628,6 +7630,7 @@ rate, and whether a frame counts after a change. A still is
 | [`display_pixels`](#ImagingAPI.display_pixels) | `frame` as the live view shows it: 2-D 8-bit gray, for a window to draw. |
 | [`enable_streaming`](#ImagingAPI.enable_streaming) | Start the camera's live feed, and wait. |
 | [`judge_frame`](#ImagingAPI.judge_frame) | Whether `frame` counts for each source's last change, as a capture waits on it. |
+| [`pixels_with_scale_bar`](#ImagingAPI.pixels_with_scale_bar) | `frame`'s pixels with the scale bar drawn, as a capture of it would carry it. |
 | [`read_streaming`](#ImagingAPI.read_streaming) | Whether the camera is currently acquiring frames. |
 | [`recorded_changes`](#ImagingAPI.recorded_changes) | Each source's last recorded change, settled or not, by source. |
 | [`remove_frame_listener`](#ImagingAPI.remove_frame_listener) | Remove a listener registered via `add_frame_listener`. |
@@ -7855,6 +7858,38 @@ axis settled.
 **Args**
 
 - `frame`: A frame the camera delivered (a frame listener's `Frame`).
+
+<a id="ImagingAPI.pixels_with_scale_bar"></a>
+### `ImagingAPI.pixels_with_scale_bar`
+
+```python
+def pixels_with_scale_bar(self, frame: Frame) -> np.ndarray
+```
+
+Marks: in-process.
+
+`frame`'s pixels with the scale bar drawn, as a capture of it would carry it.
+
+The bar a capture of the frame draws, in the same place, length, text
+and black or white, at the frame's own depth: a window that shows the
+bar calls it as it uploads a new live frame and draws the result
+through its levels and color as it would the frame. When
+`session.scale_bar_enabled` is False, or no objective is known, or
+no pixel size, it is the frame's own pixels (`frame.image`). Either
+way the result is read-only, and the frame is never written. The
+bar's length is for the camera's binning at the call.
+
+**Args**
+
+- `frame`: A frame the camera delivered, as a frame listener is given it.
+
+**Raises**
+
+- `ConfigurationDefectError`: `'scope_not_composed'`, no session has bound this scope, so it has no scale-bar setting to read.
+
+**Outcomes**
+
+- [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
 
 <a id="ImagingAPI.read_streaming"></a>
 ### `ImagingAPI.read_streaming`
@@ -11052,7 +11087,7 @@ One step whose autofocus did not focus; the run went on at its fallback Z.
 ## `lumascope.Frame`
 
 In-process only: `image` has no wire form.  
-Taken by: [`ImagingAPI.display_pixels`](#ImagingAPI.display_pixels), [`ImagingAPI.judge_frame`](#ImagingAPI.judge_frame).  
+Taken by: [`ImagingAPI.display_pixels`](#ImagingAPI.display_pixels), [`ImagingAPI.judge_frame`](#ImagingAPI.judge_frame), [`ImagingAPI.pixels_with_scale_bar`](#ImagingAPI.pixels_with_scale_bar).  
 Handed to a callback of: [`ImagingAPI.remove_frame_listener`](#ImagingAPI.remove_frame_listener), [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register).  
 Delivered by: [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener).
 
