@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QAbstractButton, QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger
@@ -31,20 +31,73 @@ _NO_BUTTON = 'dismissed_without_button'
 # Every box's title bar: the box's own title is its heading.
 _BOX_WINDOW_TITLE = 'LumaViewPro'
 
+# A box is this share of its window's width, as Kivy's popups are (their size_hint's 0.6).
+_SHARE_OF_THE_WINDOW = 0.6
+
+# The box's heading and body, by the object names Qt gives them.
+_TEXT_LABELS = 'QLabel#qt_msgbox_label, QLabel#qt_msgbox_informativelabel'
+
 
 def headed(box: QMessageBox, title: str, body: str) -> QMessageBox:
-    """``box`` headed with ``title`` once on every platform, ``body`` beneath it; returns ``box``.
+    """``box`` headed with ``title`` once on every platform, ``body`` beneath it, and sized as it shows; returns ``box``.
 
     The title is the box's heading, as Kivy's popup heads itself, and the
     title bar names the program: macOS draws no title on a box, and Windows
     draws the title bar and the heading both. Every message box the window
     shows is headed here (``test_every_message_box_is_headed_once``); its
-    icon, buttons and hold stay its own.
+    icon, buttons and hold stay its own. Its width is ``_SizedAtShow``'s.
     """
     box.setWindowTitle(_BOX_WINDOW_TITLE)
     box.setText(title)
     box.setInformativeText(body)
+    box.installEventFilter(_SizedAtShow(box))
     return box
+
+
+def _widest_qt_allows(screen_width: int) -> int:
+    """The widest Qt lets a message box be on a screen ``screen_width`` wide.
+
+    Measured on 1024 to 2560 px screens: Qt holds a box to it as it sizes
+    the box and does not publish it, so
+    ``test_a_message_box_is_a_share_of_its_window`` fails if it moves.
+    """
+    return screen_width if screen_width <= 1024 else min(screen_width - 480, 1000)
+
+
+class _SizedAtShow(QObject):
+    """Sizes its box as it is shown, before Qt's own sizing runs.
+
+    Left to Qt, a box takes its short heading's width and the body wraps to
+    it, and a width set on the box is overwritten at every show. The box is
+    made ``_SHARE_OF_THE_WINDOW`` of its window's width (of its screen's
+    with no window behind it), no wider than Qt allows, by giving its text
+    labels that width less the box's margins and icon column. It is done at
+    the show, not when the box is headed, because an icon set afterwards
+    widens the margins and the window may be resized before the box opens;
+    and capped, because Qt holds the box to its limit while wider labels run
+    past its edge, their words lost.
+    """
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Show and isinstance(watched, QMessageBox):
+            _size(watched)
+        return False
+
+
+def _size(box: QMessageBox) -> None:
+    screen_width = box.screen().availableGeometry().width()
+    parent = box.parentWidget()
+    beneath = parent.window().width() if parent is not None else screen_width
+    width = min(int(_SHARE_OF_THE_WINDOW * beneath), _widest_qt_allows(screen_width))
+    _text_width(box, width)
+    box.layout().activate()
+    # With the labels at the box's width, what the layout asks beyond it is the margins and icon column.
+    beyond = box.layout().totalMinimumSize().width() - width
+    _text_width(box, width - beyond)
+
+
+def _text_width(box: QMessageBox, width: int) -> None:
+    box.setStyleSheet(f'{_TEXT_LABELS} {{ min-width: {width}px; }}')
 
 
 def _box(
