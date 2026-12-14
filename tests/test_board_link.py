@@ -38,6 +38,9 @@ from tests.wire_boards import WatchedBackend, led_5_0_on_the_wire, motor_5_0_on_
 # wait a pass depends on.
 _PATIENCE_S = 10.0
 
+# The verbs the tree's LED builds answer, as INFO lists them.
+_LED_VERBS = 'ADC HEAP INFO OFF ON READ'
+
 _HEAP_VALUES = re.compile(r'free=\d+ alloc=\d+')
 
 
@@ -114,11 +117,11 @@ def wired(request):
 def test_a_reply_is_read_to_its_status_line(wired):
     link, _board, _port, micropython = wired
     reply = link.ask('INFO', timeout_s=_PATIENCE_S)
-    assert reply.data == ('HEAP INFO OFF ON',)
+    assert reply.data == (_LED_VERBS,)
     assert re.fullmatch(
         r'board=led fw=5\.0\.0 build=[0-9a-f]{8} proto=1 '
         rf'mp={re.escape(micropython)} uid=e661410353494d01 reset=power '
-        r'channels=8 max=1000 total=3000 cal=0',
+        r'channels=8 max=1000 total=3000 cal=0 adc=ok',
         reply.values,
     ), reply.values
 
@@ -185,7 +188,7 @@ def test_a_request_cut_short_does_nothing_and_the_next_gets_its_own_reply(wired)
     link, _board, port, _ = wired
     port.write(b'>HEAP 99')
     reply = link.ask('INFO', timeout_s=_PATIENCE_S)
-    assert reply.data == ('HEAP INFO OFF ON',)
+    assert reply.data == (_LED_VERBS,)
     assert reply.values.startswith('board=')
 
 
@@ -202,7 +205,7 @@ def test_a_request_cut_short_is_dropped_once_no_byte_has_come_for_its_silence(wi
     # host only lengthens it.
     time.sleep(0.4)
     port.write(b'\n' + checked('>INFO#aa').encode() + b'\n')
-    assert port.readline() == checked('+ HEAP INFO OFF ON').encode() + b'\n'
+    assert port.readline() == checked(f'+ {_LED_VERBS}').encode() + b'\n'
 
 
 @pytest.mark.firmware_tier
@@ -241,7 +244,7 @@ def test_every_exchange_is_in_the_serial_trace_with_what_it_ended_in(wired, capl
     assert [level for level, _ in traced] == [VERBOSE, logging.INFO]
     answered, refused = (message for _, message in traced)
     assert re.search(
-        r"b'>INFO#\w\w\*[0-9a-f]{8}\\n' -> 'board=led .*' \('HEAP INFO OFF ON',\) \(\d",
+        rf"b'>INFO#\w\w\*[0-9a-f]{{8}}\\n' -> 'board=led .*' \('{_LED_VERBS}',\) \(\d",
         answered,
     )
     assert re.search(r"b'>ON 5#\w\w\*[0-9a-f]{8}\\n' -> BoardReportedError \(\d", refused), refused

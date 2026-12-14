@@ -23,7 +23,8 @@ import pytest
 import serial
 
 from _lumascope.drivers import ledboard as ledboard_module
-from _lumascope.drivers.exceptions import BoardNoReplyError, HardwareError
+from _lumascope.drivers.board_link import BoardLink
+from _lumascope.drivers.exceptions import BoardNoReplyError, BoardReportedError, HardwareError
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.firmware_packages import FACTORY_LED_BUILD, FIELD_LED_BUILD, LED_BUILDS
@@ -111,12 +112,33 @@ class TestOpen:
 
 
 class TestFaults:
-    def test_the_led_board_has_no_hardware_fault_to_inject(self):
-        # The field LED firmware detects no DAC fault, so the simulated DAC
-        # offers none: a fault on it would be one no firmware reaction shows.
+    def test_the_led_boards_faults_are_its_adcs_alone(self):
+        # No firmware detects a fault in the DAC, so it offers none.
         backend = SimWireBackend(None, led=LED)
         with pytest.raises(ValueError, match='unknown fault target'):
-            backend.led_board.inject('X', tmc5072.STALL)
+            backend.led_board.inject('DAC', ad7173.ERROR_FLAG)
+        with pytest.raises(ValueError, match="unknown fault 'stall'"):
+            backend.led_board.inject(sim_backend.LED_ADC, tmc5072.STALL)
+
+    @pytest.mark.firmware_tier
+    def test_an_adc_fault_injected_through_the_port_is_one_a_5_0_build_refuses(self):
+        """Each of the ADC's faults, switched on through the port, refuses a
+        5.0 build's current read HW_ERROR adc; cleared, the next read is
+        answered."""
+        backend = SimWireBackend(
+            None, led=LedBoardSpec('LS850T', firmware='5.0', build=FIELD_LED_BUILD)
+        )
+        link = BoardLink(backend, LED_DEVICE, '[led 5.0]')
+        try:
+            for fault in ad7173.FAULTS:
+                backend.led_board.inject(sim_backend.LED_ADC, fault)
+                with pytest.raises(BoardReportedError, match='adc') as refused:
+                    link.ask('READ', '3', timeout_s=10.0)
+                assert refused.value.code == 'HW_ERROR'
+                backend.led_board.clear(sim_backend.LED_ADC, fault)
+                assert link.ask('READ', '3', timeout_s=10.0).values.startswith('ma=')
+        finally:
+            link.close()
 
     def test_the_motor_board_beside_it_keeps_its_own_faults(self):
         backend = SimWireBackend(MOTOR, led=LED)

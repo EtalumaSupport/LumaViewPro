@@ -30,6 +30,7 @@ from serial.tools.list_ports_common import ListPortInfo
 from _lumascope.drivers import firmware_packages
 from _lumascope.drivers.exceptions import BoardPortFailedError
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID
+from _lumascope.drivers.sim_wire.mp import ad7173
 from _lumascope.drivers.sim_wire.mp.tmc5072 import AXES, FAULTS
 from _lumascope.drivers.sim_wire.port import BoardImage, EmulatedBoard, EmulatedPort
 from _lumascope.lib.build_files import build_root
@@ -70,7 +71,10 @@ FAR_SWITCH_MM = {'X': 119.98, 'Y': 79.87}
 # 3.0.7's adc_cs = Pin(9) in front of its AD7173-8, which the field firmware
 # never selects.
 MOTOR_CHIP_SELECT = ((1, 'XY'), (5, 'ZT'))
-LED_CHIP_SELECT = ((1, 'DAC'), (9, 'ADC'))
+# The LED board's ADC, by the name the board's model knows it by: the
+# target of its faults.
+LED_ADC = 'ADC'
+LED_CHIP_SELECT = ((1, 'DAC'), (9, LED_ADC))
 
 # The LED board's enable switch in front of each DAC channel, in channel
 # order: the LED firmware's enable_pins, of which the field firmware drives
@@ -394,11 +398,11 @@ class LedBoardSpec:
             runtime=runtime,
             files=files,
             module_path=_module_path(self.timing),
-            # No firmware detects a fault in its DAC, and no LED build carried
-            # here reads its ADC, so there is none to inject: a fault no
-            # firmware reaction shows tests nothing.
-            fault_targets=(),
-            fault_names=(),
+            # The ADC's faults, whichever firmware runs: the field firmware
+            # never selects the chip, so on it they change nothing. No
+            # firmware detects a fault in its DAC, so the DAC offers none.
+            fault_targets=(LED_ADC,),
+            fault_names=ad7173.FAULTS,
             label=f'[sim led {self.model} fw {firmware} {self.timing}]',
             oracle=self.oracle,
         )
