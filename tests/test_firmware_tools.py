@@ -46,7 +46,6 @@ def test_a_unit_folder_without_its_unit_file_is_refused_before_any_board_is_touc
         firmware_tools.bring_up(
             _Untouched(),
             tmp_path / 'unit',
-            tmp_path / 'erase.uf2',
             tmp_path / 'runtime.uf2',
             tmp_path / 'b',
             said.append,

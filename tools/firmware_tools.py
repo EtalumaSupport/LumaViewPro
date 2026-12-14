@@ -8,11 +8,12 @@ A 5.0 build is installed by src/_lumascope/drivers/firmware_updater.py,
 on an LED board by its update and on a motor board by bring-up here.
 
 Usage:
-    python -m tools.firmware_tools bring-up <unit folder> --erase-image <uf2> --runtime <uf2>
-                                                        # a motor board from any state to the
-                                                        # 5.0 build with the unit's file
+    python -m tools.firmware_tools bring-up <unit folder> --runtime <uf2>
+                                                        # a motor board to the 5.0 build with
+                                                        # the unit's file, its own files kept
     python -m tools.firmware_tools erase --erase-image <uf2>
-                                                        # backed up, erased, left unprovisioned
+                                                        # recovery only: backed up, erased,
+                                                        # left unprovisioned
     python -m tools.firmware_tools backup [--board led] # backup every file on the board
     python -m tools.firmware_tools restore <folder> [--board led]
                                                         # the board backed up, then a backup
@@ -181,7 +182,9 @@ def erase(
     backend: SerialBackend, erase_image: Path, backup_to: Path, told: Callable[[str], None]
 ) -> tuple[Path, list[str] | None]:
     """The motor board backed up when a session enters it, then erased, and
-    left waiting in its bootloader: unprovisioned.
+    left waiting in its bootloader: unprovisioned. A recovery, for a board
+    no bring-up can reach; never a step of one, since it takes every file
+    the board holds of its own.
 
     Returns:
         Its drive, and each file's path backed up; None when no backup was
@@ -206,7 +209,6 @@ def erase(
 def bring_up(
     backend: SerialBackend,
     unit_folder: Path,
-    erase_image: Path,
     runtime: Path,
     backup_to: Path,
     told: Callable[[str], None],
@@ -215,8 +217,10 @@ def bring_up(
     carries, holding the unit's ``motorconfig2.json``.
 
     The unit's file is read before anything is touched; then the board is
-    erased (`erase`), its MicroPython copied on, and the build installed
-    with the unit's file.
+    backed up and sent to its bootloader, its MicroPython copied on, and
+    the build installed with the unit's file. The board is not erased: its
+    own files (`motorconfig.json`, the INIs, a calibration) stay on it, and
+    the install removes the code the build does not carry.
 
     Returns:
         What the running build states of its motors.
@@ -231,7 +235,10 @@ def bring_up(
     unit_file = read_unit_file(unit_folder)
     package = read_package(MOTOR_BUILD)
     told(f'Unit file: {unit_folder / "motorconfig2.json"}; build {package.build}')
-    drive, backed_up = erase(backend, erase_image, backup_to, told)
+    told(f'Backup folder: {backup_to}')
+    done = _step(told, 'To the bootloader')
+    drive, backed_up = bootloader.to_the_bootloader(backend, backup_to, told)
+    done(f'in its bootloader at {drive}')
     done = _step(told, f'MicroPython from {runtime.name}')
     port = bootloader.copy_runtime(runtime, drive, backend)
     done(f'answering on {port}')
@@ -269,7 +276,6 @@ def cmd_bring_up(args):
         lambda: bring_up(
             PYSERIAL,
             Path(args.unit_folder),
-            Path(args.erase_image),
             Path(args.runtime),
             backup_to,
             print,
@@ -597,7 +603,8 @@ def main():
 
     # erase
     p_erase = sub.add_parser(
-        'erase', help='Back up the motor board, erase it and leave it in its bootloader'
+        'erase',
+        help='Recovery only: back up the motor board, erase it and leave it in its bootloader',
     )
     p_erase.add_argument('--erase-image', required=True, help='The erase .uf2')
     p_erase.add_argument(
@@ -606,10 +613,9 @@ def main():
 
     # bring-up
     p_up = sub.add_parser(
-        'bring-up', help='The motor board from any state to the 5.0 build with its unit file'
+        'bring-up', help='The motor board to the 5.0 build with its unit file, its files kept'
     )
     p_up.add_argument('unit_folder', help="The folder holding the unit's motorconfig2.json")
-    p_up.add_argument('--erase-image', required=True, help='The erase .uf2')
     p_up.add_argument('--runtime', required=True, help='The MicroPython .uf2')
     p_up.add_argument(
         '--output', '-o', default=None, help='Backup folder (default: build/board_backup_<time>)'

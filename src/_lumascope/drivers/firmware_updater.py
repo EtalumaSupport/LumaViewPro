@@ -142,8 +142,8 @@ def install_motor_build(
         unit_file: The unit's ``motorconfig2.json``, as `read_unit_file`
             read it.
         backed_up_to: The folder the board's files were backed up to before
-            it was erased, which the failures name; None when there was no
-            backup, a board that answered nothing.
+            its runtime was copied on, which the failures name; None when
+            there was no backup, a board that answered nothing.
 
     Returns:
         What the running build states of its motors, ``motors=`` in its
