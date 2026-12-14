@@ -2010,6 +2010,7 @@ class Protocol:
             out[str(color)] = ChannelSettings(**fields)
         return out
 
+    @api(in_process=True)
     def copy_for_execution(self) -> 'Protocol':
         """Lightweight copy for protocol execution.
 
@@ -2020,6 +2021,12 @@ class Protocol:
         than copy.deepcopy() for large protocols with many steps. The copy
         answers the protocol's ``file_path``, which names the run, and always
         has unsaved changes.
+
+        Returns:
+            Protocol: The copy.
+
+        Raises:
+            Nothing.
         """
         new_config = dict(self._config)  # shallow copy of config dict
         if 'steps' in new_config:

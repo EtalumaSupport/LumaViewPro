@@ -4580,6 +4580,7 @@ class ScopeSession:
         refuse_waiting_on_ui_thread('go_to_channel_focus')
         self.start_go_to_channel_focus(channel).result()
 
+    @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def save_all_bookmarks(self) -> PlateLocation:
         """Save the live Z as the Z bookmark and as the focus of every channel this scope has.

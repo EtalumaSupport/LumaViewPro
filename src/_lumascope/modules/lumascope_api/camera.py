@@ -3995,6 +3995,7 @@ class CameraAPI:
             raise CameraReadFailedError(_RANGE_UNREAD) from held
         return held
 
+    @api
     @property
     def known_setting_limits(self) -> CameraSettingLimits | None:
         """The camera's gain and exposure range when it is known; no camera read.

@@ -47,7 +47,7 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.path_utils import read_installation_file, resolve_data_file
-from _lumascope.modules.api_surface import api_fields
+from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.closed_sets import member_of
 from _lumascope.modules.scope_capabilities import FrameSize
 
@@ -325,6 +325,7 @@ class ChannelIdentity:
     model: str | None
     model_named_by_board: bool
 
+    @api(in_process=True)
     def find(self, key_name: str) -> ChannelRecord | None:
         """Return the channel whose stable key name matches, else None.
 
@@ -334,6 +335,10 @@ class ChannelIdentity:
         Args:
             key_name: The channel's stable key name, such as ``'BF'`` or
                 ``'Ex488'``.
+
+        Returns:
+            ChannelRecord | None: The channel's record; None when no channel
+                of this scope has the name.
 
         Raises:
             Nothing.

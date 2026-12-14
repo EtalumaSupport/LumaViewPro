@@ -458,6 +458,7 @@ Session things are its members; hardware is `scope`
 | [`renew_control`](#ScopeSession.renew_control) | Renew the control session named by its id, so it does not go silent (`take_control`). |
 | [`report_uncaught`](#ScopeSession.report_uncaught) | Report a raise no call caught in a window, once, as a fault nobody asked for. |
 | [`retire_set_aside_settings`](#ScopeSession.retire_set_aside_settings) | Resolve the provisional-settings state: retire the file set aside. |
+| [`save_all_bookmarks`](#ScopeSession.save_all_bookmarks) | Save the live Z as the Z bookmark and as the focus of every channel this scope has. |
 | [`save_bookmark`](#ScopeSession.save_bookmark) | Save where the stage is on `axes` as the bookmark (the window's bookmark buttons). |
 | [`save_protocol`](#ScopeSession.save_protocol) | Write a protocol to a file, with this session's Layer Settings. |
 | [`scale_bar_enabled`](#ScopeSession.scale_bar_enabled) | Whether captures, and a window's live picture that asks, carry the scale bar, as `set_scale_bar_enabled` set it. |
@@ -2810,6 +2811,34 @@ path, or None when nothing was provisional.
 
 - 500: [`SettingsFileNotReplacedError`](#SettingsFileNotReplacedError): [`settings_file_not_replaced`](#reason-settings_file_not_replaced)
 
+<a id="ScopeSession.save_all_bookmarks"></a>
+### `ScopeSession.save_all_bookmarks`
+
+```python
+def save_all_bookmarks(self) -> PlateLocation
+```
+
+Marks: enters: `guarded_write`.  
+Route: `POST /api/v1/save_all_bookmarks`.
+
+Save the live Z as the Z bookmark and as the focus of every channel this scope has.
+
+What Set All Bookmarks does. Returns the Z bookmark stored, as
+`bookmark` reads it; X and Y, which it does not save, are None.
+
+**Raises**
+
+- `ProtocolRunRefusedError`: `'positions_unreachable'` -- this scope has no Z axis. Nothing is written.
+- `AxisStateUnknownError`: Z lost its reference. Nothing is written.
+- `AxisMovingError`: `'axis_moving'`, Z is moving, so its number is a place it is passing through. Nothing is written.
+- `PositionOutOfRangeError`: the live Z lies outside Z's travel (an in-process move past the limits), so no step could be born at it. Nothing is written.
+
+**Outcomes by REST status**
+
+- 409: [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`positions_unreachable`](#reason-positions_unreachable); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
 <a id="ScopeSession.save_bookmark"></a>
 ### `ScopeSession.save_bookmark`
 
@@ -4578,6 +4607,7 @@ The post-processing builds, each run on the post-processing lane.
 | [`count_cells`](#PostProcessingAPI.count_cells) | Count the cells in the images directly in `folder` by `method`, writing `results.csv` into the folder and `method` beside it as `results_method.json`. |
 | [`start_count_cells`](#PostProcessingAPI.start_count_cells) | Start `count_cells` without waiting for it; returns its `Operation`. |
 | [`default_cell_count_method`](#PostProcessingAPI.default_cell_count_method) | The default cell-count method, for `count_cells(method=)`: `CellCountMethod()`. |
+| [`draw_graph`](#PostProcessingAPI.draw_graph) | The figure `graph` saves for the same arguments, for a GUI in this process to show. |
 | [`enhance`](#PostProcessingAPI.enhance) | Quick Enhance `target` -- one image, or every image in a folder -- each to its own derived file beside its source. |
 | [`start_enhance`](#PostProcessingAPI.start_enhance) | Start `enhance` without waiting for it; returns its `Operation`. |
 | [`folder_to_choose_from`](#PostProcessingAPI.folder_to_choose_from) | Where a window opens its question for the folder `operation` is to build from. |
@@ -4878,6 +4908,56 @@ Raises nothing.
 
 The default cell-count method, for `count_cells(method=)`:
 `CellCountMethod()`.
+
+<a id="PostProcessingAPI.draw_graph"></a>
+### `PostProcessingAPI.draw_graph`
+
+```python
+def draw_graph(
+    self,
+    results: FilePath | None,
+    *,
+    x: str | None,
+    y: str | None,
+    trendline: Trendline | None = None,
+    x_label: str | None = None,
+    y_label: str | None = None,
+    title: str = '',
+) -> Figure
+```
+
+Marks: in-process.
+
+The figure `graph` saves for the same arguments, for a GUI in this process to show.
+
+With no `results`, or `x` or `y` None, it is the empty frame a
+graph shows before its axes are chosen.
+
+**Args**
+
+- `results`: The cell-count results file, or None for none yet.
+- `x`: The column on the X axis, or None for none yet.
+- `y`: The column on the Y axis, or None for none yet.
+- `trendline`: One of the kinds `graph_options` names for `x` and `y`, or None for none.
+- `x_label`: The X axis's label; None labels it with `x`.
+- `y_label`: The Y axis's label; None labels it with `y`.
+- `title`: The graph's title; empty for none.
+
+**Returns**
+
+Figure: The matplotlib figure, drawn and not saved.
+
+**Raises**
+
+- `PathRefusedError`: `'path_not_found'`, nothing is at `results`; `'not_a_file'`, a folder is.
+- `PostProcessingRefusedError`: `'results_unreadable'`, the file cannot be graphed; `'axis_not_plottable'`, `x` or `y` is not a column that axis can take; `'fit_impossible'`, the values cannot give the `trendline`.
+- `ArgumentRefusedError`: `'not_offered'`, the `trendline` is not one `x` and `y` take, offering those they take.
+
+**Outcomes**
+
+- [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file)
+- [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`results_unreadable`](#reason-results_unreadable), [`axis_not_plottable`](#reason-axis_not_plottable), [`fit_impossible`](#reason-fit_impossible)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered)
 
 <a id="PostProcessingAPI.enhance"></a>
 ### `PostProcessingAPI.enhance`
@@ -6212,6 +6292,7 @@ stored settings (`ScopeSession.set_channel_settings`).
 | [`gain_db`](#CameraAPI.gain_db) | The gain in dB the camera last reported or took; None when unknown. |
 | [`high_conversion_gain`](#CameraAPI.high_conversion_gain) | Whether the camera's high conversion gain is on, as the camera last took it; None when unknown, as after a value the camera refused. No driver reads it back. A camera without the mode is at its standard conversion gain: False. |
 | [`image_mode`](#CameraAPI.image_mode) | The image mode captures are taken in: the saved one, which `set_image_mode` writes. The camera holds no copy of a mode, only the pixel format the mode chose (`pixel_format`). |
+| [`known_setting_limits`](#CameraAPI.known_setting_limits) | The camera's gain and exposure range when it is known; no camera read. |
 | [`line_noise_reduction`](#CameraAPI.line_noise_reduction) | Whether the camera's line-noise filter is on, as the camera last took it; None when unknown. No driver reads it back. A camera without the filter reads unfiltered: False. |
 | [`lock_auto_gain`](#CameraAPI.lock_auto_gain) | Lock a standing continuous auto-gain arm and return the result. |
 | [`pixel_alignment`](#CameraAPI.pixel_alignment) | Return the camera's deliverable frame-size granularity. |
@@ -6495,6 +6576,30 @@ the pixel format the mode chose (`pixel_format`).
 **Outcomes by REST status**
 
 - 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+
+<a id="CameraAPI.known_setting_limits"></a>
+### `CameraAPI.known_setting_limits`
+
+```python
+known_setting_limits: CameraSettingLimits | None  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/scope/camera/known_setting_limits`.  
+Raises nothing.
+
+The camera's gain and exposure range when it is known; no camera read.
+
+`setting_limits` for a display or a wait's bound: a slider's stop,
+whether a stored value is clamped, how long a frame may take. A range
+whose last read failed is not known, and this answers None for it
+where `setting_limits` raises. Never a write's bound: a write
+checked against the range reads `setting_limits`, and is refused
+while the range is unread.
+
+**Returns**
+
+CameraSettingLimits | None: The range; None with no camera, or while the last read of the range failed.
 
 <a id="CameraAPI.line_noise_reduction"></a>
 ### `CameraAPI.line_noise_reduction`
@@ -10413,7 +10518,7 @@ camera does not report it.
 ## `lumascope.CameraSettingLimits`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`CameraAPI.setting_limits`](#CameraAPI.setting_limits).
+Returned by: [`CameraAPI.known_setting_limits`](#CameraAPI.known_setting_limits), [`CameraAPI.setting_limits`](#CameraAPI.setting_limits).
 
 The gain and exposure the attached camera takes now (`CameraAPI.setting_limits`).
 
@@ -10667,6 +10772,10 @@ Held in: [`Lumascope.channel_identity`](#Lumascope.channel_identity).
 
 The resolved per-unit identity snapshot.
 
+| Member | Summary |
+|---|---|
+| [`find`](#ChannelIdentity.find) | Return the channel whose stable key name matches, else None. |
+
 **Fields**
 
 - <a id="ChannelIdentity.channels"></a>`channels`: `tuple[ChannelRecord, ...]` -- The unit's channel records, in the release's order; empty when `source` is `UNRESOLVED`.
@@ -10675,10 +10784,34 @@ The resolved per-unit identity snapshot.
 - <a id="ChannelIdentity.model_named_by_board"></a>`model_named_by_board`: `bool` -- Whether the motor board named the model itself, so the board's name outranked the operator's selection: every EL-0940 board answering FULLINFO, the LS720's board, every OEM unit. Such a scope runs as the board's model at every start, whatever is selected. False where the selection decided: a Classic FX2, which has no board to ask, and a simulated scope built as the selection.
 - <a id="ChannelIdentity.source"></a>`source`: `IdentitySource` -- Which rung answered: `MOTORCONFIG` (the unit's own block, authoritative and complete when present), `SCOPES` (the model's rows, what a pre-block unit of this model has), `STOCK` (the model is one the catalog does not list, an OEM unit's own name, so the rows are those of the stock optics module, which every OEM unit carries), or `UNRESOLVED` (no block and no model, or an override naming a model the catalog lacks; `channels` is then empty).
 
+<a id="ChannelIdentity.find"></a>
+### `ChannelIdentity.find`
+
+```python
+def find(self, key_name: str) -> ChannelRecord | None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Return the channel whose stable key name matches, else None.
+
+The deserialization boundary: a name arriving from disk or from
+an API caller is mapped to its record exactly once, here.
+
+**Args**
+
+- `key_name`: The channel's stable key name, such as `'BF'` or `'Ex488'`.
+
+**Returns**
+
+ChannelRecord | None: The channel's record; None when no channel of this scope has the name.
+
 <a id="ChannelRecord"></a>
 ## `lumascope.ChannelRecord`
 
 A record ([`to_dict()`](#to_dict)).  
+Returned by: [`ChannelIdentity.find`](#ChannelIdentity.find).  
 Held in: [`ChannelIdentity.channels`](#ChannelIdentity.channels), [`ScopeModel.channels`](#ScopeModel.channels).
 
 Identity of one channel on one unit.
@@ -11624,10 +11757,34 @@ Each item is read from its owner as that owner answers, one after
 another rather than under one lock, so two items can describe
 slightly different moments; the close waits until a read finds none.
 
+| Member | Summary |
+|---|---|
+| [`has`](#LiveWork.has) | Whether any item of the work is of `kind`. |
+
 **Fields**
 
 - <a id="LiveWork.lifecycle"></a>`lifecycle`: `SessionLifecycle` -- Where the session stands: `OPEN` while it takes work; `CLOSING` once its close has begun, when nothing new takes the scope and the close waits for this work; `CLOSED` once it has shut down.
 - <a id="LiveWork.work"></a>`work`: `tuple[WorkItem, ...]` -- The work still under way, in the order the session asked: what holds the scope first, then what finishes after.
+
+<a id="LiveWork.has"></a>
+### `LiveWork.has`
+
+```python
+def has(self, kind: WorkKind) -> bool
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Whether any item of the work is of `kind`.
+
+**Args**
+
+- `kind`: The kind of work asked about, such as `WorkKind.HOME`.
+
+**Returns**
+
+bool: True when an item of `work` is of `kind`.
 
 <a id="MissingPart"></a>
 ## `lumascope.MissingPart`
@@ -12064,7 +12221,7 @@ One part of the scope at bring-up.
 ## `lumascope.PlateLocation`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`MotionAPI.move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate), [`ScopeSession.bookmark`](#ScopeSession.bookmark), [`ScopeSession.plate_position`](#ScopeSession.plate_position), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark).  
+Returned by: [`MotionAPI.move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate), [`ScopeSession.bookmark`](#ScopeSession.bookmark), [`ScopeSession.plate_position`](#ScopeSession.plate_position), [`ScopeSession.save_all_bookmarks`](#ScopeSession.save_all_bookmarks), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark).  
 Held in: [`FramePointPlate.location`](#FramePointPlate.location).  
 Taken by: [`MotionAPI.move_to_plate`](#MotionAPI.move_to_plate), [`MotionAPI.move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`ScopeSession.add_step`](#ScopeSession.add_step).
 
@@ -12341,6 +12498,7 @@ A protocol: its steps, its plate and its schedule, and the file it is read from 
 | Member | Summary |
 |---|---|
 | [`channel_settings`](#Protocol.channel_settings) | Each channel's Layer Settings row as its record, keyed by channel. |
+| [`copy_for_execution`](#Protocol.copy_for_execution) | Lightweight copy for protocol execution. |
 | [`duration_s`](#Protocol.duration_s) | How long the protocol runs its scans, in seconds; 0 or None for one scan. |
 | [`file_name_prefix`](#Protocol.file_name_prefix) | The prefix a run's saved file names begin with, as it was typed or loaded. |
 | [`file_path`](#Protocol.file_path) | The file this protocol was last loaded from or saved to; None when it has none. |
@@ -12375,6 +12533,30 @@ Every cell is its column's type (`ChannelSettings`), read once
 when the file was read; a blank cell but Acquire is None, and so is
 an inferred one its step cannot supply (see
 _channel_settings_inferred_from_steps).
+
+<a id="Protocol.copy_for_execution"></a>
+### `Protocol.copy_for_execution`
+
+```python
+def copy_for_execution(self) -> Protocol
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Lightweight copy for protocol execution.
+
+Copies the config dict and the steps DataFrame (which get mutated by
+autofocus Z updates), so nothing the run writes reaches the caller's
+protocol; shares the read-only dicts in the step cells, the frozen
+Layer Settings records and the read-only TilingGrids. Much cheaper
+than copy.deepcopy() for large protocols with many steps. The copy
+answers the protocol's `file_path`, which names the run, and always
+has unsaved changes.
+
+**Returns**
+
+Protocol: The copy.
 
 <a id="Protocol.duration_s"></a>
 ### `Protocol.duration_s`
@@ -14776,7 +14958,7 @@ HOST_WALLCLOCK: the host's wall clock read after the grab returned the
 ### `lumascope.Trendline`
 
 Held in: [`GraphOptions.trendlines`](#GraphOptions.trendlines).  
-Taken by: [`PostProcessingAPI.graph`](#PostProcessingAPI.graph).
+Taken by: [`PostProcessingAPI.draw_graph`](#PostProcessingAPI.draw_graph), [`PostProcessingAPI.graph`](#PostProcessingAPI.graph).
 
 The kind of curve a graph's trendline is fitted as.
 
@@ -14821,7 +15003,8 @@ Which part of a video step a `VideoProgress` reports.
 <a id="WorkKind"></a>
 ### `lumascope.WorkKind`
 
-Held in: [`WorkItem.kind`](#WorkItem.kind).
+Held in: [`WorkItem.kind`](#WorkItem.kind).  
+Taken by: [`LiveWork.has`](#LiveWork.has).
 
 The kinds of work a session reports, one per place work runs.
 
@@ -17341,6 +17524,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/rename_step` | [`ScopeSession.rename_step`](#ScopeSession.rename_step) |
 | `POST` | `/api/v1/renew_control` | [`ScopeSession.renew_control`](#ScopeSession.renew_control) |
 | `POST` | `/api/v1/retire_set_aside_settings` | [`ScopeSession.retire_set_aside_settings`](#ScopeSession.retire_set_aside_settings) |
+| `POST` | `/api/v1/save_all_bookmarks` | [`ScopeSession.save_all_bookmarks`](#ScopeSession.save_all_bookmarks) |
 | `POST` | `/api/v1/save_bookmark` | [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark) |
 | `POST` | `/api/v1/save_protocol` | [`ScopeSession.save_protocol`](#ScopeSession.save_protocol) |
 | `GET` | `/api/v1/scale_bar_enabled` | [`ScopeSession.scale_bar_enabled`](#ScopeSession.scale_bar_enabled) |
@@ -17369,6 +17553,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `PUT` | `/api/v1/scope/camera/high_conversion_gain` | [`CameraAPI.set_high_conversion_gain`](#CameraAPI.set_high_conversion_gain) |
 | `GET` | `/api/v1/scope/camera/image_mode` | [`CameraAPI.image_mode`](#CameraAPI.image_mode) |
 | `PUT` | `/api/v1/scope/camera/image_mode` | [`CameraAPI.set_image_mode`](#CameraAPI.set_image_mode) |
+| `GET` | `/api/v1/scope/camera/known_setting_limits` | [`CameraAPI.known_setting_limits`](#CameraAPI.known_setting_limits) |
 | `GET` | `/api/v1/scope/camera/line_noise_reduction` | [`CameraAPI.line_noise_reduction`](#CameraAPI.line_noise_reduction) |
 | `PUT` | `/api/v1/scope/camera/line_noise_reduction` | [`CameraAPI.set_line_noise_reduction`](#CameraAPI.set_line_noise_reduction) |
 | `POST` | `/api/v1/scope/camera/lock_auto_gain` | [`CameraAPI.lock_auto_gain`](#CameraAPI.lock_auto_gain) |
