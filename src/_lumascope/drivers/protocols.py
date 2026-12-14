@@ -222,6 +222,17 @@ class DrivesFans(Protocol):
     def set_fan(self, setting: FanSpeed | int) -> None: ...
 
 
+@runtime_checkable
+class SetsRunCurrent(Protocol):
+    """A motor driver whose board sets an axis's run current and states its normal."""
+
+    # The axis's normal run current, the level (0 to 31) the board states.
+    def run_current_normal(self, axis: str) -> int: ...
+    # Write the axis's run current as a level, 0 to 31; it lasts on the
+    # board until another is written or the board boots.
+    def set_run_current(self, axis: str, level: int) -> None: ...
+
+
 @dataclass(frozen=True)
 class SerialIdentity:
     """The serial board a driver is connected to, as it was found.

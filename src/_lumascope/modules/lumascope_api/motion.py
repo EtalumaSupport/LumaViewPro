@@ -42,7 +42,7 @@ from _lumascope.drivers.exceptions import (
     MotionInterlockError,
 )
 from _lumascope.drivers.null_motorboard import NullMotionBoard
-from _lumascope.drivers.protocols import DrivesFans
+from _lumascope.drivers.protocols import DrivesFans, SetsRunCurrent
 from _lumascope.lib.fans import Fan, FanSpeed
 from _lumascope.lib import profile_trace
 from _lumascope.lvp_logger import logger
@@ -165,6 +165,7 @@ from _lumascope.modules.lumascope_api._constants import (
     MOTOR_POSITION_LIMIT,
     TurretStatus,
     refuse_acceleration_pct,
+    refuse_run_current_level,
     refuse_unless_turret_slot,
 )
 from _lumascope.modules.api_surface import Admission, api, api_fields
@@ -2076,6 +2077,107 @@ class MotionAPI:
         self.refuse_absent('set_acceleration_limit_pct')
         refuse_acceleration_pct(limit_pct)
         self._driver.set_acceleration_limits(val_pct=limit_pct)
+
+    # ------------------------------------------------------------------
+    # The run current
+    # ------------------------------------------------------------------
+
+    def _run_current_driver(self, member: str, axis: Axis) -> SetsRunCurrent:
+        """The motor driver that sets ``axis``'s run current.
+
+        Raises:
+            HardwareCommandRefusedError: as ``refuse_absent``;
+                ``'not_on_this_scope'``, ``MissingPart(Part.MOTOR_RUN_CURRENT)``,
+                a controller that sets no run current (the field and 3.0
+                firmwares, the TMCM-6110).
+        """
+        self.refuse_absent(member, axis)
+        if not isinstance(self._driver, SetsRunCurrent):
+            missing = MissingPart(Part.MOTOR_RUN_CURRENT)
+            raise HardwareCommandRefusedError(missing.reason, member, missing=missing)
+        return self._driver
+
+    @api(in_process=True, reads=True, engineering=True)
+    def run_current_normal(self, axis: Axis) -> int:
+        """``axis``'s normal run current, the level its board states and writes at boot.
+
+        A level n is (n + 1) / 32 of the motor driver's full scale. Stated
+        by the board at connect, from its unit file, which cannot change
+        while it runs; the normal that ``held_run_current`` puts back.
+
+        Args:
+            axis: Axis name ("X", "Y", "Z", "T").
+
+        Returns:
+            int: The level, ``RUN_CURRENT_LEVEL_MIN`` to ``RUN_CURRENT_LEVEL_MAX``.
+
+        Raises:
+            ArgumentRefusedError: ``'not_offered'``, ``axis`` is no axis name.
+            HardwareCommandRefusedError: ``'not_connected'`` or
+                ``'axis_absent'``, no motor controller or no such axis (see
+                ``refuse_absent``); ``'not_on_this_scope'``,
+                ``MissingPart(Part.MOTOR_RUN_CURRENT)``, a controller that
+                sets no run current (the field and 3.0 firmwares, the
+                TMCM-6110).
+        """
+        return self._run_current_driver('run_current_normal', axis).run_current_normal(axis)
+
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
+    @contextlib.contextmanager
+    def held_run_current(self, axis: Axis, level: int) -> Iterator[None]:
+        """Run ``axis`` at the run current ``level`` inside the ``with`` block.
+
+        Use as ``with scope.motion.held_run_current('X', 5): ...``. The
+        level is written on the motor board's lane before the block runs;
+        when the block ends, however it ends, the axis's normal is written
+        back (``run_current_normal``). The hold current and its delay are
+        the board's and are not changed. For a bench measurement of an
+        axis's margin over a stall: the moves inside the block are the
+        caller's.
+
+        A level outlives a block whose normal was not written back (the
+        process killed, the board not answering), until the next connect
+        to the board, which writes every axis's normal.
+
+        Args:
+            axis: Axis name ("X", "Y", "Z", "T").
+            level: The run current, a whole number from
+                ``RUN_CURRENT_LEVEL_MIN`` to ``RUN_CURRENT_LEVEL_MAX``;
+                level n is (n + 1) / 32 of the motor driver's full scale.
+
+        Raises:
+            ArgumentRefusedError: ``'not_offered'``, ``axis`` is no axis
+                name; ``'out_of_range'``, ``level`` is outside the range
+                (``limits``). Nothing was sent.
+            HardwareCommandRefusedError: ``'not_connected'`` or
+                ``'axis_absent'``, no motor controller or no such axis (see
+                ``refuse_absent``); ``'not_on_this_scope'``,
+                ``MissingPart(Part.MOTOR_RUN_CURRENT)``, a controller that
+                sets no run current (the field and 3.0 firmwares, the
+                TMCM-6110). Nothing was sent.
+            BoardReportedError: ``'board_reported_error'``, the board
+                refused the write, ``code`` its word (``BUSY`` during a home).
+            BoardNoReplyError: the board did not answer.
+            BoardPortFailedError: the board's port is closed, or failed
+                before a command was sent.
+        """
+        self._run_current_driver('held_run_current', axis)
+        refuse_run_current_level(level)
+        normal = self._driver.run_current_normal(axis)
+        self._write_run_current(axis, level)
+        try:
+            yield
+        finally:
+            self._write_run_current(axis, normal)
+
+    def _write_run_current(self, axis: Axis, level: int) -> None:
+        """Write ``axis``'s run current on the motor board's lane, and wait for it."""
+        self._dispatch_motion(
+            self._driver.set_run_current,
+            'held_run_current',
+            kwargs={'axis': axis, 'level': level},
+            timeout_s=self._MOTION_WAIT_BASE_S,
+        )
 
     # ------------------------------------------------------------------
     # The fans
