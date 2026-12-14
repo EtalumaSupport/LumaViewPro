@@ -23,7 +23,8 @@ LumaViewPro fills the screen, with the live camera image in the middle
 (@fig-tour-window). The side panels hold the controls: microscope, focus,
 stage, protocols and post-processing on the left, and the channels on the
 right. The toolbar runs along the bottom of the live image, with the status
-line below it.
+line below it. The toolbar hides when the mouse rests for a few seconds;
+move the mouse to show it again.
 
 ![The LumaViewPro window on an LS850, with both side panels open and no
 LED lit](images/tour-window-ls850.png){#fig-tour-window width=100%}
