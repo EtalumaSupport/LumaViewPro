@@ -11,14 +11,16 @@ camera's delivery thread calls it once per stored frame with the shared,
 read-only ``Frame`` record. Here the listener only keeps the record and asks
 Qt for a repaint, a few microseconds of Python on the camera's thread
 against its 24 ms budget; nothing polls, and no frame is converted or
-copied in Python. The paint uploads the frame's own pixels to a texture
-(8-bit as R8, 12- or 16-bit in a uint16 container as R16) and the fragment
-shader does what the Kivy path does on the CPU or in its shader: the scale
-from the frame's significant bits to full white, the black and white
-points, the channel's false color, the crosshair. The interpreter is held
-for the listener and the paint's handful of calls; the texture upload goes
-through ctypes, which lets go of it (see ``_upload``), and Qt's own drawing
-and the compositor run in C++ without it.
+copied in Python. The paint uploads the frame's pixels to a texture (8-bit
+as R8, 12- or 16-bit in a uint16 container as R16), with the scale bar a
+capture of the frame carries when the setting asks for it: the API draws it
+into a copy (``imaging.pixels_with_scale_bar``), and otherwise hands back
+the frame's own pixels. The fragment shader does what the Kivy path does on
+the CPU or in its shader: the scale from the frame's significant bits to
+full white, the black and white points, the channel's false color, the
+crosshair. The interpreter is held for the listener and the paint's handful
+of calls; the texture upload goes through ctypes, which lets go of it (see
+``_upload``), and Qt's own drawing and the compositor run in C++ without it.
 
 The repaint request is a queued signal, not a post to LVP's UI queue: what
 crosses threads is "draw the newest frame", which the widget's ``update()``
@@ -730,7 +732,10 @@ class LiveView(QOpenGLWidget):
         elif frame is not None:
             key = ('live', frame.seq)
             if key != self._uploaded_key:
-                image = frame.image
+                # The bar a capture of this frame carries, when the setting
+                # asks for it; the frame's own pixels otherwise, which can be
+                # a non-contiguous view.
+                image = self._scope.imaging.pixels_with_scale_bar(frame)
                 if not image.flags.c_contiguous:
                     image = np.ascontiguousarray(image)
                 self._upload(image, frame.significant_bits)

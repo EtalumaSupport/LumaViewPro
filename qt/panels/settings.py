@@ -340,16 +340,15 @@ class MicroscopeSettingsPanel(Panel):
     def _build_display(self) -> QGroupBox:
         box = section_box('Display')
         form = QFormLayout(box)
-        # Above the crosshairs, as in Kivy's list. The API draws the bar into
-        # a capture's pixels; the Qt live view draws the camera's own frames,
-        # so the bar shows on a capture held there, not on live frames.
+        # Above the crosshairs, as in Kivy's list. The API draws the bar, into
+        # a capture's pixels and into each live frame the live view uploads.
         self._scale_bar = QCheckBox()
         self._scale_bar.clicked.connect(self._scale_bar_clicked)
         form.addRow(
             self._tip(
                 QLabel('Scale bar'),
                 'Burn a scale bar into the lower right corner of a capture.\n'
-                'Shown on a capture as it is held, not yet on live frames.',
+                'Shown on the live picture and on a capture as it is held.',
             ),
             self._scale_bar,
         )
