@@ -125,6 +125,25 @@ class TestAddStep:
         assert panel.redraws == 1, 'the panel still shows its protocol as the API has it'
 
 
+class TestTheStepPointer:
+    def test_a_delete_after_the_protocol_was_replaced_deletes_no_step(self, homed, centre_posts):
+        # A Load or New replaces the Session's protocol before the panel
+        # draws it; until then the pointer names a step of the protocol it
+        # was set against, which is no longer shown, so it names no step.
+        first = homed.session.new_shown_protocol()
+        panel = _Panel()
+        assert panel.curr_step == 0
+
+        second = homed.session.new_shown_protocol()
+        counts = (first.num_steps, second.num_steps)
+
+        assert panel.curr_step == -1, 'the pointer names a step of a protocol not shown'
+        panel.delete_step()
+
+        assert [n.reason for n in centre_posts] == ['no_such_step']
+        assert (first.num_steps, second.num_steps) == counts, 'a step was deleted unseen'
+
+
 class TestModifyStep:
     def test_the_name_field_and_the_shown_layer_reach_the_api(self, homed):
         protocol = homed.session.new_shown_protocol()

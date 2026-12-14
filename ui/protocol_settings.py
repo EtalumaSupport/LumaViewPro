@@ -164,7 +164,9 @@ class ProtocolSettings(FloatLayout):
         # while it is not live.
         self._countdown_tick = None
 
-        self.curr_step = -1
+        # Set directly: the panel is built before the session exists, so no
+        # protocol is shown yet for the pointer to name.
+        self._step_pointer: tuple[Protocol | None, int] = (None, -1)
 
         self.exposures = 1  # 1 indexed
         self._init_ui_retries = 0
@@ -254,6 +256,26 @@ class ProtocolSettings(FloatLayout):
         start-up open replace it there, and the panel draws what it holds.
         """
         return _app_ctx.ctx.session.shown_protocol
+
+    @property
+    def curr_step(self) -> int:
+        """The current step's index in the shown protocol; -1 for none.
+
+        Kept with the protocol it was set against: a Load, New or the
+        start-up open replaces the Session's protocol a frame before the
+        panel draws it, and in that frame the index would name a step of a
+        protocol the person has not seen. It names no step instead, so a
+        press on the current step is refused by the API rather than acting
+        on that one.
+        """
+        protocol, index = self._step_pointer
+        if protocol is None or protocol is not self._protocol:
+            return -1
+        return index
+
+    @curr_step.setter
+    def curr_step(self, index: int) -> None:
+        self._step_pointer = (self._protocol, index)
 
     def _init_ui(self, dt=0):
         ctx = _app_ctx.ctx

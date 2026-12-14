@@ -62,7 +62,8 @@ Firmware-only (doc_status family):
                 edit that grows it is BLOCKED (append to the monthly
                 shard docs/DAILY_LOG_<YYYY-MM>.md)
     daily_log_ordering -- shard entries are newest-first; an entry dated
-                newer than the one above it is BLOCKED (insert at top)
+                newer than the one above it, or after today, is BLOCKED
+                (insert at top, dated by `date`)
     daily_log_entries_kept -- a shard commit that drops an entry HEAD has
                 is BLOCKED (a prepend that truncated the file)
     handover_shape -- a live docs/SESSION_HANDOVER_*.md gains no heading
@@ -89,6 +90,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import datetime
 import io
 import re
 import subprocess
@@ -1198,17 +1200,33 @@ def _check_daily_log_ordering(content: str, path: str) -> list[Violation]:
     silently. Whole-file on purpose: a bottom-append IS an out-of-order
     date pair wherever the staged diff landed. Frozen DAILY_LOG.md is
     exempt (its history predates newest-first and cannot grow anyway).
+
+    An entry dated after today is refused too: once at the top, it makes
+    every true-dated entry after it an older date above a newer one, and
+    its heading is an entry's identity, so it can never be corrected.
     """
     p = path.replace('\\', '/')
     if not _is_daily_log(p) or p.endswith('docs/DAILY_LOG.md'):
         return []
+    today = datetime.date.today().isoformat()
     violations: list[Violation] = []
     prev: tuple[str, int] | None = None  # (date, lineno) of the entry above
     for lineno, line in enumerate(content.splitlines(), start=1):
         if not _DAILY_LOG_ENTRY_RE.match(line):
             continue
         date = line[3:13]
-        if prev is not None and date > prev[0]:
+        if date > today:
+            violations.append(
+                Violation(
+                    path,
+                    lineno,
+                    0,
+                    'daily_log_ordering',
+                    f'{p.rsplit("/", 1)[-1]}: the {date} entry is dated after today '
+                    f'(`date` says {today}); date an entry by the day it is written',
+                )
+            )
+        elif prev is not None and date > prev[0]:
             violations.append(
                 Violation(
                     path,

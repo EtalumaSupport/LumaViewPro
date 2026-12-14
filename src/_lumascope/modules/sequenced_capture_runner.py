@@ -1530,6 +1530,16 @@ class SequencedCaptureRunner:
         started = time.monotonic()
         self.refuse_a_run_now(borrowed_claim)
 
+        # The run's own copy, taken before the first gate and bound over the
+        # caller's protocol, so every gate judges the steps the run performs:
+        # a caller that edits its protocol on another thread while this
+        # prepare reads the camera or walks the steps edits a protocol the
+        # run no longer reads. The copy runs the steps at what the hardware
+        # takes, and the person's protocol keeps what it says. Lightweight --
+        # it shares the read-only loaders and copies the steps frame, which
+        # the clamp and the autofocus Z updates write.
+        protocol = protocol.copy_for_execution()
+
         # Ahead of the empty-protocol gate: a composite with no channel set
         # to capture is an empty protocol too, and "turn on another channel"
         # is the answer its user can act on, where "add a step" is not.
@@ -1725,13 +1735,7 @@ class SequencedCaptureRunner:
                         ),
                     )
 
-        # The run's own copy: it runs the steps at what the hardware takes,
-        # and the person's protocol keeps what it says. Lightweight -- it
-        # shares the read-only loaders and copies the steps frame, which the
-        # clamp and the autofocus Z updates write. From here on every read of
-        # a step's values, the disk sizing's sum among them, reads the copy.
-        execution_protocol = protocol.copy_for_execution()
-        clamped = self._scope.protocols.hold_run_copy_to_hardware(execution_protocol)
+        clamped = self._scope.protocols.hold_run_copy_to_hardware(protocol)
 
         # After the connection gate: a board that dropped reports its axes
         # unknown as a consequence, and the disconnect is the cause the user
@@ -1800,7 +1804,7 @@ class SequencedCaptureRunner:
         # the per-scan check stays as the backstop for space something else
         # takes during the run.
         n_scans = self._calculate_num_scans(
-            protocol=execution_protocol, run_mode=run_mode, max_scans=max_scans
+            protocol=protocol, run_mode=run_mode, max_scans=max_scans
         )
         frame_sizing = None
         if parent_dir is not None and enable_image_saving and not disable_saving_artifacts:
@@ -1818,7 +1822,7 @@ class SequencedCaptureRunner:
                         "write cannot be sized. Start the camera's live feed and try again."
                     ),
                 )
-            scan_mb = execution_protocol.estimate_write_mb(
+            scan_mb = protocol.estimate_write_mb(
                 sizing=frame_sizing, recording_format=recording_format, video_fps=video_fps
             )
             # A run that records keeps its frames' reserve through its video
@@ -1838,9 +1842,9 @@ class SequencedCaptureRunner:
 
         plan = RunPlan(
             borrowed_claim=borrowed_claim,
-            protocol=execution_protocol,
+            protocol=protocol,
             clamped=clamped,
-            single_scan=self._single_scan_notice(execution_protocol, run_mode),
+            single_scan=self._single_scan_notice(protocol, run_mode),
             run_mode=run_mode,
             # Read here, on the starter's own thread, where its host stamped it.
             started_by=current_caller(),

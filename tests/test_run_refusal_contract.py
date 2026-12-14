@@ -528,10 +528,11 @@ class TestLateFailurePreservesNothingAndLeavesNoOrphan:
 
         protocol2 = _make_single_step_protocol()
 
-        def _crash(**kwargs):
+        def _crash(self, **kwargs):
             raise OSError('labware config unreadable')
 
-        monkeypatch.setattr(protocol2, 'validate_for_run', _crash)
+        # On the class: the run judges its own copy of the protocol.
+        monkeypatch.setattr(type(protocol2), 'validate_for_run', _crash)
         # A crashed check is a fault, not a refusal, and it too must leave
         # the previous run's record alone.
         with pytest.raises(RunCheckFailedError) as excinfo:
@@ -853,7 +854,10 @@ class TestTheRefusalFunnel:
 
         def validation_failed(mp):
             protocol = _make_single_step_protocol()
-            mp.setattr(protocol, 'validate_for_run', lambda **kw: ['step 1: out of bounds'])
+            # On the class: the run judges its own copy of the protocol.
+            mp.setattr(
+                type(protocol), 'validate_for_run', lambda self, **kw: ['step 1: out of bounds']
+            )
             return protocol
 
         def not_connected(mp):
@@ -1065,12 +1069,9 @@ class TestARunThatFailsValidationIsRefusedWithItsErrors:
         return runner, kwargs['protocol'], refused.value
 
     def test_it_is_titled_for_the_person_and_nothing_starts(self):
-        runner, protocol, refusal = self._refused_with(['step 1: X position outside axis limits'])
+        runner, _, refusal = self._refused_with(['step 1: X position outside axis limits'])
         assert refusal.title == 'Validation Failed', (
             f"the refusal's title must be 'Validation Failed'; got {refusal.title!r}"
-        )
-        assert not protocol.copy_for_execution.called, (
-            'run must abort at validation, before snapshotting the protocol'
         )
         assert not runner.run_in_progress(), 'run must not start'
 

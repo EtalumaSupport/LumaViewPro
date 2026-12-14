@@ -85,7 +85,9 @@ A protocol is edited only through the session (`add_step`, `update_step`,
 `set_step_autofocus`, `apply_focus_to_channel_steps`,
 `point_steps_at_turret_slot`, ...), and each edit is a write, refused under
 another's control session. Its records (`step_records`) are read-only, and a
-run works on its own copy. `protocol_size_advisory(protocol)` answers, before a
+run works on its own copy, taken as its start is asked: an edit made after
+that, from another thread, reaches neither the run nor its start's checks.
+`protocol_size_advisory(protocol)` answers, before a
 run, a `ProtocolSizeAdvisory` for a protocol of more than 10,000 steps, with one
 scan's size and a full run's, and None for any other. A run is refused at
 its start, `disk_space_insufficient`, unless its save folder has its whole

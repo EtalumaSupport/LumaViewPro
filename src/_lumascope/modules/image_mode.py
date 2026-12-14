@@ -132,14 +132,24 @@ LIVE_OUTPUT_FORMATS = (OutputFormat.TIFF, OutputFormat.OME_TIFF, OutputFormat.JP
 
 DEFAULT_IMAGE_MODE = ImageMode.EIGHT_BIT
 
+# The depth every full-depth mode asks the camera for; the capability that
+# states what such a mode keeps selects at this depth too.
+FULL_DEPTH_CAPTURE_BITS = 12
+
 _MODE_TABLE: dict[ImageMode, dict] = {
     ImageMode.EIGHT_BIT: {'capture_depth': 8, 'save_encoding': SAVE_ENCODING_8BIT},
     ImageMode.SCIENTIFIC: {
-        'capture_depth': 12,
+        'capture_depth': FULL_DEPTH_CAPTURE_BITS,
         'save_encoding': SAVE_ENCODING_RIGHT_ALIGNED,
     },
-    ImageMode.SCALED: {'capture_depth': 12, 'save_encoding': SAVE_ENCODING_MSB_ALIGNED},
-    ImageMode.FALSE_COLOR_RGB: {'capture_depth': 12, 'save_encoding': SAVE_ENCODING_RGB},
+    ImageMode.SCALED: {
+        'capture_depth': FULL_DEPTH_CAPTURE_BITS,
+        'save_encoding': SAVE_ENCODING_MSB_ALIGNED,
+    },
+    ImageMode.FALSE_COLOR_RGB: {
+        'capture_depth': FULL_DEPTH_CAPTURE_BITS,
+        'save_encoding': SAVE_ENCODING_RGB,
+    },
 }
 
 

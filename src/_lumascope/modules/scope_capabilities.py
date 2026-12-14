@@ -40,6 +40,7 @@ from _lumascope.drivers.exceptions import HardwareError
 from _lumascope.drivers.null_ledboard import NullLEDBoard
 from _lumascope.drivers.null_motorboard import NullMotionBoard
 from _lumascope.lvp_logger import logger
+from _lumascope.modules import image_mode
 from _lumascope.modules.api_surface import api_fields
 from _lumascope.modules.frame_validity import FrameRule, FrameValidity, FrameValiditySource
 from _lumascope.modules.axes import Axis
@@ -277,11 +278,11 @@ class CameraShutter(enum.StrEnum):
     'axes',
     'camera_binning_sizes',
     'camera_firmware_version',
+    'camera_full_depth_bits',
     'camera_gain_has_digital',
     'camera_has_clock_latch',
     'camera_is_color',
     'camera_limits',
-    'max_camera_significant_bits',
     'camera_model',
     'camera_pixel_formats',
     'camera_reports_temperature',
@@ -400,14 +401,17 @@ class ScopeCapabilities:
         buffer_bit_depth: The width of the buffers frames are delivered in,
             not the bits that carry data: 16 for Mono10, Mono12 and Mono16,
             right-aligned in 16-bit buffers; 8 for a camera that delivers
-            only 8-bit buffers (a Classic's). The data's depth is
-            ``max_camera_significant_bits``, and the current frames'
+            only 8-bit buffers (a Classic's). The data's depth in a full-depth
+            image mode is ``camera_full_depth_bits``, and the current frames'
             ``imaging.significant_bits``.
-        max_camera_significant_bits: The deepest depth the camera delivers
-            over its pixel formats: 12 for a camera that offers Mono12, 8 for
-            one that streams only 8 bits. None with no camera, or one whose
-            formats are unknown. The depth of the frames it delivers now,
-            which follows ``set_image_mode``, is ``imaging.significant_bits``.
+        camera_full_depth_bits: The depth a single frame keeps in a
+            full-depth image mode: 12 on a camera where such a mode takes a
+            12-bit pixel format, 8 where it takes the camera's 8-bit one (a
+            Classic's). A sum or a binned frame can carry more, stated on the
+            capture (``CapturedStill.significant_bits``). None with no camera,
+            or one whose formats are unknown. The depth of the frames it
+            delivers now, which follows ``set_image_mode``, is
+            ``imaging.significant_bits``.
         camera_supports_high_conversion_gain: True when the camera has a
             switchable sensor conversion gain (High: low read noise, narrow
             range; Low: wide range). None when the probe failed as the
@@ -475,7 +479,7 @@ class ScopeCapabilities:
     camera_reports_temperature: bool | None
     camera_is_color: bool = False
     buffer_bit_depth: int = 16
-    max_camera_significant_bits: int | None = None
+    camera_full_depth_bits: int | None = None
     camera_supports_high_conversion_gain: bool | None = False
     camera_supports_line_noise_reduction: bool | None = False
     camera_has_clock_latch: bool | None = False
@@ -597,7 +601,7 @@ class ScopeCapabilities:
         camera_reports_temperature = False
         camera_is_color = False
         buffer_bit_depth = 16
-        max_camera_significant_bits: int | None = None
+        camera_full_depth_bits: int | None = None
         camera_supports_high_conversion_gain = False
         camera_supports_line_noise_reduction = False
         camera_supports_black_level = False
@@ -644,10 +648,11 @@ class ScopeCapabilities:
                 )
             camera_is_color = bool(getattr(camera, 'is_color_native', False))
             buffer_bit_depth = int(getattr(camera, 'native_bit_depth', 16))
-            if camera_pixel_formats:
-                max_camera_significant_bits = max(
-                    int(camera.significant_bits_for_format(name)) for name in camera_pixel_formats
-                )
+            full_depth_format = image_mode.select_capture_pixel_format(
+                image_mode.FULL_DEPTH_CAPTURE_BITS, camera_pixel_formats
+            )
+            if full_depth_format is not None:
+                camera_full_depth_bits = int(camera.significant_bits_for_format(full_depth_format))
             camera_supports_high_conversion_gain = _probe(
                 'camera.supports_conversion_gain_mode',
                 lambda: bool(camera.supports_conversion_gain_mode()),
@@ -720,7 +725,7 @@ class ScopeCapabilities:
             camera_reports_temperature=camera_reports_temperature,
             camera_is_color=camera_is_color,
             buffer_bit_depth=buffer_bit_depth,
-            max_camera_significant_bits=max_camera_significant_bits,
+            camera_full_depth_bits=camera_full_depth_bits,
             camera_supports_high_conversion_gain=camera_supports_high_conversion_gain,
             camera_supports_line_noise_reduction=camera_supports_line_noise_reduction,
             camera_supports_black_level=camera_supports_black_level,

@@ -30,7 +30,12 @@ from _lumascope.modules.image_mode import RecordingFormat
 from tests.disk_fakes import PLENTY_MB, free_space_is, free_space_unreadable
 from tests.frame_records import frame_record, unpositioned
 from tests.protocol_drives import a_frame_sizing
-from tests.scope_fakes import bind_settings_like_a_session, build_scope
+from tests.scope_fakes import (
+    bind_settings_like_a_session,
+    build_scope,
+    capabilities_of,
+    stub_camera,
+)
 from tests.test_audit_fixes import _bare_protocol_writer, _protocol_step
 from tests.test_protocol_execution import (  # noqa: F401 -- pytest fixtures
     _make_image_capture_config,
@@ -75,7 +80,7 @@ def test_a_saved_frame_is_sized_at_the_bytes_the_writers_save():
         scope = build_scope(simulate=True, sim_model=model)
         bind_settings_like_a_session(scope)
         scope.imaging.enable_streaming()
-        camera_bits = scope.capabilities.max_camera_significant_bits
+        full_depth_bits = scope.capabilities.camera_full_depth_bits
         try:
             for mode in image_mode.ImageMode:
                 scope.camera.set_image_mode(mode)
@@ -91,7 +96,7 @@ def test_a_saved_frame_is_sized_at_the_bytes_the_writers_save():
                         )
                         sizing = a_frame_sizing(
                             frame=FrameSize(saved.shape[1], saved.shape[0]),
-                            camera_bits=camera_bits,
+                            full_depth_bits=full_depth_bits,
                             capture_depth=config.capture_depth,
                             save_encoding=config.save_encoding,
                         )
@@ -109,14 +114,14 @@ def test_a_saved_frame_is_sized_at_the_bytes_the_writers_save():
 
 
 @pytest.mark.parametrize(
-    ('sim_session', 'camera_bits'),
+    ('sim_session', 'full_depth_bits'),
     [({}, 12), ({'microscope': 'LS620'}, 8)],
     indirect=['sim_session'],
 )
 # parametrize-justified: each camera is its own session.
-def test_a_run_is_sized_for_the_camera_it_saves_from(sim_session, camera_bits):
-    """The sizing reads the camera's frame size and the most bits it
-    delivers: an FX2 (LS620) saves a full-depth mode's single frame at one
+def test_a_run_is_sized_for_the_camera_it_saves_from(sim_session, full_depth_bits):
+    """The sizing reads the camera's frame size and the depth a full-depth
+    mode keeps: an FX2 (LS620) saves a full-depth mode's single frame at one
     byte a pixel."""
     scope = sim_session.scope
     sizing = FrameSizing.for_camera(
@@ -128,10 +133,27 @@ def test_a_run_is_sized_for_the_camera_it_saves_from(sim_session, camera_bits):
     frame = scope.camera.frame_size
 
     assert sizing.frame == frame
-    assert sizing.camera_bits == camera_bits
+    assert sizing.full_depth_bits == full_depth_bits
     assert sizing.saved_frame_bytes(channel='BF', sum_count=1, false_color_on=False) == (
-        frame.width * frame.height * (2 if camera_bits > 8 else 1)
+        frame.width * frame.height * (2 if full_depth_bits > 8 else 1)
     )
+
+
+def test_a_camera_whose_full_depth_format_is_8_bits_is_sized_at_one_byte():
+    """A camera offering Mono8 and Mono10 but no 12-bit format (the
+    dmA3536-9gm's profile) takes Mono8 in a full-depth mode, so a run sizes
+    its single frame at the one byte a pixel it saves, not its deepest
+    format's two."""
+    capabilities = capabilities_of(stub_camera(pixel_formats=('Mono8', 'Mono10', 'Mono10p')))
+    frame = FrameSize(100, 100)
+    sizing = FrameSizing.for_camera(
+        frame,
+        capabilities,
+        image_mode.ImageCaptureConfig.from_image_mode('12bit_scientific'),
+        channel_record.release_colors(),
+    )
+
+    assert sizing.saved_frame_bytes(channel='BF', sum_count=1, false_color_on=False) == 100 * 100
 
 
 # --- one scan, and every scan ------------------------------------------------
