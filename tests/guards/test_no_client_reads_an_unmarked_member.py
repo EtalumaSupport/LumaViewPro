@@ -6,10 +6,10 @@ host's wiring is what its class declares with ``@host_wiring``
 (``src/_lumascope/modules/api_surface.py``). Anything else on an API object stays
 callable from Python, and 4.0 freezes none of it, so a client reaching it
 reaches round the surface. This guard walks every client of the API in
-LumaViewPro -- ``ui/`` and its ``.kv`` rules, ``lumaviewpro.py``,
-``tools/``, ``scripts/``, ``docs/api_examples/`` -- and counts each such
-read by its receiver: a name marked on one class and not on another
-counts by the class it is read from.
+LumaViewPro -- ``ui/`` and its ``.kv`` rules, ``lumaviewpro.py``, the Qt
+window's ``qt/``, ``tools/``, ``scripts/``, ``docs/api_examples/`` -- and
+counts each such read by its receiver: a name marked on one class and not
+on another counts by the class it is read from.
 
 The receiver is followed through annotations, read from the AST so a name
 imported only under ``TYPE_CHECKING`` resolves (``typing.get_type_hints``
@@ -51,10 +51,10 @@ from _lumascope.modules import app_context
 from _lumascope.modules.api_surface import HOST_WIRING_ATTRIBUTE, fields_of, host_wiring_of, mark_of
 
 # The clients walked: each a directory of them, or one module.
-_CLIENTS = Packages({'ui', 'tools', 'scripts', 'docs/api_examples', 'lumaviewpro'})
+_CLIENTS = Packages({'ui', 'qt', 'tools', 'scripts', 'docs/api_examples', 'lumaviewpro'})
 # The packages an annotation or an import is resolved in, by the head of the
 # module's name: the API's and its public face, which the examples import
-# from; a client's own modules (ui, tools) are never imported here.
+# from; a client's own modules (ui, qt, tools) are never imported here.
 _PROJECT = Packages({'_lumascope', 'lumascope'}, under='src')
 # The classes whose members are read through as forwarders: the GUI's
 # context holds the session and forwards to it.
@@ -64,27 +64,33 @@ _FORWARDERS = (app_context.AppContext,)
 # the surface for. The four single builds are the GUI's until its builds
 # move onto ``build`` (NEXT_DOCS "A combined post-processing option").
 # Stimulation's two are the Kivy controls', unpublished until its re-add.
+# A count is Kivy's and Qt's together; each member waits on api2's answer
+# (publish it, or name the published read the windows move onto).
 _PINNED: dict[str, int] = {
     'CameraAPI.known_setting_limits': 1,
-    'DeliveredRate.megabytes_per_s': 1,
-    'ImagingAPI.buffered_image': 2,
+    'ChannelIdentity.find': 1,
+    'DeliveredRate.megabytes_per_s': 2,
+    'ImagingAPI.buffered_image': 3,
     'Labware.get_well_label': 1,
-    'LiveWork.has': 2,
-    'Lumascope.camera_connected': 2,
+    'LiveWork.has': 3,
+    'Lumascope.camera_connected': 4,
+    'Lumascope.host_steady_ns': 1,
     'PostProcessingAPI.composite': 1,
-    'PostProcessingAPI.draw_graph': 1,
+    'PostProcessingAPI.draw_graph': 2,
     'PostProcessingAPI.stitch': 1,
     'PostProcessingAPI.video': 1,
     'PostProcessingAPI.zproject': 1,
     'Protocol.copy_for_execution': 2,
-    'Protocol.step_row': 6,
-    'RuntimeState.plate_transform': 2,
+    'Protocol.step_list_revision': 2,
+    'Protocol.step_row': 7,
+    'RuntimeState.plate_transform': 3,
     'RuntimeState.turret_config': 2,
-    'ScopeCapabilities.has_firmware_stim': 3,
+    'ScopeCapabilities.has_firmware_stim': 4,
+    'ScopeSession.acceleration_limit_pct': 2,
     'ScopeSession.clear_current_turret_objective': 1,
     'ScopeSession.save_all_bookmarks': 1,
     'ScopeSession.save_focus': 1,
-    'ScopeSession.set_acceleration_limit_pct': 1,
+    'ScopeSession.set_acceleration_limit_pct': 2,
     'ScopeSession.set_channel_stimulation': 6,
 }
 
