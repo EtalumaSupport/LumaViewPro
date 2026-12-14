@@ -58,6 +58,9 @@ _JSON_PARSERS = {
         "a 5.0 firmware build's manifest, which the simulated board boots and an LED board "
         'is updated to'
     ),
+    ('src/_lumascope/drivers/firmware_updater.py', '_restore_source'): (
+        "a board's backup manifest, which the updater's back_up wrote"
+    ),
     ('src/_lumascope/modules/lumascope_api/firmware.py', '_request_of'): (
         'a firmware update recorded for the next start, which LumaViewPro wrote'
     ),
