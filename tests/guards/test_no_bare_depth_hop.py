@@ -41,7 +41,6 @@ ALLOWLISTED_SINKS = frozenset(
         ('src/_lumascope/modules/image_save.py', 'save_image'),
         ('src/_lumascope/modules/image_utils.py', 'encode_display_jpg'),
         ('src/_lumascope/modules/image_utils.py', 'write_tiff'),
-        ('src/_lumascope/modules/image_utils.py', '_compute_scale_bar_overlay'),
         # Resolves the on-disk depth FROM the encoding + acquired depth so a
         # caller can report what the file actually carries; the encoding and
         # depth genuinely arrive together here, like the write sinks above.
