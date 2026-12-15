@@ -20,6 +20,10 @@ above 1 only under a channel that sums: fluorescence and luminescence do,
 transmitted light does not, and a sum under it is refused `'not_offered'`. The
 channel judged is the one named, or with none named the one the camera holds;
 after a raw camera write the camera holds none, and the still sums as asked.
+Whether a save would cut range back to 8 bits -- a sum or a binning in an
+8-bit mode, or a JPG of a deeper mode -- is `session.depth_advisories(channel)`,
+three hints read from what is stored and held, for a window to show before
+anything is captured.
 `still.significant_bits` is the image's depth. The record's
 `illumination_by_address_ma` is keyed by LED board address; `scope.channel_identity` maps
 a channel to its addresses.
@@ -222,7 +226,7 @@ camera), the objective and the pixel size (`pixel_size_um`, micrometers per
 pixel with the binning folded in), the plate and well, and the position (a
 recorded frame also whether the stage was moving). It records each lit
 channel's current and when it was read, the excitation, the exposure, gain,
-black level and binning, and whether the frame was dark or saturated. It also
+black level and binning, whether high conversion gain was on, and whether the frame was dark or saturated. It also
 records the timestamps and where they came from, whether the camera held the
 channel's settings, and the frame-validity judgments. An OME-TIFF keeps the
 exposure and position in its OME `Plane` and the rest in a `MapAnnotation`

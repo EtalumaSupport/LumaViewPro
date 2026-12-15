@@ -231,6 +231,17 @@ written in. `session.clamped_channels` names the channels whose stored gain,
 exposure or current the attached hardware cannot reach, so the window can
 show the stored value beside the one applied.
 
+The live picture `display_pixels` answers carries no scale bar. A window that
+shows one passes the frame through `scope.imaging.pixels_with_scale_bar(frame)`
+first, which draws the bar a capture of that frame would carry, and is the
+frame's own pixels while the bar is off. `scope.imaging.histogram` is the
+newest frame's histogram (`FrameHistogram`: `counts`, 128 bins over the 8-bit
+values, and the `frame_seq` of the frame binned), None with no frame: a
+histogram widget draws these counts, never bins a frame itself. A Run or Scan
+button hands its start `protocol.copy_for_run()`, taken at the press: the
+start runs on a worker, so the run runs what was shown when pressed, and the
+person's protocol stays theirs to edit.
+
 ## On a real scope
 
 The same program drives a real scope with `simulate=False`, the default.

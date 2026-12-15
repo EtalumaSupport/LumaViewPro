@@ -460,7 +460,8 @@ is refused `HardwareCommandRefusedError` (`'scope_held'`), its
 it (`gui`, `rest` or `api`; None for any other holder). A recording refuses only
 what would falsify its frames: the frame size, the binning, the image mode,
 the turret, a light of an LED that is dark or at 0 mA, or the shown channel.
-It leaves gain, exposure, focus and a lit LED's current open. What holds the scope now is `session.live_work` and
+It leaves gain, exposure, focus and a lit LED's current open. What holds the scope now is `session.live_work`
+(`session.live_work.has(WorkKind.HOME)` asks after one kind of work) and
 `session.held_by_other()`, and `session.status` answers it with the rest of the
 scope's state (`GET /api/v1/status`, the read a client makes first).
 
@@ -495,7 +496,7 @@ which where the part is one of several. A missing Ex589 LED is
 | Reason | Means |
 |---|---|
 | `'axis_absent'` | The scope has no such motion part: an axis, the turret, or no motors at all on a manual model. |
-| `'not_on_this_scope'` | The scope has no such part: an LED, a channel, fan control. |
+| `'not_on_this_scope'` | The scope has no such part: an LED or a channel. |
 | `'not_connected'` | A board the model has (a `Board`: the motor controller, the LED controller, the camera) is not connected: it never came up, or its cable was pulled. A board is also a `Part`, by the same value. |
 
 ```python raises=HardwareCommandRefusedError:axis_absent
@@ -573,7 +574,9 @@ A channel's settings are one record,
 `session.set_channel_settings(channel, ...)` writes any of them, judged whole:
 every field named is stored, or none. It answers the record as stored. A
 field left out is left as it is; None is a value (`acquire=None` stops the
-channel acquiring).
+channel acquiring). A control the channel does not offer reads None, and a
+write of it is refused `'not_offered'`: transmitted light (BF, PC, DF) offers
+no Sum (`frames_summed`) and no False Color, luminescence no auto-gain.
 
 A write to the shown channel's gain, exposure or current is on the camera and
 its LED when it returns, whichever member makes it: this one, a Load of a

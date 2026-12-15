@@ -55,7 +55,9 @@ scope.motion.home(restore=True)             # back on its objective, Z where it 
 
 A position you will act on later -- a
 step, the session's one bookmark (`session.save_bookmark(axes)`, read by
-`session.bookmark` and gone back to by `session.start_go_to_bookmark(axes)`), a
+`session.bookmark` and gone back to by `session.start_go_to_bookmark(axes)`;
+`session.save_all_bookmarks()` saves the live Z as the bookmark's Z and as
+every channel's focus, as the window's Set All Bookmarks does), a
 sweep's center -- is read while its axes are still, by
 `scope.motion.positions_to_keep`. It is refused `AxisMovingError` (`'axis_moving'`)
 while an axis it names moves, and `AxisStateUnknownError` (`'position_unknown'`)
@@ -196,7 +198,9 @@ change runs. The objective is the slot's assignment
 `session.select_objective(objective_id)` turns the turret to the slot that
 has it. `session.start_select_objective` starts that change without
 waiting, the form a REST client calls. `session.turret_objective(slot)`
-answers what a slot holds, None for nothing, and
+answers what a slot holds, None for nothing, `session.turret_objectives`
+answers every slot at once (empty on a scope with no turret, where
+`turret_objective` refuses), and
 `session.clear_turret_objective(slot)` leaves it unassigned.
 `session.turret_slot_questions(protocol)` answers what a protocol needs to
 know of the slots: a step whose objective is in two slots and that recorded

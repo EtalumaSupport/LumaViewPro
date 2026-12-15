@@ -177,8 +177,8 @@ for MATLAB; its [README](api_examples/README.md) says how to run them.
 
 ## Plugins
 
-A plugin extends LumaViewPro: a post-processor, a live frame processor, a
-panel in the window. It is a Python package loaded at startup, handed the
+A plugin extends LumaViewPro: a post-processor or a live frame processor.
+It is a Python package loaded at startup, handed the
 session, and it uses the API this guide describes. How to write one, its
 lifecycle, and which plugin API level a host offers are in
 [`plugin-tutorial.md`](plugin-tutorial.md); what each level added is
