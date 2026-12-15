@@ -375,7 +375,7 @@ class RunPlan:
     the only way to call start(), a caller physically cannot commit
     run-is-underway state (events, buttons, motion locks) before the run
     has passed every gate. The held protocol is prepare()'s private
-    execution copy and the dicts are snapshots, so mid-run UI mutations
+    run copy (``copy_for_run``) and the dicts are snapshots, so mid-run UI mutations
     cannot leak into an in-flight run.
     """
 
