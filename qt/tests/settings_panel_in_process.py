@@ -24,9 +24,14 @@ import sys  # noqa: E402
 import time  # noqa: E402
 
 import pytest  # noqa: E402
+import shiboken6  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
 
+from _lumascope.modules.ui_queue import ui_backlog  # noqa: E402
 from qt.dispatch import QtScheduler, install_ui_dispatcher  # noqa: E402
+
+# Each test's windows, kept until its queued redraws have run (``_windows_outlive_their_redraws``).
+_WINDOWS: list[QMainWindow] = []
 
 
 class _LiveViewStandIn:
@@ -44,6 +49,25 @@ def _pump_until(app, done, seconds: float = 20.0) -> None:
         assert time.monotonic() < deadline, 'condition not met in time'
         app.processEvents()
         time.sleep(0.01)
+
+
+@pytest.fixture(autouse=True)
+def _windows_outlive_their_redraws():
+    """Delete a test's windows only once the UI queue is empty.
+
+    A redraw a panel posted before its ``close_panel`` still runs, as in the
+    window, where the panels close before the session and the widgets are
+    deleted only after the loop returns (``QtHost.dispose``). Here the loop
+    runs on into the next test, so a window dropped at the test's end would
+    leave that redraw to run on deleted widgets, and its raise would hold back
+    the next panel's first redraw.
+    """
+    yield
+    if _WINDOWS:
+        _pump_until(QApplication.instance(), lambda: ui_backlog() == 0)
+        for window in _WINDOWS:
+            shiboken6.delete(window)
+        _WINDOWS.clear()
 
 
 @pytest.fixture(scope='module')
@@ -93,6 +117,7 @@ def _panel(session, live_view):
     window = QMainWindow()
     window.setCentralWidget(panel)
     window.show()
+    _WINDOWS.append(window)
     return panel, window
 
 
@@ -685,7 +710,8 @@ def test_the_image_modes_name_the_depth_the_api_states_a_full_depth_mode_keeps(s
     assert session.scope.capabilities.camera_full_depth_bits == 12
     panel, window = _panel(session, _LiveViewStandIn())
     try:
-        app.processEvents()
+        # The panel's first redraw is queued: shown once the queue has run.
+        _pump_until(app, lambda: ui_backlog() == 0)
         shown = [panel._image_mode.itemText(i) for i in range(panel._image_mode.count())]
         assert shown[: len(available_modes())] == [
             '8-bit',
