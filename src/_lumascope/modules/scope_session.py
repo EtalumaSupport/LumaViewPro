@@ -110,6 +110,11 @@ from _lumascope.modules.exceptions import (
     ValueClampedNotice,
 )
 from _lumascope.modules.host_resources import DrawingGpu, HostReading
+from _lumascope.modules.image_mode import (
+    DepthAdvisories,
+    depth_truncation_warning_active,
+    jpg_depth_warning_active,
+)
 from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.ui_queue import UiDispatcher
 from _lumascope.modules.keep_awake import KeepAwake
@@ -3653,6 +3658,38 @@ class ScopeSession:
         if not self.scope.capabilities.has_focus:
             values['autofocus'] = False
         return ChannelSettings(**values)
+
+    @api(reads=True)
+    def depth_advisories(self, channel: str) -> DepthAdvisories:
+        """Which depth hints to show: summing or binning cut back to 8 bits, or a JPG of a deeper mode.
+
+        Read from what is stored and held, never from what a window shows:
+        ``channel``'s stored ``frames_summed``, the binning the camera holds
+        (``scope.camera.binning``; no binning hint while that is unknown),
+        the stored image mode, and the stored output formats for a still
+        and for a run. Only ``summing`` depends on ``channel``.
+
+        Args:
+            channel: The channel whose summing is read.
+
+        Returns:
+            The three hints, each True when it is to be shown.
+
+        Raises:
+            ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a channel.
+        """
+        refuse_unknown_channel(channel)
+        binning = self.scope.camera.binning
+        with self.settings_lock:
+            mode = self._settings['image_mode']
+            frames_summed = self._settings[channel].get('frames_summed')
+            formats = self._settings['image_output_format']
+            output_formats = (formats['live'], formats['run'])
+        return DepthAdvisories(
+            summing=depth_truncation_warning_active(frames_summed, mode),
+            binning=depth_truncation_warning_active(binning, mode),
+            jpg=jpg_depth_warning_active(mode, output_formats),
+        )
 
     @api(sets='channel_settings', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write

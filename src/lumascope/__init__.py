@@ -185,6 +185,7 @@ from _lumascope.modules.host_resources import (
     ProgramCpu,
 )
 from _lumascope.modules.image_mode import (
+    DepthAdvisories,
     ImageMode,
     OutputFormat,
 )
@@ -519,6 +520,7 @@ __all__ = [
     'Credit',
     'DegradedOutput',
     'DeliveredRate',
+    'DepthAdvisories',
     'DiagnosticRefusedError',
     'DiagnosticsAPI',
     'DisconnectFailure',

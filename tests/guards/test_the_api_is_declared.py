@@ -1259,6 +1259,7 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeSession.clamped_channels return': _CHANNEL,
     'ScopeSession.channel_colors return': _CHANNEL,
     'ScopeSession.channel_settings parameter channel': _CHANNEL,
+    'ScopeSession.depth_advisories parameter channel': _CHANNEL,
     'ScopeSession.channel_sliders parameter channel': _CHANNEL,
     'ScopeSession.confirm_objective parameter objective_id': _OBJECTIVE,
     'ScopeSession.end_control parameter control_session_id': _CONTROL,

@@ -39,8 +39,6 @@ from __future__ import annotations
 import pathlib
 import re
 
-from _lumascope.modules import image_mode
-
 REPO = pathlib.Path(__file__).resolve().parents[1]
 KV = REPO / 'ui' / 'lumaviewpro.kv'
 
@@ -110,11 +108,9 @@ def test_the_jpg_depth_warning_renders_the_apis_predicate():
     ``ui/lumaviewpro.kv`` once gated the 'JPG saves 8-bit' warning row on
     ``'12-bit' in image_mode_spinner.text`` -- the GUI deciding, from a
     display string, something the API owns. The row now follows
-    ``jpg_depth_hint_active``, which ``image_mode.jpg_depth_warning_active``
+    ``jpg_depth_hint_active``, which the Session's ``depth_advisories``
     sets, so a label can say what it likes.
     """
     kv = KV.read_text(encoding='utf-8')
     assert "'12-bit' in image_mode_spinner.text" not in kv
     assert 'root.jpg_depth_hint_active' in kv
-    assert image_mode.jpg_depth_warning_active(image_mode.ImageMode.SCIENTIFIC, ('JPG',))
-    assert not image_mode.jpg_depth_warning_active(image_mode.ImageMode.EIGHT_BIT, ('JPG',))

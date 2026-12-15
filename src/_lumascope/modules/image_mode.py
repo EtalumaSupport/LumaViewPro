@@ -22,6 +22,7 @@ from collections.abc import Iterable
 import numpy as np
 
 from _lumascope.lvp_logger import logger
+from _lumascope.modules.api_surface import api_fields
 from _lumascope.modules.closed_sets import member_of
 from _lumascope.modules.exceptions import ConfigurationDefectError
 
@@ -253,7 +254,7 @@ class ImageCaptureConfig:
         )
 
 
-def depth_truncation_warning_active(feature_count: int, image_mode_value: str) -> bool:
+def depth_truncation_warning_active(feature_count: int | None, image_mode_value: str) -> bool:
     """Whether to warn that summing/binning range is discarded at save time.
 
     Summing frames or sum-binning accumulates signal beyond a single frame's
@@ -290,6 +291,25 @@ def jpg_depth_warning_active(image_mode_value: str, output_formats: Iterable[Out
     """
     keeps_depth = resolve_image_mode(image_mode_value)['save_encoding'] != SAVE_ENCODING_8BIT
     return keeps_depth and OutputFormat.JPG in output_formats
+
+
+@api_fields('summing', 'binning', 'jpg')
+@dataclasses.dataclass(frozen=True)
+class DepthAdvisories:
+    """Which depth hints a window shows beside a channel's Sum, the binning and the output formats.
+
+    Attributes:
+        summing: The channel sums frames in an 8-bit mode, so the summed
+            range is cut back to 8 bits when it is saved.
+        binning: The camera bins in an 8-bit mode, so the binned range is
+            cut back to 8 bits when it is saved.
+        jpg: A JPG is among the output formats in a mode that keeps more
+            than 8 bits, so a JPG keeps only 8 of them; a TIFF keeps all.
+    """
+
+    summing: bool
+    binning: bool
+    jpg: bool
 
 
 def encoding_for_array(array: np.ndarray) -> str:

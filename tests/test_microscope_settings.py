@@ -728,33 +728,28 @@ class TestTheImageModeSelectorRendersTheApi:
         first_words = [label.split()[0] for label in IMAGE_MODE_LABELS.values()]
         assert len(set(first_words)) == len(first_words), first_words
 
-    @pytest.mark.parametrize(
-        ('mode', 'live', 'shown'),
-        [
-            ('12bit_scientific', 'JPG', True),
-            ('12bit_scientific', 'TIFF', False),
-            ('8bit', 'JPG', False),
-        ],
-    )
-    def test_the_jpg_hint_is_the_apis_predicate(self, mode, live, shown):
+    def test_the_jpg_hint_shows_the_sessions_read(self, sim_session):
         from types import SimpleNamespace
 
-        import _lumascope.modules.image_mode as image_mode_real
-
-        settings = {'image_mode': mode, 'image_output_format': {'live': live, 'run': 'TIFF'}}
         from _lumascope.modules import gui_logger
+        from _lumascope.modules.image_mode import ImageMode
 
         fn = _compile_ms_method(
             '_refresh_jpg_depth_hint',
             {
-                '_app_ctx': SimpleNamespace(ctx=SimpleNamespace(settings=settings)),
-                'image_mode': image_mode_real,
+                '_app_ctx': SimpleNamespace(ctx=SimpleNamespace(session=sim_session)),
                 'gui_logger': gui_logger,
             },
         )
-        panel = SimpleNamespace(jpg_depth_hint_active=None)
-        fn(panel)
-        assert panel.jpg_depth_hint_active is shown
+        sim_session.set_setting('image_output_format.live', 'JPG')
+        shown = []
+        for mode in (ImageMode.SCIENTIFIC, ImageMode.EIGHT_BIT):
+            sim_session.scope.camera.set_image_mode(mode)
+            panel = SimpleNamespace(jpg_depth_hint_active=None)
+            fn(panel)
+            shown.append(panel.jpg_depth_hint_active)
+
+        assert shown == [True, False]
 
 
 def test_a_stored_format_redraws_the_jpg_hint(monkeypatch):

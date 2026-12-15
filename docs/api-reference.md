@@ -109,6 +109,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Credit`](#Credit)
 - [`DegradedOutput`](#DegradedOutput)
 - [`DeliveredRate`](#DeliveredRate)
+- [`DepthAdvisories`](#DepthAdvisories)
 - [`DisconnectFailure`](#DisconnectFailure)
 - [`DrawingGpu`](#DrawingGpu)
 - [`EnhanceResult`](#EnhanceResult)
@@ -413,6 +414,7 @@ Session things are its members; hardware is `scope`
 | [`create_empty_protocol`](#ScopeSession.create_empty_protocol) | A protocol with no steps, on this session's labware and timing. |
 | [`current_slot_objective_question`](#ScopeSession.current_slot_objective_question) | The objective question for the turret slot in the light path, owed or not. |
 | [`delete_step`](#ScopeSession.delete_step) | Remove step `step_index` from `protocol`. |
+| [`depth_advisories`](#ScopeSession.depth_advisories) | Which depth hints to show: summing or binning cut back to 8 bits, or a JPG of a deeper mode. |
 | [`diagnostic_claim`](#ScopeSession.diagnostic_claim) | Hold the scope for a diagnostic for the length of a `with` block. |
 | [`discard_pending_video`](#ScopeSession.discard_pending_video) | Drop every video frame not yet written, a manual recording's and a run's. |
 | [`end_control`](#ScopeSession.end_control) | End the control session named by its id: its taker ends it, or the person at the scope. |
@@ -1449,6 +1451,40 @@ Remove step `step_index` from `protocol`.
 - 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ScopeSession.depth_advisories"></a>
+### `ScopeSession.depth_advisories`
+
+```python
+def depth_advisories(self, channel: str) -> DepthAdvisories
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/depth_advisories`.
+
+Which depth hints to show: summing or binning cut back to 8 bits, or a JPG of a deeper mode.
+
+Read from what is stored and held, never from what a window shows:
+`channel`'s stored `frames_summed`, the binning the camera holds
+(`scope.camera.binning`; no binning hint while that is unknown),
+the stored image mode, and the stored output formats for a still
+and for a run. Only `summing` depends on `channel`.
+
+**Args**
+
+- `channel`: The channel whose summing is read.
+
+**Returns**
+
+The three hints, each True when it is to be shown.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel.
+
+**Outcomes by REST status**
+
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
 
 <a id="ScopeSession.diagnostic_claim"></a>
 ### `ScopeSession.diagnostic_claim`
@@ -11171,6 +11207,20 @@ camera not streaming, or no recent window measured.
 - <a id="DeliveredRate.bytes_per_s"></a>`bytes_per_s`: `float` -- The bytes per second those same frames took on the link: the payload the camera sent, not the transport's protocol overhead.
 - <a id="DeliveredRate.frame_rate_fps"></a>`frame_rate_fps`: `float` -- The frames stored per second, whatever any display does with them.
 
+<a id="DepthAdvisories"></a>
+## `lumascope.DepthAdvisories`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`ScopeSession.depth_advisories`](#ScopeSession.depth_advisories).
+
+Which depth hints a window shows beside a channel's Sum, the binning and the output formats.
+
+**Fields**
+
+- <a id="DepthAdvisories.binning"></a>`binning`: `bool` -- The camera bins in an 8-bit mode, so the binned range is cut back to 8 bits when it is saved.
+- <a id="DepthAdvisories.jpg"></a>`jpg`: `bool` -- A JPG is among the output formats in a mode that keeps more than 8 bits, so a JPG keeps only 8 of them; a TIFF keeps all.
+- <a id="DepthAdvisories.summing"></a>`summing`: `bool` -- The channel sums frames in an 8-bit mode, so the summed range is cut back to 8 bits when it is saved.
+
 <a id="DisconnectFailure"></a>
 ## `lumascope.DisconnectFailure`
 
@@ -17653,6 +17703,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/create_empty_protocol` | [`ScopeSession.create_empty_protocol`](#ScopeSession.create_empty_protocol) |
 | `GET` | `/api/v1/current_slot_objective_question` | [`ScopeSession.current_slot_objective_question`](#ScopeSession.current_slot_objective_question) |
 | `POST` | `/api/v1/delete_step` | [`ScopeSession.delete_step`](#ScopeSession.delete_step) |
+| `GET` | `/api/v1/depth_advisories` | [`ScopeSession.depth_advisories`](#ScopeSession.depth_advisories) |
 | `POST` | `/api/v1/discard_pending_video` | [`ScopeSession.discard_pending_video`](#ScopeSession.discard_pending_video) |
 | `POST` | `/api/v1/end_control` | [`ScopeSession.end_control`](#ScopeSession.end_control) |
 | `GET` | `/api/v1/engineering_mode` | [`ScopeSession.engineering_mode`](#ScopeSession.engineering_mode) |

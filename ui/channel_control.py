@@ -11,7 +11,6 @@ from kivy.uix.boxlayout import BoxLayout
 import _lumascope.modules.app_context as _app_ctx
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.channel_record as channel_record
-import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules import gui_logger
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.gui_request import run_reported, submit_reported
@@ -128,14 +127,7 @@ class ChannelControl(BoxLayout):
         """
         if 'sum_depth_hint_row' not in self.ids:
             return
-        scope_display = getattr(_app_ctx.ctx, 'scope_display', None)
-        if scope_display is None:
-            return
-        sum_count = _app_ctx.ctx.session.channel_settings(self.channel).frames_summed
-        self.sum_depth_hint_active = (
-            sum_count is not None
-            and image_mode.depth_truncation_warning_active(sum_count, scope_display.image_mode)
-        )
+        self.sum_depth_hint_active = _app_ctx.ctx.session.depth_advisories(self.channel).summing
         gui_logger.display(f'SUM_DEPTH_HINT_{self.channel}', self.sum_depth_hint_active)
 
     def _validate_and_apply_text_input(
