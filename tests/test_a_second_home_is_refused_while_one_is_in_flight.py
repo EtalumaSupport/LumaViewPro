@@ -39,7 +39,6 @@ def scope(request, tmp_path):
             stage_offset={'x': 5500.0, 'y': 4000.0},
         ),
         simulate=True,
-        warn_pre_release=False,
     )
     try:
         yield session.scope

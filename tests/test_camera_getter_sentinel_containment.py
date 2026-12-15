@@ -263,7 +263,7 @@ def test_significant_bits_holds_12_when_format_reads_fail(sim_scope):
 
 
 def test_with_no_camera_the_published_depth_is_refused(no_hardware):
-    scope = build_scope(warn_pre_release=False)
+    scope = build_scope()
     with pytest.raises(HardwareCommandRefusedError) as refused:
         _ = scope.imaging.significant_bits
     assert refused.value.reason == 'not_connected'
@@ -426,7 +426,7 @@ def test_disconnect_tears_down_temp_logging_schedule():
     # must be the teardown owner -- without it the orphaned schedule keeps
     # sampling the discarded scope and pins its object graph for the rest
     # of the session.
-    scope = build_scope(simulate=True, warn_pre_release=False)
+    scope = build_scope(simulate=True)
     imaging = scope.imaging
 
     unschedule_calls = []

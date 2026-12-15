@@ -42,7 +42,6 @@ def refused_at_bring_up(heard):
         complete_settings(microscope='LS620'),
         simulate=True,
         simulated_scope=SimulatedScope(refused_stream_starts=1),
-        warn_pre_release=False,
         outcome_listener=heard.append,
     )
     yield session

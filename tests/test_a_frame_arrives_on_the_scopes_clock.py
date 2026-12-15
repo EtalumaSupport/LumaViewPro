@@ -18,7 +18,7 @@ from tests.settings_fixtures import complete_settings
 
 
 def test_a_frames_arrival_lies_between_two_reads_of_the_sessions_clock():
-    session = ScopeSession.create(complete_settings(), simulate=True, warn_pre_release=False)
+    session = ScopeSession.create(complete_settings(), simulate=True)
     seen = []
     arrived = threading.Event()
 

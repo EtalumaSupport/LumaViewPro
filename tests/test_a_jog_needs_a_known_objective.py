@@ -54,7 +54,6 @@ def failed_home_session(tmp_path):
             turret_objectives={'1': '4x Oly', '2': None, '3': None, '4': None},
         ),
         simulate=True,
-        warn_pre_release=False,
     )
     try:
         session.scope.simulation.fail_home('X', 'stall')

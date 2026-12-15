@@ -27,9 +27,7 @@ from tests.settings_fixtures import complete_settings
 
 @pytest.fixture
 def fx2_session():
-    session = ScopeSession.create(
-        complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS620'), simulate=True)
     yield session
     session.shutdown()
 

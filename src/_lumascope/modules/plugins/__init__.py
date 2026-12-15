@@ -76,11 +76,11 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # version: no version can say it, since version.txt names the promoted
 # release and many trunk commits share one beta number. A commit that
 # changes behaviour a plugin relies on raises it by one, in that commit,
-# with its row in docs/plugin-api-levels.md. A plugin
+# with its row in docs/api-changelog.md. A plugin
 # reads it at its own entry through session.plugin_api_level and refuses
 # below what it needs; a host older than the level has no such member,
 # which the plugin reads as 0.
-PLUGIN_API_LEVEL = 329
+PLUGIN_API_LEVEL = 330
 
 
 class UIMountPoint(enum.StrEnum):

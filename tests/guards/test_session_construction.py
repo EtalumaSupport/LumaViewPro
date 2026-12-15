@@ -9,7 +9,6 @@ must not come back.
 
 import ast
 import inspect
-import warnings
 from unittest.mock import MagicMock
 
 import pytest
@@ -136,22 +135,9 @@ HOST_INJECTIONS = MemberNames(
     'src/_lumascope/modules/scope_session.py',
     {
         'simulate',
-        'warn_pre_release',
         'engineering_mode',
     },
 )
-
-
-@pytest.fixture
-def fresh_warning_latch():
-    # The pre-release warning fires once per process; each test here needs
-    # a not-yet-fired latch and must not poison the tests that follow.
-    import _lumascope.modules.lumascope_api._lumascope as lm_mod
-
-    previous = lm_mod._PRE_RELEASE_WARNING_FIRED
-    lm_mod._PRE_RELEASE_WARNING_FIRED = False
-    yield
-    lm_mod._PRE_RELEASE_WARNING_FIRED = previous
 
 
 class TestCreateTakesTheHostInjections:
@@ -164,19 +150,13 @@ class TestCreateTakesTheHostInjections:
         ]
         assert not_kw_only == [], 'a host injection is positional; each is named at the call'
 
-    def test_each_injection_lands_on_its_consumer(self, tmp_path, fresh_warning_latch):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter('always')
-            session = ScopeSession.create(
-                settings=complete_settings(live_folder=str(tmp_path)),
-                simulate=True,
-                warn_pre_release=False,
-                engineering_mode=True,
-            )
+    def test_each_injection_lands_on_its_consumer(self, tmp_path):
+        session = ScopeSession.create(
+            settings=complete_settings(live_folder=str(tmp_path)),
+            simulate=True,
+            engineering_mode=True,
+        )
         try:
-            assert [w.category for w in caught if w.category is FutureWarning] == [], (
-                'warn_pre_release=False gates the factory call AND the constructor call'
-            )
             assert session.engineering_mode is True
             assert session.scope.no_hardware is False, 'simulate=True reached the scope'
             assert session.scope.diagnostics.motor_info.model is not None
@@ -235,19 +215,6 @@ class TestCreateTakesTheHostInjections:
                 wrong[label] = (refused.value.reason, refused.value.argument)
         assert not wrong, wrong
 
-    def test_the_default_still_warns_once(self, tmp_path, fresh_warning_latch):
-        # The preserved half: a caller that shipped separately is warned.
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter('always')
-            session = ScopeSession.create(
-                complete_settings(live_folder=str(tmp_path)), simulate=True
-            )
-        try:
-            assert [w.category for w in caught if w.category is FutureWarning] == [FutureWarning]
-        finally:
-            session.shutdown()
-            session.scope.disconnect()
-
 
 class TestOnlyCreateComposes:
     """``ScopeSession.create`` is the one way a session and its scope are
@@ -297,7 +264,6 @@ class TestTheLanesAreTheScopes:
         session = ScopeSession.create(
             settings=complete_settings(live_folder=str(tmp_path)),
             simulate=True,
-            warn_pre_release=False,
         )
         try:
             scope = session.scope

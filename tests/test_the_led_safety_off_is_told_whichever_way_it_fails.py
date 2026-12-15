@@ -106,7 +106,6 @@ def test_a_safety_off_not_taken_is_told_once_and_leaves_every_led_unknown(
     session = ScopeSession.create(
         complete_settings(microscope=model, simulator_tier=tier),
         simulate=True,
-        warn_pre_release=False,
     )
     try:
         led = next(p for p in session.bring_up_record.parts if p.board == Board.LED)

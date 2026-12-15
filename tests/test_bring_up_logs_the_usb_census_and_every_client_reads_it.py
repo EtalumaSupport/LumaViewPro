@@ -25,7 +25,6 @@ def _session(model, simulated_scope=SimulatedScope()):
         complete_settings(microscope=model),
         simulate=True,
         simulated_scope=simulated_scope,
-        warn_pre_release=False,
     )
 
 

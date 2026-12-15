@@ -89,14 +89,13 @@ def toggles(monkeypatch):
     session = ScopeSession.create(
         complete_settings(camera={'high_conversion_gain': True}),
         simulate=True,
-        warn_pre_release=False,
     )
     yield SimpleNamespace(session=session, probe=probe, written=written, reported=reported)
     session.shutdown()
 
 
 def test_as_shipped_a_camera_without_the_toggles_publishes_false_not_none():
-    session = ScopeSession.create(complete_settings(), simulate=True, warn_pre_release=False)
+    session = ScopeSession.create(complete_settings(), simulate=True)
     try:
         caps = session.scope.capabilities
         assert caps.camera_supports_high_conversion_gain is False
@@ -131,7 +130,6 @@ def test_a_failed_toggle_probe_is_told_once_in_the_log_and_never_reported(monkey
         session = ScopeSession.create(
             complete_settings(camera={'high_conversion_gain': True}),
             simulate=True,
-            warn_pre_release=False,
         )
     try:
         told = [r.getMessage() for r in caplog.records if 'conversion' in r.getMessage().lower()]
@@ -175,7 +173,7 @@ def black_level(monkeypatch):
     """The simulated camera's black level probe fails as it comes up."""
     probe = _Probe(CameraReadFailedError('BlackLevel probe failed: usb gone'))
     monkeypatch.setattr(SimulatedCamera, 'supports_black_level', probe)
-    session = ScopeSession.create(complete_settings(), simulate=True, warn_pre_release=False)
+    session = ScopeSession.create(complete_settings(), simulate=True)
     yield SimpleNamespace(session=session, probe=probe)
     session.shutdown()
 

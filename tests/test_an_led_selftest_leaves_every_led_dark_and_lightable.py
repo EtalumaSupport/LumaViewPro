@@ -51,7 +51,6 @@ def _on_the_field_firmware():
         return ScopeSession.create(
             complete_settings(simulator_tier='firmware', microscope='LS850T'),
             simulate=True,
-            warn_pre_release=False,
         )
 
 

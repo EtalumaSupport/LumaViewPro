@@ -111,9 +111,9 @@ def test_every_real_scope_is_refused_while_another_process_holds_the_lock(no_har
     port = _free_port()
     root = _installation_on(port)
     builds = {
-        'Lumascope()': lambda: construct_scope(installation_path=root, warn_pre_release=False),
+        'Lumascope()': lambda: construct_scope(installation_path=root),
         'create(simulate=False)': lambda: ScopeSession.create(
-            complete_settings(), installation_path=str(root), warn_pre_release=False
+            complete_settings(), installation_path=str(root)
         ),
     }
     before = _scope_threads()
@@ -132,14 +132,14 @@ def test_every_real_scope_is_refused_while_another_process_holds_the_lock(no_har
 
 
 def test_a_process_drives_one_real_scope(no_hardware):
-    first = construct_scope(installation_path=installation_of_its_own(), warn_pre_release=False)
+    first = construct_scope(installation_path=installation_of_its_own())
     try:
         with pytest.raises(ScopeInUseError):
-            construct_scope(installation_path=installation_of_its_own(), warn_pre_release=False)
+            construct_scope(installation_path=installation_of_its_own())
     finally:
         first.disconnect()
 
-    second = construct_scope(installation_path=installation_of_its_own(), warn_pre_release=False)
+    second = construct_scope(installation_path=installation_of_its_own())
     second.disconnect()
 
 
@@ -148,9 +148,7 @@ def test_a_real_session_under_a_host_take_opens_and_leaves_the_take_held(no_hard
     root = _installation_on(port)
     host = take_instance_lock(root)
     try:
-        session = ScopeSession.create(
-            complete_settings(), installation_path=str(root), warn_pre_release=False
-        )
+        session = ScopeSession.create(complete_settings(), installation_path=str(root))
         session.shutdown()
         assert not _another_process_can_take(port)
     finally:
@@ -184,12 +182,8 @@ def test_a_host_composes_again_after_a_refused_bring_up_whose_teardown_raised(
             patched.setattr(lumascope_module.Lumascope, '_disconnect', raising_disconnect)
             patched.setattr(ScopeSession, '_configure_scope', refused_bring_up)
             with pytest.raises(PermissionError):
-                ScopeSession.create(
-                    complete_settings(), installation_path=str(root), warn_pre_release=False
-                )
-        again = ScopeSession.create(
-            complete_settings(), installation_path=str(root), warn_pre_release=False
-        )
+                ScopeSession.create(complete_settings(), installation_path=str(root))
+        again = ScopeSession.create(complete_settings(), installation_path=str(root))
         again.shutdown()
     finally:
         host.close()
@@ -197,7 +191,7 @@ def test_a_host_composes_again_after_a_refused_bring_up_whose_teardown_raised(
 
 def test_a_real_scope_gives_the_lock_back_at_disconnect(no_hardware):
     port = _free_port()
-    scope = construct_scope(installation_path=_installation_on(port), warn_pre_release=False)
+    scope = construct_scope(installation_path=_installation_on(port))
     assert not _another_process_can_take(port)
 
     scope.disconnect()
@@ -207,7 +201,7 @@ def test_a_real_scope_gives_the_lock_back_at_disconnect(no_hardware):
 
 def test_a_real_scope_gives_the_lock_back_at_a_disconnect_that_raises(no_hardware, monkeypatch):
     port = _free_port()
-    scope = construct_scope(installation_path=_installation_on(port), warn_pre_release=False)
+    scope = construct_scope(installation_path=_installation_on(port))
     real_disconnect = lumascope_module.Lumascope._disconnect
 
     # A stand-in by design: no simulated part raises from its teardown.
@@ -234,7 +228,7 @@ def test_a_constructor_that_raises_after_its_take_leaves_nothing_running(no_hard
     monkeypatch.setattr(lumascope_module.Lumascope, '_read_camera_timing', missing_timing)
 
     with pytest.raises(InstallationFileError):
-        construct_scope(installation_path=root, warn_pre_release=False)
+        construct_scope(installation_path=root)
 
     assert _scope_threads() - before == set()
     assert _another_process_can_take(port)
@@ -267,7 +261,7 @@ def test_a_constructor_that_raises_closes_the_parts_it_opened(monkeypatch):
     monkeypatch.setattr(scope_class, '_read_camera_timing', missing_timing)
 
     with pytest.raises(InstallationFileError):
-        construct_scope(simulate=True, warn_pre_release=False)
+        construct_scope(simulate=True)
 
     assert [(type(part).__name__, part.is_connected()) for part in opened] == [
         ('SimulatedMotorBoard', False),
@@ -294,7 +288,7 @@ def test_a_simulated_scope_takes_no_lock(no_hardware):
     port = _free_port()
     root = _installation_on(port)
     with _held_by_another_process(port):
-        scope = construct_scope(simulate=True, installation_path=root, warn_pre_release=False)
+        scope = construct_scope(simulate=True, installation_path=root)
         scope.disconnect()
 
 

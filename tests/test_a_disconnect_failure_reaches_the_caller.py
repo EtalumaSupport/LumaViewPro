@@ -35,7 +35,7 @@ from tests.settings_fixtures import complete_settings
 @pytest.fixture
 def sim_scope():
     """A simulated scope, not streaming; its own disconnect is repeatable."""
-    scope = build_scope(simulate=True, warn_pre_release=False)
+    scope = build_scope(simulate=True)
     yield scope
     scope.disconnect()
 
@@ -268,7 +268,7 @@ def test_a_stop_that_finds_the_controller_gone_is_nothing_to_stop(model, caplog)
     presence question before the STOP finds it gone. The shutdown raises
     nothing for it and says so once, as a warning.
     """
-    scope = build_scope(simulate=True, sim_model=model, warn_pre_release=False)
+    scope = build_scope(simulate=True, sim_model=model)
     scope.simulation.unplug(Board.MOTOR)
     assert scope.motor_connected
 

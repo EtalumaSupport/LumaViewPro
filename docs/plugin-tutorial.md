@@ -1,14 +1,5 @@
 # LumaViewPro -- Plugin Tutorial
 
-## PRE-RELEASE API
-
-The plugin platform documented in this file is the 4.x plugin
-contract: what this tutorial teaches freezes with the API at `4.0.0`, and
-is pre-release until then, as the guide's preface says
-([`api-guide.md`](api-guide.md)).
-
----
-
 ## What a plugin is
 
 A LumaViewPro plugin is a Python package that the host discovers at
@@ -133,7 +124,7 @@ def _process(input_dir: str, manifest: dict, output_dir: str) -> ProcessorResult
 
 
 #: The lowest plugin API level carrying everything this plugin calls.
-PLUGIN_API_LEVEL_NEEDED = 207
+PLUGIN_API_LEVEL_NEEDED = 330
 
 
 def register(ctx: Any) -> None:
@@ -443,7 +434,7 @@ camera connected, registration raises and nothing is registered.
 The REST namespace is reserved, and a plugin cannot add REST routes in
 this release, so a shipped plugin registers none. Registering a route
 raises `PluginRegistrationError` (`rest_namespace_reserved`). The
-namespace is outside the 4.0 freeze. Don't catch and ignore the raise; let
+namespace is outside the freeze. Don't catch and ignore the raise; let
 your plugin fail to load, and serve what it needs through `post_processing`
 or `live_processing`.
 
@@ -499,7 +490,7 @@ startup, as a plugin whose `register()` raised ([Common errors](#common-errors))
 and the rest of LumaViewPro loads. `PluginSpec.requires_lvp_version` still
 states the versions the plugin runs on.
 
-What each level added is a row of
+What each level holds is in
 [`plugin-api-levels.md`](plugin-api-levels.md).
 
 ---

@@ -23,9 +23,7 @@ MAGENTA = '#ff00ff'
 
 @pytest.fixture
 def session(tmp_path):
-    s = ScopeSession.create(
-        complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
-    )
+    s = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
     yield s
     s.shutdown()
     s.scope.disconnect()
@@ -57,7 +55,6 @@ def test_a_unit_colour_its_board_gives_is_the_channels_unless_overridden(tmp_pat
         complete_settings(live_folder=str(tmp_path), simulator_tier='firmware'),
         simulate=True,
         simulated_scope=SimulatedScope(unit_config=unit),
-        warn_pre_release=False,
     )
     try:
         from_the_unit = session.channel_colors

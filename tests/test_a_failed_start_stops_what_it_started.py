@@ -41,7 +41,6 @@ def open_session(tmp_path):
         session = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path), **settings),
             simulate=True,
-            warn_pre_release=False,
         )
         made.append(session)
         if 'microscope' in settings:

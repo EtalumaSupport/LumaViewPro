@@ -78,7 +78,6 @@ def test_a_session_on_each_model_holds_every_block_and_publishes_no_defaults(tmp
     session = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), microscope=model),
         simulate=True,
-        warn_pre_release=False,
     )
     try:
         keys = channel_record.release_catalog()

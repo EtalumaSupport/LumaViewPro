@@ -153,7 +153,7 @@ def _session_whose_camera_links_at(monkeypatch, host_address):
     A stand-in by design for the link: the simulated camera is USB3 and the
     simulator has no GigE camera (a simulator gap).
     """
-    session = ScopeSession.create(complete_settings(), simulate=True, warn_pre_release=False)
+    session = ScopeSession.create(complete_settings(), simulate=True)
     link = CameraLink(
         transport='GigE' if host_address else 'USB3',
         link_speed=None,

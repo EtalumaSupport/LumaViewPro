@@ -77,8 +77,7 @@ on Windows). `create` may leave `installation_path` out: None is
 the checkout `lumascope` is imported from, whatever folder the program runs
 in.
 
-`create` warns once (`FutureWarning`) that the API is pre-release until
-`4.0.0` ([the note](../api-guide.md)). Its other keywords are
+`create`'s other keywords are
 [its reference's](../api-reference.md#ScopeSession.create).
 `startup_motion(skip_motion=True)` runs no startup motion at all.
 

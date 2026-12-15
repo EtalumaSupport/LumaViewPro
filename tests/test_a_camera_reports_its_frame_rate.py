@@ -27,9 +27,7 @@ def test_the_simulator_reports_the_rate_it_paces_frames_at(sim_scope):
 
 @pytest.fixture(scope='module')
 def fx2_session():
-    session = ScopeSession.create(
-        complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS620'), simulate=True)
     yield session
     session.shutdown()
 

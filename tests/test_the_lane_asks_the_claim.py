@@ -292,7 +292,7 @@ class TestNoLaneWorkerWaitsOnALane:
         from _lumascope.modules.executor_registry import create_default
         from tests.scope_fakes import build_scope
 
-        scope = build_scope(simulate=True, warn_pre_release=False)
+        scope = build_scope(simulate=True)
         bundle = create_default(scope.io_lane(), scope.camera_lane(), scope.motion_lane())
         try:
             fut = bundle.worker_pool.put(

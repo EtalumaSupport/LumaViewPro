@@ -53,7 +53,6 @@ def test_the_fast_tier_reports_every_catalogue_models_axes(model):
         simulate=True,
         sim_model=model,
         sim_tier='fast',
-        warn_pre_release=False,
         register_atexit=False,
     )
     try:
@@ -68,7 +67,6 @@ def _session(model: str, tier: str) -> ScopeSession:
     return ScopeSession.create(
         complete_settings(simulator_tier=tier, microscope=model),
         simulate=True,
-        warn_pre_release=False,
     )
 
 
@@ -130,7 +128,6 @@ def test_a_real_scope_asks_the_registry_for_real_motor_drivers_only(monkeypatch)
     simulated_camera_on_a_real_scope(monkeypatch)
     scope = build_scope(
         simulate=False,
-        warn_pre_release=False,
         register_atexit=False,
     )
     try:
@@ -158,7 +155,6 @@ def test_a_real_scope_asks_the_registry_for_real_led_drivers_only(monkeypatch):
     simulated_camera_on_a_real_scope(monkeypatch)
     scope = build_scope(
         simulate=False,
-        warn_pre_release=False,
         register_atexit=False,
     )
     try:

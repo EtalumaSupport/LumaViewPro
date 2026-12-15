@@ -104,9 +104,8 @@ LumaViewPro folder:
 venv/bin/python docs/api_examples/first_still.py
 ```
 
-(`venv\Scripts\python docs\api_examples\first_still.py` on Windows.) Until
-4.0.0 ships, a `FutureWarning` that the API is pre-release comes first; it is
-not a fault. Then it prints what it took, something like this (the file's
+(`venv\Scripts\python docs\api_examples\first_still.py` on Windows.) It
+prints what it took, something like this (the file's
 number and path, and the brightness, vary):
 
 ```text

@@ -26,9 +26,7 @@ ASKED_S = 5.0
 
 @pytest.fixture
 def session():
-    s = ScopeSession.create(
-        complete_settings(microscope='LS850'), simulate=True, warn_pre_release=False
-    )
+    s = ScopeSession.create(complete_settings(microscope='LS850'), simulate=True)
     # Homed once first, so a move asked later is refused for the home in
     # flight and not because no position is known.
     s.scope.motion.home('ALL')

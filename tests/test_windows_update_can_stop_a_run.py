@@ -283,9 +283,7 @@ def _settle(motion) -> None:
 
 def test_startup_tells_a_restart_waiting_once_a_session(monkeypatch, centre_posts):
     reader = _Reader(monkeypatch, _facts(restart_waiting=True))
-    session = ScopeSession.create(
-        complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS850T'), simulate=True)
     try:
         _settle(session.start_startup_motion())
         _settle(session.start_startup_motion())
@@ -303,9 +301,7 @@ def test_a_read_windows_refuses_at_startup_is_reported_and_the_host_reading_stan
     monkeypatch, centre_posts
 ):
     _Reader(monkeypatch, refuse=OSError('Windows refused the NetworkListManager read'))
-    session = ScopeSession.create(
-        complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS850T'), simulate=True)
     try:
         _settle(session.start_startup_motion())
         _drained(session)
@@ -408,9 +404,7 @@ def test_a_read_that_does_not_answer_holds_up_neither_the_run_nor_its_stop(tmp_p
 
 def test_a_support_bundle_carries_what_windows_said(tmp_path, monkeypatch):
     _Reader(monkeypatch, _facts(restart_waiting=True, network=True))
-    session = ScopeSession.create(
-        complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS850T'), simulate=True)
     try:
         saved = session.make_logs_zip(output_dir=tmp_path / 'out')
     finally:
@@ -425,9 +419,7 @@ def test_a_support_bundle_carries_what_windows_said(tmp_path, monkeypatch):
 
 def test_a_support_bundle_says_why_windows_refused_the_read(tmp_path, monkeypatch):
     _Reader(monkeypatch, refuse=OSError('Windows refused the NetworkListManager read'))
-    session = ScopeSession.create(
-        complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS850T'), simulate=True)
     try:
         saved = session.make_logs_zip(output_dir=tmp_path / 'out')
     finally:

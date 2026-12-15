@@ -8,7 +8,6 @@ import logging
 import pathlib
 import sys
 import threading
-import warnings
 
 from _lumascope.lvp_logger import logger
 
@@ -329,38 +328,6 @@ def _refuse_an_unbootable_unit_config(
                 value=table,
                 offered=tuple(sorted(tables)),
             )
-
-
-# PRE-RELEASE warning bundle: this is the runtime FutureWarning
-# piece. The other two are the README banner and the
-# api-guide.md preface. All three retire together in one
-# commit at the freeze trigger; do not retire this one without the
-# bundle.
-_PRE_RELEASE_WARNING_FIRED = False
-_PRE_RELEASE_WARNING_TEXT = (
-    'The Lumascope SDK API is PRE-RELEASE and subject to breaking '
-    'changes until 4.0.0 ships. See the LumaViewPro/docs/api-guide.md '
-    'preface for what is still fluid. Contact Etaluma support if you '
-    'depend on this API.'
-)
-
-
-def _fire_pre_release_warning(stacklevel: int = 3) -> None:
-    """Fire the PRE-RELEASE runtime FutureWarning once per process.
-
-    Called from `Lumascope.__init__` and from `ScopeSession.create`
-    so any L2 entry point trips the warning, even
-    callers that bypass `Lumascope` directly (e.g. tests that mock
-    the scope).
-
-    stacklevel default is 3: the caller of __init__ / create is two
-    frames above this helper. Callers that wrap deeper can override.
-    """
-    global _PRE_RELEASE_WARNING_FIRED
-    if _PRE_RELEASE_WARNING_FIRED:
-        return
-    _PRE_RELEASE_WARNING_FIRED = True
-    warnings.warn(_PRE_RELEASE_WARNING_TEXT, FutureWarning, stacklevel=stacklevel)
 
 
 # ---------------------------------------------------------------------------
@@ -917,7 +884,6 @@ class Lumascope:
         simulate: bool = False,
         register_atexit: bool = True,
         sim_model: str | None = None,
-        warn_pre_release: bool = True,
         configured_model: str | None = None,
         sim_tier: str = 'fast',
         *,
@@ -993,15 +959,6 @@ class Lumascope:
                 shorter than a stage's, and the simulated camera takes a
                 real camera's transfer time to deliver each frame.
                 Ignored when simulate is False.
-            warn_pre_release: Whether this construction should fire the
-                PRE-RELEASE FutureWarning. The warning tells a caller its
-                code may break under a future release, which is only
-                meaningful for callers that ship SEPARATELY from this API
-                -- scripts, examples, integrations. LumaViewPro's own GUI
-                moves with the API in the same commit, so the warning
-                tells it nothing and reaches the user as noise on every
-                launch. Defaults True: a new caller that has not thought
-                about it is warned.
             sim_camera_stall: A stall for the simulated camera's stream:
                 frames stop for a while, the camera staying connected and
                 grabbing, so a simulated scope shows a stalled stream without
@@ -1132,11 +1089,6 @@ class Lumascope:
         ):
             if given and not simulate:
                 raise ArgumentRefusedError('needs_simulated_scope', argument=argument, value=value)
-        if warn_pre_release:
-            # One frame deeper than the helper's default: the constructor
-            # runs inside _torn_down_if_it_raises.
-            _fire_pre_release_warning(stacklevel=4)
-
         # Read before anything is started, so a missing or unusable
         # installation file stops the bring-up with nothing to tear down.
         # The motor defaults are read on every model: the motor probe below

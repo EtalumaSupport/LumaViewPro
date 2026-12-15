@@ -61,9 +61,7 @@ def test_a_body_whose_orientation_cannot_be_known_is_down_naming_the_step(monkey
     wrong = []
     for fails in ('read', 'access', 'write', 'not_taken'):
         _body(monkeypatch, reverse_y=SimulatedReverseNode(fails=fails))
-        session = ScopeSession.create(
-            complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
-        )
+        session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
         try:
             (camera,) = [p for p in session.bring_up_record.parts if p.board == 'camera']
             if (camera.up, camera.reason) != (False, 'camera_setup_failed') or (

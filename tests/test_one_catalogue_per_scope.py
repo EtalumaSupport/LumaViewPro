@@ -157,7 +157,6 @@ def test_an_unusable_catalogue_stops_the_bring_up_before_anything_starts(
                 complete_settings(live_folder=str(tmp_path)),
                 installation_path=root,
                 simulate=simulate,
-                warn_pre_release=False,
             )
     finally:
         notifications.remove_listener(listener)
@@ -174,9 +173,7 @@ def test_an_unusable_catalogue_stops_the_bring_up_before_anything_starts(
 
 class TestTheSessionsFolderIsTheScopes:
     def test_no_folder_is_the_installations_own(self, tmp_path):
-        session = ScopeSession.create(
-            complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
-        )
+        session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
         try:
             assert session.installation_path == get_source_root(None)
         finally:

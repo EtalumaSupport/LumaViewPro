@@ -17,9 +17,7 @@ from tests.settings_fixtures import complete_settings
 
 
 def _camera_on(tier: str):
-    session = ScopeSession.create(
-        complete_settings(simulator_tier=tier), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(simulator_tier=tier), simulate=True)
     try:
         # A stand-in by design: no public member says how long the
         # simulated link takes, and the preset is the simulator's own.

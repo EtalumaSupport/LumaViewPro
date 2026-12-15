@@ -22,9 +22,7 @@ from tests.settings_fixtures import complete_settings
 @pytest.fixture
 def session():
     """A homed LS850: a motorized scope with no turret."""
-    s = ScopeSession.create(
-        complete_settings(microscope='LS850'), simulate=True, warn_pre_release=False
-    )
+    s = ScopeSession.create(complete_settings(microscope='LS850'), simulate=True)
     try:
         home_sim_scope(s.scope)
         yield s

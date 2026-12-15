@@ -460,9 +460,7 @@ class TestAWriteWithTheCameraRangeUnreadIsRefusedInItsWords:
 @pytest.fixture
 def ls620():
     # The FX2's LED board is the simulated one that takes a refused write.
-    built = ScopeSession.create(
-        complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
-    )
+    built = ScopeSession.create(complete_settings(microscope='LS620'), simulate=True)
     yield built
     built.shutdown()
 

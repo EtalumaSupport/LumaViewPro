@@ -65,7 +65,6 @@ def session():
     session = ScopeSession.create(
         complete_settings(simulator_tier='firmware', microscope='LS850T'),
         simulate=True,
-        warn_pre_release=False,
     )
     try:
         yield session
@@ -85,7 +84,6 @@ def stage_scope(tmp_path):
     session = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), microscope='LS850T'),
         simulate=True,
-        warn_pre_release=False,
     )
     try:
         home_sim_scope(session.scope)

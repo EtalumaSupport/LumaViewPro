@@ -49,7 +49,6 @@ def wire_session():
         session = ScopeSession.create(
             complete_settings(simulator_tier='firmware', microscope='LS850T'),
             simulate=True,
-            warn_pre_release=False,
         )
     try:
         yield session

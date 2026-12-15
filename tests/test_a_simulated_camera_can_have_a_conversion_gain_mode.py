@@ -25,7 +25,6 @@ def test_a_session_built_with_the_mode_turns_it_on_and_off_through_the_api(tmp_p
         complete_settings(live_folder=str(tmp_path), microscope='LS850T'),
         simulate=True,
         simulated_scope=SimulatedScope(camera_supports_high_conversion_gain=True),
-        warn_pre_release=False,
     )
     try:
         scope = session.scope
@@ -51,7 +50,6 @@ def test_a_still_states_the_mode_it_was_taken_in(tmp_path):
         complete_settings(live_folder=str(tmp_path), microscope='LS850T'),
         simulate=True,
         simulated_scope=SimulatedScope(camera_supports_high_conversion_gain=True),
-        warn_pre_release=False,
     )
     try:
         scope = session.scope
@@ -71,7 +69,6 @@ def test_a_still_from_a_camera_without_the_mode_states_it_off(tmp_path):
     session = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), microscope='LS850T'),
         simulate=True,
-        warn_pre_release=False,
     )
     try:
         scope = session.scope

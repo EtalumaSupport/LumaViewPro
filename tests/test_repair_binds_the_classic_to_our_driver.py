@@ -34,9 +34,7 @@ from tests.settings_fixtures import complete_settings
 
 @pytest.fixture
 def fx2_session():
-    session = ScopeSession.create(
-        complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS620'), simulate=True)
     yield session
     session.shutdown()
 
@@ -57,7 +55,6 @@ def refused_session():
         simulated_scope=SimulatedScope(
             camera_usb_bindings=(SimulatedUsbBinding(FX2_FIRMWARE, 'libusbK', None),)
         ),
-        warn_pre_release=False,
     )
     yield session
     session.shutdown()
@@ -150,9 +147,7 @@ def test_a_package_windows_did_not_take_is_refused_as_not_accepted(
 
 
 def test_a_scope_with_no_classic_device_is_refused_not_crashed(on_installed_windows):
-    session = ScopeSession.create(
-        complete_settings(microscope='LS850'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS850'), simulate=True)
     try:
         with pytest.raises(CameraDriverRepairRefusedError) as refused:
             session.apply_remedy(CameraNotAvailableError.repair().name)
@@ -169,7 +164,6 @@ def test_no_classic_plugged_in_is_refused_as_not_plugged_in(on_installed_windows
         complete_settings(microscope='LS620'),
         simulate=True,
         simulated_scope=SimulatedScope(camera_present=False),
-        warn_pre_release=False,
     )
     runs = []
     # a stand-in by design: Windows' administrator prompt, absent off Windows.

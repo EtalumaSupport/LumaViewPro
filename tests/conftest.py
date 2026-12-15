@@ -1209,7 +1209,7 @@ def no_hardware_scope(no_hardware):
     """
     from tests.settings_fixtures import installation_of_its_own
 
-    instance = construct_scope(installation_path=installation_of_its_own(), warn_pre_release=False)
+    instance = construct_scope(installation_path=installation_of_its_own())
     try:
         yield instance
     finally:

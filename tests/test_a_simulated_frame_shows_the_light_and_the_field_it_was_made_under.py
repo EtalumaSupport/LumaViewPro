@@ -210,7 +210,6 @@ def _session(
         simulated_scope=SimulatedScope(
             slide=slide, ronchi_lines_per_mm=ronchi_lines_per_mm, drift=drift
         ),
-        warn_pre_release=False,
     )
     try:
         if homed:

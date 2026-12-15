@@ -118,7 +118,6 @@ def test_a_turret_scope_whose_board_did_not_come_up_has_a_turret_in_no_known_slo
     session = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), microscope='LS850T'),
         installation_path=str(installation_of_its_own()),
-        warn_pre_release=False,
     )
     try:
         assert not session.scope.motor_connected

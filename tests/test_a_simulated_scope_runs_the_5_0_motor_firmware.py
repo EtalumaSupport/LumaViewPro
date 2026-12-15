@@ -28,7 +28,6 @@ def _session(tmp_path, **settings) -> ScopeSession:
     return ScopeSession.create(
         complete_settings(microscope='LS850', live_folder=str(tmp_path), **settings),
         simulate=True,
-        warn_pre_release=False,
     )
 
 
@@ -81,7 +80,6 @@ def test_a_units_motorconfig_is_refused_on_a_5_0_board(tmp_path):
             ),
             simulate=True,
             simulated_scope=SimulatedScope(unit_config=unit_config('Z')),
-            warn_pre_release=False,
         )
     assert (refused.value.reason, refused.value.argument) == (
         'needs_simulated_firmware',

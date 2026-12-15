@@ -30,7 +30,6 @@ def session(tmp_path):
     s = ScopeSession.create(
         complete_settings(microscope='LS850', live_folder=str(tmp_path)),
         simulate=True,
-        warn_pre_release=False,
     )
     try:
         yield s

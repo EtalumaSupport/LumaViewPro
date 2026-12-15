@@ -27,9 +27,7 @@ _FX2_STEP_MA = 840 / 255
 
 @pytest.fixture(scope='module')
 def fx2_session():
-    session = ScopeSession.create(
-        complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS620'), simulate=True)
     yield session
     session.shutdown()
 
@@ -71,9 +69,7 @@ def test_an_fx2_frame_records_the_commanded_current(fx2_session, fx2):
 
 
 def test_the_simulated_serial_board_steps_as_the_board_does():
-    session = ScopeSession.create(
-        complete_settings(microscope='LS850'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS850'), simulate=True)
     try:
         illumination, board = session.scope.illumination, session.scope._led_driver
         sent = []
@@ -99,7 +95,6 @@ def serial():
         session = ScopeSession.create(
             complete_settings(simulator_tier='firmware', microscope='LS850T'),
             simulate=True,
-            warn_pre_release=False,
         )
     try:
         yield session.scope.illumination, session.scope._led_driver._backend.led_board

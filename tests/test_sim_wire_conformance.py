@@ -124,7 +124,6 @@ def _replayed(simulator_tier: str) -> dict:
         complete_settings(simulator_tier=simulator_tier, microscope=BENCH['unit']['model']),
         simulate=True,
         simulated_scope=SimulatedScope(unit_config=_UNIT_CONFIG),
-        warn_pre_release=False,
     )
     return replay(session)
 

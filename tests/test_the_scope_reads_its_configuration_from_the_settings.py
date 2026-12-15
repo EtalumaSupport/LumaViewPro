@@ -97,7 +97,7 @@ def test_a_bound_plate_transform_keeps_its_frame(session):
 
 
 def test_a_scope_no_session_bound_refuses_each_read_by_name():
-    scope = construct_scope(simulate=True, warn_pre_release=False, register_atexit=False)
+    scope = construct_scope(simulate=True, register_atexit=False)
     try:
         state = scope.runtime_state
         for read in (state.get_labware, lambda: state.stage_offset, state.turret_config):

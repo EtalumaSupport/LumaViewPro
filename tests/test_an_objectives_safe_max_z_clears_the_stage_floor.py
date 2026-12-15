@@ -48,7 +48,6 @@ def make_session(tmp_path):
             complete_settings(microscope=model),
             simulate=True,
             installation_path=str(root),
-            warn_pre_release=False,
         )
         sessions.append(session)
         return session
