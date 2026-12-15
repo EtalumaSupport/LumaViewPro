@@ -3,7 +3,7 @@
 
 A protocol changes only through its writers, which judge and record each
 change. ``steps()`` handed out the stored frame, so a caller's write landed
-in the protocol unjudged; ``steps().copy()`` and ``copy_for_execution()``
+in the protocol unjudged; ``steps().copy()`` and ``copy_for_run()``
 copied the frame but shared the dicts inside its cells, so a write into a
 step's Video Config landed in the caller's protocol as well, including from a run's own copy.
 
@@ -174,7 +174,7 @@ class TestTheRunsCopyIsItsOwn:
     @pytest.mark.parametrize('column', DICT_COLUMNS)
     def test_a_write_into_the_run_copys_dict_cell_is_refused(self, protocol, column):
         before = _snapshot(protocol)
-        run_copy = protocol.copy_for_execution()
+        run_copy = protocol.copy_for_run()
 
         with pytest.raises(TypeError):
             run_copy._config['steps'].iloc[0][column]['written'] = True

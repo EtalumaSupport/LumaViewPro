@@ -12670,7 +12670,7 @@ A protocol: its steps, its plate and its schedule, and the file it is read from 
 | Member | Summary |
 |---|---|
 | [`channel_settings`](#Protocol.channel_settings) | Each channel's Layer Settings row as its record, keyed by channel. |
-| [`copy_for_execution`](#Protocol.copy_for_execution) | Lightweight copy for protocol execution. |
+| [`copy_for_run`](#Protocol.copy_for_run) | Lightweight copy for a run. |
 | [`duration_s`](#Protocol.duration_s) | How long the protocol runs its scans, in seconds; 0 or None for one scan. |
 | [`file_name_prefix`](#Protocol.file_name_prefix) | The prefix a run's saved file names begin with, as it was typed or loaded. |
 | [`file_path`](#Protocol.file_path) | The file this protocol was last loaded from or saved to; None when it has none. |
@@ -12708,17 +12708,17 @@ when the file was read; a blank cell but Acquire is None, and so is
 an inferred one its step cannot supply (see
 _channel_settings_inferred_from_steps).
 
-<a id="Protocol.copy_for_execution"></a>
-### `Protocol.copy_for_execution`
+<a id="Protocol.copy_for_run"></a>
+### `Protocol.copy_for_run`
 
 ```python
-def copy_for_execution(self) -> Protocol
+def copy_for_run(self) -> Protocol
 ```
 
 Marks: in-process.  
 Raises nothing.
 
-Lightweight copy for protocol execution.
+Lightweight copy for a run.
 
 Copies the config dict and the steps DataFrame (which get mutated by
 autofocus Z updates), so nothing the run writes reaches the caller's

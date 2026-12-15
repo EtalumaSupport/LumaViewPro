@@ -277,7 +277,7 @@ def scr_run_kwargs(**overrides):
     protocol.period_s = 0.0
     protocol.duration_s = 3600.0
     protocol.num_scans = 1
-    protocol.copy_for_execution.return_value = protocol
+    protocol.copy_for_run.return_value = protocol
     # The run hands its writer the plate the protocol names, so the plate
     # is a catalogue name, as a real protocol's is after validate_for_run.
     protocol.labware_id = '96 well microplate'

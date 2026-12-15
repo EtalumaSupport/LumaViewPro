@@ -2035,8 +2035,8 @@ class Protocol:
         return out
 
     @api(in_process=True)
-    def copy_for_execution(self) -> 'Protocol':
-        """Lightweight copy for protocol execution.
+    def copy_for_run(self) -> 'Protocol':
+        """Lightweight copy for a run.
 
         Copies the config dict and the steps DataFrame (which get mutated by
         autofocus Z updates), so nothing the run writes reaches the caller's
@@ -3035,7 +3035,7 @@ class Protocol:
     ) -> list[tuple[str, str, float, float]]:
         """Set each step's value past a hardware limit at that limit, and say which.
 
-        For a run's own copy (``copy_for_execution``), so the run and the
+        For a run's own copy (``copy_for_run``), so the run and the
         records it writes use what the hardware takes while the person's
         protocol keeps what it says. ``limits`` maps a channel setting
         (``'gain_db'``, ``'exposure_ms'``, ``'illumination_ma'``, ``'frames_summed'``)

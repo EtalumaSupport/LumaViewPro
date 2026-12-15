@@ -1539,7 +1539,7 @@ class SequencedCaptureRunner:
         # takes, and the person's protocol keeps what it says. Lightweight --
         # it shares the read-only loaders and copies the steps frame, which
         # the clamp and the autofocus Z updates write.
-        protocol = protocol.copy_for_execution()
+        protocol = protocol.copy_for_run()
 
         # Ahead of the empty-protocol gate: a composite with no channel set
         # to capture is an empty protocol too, and "turn on another channel"

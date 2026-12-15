@@ -242,7 +242,7 @@ def test_a_press_starts_its_run_through_the_apis_runner(
     kwargs = member.call_args.kwargs
     assert starters == [Caller.GUI], 'the press reaches the API stamped as the GUI'
     assert 'engineering_mode' not in kwargs, "the mode is the session's; the panel states none"
-    assert member.call_args.args[0] is panel._protocol.copy_for_execution.return_value, (
+    assert member.call_args.args[0] is panel._protocol.copy_for_run.return_value, (
         "the run gets the copy taken at the click; the panel's protocol is the person's"
     )
     assert panel._runs_started_here[button] is run.operation, 'the operation is what its Stop names'
@@ -694,7 +694,7 @@ def test_the_step_editor_shows_the_focus_an_autofocus_scan_wrote(
     panel.run_autofocus_scan_from_ui()
     events = session.protocol_runner.start_autofocus_all_steps.call_args.kwargs['events']
     # The scan's write, as the runner makes it before run_ended is sent.
-    scanned = protocol.copy_for_execution()
+    scanned = protocol.copy_for_run()
     scanned.modify_step_z_height(step_index=0, z=4991.0)
     protocol.adopt_focus_from(scanned)
     events.run_ended(RunEnded(outcome=MagicMock(), run_dir=None, protocol=protocol))

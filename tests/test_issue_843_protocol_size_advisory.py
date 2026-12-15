@@ -308,11 +308,11 @@ class TestTheEstimateSizesEveryShape:
         assert protocol.estimate_write_mb(sizing=SIZING, video_fps=None) == 0.0
 
     def test_an_execution_copy_estimates(self):
-        # copy_for_execution's object is what the run loop actually holds, and
+        # copy_for_run's object is what the run loop actually holds, and
         # it is the shape a cached total broke: an __init__-only attribute is
         # absent there.
         protocol = _build_protocol(_mixed_steps())
-        assert protocol.copy_for_execution().estimate_write_mb(
+        assert protocol.copy_for_run().estimate_write_mb(
             sizing=SIZING, video_fps=VIDEO_FPS
         ) == protocol.estimate_write_mb(sizing=SIZING, video_fps=VIDEO_FPS)
 

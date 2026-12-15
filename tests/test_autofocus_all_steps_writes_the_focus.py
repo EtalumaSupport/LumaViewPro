@@ -308,7 +308,7 @@ class TestTheScanWritesWhatItFoundHoweverItEnded:
         from tests.protocol_drives import bare_capture_runner
 
         engine = bare_capture_runner()
-        scanned = protocol.copy_for_execution()
+        scanned = protocol.copy_for_run()
         for idx, z in enumerate([5111.0, 5222.0][:focused]):
             scanned.modify_step_z_height(idx, z)
         engine._protocol = scanned
@@ -376,7 +376,7 @@ class TestTheProtocolsOneFocusWriter:
     """``Protocol.adopt_focus_from`` writes Z only into the steps that were scanned."""
 
     def _scanned(self, protocol):
-        scanned = protocol.copy_for_execution()
+        scanned = protocol.copy_for_run()
         for idx, z in enumerate([5111.0, 5222.0]):
             scanned.modify_step_z_height(idx, z)
         return scanned
