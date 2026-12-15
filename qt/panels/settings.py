@@ -521,9 +521,10 @@ class MicroscopeSettingsPanel(Panel):
         self._jpg_quality_value.setText(str(session.setting('jpg_quality')))
         self._scale_bar.setChecked(session.scale_bar_enabled)
 
-        mode = scope.camera.image_mode
-        binning_hint = image_mode.depth_truncation_warning_active(scope.camera.binning, mode)
-        jpg_hint = image_mode.jpg_depth_warning_active(mode, (live, run))
+        # The binning and JPG hints depend on no channel; the shown one is passed.
+        advisories = session.depth_advisories(session.shown_channel.channel)
+        binning_hint = advisories.binning
+        jpg_hint = advisories.jpg
         # Recorded by the logger only when what is shown changes.
         gui_logger.display('BINNING_DEPTH_HINT', binning_hint)
         gui_logger.display('JPG_DEPTH_HINT', jpg_hint)

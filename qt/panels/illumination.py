@@ -67,7 +67,7 @@ from PySide6.QtWidgets import (
 )
 
 from _lumascope.lib.build_files import build_file
-from _lumascope.modules import channel_record, gui_logger, gui_request, image_mode
+from _lumascope.modules import channel_record, gui_logger, gui_request
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.finite_number import SUM_COUNT_RANGE
 from _lumascope.modules.settings_paths import COMPOSITE_THRESHOLD_RANGE
@@ -613,10 +613,9 @@ class IlluminationPanel(Panel):
             row.setEnabled(
                 not spec.camera or (shown.camera_connected and not shown.auto_gain_applied)
             )
-        hint = self._rows['frames_summed'][1].isVisibleTo(
-            self
-        ) and image_mode.depth_truncation_warning_active(
-            settings.frames_summed, session.scope.camera.image_mode
+        hint = (
+            self._rows['frames_summed'][1].isVisibleTo(self)
+            and session.depth_advisories(shown.channel).summing
         )
         self._sum_hint.setVisible(hint)
         gui_logger.display(f'SUM_DEPTH_HINT_{shown.channel}', hint)
