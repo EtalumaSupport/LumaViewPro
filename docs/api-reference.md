@@ -11428,7 +11428,7 @@ A frame's 8-bit values, counted in 128 equal bins over 0-255.
 **Fields**
 
 - <a id="FrameHistogram.counts"></a>`counts`: `tuple[int, ...]` -- The sampled pixels in each bin, the darkest bin first.
-- <a id="FrameHistogram.seq"></a>`seq`: `int` -- The `seq` of the frame binned.
+- <a id="FrameHistogram.frame_seq"></a>`frame_seq`: `int` -- The `seq` of the frame binned.
 
 <a id="FramePointPlate"></a>
 ## `lumascope.FramePointPlate`
