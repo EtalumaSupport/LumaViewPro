@@ -65,7 +65,6 @@ _FORWARDERS = (app_context.AppContext,)
 # move onto ``build`` (NEXT_DOCS "A combined post-processing option").
 # Stimulation's two are the Kivy controls', unpublished until its re-add.
 _PINNED: dict[str, int] = {
-    'DeliveredRate.megabytes_per_s': 1,
     'ImagingAPI.buffered_image': 1,
     'Labware.get_well_label': 1,
     'PostProcessingAPI.composite': 1,
