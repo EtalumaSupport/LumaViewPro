@@ -757,7 +757,7 @@ class IlluminationPanel(Panel):
         gui_logger.button(f'SAVE_FOCUS_{channel}')
         session = self.session
         gui_request.submit_reported(
-            lambda: session.save_focus(channel),
+            lambda: session.save_channel_focus(channel),
             self.redraw,
             f'SAVE_FOCUS_{channel}',
             lane=session.executor_bundle.worker_pool,
