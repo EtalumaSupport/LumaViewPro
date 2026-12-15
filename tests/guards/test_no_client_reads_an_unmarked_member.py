@@ -67,7 +67,7 @@ _FORWARDERS = (app_context.AppContext,)
 # A count is Kivy's and Qt's together; each member waits on api2's answer
 # (publish it, or name the published read the windows move onto).
 _PINNED: dict[str, int] = {
-    'DeliveredRate.megabytes_per_s': 2,
+    'DeliveredRate.megabytes_per_s': 1,
     'ImagingAPI.buffered_image': 1,
     'Labware.get_well_label': 1,
     'Lumascope.camera_connected': 2,

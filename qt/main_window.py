@@ -475,7 +475,8 @@ class MainWindow(QMainWindow):
         stats = live_view.stats()
         camera = f'{delivered.frame_rate_fps:.1f} fps'
         if session.engineering_mode:
-            camera += f', {delivered.megabytes_per_s:.1f} MB/s'
+            # In decimal megabytes, the unit links are rated in.
+            camera += f', {delivered.bytes_per_s / 1_000_000:.1f} MB/s'
         text = f'Camera: {camera} | Display: {stats.display_fps:.1f} fps'
         if stats.arrival_to_swap_ms is not None:
             text += f' | Latency: {stats.arrival_to_swap_ms[0]:.1f} ms'
