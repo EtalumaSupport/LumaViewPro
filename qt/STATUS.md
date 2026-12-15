@@ -1,42 +1,15 @@
 # The Qt window: where it stands
 
-This is an experiment on the branch `exp/qt-gui`: a second window for
-LumaViewPro, built with Qt (PySide6 6.12.1) instead of Kivy. It runs on the
-simulator. It has not run on a real scope or on Windows. Nothing outside
-`qt/` and `lumaviewpro_qt.py` was changed, and nothing is committed yet.
+The branch `exp/qt-gui` holds a second window for LumaViewPro, built with Qt
+(PySide6 6.12.1) in place of Kivy. LumaViewPro moves to it after 4.0; 4.0
+ships Kivy. The Qt window runs on the simulator on macOS and has run on the
+Windows PC with the LS850T. It drives the scope through the Session and
+the API, as any client does, and takes the trunk's API by merge.
 
-**Headline: on this Mac the Qt window now beats Kivy on every figure
-measured. It gets a frame to the screen in 12 ms (Kivy 27-37 ms), and its
-lock tail is the same as a session with no window at all. One fault is
-open, and it lies in `src/`: a recording made soon after a still
-sometimes loses 1-2 frames.**
-
-## Try this first
-
-1. From `/Users/ericweiner/Projects/LumaViewPro-qt`:
-   `.venv-qt/bin/python lumaviewpro_qt.py --simulate`
-   (it homes, then shows the live image within about 5 s).
-2. **Image Settings**: press the LED button, then switch channels (BF, 405,
-   488, 589). Move LED current, gain and exposure, and try Auto Gain/Exp and
-   the histogram.
-3. **The live image**: wheel to zoom, drag to pan, double-click (or Fit) to
-   fit. The status line shows camera fps, display fps and latency.
-4. **Motion**: Z coarse/fine jogs and a typed Z at the top. XY jogs, then
-   click a well on the plate map to go there.
-5. **Capture row** (under the image): Capture, Record (it counts while
-   recording), Autofocus, Composite.
-6. **Protocol**: Add a step at two wells, set Tiling 2x2 and Apply, then Run
-   One Scan. Run Full Protocol counts down between scans and stops on a
-   press.
-7. **Post-processing / Object Analysis**: Z-Project Folder..., Quality
-   Stitch or Create Composites..., each asking for its folder; then Analyze
-   and Apply Method to Folder. Each one lists the files it made.
-8. **Settings**: binning, frame size, Advanced Settings. Close and reopen:
-   your values come back.
-9. **Session** tab: the live view's own figures (paint ms, frame to swap)
-   and the GPU it draws on.
-10. Please watch for "Video Frames Dropped" after a still followed by a
-    recording (section 4).
+**Headline: of the 398 things Kivy's window does, the Qt window does 336
+the way Kivy does and 21 differently by your ruling. What it still lacks
+is section 4: most of it is work inside `qt/`, a few items wait on the API,
+and a few wait on a decision.**
 
 ## 1. How to run it
 
@@ -46,32 +19,33 @@ From `/Users/ericweiner/Projects/LumaViewPro-qt`:
 .venv-qt/bin/python lumaviewpro_qt.py --simulate
 ```
 
-This uses the worktree's own data and logs, and the shipped lock port, so it
-will not run at the same time as a Kivy LVP on the same installation. It
-opens at 90 % of the screen's free area, centered (never below 1024 x 640 or
-above 2400 x 1500). It starts with the LED off.
+It opens maximized over Kivy's start-up view, homes, then shows the live
+image. It uses the worktree's own data and logs and the shipped lock port,
+so it will not run beside a Kivy LVP on the same installation.
 
-To run it in a throwaway folder (safe beside other runs), and close it after
+To run it in a throwaway folder (safe beside other runs) and close it after
 20 s with a screenshot:
 
 ```
 .venv-qt/bin/python -c "from qt.testing import make_installation; i=make_installation(); d=i.run_host('--simulate','--light','--quit-after=20','--screenshot=qt/_shots/x.png',background=False); print(d.returncode); i.remove()"
 ```
 
-The Qt tests (72, about 8 minutes with `--native-windows`; it needs a
-logged-in Mac). The windows open behind yours and take no focus, except the
-input checks', which come to the front briefly (`qt/background.py`):
+The Qt tests (113 test functions; they need a logged-in Mac, and on Windows
+Developer Mode for the throwaway folders' symlinks):
 
 ```
 .venv-qt/bin/python -m pytest qt/tests -q
 ```
 
+The other flags: `--skip-startup-motion`, `--no-engineering`,
+`--show-panel`, `--background` and `--stats`.
+
 ## 2. The numbers: Kivy against Qt
 
-Source: `qt/bench/RESULTS.md`, batch `results/mac_sim_run3_ctypes`. Each
-figure is the median of three 60 s runs, run interleaved, on this Mac
-(Apple M5 Pro), on the simulated LS850 (1900 x 1900 8-bit frames, about 40
-per second). The Qt window is the full window, maximized.
+**On this Mac** (`qt/bench/RESULTS.md`, batch `results/mac_sim_run3_ctypes`).
+Each figure is the median of three 60 s runs, interleaved, on the simulated
+LS850 (1900 x 1900 8-bit frames, about 40 per second), with the window
+maximized.
 
 | | Qt | Kivy, cap 30 (shipped) | Kivy, uncapped |
 |---|---|---|---|
@@ -79,272 +53,184 @@ per second). The Qt window is the full window, maximized.
 | Camera frame to screen, median / 95th / 99th pct (ms) | 12.1 / 15.6 / 22.5 | 36.5 / 53.0 / 59.8 | 27.3 / 35.6 / 37.9 |
 | A post to the UI thread reaches its handler, median / 99th pct (ms) | 0.07 / 5.8 | 8.2 / 17.5 | 7.6 / 17.0 |
 | Lock wait, 95th / 99th pct (ms) | 1.03 / 1.17 | 3.98 / 6.49 | 3.6 / 4.48 |
-| Lock waits over 5 ms (of about 18,000-20,000) | 1 | 426 | 41 |
 | CPU (% of one core) | 25 | 33 | 42 |
-| Memory (MB) | 597 | 658 | 655 |
 | Start to first frame on screen (s) | 4.7 | 5.5 | 5.4 |
 
-What changed since the first pass: the live view's upload. PySide6 keeps
-the interpreter lock (the GIL) for the whole of a `QOpenGLTexture.setData`
-call. Measured alone, the old call shut other threads out for 1.62 ms of
-its 1.75 ms. The live view now uploads through ctypes
-(`glTexSubImage2D` + `glGenerateMipmap`). The call takes as long, but
-other threads run meanwhile (lock kept 0.02 ms). It is the same
-full-resolution texture with mipmaps, so nothing is lost at zoom.
+The live view uploads each frame through ctypes (`glTexSubImage2D`), which
+lets other threads run during the copy. PySide6's own `setData` kept the
+interpreter lock for 1.62 ms of its 1.75 ms.
 
-What this shows:
+**On the Windows PC with the LS850T** (part E of `qt/bench/README.md`): Qt
+showed 49.9 frames per second of the camera's 68.9, frame to screen 24.9 ms
+at the median. No Kivy figure exists yet: every Kivy run stopped at its
+first step behind the start-up notices ("This PC May Slow LumaViewPro",
+"Windows Can Stop a Run"), which the bench does not answer.
 
-- **Latency is much better with Qt.** Qt shows every frame the camera sends.
-  Kivy at the shipped cap shows 25 of 40 per second.
-- **Getting onto the UI thread is far faster with Qt.** Qt wakes at once;
-  Kivy waits for its next 60 Hz clock tick, 8-10 ms.
-- **The lock is now better with Qt.** Its 99th pct (1.17 ms) is within
-  0.15 ms of a session with no window (1.05 ms). Kivy's draw keeps 4-6 ms
-  tails.
-- **The paint still takes the UI thread 3-6 ms a frame.** That is the copy
-  to the GPU, now without the lock. It sets the UI post 95th pct of about
-  4 ms. A smaller texture would shorten it, at the cost of resolution at
-  zoom. That is not done.
-- CPU fell from 47 % to 25 % of a core. Part of that may be drift in the
-  machine between batches.
+What is still unmeasured: Kivy on that PC, the slow Windows laptop, and
+`py-spy --gil --native` on Windows. Those numbers decide how the live view
+uploads its frames. They do not decide whether LumaViewPro moves to Qt.
 
-First pass, for reference (`results/mac_sim_run2`, the old upload): Qt
-frame to screen 17.0 / 19.4 ms (median / 95th). Lock wait 95th / 99th pct
-6.5 / 8.0 ms, with 1,779 waits over 5 ms. CPU 47 %, memory 578 MB. Kivy's
-figures in that batch were close to today's.
+## 3. What it does
 
-What this does **not** prove:
+Measured on 2026-12-13 against the 398 behaviours of Kivy's window, in five
+areas, at `c5ea11d71`:
 
-- This is a Mac and a simulated camera. The Windows field box finding (Kivy's
-  draw holding the lock 81 % of the time) does not show up on this Mac; the
-  Mac's GPU driver is too fast. So the Mac neither confirms nor rules out the
-  gain you are after on Windows.
-- The new upload path was seen on screen only for 8-bit mono. 12-bit and RGB
-  uploads were not looked at. `getProcAddress` resolving `glTexSubImage2D`
-  is checked on macOS only, not on Windows.
-- A real camera delivers frames from its own threads, with its own lock cost.
+| Area | Behaviours | Same as Kivy | Differs by decision | Open |
+|---|---|---|---|---|
+| Window frame, Microscope Settings, Advanced Settings, start and close | 104 | 74 | 10 | 20 |
+| Image Settings and channels | 68 | 59 | 4 | 4 |
+| Motion, objective, turret, plate map | 80 | 72 | 1 | 2 |
+| Protocol and Z-stack | 77 | 70 | 6 | 1 |
+| Post Processing and Object Analysis | 69 | 61 | 0 | 7 |
 
-What Monday's Windows run would settle: `py-spy --gil --native` and the same
-probes on the Windows box with the LS850T, Kivy against Qt. That names who
-holds the lock on the machine that matters. The commands are in
-`qt/bench/README.md`. The `--real` and `--py-spy` modes are written but have
-never run (no scope here; py-spy needs root on this Mac). The Windows
-simulator path is untested: the temp folders use symlinks, which Windows
-allows only with Developer Mode or admin rights.
+Seven behaviours are not carried over: four state readouts were removed
+to match Kivy and kept as design ideas, two are dead or switched off in
+Kivy, and one was ruled not a defect. "Differs by
+decision" covers each departure you ruled on: the step table, Save / Don't
+Save / Cancel for unsaved changes, zoom by the wheel about the cursor,
+double-click to fit, the grouped Microscope Settings, the run footer's
+single button height, and the Session panel and automation flags kept until
+the Windows comparison.
 
-## 3. What works, and how it was checked
+Built since that count:
 
-All on the simulated LS850, on this Mac, with the LS850T (turret) and the
-LS620 (no stage, no focus motor) looked at as well. The whole `qt/tests`
-suite (19 tests) passed after the second pass's edits. One run of
-`qt/tests/full_window_drive.py` worked every tab with no outcome reported.
-Its screenshots were looked at. So was the exact command above, run for 25 s
-(exit 0, live image at 40 fps). Three more drives in the second pass worked
-the window as a researcher would, looking at a screenshot after each step:
-a day at the bench, a protocol night, and still-then-record.
+- Show Tooltips turns off every hint in the window, not only the settings
+  panel's.
+- A message box is 60 % of the window wide and the progress popup is as
+  tall as its words, as Kivy's popups are.
+- The image modes name the bit depth a full-depth mode keeps.
+- The live view draws the scale bar, from the API's frame with its bar.
+- The histogram draws the API's counts.
+- The camera row hides while the mouse rests. STOP is Kivy's stop sign.
+- Every left section is padded 5 dp in one place.
+- Home and End move no slider; PgUp and PgDn move it the larger step.
+- Ten reads moved onto published members: the turret's slots, Save
+  Focus, whether the camera is connected, MB/s, the live view's swap time,
+  the depth hints, the plate conversion, the nearest step to a click, the
+  protocol's steps (the table and the plate map's markers), and the go-to
+  step's revision.
 
-- **Start and close.** The scope comes up the way every host must
-  (`ScopeSession.create`, then the startup motion), homes, and closes
-  cleanly with exit 0. Cmd-Q goes through the host's own close. Two Qt
-  windows can run at once in separate folders (tested).
-- **Window.** The tool tabs are rows of title buttons, four per row, every
-  title whole; the tab in front is highlighted. The tool dock runs the full
-  window height; the capture row sits under the image.
-- **Live view.** Frames go straight from the camera listener to the GPU; a
-  shader does bit depth, black/white point, false color and the crosshair.
-  Wheel zoom, drag pan, double-click fit. Only 8-bit mono was seen on
-  screen. Color held images are drawn as RGB; that fix was checked by
-  reading the code, not on screen.
-- **Refusals and messages.** A value the API refuses or clamps shows the
-  API's own message box. Checked with a too-large gain (clamped to 48 dB,
-  told once) and a bad Z (refused, Z did not move).
-- **Image Settings.** Channel buttons, LED on/off, LED current, gain,
-  exposure, auto gain, false color, acquire, histogram. A change made from
-  outside (as REST would) shows up within 0.5 s.
-- **Motion.** Focus (Z) sits at the top: slider, coarse/fine jogs, typed Z,
-  stored-Z buttons. XY jogs by the objective's exact step, typed positions,
-  home, the plate map (clicking B3 lands on B3), the turret buttons and the
-  objective question on the LS850T. The startup objective question is
-  modal, as in Kivy.
-- **Capture.** Still capture (saved and held on screen), record and stop
-  (mp4 written), one-shot autofocus (about 5 s), composite, save folder.
-  The buttons keep their width while their words change.
-- **Settings kept.** Closing and reopening brought back the 488 values,
-  binning, frame size and save folder.
-- **Protocol.** New, load and save through the real dialogs, add steps at
-  two wells, edit a step, Apply Tiling (48 steps), z-stack, Run One Scan,
-  Run Full Protocol (2 scans, 96 files, the countdown between scans), stop
-  it mid-scan, Autofocus All Steps. The remembered protocol opens at start.
-  The Run box sits right under the file box, so progress and the outcome
-  ("Run One Scan: Protocol Complete") are in view.
-- **Post-processing.** Z-Project, Quality Stitch, Create Composites, quick
-  enhance. Each result names the build and counts the files it made, by
-  folder. Object Analysis: method save/load, and counting a folder writes
-  results.csv.
-- **Settings.** Output formats, binning, frame size, Advanced Settings,
-  menus, the "under remote control" banner with Take back control (tested
-  with a stand-in client).
+## 4. What is missing
 
-## 4. What is missing, most-used first
+### Work in `qt/` alone
 
-1. **The REST server.** The Qt window never starts it. This is the API
-   surface the goals rank highest.
-2. **Live view extras:** freeze, 1:1 zoom, contrast stretch. The Display max
-   FPS setting is shown but does nothing.
-3. **Per-channel stimulation controls.**
-4. **"Apply this focus to the channel's steps".**
-5. **Protocol step locations on the stage map** (its toggle exists but does
-   nothing).
-6. **The "System Homing..." banner.**
-7. **Object Analysis:** no one-image preview, no typed pixels-per-um (each
-   waits on an API member, section 5).
-8. **Bullseye, engineering overlays, and the engineering plugin** (its tabs
-   are Kivy only).
-9. Keyboard jog shortcuts, the ROI on the map, tooltips' full system.
+Most used first:
 
-Built but never driven on the simulator: STOP with the stage moving, the
-support report, a REST client holding control for real, and the native
-macOS file dialogs. The protocol drive used Qt's own dialogs so the script
-could work them.
+1. **Sum is offered only on luminescence.** The API now offers Sum on
+   fluorescence as well, and Auto Gain wherever the channel offers it.
+   Kivy reads the API's offer; Qt still judges both by the channel's
+   modality (`qt/panels/illumination.py:237`, `:602`). A person on a
+   fluorescence channel in the Qt window cannot sum.
+2. **Cell Count preview:** Load Image and Apply Method to Preview. The API
+   members they need are published (`read_cell_count_image`,
+   `preview_cell_count`). The preview area shows nothing today.
+3. **Live image extras:** contrast stretching (the row is shown greyed),
+   and Display max FPS, which is stored but changes nothing.
+4. **The common convention's last three:** a macOS menu with Settings...
+   (Cmd+,) and About; Save As opening on the protocol's own folder and name;
+   the plate map in its true proportions, not stretched.
+5. **Microscope and Advanced Settings:** the Labware row comes out (Kivy
+   has none); the binning hint takes Kivy's words; the crosshairs hint says
+   a capture also saves a marked copy; Advanced Settings takes Kivy's
+   Protocol row order and two hint facts, and Show step locations stays
+   live during a run.
+6. **Close:** the image keeps drawing while the close drains; a close
+   during bring-up says which step it waits on; "Quit and repair" quits
+   without the exit question; the close's progress is recorded as Kivy
+   records it.
+7. **Post Processing:** Analyze, Plot and the tool headers stay live during
+   a run or recording (Kivy greys them); the Z-Projection record logs the
+   method's value, not its label.
+8. **Image Settings:** the histogram box's outline and Kivy's colour; one
+   Log box per channel (Qt has one for all); the "step" record when a
+   person goes to a step.
+9. **Records:** every box logged once where it opens, in the main log as
+   well as the GUI log; window events, keys and the settled geometry
+   recorded as Kivy's are.
+10. **Engineering mode:** Bullseye Mode, the frame-validity dot, the
+    reduced preview for slow GPUs.
+11. **A walk driver** for the Qt window, as `ui/walk.py` is for Kivy's. No
+    person sees it.
 
-Small things seen while using it:
+### Waits on the API
 
-- On a 14-inch-sized screen the plate map is partly below the fold on the
-  Motion tab; clicking a well can need a scroll.
-- While Auto Gain/Exp is on, the grayed gain and exposure boxes show the
-  stored values, not what the camera is doing. Kivy does the same; the API
-  has no live read of them.
-- During a protocol run the status line shows 10-15 fps; the run's frames
-  are held on screen. Not looked into.
-- The log warns now and then "live_processing handler 'qt live view' over
-  budget" (32-95 ms), once at a time, around channel switches and at the
-  start of a drive.
+- **A slider's per-press step.** An arrow key or wheel click moves
+  Exposure 0.01 ms on a transmitted channel. The API's `SliderSpan.nudge`
+  has landed on `dev/4.0.0` (`7a65564ff`); the Qt and Kivy sliders move by
+  it once it is merged.
+- **A typed Pixel Ratio** in Cell Count: the typed-text rule
+  (`with_pixels_per_um`) is a module function, not a published member.
+- **Engineering statistics** under the histogram (mean, std dev, focus
+  score): `image_statistics` and `focus_function` are not published.
+- **The plate map's TARGET_WELL record:** no published well-label read.
+- **A plugin's tab.** Plugins load and turn engineering mode on, but no
+  toolkit-neutral mount exists, and the Qt window drops the engineering
+  plugin's tab without saying so. Until a mount exists, the Qt window
+  should at least report each mount it cannot attach. Plugin crash
+  attribution is likewise Kivy's host's alone.
+- **A post-processing build's real Stop:** Close takes the popup down and
+  the build runs on, as in Kivy, until the builds have a cancel point.
+- **Where Load opens:** both windows open the live folder; the Session has
+  no read of the last folder a protocol came from.
 
-**One open fault:** a recording started about 1-3 s after a still
-sometimes loses 1-2 camera frames, and the API reports "Video Frames
-Dropped". In the second pass, after the upload change:
-`full_window_drive.py` lost 2 frames in one run and none in another. The
-day drive lost 1 frame in 2 of 3 runs. `qt/bench/still_then_record.py`
-(still, wait, record 3 s; 10 recordings) was clean every time. So it is
-**not** the live view's lock hold. It needs something the longer drives do
-first (channel changes, LED, jogs). In the run that lost 2, the written
-frames' IDs were consecutive, so the missing frames are at the take's edge.
-That points into `src/`: the recording's frame delivery or its loss count
-(`video_recording._count_camera_frame_locked` counts from the first frame
-offered). It needs a trunk triage; nothing in `qt/` was changed for it.
+### Waits on a decision
 
-## 5. API gaps the Qt window found
+- **What Post Processing becomes in the Qt window.** The rows match Kivy;
+  the layout is undecided.
+- **The second-copy refusal:** whether the Qt launcher shows Kivy's
+  start-up window or its own box with Kivy's words. The Windows console
+  close goes with it.
+- **"No camera" and Latency on the status line**, and the Session panel:
+  kept until the Windows comparison, then removed or kept.
+- **The stimulation controls:** they return as a step kind of the protocol
+  designer, which is built in the Qt window after 4.0.
 
-These are real findings for the trunk: things only the Kivy GUI knows today,
-so a second GUI (or REST) must copy them or go without.
+### Not yet tried
 
-- **No reported STOP and no reporting boundary a host can call.** Kivy's are
-  in `ui/ui_helpers.py:92` (`run_reported`), `:177` (`submit_reported`) and
-  `:276` (`stop_the_stage`). Qt runs every request on a worker and lets the
-  executor report it.
-- **Serving REST beside a window lives in the Kivy host**
-  (`lumaviewpro.py:1769-1800`), not in the Session.
-- **The fall-back-to-template recovery is in each host**
-  (`lumaviewpro.py:1083-1088`, copied in `qt/host.py`). It belongs in
-  `ScopeSession.create`.
-- **The display FPS cap is applied by the Kivy host**
-  (`ui/listener_bridge.py:101`), not the API; `add_frame_listener` has no
-  rate cap.
-- **Which controls a channel offers** (sum only for luminescence, no false
-  color for transmitted light, and so on) is decided in
-  `ui/image_settings.py:130` (`show_drawers`). Qt copies it.
-- **The settings row tables and labels** live in `ui/setting_controls.py`
-  and `ui/microscope_settings.py:51`; Qt keeps a second copy.
-- **No safe read of jog steps or travel** when the objective is unknown or
-  the motor board is lost: `jog_step_um` and `axis_limits` raise, so the Qt
-  motion panel has to check first.
-- **No read of an image to count** for the cell-count preview, and no
-  pixels-per-um override; Kivy calls module functions below the API
-  (`ui/post_processing.py:625-634`, `:782-797`).
-- **No source of the open protocol's step positions** for the map
-  (`ui/stage.py:181-200` reaches into the protocol widget), and **no close
-  hook for an unsaved protocol** (`lumaviewpro.py:1592-1595`).
-- **A step added at a well has no well.** `StepRecord.well_label` is None
-  for a step made at the stage position, so a hand-built protocol never
-  shows its wells, and its steps are named `customNNNN`.
-- **Save writes over the first-run template.** The protocol that opens at
-  first start is `data/new_default_protocol.tsv`; Save (not Save As) after
-  adding steps overwrites it. Kivy does the same (`ui/protocol_settings.py:889`).
-- **A build's outcome says only "Success."** The Qt panel counts
-  `BuildResult.artifact_paths` itself; REST and the SDK get no such summary.
-- **No live read of what auto gain applies** (gain and exposure while
-  Auto Gain/Exp is on).
-- **A person's Stop reads "The run was stopped by LumaViewPro."**
-  (`Caller.GUI.words`, `sequenced_capture_runner.py:988`); Kivy shows the
-  same.
-- **No "color shown now" during a run**; Kivy reads the step's false color
-  checkbox (`ui/channel_control.py:926`).
-- **Color channel order is not marked** on images `load_pixels` returns
-  (RGB, stated only in a comment at `ui/image_utils_kivy.py:36`). This
-  caused the BGR bug in the Qt live view.
-- **The wording for live work items** is in `ui/ui_helpers.py:887`; Qt has
-  a copy.
-- **The hold time for a run's captured frame** (1.0 s) is in
-  `ui/ui_helpers.py:552`; Qt has a copy.
-- **No per-frame image statistics event** (mean, stddev, focus score);
-  Kivy computes them in `ui/scope_display.py:918-948`.
-- **Plugin UI is Kivy only**; there is no toolkit-neutral way to mount a
-  plugin's tab.
+- A REST client holding control for real, the native macOS file dialogs,
+  and 12-bit and colour frames on screen. Each is built; none has been
+  driven.
+- **A recording made 1-3 s after a still lost 1-2 frames** ("Video Frames
+  Dropped") in two of the prototype's longer drives, and never in ten
+  still-then-record runs alone. It has not been run again since, and no
+  one has traced it.
 
-## 6. Decisions waiting for you
+## 5. What both windows compute
 
-1. **Go or no go on Qt.** Wait for Monday's Windows numbers before deciding.
-2. **The live view's upload.** The ctypes upload is built and measured, and
-   it removed the lock hold. It calls two GL entry points through ctypes
-   beside PySide6's own GL wrappers. Keep it? The rejected alternative was
-   keeping `setData`, the measured holder. Two other options were not
-   built: a pixel buffer filled on a worker, and shrinking the frame on a
-   worker (which loses resolution at zoom).
-3. **Reporting without a catch.** The one reporter owns reporting, so `qt/`
-   has no try/except-and-report of its own. So: every request runs on a worker and the
-   executor reports it; anything else goes to one Qt-side exception handler.
-   Three results differ from Kivy and would need your approval of a catch to
-   match:
-   - A failure at close (`ScopeDisconnectError`) is logged as a thread crash,
-     not shown as a message.
-   - One panel that fails while being built stops the whole window.
-   - STOP's failure is reported unasked, not as your answer.
-4. **Window chrome.** The menus and the remote-control banner are mounted by
-   the Settings panel, not the main window. Move them to `main_window.py`?
-5. **One way to do each thing.** Take back control now lives only in the
-   window banner; labware is picked only in the Protocol tab (Settings shows
-   it read-only). There are still two objective boxes (the host's start box
-   and the motion panel's picker).
-6. **Jog direction.** As in Kivy, pressing right moves the crosshair left on
-   the plate map in the simulator. Relabel or mirror?
-7. **Layout.** Each of these differs from Kivy; keep or change:
-   - Tool tabs are rows of title buttons, not a tab bar.
-   - Focus (Z) sits above the XY stage on Motion.
-   - The Run box sits above the steps on Protocol (Kivy has it at the
-     bottom).
-   - The window opens at 90 % of the screen and does not remember its size
-     (neither does Kivy).
-8. **Saving over the first-run template.** Should the API refuse Save on
-   `data/new_default_protocol.tsv` and send the person to Save As?
-9. **Benchmark folders** (`qt/bench/results/`): settled. Each batch's
-   `plan.json` and `summary.json` are committed; the raw samples and logs
-   (about 14 MB over 7 batches) stay local (`qt/.gitignore`).
-10. **The benchmark patches Kivy and API objects at run time** to measure
-   them (no files edited). It lives under `qt/bench/`. Keep it there?
+The count found 29 places where Kivy and the Qt window each compute the
+same thing from the API's answers. A customer's window would have to
+compute each one a third time. Among them: the status line's work text and
+frame rate, the cursor readout, the XY and Z readouts, the target well, the
+schedule's minutes and hours, the Full Protocol countdown, Add's target
+step, the Confirm Exit and closing words, the objective question's words,
+the size-filter sliders' bounds, and the frame-size coalescing. Moving them
+into the API is a 4.0 row after the freeze; it adds members and changes
+none. The reads named in section 3 were the first of this kind.
+
+## 6. Decided
+
+- **Qt after 4.0.** "We are definitely going to go to QT but after 4.0."
+- **The Qt window behaves as Kivy's does.** A change of behaviour is a
+  question for both windows, not for Qt alone.
+- **How the live view uploads** waits for the Windows laptop's numbers.
+- **Saving over the first-run template stays allowed.**
+- **The benchmark** (`qt/bench/`, which patches Kivy and API objects at run
+  time to measure them) stays until the Windows comparison.
+- **The trunk's freeze** reaches `exp/qt-gui` by merge once it lands on
+  `dev/4.0.0`.
 
 ## 7. Size
 
-Measured with `wc -l`:
+Measured with `wc -l` at `89486db44`:
 
 | | Lines |
 |---|---|
-| Qt window (`qt/` without tests, bench and drives, plus `lumaviewpro_qt.py`) | 8,629 |
-| Qt tests and drives (`qt/tests/`) | 2,338 |
-| Benchmark (`qt/bench/`) | 1,472 |
-| Kivy window (`ui/*.py`, 37 files) | 15,315 |
-| Kivy layout (`ui/lumaviewpro.kv`) | 4,556 |
-| Kivy host (`lumaviewpro.py`) | 1,862 |
+| Qt window (`qt/` without tests and bench, plus `lumaviewpro_qt.py`) | 12,998 |
+| Qt tests and drives (`qt/tests/`) | 11,722 |
+| Benchmark (`qt/bench/`) | 1,602 |
+| Kivy window (`ui/*.py`, 37 files) | 15,117 |
+| Kivy layout (`ui/lumaviewpro.kv`) | 4,553 |
+| Kivy host (`lumaviewpro.py`) | 1,556 |
 
-So the Qt window is about 8,600 lines against about 21,700 for Kivy's
-(ui, kv and host). It is not a fair like-for-like: section 4 lists what the
-Qt window does not do yet.
+So the Qt window is about 13,000 lines against about 21,200 for Kivy's
+(ui, kv and host).
