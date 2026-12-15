@@ -526,7 +526,7 @@ class ProtocolPanel(Panel):
         if protocol.file_path is not None:
             path: str | None = str(protocol.file_path)
         else:
-            path = self._choose_save_path()
+            path = self._choose_save_path(protocol)
         if path is None:
             return
         self._save(protocol, path)
@@ -679,15 +679,23 @@ class ProtocolPanel(Panel):
         gui_logger.button('FILE_SAVE_OPEN', 'context=saveas_protocol')
         # The protocol shown as the dialog opens is the one saved.
         protocol = self.protocol
-        path = self._choose_save_path()
+        path = self._choose_save_path(protocol)
         if path is not None:
             self._save(protocol, path)
 
-    def _choose_save_path(self) -> str | None:
-        """The file the person chose to save the protocol as; None when they cancelled."""
-        dialog = QFileDialog(
-            self, 'Save Protocol As', str(self.session.setting('live_folder')), 'Protocol (*.tsv)'
+    def _choose_save_path(self, protocol: Protocol) -> str | None:
+        """The file the person chose to save ``protocol`` as; None when they cancelled.
+
+        The dialog opens on the protocol's own file, its folder and its name
+        filled in, as a desktop app's Save As; a protocol with no file opens on
+        the live folder.
+        """
+        start = (
+            protocol.file_path
+            if protocol.file_path is not None
+            else self.session.setting('live_folder')
         )
+        dialog = QFileDialog(self, 'Save Protocol As', str(start), 'Protocol (*.tsv)')
         dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
         dialog.setDefaultSuffix('tsv')
         if not dialog.exec() or not dialog.selectedFiles():

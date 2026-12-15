@@ -169,6 +169,7 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['saved_exists']
         assert report['file_after_save'] == 'qt_protocol.tsv'
         assert report['remembered_after_save'].endswith('capture/qt_protocol.tsv')
+        assert report['save_as_offered'] == [report['remembered_after_save']]
 
         # Run One Scan: its button is its Abort while live, the rest locked; a file and a held frame per step.
         assert report['scan_went_live']

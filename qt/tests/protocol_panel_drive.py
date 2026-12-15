@@ -250,6 +250,21 @@ def main() -> None:
         report['saved_exists'] = saved.exists()
         report['file_after_save'] = panel.file_name.text()
         report['remembered_after_save'] = session.setting('protocol.filepath')
+        # Save As opens on the saved file, its name filled in; cancelled, it saves nothing.
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QFileDialog
+
+        offered: list[str] = []
+
+        def read_and_cancel() -> None:
+            for dialog in panel.findChildren(QFileDialog):
+                if dialog.isVisible():
+                    offered.extend(dialog.selectedFiles())
+                    dialog.reject()
+
+        QTimer.singleShot(0, read_and_cancel)
+        panel.save_as_button.click()
+        report['save_as_offered'] = offered
 
         # Run One Scan: the button follows the run, frames are held, the engine reports the end.
         outcomes_before = len(report['outcomes'])
