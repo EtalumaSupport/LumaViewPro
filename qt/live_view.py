@@ -799,7 +799,7 @@ class LiveView(QOpenGLWidget):
         if arrived is None:
             return
         self._painted_arrival_ns = None
-        swapped = self._scope.host_steady_ns()
+        swapped = self._session.host_steady_ns()
         with self._figures_lock:
             self._arrival_to_swap.append((swapped - arrived) / 1e6)
 

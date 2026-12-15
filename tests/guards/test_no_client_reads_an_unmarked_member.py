@@ -71,7 +71,6 @@ _PINNED: dict[str, int] = {
     'ImagingAPI.buffered_image': 1,
     'Labware.get_well_label': 1,
     'Lumascope.camera_connected': 2,
-    'Lumascope.host_steady_ns': 1,
     'PostProcessingAPI.composite': 1,
     'PostProcessingAPI.stitch': 1,
     'PostProcessingAPI.video': 1,
