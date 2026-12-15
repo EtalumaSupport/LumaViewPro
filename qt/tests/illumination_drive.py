@@ -171,6 +171,14 @@ def main() -> None:
         panel._false_color.isVisibleTo(panel),
         stored('false_color') is not None,
     ]
+    results['sum_first'] = [
+        rows['frames_summed'].isVisibleTo(panel),
+        stored('frames_summed') is not None,
+    ]
+    results['auto_gain_first'] = [
+        panel._auto_gain.isVisibleTo(panel),
+        stored('auto_gain') is not None,
+    ]
     results['first_gain_box'] = rows['gain_db']._box.text()
     results['first_gain_stored'] = stored('gain_db')
     # The drawer's sections and words, as built.
@@ -357,6 +365,14 @@ def main() -> None:
     results['threshold_moved'] = [
         threshold_row.isVisibleTo(panel),
         stored('composite_brightness_threshold_pct') is not None,
+    ]
+    results['sum_moved'] = [
+        rows['frames_summed'].isVisibleTo(panel),
+        stored('frames_summed') is not None,
+    ]
+    results['auto_gain_moved'] = [
+        panel._auto_gain.isVisibleTo(panel),
+        stored('auto_gain') is not None,
     ]
     results['illumination_box_after_move'] = illumination._box.text()
     results['illumination_stored_after_move'] = stored('illumination_ma')

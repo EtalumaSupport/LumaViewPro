@@ -19,7 +19,7 @@ lightened, as Kivy's drawer chrome:
 
 - Illumination: Enable LED (``light_shown_channel``), lit in the channel's
   color while on, and the LED's current.
-- Camera: Auto Gain/Exp, gain, exposure, the sum (luminescence).
+- Camera: Auto Gain/Exp, gain, exposure, the sum.
 - Focus: save the channel's focus, go to it, and set every step of the
   channel in the open protocol to it (To All Steps).
 - Protocol Settings: autofocus.
@@ -36,11 +36,9 @@ draws what the Session stored, read again at each redraw, and redraws on
 every settings write, every move or lighting of the shown channel, every LED
 change and every status edge.
 
-False color and the composite brightness threshold are shown where the API
-offers them: ``ScopeSession.channel_settings`` reads None for one it does
-not. The sum on luminescence alone and no Auto Gain/Exp there are the Kivy
-window's presentation, ported as it stands there (``ui/image_settings.py``
-``show_drawers``); the API offers no read of them.
+False color, the composite brightness threshold, the sum and Auto Gain/Exp
+are shown where the API offers them: ``ScopeSession.channel_settings`` reads
+None for one it does not.
 """
 
 from __future__ import annotations
@@ -130,10 +128,6 @@ def _read_shown(session: ScopeSession) -> _Shown:
         has_focus=capabilities.has_focus,
         color=session.channel_colors[shown.channel],
     )
-
-
-def _modality(shown: _Shown) -> channel_record.Modality | None:
-    return None if shown.record is None else shown.record.modality
 
 
 @dataclasses.dataclass(frozen=True)
@@ -234,7 +228,8 @@ _CAMERA_ROWS = (
         'SUM',
         None,
         False,
-        lambda shown: _modality(shown) == channel_record.Modality.LUMINESCENCE,
+        # A channel the API does not sum has no sum to set (a write is refused not_offered).
+        lambda shown: shown.settings.frames_summed is not None,
         lambda session, shown: (float(SUM_COUNT_RANGE[0]), float(SUM_COUNT_RANGE[1]), 1.0),
         {'decimals': 0, 'integer': True},
     ),
@@ -598,9 +593,7 @@ class IlluminationPanel(Panel):
             self._led.setChecked(shown.lit)
 
         # Camera.
-        self._auto_gain.setVisible(
-            shown.camera_has_auto_gain and _modality(shown) != channel_record.Modality.LUMINESCENCE
-        )
+        self._auto_gain.setVisible(shown.camera_has_auto_gain and settings.auto_gain is not None)
         with signals_blocked(self._auto_gain):
             self._auto_gain.setChecked(shown.auto_gain_applied)
         self._auto_gain.setEnabled(shown.camera_connected)

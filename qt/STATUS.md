@@ -104,6 +104,8 @@ Built since that count:
 - The camera row hides while the mouse rests. STOP is Kivy's stop sign.
 - Every left section is padded 5 dp in one place.
 - Home and End move no slider; PgUp and PgDn move it the larger step.
+- Sum and Auto Gain/Exp are shown where the API offers them, as Kivy's,
+  not judged by the channel's modality: a fluorescence channel sums.
 - Ten reads moved onto published members: the turret's slots, Save
   Focus, whether the camera is connected, MB/s, the live view's swap time,
   the depth hints, the plate conversion, the nearest step to a click, the
@@ -116,40 +118,35 @@ Built since that count:
 
 Most used first:
 
-1. **Sum is offered only on luminescence.** The API now offers Sum on
-   fluorescence as well, and Auto Gain wherever the channel offers it.
-   Kivy reads the API's offer; Qt still judges both by the channel's
-   modality (`qt/panels/illumination.py:237`, `:602`). A person on a
-   fluorescence channel in the Qt window cannot sum.
-2. **Cell Count preview:** Load Image and Apply Method to Preview. The API
+1. **Cell Count preview:** Load Image and Apply Method to Preview. The API
    members they need are published (`read_cell_count_image`,
    `preview_cell_count`). The preview area shows nothing today.
-3. **Live image extras:** contrast stretching (the row is shown greyed),
+2. **Live image extras:** contrast stretching (the row is shown greyed),
    and Display max FPS, which is stored but changes nothing.
-4. **The common convention's last three:** a macOS menu with Settings...
+3. **The common convention's last three:** a macOS menu with Settings...
    (Cmd+,) and About; Save As opening on the protocol's own folder and name;
    the plate map in its true proportions, not stretched.
-5. **Microscope and Advanced Settings:** the Labware row comes out (Kivy
+4. **Microscope and Advanced Settings:** the Labware row comes out (Kivy
    has none); the binning hint takes Kivy's words; the crosshairs hint says
    a capture also saves a marked copy; Advanced Settings takes Kivy's
    Protocol row order and two hint facts, and Show step locations stays
    live during a run.
-6. **Close:** the image keeps drawing while the close drains; a close
+5. **Close:** the image keeps drawing while the close drains; a close
    during bring-up says which step it waits on; "Quit and repair" quits
    without the exit question; the close's progress is recorded as Kivy
    records it.
-7. **Post Processing:** Analyze, Plot and the tool headers stay live during
+6. **Post Processing:** Analyze, Plot and the tool headers stay live during
    a run or recording (Kivy greys them); the Z-Projection record logs the
    method's value, not its label.
-8. **Image Settings:** the histogram box's outline and Kivy's colour; one
+7. **Image Settings:** the histogram box's outline and Kivy's colour; one
    Log box per channel (Qt has one for all); the "step" record when a
    person goes to a step.
-9. **Records:** every box logged once where it opens, in the main log as
+8. **Records:** every box logged once where it opens, in the main log as
    well as the GUI log; window events, keys and the settled geometry
    recorded as Kivy's are.
-10. **Engineering mode:** Bullseye Mode, the frame-validity dot, the
+9. **Engineering mode:** Bullseye Mode, the frame-validity dot, the
     reduced preview for slow GPUs.
-11. **A walk driver** for the Qt window, as `ui/walk.py` is for Kivy's. No
+10. **A walk driver** for the Qt window, as `ui/walk.py` is for Kivy's. No
     person sees it.
 
 ### Waits on the API

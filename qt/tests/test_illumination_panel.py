@@ -134,13 +134,17 @@ def test_a_channel_drawer_shows_its_channel_and_opens_under_its_bar(driven):
     assert results['shown_moved'] is True
     assert results['open_bar_after_move'].endswith(' Excitation')
     assert results['body_under_open_bar'] is True
-    # False Color and the CBT row are shown where the API offers the channel each and only
-    # there: [shown, the API offers it], on the transmitted channel first shown, then on
-    # fluorescence.
+    # False Color, the CBT row, Sum and Auto Gain/Exp are shown where the API offers the
+    # channel each and only there: [shown, the API offers it], on the transmitted channel
+    # first shown, then on fluorescence, which sums.
     assert results['false_color_first'] == [False, False]
     assert results['false_color_moved'] == [True, True]
     assert results['threshold_first'] == [False, False]
     assert results['threshold_moved'] == [True, True]
+    assert results['sum_first'] == [False, False]
+    assert results['sum_moved'] == [True, True]
+    assert results['auto_gain_first'] == [True, True]
+    assert results['auto_gain_moved'] == [True, True]
     assert (
         results['illumination_box_after_move'] == f'{results["illumination_stored_after_move"]:g}'
     )
