@@ -156,7 +156,7 @@ class Stage(Widget):
         # place on the map.
         placed = (
             (step.x_mm, step.y_mm)
-            for step in protocol.step_records()
+            for step in protocol.step_records
             if step.x_mm is not None and step.y_mm is not None
         )
         self._protocol_step_locations = tuple(dict.fromkeys(placed))
