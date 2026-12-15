@@ -1,7 +1,9 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Settings panel's support buttons: Generate Support Report and Zip Logs Only.
+"""The Settings panel's support buttons, Generate Support Report and Zip Logs Only, and the About box.
 
-As Kivy's buttons at the foot of its Microscope Settings panel. A support
+As Kivy's buttons at the foot of its Microscope Settings panel. The About
+box is the macOS application menu's (``MicroscopeSettingsPanel``): what
+support asks first, the version, how it was launched and the platform. A support
 report or logs zip runs on the session's diagnostics lane, so a Stop never
 waits behind it, under the window's progress popup, as Kivy's; its own
 failure is reported as the person's request, and the popup closes whatever
@@ -10,9 +12,11 @@ happened.
 
 from __future__ import annotations
 
+import platform
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, Qt
+import PySide6
+from PySide6.QtCore import QObject, Qt, qVersion
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger, gui_request, path_utils
@@ -22,10 +26,11 @@ from qt.progress_dialog import ProgressDialog
 
 
 _SUPPORT_REPORT_TITLE = 'Tech Support Report'
+_ABOUT_TITLE = 'About LumaViewPro'
 
 
 class SupportActions(QObject):
-    """The two zips behind the panel's buttons, and the boxes they show over ``owner``'s window."""
+    """The two zips behind the panel's buttons and the About box, and the boxes they show over ``owner``'s window."""
 
     def __init__(self, session: ScopeSession, owner: QWidget) -> None:
         super().__init__(owner)
@@ -118,6 +123,18 @@ class SupportActions(QObject):
             lane=self._session.executor_bundle.diagnostics_executor,
             budget_of=budget_of,
         )
+
+    def about(self) -> None:
+        """Show the version, how it was launched and the platform it runs on."""
+        gui_logger.button('ABOUT')
+        session = self._session
+        body = (
+            f'LumaViewPro {session.app_version or "(no version)"}\n'
+            f'Launched from: {session.app_runtime}\n\n'
+            f'Qt window: PySide6 {PySide6.__version__}, Qt {qVersion()}\n'
+            f'Python {platform.python_version()} on {platform.platform()}'
+        )
+        self._box(_ABOUT_TITLE, body)
 
     def _box(self, title: str, body: str) -> None:
         box = questions.headed(QMessageBox(self._owner.window()), title, body)

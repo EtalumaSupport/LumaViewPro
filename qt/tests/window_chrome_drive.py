@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Qt window's chrome is Kivy's: opened maximized over its splash, its icon, no menu bar, and the control banner over the image's top center.
+"""The Qt window's chrome is Kivy's: opened maximized over its splash, its icon, the platform's menus, and the control banner over the image's top center.
 
 Run from an installation's root (``qt.testing.make_installation``), with no
 PYTHONPATH:
@@ -8,7 +8,8 @@ PYTHONPATH:
 
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
 the start has finished, reads whether the window is maximized, the
-bring-up view's splash, the window's icon and the menu bar, reads the
+bring-up view's splash, the window's icon and each menu entry with its
+role (macOS's application menu takes Settings... and About by role), reads the
 status line with engineering mode off and on and while a named frame is
 held, takes a control session as a client would, reads the banner, takes control back and
 closes. It prints, on one line after the mark, what it read.
@@ -71,7 +72,11 @@ def _drive(host, arguments) -> None:
         window = host.window
         _report['maximized'] = window.isMaximized()
         _report['splash_is_kivys'] = _splash_is_kivys(window)
-        _report['menus'] = [action.text() for action in window.menuBar().actions()]
+        _report['menus'] = [
+            f'{entry.text()}:{entry.menuRole().name}'
+            for menu in window.menuBar().actions()
+            for entry in menu.menu().actions()
+        ]
         _report['icon_is_kivys'] = _shown_icon_is_kivys(window)
         banner = window.control_banner
         image = window.live_view

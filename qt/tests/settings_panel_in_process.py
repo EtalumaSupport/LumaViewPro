@@ -20,6 +20,7 @@ import qt.testing as testing  # before the API's first import, so its logs go to
 _INSTALLATION = testing.make_installation(prefix='lvp_qt_settings_')
 testing.enter(_INSTALLATION)
 
+import sys  # noqa: E402
 import time  # noqa: E402
 
 import pytest  # noqa: E402
@@ -527,6 +528,56 @@ def test_the_scale_bar_is_under_display_before_the_crosshairs(session):
         assert scale_bar_row < crosshairs_row
     finally:
         panel.close_panel()
+        window.close()
+
+
+@pytest.mark.skipif(sys.platform != 'darwin', reason='the application menu is macOS only')
+def test_settings_in_the_macos_application_menu_is_greyed_while_the_controls_are_locked(session):
+    """Settings... is the Advanced Settings button's second entry, greyed as the button is during a recording, and leaves the bar with the panel.
+
+    A recording locks the controls (``controls_locked``), so
+    Settings... (Cmd+,) and the button grey together and come back together;
+    About stays live. A closed panel leaves no entry in the bar.
+    """
+    app, session = session
+    import concurrent.futures
+
+    from PySide6.QtGui import QAction
+
+    panel, window = _panel(session, _LiveViewStandIn())
+    recording = session.manual_recording
+    closed = False
+    try:
+        panel.started()
+        entries = {
+            entry.menuRole(): entry
+            for menu in window.menuBar().actions()
+            for entry in menu.menu().actions()
+        }
+        settings = entries[QAction.MenuRole.PreferencesRole]
+        about = entries[QAction.MenuRole.AboutRole]
+        assert settings.isEnabled() and about.isEnabled()
+
+        # The start waits on the encoder and the disk, off the UI thread as the Record button sends it.
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            pool.submit(recording.start).result(timeout=30)
+        _pump_until(app, lambda: not panel._advanced_button.isEnabled())
+        assert not settings.isEnabled()
+        assert about.isEnabled()
+
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            pool.submit(recording.stop).result(timeout=60)
+        _pump_until(app, lambda: panel._advanced_button.isEnabled(), 60)
+        assert settings.isEnabled()
+
+        panel.close_panel()
+        closed = True
+        assert window.menuBar().actions() == []
+    finally:
+        if recording.is_recording:
+            recording.stop()
+        if not closed:
+            panel.close_panel()
         window.close()
 
 

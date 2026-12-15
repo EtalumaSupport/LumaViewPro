@@ -10,7 +10,8 @@ rate, the display's drawn rate, the cursor's sensor pixel and plate
 position, then what the session is doing. The control banner lies over the
 image's top center while a client holds the scope (``qt.control_banner``).
 The window has no menu bar, as Kivy's has none: the support report, the logs
-zip and Advanced Settings are the Settings panel's buttons.
+zip and Advanced Settings are the Settings panel's buttons. On macOS the
+Settings panel puts Settings... and About into the application menu.
 """
 
 from __future__ import annotations

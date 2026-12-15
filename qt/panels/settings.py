@@ -5,7 +5,10 @@ The everyday rows of the Kivy panel (``ui/microscope_settings.py``); the
 rarely touched ones are in the Advanced Settings dialog
 (``qt.panels.settings_advanced``), opened from the button at the panel's
 foot, beside the support report and the logs zip
-(``qt.panels.settings_support``), as Kivy's.
+(``qt.panels.settings_support``), as Kivy's. On macOS the panel also puts
+Settings... (Cmd+,), the same routine as its Advanced Settings button, and
+About into the application menu, where a Mac user looks for them; Windows
+and Linux have no menu bar, as Kivy has none.
 
 Every row shows what the API holds, read again at each redraw; a change
 goes to the API's writer for it (``set_setting``, or the setting's own
@@ -19,12 +22,13 @@ puts the row back to what is stored.
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 
 import typing
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QRegularExpressionValidator
+from PySide6.QtGui import QAction, QKeySequence, QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -33,6 +37,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMainWindow,
+    QMenu,
     QPushButton,
     QSizePolicy,
     QStyle,
@@ -187,6 +193,9 @@ class MicroscopeSettingsPanel(Panel):
         self._mode_tip = image_mode_tip(full_depth_bits)
         self._advanced = None
         self._support = SupportActions(self.session, self)
+        # The macOS application menu's entries, added once the panel is in its window.
+        self._app_menu: QMenu | None = None
+        self._settings_action: QAction | None = None
 
         outer = QVBoxLayout(self)
         self._settings_box = QWidget()
@@ -490,6 +499,8 @@ class MicroscopeSettingsPanel(Panel):
         lock = session.controls_lock
         self._settings_box.setEnabled(not lock.controls_locked)
         self._advanced_button.setEnabled(not lock.controls_locked)
+        if self._settings_action is not None:
+            self._settings_action.setEnabled(not lock.controls_locked)
 
         identity = scope.channel_identity
         next_start = session.model_at_next_start
@@ -578,7 +589,29 @@ class MicroscopeSettingsPanel(Panel):
         self._image_mode.setCurrentIndex(values.index(stored))
 
     def started(self) -> None:
+        if sys.platform == 'darwin':
+            self._add_application_menu()
         self.redraw()
+
+    def _add_application_menu(self) -> None:
+        """Put Settings... and About into the macOS application menu.
+
+        Qt moves an action with the preferences or about role into the
+        application menu and hides the menu that held it once it is empty, so
+        the menu bar shows no title of the panel's own.
+        """
+        window = self.window()
+        assert isinstance(window, QMainWindow), 'the panel is started in its main window'
+        menu = window.menuBar().addMenu('LumaViewPro')
+        settings = menu.addAction('Settings...')
+        settings.setMenuRole(QAction.MenuRole.PreferencesRole)
+        settings.setShortcut(QKeySequence.StandardKey.Preferences)
+        settings.triggered.connect(self.open_advanced_settings)
+        about = menu.addAction('About LumaViewPro')
+        about.setMenuRole(QAction.MenuRole.AboutRole)
+        about.triggered.connect(self._support.about)
+        self._app_menu = menu
+        self._settings_action = settings
 
     def close_panel(self) -> None:
         self.session.remove_settings_listener(self._settings_changed)
@@ -587,3 +620,10 @@ class MicroscopeSettingsPanel(Panel):
         if self._advanced is not None:
             self._advanced.close_dialog()
         self._support.close_boxes()
+        if self._app_menu is not None:
+            # Off the bar, so a Cmd+, during the close opens nothing over a closing session.
+            typing.cast(QMainWindow, self.window()).menuBar().removeAction(
+                self._app_menu.menuAction()
+            )
+            self._app_menu = None
+            self._settings_action = None
