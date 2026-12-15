@@ -152,11 +152,56 @@ class TestGetAllTemperatures:
 
 
 class TestGetSdkInfo:
-    def test_ids_driver_names_its_sdk(self):
-        cam = bare_ids_camera()
-        info = cam.get_sdk_info()
-        assert info['name'] == 'IDS peak'
-        assert 'version' in info
+    def test_the_driver_the_banner_and_the_report_state_one_ids_version(self, monkeypatch):
+        """``ids_peak_version`` is the one reader of the IDS SDK's version: the
+        driver's ``get_sdk_info`` (so capabilities, REST and each run's
+        manifest), the environment banner and the support report all state
+        its answer, the installed ``ids_peak`` distribution's version. That
+        the answer is the SDK's dotted version is pinned against the real
+        SDK by ``tests/test_an_ids_scope_states_its_sdk_version_dotted.py``."""
+        import importlib.metadata
+
+        from _lumascope.modules.app_environment import camera_sdk_probe
+        from _lumascope.modules.tech_support_report import _collect_system_info
+
+        # a stand-in by design: the ids_peak wheel does not install on macOS,
+        # so this process's binding is tests/ids_peak_stub.py, which no
+        # installed distribution carries; the version is planted where the
+        # reader reads it.
+        real_version = importlib.metadata.version
+        monkeypatch.setattr(
+            importlib.metadata,
+            'version',
+            lambda name: '9.8.7' if name == 'ids_peak' else real_version(name),
+        )
+
+        assert bare_ids_camera().get_sdk_info() == {'name': 'IDS peak', 'version': '9.8.7'}
+        assert 'ids_peak: 9.8.7' in camera_sdk_probe()
+        assert _collect_system_info()['ids_peak_version'] == '9.8.7'
+
+    def test_a_binding_with_no_distribution_states_its_version_unknown(self, monkeypatch):
+        """The version is a provenance label: a binding that imports with no
+        ``ids_peak`` distribution behind it states its version unknown, in
+        the driver, the banner and the report, and fails no bring-up."""
+        import importlib.metadata
+
+        from _lumascope.modules.app_environment import IDS_VERSION_UNKNOWN, camera_sdk_probe
+        from _lumascope.modules.tech_support_report import _collect_system_info
+
+        real_version = importlib.metadata.version
+
+        def _no_ids_distribution(name):
+            if name == 'ids_peak':
+                raise importlib.metadata.PackageNotFoundError(name)
+            return real_version(name)
+
+        # a stand-in by design: whether the test host has the distribution
+        # depends on the host (Windows and Linux install the wheel).
+        monkeypatch.setattr(importlib.metadata, 'version', _no_ids_distribution)
+
+        assert bare_ids_camera().get_sdk_info() == {'name': 'IDS peak', 'version': None}
+        assert f'ids_peak: {IDS_VERSION_UNKNOWN}' in camera_sdk_probe()
+        assert _collect_system_info()['ids_peak_version'] == IDS_VERSION_UNKNOWN
 
     def test_sdk_less_driver_returns_unknown(self):
         # The base Camera default: a driver with no SDK reports name=None.

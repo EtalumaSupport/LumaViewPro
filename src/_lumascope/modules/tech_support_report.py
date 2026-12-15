@@ -635,9 +635,10 @@ def _collect_system_info():
 
     # IDS Peak
     try:
-        import ids_peak
+        from _lumascope.drivers.idscamera import ids_peak_version
+        from _lumascope.modules.app_environment import IDS_VERSION_UNKNOWN
 
-        info['ids_peak_version'] = getattr(ids_peak, '__version__', 'imported but no __version__')
+        info['ids_peak_version'] = ids_peak_version() or IDS_VERSION_UNKNOWN
     except Exception as e:
         info['ids_peak_import_error'] = f'{type(e).__name__}: {e}'
         if is_win:

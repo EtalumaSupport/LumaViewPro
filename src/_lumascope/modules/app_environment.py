@@ -102,25 +102,19 @@ def take_sim_launch_value(argv: list[str], flag: str, *, simulate: bool) -> str 
     return given[0][len(prefix) :]
 
 
-def _dist_version(name: str) -> str | None:
-    try:
-        import importlib.metadata as imeta
-
-        return imeta.version(name)
-    except Exception:
-        return None
+# What the banner and the support report state for the IDS SDK's version
+# when the binding imports with no ids_peak distribution behind it.
+IDS_VERSION_UNKNOWN = 'version unknown (no ids_peak distribution)'
 
 
 def camera_sdk_probe() -> list[str]:
-    """Describe the camera-SDK Python bindings by IMPORTING them.
+    """Describe the camera-SDK Python bindings by IMPORTING their drivers.
 
-    importlib.metadata is the wrong instrument here: frozen (installer)
-    builds bundle the modules but almost none of the dist metadata, so a
-    metadata read reports "not installed" for bindings that import fine --
-    and says nothing useful when the binding genuinely cannot import.
-    Probing by import answers the only question the driver layer cares
-    about (can this SDK be used?) and carries the exact failure reason
-    when it cannot.
+    A metadata read would say a binding is installed and nothing of whether
+    it loads; probing by import answers the only question the driver layer
+    cares about (can this SDK be used?) and carries the exact failure reason
+    when it cannot. Each version is its driver module's one reader
+    (``pylon_versions``, ``ids_peak_version``).
 
     Returns:
         Human-readable one-line descriptions, one per SDK, suitable for
@@ -139,16 +133,11 @@ def camera_sdk_probe() -> list[str]:
         )
 
     try:
-        from ids_peak import ids_peak as ids_binding
+        from _lumascope.drivers.idscamera import ids_peak_version
     except Exception as e:
         lines.append(f'ids_peak: not importable ({type(e).__name__}: {e})')
     else:
-        version = (
-            getattr(ids_binding, '__version__', None)
-            or _dist_version('ids_peak')
-            or 'importable (version unknown)'
-        )
-        lines.append(f'ids_peak: {version}')
+        lines.append(f'ids_peak: {ids_peak_version() or IDS_VERSION_UNKNOWN}')
 
     lines.extend(_CAMERA_SDK_PRELOAD_REPORT)
     return lines

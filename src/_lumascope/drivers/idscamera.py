@@ -1,6 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 import atexit
 import contextlib
+import importlib.metadata
 import math
 import threading
 import time
@@ -68,6 +69,30 @@ class _IDSAbsentError(Fault, RuntimeError):
         "No camera was found on USB. Check its USB cable and the microscope's power, "
         'then restart LumaViewPro.'
     )
+
+
+def ids_peak_version() -> str | None:
+    """The IDS peak SDK's version, as a dotted string.
+
+    The one reader: the driver's ``get_sdk_info``, the environment banner
+    and the support report all state it. Read from the installed
+    ``ids_peak`` distribution, whose wheel carries the SDK library
+    (``ids_peak.dll``) of the same version: the binding has no
+    ``__version__``, and ``Library.Version()`` raises
+    ``NotInitializedException`` until ``Library.Initialize()``, which only
+    IDS discovery calls, while the banner runs on every host with the
+    binding installed. A frozen build ships every bundled distribution's
+    dist-info, so the read answers there too.
+
+    Returns:
+        str | None: e.g. ``'1.17.0'``; None (unknown) for a binding that
+        imports with no ``ids_peak`` distribution behind it, since the
+        version is a provenance label and never fails a bring-up.
+    """
+    try:
+        return importlib.metadata.version('ids_peak')
+    except importlib.metadata.PackageNotFoundError:
+        return None
 
 
 # IDS Library.Close() shuts down the entire SDK (not per-device).
@@ -2469,23 +2494,11 @@ class IDSCamera(Camera):
     def get_sdk_info(self) -> dict:
         """IDS peak SDK provenance (name + version) for diagnostics.
 
-        Best-effort, mirroring the Pylon driver's get_sdk_info: the version is
-        a provenance label, so an unreadable value is reported as None
-        (unknown) -- ids_peak.Library.Version() is the runtime accessor, the
-        module __version__ the fallback.
+        Returns:
+            dict: ``{'name': 'IDS peak', 'version': <dotted SDK version or
+            None>}``, from ``ids_peak_version``.
         """
-        version = None
-        for reader in (
-            lambda: str(ids_peak.Library.Version()),
-            lambda: getattr(ids_peak, '__version__', None),
-        ):
-            try:
-                version = reader()
-            except Exception:
-                continue
-            if version is not None:
-                break
-        return {'name': 'IDS peak', 'version': version}
+        return {'name': 'IDS peak', 'version': ids_peak_version()}
 
     def get_all_temperatures(self) -> dict:
         """Return {selector: degC, ...} per DeviceTemperatureSelector entry.
