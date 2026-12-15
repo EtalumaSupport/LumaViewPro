@@ -30,7 +30,7 @@ must run in order with other posts still go through the one queue, posted
 with ``ScopeSession.post_to_ui`` or ``post_state_to_ui``.
 
 What the Kivy display does that this one does not yet: the bullseye focus
-map, live histogram equalisation, the engineering statistics overlay, the
+map, the engineering statistics overlay, the
 frame-validity dot, a reduced preview for slow GPUs
 (``preview_host_downscale``), and showing a run's saved frame on its own
 (a panel hands one to ``show_held``). There are no user flips or rotations
@@ -62,7 +62,8 @@ from PySide6.QtOpenGL import (
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from _lumascope.drivers import host_clock
-from _lumascope.modules import channel_record, gui_logger
+from _lumascope.modules import channel_record, gui_logger, image_utils
+from _lumascope.modules.contrast_stretcher import ContrastStretcher
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.scope_parts import Board
 from qt import gestures
@@ -97,6 +98,10 @@ def _gl_function(context: QOpenGLContext, name: str, *argtypes) -> ctypes._CFunc
         raise RuntimeError(f"the live view's OpenGL context has no {name}")
     return ctypes.CFUNCTYPE(None, *argtypes)(address)
 
+
+# Kivy's live stretch: the window of frames it averages over, and the
+# percent of pixels clipped at each end.
+_STRETCH = {'window_len': 3, 'bottom_pct': 0.3, 'top_pct': 0.3}
 
 # The zoom range the Kivy viewer allows, and its wheel steps.
 ZOOM_MIN = 1.0
@@ -290,6 +295,10 @@ class LiveView(QOpenGLWidget):
         self._black = 0.0
         self._white = 1.0
         self._crosshair = False
+        # Live contrast stretching: the person's choice, and the stretcher
+        # while it is on. None while off, so turning it on starts a fresh
+        # window of frames.
+        self._stretcher: ContrastStretcher | None = None
         self._zoom = 1.0
         self._pan = QPointF(0.0, 0.0)  # in NDC units
         self._drag_from: QPointF | None = None
@@ -470,6 +479,31 @@ class LiveView(QOpenGLWidget):
         self._crosshair = shown
         gui_logger.toggle('LIVE_VIEW_CROSSHAIRS', shown)
         self.update()
+
+    def set_contrast_stretch(self, on: bool) -> None:
+        """Stretch each live frame's contrast to its own range, as Kivy's Live Image Contrast Stretching."""
+        self._stretcher = ContrastStretcher(**_STRETCH) if on else None
+        self.update()
+
+    @property
+    def contrast_stretched(self) -> bool:
+        """Whether the person turned live contrast stretching on."""
+        return self._stretcher is not None
+
+    def _stretched(self, image: np.ndarray, significant_bits: int) -> tuple[np.ndarray, int]:
+        """A live frame as it is drawn: stretched while the setting is on and no run holds the scope.
+
+        Kivy's stretch: the frame at 8 bits through one ``ContrastStretcher``,
+        off while a run, a home or a diagnostic holds the scope, so a run's
+        frames are shown as they are saved.
+        """
+        stretcher = self._stretcher
+        held = stretcher is not None and self._session.controls_lock.run_named is not None
+        if stretcher is not None:
+            gui_logger.display('LIVE_EQUALIZATION', 'off while the scope is held' if held else 'on')
+        if stretcher is None or held:
+            return image, significant_bits
+        return stretcher.update(image_utils.convert_to_8bit(image, significant_bits)), 8
 
     @property
     def crosshairs_shown(self) -> bool:
@@ -747,9 +781,10 @@ class LiveView(QOpenGLWidget):
                 # asks for it; the frame's own pixels otherwise, which can be
                 # a non-contiguous view.
                 image = self._scope.imaging.pixels_with_scale_bar(frame)
+                image, significant_bits = self._stretched(image, frame.significant_bits)
                 if not image.flags.c_contiguous:
                     image = np.ascontiguousarray(image)
-                self._upload(image, frame.significant_bits)
+                self._upload(image, significant_bits)
                 self._uploaded_key = key
                 self._layout_kind = 1 if image.ndim == 3 else 0
                 drew_live = True

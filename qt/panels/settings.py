@@ -356,12 +356,16 @@ class MicroscopeSettingsPanel(Panel):
             ),
             self._crosshairs,
         )
-        # The Kivy view's live contrast stretch: the Qt live view has no
-        # equalisation yet, so the row is shown, grayed, saying so.
-        stretch = QCheckBox()
-        stretch.setEnabled(False)
-        stretch.setToolTip('The Qt live view does not stretch contrast yet')
-        form.addRow(QLabel('Live contrast stretching'), stretch)
+        self._stretch = QCheckBox()
+        self._stretch.clicked.connect(self._stretch_clicked)
+        form.addRow(
+            self._tip(
+                QLabel('Live contrast stretching'),
+                "Stretch the live image's contrast to its own range;\n"
+                'off while a run holds the scope. Captures are not affected.',
+            ),
+            self._stretch,
+        )
         form.addRow(
             self._tip(QLabel(SHOW_TOOLTIPS.text), SHOW_TOOLTIPS.tip),
             self._rows.widget(SHOW_TOOLTIPS),
@@ -464,6 +468,11 @@ class MicroscopeSettingsPanel(Panel):
             lane=session.executor_bundle.worker_pool,
         )
 
+    def _stretch_clicked(self, checked: bool) -> None:
+        # The live view's own preference, as Kivy's, which no file keeps.
+        gui_logger.toggle('LIVE_HISTOGRAM_EQUALIZATION', checked)
+        self.context.live_view.set_contrast_stretch(checked)
+
     def _crosshairs_clicked(self, checked: bool) -> None:
         # A display preference of this window's live view, held by the view.
         gui_logger.toggle('CROSSHAIRS', checked)
@@ -502,6 +511,7 @@ class MicroscopeSettingsPanel(Panel):
             widget.setEnabled(camera_free)
         self._image_mode.setEnabled(not lock.run_lockout)
         self._crosshairs.setEnabled(not lock.run_lockout)
+        self._stretch.setEnabled(not lock.run_lockout)
         self._show_frame()
         self._show_binning()
         self._show_image_mode()
