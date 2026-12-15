@@ -65,7 +65,7 @@ from qt.panels.post_processing_cell_count import CellCountPanel
 from qt.panels.post_processing_graphing import GraphingPanel
 from qt.panels.post_processing_work import ask_folder, button, run_build
 from qt.panels.rows import narrow
-from qt.style import TOOL_HEADERS
+from qt.style import KIVY_LAYOUT_PX, TOOL_HEADERS
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged
@@ -117,8 +117,10 @@ _STITCH_TIPS = {
 }
 
 
-# How far the tools sit in from their section's edge.
+# How far the tools sit in from their section's edge; the section's own
+# padding (every left section's, ``qt.main_window``) is part of it.
 TOOLS_INDENT_PX = 12
+_TOOLS_MARGIN_PX = TOOLS_INDENT_PX - KIVY_LAYOUT_PX
 
 
 def _page(*rows) -> QWidget:
@@ -280,7 +282,7 @@ class PostProcessingPanel(Panel):
         # The tools sit indented under their section, as tall as the open
         # tool's controls, so the closed tools' headers follow those controls.
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(TOOLS_INDENT_PX, 0, 0, 0)
+        layout.setContentsMargins(_TOOLS_MARGIN_PX, 0, 0, 0)
         layout.addWidget(self.tools)
         layout.addStretch(1)
 

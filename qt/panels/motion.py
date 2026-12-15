@@ -70,7 +70,6 @@ from qt.panels import Panel, PanelContext, Section
 from qt.panels.motion_autofocus import FOCUS_KINDS, FocusButton
 from qt.panels.motion_zstack import ZStack
 from qt.panels.rows import heading, narrow
-from qt.style import kivy_padded
 
 if TYPE_CHECKING:
     from lumascope import AxisPosition, PositionChanged, SettingsChanged, TurretChanged
@@ -123,8 +122,8 @@ class MotionPanel(Panel):
         capabilities = self.session.scope.capabilities
         # Objective Control, in Kivy's order: focus, then the turret or the objective.
         self._objective_section = QWidget()
-        # Kivy's VerticalControl, padded 5 dp.
-        layout = kivy_padded(QVBoxLayout(self._objective_section))
+        # Kivy's VerticalControl; its 5 dp padding is every left section's (``qt.main_window``).
+        layout = QVBoxLayout(self._objective_section)
         self._focus_block: QWidget | None = None
         self._focus_buttons: list[FocusButton] = []
         if capabilities.has_focus:

@@ -5,13 +5,16 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QWidget
 
+from qt.style import KIVY_LAYOUT_PX
+
 # Kivy's section headings (Adjust Focus, Turret Selection, Acquire Z Stack): 16 sp, in its cyan.
 _HEADING_STYLE = 'color: rgb(51, 181, 229); font-size: 16px;'
 # A framed section: a light frame, the heading's words centred on its top
-# edge (Eric, gui 53 and 54: the cyan heading everywhere, a box per section).
+# edge (Eric, gui 53 and 54: the cyan heading everywhere, a box per section),
+# its rows padded off the frame as a section's are off the panel's edge.
 _SECTION_BOX_STYLE = (
     'QGroupBox { border: 1px solid rgb(88, 88, 88); border-radius: 4px;'
-    ' margin-top: 15px; padding-top: 10px; }'
+    f' margin-top: 15px; padding: 10px {KIVY_LAYOUT_PX}px {KIVY_LAYOUT_PX}px; }}'
     f' QGroupBox::title {{ {_HEADING_STYLE} subcontrol-origin: margin;'
     ' subcontrol-position: top center; padding: 0 6px; }'
 )

@@ -48,7 +48,7 @@ from qt.objective_question import ObjectiveAsker
 from qt.panels import Panel, PanelContext, Place, Section
 from qt.panels.motion_stage_map import StageMap
 from qt.panels.registry import PANELS
-from qt.style import ROUNDED_BUTTON_SHEET, SECTION_HEADERS, kivy_font
+from qt.style import ROUNDED_BUTTON_SHEET, SECTION_HEADERS, kivy_font, kivy_padded
 from qt.tooltips import TooltipGate
 
 if TYPE_CHECKING:
@@ -168,14 +168,20 @@ def _scrolled(widget: QWidget) -> QScrollArea:
 
 
 def _section_page(section: Section) -> QWidget:
-    """A left section's page: its widget scrolled, and its footer, if any, in view under it."""
+    """A left section's page: its widget padded and scrolled, and its footer, if any, in view under it.
+
+    Every left section is padded here, once, as each Kivy left section
+    states ``padding: '5dp'``; a section never pads itself, so none can go without it.
+    """
+    padded = QWidget()
+    kivy_padded(QVBoxLayout(padded)).addWidget(section.widget)
     if section.footer is None:
-        return _scrolled(section.widget)
+        return _scrolled(padded)
     page = QWidget()
     column = QVBoxLayout(page)
     column.setContentsMargins(0, 0, 0, 0)
     column.setSpacing(0)
-    column.addWidget(_scrolled(section.widget), 1)
+    column.addWidget(_scrolled(padded), 1)
     column.addWidget(section.footer)
     return page
 
