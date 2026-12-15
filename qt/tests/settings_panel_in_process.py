@@ -554,7 +554,7 @@ def test_settings_in_the_macos_application_menu_is_greyed_while_the_controls_are
             for menu in window.menuBar().actions()
             for entry in menu.menu().actions()
         }
-        settings = entries[QAction.MenuRole.PreferencesRole]
+        settings = entries[QAction.MenuRole.ApplicationSpecificRole]
         about = entries[QAction.MenuRole.AboutRole]
         assert settings.isEnabled() and about.isEnabled()
 

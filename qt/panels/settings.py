@@ -596,15 +596,18 @@ class MicroscopeSettingsPanel(Panel):
     def _add_application_menu(self) -> None:
         """Put Settings... and About into the macOS application menu.
 
-        Qt moves an action with the preferences or about role into the
-        application menu and hides the menu that held it once it is empty, so
-        the menu bar shows no title of the panel's own.
+        Qt moves an action with the about or an application-specific role
+        into the application menu and hides the menu that held it once it is
+        empty, so the menu bar shows no title of the panel's own. Settings...
+        takes the application-specific role, not the preferences role: Qt
+        renames a preferences action "Preferences...", the name macOS dropped
+        for "Settings..." in Ventura.
         """
         window = self.window()
         assert isinstance(window, QMainWindow), 'the panel is started in its main window'
         menu = window.menuBar().addMenu('LumaViewPro')
         settings = menu.addAction('Settings...')
-        settings.setMenuRole(QAction.MenuRole.PreferencesRole)
+        settings.setMenuRole(QAction.MenuRole.ApplicationSpecificRole)
         settings.setShortcut(QKeySequence.StandardKey.Preferences)
         settings.triggered.connect(self.open_advanced_settings)
         about = menu.addAction('About LumaViewPro')

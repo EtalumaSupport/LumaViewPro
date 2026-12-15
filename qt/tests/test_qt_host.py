@@ -350,7 +350,7 @@ def test_the_window_opens_maximized_over_kivys_splash_with_its_icon_the_platform
         'maximized': True,
         'splash_is_kivys': True,
         'menus': (
-            ['Settings...:PreferencesRole', 'About LumaViewPro:AboutRole']
+            ['Settings...:ApplicationSpecificRole', 'About LumaViewPro:AboutRole']
             if sys.platform == 'darwin'
             else []
         ),
