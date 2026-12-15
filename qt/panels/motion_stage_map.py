@@ -250,10 +250,15 @@ class StageMap(QWidget):
         protocol = self._protocol()
         if protocol is None or protocol.labware_id != labware.id or protocol.num_steps <= 0:
             return
-        placed = protocol.steps()[['X', 'Y']].dropna().drop_duplicates()
+        # Each place once; a step with no X or Y has no place on the map.
+        placed = dict.fromkeys(
+            (step.x_mm, step.y_mm)
+            for step in protocol.step_records
+            if step.x_mm is not None and step.y_mm is not None
+        )
         painter.setPen(QPen(_STEP_MARKER, 1.0))
         half = _STEP_MARKER_HALF_PX
-        for x_mm, y_mm in placed.itertuples(index=False):
+        for x_mm, y_mm in placed:
             center = fit.to_pixel(x_mm, y_mm)
             painter.drawLine(center - QPointF(half, 0), center + QPointF(half, 0))
             painter.drawLine(center - QPointF(0, half), center + QPointF(0, half))
