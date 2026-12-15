@@ -147,8 +147,9 @@ class _RowSpec:
         camera: The row is disabled with no camera connected, or while the
             channel's auto-gain runs.
         offered: Whether the shown channel shows the row.
-        span: The slider's ends and step for the shown channel; an end is
-            None while it is not known, and the slider is then disabled.
+        span: The slider's ends, step and per-press nudge for the shown
+            channel; an end is None while it is not known, and the slider is
+            then disabled.
         row: The row's widget's construction arguments.
         tooltip: Kivy's tooltip on the row's label.
     """
@@ -160,19 +161,16 @@ class _RowSpec:
     lane: str | None
     camera: bool
     offered: Callable[[_Shown], bool]
-    span: Callable[[ScopeSession, _Shown], tuple[float | None, float | None, float]]
+    span: Callable[[ScopeSession, _Shown], channel_record.SliderSpan]
     row: dict
     tooltip: str = ''
 
 
-def _published(
-    field: str,
-) -> Callable[[ScopeSession, _Shown], tuple[float | None, float | None, float]]:
+def _published(field: str) -> Callable[[ScopeSession, _Shown], channel_record.SliderSpan]:
     """The span the session publishes for ``field``'s slider; an end is None while it is not known."""
 
-    def span(session: ScopeSession, shown: _Shown) -> tuple[float | None, float | None, float]:
-        published = getattr(session.channel_sliders(shown.channel), field)
-        return (published.min, published.max, published.step)
+    def span(session: ScopeSession, shown: _Shown) -> channel_record.SliderSpan:
+        return getattr(session.channel_sliders(shown.channel), field)
 
     return span
 
@@ -230,7 +228,9 @@ _CAMERA_ROWS = (
         False,
         # A channel the API does not sum has no sum to set (a write is refused not_offered).
         lambda shown: shown.settings.frames_summed is not None,
-        lambda session, shown: (float(SUM_COUNT_RANGE[0]), float(SUM_COUNT_RANGE[1]), 1.0),
+        lambda session, shown: channel_record.SliderSpan(
+            float(SUM_COUNT_RANGE[0]), float(SUM_COUNT_RANGE[1]), 1.0, 1.0
+        ),
         {'decimals': 0, 'integer': True},
     ),
 )
@@ -258,9 +258,10 @@ _ACQUIRE_ROWS = (
         False,
         # A channel the API gives no threshold has none to set (a write is refused not_offered).
         lambda shown: shown.settings.composite_brightness_threshold_pct is not None,
-        lambda session, shown: (
+        lambda session, shown: channel_record.SliderSpan(
             float(COMPOSITE_THRESHOLD_RANGE[0]),
             float(COMPOSITE_THRESHOLD_RANGE[1]),
+            1.0,
             1.0,
         ),
         {'decimals': 1},
@@ -602,7 +603,7 @@ class IlluminationPanel(Panel):
             row.setVisible(offered)
             if not offered:
                 continue
-            row.set_range(*spec.span(session, shown))
+            row.set_range(spec.span(session, shown))
             row.show_value(getattr(settings, spec.field))
             row.setEnabled(
                 not spec.camera or (shown.camera_connected and not shown.auto_gain_applied)

@@ -26,6 +26,7 @@ from PySide6.QtGui import QKeyEvent, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QScrollArea, QVBoxLayout, QWidget
 
+from _lumascope.modules.channel_record import SliderSpan
 from qt.armed_slider import ArmedSlider
 from qt.panels.illumination_rows import Gesture, ValueRow
 
@@ -258,7 +259,7 @@ def test_a_slider_for_the_arrows_alone_lets_the_pages_and_ends_through(app):
 def test_a_row_writes_once_for_each_wheel_notch_and_each_key(app, live):
     """Live or not, a notch or a key is one write: a live row's change, any other's set_by_hand."""
     row = ValueRow('Gain', decimals=1, live=live)
-    row.set_range(0, 10, 0.5)
+    row.set_range(SliderSpan(0.0, 10.0, 0.5, 0.5))
     row.show_value(2.0)
     row.show()
     QTest.qWaitForWindowExposed(row)
@@ -282,10 +283,34 @@ def test_a_row_writes_once_for_each_wheel_notch_and_each_key(app, live):
         row.close()
 
 
+def test_a_press_moves_a_row_its_spans_nudge_a_page_ten_and_a_drag_lands_on_its_step(app):
+    """SliderSpan.nudge: an arrow or a wheel notch moves the nudge, coarser than the grid a drag
+    lands on (a transmitted channel's exposure: 0.01 ms grid, 1 ms press); a page stays the larger step."""
+    row = ValueRow('Exp', decimals=2, live=True)
+    row.set_range(SliderSpan(0.1, 100.0, 0.01, 1.0))
+    row.show_value(5.0)
+    row.show()
+    QTest.qWaitForWindowExposed(row)
+    try:
+        written = []
+        row.committed.connect(lambda value, gesture: written.append(value))
+        click(row._slider)
+        written.clear()
+        window = row.windowHandle()
+        QTest.keyClick(window, Qt.Key.Key_Right)
+        wheel(row._slider, 1)
+        wheel(row._slider, -1, shift=True)
+        QTest.keyClick(window, Qt.Key.Key_PageUp)
+        row._slider.setValue(row._slider.value() + 1)
+        assert written == [6.0, 7.0, 2.0, 12.0, 12.01]
+    finally:
+        row.close()
+
+
 def test_a_row_with_no_known_span_has_no_slider_to_move_and_its_box_still_writes(app):
     """An end the session does not know is None: the slider is disabled, never drawn over a made-up span."""
     row = ValueRow('Exp', decimals=2, live=True)
-    row.set_range(None, None, 0.01)
+    row.set_range(SliderSpan(None, None, 0.01, 1.0))
     row.show_value(5.0)
     row.show()
     QTest.qWaitForWindowExposed(row)

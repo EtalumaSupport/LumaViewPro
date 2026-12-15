@@ -305,6 +305,29 @@ def main() -> None:
     slider.clearFocus()
     advance_input()
 
+    # An arrow on a slider moves it the session's nudge, coarser than its step
+    # where the grid is narrow (a transmitted channel's exposure).
+    results['slider_presses'] = {}
+    published = session.channel_sliders(session.shown_channel.channel)
+    for field in ('exposure_ms', 'video_duration_s'):
+        span = getattr(published, field)
+        slider = rows[field]._slider
+        slider.setValue(0)
+        slider.set_by_hand.emit()
+        # The press starts from the floor once it is stored and drawn back on the slider.
+        pump_until(
+            lambda span=span, field=field, slider=slider: (
+                stored(field) == span.min and slider.value() == 0
+            ),
+            10,
+        )
+        slider.setFocus()
+        expected = round(span.min + span.nudge, 6)
+        QTest.keyClick(slider, Qt.Key.Key_Right)
+        pump_until(lambda expected=expected, field=field: stored(field) == expected, 10)
+        results['slider_presses'][field] = [span.step, span.nudge, expected, stored(field)]
+        slider.clearFocus()
+
     # The LED button lights the shown channel, and its words follow.
     lit_before = session.shown_channel.lit
     QTest.mouseClick(panel._led, Qt.MouseButton.LeftButton)

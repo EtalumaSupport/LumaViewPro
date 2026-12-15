@@ -89,6 +89,16 @@ def test_the_exposure_and_video_sliders_move_over_the_sessions_span_and_step(dri
         ], field
 
 
+def test_an_arrow_on_the_exposure_and_video_sliders_stores_the_sessions_nudge(driven):
+    """SliderSpan.nudge reaches the window: one arrow from the floor stores the floor plus the
+    session's nudge, where the nudge is coarser than the step (exposure 0.01 ms, a press 1 ms)."""
+    results, _errors = driven
+    presses = results['slider_presses']
+    assert all(step < nudge for step, nudge, _expected, _stored in presses.values()), presses
+    for field, (_step, _nudge, expected, stored) in presses.items():
+        assert stored == expected, field
+
+
 def test_the_illumination_slider_stores_where_it_was_moved(driven):
     results, _errors = driven
     assert results['dragged_illumination_target'] != results['dragged_illumination_before']

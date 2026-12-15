@@ -1,8 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """One number a channel shows twice, on a slider and in a typed box: ``ValueRow``.
 
-The slider's ends and step are a display hint (the session's
-``channel_sliders``): a typed value goes to the API as typed,
+The slider's ends, step and per-press nudge are a display hint (the
+session's ``channel_sliders``): a typed value goes to the API as typed,
 whatever the slider can show, and the API stores it, clamps it and tells, or
 refuses it and tells. The row only reports what the person did
 (``committed``) and shows what it is handed (``show_value``).
@@ -24,8 +24,13 @@ from PySide6.QtCore import QLocale, QObject, Qt, Signal
 from PySide6.QtGui import QDoubleValidator, QIntValidator
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
+from _lumascope.modules.channel_record import SliderSpan
 from qt.armed_slider import ArmedSlider
 from qt.commit_box import CommitBox
+
+
+# PgUp and PgDn move this many presses, Qt's own ratio of page to step.
+_PAGE_PRESSES = 10
 
 
 class Gesture(enum.StrEnum):
@@ -93,19 +98,24 @@ class ValueRow(QWidget):
 
     # -- display -------------------------------------------------------------
 
-    def set_range(self, low: float | None, high: float | None, step: float) -> None:
-        """Show the slider from ``low`` to ``high`` at ``step``; the box takes any number.
+    def set_range(self, span: SliderSpan) -> None:
+        """Show the slider over ``span``; the box takes any number.
 
-        With an end not known (None) the slider has no span to show, so it
-        is disabled and empty; the box still sends what is typed.
+        A drag lands on the span's step; an arrow or a wheel notch moves its
+        nudge, and PgUp or PgDn ten nudges, so a page stays the larger
+        step. With an end not known (None) the slider has no span to show,
+        so it is disabled and empty; the box still sends what is typed.
         """
-        ranged = low is not None and high is not None
+        ranged = span.min is not None and span.max is not None
         self._slider.setEnabled(ranged)
-        self._low, self._high = (float(low), float(high)) if ranged else (0.0, 0.0)
-        self._step = float(step)
+        self._low, self._high = (float(span.min), float(span.max)) if ranged else (0.0, 0.0)
+        self._step = float(span.step)
         positions = max(1, round((self._high - self._low) / self._step)) if ranged else 0
+        press = max(1, round(span.nudge / span.step))
         with signals_blocked(self._slider):
             self._slider.setRange(0, positions)
+            self._slider.setSingleStep(press)
+            self._slider.setPageStep(_PAGE_PRESSES * press)
 
     def show_value(self, value: float | None) -> None:
         """Show ``value`` on the slider (at the nearest end it can reach) and in the box.

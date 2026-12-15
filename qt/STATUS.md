@@ -151,10 +151,6 @@ Most used first:
 
 ### Waits on the API
 
-- **A slider's per-press step.** An arrow key or wheel click moves
-  Exposure 0.01 ms on a transmitted channel. The API's `SliderSpan.nudge`
-  has landed on `dev/4.0.0` (`7a65564ff`); the Qt and Kivy sliders move by
-  it once it is merged.
 - **A typed Pixel Ratio** in Cell Count: the typed-text rule
   (`with_pixels_per_um`) is a module function, not a published member.
 - **Engineering statistics** under the histogram (mean, std dev, focus
