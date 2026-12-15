@@ -11,6 +11,7 @@ import _lumascope.modules.app_context as _app_ctx
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.channel_record as channel_record
 from _lumascope.modules import gui_logger
+from _lumascope.modules.scope_parts import Board
 from ui.ui_helpers import LoggedAccordionItem, resort_accordion, schedule_ui_interval
 
 logger = logging.getLogger('LVP.ui.image_settings')
@@ -279,7 +280,7 @@ class ImageSettings(BoxLayout):
         capabilities are synced.
         """
         ctx = _app_ctx.ctx
-        connected = ctx.scope.camera_connected
+        connected = Board.CAMERA not in ctx.scope.unconnected_parts
         for channel in common_utils.get_channels():
             self.channel_control_lookup(channel=channel).camera_connected = connected
         ctx.motion_settings.ids['microscope_settings_id'].camera_connected = connected

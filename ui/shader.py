@@ -74,16 +74,17 @@ uniform vec4       color;
 # macOS, so a changing number slides the title sideways. The status line's
 # Roboto draws every digit at one width, so a number needs no padding.
 def frame_rate_title(
-    camera_fps: float, display_fps: float, *, megabytes_per_s: float | None = None
+    camera_fps: float, display_fps: float, *, bytes_per_s: float | None = None
 ) -> str:
     """The status line's frame-rate part, which opens the line.
 
-    Each rate to a tenth, unpadded; ``megabytes_per_s``, the camera's data
-    rate (engineering mode), is said in the camera's part when given.
+    Each rate to a tenth, unpadded; ``bytes_per_s``, the camera's data rate
+    (engineering mode), is said in the camera's part when given, in decimal
+    megabytes, the unit links are rated in.
     """
     camera = f'{camera_fps:.1f} fps'
-    if megabytes_per_s is not None:
-        camera += f', {megabytes_per_s:.1f} MB/s'
+    if bytes_per_s is not None:
+        camera += f', {bytes_per_s / 1_000_000:.1f} MB/s'
     return f'Camera: {camera} | Display: {display_fps:.1f} fps'
 
 
@@ -348,9 +349,7 @@ void main (void) {
             status = frame_rate_title(
                 delivered.frame_rate_fps,
                 scope_display.display_fps(),
-                megabytes_per_s=(
-                    delivered.megabytes_per_s if ctx.session.engineering_mode else None
-                ),
+                bytes_per_s=delivered.bytes_per_s if ctx.session.engineering_mode else None,
             )
 
             # Cursor XY readouts -- pixel + plate coords when mouse

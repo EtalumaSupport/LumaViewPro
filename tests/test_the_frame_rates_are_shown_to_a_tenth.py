@@ -20,11 +20,11 @@ def test_the_rates_are_shown_to_a_tenth_for_the_camera_and_the_display_unpadded(
 
 def test_the_cameras_data_rate_is_said_in_the_cameras_part_when_given_unpadded():
     assert (
-        frame_rate_title(29.7, 30.0, megabytes_per_s=123.4)
+        frame_rate_title(29.7, 30.0, bytes_per_s=123.4e6)
         == 'Camera: 29.7 fps, 123.4 MB/s | Display: 30.0 fps'
     )
     assert (
-        frame_rate_title(29.7, 30.0, megabytes_per_s=8.06)
+        frame_rate_title(29.7, 30.0, bytes_per_s=8.06e6)
         == 'Camera: 29.7 fps, 8.1 MB/s | Display: 30.0 fps'
     )
 
@@ -39,7 +39,5 @@ def test_the_status_line_gives_the_data_rate_in_engineering_mode_only():
         and node.func.id == 'frame_rate_title'
     ]
     assert len(calls) == 1
-    rate = next(kw.value for kw in calls[0].keywords if kw.arg == 'megabytes_per_s')
-    assert ast.unparse(rate) == (
-        'delivered.megabytes_per_s if ctx.session.engineering_mode else None'
-    )
+    rate = next(kw.value for kw in calls[0].keywords if kw.arg == 'bytes_per_s')
+    assert ast.unparse(rate) == 'delivered.bytes_per_s if ctx.session.engineering_mode else None'

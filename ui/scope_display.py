@@ -53,6 +53,7 @@ import _lumascope.modules.autofocus_functions as autofocus_functions
 import _lumascope.modules.image_utils as image_utils
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.frame_validity import FrameValidity
+from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 
 logger = logging.getLogger('LVP.ui.scope_display')
@@ -833,13 +834,13 @@ class ScopeDisplay(Image):
 
         ctx = _app_ctx.ctx
 
-        # SHUTDOWN-RACE-1: thread can dequeue here after ctx / ctx.scope
-        # has been torn down. Early-return rather than NPE through
-        # scope.camera_connected.
+        # At shutdown the thread can dequeue here after ctx / ctx.scope
+        # has been torn down. Early-return rather than fail on the
+        # scope's read below.
         if ctx is None or ctx.scope is None:
             return STATUS_NOT_READY
 
-        camera_present = ctx.scope.camera_connected
+        camera_present = Board.CAMERA not in ctx.scope.unconnected_parts
         if camera_present != self._camera_presence_posted:
             was_absent = self._camera_presence_posted is False
             self._camera_presence_posted = camera_present
