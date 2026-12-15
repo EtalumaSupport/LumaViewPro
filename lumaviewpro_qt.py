@@ -233,12 +233,18 @@ def main(argv: list[str]) -> int:
     instance_lock = lvp_lock.take_instance_lock(installation_path)
     if instance_lock is None:
         logger.error('[LVP Lock ] Another instance of LVP may already be running. Exiting.')
-        _tell_before_the_window(
+        # Kivy's refusal, in its window and words, so a second launch looks
+        # the same whichever window the first copy is.
+        from ui.startup_window import show_refusal
+
+        not_shown = show_refusal(
             'LumaViewPro: already running',
             'Another copy of LumaViewPro is already running.\n\n'
-            'This copy will now close. Switch to the existing window, '
+            'This copy will now close. Switch to the existing window,\n'
             'or close the other instance first before launching again.',
         )
+        if not_shown is not None:
+            logger.warning(f'[LVP Lock ] Could not display already-running popup: {not_shown}')
         return 1
 
     from _lumascope.modules.caller import Caller, calling
