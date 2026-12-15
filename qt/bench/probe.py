@@ -400,9 +400,16 @@ class Probe:
 
     def _startup_watch(self) -> None:
         """Mark the first frame drawn, and add the probe's frame listener once the camera is up."""
+        # Here, not at the top: the probe is loaded before LumaViewPro is.
+        from _lumascope.modules.scope_parts import Board
+
         while not self._finished.is_set():
             session = self._session
-            if session is not None and not self._listening and session.scope.camera_connected:
+            if (
+                session is not None
+                and not self._listening
+                and Board.CAMERA not in session.scope.unconnected_parts
+            ):
                 session.scope.imaging.add_frame_listener(self._on_frame, name='bench probe')
                 self._listening = True
             if self._first_frame_drawn():

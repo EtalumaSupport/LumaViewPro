@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import binning, common_utils, gui_logger, gui_request, image_mode
 from _lumascope.modules.settings_paths import JPG_QUALITY_RANGE
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.scope_parts import Board
 from qt.armed_slider import ArmedSlider
 from qt.panels import Panel, PanelContext
 from qt.panels.settings_controls import (
@@ -497,7 +498,7 @@ class MicroscopeSettingsPanel(Panel):
         )
         self._show_labware()
 
-        camera_free = not lock.run_lockout and scope.camera_connected
+        camera_free = not lock.run_lockout and Board.CAMERA not in scope.unconnected_parts
         for widget in (self._frame_width, self._frame_height, self._binning):
             widget.setEnabled(camera_free)
         self._image_mode.setEnabled(not lock.run_lockout)

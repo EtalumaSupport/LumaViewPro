@@ -64,6 +64,7 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from _lumascope.drivers import host_clock
 from _lumascope.modules import channel_record, gui_logger
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.scope_parts import Board
 from qt import gestures
 from qt.wheel import rolled_angle
 
@@ -339,7 +340,7 @@ class LiveView(QOpenGLWidget):
         A camera that is absent at bring-up, or that went away, is listened
         to again once the scope says it is connected.
         """
-        connected = self._scope.camera_connected
+        connected = Board.CAMERA not in self._scope.unconnected_parts
         if connected and not self._listening:
             self._scope.imaging.add_frame_listener(self._on_frame, name='qt live view')
             self._listening = True

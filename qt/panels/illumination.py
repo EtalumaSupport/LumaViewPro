@@ -72,6 +72,7 @@ from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.finite_number import SUM_COUNT_RANGE
 from _lumascope.modules.settings_paths import COMPOSITE_THRESHOLD_RANGE
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.scope_parts import Board
 from qt import gestures
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.illumination_histogram import Histogram
@@ -122,7 +123,7 @@ def _read_shown(session: ScopeSession) -> _Shown:
         lit=shown.lit,
         record=scope.channel_identity.find(shown.channel),
         settings=settings,
-        camera_connected=scope.camera_connected,
+        camera_connected=Board.CAMERA not in scope.unconnected_parts,
         auto_gain_applied=scope.camera.applied_auto_gain_for(bool(settings.auto_gain)).applied,
         camera_has_auto_gain=capabilities.camera_supports_auto_gain,
         led_board=capabilities.led_addresses is not None,
@@ -551,7 +552,7 @@ class IlluminationPanel(Panel):
         limits = scope.camera.known_setting_limits
         gui_logger.display(
             'CAMERA_CONTROLS',
-            f'camera={scope.camera_connected} '
+            f'camera={Board.CAMERA not in scope.unconnected_parts} '
             f'led_board={capabilities.led_addresses is not None} '
             f'autogain={capabilities.camera_supports_auto_gain} '
             f'gain_max={None if limits is None else limits.max_gain_db} '
