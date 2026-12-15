@@ -109,7 +109,7 @@ def serial():
 
 def _dac(board, channel: int) -> int:
     """The DAC code the board drives on a channel; 0 when the channel is dark."""
-    enabled, powered, code = board.state('DAC')[channel]
+    enabled, powered, code, _gain = board.state('DAC')[channel]
     return code if enabled and powered else 0
 
 

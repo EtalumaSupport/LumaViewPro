@@ -56,8 +56,9 @@ class Board:
         ticks_us: 'Callable[[], int]',
         ticks_diff: 'Callable[[int, int], int]',
         pin_value: 'Callable[[int], int]',
+        bus_us: 'Callable[[], float]',
     ) -> None:
-        self.dac = dac80508.Dac(tuple(sim['enable_pins']))
+        self.dac = dac80508.Dac(tuple(sim['enable_pins']), bus_us)
         self.state_pins = self.dac.state_pins
         self.pin_value = pin_value
         self.adc = ad7173.Chip(
@@ -71,11 +72,13 @@ class Board:
 
     def current_ma(self, channel: int) -> float:
         """What a channel drives: none with its enable pin low, the channel
-        powered down or its code 0; else its code by the nominal."""
-        enabled, powered, code = self.dac.state(self.pin_value)['DAC'][channel]
+        powered down or its code 0; else its code by the nominal. The nominal
+        is the drive at gain 1; gain 2 doubles the DAC's output, so the
+        channel drives as a code twice its own."""
+        enabled, powered, code, gain = self.dac.state(self.pin_value)['DAC'][channel]
         if not (enabled and powered and code):
             return 0.0
-        return max(0.0, (code - NOMINAL_OFFSET) / NOMINAL_RATIO)
+        return max(0.0, (code * gain - NOMINAL_OFFSET) / NOMINAL_RATIO)
 
     def input_volts(self, ain: int) -> float:
         if ain == AIN16:
@@ -109,6 +112,8 @@ def build(
     ticks_us: 'Callable[[], int]',
     ticks_diff: 'Callable[[int, int], int]',
     pin_value: 'Callable[[int], int]',
+    bus_us: 'Callable[[], float]',
 ) -> Board:
-    """The board's chips, as `machine` builds them at the first transfer."""
-    return Board(sim, ticks_us, ticks_diff, pin_value)
+    """The board's chips, as `machine` builds them at the first transfer;
+    the DAC times its reset delay on `bus_us`, the bus's clock."""
+    return Board(sim, ticks_us, ticks_diff, pin_value, bus_us)

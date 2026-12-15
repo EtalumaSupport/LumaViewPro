@@ -44,7 +44,7 @@ _PATIENCE_S = 10.0
 
 def _codes(backend) -> list[int]:
     """The code the DAC holds for each channel."""
-    return [code for _enabled, _powered, code in backend.led_board.state('DAC')]
+    return [code for _enabled, _powered, code, _gain in backend.led_board.state('DAC')]
 
 
 @pytest.mark.firmware_tier

@@ -594,10 +594,12 @@ def build(
     ticks_us: 'Callable[[], int]',
     ticks_diff: 'Callable[[int, int], int]',
     pin_value: 'Callable[[int], int]',
+    bus_us: 'Callable[[], float]',
 ) -> Board:
     """The board's chips, as `machine` builds them at the first transfer: from
     the unit config the firmware itself reads at boot. The motor board's
-    chips read no pin, so `pin_value` goes unused."""
+    chips read no pin and time nothing on the bus's clock, so `pin_value`
+    and `bus_us` go unused."""
     with open('motorconfig.json', encoding='utf-8') as f:
         motorconfig = json.load(f)
     return Board(motorconfig, sim, ticks_us, ticks_diff)

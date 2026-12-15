@@ -203,10 +203,28 @@ def _code(channel, code):
     return bytes((channel + 8, code >> 8, code & 0xFF))
 
 
-def _dac_booted():
-    dac = dac80508.Dac(LED_ENABLE_PINS)
-    for frame in (SOFT_RESET, CONFIG_6_7_DOWN, GAIN_1X):
+# Each frame of the field firmware's takes 480 us on the wire at its 50 kHz.
+_FIELD_FRAME_US = 480
+
+
+def _dac():
+    """A DAC at its power-on, on a bus clock the test moves, and the clock."""
+    clock = _Clock()
+    return dac80508.Dac(LED_ENABLE_PINS, clock.ticks_us), clock
+
+
+def _send(dac, clock, *frames, us=_FIELD_FRAME_US):
+    """Each frame ending `us` after the one before it."""
+    for frame in frames:
+        clock.now += us
         dac.datagram('DAC', frame)
+
+
+def _dac_booted():
+    """The field firmware's boot frames, at its pace: each past the reset's
+    delay."""
+    dac, clock = _dac()
+    _send(dac, clock, SOFT_RESET, CONFIG_6_7_DOWN, GAIN_1X)
     return dac
 
 
@@ -215,20 +233,52 @@ def _pins(high=()):
 
 
 class TestTheDac:
+    def test_at_power_on_every_channel_is_powered_at_midscale_and_gain_2(self):
+        """The MC part's reset (SLASEL1D Table 13): CONFIG 0, GAIN 0x00FF,
+        every code 0x8000."""
+        dac, _clock = _dac()
+        assert dac.state(_pins())['DAC'] == [[False, True, 0x8000, 2]] * 8
+
     def test_after_the_boot_frames_channels_0_to_5_are_powered_and_6_and_7_are_not(self):
         channels = _dac_booted().state(_pins())['DAC']
-        assert [powered for _enabled, powered, _code in channels] == [True] * 6 + [False] * 2
+        assert [powered for _enabled, powered, *_ in channels] == [True] * 6 + [False] * 2
+
+    def test_the_gain_frame_sets_every_buffer_to_gain_1(self):
+        assert [gain for *_, gain in _dac_booted().state(_pins())['DAC']] == [1] * 8
 
     def test_a_channel_frame_sets_that_channels_code(self):
         dac = _dac_booted()
         dac.datagram('DAC', _code(3, 6983))
-        assert [code for *_, code in dac.state(_pins())['DAC']] == [0, 0, 0, 6983, 0, 0, 0, 0]
+        codes = [code for _e, _p, code, _g in dac.state(_pins())['DAC']]
+        # The boot frames write no code, so the others keep the reset's.
+        assert codes == [0x8000, 0x8000, 0x8000, 6983, 0x8000, 0x8000, 0x8000, 0x8000]
 
-    def test_a_soft_reset_clears_the_channel_codes(self):
+    def test_a_soft_reset_returns_every_channel_to_midscale_and_gain_2(self):
         dac = _dac_booted()
         dac.datagram('DAC', _code(3, 6983))
         dac.datagram('DAC', SOFT_RESET)
-        assert all(code == 0 for *_, code in dac.state(_pins())['DAC'])
+        assert [(code, gain) for _e, _p, code, gain in dac.state(_pins())['DAC']] == [
+            (0x8000, 2)
+        ] * 8
+
+    def test_a_frame_ending_within_250_us_of_a_soft_reset_is_lost_and_one_ending_at_250_is_taken(
+        self,
+    ):
+        """The reset's power-on-reset delay (tRSTDLYPOR, 250 us at most),
+        counted on the bus's clock from the reset frame's end: a GAIN frame
+        2.4 us after it, one frame at 10 MHz, leaves gain 2; at 249 us it is
+        still lost; at 250 us it is taken."""
+        lost = {}
+        for after_us in (2.4, 249):
+            dac, clock = _dac()
+            _send(dac, clock, SOFT_RESET)
+            _send(dac, clock, GAIN_1X, us=after_us)
+            lost[after_us] = [gain for *_, gain in dac.state(_pins())['DAC']]
+        dac, clock = _dac()
+        _send(dac, clock, SOFT_RESET)
+        _send(dac, clock, GAIN_1X, us=250)
+        assert lost == {2.4: [2] * 8, 249: [2] * 8}
+        assert [gain for *_, gain in dac.state(_pins())['DAC']] == [1] * 8
 
     def test_a_channel_is_enabled_by_its_own_enable_pin(self):
         state = _dac_booted().state(_pins(high={LED_ENABLE_PINS[2]}))['DAC']
@@ -241,17 +291,17 @@ class TestTheDac:
         assert _dac_booted().written('DAC', _code(3, 6983)) == (None, 0x0B, 6983)
 
     def test_a_read_frame_is_refused(self):
-        # The firmware never reads the DAC, so the model answers no read.
+        # The MC part has CLR where other parts have SDO, so nothing answers a read.
         with pytest.raises(ValueError, match='read'):
             _dac_booted().datagram('DAC', bytes((0x88, 0x00, 0x00)))
 
     def test_a_frame_is_three_bytes_and_miso_answers_zeros(self):
-        # The firmware only writes; nothing drives MISO back.
-        assert dac80508.Dac(LED_ENABLE_PINS).datagram('DAC', bytes((0x05, 0x00, 0x0A))) == bytes(3)
+        # The part has no SDO; nothing drives MISO back.
+        assert _dac()[0].datagram('DAC', bytes((0x05, 0x00, 0x0A))) == bytes(3)
 
     def test_a_transfer_that_is_not_a_dac_frame_is_refused(self):
         with pytest.raises(ValueError, match='3-byte'):
-            dac80508.Dac(LED_ENABLE_PINS).datagram('DAC', bytes(5))
+            _dac()[0].datagram('DAC', bytes(5))
 
 
 class _Clock:
@@ -399,15 +449,24 @@ class TestTheAdc:
             _write(adc, ad7173.ADCMODE, ad7173.MODE_SINGLE << 4)
 
 
-def _board(high=LED_ENABLE_PINS):
+_DARK = tuple(_code(channel, 0) for channel in range(8))
+
+
+def _board(high=LED_ENABLE_PINS, boot=(SOFT_RESET, bytes((0x03, 0x00, 0x00)), GAIN_1X, *_DARK)):
+    """A board whose DAC took `boot`'s frames, each at the field firmware's
+    pace: by default the 5.0 boot's, every channel powered, at gain 1 and
+    dark. Its clock is the ADC's and the bus's both: nothing here moves it
+    between conversions."""
     clock = _Clock()
     board = led_board.Board(
         {'enable_pins': LED_ENABLE_PINS, 'timing': 'instant'},
         clock.ticks_us,
         clock.ticks_diff,
         _pins(high=set(high)),
+        clock.ticks_us,
     )
-    for frame in (SOFT_RESET, bytes((0x03, 0x04, 0x00)), GAIN_1X):
+    for frame in boot:
+        clock.now += _FIELD_FRAME_US
         board.datagram('DAC', frame)
     return board
 
@@ -432,6 +491,14 @@ class TestTheSenseInputs:
             _bipolar(ma * 0.00684 - 0.085),
             _bipolar(-0.085),
         )
+
+    def test_a_channel_at_gain_2_drives_as_a_code_twice_its_own(self):
+        """A board whose GAIN frame never landed: channel 3 at 1 mA's code by
+        the nominal drives (2 * 951 - 890) / 60.936, about 16.6 mA, the
+        16.5 mA 7162-19's boot gave (bench record 2026-12-14)."""
+        board = _board(boot=(SOFT_RESET, bytes((0x03, 0x00, 0x00)), *_DARK))
+        board.datagram('DAC', _code(3, 951))
+        assert _sense_code(board, 3) == _bipolar((2 * 951 - 890) / 60.936 * 0.00684 - 0.085)
 
     def test_a_channel_with_its_enable_pin_low_drives_nothing_whatever_its_code(self):
         board = _board(high=())
@@ -584,17 +651,19 @@ class TestEngineeringModeEntry:
 
 
 class TestWhatTheDacDrives:
-    OFF = (True, True, 0)
+    OFF = (True, True, 0, 1)
 
     def test_after_connect_every_channel_is_enabled_powered_and_dark(self, lit):
         _, sim = lit
-        assert sim.state('DAC') == (self.OFF,) * 6 + ((False, False, 0),) * 2
+        # The field firmware powers 6 and 7 down and never writes them, so
+        # they keep the reset's midscale; powered down, they drive nothing.
+        assert sim.state('DAC') == (self.OFF,) * 6 + ((False, False, 0x8000, 1),) * 2
 
     def test_led_on_drives_the_channels_code_for_its_current(self, lit):
         board, sim = lit
         board.led_on(3, 100)
         # The firmware's mA_to_dac: int(60.936 * 100 + 890).
-        assert sim.state('DAC')[3] == (True, True, 6983)
+        assert sim.state('DAC')[3] == (True, True, 6983, 1)
         board.led_off(3)
         assert sim.state('DAC')[3] == self.OFF
 
@@ -636,7 +705,7 @@ class TestWhatTheDacDrives:
                 board.led_on(channel, ma)
                 expected = [self.OFF] * 6
                 # The firmware's mA_to_dac.
-                expected[channel] = (True, True, int(60.936 * ma + 890))
+                expected[channel] = (True, True, int(60.936 * ma + 890), 1)
             elif kind == 'led_off':
                 board.led_off(record['channel'])
                 expected = [self.OFF] * 6

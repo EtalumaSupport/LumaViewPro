@@ -204,7 +204,7 @@ def _firmware(board: str, firmware: str, build: str | None) -> tuple[str, dict[s
     )
 
 
-def _module_path(timing: str) -> tuple[str, ...]:
+def module_path(timing: str) -> tuple[str, ...]:
     """Where a board's firmware finds the simulated hardware modules, which
     shadow the runtime's own, with the timing's clock shadowing `time` ahead
     of them: in instant timing a clock that never waits, in realistic timing
@@ -333,7 +333,7 @@ class MotorBoardSpec:
         return BoardImage(
             runtime=runtime,
             files=files,
-            module_path=_module_path(self.timing),
+            module_path=module_path(self.timing),
             fault_targets=AXES,
             fault_names=FAULTS,
             label=f'[sim motor {self.model} fw {firmware} {self.timing}]',
@@ -397,7 +397,7 @@ class LedBoardSpec:
         return BoardImage(
             runtime=runtime,
             files=files,
-            module_path=_module_path(self.timing),
+            module_path=module_path(self.timing),
             # The ADC's faults, whichever firmware runs: the field firmware
             # never selects the chip, so on it they change nothing. No
             # firmware detects a fault in its DAC, so the DAC offers none.

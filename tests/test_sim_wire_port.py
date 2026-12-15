@@ -221,7 +221,7 @@ def test_the_power_on_boot_ends_at_the_firmwares_first_wait_for_input_however_it
     booted = channel.booted_frame().encode()
     env = dict(
         os.environ,
-        MICROPYPATH=':'.join((*sim_backend._module_path('instant'), '.frozen')),
+        MICROPYPATH=':'.join((*sim_backend.module_path('instant'), '.frozen')),
         **{channel.POWER_ON_ENV: '1'},
     )
     not_ended = []

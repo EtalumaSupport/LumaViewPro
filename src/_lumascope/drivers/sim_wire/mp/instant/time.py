@@ -22,6 +22,12 @@ def advance_us(us: int) -> None:
     _slept_us += int(us)
 
 
+def slept_us() -> int:
+    """Every sleep's length so far: the clock without the host's time, which
+    the bus's clock (`machine`) is built on."""
+    return _slept_us
+
+
 def ticks_us() -> int:
     return _slept_us + _runtime.ticks_diff(_runtime.ticks_us(), _started_us)
 
