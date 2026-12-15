@@ -12,9 +12,9 @@ through it:
 - a press on the track, off the handle, puts the handle at the press, as
   Kivy's slider jumps to a touch, and its let-go is one ``set_by_hand``;
 - clicked, it has the focus and takes keys, as a desktop app's slider:
-  the arrows a step, PgUp and PgDn a page, Home and End its ends, each one
-  ``set_by_hand``; one made for the arrows alone lets the other keys
-  through and stays where it is;
+  the arrows a step, PgUp and PgDn a page, each one ``set_by_hand``; Home
+  and End go through it and move nothing; one made for the arrows alone
+  lets the pages through too and stays where it is;
 - the cyan border is drawn while it has the focus, and goes with it.
 A row writes once per notch, and once per key. No session: the offscreen platform carries the
 widgets.
@@ -184,7 +184,7 @@ def test_a_key_to_the_window_reaches_a_slider_only_once_it_is_clicked(panel):
     assert sets == [51]
 
 
-def test_a_clicked_slider_takes_the_arrows_pages_and_ends_each_one_set_by_hand(panel):
+def test_a_clicked_slider_takes_the_arrows_and_pages_each_one_set_by_hand(panel):
     _area, first, _second = panel
     first.setPageStep(10)
     click(first)
@@ -197,8 +197,6 @@ def test_a_clicked_slider_takes_the_arrows_pages_and_ends_each_one_set_by_hand(p
         Qt.Key.Key_Left,
         Qt.Key.Key_PageUp,
         Qt.Key.Key_PageDown,
-        Qt.Key.Key_End,
-        Qt.Key.Key_Home,
     ):
         QTest.keyClick(first, key)
     # A held arrow's auto-repeats are each a step.
@@ -209,12 +207,29 @@ def test_a_clicked_slider_takes_the_arrows_pages_and_ends_each_one_set_by_hand(p
                 QEvent.Type.KeyPress, Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier, '', True
             ),
         )
-    assert sets == [51, 52, 51, 61, 51, 100, 0, 1, 2, 3]
+    assert sets == [51, 52, 51, 61, 51, 52, 53, 54]
+
+
+def test_home_and_end_go_through_a_clicked_slider_and_move_it_nowhere(panel):
+    """One key would send an LED's current or an exposure to its end (Eric, gui 68)."""
+    _area, first, _second = panel
+    click(first)
+    assert first.hasFocus()
+    before = first.value()
+    sets = []
+    first.set_by_hand.connect(lambda: sets.append(first.value()))
+    passed_on = []
+    for key in (Qt.Key.Key_End, Qt.Key.Key_Home):
+        event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(first, event)
+        passed_on.append(not event.isAccepted())
+    assert passed_on == [True, True]
+    assert (first.value(), sets) == (before, [])
 
 
 def test_a_slider_for_the_arrows_alone_lets_the_pages_and_ends_through(app):
     """The Z slider's keys: Home or End would send the objective to an end of its travel."""
-    slider = ArmedSlider(Qt.Orientation.Vertical, page_and_end_keys=False)
+    slider = ArmedSlider(Qt.Orientation.Vertical, page_keys=False)
     slider.setRange(0, 100)
     slider.setValue(50)
     slider.resize(60, 300)
@@ -256,12 +271,12 @@ def test_a_row_writes_once_for_each_wheel_notch_and_each_key(app, live):
         wheel(row._slider, 1, shift=True)
         # To the window, as a key press is: the click's focus sends it to the slider.
         QTest.keyClick(row.windowHandle(), Qt.Key.Key_Right)
-        QTest.keyClick(row.windowHandle(), Qt.Key.Key_Home)
+        QTest.keyClick(row.windowHandle(), Qt.Key.Key_Left)
         assert written == [
             (2.5, Gesture.SLIDER),
             (5.0, Gesture.SLIDER),
             (5.5, Gesture.SLIDER),
-            (0.0, Gesture.SLIDER),
+            (5.0, Gesture.SLIDER),
         ]
     finally:
         row.close()

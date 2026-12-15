@@ -9,9 +9,10 @@ wheel through, so the panel under it scrolls.
 
 A click also gives it the keyboard focus, and while it has the focus it
 takes keys, as a slider in a desktop app does (Kivy's takes none): an
-arrow steps it one ``singleStep``, PgUp and PgDn a ``pageStep``, Home and
-End to its ends. A slider made with ``page_and_end_keys=False`` takes the
-arrows alone, and lets the other keys through. It draws a cyan border
+arrow steps it one ``singleStep``, PgUp and PgDn a ``pageStep``. Home and
+End are let through and move no slider: one key would send an LED's
+current or an exposure to its end. A slider made with ``page_keys=False``
+takes the arrows alone, and lets the pages through too. It draws a cyan border
 while it has the focus, so the border marks the slider that takes keys.
 
 It looks as Kivy's: a 5 px track, the part from the minimum to the handle
@@ -55,9 +56,7 @@ _NOTCH = 120
 # Shift moves the wheel's step five times, as Kivy's.
 _SHIFT_STEPS = 5
 _ARROW_KEYS = frozenset({Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down})
-_PAGE_AND_END_KEYS = frozenset(
-    {Qt.Key.Key_PageUp, Qt.Key.Key_PageDown, Qt.Key.Key_Home, Qt.Key.Key_End}
-)
+_PAGE_KEYS = frozenset({Qt.Key.Key_PageUp, Qt.Key.Key_PageDown})
 _FOCUS_BORDER = QColor.fromRgbF(0.1, 0.8, 1.0, 1.0)
 # Kivy's value track: 5 dp wide, white unless a slider names its color.
 _TRACK_PX = 5
@@ -83,11 +82,11 @@ class ArmedSlider(QSlider):
         track: tuple[float, float, float] = _KIVY_TRACK,
         cursor: str = 'slider_cursor',
         cursor_size: tuple[int, int] = (20, 20),
-        page_and_end_keys: bool = True,
+        page_keys: bool = True,
     ) -> None:
         super().__init__(orientation, parent)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        self._keys = _ARROW_KEYS | _PAGE_AND_END_KEYS if page_and_end_keys else _ARROW_KEYS
+        self._keys = _ARROW_KEYS | _PAGE_KEYS if page_keys else _ARROW_KEYS
         self._armed = False
         self._wheel_angle = 0
         self._cursor = pathlib.Path(build_file(f'data/icons/{cursor}.png')).as_posix()
