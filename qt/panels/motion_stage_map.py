@@ -23,6 +23,7 @@ notch) at the top left, as a person looks down at it.
 
 from __future__ import annotations
 
+import functools
 import dataclasses
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -214,9 +215,13 @@ class StageMap(QWidget):
         going = (targets.get('X'), targets.get('Y'))
         if None in at or None in going:
             return
-        # One transform for both, so the ring and the crosshair are drawn in
-        # one frame of reference.
-        to_plate = scope.runtime_state.plate_transform()
+        # One frame of reference for both, so the ring and the crosshair
+        # agree: the plate drawn and the offset read once.
+        to_plate = functools.partial(
+            scope.runtime_state.stage_to_plate,
+            labware_id=labware.id,
+            stage_offset=scope.runtime_state.stage_offset,
+        )
         target = to_plate(*going)
         well = labware.well_index(target.x_mm, target.y_mm)
         if well is not None:
