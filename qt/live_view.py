@@ -157,8 +157,18 @@ void main() {
     } else {
         rgb = texel.rgb;
     }
-    if (crosshair && (abs(uv.x - 0.5) < line_uv.x || abs(uv.y - 0.5) < line_uv.y)) {
-        rgb = mix(rgb, vec3(1.0), 0.6);
+    if (crosshair) {
+        // Kivy's crosshairs: a line through the centre each way, and four
+        // rings about it an eighth of the image's smaller side apart, in
+        // image pixels, so they zoom with the image as Kivy's do.
+        vec2 size = vec2(textureSize(image, 0));
+        float r = length((uv - 0.5) * size);
+        float spacing = min(size.x, size.y) / 8.0;
+        float ring = clamp(round(r / spacing), 1.0, 4.0) * spacing;
+        if (abs(uv.x - 0.5) < line_uv.x || abs(uv.y - 0.5) < line_uv.y
+                || abs(r - ring) < line_uv.x * size.x) {
+            rgb = mix(rgb, vec3(1.0), 0.6);
+        }
     }
     fragment = vec4(rgb, 1.0);
 }
