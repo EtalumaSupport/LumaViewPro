@@ -11,7 +11,6 @@ from kivy.uix.boxlayout import BoxLayout
 import _lumascope.modules.app_context as _app_ctx
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.channel_record as channel_record
-import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules import gui_logger
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.gui_request import run_reported, submit_reported
@@ -123,17 +122,12 @@ class ChannelControl(BoxLayout):
 
     def _refresh_sum_depth_hint(self):
         """Show the depth-loss hint below the Sum control only when this channel
-        sums in an 8-bit mode (the summed range is truncated on save).
+        sums in an 8-bit mode (the summed range is truncated on save); a
+        channel that offers no Sum (its read None) sums nothing.
         """
         if 'sum_depth_hint_row' not in self.ids:
             return
-        scope_display = getattr(_app_ctx.ctx, 'scope_display', None)
-        if scope_display is None:
-            return
-        sum_count = _app_ctx.ctx.settings[self.channel]['frames_summed']
-        self.sum_depth_hint_active = image_mode.depth_truncation_warning_active(
-            sum_count, scope_display.image_mode
-        )
+        self.sum_depth_hint_active = _app_ctx.ctx.session.depth_advisories(self.channel).summing
         gui_logger.display(f'SUM_DEPTH_HINT_{self.channel}', self.sum_depth_hint_active)
 
     def _validate_and_apply_text_input(
@@ -621,7 +615,7 @@ class ChannelControl(BoxLayout):
         ctx = _app_ctx.ctx
         logger.info('[LVP Main  ] ChannelControl.save_focus()')
         run_reported(
-            lambda: ctx.session.save_focus(self.channel),
+            lambda: ctx.session.save_channel_focus(self.channel),
             None,
             f'SAVE_FOCUS_{self.channel}',
         )
@@ -895,14 +889,15 @@ class ChannelControl(BoxLayout):
     def effective_auto_gain(self) -> bool:
         """The auto-gain enable actually in force for this channel's camera.
 
-        The API's answer for the saved preference (settings[channel]['auto_gain']):
-        a camera without hardware auto-gain runs manual, and its Auto Gain/Exp
+        The API's answer for the saved preference (the channel's
+        ``channel_settings`` ``auto_gain``; None, off, on a channel that offers
+        none): a camera without hardware auto-gain runs manual, and its Auto Gain/Exp
         control is hidden. Read, never written back, so a capable camera's
         saved preference survives a swap to a camera without it and back.
         """
         ctx = _app_ctx.ctx
         return ctx.scope.camera.applied_auto_gain_for(
-            ctx.settings[self.channel]['auto_gain']
+            ctx.session.channel_settings(self.channel).auto_gain is True
         ).applied
 
     def apply_settings(self):

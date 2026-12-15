@@ -26,10 +26,10 @@ def test_going_to_a_step_asks_the_camera_nothing(nav_env, monkeypatch):
     in_session = threading.local()
     real_go = ScopeSession.start_go_to_step
 
-    def _start_go_to_step(self, protocol, step_index):
+    def _start_go_to_step(self, protocol, step_index, *, step_list_revision):
         in_session.depth = getattr(in_session, 'depth', 0) + 1
         try:
-            return real_go(self, protocol, step_index)
+            return real_go(self, protocol, step_index, step_list_revision=step_list_revision)
         finally:
             in_session.depth -= 1
 

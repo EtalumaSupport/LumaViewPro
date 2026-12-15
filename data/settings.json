@@ -39,7 +39,6 @@
         "autofocus": false,
         "display_color": null,
         "illumination_ma": 5.0,
-        "frames_summed": 1,
         "gain_db": 1.0,
         "auto_gain": false,
         "exposure_ms": 2.0,
@@ -51,7 +50,6 @@
         "autofocus": false,
         "display_color": null,
         "illumination_ma": 50.0,
-        "frames_summed": 1,
         "gain_db": 1.0,
         "auto_gain": false,
         "exposure_ms": 5.0,
@@ -63,7 +61,6 @@
         "autofocus": false,
         "display_color": null,
         "illumination_ma": 50.0,
-        "frames_summed": 1,
         "gain_db": 1.0,
         "auto_gain": false,
         "exposure_ms": 30.0,
@@ -99,7 +96,6 @@
         "illumination_ma": 0.0,
         "frames_summed": 1,
         "gain_db": 10.0,
-        "auto_gain": false,
         "exposure_ms": 100.0,
         "acquire": null,
         "video_duration_s": 5,
@@ -169,15 +165,13 @@
     "auto_gain": {
         "target_fraction": {
             "transmitted": 0.3,
-            "fluorescence": 0.1,
-            "luminescence": 0.3
+            "fluorescence": 0.1
         },
         "min_gain_db": 0.0,
         "max_gain_db": 20.0,
         "max_exposure_ms": {
             "transmitted": 50.0,
-            "fluorescence": 200.0,
-            "luminescence": 1000.0
+            "fluorescence": 200.0
         }
     },
     "tiling_overlap_pct": 0.0,

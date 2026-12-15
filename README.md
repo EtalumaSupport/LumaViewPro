@@ -30,7 +30,7 @@ Every shipped Lumascope is supported, the Classics (LS460, LS560, LS620, LS720) 
 - **Simulate Mode** -- run without hardware using `python lumaviewpro.py --simulate`
 - **API** -- the scope driven from Python through a `ScopeSession`, or over REST, with or without the GUI
 
-The API is documented in `docs/`: [`api-guide.md`](docs/api-guide.md), the guide, whose map says which of its files under [`docs/guide/`](docs/guide) a task loads; [`api-reference.md`](docs/api-reference.md), every member, generated from the code; and [`api_examples/`](docs/api_examples), a script per task with its REST twin. Plugins: [`plugin-tutorial.md`](docs/plugin-tutorial.md). A program that uses the API imports it from one module, `lumascope` (`from lumascope import ScopeSession`), and is run with the Python the install scripts set up, from any folder.
+To start using the API, from installing it to your first program on a simulated or a real scope, read [`getting-started.md`](docs/guide/getting-started.md). The API is documented in `docs/`: [`api-guide.md`](docs/api-guide.md), the guide, whose map says which of its files under [`docs/guide/`](docs/guide) a task loads; [`api-reference.md`](docs/api-reference.md), every member, generated from the code; and [`api_examples/`](docs/api_examples), a script per task with its REST twin. Plugins: [`plugin-tutorial.md`](docs/plugin-tutorial.md). A program that uses the API imports it from one module, `lumascope` (`from lumascope import ScopeSession`), and is run with the Python the install scripts set up, from any folder.
 
 ## Getting Started
 
@@ -76,6 +76,16 @@ To report bugs or request features, please open an issue on [GitHub Issues](http
 
 ## Installation from Source
 
+### Get the Source
+
+**Download the ZIP (the easy way).** On [the GitHub page](https://github.com/EtalumaSupport/LumaViewPro), pick the branch (or a release on the [Releases](https://github.com/EtalumaSupport/LumaViewPro/releases) page), then **Code > Download ZIP**, and unzip it. The folder it unpacks to is named for what you downloaded: `LumaViewPro-main`, `LumaViewPro-dev-4.0.0`, or the release's tag. On Windows, Extract All puts it inside a folder of the same name; the LumaViewPro folder is the inner one, the one holding `lumaviewpro.py`. To update, download the new ZIP and install it the same way ([Updating](#updating)).
+
+**Or clone it with Git**, which updates with `git pull`:
+```bash
+git clone https://github.com/EtalumaSupport/LumaViewPro.git
+```
+(add `-b <branch>` for a branch other than `main`). Either way, the folder holding `lumaviewpro.py` is the LumaViewPro folder every command below runs in.
+
 ### Quick Install
 
 Install scripts are provided in the `scripts/` folder. They check your Python version, install all dependencies, and make the API (`lumascope`) importable by the Python they installed into:
@@ -103,11 +113,7 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
    - [Basler Pylon](https://docs.baslerweb.com/pylon-software-suite)
    - [IDS Peak](https://en.ids-imaging.com/ids-peak.html) (if using an IDS camera)
 
-3. **Download LumaViewPro**
-   - Download the ZIP from GitHub and extract it, or:
-   ```
-   git clone https://github.com/EtalumaSupport/LumaViewPro.git
-   ```
+3. **Get the source**, as a ZIP or with Git ([Get the Source](#get-the-source))
 
 4. **Install Python dependencies**
    - Open Command Prompt and navigate to the LumaViewPro folder:
@@ -141,10 +147,9 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
    - [Basler Pylon for macOS](https://docs.baslerweb.com/pylon-software-suite)
    - For an LS560, LS620 or LS720, nothing extra: the USB library comes with the Python requirements.
 
-3. **Download LumaViewPro**
+3. **Get the source**, as a ZIP or with Git ([Get the Source](#get-the-source)), and change to its folder:
    ```bash
-   git clone https://github.com/EtalumaSupport/LumaViewPro.git
-   cd LumaViewPro
+   cd LumaViewPro     # the folder holding lumaviewpro.py
    ```
 
 4. **Install Python dependencies**
@@ -193,10 +198,9 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
    - [Basler Pylon for Linux](https://docs.baslerweb.com/pylon-software-suite)
    - [IDS Peak for Linux](https://en.ids-imaging.com/ids-peak.html) (if using an IDS camera)
 
-3. **Download LumaViewPro**
+3. **Get the source**, as a ZIP or with Git ([Get the Source](#get-the-source)), and change to its folder:
    ```bash
-   git clone https://github.com/EtalumaSupport/LumaViewPro.git
-   cd LumaViewPro
+   cd LumaViewPro     # the folder holding lumaviewpro.py
    ```
 
 4. **Install Python dependencies**

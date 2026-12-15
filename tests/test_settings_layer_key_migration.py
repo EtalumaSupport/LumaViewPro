@@ -149,13 +149,13 @@ def test_old_shape_current_json_passes_per_layer_parity():
 def _a_file_in_every_old_name(tmp_dir):
     """A current.json an earlier release wrote, every renamed setting under its old path, each a value of its own.
 
-    Returns the fluorescence channel whose stimulation it holds.
+    Returns the fluorescence channel whose Sum and stimulation it holds.
     """
     current = settings_init.load_template(logging.getLogger(__name__), TEMPLATE)
     bf = current['BF']
-    for new in ('frames_summed', 'focus_z_um', 'video_duration_s'):
+    for new in ('focus_z_um', 'video_duration_s'):
         del bf[new]
-    bf.update(sum=3, focus=1234.5, video_config={'duration': 7, 'fps': 30})
+    bf.update(focus=1234.5, video_config={'duration': 7, 'fps': 30})
     lumi = current['Lumi']
     del lumi['composite_brightness_threshold_pct']
     lumi['composite_brightness_threshold'] = 35
@@ -166,6 +166,9 @@ def _a_file_in_every_old_name(tmp_dir):
         if isinstance(block, dict) and 'stim_enabled' in block
     )
     fluorescence = current[channel]
+    # Its Sum: transmitted light offers none.
+    del fluorescence['frames_summed']
+    fluorescence['sum'] = 3
     for new in (
         'stim_enabled',
         'stim_illumination_ma',
@@ -223,7 +226,8 @@ def test_a_file_holding_every_old_name_loads_under_the_new_names_with_its_values
 
     assert rejected is None
     bf = settings['BF']
-    assert (bf['frames_summed'], bf['focus_z_um'], bf['video_duration_s']) == (3, 1234.5, 7)
+    assert (bf['focus_z_um'], bf['video_duration_s']) == (1234.5, 7)
+    assert settings[channel]['frames_summed'] == 3
     assert settings['Lumi']['composite_brightness_threshold_pct'] == 35
     stimulation = {
         key: value for key, value in settings[channel].items() if key.startswith('stim_')
@@ -243,10 +247,10 @@ def test_a_file_holding_every_old_name_loads_under_the_new_names_with_its_values
     # Moved whole, so the retired wait and the retired single target are
     # retired under its new home; each kind of light takes the shipped target.
     assert settings['auto_gain'] == {
-        'target_fraction': {'transmitted': 0.3, 'fluorescence': 0.1, 'luminescence': 0.3},
+        'target_fraction': {'transmitted': 0.3, 'fluorescence': 0.1},
         'min_gain_db': 1.0,
         'max_gain_db': 12.0,
-        'max_exposure_ms': {'transmitted': 50.0, 'fluorescence': 300.0, 'luminescence': 1000.0},
+        'max_exposure_ms': {'transmitted': 50.0, 'fluorescence': 300.0},
     }
     assert settings['tiling_overlap_pct'] == 15.0
     # The retired label is repaired at its new path, not replaced by the shipped TIFF.
@@ -255,7 +259,7 @@ def test_a_file_holding_every_old_name_loads_under_the_new_names_with_its_values
     left = [
         path
         for path, holder, key in (
-            ('BF.sum', bf, 'sum'),
+            (f'{channel}.sum', settings[channel], 'sum'),
             ('BF.focus', bf, 'focus'),
             ('BF.video_config', bf, 'video_config'),
             (

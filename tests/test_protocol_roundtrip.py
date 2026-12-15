@@ -689,7 +689,8 @@ class TestExecuteSingleStep:
         assert completed, 'Video capture protocol did not complete'
 
     def test_sum_averaging(self, executor, scope, tmp_path):
-        steps = [_make_step(sum_count=3)]
+        # A fluorescence channel: transmitted light offers no sum.
+        steps = [_make_step(sum_count=3, color=LED1)]
         proto = _build_protocol(steps)
         completed, _ = _run_and_wait(executor, proto, tmp_path)
         assert completed, 'Sum averaging protocol did not complete'

@@ -47,7 +47,7 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.path_utils import read_installation_file, resolve_data_file
-from _lumascope.modules.api_surface import api_fields
+from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.closed_sets import member_of
 from _lumascope.modules.scope_capabilities import FrameSize
 
@@ -325,6 +325,7 @@ class ChannelIdentity:
     model: str | None
     model_named_by_board: bool
 
+    @api(in_process=True)
     def find(self, key_name: str) -> ChannelRecord | None:
         """Return the channel whose stable key name matches, else None.
 
@@ -334,6 +335,10 @@ class ChannelIdentity:
         Args:
             key_name: The channel's stable key name, such as ``'BF'`` or
                 ``'Ex488'``.
+
+        Returns:
+            ChannelRecord | None: The channel's record; None when no channel
+                of this scope has the name.
 
         Raises:
             Nothing.
@@ -445,6 +450,23 @@ class OldChannelName:
     name: str
     led_address: int
     stock_key: str
+
+
+CONTROL_OFF: Mapping[str, object] = types.MappingProxyType(
+    {'auto_gain': False, 'false_color': False, 'frames_summed': 1, 'stim_enabled': False}
+)
+"""Each control a channel may not offer, by its ``ChannelSettings`` field, and the value that is off.
+
+A channel's block does not carry a control the channel does not offer,
+and what it does is that control off: a reader of an absent one reads
+this value (``offered_or_off``). A stored or step value other than it is
+on, so a load that drops it says so. Sum is a count: off is one frame.
+"""
+
+
+def offered_or_off(block: Mapping[str, object], field: str) -> object:
+    """A channel block's ``field``, a control in ``CONTROL_OFF``: its value, or off when not offered."""
+    return block[field] if field in block else CONTROL_OFF[field]
 
 
 def refuse_unknown_channel(channel: object, argument: str = 'channel') -> None:

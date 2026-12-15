@@ -60,7 +60,7 @@ def _stack(session):
 
 def _update_a_middle_bf_slice(session, protocol, *, nudge_um=0.0):
     edited = int(_slices(protocol, 'BF').index[1])
-    session.go_to_step(protocol, edited)
+    session.go_to_step(protocol, edited, step_list_revision=protocol.step_list_revision)
     if nudge_um:
         session.scope.motion.move_xy_by(dx_um=nudge_um, dy_um=nudge_um)
     session.set_channel_settings('BF', exposure_ms=7.0)

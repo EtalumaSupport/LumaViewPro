@@ -11,6 +11,7 @@ wrote. Each source is put into its working state here and read back
 through the one record, with its count or progress, and gone once it ends.
 """
 
+import contextlib
 import pathlib
 import concurrent.futures
 import threading
@@ -499,12 +500,13 @@ def _still_read_at_each_summed_frame(session, also=None):
     return seen
 
 
+@contextlib.contextmanager
 def _still_session(tmp_path, sum_count):
-    from tests.test_manual_capture_member import _open_session, _settings
+    from tests.test_manual_capture_member import _open_session, _settings, _show_summing
 
-    settings = _settings(tmp_path)
-    settings['BF']['frames_summed'] = sum_count
-    return _open_session(settings)
+    with _open_session(_settings(tmp_path)) as session:
+        _show_summing(session, sum_count)
+        yield session
 
 
 def _read_as_the_still_is_shown(session, read):

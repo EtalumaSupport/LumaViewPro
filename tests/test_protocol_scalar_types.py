@@ -32,7 +32,6 @@ import datetime
 import numpy as np
 import pandas as pd
 
-from _lumascope.modules.config_helpers import find_nearest_step
 from _lumascope.modules.protocol import Protocol
 from tests.protocol_fixtures import protocol_from_file, protocol_of
 
@@ -158,7 +157,7 @@ class TestProtocolHandsOutPythonScalars:
         copied['Auto_Focus'] = False
         assert step['channel'] == 'BF'
 
-    def test_find_nearest_step_returns_a_python_int(self):
+    def test_nearest_step_index_returns_a_python_int(self):
         """The annotation says int; it used to return np.int64.
 
         The index is handed around as a step number, so a numpy one leaks
@@ -167,9 +166,9 @@ class TestProtocolHandsOutPythonScalars:
         protocol = _protocol_from_declared_schema(
             [_step_row(name='S1', x=0.0, y=0.0), _step_row(name='S2', x=10.0, y=10.0)]
         )
-        idx = find_nearest_step(x=9.0, y=9.0, protocol=protocol)
+        idx = protocol.nearest_step_index(x_mm=9.0, y_mm=9.0)
         assert idx == 1
-        assert type(idx) is int, f'find_nearest_step returned {type(idx).__name__}, not int.'
+        assert type(idx) is int, f'nearest_step_index returned {type(idx).__name__}, not int.'
 
     def test_the_frame_itself_keeps_its_dtypes(self):
         """steps() is for vectorised work and must NOT be coerced.

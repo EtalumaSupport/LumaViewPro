@@ -1862,6 +1862,7 @@ class PostProcessingAPI:
         )
         return GraphOptions(x_axes=tuple(x_axes), y_axes=tuple(y_axes), trendlines=trendlines)
 
+    @api(in_process=True)
     def draw_graph(
         self,
         results: FilePath | None,
@@ -1875,28 +1876,31 @@ class PostProcessingAPI:
     ) -> Figure:
         """The figure ``graph`` saves for the same arguments, for a GUI in this process to show.
 
-        With no *results*, or *x* or *y* None, it is the empty frame a
+        With no ``results``, or ``x`` or ``y`` None, it is the empty frame a
         graph shows before its axes are chosen.
 
         Args:
             results: The cell-count results file, or None for none yet.
             x: The column on the X axis, or None for none yet.
             y: The column on the Y axis, or None for none yet.
-            trendline: One of the kinds ``graph_options`` names for *x* and
-                *y*, or None for none.
-            x_label: The X axis's label; None labels it with *x*.
-            y_label: The Y axis's label; None labels it with *y*.
+            trendline: One of the kinds ``graph_options`` names for ``x`` and
+                ``y``, or None for none.
+            x_label: The X axis's label; None labels it with ``x``.
+            y_label: The Y axis's label; None labels it with ``y``.
             title: The graph's title; empty for none.
+
+        Returns:
+            Figure: The matplotlib figure, drawn and not saved.
 
         Raises:
             PathRefusedError: ``'path_not_found'``, nothing is at
-                *results*; ``'not_a_file'``, a folder is.
+                ``results``; ``'not_a_file'``, a folder is.
             PostProcessingRefusedError: ``'results_unreadable'``, the file
-                cannot be graphed; ``'axis_not_plottable'``, *x* or *y* is
+                cannot be graphed; ``'axis_not_plottable'``, ``x`` or ``y`` is
                 not a column that axis can take; ``'fit_impossible'``, the
-                values cannot give the *trendline*.
-            ArgumentRefusedError: ``'not_offered'``, the *trendline* is not
-                one *x* and *y* take, offering those they take.
+                values cannot give the ``trendline``.
+            ArgumentRefusedError: ``'not_offered'``, the ``trendline`` is not
+                one ``x`` and ``y`` take, offering those they take.
         """
         table = None if results is None else _results_table(results)
         return _figure(table, x, y, trendline, x_label, y_label, title)

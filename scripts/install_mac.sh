@@ -29,6 +29,15 @@ setup_fx2_usb() {
     fx2_driver_py 'from _lumascope.drivers.fx2driver import fx2_readiness_line; print(fx2_readiness_line())'
 }
 
+# A browser marks every file of a ZIP it downloaded as quarantined, and macOS
+# refuses to run a quarantined program Apple has not notarized: the
+# simulator's MicroPython runtimes, which a simulated scope runs, are such
+# programs. Running this script is the person's trust in the download, so it
+# clears the mark on them; a clone carries none, and this changes nothing there.
+trust_sim_runtimes() {
+    xattr -dr com.apple.quarantine "$PROJECT_DIR/src/_lumascope/drivers/sim_wire/runtime/darwin"
+}
+
 # The run scripts start LumaViewPro with this venv's Python. Both the new and
 # the updated venv write them, so a venv made by hand gets them too.
 write_run_scripts() {
@@ -139,6 +148,7 @@ if [ -f "$VENV_DIR/bin/python" ]; then
         "$VENV_DIR/bin/pip" install -r "$PROJECT_DIR/requirements.txt"
         "$VENV_DIR/bin/python" "$PROJECT_DIR/scripts/install_lumascope_pth.py"
         setup_fx2_usb
+        trust_sim_runtimes
         write_run_scripts
         echo ""
         echo "Update complete!"
@@ -158,6 +168,8 @@ echo "Installing dependencies..."
 "$VENV_DIR/bin/python" "$PROJECT_DIR/scripts/install_lumascope_pth.py"
 
 setup_fx2_usb
+
+trust_sim_runtimes
 
 write_run_scripts
 

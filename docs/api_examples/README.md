@@ -42,11 +42,12 @@ member is in [`api-reference.md`](../api-reference.md).
 A Python example needs LumaViewPro's source: it imports the API from
 `lumascope`.
 
-1. Get the source and run its install script, as the guide's
-   [Where it runs](../guide/python.md#where-it-runs) says; the Python it
+1. Get the source and run its install script, as
+   [Getting started](../guide/getting-started.md) says; the Python it
    installed into runs the examples.
 2. Open a terminal in the source folder, the one holding
-   `lumaviewpro.py`.
+   `lumaviewpro.py`
+   ([The LumaViewPro folder and its Python](../guide/getting-started.md#the-lumaviewpro-folder-and-its-python)).
 3. Run the example by its path, with the Python the script installed into,
    `venv/` in the source folder:
 
@@ -76,32 +77,26 @@ until it closes.
 
 ## Running a REST example
 
-A REST example runs only against a simulated server started from the source
+A REST example runs against a simulated server started from the source
 on a copy of its `data/` folder, never against LumaViewPro's own settings.
 Each example confirms the objective the simulator proposes and writes the
 settings it uses. On your own `data/`, a scope with no turret would then
 never be asked which objective is mounted, and its files would carry the
 default objective's scale, whatever is mounted. A copy keeps every write and capture out of your files.
+On a real scope, run `first_still` alone, once the objective LumaViewPro
+shows is the one mounted
+([A real scope](../guide/getting-started.md#5-a-real-scope)).
 
 You need LumaViewPro's source, installed as in [Running a Python
 example](#running-a-python-example), and `bash`, `curl` 7.82 or newer and
 [`jq`](https://jqlang.github.io/jq/). On Windows, run them in Git Bash (from
 [Git for Windows](https://gitforwindows.org)), which has `bash` and `curl`
 (install `jq` with `winget install jqlang.jq`), or in WSL with the source
-installed there. Run both steps below in the same one.
+installed there; in WSL, start the server in WSL too.
 
-1. Start the simulated server on a copy of `data/`. In the source
-   folder, the one holding `lumaviewpro.py`:
-
-   ```
-   mkdir -p /tmp/lvp-sim && cp -R data /tmp/lvp-sim/ && rm -f /tmp/lvp-sim/data/current.json
-   venv/bin/python -m lumascope.rest --simulate --installation /tmp/lvp-sim
-   ```
-
-   (`venv\Scripts\python` on Windows.) The copy has no `current.json`, so the
-   server comes up as a new install. The scope homes as it starts; once it
-   has, the server prints `LumaViewPro REST server:` and where it serves. It
-   serves until you press Ctrl-C.
+1. Start the simulated server on a copy of `data/`, as
+   [Getting started](../guide/getting-started.md#3-a-simulated-scope) says
+   for your platform. It serves until you press Ctrl-C.
 2. In another terminal, in a folder you can write to (`first_still.sh` and
    `scan.sh` download an image into it), run the example by its path:
 

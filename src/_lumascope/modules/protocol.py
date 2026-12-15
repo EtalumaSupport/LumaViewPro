@@ -27,6 +27,7 @@ from _lumascope.modules.exceptions import (
     ProtocolNotLoadedError,
     ProtocolNotSavedError,
     ProtocolRunRefusedError,
+    Quiet,
     Refusal,
     RefusalCause,
     SettingRefusedError,
@@ -42,7 +43,7 @@ from _lumascope.modules.finite_number import (
     refuse_unless_finite_number,
 )
 from _lumascope.modules.python_values import python_values
-from _lumascope.modules.channel_record import refuse_unknown_channel
+from _lumascope.modules.channel_record import CONTROL_OFF, refuse_unknown_channel
 from _lumascope.modules.request_fields import (
     key_path,
     refuse_unless_kind,
@@ -538,6 +539,29 @@ class StepNotFoundError(Refusal, ProtocolError):
         super().__init__(words)
         self.index = index
         self.num_steps = num_steps
+
+
+class StepListChangedError(Quiet, ProtocolError):
+    """A step named by its index against a list that has changed since: nothing was done.
+
+    Quiet: the change was the caller's own later edit (a Delete, an Add, a
+    reorder), which says where the person is now, so the press it outran is
+    logged and shown to nobody, as a superseded move is. A REST caller is
+    answered 409, and reads the list again.
+
+    Attributes:
+        reason: ``'step_list_changed'``.
+        index: The index the caller named.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'step_list_changed': RefusalCause.STATE}
+    title = 'Step List Changed'
+
+    def __init__(self, index: int):
+        super().__init__(
+            f'the step list changed after step {index + 1} was chosen; nothing was done.'
+        )
+        self.index = index
 
 
 class StepEditRefusedError(Refusal, ProtocolError):
@@ -1173,10 +1197,13 @@ _CHANNEL_SETTINGS_CELLS = (
     ('Sum', 'frames_summed', _int_cell),
 )
 
-# The switches among them, each a step column of the same name too: the
-# controls a channel may not offer (``Protocol.drop_controls_not_offered``).
-_SWITCH_CELLS = tuple(
-    (column, field) for column, field, cell in _CHANNEL_SETTINGS_CELLS if cell is _bool_cell
+# The Layer Settings columns among them, each a step column of the same
+# name too, with the value that is off
+# (``Protocol.drop_controls_not_offered``).
+_DROPPABLE_CELLS = tuple(
+    (column, field, CONTROL_OFF[field])
+    for column, field, _ in _CHANNEL_SETTINGS_CELLS
+    if field in CONTROL_OFF
 )
 
 
@@ -1716,7 +1743,7 @@ class Protocol:
             if runnable and key in self._config:
                 _refuse_unless_runnable(key, self._config[key])
 
-        # Cache for num_steps -- invalidated by _step_list_changed().
+        # Cache for num_steps -- invalidated by _changing_step_list().
         # num_steps was called 35x per step during real-HW protocol runs, so
         # caching len(self._config['steps']) is a measurable win (M14 follow-up).
         self._num_steps_cache: int | None = None
@@ -1899,10 +1926,11 @@ class Protocol:
 
         Not published: ``ScopeSession.load_protocol`` calls it once the file
         is read, with each channel's offered fields. Every protocol LVP has
-        written holds a False Color and an Auto Gain cell for every channel,
-        and an earlier release could save a transmitted step with False
-        Color on that nobody chose; the protocol still loads and runs, with
-        the control off. A step's cell becomes False, since a step's column
+        written holds a False Color, an Auto Gain and a Sum cell for every
+        channel, and an earlier release could save a transmitted step with
+        False Color on that nobody chose; the protocol still loads and
+        runs, with the control off. A step's cell becomes the control's off
+        value (``CONTROL_OFF``: False, or a Sum of 1), since a step's column
         holds a value and off is what its run does; a row's cell becomes
         blank, None, since an applied row leaves out a field its channel
         does not carry. A cell already off is left as it is.
@@ -1914,33 +1942,66 @@ class Protocol:
         Returns:
             ``(where, channel, column)`` for each control turned off:
             ``where`` the step's name or ``'Layer Settings'``, ``column``
-            the cell's (``'False_Color'``).
+            the cell's (``'False_Color'``, ``'Auto_Gain'``, ``'Sum'``).
         """
         dropped = []
         steps = self._config['steps']
-        for idx in steps.index:
-            channel = steps.at[idx, 'channel']
-            for column, field in _SWITCH_CELLS:
-                if channel in offered and field not in offered[channel] and steps.at[idx, column]:
-                    steps.at[idx, column] = False
-                    dropped.append((steps.at[idx, 'Name'], channel, column))
+        for idx, column, off in self._step_controls_not_offered(offered):
+            steps.at[idx, column] = off
+            dropped.append((steps.at[idx, 'Name'], steps.at[idx, 'channel'], column))
         rows = self._config.get('channel_settings') or {}
         for channel, row in rows.items():
             blanked = [
-                (column, field)
-                for column, field in _SWITCH_CELLS
+                (column, field, off)
+                for column, field, off in _DROPPABLE_CELLS
                 if channel in offered
                 and field not in offered[channel]
                 and getattr(row, field) is not None
             ]
             dropped.extend(
                 ('Layer Settings', channel, column)
-                for column, field in blanked
-                if getattr(row, field)
+                for column, field, off in blanked
+                if getattr(row, field) != off
             )
             if blanked:
-                rows[channel] = dataclasses.replace(row, **{field: None for _, field in blanked})
+                rows[channel] = dataclasses.replace(row, **{field: None for _, field, _ in blanked})
         return dropped
+
+    def steps_with_controls_not_offered(
+        self, offered: Mapping[str, Collection[str]]
+    ) -> list[tuple[str, str, str]]:
+        """Each step's control that is on where its channel does not offer it; the protocol is unchanged.
+
+        Not published: the run's door asks it (``ProtocolAPI.
+        refuse_controls_not_offered``) of a protocol that did not come
+        through ``ScopeSession.load_protocol``, whose drop would have turned
+        each one off (``drop_controls_not_offered``).
+
+        Args:
+            offered: As ``drop_controls_not_offered`` takes it.
+
+        Returns:
+            ``(step name, channel, column)`` for each, in step order.
+        """
+        steps = self._config['steps']
+        return [
+            (steps.at[idx, 'Name'], steps.at[idx, 'channel'], column)
+            for idx, column, _ in self._step_controls_not_offered(offered)
+        ]
+
+    def _step_controls_not_offered(
+        self, offered: Mapping[str, Collection[str]]
+    ) -> list[tuple[object, str, object]]:
+        """``(step index, column, off value)`` for each step's control on where its channel does not offer it."""
+        steps = self._config['steps']
+        return [
+            (idx, column, off)
+            for idx in steps.index
+            for column, field, off in _DROPPABLE_CELLS
+            if steps.at[idx, 'channel'] in offered
+            and field not in offered[steps.at[idx, 'channel']]
+            and steps.at[idx, column] != off
+        ]
 
     def _channel_settings_inferred_from_steps(self) -> dict[str, ChannelSettings]:
         """Each channel's record, typed, from its steps.
@@ -1973,6 +2034,7 @@ class Protocol:
             out[str(color)] = ChannelSettings(**fields)
         return out
 
+    @api(in_process=True)
     def copy_for_execution(self) -> 'Protocol':
         """Lightweight copy for protocol execution.
 
@@ -1983,6 +2045,12 @@ class Protocol:
         than copy.deepcopy() for large protocols with many steps. The copy
         answers the protocol's ``file_path``, which names the run, and always
         has unsaved changes.
+
+        Returns:
+            Protocol: The copy.
+
+        Raises:
+            Nothing.
         """
         new_config = dict(self._config)  # shallow copy of config dict
         if 'steps' in new_config:
@@ -2506,18 +2574,57 @@ class Protocol:
             return
         raise StepNotFoundError(idx, num_steps)
 
+    @api
     @property
     def step_list_revision(self) -> int:
         """A count that changes whenever the step list does, for a reader to tell it changed.
+
+        A member that names a step by its index takes the revision its caller
+        read the index against (``ScopeSession.start_go_to_step``), and
+        refuses one the list has moved past.
 
         Raises:
             Nothing.
         """
         return self._step_list_revision
 
-    def _step_list_changed(self) -> None:
-        self._num_steps_cache = None
+    @contextlib.contextmanager
+    def _changing_step_list(self) -> Iterator[None]:
+        """Hold one change of the step list: the revision moves before the change and after it.
+
+        A reader on another thread that reads the revision, then a step, then
+        the revision again sees one number twice only when no change ran
+        between: a change it caught part-way has moved the count on at least
+        one side (``step_row_at``). A count moved only after the change would
+        let a read land between the new list and its count.
+        """
         self._step_list_revision += 1
+        try:
+            yield
+        finally:
+            self._num_steps_cache = None
+            self._step_list_revision += 1
+
+    def step_row_at(self, step_index: int, *, revision: int) -> pd.Series:
+        """Step ``step_index``, as ``step_row`` answers it, from the list the caller read at ``revision``.
+
+        The one read of a step named by an index another thread chose: an
+        edit on the UI thread takes no lock against it, so the revision is
+        read on both sides of the step, and a change between, or under way,
+        refuses it.
+
+        Raises:
+            StepListChangedError: ``'step_list_changed'``, the list is no
+                longer the one at ``revision``, or a change of it is under way.
+            StepNotFoundError: ``step_index`` is not a step of this protocol.
+        """
+        # An odd count is a change under way (``_changing_step_list``).
+        if self._step_list_revision != revision or revision % 2:
+            raise StepListChangedError(step_index)
+        row = self.step_row(step_index=step_index)
+        if self._step_list_revision != revision:
+            raise StepListChangedError(step_index)
+        return row
 
     def _reorder_steps(self, order: Collection[int]) -> None:
         """Store the steps in ``order``, a permutation of their positions, and record the change.
@@ -2526,8 +2633,9 @@ class Protocol:
         when ``_set_steps`` stored it. The frame is renumbered 0..n-1, as
         ``_set_steps`` numbers it.
         """
-        self._config['steps'] = self._config['steps'].iloc[order].reset_index(drop=True)
-        self._step_list_changed()
+        reordered = self._config['steps'].iloc[order].reset_index(drop=True)
+        with self._changing_step_list():
+            self._config['steps'] = reordered
 
     def _set_steps(self, df: pd.DataFrame) -> None:
         """Assign the steps DataFrame and record that the step list changed.
@@ -2535,8 +2643,8 @@ class Protocol:
         All code paths that replace self._config['steps'] should go through
         this helper so the cache and the revision stay consistent; a
         reorder, which changes no cell, goes through ``_reorder_steps``. In-place
-        row mutations (e.g. delete_step's drop(inplace=True)) must call
-        _step_list_changed() explicitly.
+        row mutations (e.g. delete_step's drop(inplace=True)) must run inside
+        _changing_step_list() explicitly.
 
         A steps frame always carries the full column schema, at any row
         count. The expansions build their replacement with
@@ -2593,8 +2701,8 @@ class Protocol:
                     if column in df.columns
                 }
             ).reset_index(drop=True)
-        self._config['steps'] = df
-        self._step_list_changed()
+        with self._changing_step_list():
+            self._config['steps'] = df
 
     @classmethod
     def _typed_steps(cls, df: pd.DataFrame) -> pd.DataFrame:
@@ -2892,9 +3000,9 @@ class Protocol:
 
     def delete_step(self, step_index: int) -> None:
         self._refuse_unless_in_range(step_index)
-        self._config['steps'].drop(index=step_index, axis=0, inplace=True)
-        self._config['steps'].reset_index(drop=True, inplace=True)
-        self._step_list_changed()
+        with self._changing_step_list():
+            self._config['steps'].drop(index=step_index, axis=0, inplace=True)
+            self._config['steps'].reset_index(drop=True, inplace=True)
 
     def modify_labware(
         self,
@@ -3352,6 +3460,30 @@ class Protocol:
             Nothing.
         """
         return tuple(_step_record(row) for row in self._step_rows())
+
+    @api(reads=True)
+    def nearest_step_index(self, x_mm: float, y_mm: float) -> int | None:
+        """The index of the step nearest a point on the plate, as a right-click on the map asks.
+
+        A step with no X and Y is at no place on the plate, so it is never
+        the nearest.
+
+        Args:
+            x_mm: The point's plate X, in mm.
+            y_mm: The point's plate Y, in mm.
+
+        Returns:
+            The nearest step's index; None when no step has a place.
+
+        Raises:
+            Nothing.
+        """
+        placed = self._config['steps'][['X', 'Y']].dropna()
+        if placed.empty:
+            return None
+        # int(): idxmin answers a numpy integer, and the index is handed on
+        # as a step number that callers store, display and send on the wire.
+        return int(placed.sub([x_mm, y_mm]).pow(2).sum(axis=1).idxmin())
 
     def _step_rows(self) -> list[dict]:
         """Every step, in order, as a plain dict keyed by the steps table's columns.

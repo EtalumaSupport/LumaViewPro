@@ -911,7 +911,7 @@ class TestLedStateAtEnd:
 
 
 class TestSumAveraging:
-    """Protocol with sum/frame averaging > 1."""
+    """Protocol with sum/frame averaging > 1, on a fluorescence channel: transmitted light offers no sum."""
 
     def test_a_summed_step_spans_its_own_frames(self, executor, scope, tmp_path):
         """A step summing four frames takes four of the camera's frames from
@@ -926,7 +926,7 @@ class TestSumAveraging:
         own beside each summed one."""
         sum_count = 4
         protocol = _make_single_step_protocol(
-            color='BF', sum_count=sum_count, exposure=50.0, illumination=0.0
+            color=LED0, sum_count=sum_count, exposure=50.0, illumination=0.0
         )
         # The simulated camera's hand-over ordinal is the frame count the
         # claim is made in.
@@ -962,7 +962,9 @@ class TestSumAveraging:
         )
 
     def test_sum_4_completes(self, executor, scope, tmp_path):
-        protocol = _make_single_step_protocol(color='BF', sum_count=4)
+        protocol = _make_single_step_protocol(
+            color=LED0, sum_count=4, illumination=200.0, exposure=50.0
+        )
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 
@@ -1435,7 +1437,9 @@ class TestSumWithZStack:
     """Sum averaging combined with z-stack."""
 
     def test_3_slices_sum_4(self, executor, scope, tmp_path):
-        steps = _make_zstack_steps(num_slices=3, sum_count=4)
+        steps = _make_zstack_steps(
+            num_slices=3, color=LED0, sum_count=4, illumination_ma=200.0, exposure_ms=50.0
+        )
         protocol = _make_multi_step_protocol(steps)
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
@@ -1645,7 +1649,10 @@ class TestLargeSum:
     """Large sum count to stress frame averaging."""
 
     def test_sum_16_completes(self, executor, scope, tmp_path):
-        protocol = _make_single_step_protocol(color='BF', sum_count=16)
+        # Lit enough that no summed frame is dark and waited past.
+        protocol = _make_single_step_protocol(
+            color=LED0, sum_count=16, illumination=200.0, exposure=50.0
+        )
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 

@@ -269,7 +269,11 @@ def test_go_to_step_on_a_scope_whose_board_did_not_come_up_is_refused(make_sessi
     monkeypatch.setattr(session.scope, '_motion_driver', NullMotionBoard())
     protocol = _build_real_protocol([_make_single_step_protocol().step_row(step_index=0)])
 
-    refusal = _refused(lambda: session.start_go_to_step(protocol, 0))
+    refusal = _refused(
+        lambda: session.start_go_to_step(
+            protocol, 0, step_list_revision=protocol.step_list_revision
+        )
+    )
 
     assert (refusal.reason, refusal.missing) == ('not_connected', MissingPart(Part.MOTOR))
 
@@ -414,8 +418,9 @@ def test_a_z_stack_on_a_z_only_scope_returns_z_to_its_start(make_session, tmp_pa
 
 def test_go_to_step_on_a_z_only_scope_moves_z(make_session):
     session = make_session('LS820')
+    protocol = _protocol()
 
-    session.go_to_step(_protocol(), 0)
+    session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
 
     assert session.scope.motion.get_current_position('Z') == pytest.approx(3000.0, abs=1.0)
 
@@ -427,7 +432,7 @@ def test_go_to_step_on_a_manual_scope_moves_nothing_and_loads_the_layer(make_ses
         model, BF={'exposure_ms': protocol.step_row(step_index=0)['Exposure'] + 1.0}
     )
 
-    going = session.start_go_to_step(protocol, 0)
+    going = session.start_go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
     assert going.done() and going.result() is None
     assert session.channel_settings('BF').exposure_ms == protocol.step_row(step_index=0)['Exposure']
 

@@ -905,7 +905,30 @@ class ProtocolsAPI:
                 it means (``turret_slot_questions``).
             CatalogNameRefusedError: as ``stage_targets``.
         """
-        step = protocol.step_row(step_index=step_index)
+        return self.targets_of_step(
+            protocol,
+            step_index,
+            protocol.step_row(step_index=step_index),
+            stage_offset=stage_offset,
+        )
+
+    def targets_of_step(
+        self,
+        protocol: Protocol,
+        step_index: int,
+        step: pd.Series,
+        *,
+        stage_offset: StageOffset | None = None,
+    ) -> StepTargets:
+        """The motor targets of ``step``, step ``step_index`` of ``protocol`` as its caller read it.
+
+        ``step_targets``'s conversion, for a caller that holds its read of
+        the step (``ScopeSession.start_go_to_step``), so the targets are of
+        the row it read whatever the list holds by now.
+
+        Raises:
+            As ``step_targets``, but for ``StepNotFoundError``.
+        """
         # This step's own fields, not the protocol's frame: a run asks it at every step.
         lacking = [axis for axis in self._driven_axes() if step[axis] is None]
         if lacking:
@@ -1088,6 +1111,41 @@ class ProtocolsAPI:
                 'that has the channel.'
             ),
             missing=MissingPart(Part.CHANNEL, channel=missing[0]),
+        )
+
+    def refuse_controls_not_offered(self, protocol: Protocol) -> None:
+        """Refuse a protocol with a step that turns on a control its channel does not offer.
+
+        Auto-gain on luminescence, a Sum above 1 or False Color on
+        transmitted light: what a channel offers is what its block carries.
+        A protocol loaded through ``ScopeSession.load_protocol`` has each
+        one turned off and told; one read here (``load_protocol``) or built
+        in memory meets it only at the run's start, which asks this after
+        ``refuse_absent_channels``, so every channel named is this scope's.
+
+        A consult seam, not part of the L2 API surface: an L2 caller meets
+        this refusal at a run's start.
+
+        Raises:
+            ProtocolRunRefusedError: reason ``controls_not_offered``, naming the
+                steps, their channels and the controls.
+        """
+        channels = set(protocol.steps()['channel'])
+        offered = {channel: self._scope.read_setting(channel).keys() for channel in channels}
+        refused = protocol.steps_with_controls_not_offered(offered)
+        if not refused:
+            return
+        listed = common_utils.first_few(
+            [f'{name} ({channel} {column.replace("_", " ")})' for name, channel, column in refused],
+            separator=', ',
+        )
+        self._refuse(
+            reason='controls_not_offered',
+            message=(
+                f'{len(refused)} step control(s) are on where their channel does not offer '
+                f'them, so the protocol cannot be run: {listed}. Turn each off (a Sum of 1), '
+                'or open the protocol in LumaViewPro, which turns them off.'
+            ),
         )
 
     def refuse_unaddressable_objectives(self, objective_ids: Iterable[str]) -> None:

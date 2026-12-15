@@ -195,7 +195,7 @@ def _the_top_moved_by_hand(session, protocol):
     # Change, the one hand writer of a step: it rewrites the slice from the
     # live stage, so the stage stands on the top slice and is moved in Z.
     top = protocol.step_row(step_index=2)
-    session.go_to_step(protocol, 2)
+    session.go_to_step(protocol, 2, step_list_revision=protocol.step_list_revision)
     session.scope.motion.move_z(top['Z'] + 7.0)
     session.update_step(protocol, 2, channel=top['channel'])
     # The slice takes where the motor stopped, a step's fraction from the ask.

@@ -19,7 +19,7 @@ from __future__ import annotations
 import dataclasses
 import enum
 
-from _lumascope.modules.api_surface import api_fields
+from _lumascope.modules.api_surface import api, api_fields
 
 
 class WorkKind(enum.StrEnum):
@@ -147,10 +147,17 @@ class LiveWork:
     work: tuple[WorkItem, ...]
     lifecycle: SessionLifecycle
 
+    @api(in_process=True)
     def has(self, kind: WorkKind) -> bool:
         """Whether any item of the work is of ``kind``.
 
-        A reading of ``work``, kept off the API surface: a client reads the
-        items' kinds there.
+        Args:
+            kind: The kind of work asked about, such as ``WorkKind.HOME``.
+
+        Returns:
+            bool: True when an item of ``work`` is of ``kind``.
+
+        Raises:
+            Nothing.
         """
         return any(item.kind == kind for item in self.work)

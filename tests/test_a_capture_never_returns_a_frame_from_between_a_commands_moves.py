@@ -112,10 +112,14 @@ def test_going_to_a_step_on_another_objective_returns_no_frame_from_between_its_
     scope.motion.move_xy(x_um=23_000.0, y_um=24_000.0)
     scope.motion.move_z(2_500.0)
     session.add_step(protocol)
-    session.go_to_step(protocol, 0)
+    session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
     _load_the_host(monkeypatch, scope.motion)
 
-    moves, between = _between(scope, monkeypatch, lambda: session.go_to_step(protocol, 1))
+    moves, between = _between(
+        scope,
+        monkeypatch,
+        lambda: session.go_to_step(protocol, 1, step_list_revision=protocol.step_list_revision),
+    )
 
     assert moves == 5  # the park, the turret, X, Y and Z
     assert between == []

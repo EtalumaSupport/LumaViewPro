@@ -136,8 +136,8 @@ class ImageSettings(BoxLayout):
         filterset carrying only some channels (an Ex488-only unit) shows
         exactly what the unit has. A drawer is titled by its channel's label
         (``_drawer_title``) beside a swatch of its color, and has illumination controls where
-        the unit's row drives an LED. Its False Color and composite threshold
-        are shown where the API offers them
+        the unit's row drives an LED. Its Sum, auto-gain, False Color and
+        composite threshold are shown where the API offers them
         (``ScopeSession.channel_settings`` reads None for one it does not).
         """
         records = {record.key_name: record for record in identity.channels}
@@ -154,14 +154,11 @@ class ImageSettings(BoxLayout):
             drawer.title = _drawer_title(record)
             control = drawer.ids['control']
             control.illumination_support = bool(record.led_addresses)
-            # Luminescence is long and dim: its exposure sums frames, and
-            # the camera's auto gain is not offered for it.
-            luminescence = record.modality == channel_record.Modality.LUMINESCENCE
-            control.exposure_summing_support = luminescence
-            control.autogain_support = not luminescence
             # The controls the API offers the channel: a setting it does not
             # offer reads None.
             offered = session.channel_settings(channel)
+            control.exposure_summing_support = offered.frames_summed is not None
+            control.autogain_support = offered.auto_gain is not None
             control.false_color_support = offered.false_color is not None
             control.show_cbt = offered.composite_brightness_threshold_pct is not None
         self._shown_channels = frozenset(records)

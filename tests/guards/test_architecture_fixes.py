@@ -388,7 +388,7 @@ def _ui_except_counts():
 _UI_ANSWERER_CALL_PIN = {
     'ui/advanced_settings.py': 1,
     'ui/microscope_settings.py': 0,
-    'ui/ui_helpers.py': 1,
+    'ui/ui_helpers.py': 0,
 }
 
 # Every entry is a hardware write the GUI makes through the API's undispatched

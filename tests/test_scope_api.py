@@ -218,31 +218,6 @@ class TestGetLayerConfigs:
         assert set(configs['BF'].keys()) == expected_keys
 
 
-class TestFindNearestStep:
-    def test_returns_minus_one_for_none_protocol(self):
-        assert config_helpers.find_nearest_step(0, 0, None) == -1
-
-    def test_returns_minus_one_for_empty_protocol(self):
-        proto = MagicMock()
-        proto.num_steps = 0
-        assert config_helpers.find_nearest_step(0, 0, proto) == -1
-
-    def test_finds_nearest(self):
-        import pandas as pd
-
-        proto = MagicMock()
-        proto.num_steps = 3
-        proto.steps.return_value = pd.DataFrame(
-            {
-                'X': [0, 10, 20],
-                'Y': [0, 10, 20],
-            }
-        )
-        assert config_helpers.find_nearest_step(9, 11, proto) == 1
-        assert config_helpers.find_nearest_step(0, 0, proto) == 0
-        assert config_helpers.find_nearest_step(100, 100, proto) == 2
-
-
 class TestGetCurrentPlatePosition:
     def test_an_expected_motor_board_that_is_absent_is_refused(self):
         # The model has a motor controller and none answers: there is no

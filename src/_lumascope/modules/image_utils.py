@@ -3376,9 +3376,7 @@ def resolution_for_pixel_size(pixel_size_um: float, *, per_centimeter: bool = Tr
 _scale_bar_cache = {}
 
 
-def _compute_scale_bar_overlay(
-    height, width, dtype, is_color, objective, binning_size, significant_bits, pixel_size_um
-):
+def _compute_scale_bar_overlay(height, width, objective, pixel_size_um):
     """The scale bar's geometry for one frame shape: the box that bounds it and its mask there.
 
     Returns:
@@ -3447,36 +3445,39 @@ def _compute_scale_bar_overlay(
     y_end = height - 1 - scale_bar_bottom_offset
     y_start = y_end - scale_bar_thickness_pixels
 
-    # Render the bar+text geometry with a NONZERO sentinel, not the bar's real
-    # value. The mask below is built from nonzero canvas pixels; a black bar
-    # (value 0) drawn onto a zeroed canvas would leave the mask empty, so
-    # nothing would be written and a black bar would never appear. The real
-    # value (0 for black) is applied at the masked pixels in add_scale_bar.
-    sentinel = 255 if dtype == np.uint8 else (1 << significant_bits) - 1
-
-    if is_color:
-        canvas = np.zeros((height, width, 3), dtype=dtype)
-        canvas[y_start : y_end + 1, x_start : x_end + 1, :] = sentinel
-    else:
-        canvas = np.zeros((height, width), dtype=dtype)
-        canvas[y_start : y_end + 1, x_start : x_end + 1] = sentinel
+    # The geometry only, on its own canvas: the bar's real value (0 for a
+    # black bar) is written at the mask's pixels in add_scale_bar, so the
+    # canvas holds coverage, not a pixel value, and has no depth or colour.
+    canvas = np.zeros((height, width), dtype=np.uint8)
+    canvas[y_start : y_end + 1, x_start : x_end + 1] = 255
 
     # The text's baseline, above the bar.
-    text_x_pos = x_start
     text_y_pos = y_start - 5
-    font_scale = max(0.75, width / 2000)
     font_face = cv2.FONT_HERSHEY_SIMPLEX
     font_thickness = 1
 
     scale_bar_text = f'{scale_bar_length_um}um, {objective.magnification}x'
 
+    # Never smaller than the recording timestamp's text (add_timestamp's
+    # floor), whatever the binning: the label is sized to the frame, not to
+    # the bar, which binning shrinks with the frame until the label is a few
+    # pixels tall and unreadable once the window scales the frame up. It
+    # shrinks only where the frame cannot hold it; a font cannot draw
+    # shorter than one row, which ends the shrinking on a frame with no
+    # rows above the bar.
+    text_room_cols = width - 2 * scale_bar_right_offset
+    font_scale = max(0.75, width / 2000)
     while True:
-        text_size, _ = cv2.getTextSize(
+        (text_width, text_height), _ = cv2.getTextSize(
             text=scale_bar_text, fontFace=font_face, fontScale=font_scale, thickness=font_thickness
         )
-        if text_size[0] < scale_bar_length_pixels:
+        fits = text_width <= text_room_cols and text_height <= text_y_pos
+        if fits or text_height <= 1:
             break
         font_scale *= 0.75
+
+    # A label wider than its bar ends where the bar ends.
+    text_x_pos = min(x_start, x_end - text_width)
 
     cv2.putText(
         img=canvas,
@@ -3484,18 +3485,16 @@ def _compute_scale_bar_overlay(
         org=(text_x_pos, text_y_pos),
         fontFace=font_face,
         fontScale=font_scale,
-        color=(sentinel, sentinel, sentinel),
+        color=255,
         thickness=font_thickness,
         lineType=cv2.LINE_AA,
         bottomLeftOrigin=False,
     )
 
-    # Mask marks the bar+text geometry (nonzero sentinel pixels), so the value
-    # written in add_scale_bar can be anything -- including 0 for a black bar.
-    if is_color:
-        mask = np.any(canvas != 0, axis=2)
-    else:
-        mask = canvas != 0
+    # The pixels the text covers at least half. Every pixel the antialiased
+    # edge touches, at any coverage, written at the bar's full value adds
+    # about a pixel to each side of every stroke and closes up a small label.
+    mask = canvas >= 128
 
     rows = np.flatnonzero(mask.any(axis=1))
     cols = np.flatnonzero(mask.any(axis=0))
@@ -3553,39 +3552,18 @@ def add_scale_bar(
         return image
 
     dtype = image.dtype
-    is_color = is_color_image(image=image)
     significant_bits = summed_significant_bits(frames_summed, frame_bits)
 
-    cache_key = (
-        height,
-        width,
-        dtype,
-        is_color,
-        objective.focal_length_mm,
-        objective.magnification,
-        binning_size,
-        # The mask is drawn with this depth's full scale, and the text's
-        # antialiased edge enters it by that value, so two frames of the same
-        # dtype but different significant bits (12-bit single vs 16-bit
-        # summed) must not share a cached mask.
-        significant_bits,
-    )
+    # Exactly what the geometry reads: the frame's shape, the pixel size the
+    # bar's length comes from, and the magnification its label names.
+    cache_key = (height, width, pixel_size_um, objective.magnification)
 
     # The slot is read once: the display thread and a capture draw at once,
     # and a slot read again after another thread replaced it would hand this
     # frame another key's mask and box.
     cached = _scale_bar_cache
     if cached.get('key') != cache_key:
-        mask, box = _compute_scale_bar_overlay(
-            height,
-            width,
-            dtype,
-            is_color,
-            objective,
-            binning_size,
-            significant_bits,
-            pixel_size_um,
-        )
+        mask, box = _compute_scale_bar_overlay(height, width, objective, pixel_size_um)
         cached = {'key': cache_key, 'mask': mask, 'box': box}
         _scale_bar_cache = cached
 

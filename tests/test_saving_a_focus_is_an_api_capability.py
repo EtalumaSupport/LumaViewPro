@@ -86,7 +86,7 @@ class TestSaveFocus:
         protocol = _protocol_bf_bf_blue(session)
         _go_to_z(session, 5000)
 
-        saved = session.save_focus('BF')
+        saved = session.save_channel_focus('BF')
         session.add_step(protocol, channels=['BF'], after_step_index=0)
 
         assert saved == 5000.0
@@ -97,7 +97,7 @@ class TestSaveFocus:
         session.scope.motion._axis_state['Z'] = AxisState.UNKNOWN
 
         with pytest.raises(AxisStateUnknownError):
-            session.save_focus('BF')
+            session.save_channel_focus('BF')
 
         assert session.channel_settings('BF').focus_z_um == LAYER_FOCUS
 
@@ -135,11 +135,13 @@ class TestALayerThisScopeLacks:
     """A focus is saved for a layer of this scope; any other name is refused first."""
 
     @pytest.mark.parametrize('layer, refused, reason', NOT_ON_THIS_SCOPE)
-    def test_save_focus_is_refused_and_nothing_is_written(self, session, layer, refused, reason):
+    def test_save_channel_focus_is_refused_and_nothing_is_written(
+        self, session, layer, refused, reason
+    ):
         before = {k: v.get('focus') for k, v in session.settings.items() if isinstance(v, dict)}
 
         with pytest.raises(refused) as raised:
-            session.save_focus(layer)
+            session.save_channel_focus(layer)
         assert raised.value.reason == reason
 
         after = {k: v.get('focus') for k, v in session.settings.items() if isinstance(v, dict)}
@@ -166,9 +168,9 @@ class TestAScopeWithNoZ:
         yield built
         _shutdown(built)
 
-    def test_save_focus_is_refused_and_the_focus_is_kept(self, no_z):
+    def test_save_channel_focus_is_refused_and_the_focus_is_kept(self, no_z):
         with pytest.raises(ProtocolRunRefusedError) as refused:
-            no_z.save_focus('BF')
+            no_z.save_channel_focus('BF')
 
         assert refused.value.reason == 'positions_unreachable'
         assert no_z.channel_settings('BF').focus_z_um == LAYER_FOCUS

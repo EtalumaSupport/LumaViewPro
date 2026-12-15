@@ -104,7 +104,8 @@ overexposed. Set the gain and exposure by hand for such images.
 
 ### Adding frames together for a dim sample {#sec-sum}
 
-*[Luminescence]{.channel} channel only.*
+*Fluorescence channels and the [Luminescence]{.channel} channel only.* Not shown on a
+transmitted-light channel.
 
 [Sum]{.guilabel} adds several frames, each at the set exposure, into one
 image to collect more of a faint signal, 1 to 100 frames. Default: [1]{.default setting="channel_defaults.fluorescence.frames_summed Lumi.frames_summed"}, one frame.

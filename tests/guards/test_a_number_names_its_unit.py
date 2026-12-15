@@ -38,10 +38,10 @@ UNITS = Words(
 
 # A last word that says the number has no unit: counts, indices and ids,
 # positions in a grid, dimensionless values, pixel dimensions and pixel
-# statistics, codes, and the counts a record names by what was done.
+# statistics, codes, revisions, and the counts a record names by what was done.
 UNITLESS = Words(
     {
-        'count', 'index', 'id', 'seq', 'pid', 'port', 'address', 'code', 'status',
+        'count', 'index', 'id', 'seq', 'pid', 'port', 'address', 'code', 'status', 'revision',
         'slot', 'row', 'column', 'rows', 'columns',
         'fraction', 'ratio', 'magnification', 'aperture',
         'width', 'height', 'mean', 'median', 'minimum', 'maximum', 'deviation',

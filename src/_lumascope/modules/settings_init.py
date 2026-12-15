@@ -541,6 +541,11 @@ _RETIRED_PATHS = (
     # The switch for an FX2 LED byte trace kept for a question since
     # answered: the I2C write logs every byte the board is sent.
     'fx2_debug_wire_enabled',
+    # Luminescence's auto-gain target and exposure ceiling: a luminescence
+    # channel offers no auto-gain, so nothing arms with them. The ceiling's
+    # 1000 ms was past what a daA3840 1.1's auto-exposure takes.
+    'auto_gain.target_fraction.luminescence',
+    'auto_gain.max_exposure_ms.luminescence',
 )
 
 
@@ -1008,8 +1013,8 @@ def _drop_controls_not_offered(
     """Remove each channel field ``settings_dict`` stores that its channel's template block lacks.
 
     The template's channel blocks are the one statement of the controls a
-    channel offers (no False Color or stimulation on transmitted light),
-    and a write refuses a field its
+    channel offers (no auto-gain on luminescence, no Sum, False Color or
+    stimulation on transmitted light), and a write refuses a field its
     channel's block does not carry. An earlier release stored every control
     on every channel, so a file can still hold one; removed here, the
     stored block carries what the template's does, and "carried" has one
@@ -1017,9 +1022,11 @@ def _drop_controls_not_offered(
     may hold extra ones.
 
     Returns:
-        ``(path, saved, None)`` for each removed control that was on: what
-        the channel did changes, so it is told; one that was off goes
-        silently, since nothing does.
+        ``(path, saved, None)`` for each removed control that was on, a
+        value other than its off one (``channel_record.CONTROL_OFF``: False, or a
+        Sum of 1): what the channel did changes, so it is told; one that was
+        off goes silently, since nothing does, and so does a removed value
+        that is no control (a stimulation pulse's width).
 
     Raises:
         SettingRefusedError: ``'not_offered'``, ``handed`` and the dict
@@ -1031,6 +1038,7 @@ def _drop_controls_not_offered(
 
     from _lumascope.modules.common_utils import get_channels
     from _lumascope.modules.exceptions import SettingRefusedError
+    from _lumascope.modules.channel_record import CONTROL_OFF
     from _lumascope.modules.protocol import ChannelSettings
 
     fields = {field.name for field in dataclasses.fields(ChannelSettings)}
@@ -1051,7 +1059,7 @@ def _drop_controls_not_offered(
     told = []
     for channel, field in sorted(uncarried):
         saved = settings_dict[channel].pop(field)
-        if saved is True:
+        if field in CONTROL_OFF and saved != CONTROL_OFF[field]:
             told.append((f'{channel}.{field}', saved, None))
     return told
 

@@ -148,6 +148,7 @@ RUN_REFUSAL_REASONS = (
     'camera_range_unread',
     'capture_location_unusable',
     'channel_unknown',
+    'controls_not_offered',
     'disk_space_insufficient',
     'empty_protocol',
     'scope_held',
@@ -1705,6 +1706,9 @@ class SequencedCaptureRunner:
         # says. The load refuses it on the same rule; a protocol built in
         # memory meets it only here.
         self._scope.protocols.refuse_absent_channels(protocol)
+        # A control a step's channel does not offer has no arm or sum to run
+        # with; a protocol read below the Session reaches here with it on.
+        self._scope.protocols.refuse_controls_not_offered(protocol)
 
         # After the connection gate, so a motorized scope whose board fell
         # off is told it is disconnected rather than that it cannot move;

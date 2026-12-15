@@ -167,7 +167,8 @@ class ProtocolVideoStep:
             (``RunPlan.frame_sizing``), the run's sizing for the same reason.
         autogain_settings: The step's auto-gain settings, composed for its
             channel (``AutoGainSettings.for_channel``): its target and
-            exposure bounds, used when the step arms auto-gain.
+            exposure bounds, used when the step arms auto-gain; None for a
+            step that does not arm.
         events: The run's events; this step sends its ``video_progress``.
         aborted_event: The run's abort event; checked every wait tick.
         is_run_in_progress: Callable; False ends the step early.
@@ -217,7 +218,7 @@ class ProtocolVideoStep:
         video_sizing_fps: float | None,
         frame_sizing: FrameSizing,
         channel_colors: channel_record.ChannelColors,
-        autogain_settings: AutoGainSettings,
+        autogain_settings: AutoGainSettings | None,
         events: RunEvents,
         aborted_event: threading.Event,
         is_run_in_progress: Callable[[], bool],

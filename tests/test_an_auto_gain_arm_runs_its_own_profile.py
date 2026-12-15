@@ -5,11 +5,12 @@ A sparse fluorescence field reaches a bright mean only with its bright
 objects clipped, so each kind of light has its own target, stored under
 ``auto_gain.target_fraction``.
 
-Emitted light bleaches, so a fluorescence or luminescence arm moves gain
+Emitted light bleaches, so a fluorescence arm moves gain
 first (``MinimizeExposureTime``) with the class floor as the loop's lower
 exposure bound; transmitted light keeps exposure first (``MinimizeGain``)
 down to the sensor's shortest. The profile is the arm's, written on every
-arm, and nothing else chooses one.
+arm, and nothing else chooses one. Luminescence offers no auto-gain, so
+no arm is composed for it.
 """
 
 from __future__ import annotations
@@ -27,12 +28,10 @@ _RAW = AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0
 
 def test_a_channel_arm_takes_its_class_target_bounds_and_profile_and_a_raw_arm_keeps_minimize_gain():
     """From the shipped block: transmitted aims at 0.3, fluorescence at 0.1,
-    luminescence at 0.3, each with its own ceiling, floor and profile."""
+    each with its own ceiling, floor and profile."""
     assert _RAW.profile is AutoGainProfile.MINIMIZE_GAIN
     stored = complete_settings()['auto_gain']
-    arms = {
-        channel: AutoGainSettings.for_channel(channel, stored) for channel in ('BF', LED0, 'Lumi')
-    }
+    arms = {channel: AutoGainSettings.for_channel(channel, stored) for channel in ('BF', LED0)}
     composed = {
         channel: (arm.target_brightness, arm.max_exposure_ms, arm.min_exposure_ms, arm.profile)
         for channel, arm in arms.items()
@@ -40,7 +39,6 @@ def test_a_channel_arm_takes_its_class_target_bounds_and_profile_and_a_raw_arm_k
     assert composed == {
         'BF': (0.3, 50.0, 0.1, AutoGainProfile.MINIMIZE_GAIN),
         LED0: (0.1, 200.0, 1.0, AutoGainProfile.MINIMIZE_EXPOSURE),
-        'Lumi': (0.3, 1000.0, 1.0, AutoGainProfile.MINIMIZE_EXPOSURE),
     }
     assert {(arm.min_gain_db, arm.max_gain_db) for arm in arms.values()} == {(0.0, 20.0)}
 

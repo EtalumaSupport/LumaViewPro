@@ -119,11 +119,16 @@ def test_an_led_is_lit_and_darkened_by_its_channels_name_not_a_board_address(ses
     assert _lit(session) == []
 
 
+# A channel the LS850 lacks that offers every control acted on (Lumi offers
+# no auto-gain anywhere, so its write is refused for that first).
+_ABSENT_LAYER = 'Ex640'
+
+
 @pytest.mark.parametrize('member', ABSENT_MEMBERS)
 def test_a_layer_the_model_lacks_is_absent_hardware(session, member):
     with pytest.raises(HardwareCommandRefusedError) as refused:
-        NAME_MEMBERS[member](session, 'Lumi')
-    assert refused.value.missing == MissingPart(Part.CHANNEL, channel='Lumi')
+        NAME_MEMBERS[member](session, _ABSENT_LAYER)
+    assert refused.value.missing == MissingPart(Part.CHANNEL, channel=_ABSENT_LAYER)
     assert not session.manual_recording.is_busy
 
 

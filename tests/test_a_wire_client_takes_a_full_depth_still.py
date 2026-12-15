@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
 from tests.settings_fixtures import complete_settings
+from tests.stock_channels import LED0
 
 
 @pytest.fixture
@@ -98,6 +99,8 @@ def test_the_still_takes_every_argument_of_its_member_but_three(client):
 
 
 def test_a_summed_still_is_its_count_of_frames_at_the_depth_it_reaches(client, session):
+    # Taken under the channel the camera holds, one that sums.
+    session.show_channel(LED0)
     session.scope.camera.set_image_mode('12bit_scientific')
     session.scope.simulation.light_outside(40.0)
 

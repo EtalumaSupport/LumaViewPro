@@ -808,14 +808,18 @@ class ProtocolStepRunner:
         else:
             lease.apply(transition, ctx)
 
-    def _step_auto_gain_settings(self, step) -> AutoGainSettings:
-        """The auto-gain settings of ``step``'s own channel, from the stored block the run was prepared with.
+    def _step_auto_gain_settings(self, step) -> AutoGainSettings | None:
+        """The auto-gain settings of ``step``'s own channel, from the stored block the run was prepared with; None for a step that does not arm.
 
-        Composed for every step, so the step's arm, capture and recording
+        Composed for each step that arms, so its arm, capture and recording
         take its channel's target, ceiling, floor and profile, never another
         step's; the block rides the run plan, so a headless run honors an
-        installation's values too.
+        installation's values too. A step whose channel offers no auto-gain
+        (luminescence) never arms: the protocol's load turns its auto-gain
+        off, so it has no arm to compose.
         """
+        if not step['Auto_Gain']:
+            return None
         return AutoGainSettings.for_channel(step['channel'], self._p._auto_gain)
 
     def _apply_step_light(self, step) -> None:

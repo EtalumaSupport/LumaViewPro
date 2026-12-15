@@ -12,7 +12,7 @@ from ui.step_navigation import go_to_step
 from _lumascope.modules.coord_transformations import PlateLocation, PlateReach
 from _lumascope.modules.gui_request import run_unasked
 from _lumascope.modules.scope_parts import Board
-from ui.ui_helpers import find_nearest_step, move_to_plate_nearest, xy_gestures_offered
+from ui.ui_helpers import move_to_plate_nearest, xy_gestures_offered
 
 logger = logging.getLogger('LVP.ui.stage')
 
@@ -206,12 +206,9 @@ class Stage(Widget):
 
             elif touch.button == 'right':
                 logger.info(f'[Stage   ] Finding nearest step to {plate_x}, {plate_y}')
-                step_index = find_nearest_step(
-                    x=plate_x,
-                    y=plate_y,
-                    protocol=ctx.motion_settings.ids['protocol_settings_id']._protocol,
-                )
-                if step_index == -1:
+                protocol = ctx.motion_settings.ids['protocol_settings_id']._protocol
+                step_index = protocol.nearest_step_index(x_mm=plate_x, y_mm=plate_y)
+                if step_index is None:
                     gui_logger.button(
                         'STAGE_CLICK',
                         f'right plate=({plate_x:.2f},{plate_y:.2f}) step=none',
@@ -222,10 +219,7 @@ class Stage(Widget):
                     'STAGE_CLICK',
                     f'right plate=({plate_x:.2f},{plate_y:.2f}) step={step_index}',
                 )
-                go_to_step(
-                    protocol=ctx.motion_settings.ids['protocol_settings_id']._protocol,
-                    step_index=step_index,
-                )
+                go_to_step(protocol=protocol, step_index=step_index)
 
     def draw_labware(self, *args, full_redraw: bool = False):
         if self.parent is None:

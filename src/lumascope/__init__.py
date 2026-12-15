@@ -185,6 +185,7 @@ from _lumascope.modules.host_resources import (
     ProgramCpu,
 )
 from _lumascope.modules.image_mode import (
+    DepthAdvisories,
     ImageMode,
     OutputFormat,
 )
@@ -256,6 +257,7 @@ from _lumascope.modules.lumascope_api.illumination import (
 )
 from _lumascope.modules.lumascope_api.imaging import (
     DeliveredRate,
+    FrameHistogram,
     ImagingAPI,
     SlowCameraStop,
 )
@@ -346,6 +348,7 @@ from _lumascope.modules.protocol import (
     ProtocolScheduleRefusedError,
     ProtocolSizeAdvisory,
     StepEditRefusedError,
+    StepListChangedError,
     StepNotFoundError,
     StepRecord,
     VideoConfig,
@@ -517,6 +520,7 @@ __all__ = [
     'Credit',
     'DegradedOutput',
     'DeliveredRate',
+    'DepthAdvisories',
     'DiagnosticRefusedError',
     'DiagnosticsAPI',
     'DisconnectFailure',
@@ -538,6 +542,7 @@ __all__ = [
     'Frame',
     'FrameCaptured',
     'FrameDepthError',
+    'FrameHistogram',
     'FramePointPlate',
     'FrameRecord',
     'FrameRule',
@@ -711,6 +716,7 @@ __all__ = [
     'SteadyRule',
     'StepEditRefusedError',
     'StepFrames',
+    'StepListChangedError',
     'StepNotFoundError',
     'StepRecord',
     'StepStarted',

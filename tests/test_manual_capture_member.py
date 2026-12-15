@@ -88,6 +88,12 @@ def over_the_first_well(session) -> str:
     return label
 
 
+def _show_summing(session, frames_summed, **values):
+    """Show LED 0's channel, summing ``frames_summed`` frames: transmitted light offers no sum."""
+    session.set_channel_settings(LED0, frames_summed=frames_summed, **values)
+    session.show_channel(LED0)
+
+
 def _capture(session, **kwargs):
     return session.manual_capture.start_save_still(**kwargs).result(timeout=RESULT_TIMEOUT_S)
 
@@ -292,13 +298,13 @@ class TestOverlays:
         scaling against the per-frame depth refuses the frame."""
         settings = _settings(tmp_path)
         settings['image_mode'] = image_mode.ImageMode.SCIENTIFIC
-        settings['BF']['frames_summed'] = 3
         with _open_session(settings) as session:
+            _show_summing(session, 3)
             # At the sample: homing leaves Z at the floor, where the
             # simulated specimen is a defocused blur with no bright detail.
             sample_z = session.scope._camera_driver.get_nominal_focal_z()
             session.scope.motion.move_z(sample_z)
-            session.scope.illumination.led_on('BF', 200.0)
+            session.scope.illumination.led_on(LED0, 200.0)
             paths = _files(session, bullseye=True, crosshairs=True)
             peak = int(read_tiff_with_legacy_collapse(paths[0]).max())
 
@@ -312,7 +318,6 @@ class TestTheStillSendsItsSavedFrame:
     def test_a_summed_still_sends_the_frame_its_file_holds_once_its_file_is_written(self, tmp_path):
         settings = _settings(tmp_path)
         settings['image_mode'] = image_mode.ImageMode.SCIENTIFIC
-        settings['BF']['frames_summed'] = 3
         sent = []
 
         def _captured(captured):
@@ -328,6 +333,7 @@ class TestTheStillSendsItsSavedFrame:
             )
 
         with _open_session(settings) as session:
+            _show_summing(session, 3)
             (still,) = _capture(
                 session,
                 bullseye=False,
@@ -343,7 +349,7 @@ class TestTheStillSendsItsSavedFrame:
         assert (frames_summed, bits, channel) == (
             3,
             still.record.frame_significant_bits,
-            'BF',
+            LED0,
         )
 
     def test_a_handlers_raise_fails_nothing_and_is_reported_once(self, still_session, monkeypatch):
@@ -377,9 +383,8 @@ class TestASumIsTakenBackToBack:
         be under way when the still starts."""
         sum_count = 4
         settings = _settings(tmp_path)
-        settings['BF']['frames_summed'] = sum_count
-        settings['BF']['exposure_ms'] = 50.0
         with _open_session(settings) as session:
+            _show_summing(session, sum_count, exposure_ms=50.0)
             # The simulated camera's hand-over ordinal is the frame count
             # the claim is made in.
             camera = session.scope._camera_driver
@@ -434,9 +439,8 @@ class TestRefusalsAndFailures:
         is still running on the lane when its caller stops waiting; a second
         press then must not start a still beside it."""
         settings = _settings(tmp_path)
-        settings['BF']['frames_summed'] = 3
-        settings['BF']['exposure_ms'] = 400.0
         with _open_session(settings) as session:
+            _show_summing(session, 3, exposure_ms=400.0)
             body_running = threading.Event()
             original = session.manual_capture._capture_and_save
 
@@ -763,12 +767,12 @@ class TestTheObjectiveAStillStates:
         # frames, so the change, asked once the sum is under way, starts
         # before it ends: the case is a change during the still.
         settings['image_mode'] = image_mode.ImageMode.SCIENTIFIC
-        settings['BF']['frames_summed'] = 10
         with _open_session(settings) as session:
+            _show_summing(session, 10)
             capture = session.manual_capture
             # At the sample, where the two objectives draw different images.
             session.scope.motion.move_z(session.scope._camera_driver.get_nominal_focal_z())
-            session.scope.illumination.led_on('BF', 5.0)
+            session.scope.illumination.led_on(LED0, 200.0)
             references = {}
             for objective_id in ('10x Oly', '20x Oly'):
                 session.select_objective(objective_id)

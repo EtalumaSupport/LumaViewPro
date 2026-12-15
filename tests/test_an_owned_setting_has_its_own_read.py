@@ -149,7 +149,25 @@ def test_the_turret_map_answers_what_each_slot_reads(tmp_path):
     try:
         turreted.assign_turret_objective(2, '10x Oly')
         expected = {slot: turreted.turret_objective(slot) for slot in range(1, 5)}
-        assert turreted.scope.runtime_state.turret_config() == expected
+        assert turreted.turret_objectives == expected
+    finally:
+        _shutdown(turreted)
+
+
+def test_a_wire_client_reads_every_turret_slot_at_once(tmp_path):
+    turreted = ScopeSession.create(
+        complete_settings(live_folder=str(tmp_path), microscope='LS850T'), simulate=True
+    )
+    try:
+        turreted.assign_turret_objective(2, '10x Oly')
+        with TestClient(build_app(turreted)) as client:
+            answered = client.get('/api/v1/turret_objectives')
+        assert answered.status_code == 200, answered.text
+        # A JSON object's keys are strings: the slot numbers arrive as '1'-'4'.
+        assert answered.json() == {
+            str(slot): objective for slot, objective in turreted.turret_objectives.items()
+        }
+        assert answered.json()['2'] == '10x Oly'
     finally:
         _shutdown(turreted)
 
@@ -163,7 +181,7 @@ def test_the_turret_map_is_empty_on_a_scope_with_no_turret_and_the_stored_slots_
     settings['turret_objectives'] = dict.fromkeys(range(1, 5), '10x Oly')
     turretless = ScopeSession.create(settings, simulate=True)
     try:
-        assert turretless.scope.runtime_state.turret_config() == {}
+        assert turretless.turret_objectives == {}
         assert turretless.settings['turret_objectives'] == dict.fromkeys(range(1, 5), '10x Oly')
     finally:
         _shutdown(turretless)

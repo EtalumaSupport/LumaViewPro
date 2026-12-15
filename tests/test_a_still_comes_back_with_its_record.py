@@ -25,7 +25,7 @@ from _lumascope.modules.lumascope_api.frame_record import CapturedStill
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
-from tests.stock_channels import LED0
+from tests.stock_channels import LED0, LED1
 
 # Distinct from the simulated camera's default (10 ms, 1 dB) and from each
 # other, so a record of the wrong layer, or of no layer, cannot pass.
@@ -81,7 +81,8 @@ class TestTheStillIsHandedBackWithItsRecord:
     def test_its_depth_is_its_own_after_another_capture(self, session):
         """A sum's depth is the bits it can reach, and stays that after a
         single-frame capture replaces the scope's last-capture slots."""
-        summed = session.capture_still('BF', force_to_8bit=False, frames_summed=4)
+        session.show_channel(LED0)
+        summed = session.capture_still(LED0, force_to_8bit=False, frames_summed=4)
         session.scope.imaging.capture_still(force_to_8bit=False)
 
         bits = summed.record.frame_significant_bits
@@ -169,6 +170,7 @@ class TestTheStillIsRefusedBeforeAnythingIsCaptured:
     def test_another_led_lit_during_the_grab_is_refused(self, session, monkeypatch):
         """Lit between two summed frames: the frame the still hands back was
         lit by it, and its record says so."""
+        session.show_channel(LED0)
         lit = []
 
         def light_another(_progress):
@@ -176,7 +178,7 @@ class TestTheStillIsRefusedBeforeAnythingIsCaptured:
             # itself; the light is waited for so it is lit before the next frame.
             if not lit:
                 lighting = threading.Thread(
-                    target=lambda: lit.append(session.scope.illumination.led_on(LED0, 100.0))
+                    target=lambda: lit.append(session.scope.illumination.led_on(LED1, 100.0))
                 )
                 lighting.start()
                 lighting.join()
@@ -190,7 +192,7 @@ class TestTheStillIsRefusedBeforeAnythingIsCaptured:
             functools.partial(imaging.capture_still, sum_iteration_callback=light_another),
         )
         with pytest.raises(HardwareCommandRefusedError) as refused:
-            session.capture_still('BF', frames_summed=2)
+            session.capture_still(LED0, frames_summed=2)
 
         assert lit
         assert refused.value.reason == 'other_led_lit'

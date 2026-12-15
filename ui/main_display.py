@@ -7,6 +7,7 @@ extracted from lumaviewpro.py.
 import logging
 
 from kivy.clock import Clock
+from kivy.core.window import Window
 from kivy.metrics import dp
 from kivy.properties import BooleanProperty, NumericProperty
 
@@ -23,6 +24,9 @@ from ui.composite_capture import CompositeCapture
 
 logger = logging.getLogger('LVP.ui.main_display')
 
+# How long the camera toolbar stays shown after the mouse last moved.
+TOOLBAR_IDLE_S = 3.0
+
 
 class MainDisplay(CompositeCapture):  # i.e. global lumaview
     # The status line's height, along the bottom of the window: the live view,
@@ -34,6 +38,10 @@ class MainDisplay(CompositeCapture):  # i.e. global lumaview
     # Whether a press of STOP has anything to stop, as the Session answers
     # it (``something_to_stop``); the button is grayed while it is False.
     something_to_stop = BooleanProperty(False)
+    # Whether the camera toolbar is shown: it is drawn over the picture's
+    # bottom, where the scale bar and its label are, so it shows while the
+    # mouse moves and hides once it rests. A lit STOP shows regardless (kv).
+    toolbar_shown = BooleanProperty(True)
 
     def __init__(self, scope, **kwargs):
         # The scope is the session's, handed in. It goes on the widget
@@ -44,6 +52,61 @@ class MainDisplay(CompositeCapture):  # i.e. global lumaview
         # Manual recording lives in the session's ManualRecordingController;
         # this widget keeps only button wiring, the status poll, and titles.
         self._recording_poll = None
+        self._pointer_over_toolbar = False
+        self._toolbar_idle = Clock.create_trigger(self._toolbar_idle_ended, TOOLBAR_IDLE_S)
+        Window.bind(mouse_pos=self._pointer_moved, on_cursor_leave=self._pointer_left)
+        self._toolbar_idle()
+
+    def _pointer_moved(self, _window, pos):
+        self._pointer_over_toolbar = _under(self.ids['toolbar_id'], pos)
+        self._show_the_toolbar()
+
+    def _pointer_left(self, _window):
+        # The window sends no position once the pointer has left it, so the
+        # last one it sent would hold the toolbar shown for good.
+        self._pointer_over_toolbar = False
+
+    def _show_the_toolbar(self):
+        self.toolbar_shown = True
+        # A trigger already pending keeps its first deadline; the idle time
+        # counts from this move.
+        self._toolbar_idle.cancel()
+        self._toolbar_idle()
+
+    def _toolbar_idle_ended(self, _dt=None):
+        # Kept while the mouse is on it, and while a recording or a composite
+        # runs, since its button is the way to stop it; asked again a delay
+        # later, so no end-of-recording edge is needed.
+        recording = _app_ctx.ctx.session.manual_recording.is_recording
+        if self._pointer_over_toolbar or recording or self.composite_live():
+            self._toolbar_idle()
+            return
+        self.toolbar_shown = False
+
+    def on_toolbar_shown(self, _display, shown):
+        # Every control of the row but STOP, whose kv shows it while lit.
+        stop = self.ids['stop_button_id']
+        for control in self.ids['toolbar_id'].children:
+            if control is not stop:
+                control.opacity = 1 if shown else 0
+
+    def on_touch_down(self, touch):
+        """A touch shows the toolbar; a press on its hidden buttons does nothing else.
+
+        A see-through button still takes a press, so a press where the
+        hidden row is would act on a control nobody could see; a lit STOP is
+        shown, and its press goes through.
+        """
+        stop = self.ids['stop_button_id']
+        on_hidden_row = (
+            not self.toolbar_shown
+            and _under(self.ids['toolbar_id'], touch.pos)
+            and not (stop.opacity and _under(stop, touch.pos))
+        )
+        self._show_the_toolbar()
+        if on_hidden_row:
+            return True
+        return super().on_touch_down(touch)
 
     def cam_toggle(self):
         """Freeze the live picture, or unfreeze it.
@@ -208,3 +271,8 @@ class MainDisplay(CompositeCapture):  # i.e. global lumaview
             int((w - scale * w) / 2),
             self.status_line_height + int((h - scale * h) / 2),
         )
+
+
+def _under(widget, pos) -> bool:
+    """Whether the window point ``pos`` is on ``widget``."""
+    return widget.collide_point(*widget.to_widget(*pos))

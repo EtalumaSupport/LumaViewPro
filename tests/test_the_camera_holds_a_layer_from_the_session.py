@@ -92,26 +92,28 @@ class TestGoingToAStep:
     def test_each_go_ends_on_its_own_steps_layer(self, session):
         protocol, bf_idx, blue_idx = _two_step_protocol(session)
 
-        session.go_to_step(protocol, blue_idx)
+        session.go_to_step(protocol, blue_idx, step_list_revision=protocol.step_list_revision)
         assert _camera(session) == (_BLUE['exposure_ms'], _BLUE['gain_db'])
 
-        session.go_to_step(protocol, bf_idx)
+        session.go_to_step(protocol, bf_idx, step_list_revision=protocol.step_list_revision)
         assert _camera(session) == (_BF['exposure_ms'], _BF['gain_db'])
 
     def test_a_started_go_returns_with_the_camera_on_its_steps_layer(self, session):
         protocol, _bf_idx, blue_idx = _two_step_protocol(session)
 
-        going = session.start_go_to_step(protocol, blue_idx)
+        going = session.start_go_to_step(
+            protocol, blue_idx, step_list_revision=protocol.step_list_revision
+        )
 
         assert _camera(session) == (_BLUE['exposure_ms'], _BLUE['gain_db'])
         going.result(timeout=30)
 
     def test_a_repeat_after_another_layer_was_shown_shows_the_steps_layer(self, session):
         protocol, _bf_idx, blue_idx = _two_step_protocol(session)
-        session.go_to_step(protocol, blue_idx)
+        session.go_to_step(protocol, blue_idx, step_list_revision=protocol.step_list_revision)
         session.show_channel('BF')
 
-        session.go_to_step(protocol, blue_idx)
+        session.go_to_step(protocol, blue_idx, step_list_revision=protocol.step_list_revision)
 
         assert session.shown_channel.channel == LED0
         assert _camera(session) == (_BLUE['exposure_ms'], _BLUE['gain_db'])
@@ -121,7 +123,9 @@ class TestGoingToAStep:
         recording = session.manual_recording.start()
         try:
             with pytest.raises(HardwareCommandRefusedError) as refused:
-                session.go_to_step(protocol, blue_idx)
+                session.go_to_step(
+                    protocol, blue_idx, step_list_revision=protocol.step_list_revision
+                )
             assert (refused.value.reason, refused.value.holder) == (
                 'scope_held',
                 'recording',
@@ -143,7 +147,7 @@ class TestGoingToAStep:
         recording = session.manual_recording.start()
         try:
             with pytest.raises(HardwareCommandRefusedError) as refused:
-                session.go_to_step(protocol, bf_idx)
+                session.go_to_step(protocol, bf_idx, step_list_revision=protocol.step_list_revision)
             assert (refused.value.reason, refused.value.holder) == (
                 'scope_held',
                 'recording',
@@ -166,7 +170,7 @@ class TestGoingToAStep:
         session.set_channel_settings('BF', illumination_ma=step_ma + 10.0)
         recording = session.manual_recording.start()
         try:
-            session.go_to_step(protocol, bf_idx)
+            session.go_to_step(protocol, bf_idx, step_list_revision=protocol.step_list_revision)
             assert channel_reading(session.scope.illumination, 'BF').illumination_ma == step_ma
         finally:
             recording.stop()
@@ -184,8 +188,8 @@ class TestGoingToAStep:
         session.set_channel_settings(LED0, auto_gain=True)
         protocol, bf_idx, blue_idx = _two_step_protocol(session)
 
-        session.go_to_step(protocol, blue_idx)
-        session.go_to_step(protocol, bf_idx)
+        session.go_to_step(protocol, blue_idx, step_list_revision=protocol.step_list_revision)
+        session.go_to_step(protocol, bf_idx, step_list_revision=protocol.step_list_revision)
 
         assert _camera(session) == (_BF['exposure_ms'], _BF['gain_db'])
         assert session.scope.imaging._frame_validity.target('gain') == _BF['gain_db']

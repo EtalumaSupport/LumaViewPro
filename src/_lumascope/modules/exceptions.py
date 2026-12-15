@@ -422,16 +422,17 @@ class ProtocolStepsInvalidNotice(Notice, Exception):  # noqa: N818 -- a notice, 
 class ProtocolControlsNotOfferedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
     """A loaded protocol turned on controls its channels do not offer, each now off.
 
-    The protocol loads and runs with them off: False Color on transmitted
-    light. An earlier release saved a False Color cell for every channel,
-    and could save a transmitted step with False Color on that nobody
-    chose. The protocol reads as changed, so a save keeps it
-    so. The raiser passes the facts; the words are the type's.
+    The protocol loads and runs with them off: False Color and Sum on
+    transmitted light, auto-gain on luminescence. A Sum is off at one frame.
+    An earlier release saved each of those cells for every channel, and
+    could save a transmitted step with False Color on that nobody chose.
+    The protocol reads as changed, so a save keeps it so. The raiser passes
+    the facts; the words are the type's.
 
     Attributes:
         dropped: ``(where, channel, column)`` for each control turned off:
             the step's name or ``'Layer Settings'``, the channel, and the
-            column (``'False_Color'``).
+            column (``'False_Color'``, ``'Auto_Gain'``, ``'Sum'``).
     """
 
     title = 'Protocol Controls Turned Off'
@@ -2672,7 +2673,11 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             it at. ``'overlap_out_of_range'`` -- the tile overlap is outside
             0 to 50 percent. ``'values_out_of_range'`` -- channel settings the
             protocol would store hold values no channel setting takes; the
-            message names each.
+            message names each. ``'controls_not_offered'`` -- steps turn on a control
+            their channel does not offer (auto-gain on luminescence, a Sum
+            above 1 or False Color on transmitted light), in a protocol that
+            did not come through ``ScopeSession.load_protocol``, which turns
+            each off; the message names the steps and the controls.
         message: The sentence; the same text as the exception's message.
         holder: The kind of activity holding the scope (``AUTOFOCUS``
             for a sweep in flight), or None when the refusal is not holder-shaped
@@ -2760,6 +2765,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'focus_not_given': RefusalCause.REQUEST,
         'overlap_out_of_range': RefusalCause.REQUEST,
         'values_out_of_range': RefusalCause.REQUEST,
+        'controls_not_offered': RefusalCause.REQUEST,
     }
     same_fact_as = (
         PathRefusedError,
@@ -2816,6 +2822,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'focus_not_given': 'No Focus Given',
         'overlap_out_of_range': 'Tile Overlap Out of Range',
         'values_out_of_range': 'Protocol Values Out of Range',
+        'controls_not_offered': 'Protocol Controls Not Offered',
     }
 
     def __init__(
@@ -5077,7 +5084,11 @@ class ArgumentRefusedError(Refusal, ValueError):
             - ``'not_offered'`` -- a value of a closed set (a ``StrEnum``)
               that is not one of ``offered``: not a member, nor a member's
               plain string, or a member the taker does not take. Values
-              are exact: ``'off'`` is not ``'Off'``.
+              are exact: ``'off'`` is not ``'Off'``. Also a still's
+              ``frames_summed`` above 1 under a channel that does not sum
+              (``offered`` ``(1,)``), and an auto-gain arm composed for a
+              channel whose kind of light offers none (``offered``, the
+              channels that do).
             - ``'not_a_number'`` -- a number was needed and the value is
               not a finite one: NaN, an infinity, a ``bool`` or not a
               number at all. Every comparison with NaN is False, so a

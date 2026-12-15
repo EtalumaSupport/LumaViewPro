@@ -53,6 +53,7 @@ _UI_THREAD = {
     ('ui/channel_control.py', 'ChannelControl.__init__'): (2, _CONSTRUCTION),
     ('ui/channel_control.py', 'ChannelControl._bind_depth_hint'): (1, _CONSTRUCTION),
     ('ui/channel_control.py', 'ChannelControl._init_ui'): (1, _CONSTRUCTION),
+    ('ui/main_display.py', 'MainDisplay.__init__'): (1, _DEBOUNCE),
     ('ui/motion_settings.py', 'MotionSettings.__init__'): (1, _CONSTRUCTION),
     ('ui/motion_settings.py', 'MotionSettings._init_ui'): (1, _CONSTRUCTION),
     ('ui/post_processing.py', 'ZProjectionControls.__init__'): (1, _CONSTRUCTION),

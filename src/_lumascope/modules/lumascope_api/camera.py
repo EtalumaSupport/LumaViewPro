@@ -254,10 +254,26 @@ class AutoGainSettings:
         lock can say whether the exposure bottomed out of the usable range;
         and its profile, the axis the loop moves first. The gain limits are
         the block's, for every kind.
+
+        Raises:
+            ArgumentRefusedError: ``'not_offered'``, a channel whose kind of
+                light offers no auto-gain (luminescence); ``offered`` names
+                the release's channels that do.
         """
         import _lumascope.modules.config_helpers as config_helpers
 
         kind = config_helpers.ag_ae_channel_class(channel)
+        if kind not in config_helpers.AG_AE_PROFILE:
+            raise ArgumentRefusedError(
+                'not_offered',
+                argument='channel',
+                value=channel,
+                offered=tuple(
+                    name
+                    for name in common_utils.get_channels()
+                    if config_helpers.ag_ae_channel_class(name) in config_helpers.AG_AE_PROFILE
+                ),
+            )
         return cls(
             target_brightness=stored['target_fraction'][kind],
             min_gain_db=stored['min_gain_db'],
@@ -299,16 +315,18 @@ class ChannelCameraRequest:
     Attributes:
         gain_db: The channel's stored gain, in dB.
         exposure_ms: The channel's stored exposure, in ms.
-        auto_gain: Whether the channel's gain is set by auto-gain.
+        auto_gain: Whether the channel's gain is set by auto-gain; False
+            for a channel that offers none (luminescence).
         auto_gain_settings: The stored auto-gain settings with the
             channel's exposure ceiling and floor
-            (``AutoGainSettings.for_channel``).
+            (``AutoGainSettings.for_channel``); None exactly when the
+            channel offers no auto-gain, so it has no arm to compose.
     """
 
     gain_db: float
     exposure_ms: float
     auto_gain: bool
-    auto_gain_settings: AutoGainSettings
+    auto_gain_settings: AutoGainSettings | None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -3977,6 +3995,7 @@ class CameraAPI:
             raise CameraReadFailedError(_RANGE_UNREAD) from held
         return held
 
+    @api
     @property
     def known_setting_limits(self) -> CameraSettingLimits | None:
         """The camera's gain and exposure range when it is known; no camera read.
@@ -4865,14 +4884,18 @@ class CameraAPI:
         scope = self._scope
         scope.channel_identity.refuse_unless_on_scope(channel, member, then='be held')
         stored = _read_as_written(scope, channel, writing)
-        auto_gain_settings = AutoGainSettings.for_channel(
-            channel, _read_as_written(scope, 'auto_gain', writing)
-        )
+        # A channel whose block carries no auto-gain does not offer it: it
+        # never arms, so it has no arm to compose.
+        offers_auto_gain = 'auto_gain' in stored
         request = ChannelCameraRequest(
             gain_db=stored['gain_db'],
             exposure_ms=stored['exposure_ms'],
-            auto_gain=stored['auto_gain'],
-            auto_gain_settings=auto_gain_settings,
+            auto_gain=offers_auto_gain and stored['auto_gain'],
+            auto_gain_settings=(
+                AutoGainSettings.for_channel(channel, _read_as_written(scope, 'auto_gain', writing))
+                if offers_auto_gain
+                else None
+            ),
         )
         if request.auto_gain:
             _refuse_unless_auto_gain_settings(request.auto_gain_settings, 'auto_gain')

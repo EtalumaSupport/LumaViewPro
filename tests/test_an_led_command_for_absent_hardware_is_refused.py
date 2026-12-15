@@ -238,8 +238,13 @@ def test_go_to_step_after_disconnect_says_the_scope_is_disconnected(make_session
     session's close, as every write is."""
     session = make_session(model)
     session.scope.disconnect()
+    protocol = _protocol()
 
-    refusal = _refused(lambda: session.start_go_to_step(_protocol(), 0))
+    refusal = _refused(
+        lambda: session.start_go_to_step(
+            protocol, 0, step_list_revision=protocol.step_list_revision
+        )
+    )
 
     assert refusal.reason == 'scope_disconnected'
 
@@ -303,12 +308,17 @@ def test_go_to_step_without_the_board_moves_only_when_its_preview_is_dark(
     scope = session.scope
     _remove_board(monkeypatch, scope)
     before = scope.motion.get_current_position('Z')
+    protocol = _protocol()
 
     if moves:
-        session.go_to_step(_protocol(), 0)
+        session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
         assert scope.motion.get_current_position('Z') == pytest.approx(3000.0, abs=1.0)
     else:
-        refusal = _refused(lambda: session.start_go_to_step(_protocol(), 0))
+        refusal = _refused(
+            lambda: session.start_go_to_step(
+                protocol, 0, step_list_revision=protocol.step_list_revision
+            )
+        )
         assert (refusal.reason, refusal.missing) == ('not_connected', MissingPart(Part.LED))
         assert scope.motion.get_current_position('Z') == before
 

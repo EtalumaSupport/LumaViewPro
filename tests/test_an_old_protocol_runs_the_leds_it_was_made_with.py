@@ -109,7 +109,7 @@ def _lit_by_going_to_each_step(session, protocol) -> list[int]:
     session.set_setting('protocol_led_on', True)
     lit = []
     for index in range(protocol.num_steps):
-        session.go_to_step(protocol, index)
+        session.go_to_step(protocol, index, step_list_revision=protocol.step_list_revision)
         lit.extend(
             r.address for r in session.scope.illumination.led_states if r.state.name == 'LIT'
         )

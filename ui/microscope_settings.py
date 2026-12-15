@@ -288,13 +288,10 @@ class MicroscopeSettings(BoxLayout, SettingControls):
         """
         if 'binning_depth_hint_row' not in self.ids:
             return
-        scope_display = getattr(_app_ctx.ctx, 'scope_display', None)
-        if scope_display is None:
-            return
-        binning_size = self._ui_binning_size()
-        self.binning_depth_hint_active = image_mode.depth_truncation_warning_active(
-            binning_size, scope_display.image_mode
-        )
+        session = _app_ctx.ctx.session
+        self.binning_depth_hint_active = session.depth_advisories(
+            session.shown_channel.channel
+        ).binning
         gui_logger.display('BINNING_DEPTH_HINT', self.binning_depth_hint_active)
 
     # Drives the JPG depth hint row: the API's predicate, rendered.
@@ -302,14 +299,8 @@ class MicroscopeSettings(BoxLayout, SettingControls):
 
     def _refresh_jpg_depth_hint(self):
         """Show the JPG depth hint when a full-depth mode is paired with a JPG output."""
-        settings = _app_ctx.ctx.settings
-        self.jpg_depth_hint_active = image_mode.jpg_depth_warning_active(
-            settings['image_mode'],
-            (
-                settings['image_output_format']['live'],
-                settings['image_output_format']['run'],
-            ),
-        )
+        session = _app_ctx.ctx.session
+        self.jpg_depth_hint_active = session.depth_advisories(session.shown_channel.channel).jpg
         gui_logger.display('JPG_DEPTH_HINT', self.jpg_depth_hint_active)
 
     def select_image_mode(self):

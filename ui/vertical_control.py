@@ -305,7 +305,7 @@ class VerticalControl(BoxLayout):
         ctx = _app_ctx.ctx
         turret = ctx.scope.motion.turret_status
         slot = turret.slot if turret is not None else None
-        for position, assigned in ctx.scope.runtime_state.turret_config().items():
+        for position, assigned in ctx.session.turret_objectives.items():
             button = self.ids[f'turret_pos_{position}_btn']
             button.state = 'down' if position == slot else 'normal'
             # A name outside the catalogue is shown as assigned, because it
@@ -326,7 +326,7 @@ class VerticalControl(BoxLayout):
             # The turret row is shown only on a scope that has one.
             slots = ' '.join(
                 f'{position}={self.ids[f"turret_pos_{position}_btn"].text}'
-                for position in ctx.scope.runtime_state.turret_config()
+                for position in ctx.session.turret_objectives
             )
             shown += f' slot={slot} turret=[{slots}]'
         gui_logger.display('OBJECTIVE', shown)

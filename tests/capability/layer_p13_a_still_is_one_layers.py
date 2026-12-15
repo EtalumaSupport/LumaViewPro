@@ -68,7 +68,9 @@ def judge(session, label, path, expect=None):
     )
     if expect is not None:
         check(f'{label}: named {expect}', channel == expect, f'named {channel}')
-    if stored['auto_gain']:
+    # Read through the session: a channel that offers no auto-gain
+    # (luminescence) carries none in its block, and reads None.
+    if session.channel_settings(channel).auto_gain:
         void(f'{label}: exposure and gain are the layer stored', False, f'{channel} auto-gain on')
     else:
         check(
@@ -131,7 +133,7 @@ def body(session, runner):
         judge(session, 'run then still', _still(session), expect=fluor)
 
         # 2. A go-to, then a still.
-        session.go_to_step(here, at_here['BF'])
+        session.go_to_step(here, at_here['BF'], step_list_revision=here.step_list_revision)
         judge(session, 'go-to then still', _still(session), expect='BF')
 
         # 3. A typed value, then a still.
@@ -155,13 +157,17 @@ def body(session, runner):
                 if n % 2 == 0
                 else ((there, at_there), (here, at_here))
             )
-            session.go_to_step(start, start_steps['BF'])
+            session.go_to_step(
+                start, start_steps['BF'], step_list_revision=start.step_list_revision
+            )
             ended = threading.Event()
             failure = []
 
             def go(protocol=protocol, idx=steps[fluor], failure=failure, ended=ended):
                 try:
-                    session.start_go_to_step(protocol, idx).result(timeout=60)
+                    session.start_go_to_step(
+                        protocol, idx, step_list_revision=protocol.step_list_revision
+                    ).result(timeout=60)
                 except BaseException as e:
                     failure.append(e)
                 finally:

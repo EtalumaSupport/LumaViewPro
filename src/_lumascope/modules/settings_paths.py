@@ -38,8 +38,8 @@ from _lumascope.modules.image_mode import (
     RecordingFormat,
 )
 from _lumascope.lib.real_numbers import is_count, is_finite_number, is_integer_number
-from _lumascope.modules.channel_record import Modality, parse_display_color
-from _lumascope.modules.config_helpers import DEFAULT_AG_AE_MIN_EXPOSURE_MS
+from _lumascope.modules.channel_record import parse_display_color
+from _lumascope.modules.config_helpers import AG_AE_PROFILE, DEFAULT_AG_AE_MIN_EXPOSURE_MS
 from _lumascope.modules.lumascope_api._constants import (
     ACCELERATION_PCT_MAX,
     ACCELERATION_PCT_MIN,
@@ -278,10 +278,6 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
         'channel neither transmitted nor luminescence, as a fraction of full scale, in the '
         'live view and in a run alike.'
     ),
-    'auto_gain.target_fraction.luminescence': (
-        'The brightness auto-gain drives a frame to on a luminescence channel, as a fraction '
-        'of full scale, in the live view and in a run alike.'
-    ),
     'auto_gain.min_gain_db': (
         'The lowest gain auto-gain may set, in dB, in the live view and in a run alike.'
     ),
@@ -349,9 +345,6 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
     'auto_gain.max_exposure_ms.fluorescence': (
         'The longest exposure auto-gain may set on a fluorescence channel, and on any channel '
         'neither transmitted nor luminescence, in ms.'
-    ),
-    'auto_gain.max_exposure_ms.luminescence': (
-        'The longest exposure auto-gain may set on a luminescence channel, in ms.'
     ),
     'tiling_overlap_pct': (
         'How much neighboring tiles overlap when a protocol is tiled, in percent of a field.'
@@ -684,9 +677,11 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
     'capture_shown_s': functools.partial(_refuse_outside, limits=CAPTURE_SHOWN_S_RANGE, whole=True),
     'zstack.step_size_um': _NON_NEGATIVE,
     'zstack.range_um': _NON_NEGATIVE,
+    # By the kinds of light that arm (``AG_AE_PROFILE``'s): a luminescence
+    # channel offers no auto-gain, so it has no target or ceiling.
     **{
         f'auto_gain.target_fraction.{modality}': refuse_outside_target_fraction
-        for modality in Modality
+        for modality in AG_AE_PROFILE
     },
     'auto_gain.min_gain_db': _NON_NEGATIVE,
     'auto_gain.max_gain_db': _NON_NEGATIVE,
@@ -700,6 +695,7 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
             _refuse_below, floor=floor_ms, inclusive=True
         )
         for modality, floor_ms in DEFAULT_AG_AE_MIN_EXPOSURE_MS.items()
+        if modality in AG_AE_PROFILE
     },
     # None is a channel that acquires nothing.
     '*.acquire': functools.partial(

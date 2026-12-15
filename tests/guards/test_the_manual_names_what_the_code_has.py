@@ -20,6 +20,9 @@ A default or a range the prose quotes is marked too, naming its setting:
 ``[90]{.default setting="jpg_quality"}``,
 ``[1 to 100]{.range setting="jpg_quality"}``. A default is checked against
 the shipped template, a range against the setting's rule in ``_RANGES``.
+A line the startup resources notice is told past is marked with what it
+measures: ``[4 GB]{.limit of="memory"}``; it is checked by asking the
+notice's judge at the line and just past it.
 
 Not checked: a label the UI builds by f-string (other than the drawers'),
 a control whose behaviour changes under the same name, a slider's span (a
@@ -30,13 +33,16 @@ behaviour changes at each manual session's start.
 """
 
 import ast
+import dataclasses
 import fnmatch
 import json
+import pathlib
 import re
 import urllib.parse
 
 from PIL import Image
 
+from _lumascope.modules import host_resources
 from _lumascope.modules.channel_record import load_scope_models
 from _lumascope.modules.exceptions import SettingRefusedError
 from _lumascope.modules.settings_paths import _RANGES
@@ -234,6 +240,82 @@ def test_every_marked_range_is_the_one_lvp_refuses_outside():
             if answers != expected:
                 wrong.append((page, text, path, answers))
     assert not wrong, f'ranges the manual states that the settings rules do not hold: {wrong}'
+
+
+_LIMIT_MARK = re.compile(r'\[([^\[\]]+)\]\{\.limit of="([^"]+)"\}')
+_GB = 2**30
+
+# A PC with room to spare: the notice's judge finds nothing past a line.
+_ROOMY = host_resources.HostReading(
+    ram_available_bytes=16 * _GB,
+    live_folder=pathlib.Path('/data'),
+    disk_free_bytes=500 * _GB,
+    cpu_pct=20.0,
+    programs=(),
+    unread_processes=0,
+    window_s=10.0,
+    drawing_gpu=None,
+    gpus=None,
+)
+
+
+def _busy(pct):
+    return (host_resources.ProgramCpu(name='other.exe', pid=1, cpu_pct=pct),)
+
+
+# What each limit measures: the stated figure as a reading, a reading just
+# past it, and whether the judge's notice counts that reading past its line.
+_LIMITS = {
+    'memory': (
+        lambda gb: {'ram_available_bytes': int(gb * _GB)},
+        lambda gb: {'ram_available_bytes': int(gb * _GB) - 1},
+        lambda notice: notice.ram_low,
+    ),
+    'save_drive': (
+        lambda gb: {'disk_free_bytes': int(gb * _GB)},
+        lambda gb: {'disk_free_bytes': int(gb * _GB) - 1},
+        lambda notice: notice.disk_low,
+    ),
+    'program_cpu': (
+        lambda pct: {'programs': _busy(pct)},
+        lambda pct: {'programs': _busy(pct + 0.1)},
+        lambda notice: bool(notice.busy),
+    ),
+}
+
+
+def _past(changed, counted):
+    """Whether the judge counts ``_ROOMY`` with ``changed`` past the line ``counted`` reads."""
+    notice = host_resources.judge(dataclasses.replace(_ROOMY, **changed))
+    return notice is not None and counted(notice)
+
+
+def test_every_marked_limit_is_the_line_the_resources_notice_is_told_past():
+    """A ``{.limit of="..."}`` states the line "This PC May Slow LumaViewPro"
+    is told past: memory or the save drive's free space under the stated GB,
+    another program over the stated share of the CPU. At the figure the
+    notice is not told for it; just past it, it is."""
+    pages = {page.name: page.read_text(encoding='utf-8') for page in _pages()}
+    marks = [
+        (name, text, of) for name, src in pages.items() for text, of in _LIMIT_MARK.findall(src)
+    ]
+    unread = [
+        name
+        for name, src in pages.items()
+        if len(re.findall(r'\{\.limit\b', src)) != len(_LIMIT_MARK.findall(src))
+    ]
+    assert not unread, f'pages with a {{.limit}} mark this guard cannot read: {unread}'
+    assert {of for _, _, of in marks} == set(_LIMITS), (
+        f'the manual marks limits {sorted({of for _, _, of in marks})}, '
+        f'the guard checks {sorted(_LIMITS)}'
+    )
+    wrong = []
+    for page, text, of in marks:
+        (figure,) = (float(n) for n in _NUMBER.findall(text))
+        at, past, counted = _LIMITS[of]
+        if _past(at(figure), counted) or not _past(past(figure), counted):
+            wrong.append((page, text, of))
+    assert not wrong, f'limits the manual states that the resources notice does not use: {wrong}'
 
 
 def test_every_marked_control_is_a_label_the_ui_shows():

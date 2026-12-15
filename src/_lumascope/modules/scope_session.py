@@ -51,7 +51,11 @@ from _lumascope.modules import (
     wall_time,
     windows_update,
 )
-from _lumascope.modules.channel_record import ChannelSliders, refuse_unknown_channel
+from _lumascope.modules.channel_record import (
+    ChannelSliders,
+    offered_or_off,
+    refuse_unknown_channel,
+)
 from _lumascope.modules.composition import COMPOSED_BY_CREATE, refuse_unless_composed
 from _lumascope.modules.activity_claim import (
     SCOPE_HOLDING_KINDS,
@@ -106,6 +110,11 @@ from _lumascope.modules.exceptions import (
     ValueClampedNotice,
 )
 from _lumascope.modules.host_resources import DrawingGpu, HostReading
+from _lumascope.modules.image_mode import (
+    DepthAdvisories,
+    depth_truncation_warning_active,
+    jpg_depth_warning_active,
+)
 from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.ui_queue import UiDispatcher
 from _lumascope.modules.keep_awake import KeepAwake
@@ -3341,9 +3350,9 @@ class ScopeSession:
 
         The protocol comes back with no unsaved changes, its file this one
         (``Protocol.has_unsaved_changes``, ``Protocol.file_path``), unless
-        it turned on a control its channel does not offer (False Color on
-        transmitted light): that control is
-        turned off and told once (``'protocol_controls_not_offered'``), and
+        it turned on a control its channel does not offer (False Color or
+        Sum on transmitted light, auto-gain on luminescence): that control
+        is turned off and told once (``'protocol_controls_not_offered'``), and
         the protocol reads as changed, so a save keeps it so.
 
         Args:
@@ -3479,7 +3488,7 @@ class ScopeSession:
         (not in ``common_utils.get_channels()``), or this scope does not have,
         is logged and dropped. A value for a control its channel does not
         offer is left out: the protocol's load turned it off
-        (``ProtocolAPI.load_protocol``).
+        (``load_protocol``).
 
         Every row is judged before any is stored, and is written as any
         channel write is: the shown channel's row is on the camera, and on
@@ -3650,6 +3659,38 @@ class ScopeSession:
             values['autofocus'] = False
         return ChannelSettings(**values)
 
+    @api(reads=True)
+    def depth_advisories(self, channel: str) -> DepthAdvisories:
+        """Which depth hints to show: summing or binning cut back to 8 bits, or a JPG of a deeper mode.
+
+        Read from what is stored and held, never from what a window shows:
+        ``channel``'s stored ``frames_summed``, the binning the camera holds
+        (``scope.camera.binning``; no binning hint while that is unknown),
+        the stored image mode, and the stored output formats for a still
+        and for a run. Only ``summing`` depends on ``channel``.
+
+        Args:
+            channel: The channel whose summing is read.
+
+        Returns:
+            The three hints, each True when it is to be shown.
+
+        Raises:
+            ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a channel.
+        """
+        refuse_unknown_channel(channel)
+        binning = self.scope.camera.binning
+        with self.settings_lock:
+            mode = self._settings['image_mode']
+            frames_summed = self._settings[channel].get('frames_summed')
+            formats = self._settings['image_output_format']
+            output_formats = (formats['live'], formats['run'])
+        return DepthAdvisories(
+            summing=depth_truncation_warning_active(frames_summed, mode),
+            binning=depth_truncation_warning_active(binning, mode),
+            jpg=jpg_depth_warning_active(mode, output_formats),
+        )
+
     @api(sets='channel_settings', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
     def set_channel_settings(
@@ -3723,9 +3764,9 @@ class ScopeSession:
                 stored auto-gain range has its minimum gain above its
                 maximum.
             SettingRefusedError: ``'not_offered'``, a field this channel
-                does not carry, a control it does not offer (False Color on
-                transmitted light), its read
-                None; ``'wrong_kind'`` or ``'out_of_range'``, a value
+                does not carry, a control it does not offer (False Color or
+                a Sum on transmitted light, auto-gain on luminescence), its
+                read None; ``'wrong_kind'`` or ``'out_of_range'``, a value
                 its setting does not take, a focus that is not finite among
                 them. The sentence names the field as it was passed
                 (``Ex405's composite_brightness_threshold_pct``); ``path``
@@ -3932,6 +3973,10 @@ class ScopeSession:
             frames_summed: How many frames are summed into the image; above
                 100, 100 are, the record's ``frames_summed`` says 100, and the
                 capture, once taken, reports one ``'value_clamped'`` notice.
+                Above 1 only under a channel that sums, the one named or, with
+                none named, the one the camera holds: fluorescence and
+                luminescence sum, transmitted light does not (its
+                ``channel_settings`` read ``frames_summed`` None).
             sum_delay_s: The wait, in seconds, between summed frames.
             exposed_after_call: True keeps only a frame exposed after this
                 call, for a caller that changed what the camera sees outside
@@ -3945,7 +3990,8 @@ class ScopeSession:
         Raises:
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a
                 channel; ``'out_of_range'``, ``frames_summed`` is not a whole number
-                of at least 1; ``'not_a_number'`` or ``'out_of_range'``, a time is not a wait
+                of at least 1; ``'not_offered'``, it is above 1 under a channel
+                that does not sum (``offered`` ``(1,)``); ``'not_a_number'`` or ``'out_of_range'``, a time is not a wait
                 from 0 to 30 days, or the wait for the capture
                 and every frame of its sum together is longer. Nothing is
                 captured.
@@ -4286,8 +4332,9 @@ class ScopeSession:
             label=label,
         )
 
+    @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def save_focus(self, channel: str) -> float:
+    def save_channel_focus(self, channel: str) -> float:
         """Save the live Z as ``channel``'s focus; no protocol step changes.
 
         The channel's focus is where New builds each of the channel's steps.
@@ -4314,7 +4361,7 @@ class ScopeSession:
                 could not be resolved. Nothing is written.
         """
         self.scope.channel_identity.refuse_unless_on_scope(
-            channel, 'save_focus', then='take a focus'
+            channel, 'save_channel_focus', then='take a focus'
         )
         z = self.scope.protocols.focus_z_um(then='save the focus')
         stored = self._store_channel_focus(channel, z)
@@ -4571,6 +4618,7 @@ class ScopeSession:
         refuse_waiting_on_ui_thread('go_to_channel_focus')
         self.start_go_to_channel_focus(channel).result()
 
+    @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def save_all_bookmarks(self) -> PlateLocation:
         """Save the live Z as the Z bookmark and as the focus of every channel this scope has.
@@ -4922,7 +4970,7 @@ class ScopeSession:
 
     @api(in_process=True, admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def go_to_step(self, protocol: 'Protocol', step_index: int) -> None:
+    def go_to_step(self, protocol: 'Protocol', step_index: int, *, step_list_revision: int) -> None:
         """Go to step ``step_index`` of ``protocol``; return once the camera holds the step's channel and the stage has arrived.
 
         What ``start_go_to_step`` does, then the started operation's
@@ -4933,8 +4981,12 @@ class ScopeSession:
         Args:
             protocol: The protocol whose step is gone to.
             step_index: The step gone to, counted from 0.
+            step_list_revision: ``protocol.step_list_revision`` as the caller
+                read it when it chose ``step_index``.
 
         Raises:
+            StepListChangedError: ``'step_list_changed'``, as
+                ``start_go_to_step``. Nothing changes.
             StepNotFoundError: as ``start_go_to_step``. Nothing changes.
             ProtocolRunRefusedError: ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'turret_slot_reassigned'``,
@@ -4975,11 +5027,13 @@ class ScopeSession:
                 ``'blocking_on_worker'``, called on a lane's worker. Nothing
                 was started.
         """
-        self._start_go_to_step(protocol, step_index, 'go_to_step').result()
+        self._start_go_to_step(protocol, step_index, step_list_revision, 'go_to_step').result()
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def start_go_to_step(self, protocol: 'Protocol', step_index: int) -> 'Operation[None]':
+    def start_go_to_step(
+        self, protocol: 'Protocol', step_index: int, *, step_list_revision: int
+    ) -> 'Operation[None]':
         """Start going to step ``step_index`` of ``protocol`` (the window's click on a step).
 
         Every refusal is asked before anything moves. Then one task on the
@@ -5019,11 +5073,22 @@ class ScopeSession:
         it is taken at the step's settings. It waits on the camera lane, so
         it is refused on the UI thread: call it from a worker.
 
+        The step is named by its index in the list the caller read: the
+        step is read once, as the call begins, against
+        ``step_list_revision``, and everything after goes to that step, so
+        an edit of the list made while this waits changes nothing it does.
+
         Args:
             protocol: The protocol whose step is gone to.
             step_index: The step gone to, counted from 0.
+            step_list_revision: ``protocol.step_list_revision`` as the caller
+                read it when it chose ``step_index``.
 
         Raises:
+            StepListChangedError: ``'step_list_changed'``, the step list has
+                changed since ``step_list_revision`` was read, or a change of
+                it is under way, so ``step_index`` may name another step; a
+                quiet outcome. Nothing changes.
             StepNotFoundError: ``step_index`` is not a step of ``protocol``.
                 Nothing changes.
             ProtocolRunRefusedError: ``'step_position_missing'``, the step
@@ -5091,25 +5156,29 @@ class ScopeSession:
         scope by then, or no STOP can be sent, nothing is sent and the
         raise goes on as it is.
         """
-        return self._start_go_to_step(protocol, step_index, 'start_go_to_step')
+        return self._start_go_to_step(protocol, step_index, step_list_revision, 'start_go_to_step')
 
-    def _start_go_to_step(self, protocol: 'Protocol', step_index: int, member: str) -> Operation:
+    def _start_go_to_step(
+        self, protocol: 'Protocol', step_index: int, step_list_revision: int, member: str
+    ) -> Operation:
         """``start_go_to_step``, its refusals naming ``member``: the one body of both go-to-step members."""
         refuse_waiting_on_ui_thread(member)
         # The lock below is held across waits on the motion and LED lanes, so
         # a lane's worker may not take it: it could wait on a holder that is
         # waiting on that worker.
         refuse_blocking_on_a_lane_worker(member)
-        # Read before the start, as the lanes read it: the step this call
-        # was made for, whatever the list holds once the lanes have run.
-        channel = protocol.step_row(step_index=step_index)['channel']
+        # The one read of the step, against the list the caller chose it
+        # from: an edit on the UI thread takes no lock against this worker,
+        # so every later use is of this row, whatever the list holds by then.
+        step = protocol.step_row_at(step_index, revision=step_list_revision)
+        channel = step['channel']
         # One go-to-step at a time, from its refusals to the camera's channel:
         # two interleaved across their lanes would leave the stage at one step
         # and the channel, the preview and the record at the other.
         with self._going_to_a_step, self._a_channel_change(channel, member):
             try:
                 with self.scope.motion.starting_together() as started:
-                    self._go_to_step_on_the_lanes(protocol, step_index, started)
+                    self._go_to_step_on_the_lanes(protocol, step_index, step, started)
                     self.apply_channel_camera(channel)
             except BaseException:
                 # The record the lane wrote names a step the stage did not reach.
@@ -5120,7 +5189,7 @@ class ScopeSession:
         return started[0]
 
     def _go_to_step_on_the_lanes(
-        self, protocol: 'Protocol', step_index: int, started: list[Operation]
+        self, protocol: 'Protocol', step_index: int, step, started: list[Operation]
     ) -> None:
         """Go to a step: its refusals, its moves on the motion lane, its channel and preview on the LED board's.
 
@@ -5132,12 +5201,10 @@ class ScopeSession:
             step_channel_values_refused,
         )
 
-        step = protocol.step_row(step_index=step_index)
-        # Converted here, from the step read above, so the lane moves to the
-        # step this call was made for whatever the list holds by then; the
+        # Converted from the step as the caller's call read it; the
         # conversion asks first whether the scope can put the step's
         # objective in the light path.
-        targets = self.scope.protocols.step_targets(protocol, step_index)
+        targets = self.scope.protocols.targets_of_step(protocol, step_index, step)
         self.scope.channel_identity.refuse_unless_on_scope(
             step['channel'], 'go_to_step', then='be gone to'
         )
@@ -5937,7 +6004,7 @@ class ScopeSession:
     def _a_bound_the_shown_camera_takes(self, path: str) -> bool:
         """Whether ``path`` is an auto-gain bound, which the camera takes while the shown channel is on auto-gain."""
         with self.settings_lock:
-            auto_gain = self._settings[self._shown_channel]['auto_gain']
+            auto_gain = offered_or_off(self._settings[self._shown_channel], 'auto_gain')
         return auto_gain and (path == 'auto_gain' or path.startswith('auto_gain.'))
 
     def _offered_fields(
@@ -5947,7 +6014,7 @@ class ScopeSession:
 
         A protocol step and a Layer Settings row hold a column for every
         control on every channel; the protocol's load turned each one its
-        channel does not offer off (``ProtocolAPI.load_protocol``), so
+        channel does not offer off (``load_protocol``), so
         leaving it out changes nothing the channel does. A caller naming
         its fields is refused one instead (``_refuse_fields_not_offered``).
         """
@@ -5967,7 +6034,8 @@ class ScopeSession:
         The channel's block is the statement of what it offers, the
         template's, which the load holds it to
         (``settings_init.prepare_loaded``): stimulation on a channel that
-        does not stimulate, False Color on transmitted light.
+        does not stimulate, False Color or a Sum on transmitted light,
+        auto-gain on luminescence.
 
         Raises:
             SettingRefusedError: ``'not_offered'``, naming the first such
@@ -8116,6 +8184,21 @@ class ScopeSession:
         self._refuse_without_a_turret('turret_objective')
         refuse_unless_turret_slot(slot)
         return self._settings['turret_objectives'][slot]
+
+    @api
+    @property
+    def turret_objectives(self) -> dict[int, str | None]:
+        """Every turret slot's objective at once: slot (1-4) to what ``turret_objective`` reads.
+
+        None for a slot that holds none. Empty on a scope with no turret
+        (``capabilities.has_turret``), where ``turret_objective`` refuses
+        every slot: a map of no slots is the answer, not a refusal. A copy:
+        changing it changes no assignment (``assign_turret_objective`` does).
+
+        Raises:
+            Nothing.
+        """
+        return self.scope.runtime_state.turret_config()
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write

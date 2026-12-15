@@ -245,6 +245,14 @@ Builder.load_string('''
         size_hint: None, None
         size: 100, 40
         pos: 140, 200
+    # A control shown only while the mouse moves, as the camera toolbar is.
+    Button:
+        id: restbtn
+        text: 'rest'
+        opacity: 0
+        size_hint: None, None
+        size: 100, 40
+        pos: 20, 100
     # A drawer's shape: what it draws at the top, its own background below.
     Widget:
         id: sheet
@@ -337,6 +345,13 @@ layers.ids.a.ids.go.bind(on_release=on('a'))
 layers.ids.b.ids.go.bind(on_release=on('b'))
 drawers.ids.hidden.bind(on_release=on('hidden'))
 ids.spin.bind(text=lambda s, t: hits.append('spin ' + t))
+# Shown by a move of the mouse, hidden again by its own press, as the
+# toolbar hides when the mouse rests: each later press or picture needs a move.
+Window.bind(mouse_pos=lambda *_: setattr(ids.restbtn, 'opacity', 1))
+def rest_pressed(*_):
+    hits.append('rest')
+    ids.restbtn.opacity = 0
+ids.restbtn.bind(on_release=rest_pressed)
 
 def field_focus(field, focused):
     if not focused:
@@ -609,6 +624,30 @@ def test_every_action_reaches_its_widget_as_a_touch_would(tmp_path):
     ]
     assert result['shots'] == [str(tmp_path / 'after.png')], result
     assert (tmp_path / 'after.png').is_file()
+
+
+def test_a_control_shown_only_while_the_mouse_moves_is_pressed_and_pictured(tmp_path):
+    """A person moves the mouse to a control before pressing it, so the walk does too.
+
+    The camera toolbar shows only while the mouse moves; a press or picture
+    of it with no move would find it hidden. The second press and the
+    picture find the mouse already on it, and still move it; a picture of
+    the whole window moves it too, so it shows the window as it is used.
+    """
+    result = _run(
+        tmp_path,
+        [
+            {'do': 'press', 'path': 'Panel/restbtn'},
+            {'do': 'press', 'path': 'Panel/restbtn'},
+            {'do': 'shot', 'name': 'rest', 'path': 'Panel/restbtn'},
+            {'do': 'press', 'path': 'Panel/restbtn'},
+            {'do': 'shot', 'name': 'window'},
+            {'do': 'read', 'path': 'Panel/restbtn', 'props': ['opacity']},
+        ],
+    )
+    assert result['outcome'] == 'done', result
+    assert result['hits'] == ['rest', 'rest', 'rest'], result
+    assert result['reads'][0]['props'] == {'opacity': 1}, result
 
 
 def test_a_choose_ends_once_the_chosen_path_has_reached_the_window(tmp_path):

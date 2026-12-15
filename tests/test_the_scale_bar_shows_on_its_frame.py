@@ -8,9 +8,12 @@ Bright is a mean at or above half the white the frame is shown at, which for a
 sum is one frame's white: a sum is rendered and recorded against it. A white
 bar is the frame's stored full scale, so it is full white in the file.
 
-A black bar is drawn too: the bar's geometry is masked with a nonzero
-sentinel, so a value of 0 still lands (an empty mask once left the black bar
-undrawn).
+A black bar is drawn too: the bar's geometry is a mask apart from its value,
+so a value of 0 still lands (an empty mask once left the black bar undrawn).
+
+The label is readable at any binning: never smaller than the recording
+timestamp's text unless the frame cannot hold it, and only the pixels its
+text covers at least half are written.
 
 Scale-bar rendering is pure numpy/cv2, so the draw's tests run without the
 Kivy app; they need a scale, which the scale_capabilities fixture supplies.
@@ -23,6 +26,7 @@ a run, a diagnostic, a home or a recording holds the scope.
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
 import pytest
 
@@ -60,11 +64,7 @@ def _add(image, *, frames_summed=1, frame_bits=8):
 
 
 def _bar_pixels(shape, dtype, *, frames_summed=1, frame_bits=8):
-    """Where the bar and its text land on such a frame: a white bar on a black one.
-
-    The text's antialiased edge enters the bar by the depth's full scale, so
-    the pixels are those of a frame of the same shape, type and depth.
-    """
+    """Where the bar and its text land on such a frame: a white bar on a black one."""
     black = np.zeros(shape, dtype=dtype)
     return _add(black, frames_summed=frames_summed, frame_bits=frame_bits) != 0
 
@@ -290,3 +290,133 @@ def test_a_window_is_given_the_bar_a_capture_of_its_frame_carries(sim_scope, ena
         assert not np.array_equal(pixels, frame.image), 'no bar was drawn'
     else:
         assert pixels is frame.image
+
+
+# The simulated LS850's frame at 20x: 1900 px unbinned, 474 at 4x4, where the
+# bar is 83 px. The label's text for it.
+_LS850_LABEL = '125.0um, 20x'
+# add_timestamp's font floor: the label is never drawn smaller.
+_TIMESTAMP_FONT = 0.75
+
+
+def _drawn_on_the_ls850_at_20x(sim_scope, shape, binning):
+    """Where the bar and its label land on a black 12-bit frame of ``shape`` at ``binning``."""
+    image_utils._scale_bar_cache = {}  # module-global cache; isolate each call
+    drawn = image_utils.add_scale_bar(
+        image=np.zeros(shape, dtype=np.uint16),
+        objective=objective('20x Oly'),
+        binning_size=binning,
+        frames_summed=1,
+        frame_bits=12,
+        capabilities=sim_scope.capabilities,
+    )
+    return drawn != 0
+
+
+def _bar_and_label(drawn):
+    """(the bar's columns, the label's pixels): the bar is the rows drawn widest, the label every row above them."""
+    widths = drawn.sum(axis=1)
+    bar_rows = np.flatnonzero(widths == widths.max())
+    return np.flatnonzero(drawn[bar_rows[0]]), drawn[: bar_rows[0]]
+
+
+def _cropped(pixels):
+    rows = np.flatnonzero(pixels.any(axis=1))
+    cols = np.flatnonzero(pixels.any(axis=0))
+    return pixels[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]
+
+
+def _the_font_draws(text, font_scale):
+    """``text`` as the font draws it at ``font_scale``: the pixels its antialiased strokes cover at least half."""
+    return _cropped(_drawn_from_column_2(text, font_scale))
+
+
+def _ink_starts_after_the_origin(text, font_scale):
+    """How many columns right of where the text is drawn from its first stroke lies (the glyph's left bearing)."""
+    return int(np.flatnonzero(_drawn_from_column_2(text, font_scale).any(axis=0))[0]) - 2
+
+
+def _drawn_from_column_2(text, font_scale):
+    (width, height), baseline = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, font_scale, 1)
+    canvas = np.zeros((height + baseline + 4, width + 4), dtype=np.uint8)
+    cv2.putText(
+        canvas, text, (2, height + 2), cv2.FONT_HERSHEY_SIMPLEX, font_scale, 255, 1, cv2.LINE_AA
+    )
+    return canvas >= 128
+
+
+def test_a_binned_frames_label_is_the_timestamps_size_with_strokes_as_the_font_draws_them(
+    sim_scope,
+):
+    """At 4x4 the label is drawn at the timestamp's font, not shrunk to its 83 px bar, and without a fringe.
+
+    Shrunk to fit the bar, the 4x4 label was about 10 px tall, and every
+    pixel its antialiased edge touched was written at full value: shown 4x
+    in the window, its glyphs closed up and could not be read.
+    """
+    _, label = _bar_and_label(_drawn_on_the_ls850_at_20x(sim_scope, (474, 474), binning=4))
+
+    assert np.array_equal(_cropped(label), _the_font_draws(_LS850_LABEL, _TIMESTAMP_FONT))
+
+
+def test_a_label_wider_than_its_bar_ends_where_the_bar_ends(sim_scope):
+    """The 4x4 label, about twice its bar's width, runs left from the bar's end, inside the frame."""
+    bar_cols, label = _bar_and_label(_drawn_on_the_ls850_at_20x(sim_scope, (474, 474), binning=4))
+    label_cols = np.flatnonzero(label.any(axis=0))
+
+    assert label_cols[-1] <= bar_cols[-1], (label_cols[[0, -1]], bar_cols[[0, -1]])
+    assert label_cols[0] < bar_cols[0], 'the label is no wider than its bar here'
+
+
+def test_an_unbinned_label_keeps_its_font_and_starts_where_its_bar_starts(sim_scope):
+    """Unbinned, the label already fits its bar at the frame's own font (0.95 at 1900 px), and stays so."""
+    bar_cols, label = _bar_and_label(_drawn_on_the_ls850_at_20x(sim_scope, (1900, 1900), binning=1))
+    label_cols = np.flatnonzero(label.any(axis=0))
+
+    font = 1900 / 2000
+
+    assert np.array_equal(_cropped(label), _the_font_draws(_LS850_LABEL, font))
+    assert label_cols[0] == bar_cols[0] + _ink_starts_after_the_origin(_LS850_LABEL, font)
+
+
+def test_on_a_frame_too_short_for_the_timestamps_font_the_label_shrinks_whole(sim_scope):
+    """A frame a few rows taller than its bar gets a smaller label, whole, not the 0.75 label cut at the top.
+
+    The camera can be set to a frame this short (its smallest frame is its
+    alignment step).
+    """
+    _, label = _bar_and_label(_drawn_on_the_ls850_at_20x(sim_scope, (16, 474), binning=4))
+    drawn_label = _cropped(label)
+    # The fonts the label can be drawn at: the timestamp's, then each three-quarters of the last.
+    fonts = [_TIMESTAMP_FONT * 0.75**step for step in range(8)]
+
+    assert any(
+        np.array_equal(drawn_label, _the_font_draws(_LS850_LABEL, font)) for font in fonts
+    ), f'the label is no font of {fonts} drawn whole: {drawn_label.shape}'
+
+
+def test_a_frame_of_one_shape_at_another_binning_gets_its_own_bars_length(sim_scope):
+    """The cached bar is keyed by the pixel size: one frame shape at two binnings draws two bar lengths.
+
+    The binning sets the pixel size, so a frame of the shape the cache holds,
+    drawn at another binning, needs another bar; a key without the pixel
+    size would hand it the cached one.
+    """
+    image_utils._scale_bar_cache = {}
+
+    def bar_length(binning):
+        drawn = image_utils.add_scale_bar(
+            image=np.zeros((474, 474), dtype=np.uint16),
+            objective=objective('20x Oly'),
+            binning_size=binning,
+            frames_summed=1,
+            frame_bits=12,
+            capabilities=sim_scope.capabilities,
+        )
+        bar_cols, _ = _bar_and_label(drawn != 0)
+        return len(bar_cols)
+
+    try:
+        assert bar_length(4) != bar_length(1)
+    finally:
+        image_utils._scale_bar_cache = {}

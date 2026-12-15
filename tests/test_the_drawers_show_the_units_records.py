@@ -154,10 +154,10 @@ def test_each_layer_the_unit_has_is_shown_from_its_record(panel, model):
         # The chrome is the colour moved toward white, so no plane is darker.
         assert all(c >= w for c, w in zip(drawer.chrome_rgba, (*color, 1.0), strict=True))
         assert control.illumination_support == bool(record.led_addresses)
-        assert control.exposure_summing_support == (record.modality == 'luminescence')
+        # The controls the API offers the layer: no Sum, False Color box or
+        # CBT row on transmitted light, no auto-gain on luminescence.
+        assert control.exposure_summing_support == (record.modality != 'transmitted')
         assert control.autogain_support == (record.modality != 'luminescence')
-        # The controls the API offers the layer: no False Color box or CBT
-        # row on transmitted light.
         assert control.false_color_support == (record.modality != 'transmitted')
         assert control.show_cbt == (record.modality != 'transmitted')
     present = {r.key_name for r in identity.channels}
@@ -166,13 +166,13 @@ def test_each_layer_the_unit_has_is_shown_from_its_record(panel, model):
     assert all(panel._drawers[layer].collapse for layer in absent)
 
 
-def test_a_fluorescence_drawer_is_titled_by_its_excitation_and_lumi_sums(panel):
+def test_a_fluorescence_drawer_is_titled_by_its_excitation_and_both_emitted_kinds_sum(panel):
     ImageSettings.show_drawers(panel, _identity('LS850'))
     blue = panel._drawers[LED0]
     assert blue.title == '405 nm Excitation'
     assert blue.color_rgba == (0.0, 0.0, 1.0, 1.0)
     assert blue.chrome_rgba == pytest.approx((0.4, 0.4, 1.0, 1.0))
-    assert blue.ids['control'].exposure_summing_support is False
+    assert blue.ids['control'].exposure_summing_support is True
 
     ImageSettings.show_drawers(panel, _identity('Lumi'))
     lumi = panel._drawers['Lumi'].ids['control']

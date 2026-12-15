@@ -52,6 +52,7 @@ def _measure(session):
 
     figure('read_on_a_running_feed_ms', _ms([_timed_read(imaging) for _ in range(BASELINE_READS)]))
 
+    stops_s = []
     for cycle in range(1, CYCLES + 1):
         stopped = threading.Event()
         outcome = {}
@@ -74,6 +75,7 @@ def _measure(session):
         stopper.join()
 
         check(f'cycle {cycle}: the stop completed', 'raised' not in outcome, outcome.get('raised'))
+        stops_s.append(outcome['stop_s'])
         figure(
             f'cycle_{cycle}',
             {
@@ -87,6 +89,18 @@ def _measure(session):
         figure(f'cycle_{cycle}_start_ms', round((time.perf_counter() - start) * 1e3, 1))
 
     check('the feed is running at the end', imaging.read_streaming())
+
+    # The driver's own record of its longest stop, which the slow-stop notice
+    # judges: timed around the camera's stop alone, so never longer than the
+    # whole disable_streaming() call timed above.
+    recorded_s = session.scope._camera_driver.longest_stop_s
+    figure('recorded_longest_stop_ms', None if recorded_s is None else round(recorded_s * 1e3, 1))
+    check('the driver recorded its stop', recorded_s is not None)
+    check(
+        'the recorded stop is within the longest stop timed here',
+        recorded_s is not None and recorded_s <= max(stops_s),
+        f'recorded {recorded_s}, timed {max(stops_s)}',
+    )
 
 
 def main():

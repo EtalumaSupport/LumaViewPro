@@ -265,6 +265,8 @@ def ls620_session():
 
 
 def test_an_ls620_sum_is_16bit_and_tagged_by_its_reach(ls620_session):
+    # Under a channel that sums: the session comes up showing brightfield.
+    ls620_session.show_channel(LED0)
     imaging = ls620_session.scope.imaging
     still = imaging.capture_still(
         frames_summed=4, force_to_8bit=False, accept_dark=True, timeout_s=2.0

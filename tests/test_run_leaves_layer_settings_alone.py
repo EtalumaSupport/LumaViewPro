@@ -139,8 +139,8 @@ class TestManualNavigationWritesNothingInTheGui:
         after_session = {}
         real_go = ScopeSession.start_go_to_step
 
-        def _start_go_to_step(self, protocol, step_index):
-            op = real_go(self, protocol, step_index)
+        def _start_go_to_step(self, protocol, step_index, *, step_list_revision):
+            op = real_go(self, protocol, step_index, step_list_revision=step_list_revision)
             order.append('session')
             after_session.update(self.settings_snapshot)
             return op
@@ -335,6 +335,15 @@ class _CountingLock:
         return False
 
 
+def _read(block):
+    """``block`` as ``ScopeSession.channel_settings`` reads it: None for a control it does not carry."""
+    from _lumascope.modules.protocol import ChannelSettings
+
+    return ChannelSettings(
+        **{field: block.get(field) for field in ChannelSettings.__dataclass_fields__}
+    )
+
+
 def _layer_settings(**overrides):
     base = copy.deepcopy(GREEN_LAYER_SETTINGS)
     base['composite_brightness_threshold_pct'] = 60
@@ -364,9 +373,9 @@ class TestRunEndResyncsEveryLayerOnceFromSettings:
 
     @pytest.mark.parametrize('layer', ['BF', LED1, LUMI])
     def test_sync_widgets_from_settings_sets_every_widget(self, monkeypatch, layer):
-        """Each layer in its shipped shape: BF with no stimulation and no
-        composite threshold, LED 1 with both, Lumi with a threshold and no
-        stimulation. Each syncs without raising, every widget carries the
+        """Each layer in its shipped shape: BF with no stimulation, composite
+        threshold or Sum, LED 1 with all three, Lumi with a threshold and a
+        Sum and no stimulation or auto-gain. Each syncs without raising, every widget carries the
         settings value -- the CBT slider the stored threshold of every layer
         that stores one, so Lumi's drawer shows what its composite uses --
         the auto_gain box carries the effective auto-gain, and the settings
@@ -381,20 +390,25 @@ class TestRunEndResyncsEveryLayerOnceFromSettings:
             'stim_pulse_count': 2,
         }
         settings = {
-            'BF': _layer_settings(auto_gain=True, acquire='image', frames_summed=2),
+            'BF': _layer_settings(auto_gain=True, acquire='image'),
             LED1: _layer_settings(auto_gain=False, acquire=None, video_duration_s=12, **stim),
-            LUMI: _layer_settings(auto_gain=False, acquire=None, frames_summed=4),
+            LUMI: _layer_settings(acquire=None, frames_summed=4),
         }
-        # Shipped settings store no composite threshold on a transmitted
-        # layer and no stimulation on BF or Lumi.
-        del settings['BF']['composite_brightness_threshold_pct']
+        # Shipped settings store no composite threshold or Sum on a
+        # transmitted layer, no auto-gain on Lumi and no stimulation on BF
+        # or Lumi.
+        del settings['BF']['composite_brightness_threshold_pct'], settings['BF']['frames_summed']
+        del settings[LUMI]['auto_gain']
         for key in _STIMULATION:
             del settings['BF'][key], settings[LUMI][key]
         lock = _CountingLock()
         monkeypatch.setattr(
             '_lumascope.modules.app_context.ctx',
             SimpleNamespace(
-                settings=settings, settings_lock=lock, scope=_scope_with_auto_gain(True)
+                settings=settings,
+                settings_lock=lock,
+                scope=_scope_with_auto_gain(True),
+                session=SimpleNamespace(channel_settings=lambda channel: _read(settings[channel])),
             ),
         )
         stand = _LayerStand(layer, _SETTINGS_WIDGETS)
@@ -410,11 +424,12 @@ class TestRunEndResyncsEveryLayerOnceFromSettings:
         assert ids['gain_slider'].value == channel_config['gain_db']
         assert ids['exp_slider'].value == channel_config['exposure_ms']
         assert ids['false_color'].active == channel_config['false_color']
-        assert ids['sum_slider'].value == channel_config['frames_summed']
+        # A layer with no Sum shows one frame on its hidden slider.
+        assert ids['sum_slider'].value == channel_config.get('frames_summed', 1)
         assert ids['video_duration_text'].text == str(channel_config['video_duration_s'])
         assert ids['video_duration_slider'].value == channel_config['video_duration_s']
         assert ids['autofocus'].active == channel_config['autofocus']
-        assert ids['auto_gain'].active == bool(channel_config['auto_gain'])
+        assert ids['auto_gain'].active == (channel_config.get('auto_gain') is True)
         if layer == 'BF':
             assert ids['acquire_image'].active is True
             assert ids['composite_threshold_slider'].value is None, 'BF has no composite threshold'

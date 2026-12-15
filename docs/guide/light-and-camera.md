@@ -161,17 +161,20 @@ with it. `lock_auto_gain()` fixes the gain and exposure it reached. On a
 camera without the feature the reads answer `OFF`, and turning it on is
 refused `CameraSettingUnsupportedError`. A channel stored with `auto_gain`
 (`set_channel_settings(..., auto_gain=True)`) is armed from the settings: its
-target `auto_gain.target_fraction.<transmitted|fluorescence|luminescence>`
-and its exposure ceiling `auto_gain.max_exposure_ms.<transmitted|fluorescence|luminescence>`
+target `auto_gain.target_fraction.<transmitted|fluorescence>`
+and its exposure ceiling `auto_gain.max_exposure_ms.<transmitted|fluorescence>`
 for its kind of light, and `min_gain_db` and `max_gain_db`, each written by
 path with `set_setting`
-([Settings](../api-reference.md#settings)). Fluorescence ships aimed at 0.1 of
-full scale, transmitted light and luminescence at 0.3: the loop drives the
+([Settings](../api-reference.md#settings)). Luminescence offers no auto-gain:
+its `channel_settings` read gives `auto_gain` None, and a write of it is
+refused `'not_offered'`.
+Fluorescence ships aimed at 0.1 of
+full scale, transmitted light at 0.3: the loop drives the
 frame's mean to the target, and a sparse fluorescence field (beads) reaches a
 brighter mean only with its bright objects clipped. Its kind of light also sets the
 axis the loop moves first (`AutoGainSettings.profile`): transmitted light
-exposure first (`AutoGainProfile.MINIMIZE_GAIN`); fluorescence and
-luminescence gain first (`MINIMIZE_EXPOSURE`), so the light is on for the
+exposure first (`AutoGainProfile.MINIMIZE_GAIN`); fluorescence
+gain first (`MINIMIZE_EXPOSURE`), so the light is on for the
 shortest time, exposure growing past the channel's 1 ms floor only once gain
 is at `max_gain_db`. Settings built by hand keep `MINIMIZE_GAIN` unless they
 name a profile. While the shown channel is on
