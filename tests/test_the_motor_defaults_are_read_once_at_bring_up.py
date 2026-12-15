@@ -32,7 +32,6 @@ def _session(root, model: str = 'LS850T') -> ScopeSession:
         complete_settings(microscope=model),
         simulate=True,
         installation_path=str(root),
-        warn_pre_release=False,
     )
 
 
@@ -144,9 +143,7 @@ def test_the_defaults_are_found_from_any_working_directory(monkeypatch, tmp_path
     # The scope, which builds the motor driver, resolves from the install.
     # (A Session's own data helpers take the source path they are given.)
     monkeypatch.chdir(tmp_path)
-    scope = build_scope(
-        simulate=True, sim_model='LS850T', warn_pre_release=False, register_atexit=False
-    )
+    scope = build_scope(simulate=True, sim_model='LS850T', register_atexit=False)
     motorconfig = scope._motion_driver.motorconfig
     assert motorconfig.travel_limit_mm('Z') == SHIPPED_MOTOR_DEFAULTS['Axis Travel Limit']['Z']
     assert (

@@ -1292,7 +1292,6 @@ def create(
     installation_path: FilePath | None = None,
     *,
     simulate: bool = False,
-    warn_pre_release: bool = True,
     engineering_mode: bool = False,
     simulated_scope: SimulatedScope | None = None,
     outcome_listener: Callable[[Notification], None] | None = None,
@@ -1336,7 +1335,6 @@ bring-up would hold, this is refused.
 - `settings`: The user configuration the session configures the scope from (`load_user_settings` reads the installation's). The session holds its own copy: the dict stays the caller's, unchanged, and a write into it afterwards changes no setting (`set_setting` does). The copy is completed from the shipped template as a stored file is, and every value in it is held to the ranges a write is.
 - `installation_path`: The installation folder the factory builds the scope on, the one holding `data/`; None (the default) is the installation LumaViewPro runs from: for a program run from the source, the checkout it imports `lumascope` from, whatever folder it runs in.
 - `simulate`: Build a simulated scope (the model from `settings['microscope']`, the motor board's tier from `settings['simulator_tier']`, the firmware it runs there from `settings['simulator_firmware']`, the LED board's from `settings['simulator_led_firmware']`).
-- `warn_pre_release`: Whether this construction fires the pre-release FutureWarning -- the factory's own call and the scope constructor's. A host that ships with the API passes False; a separately shipped caller leaves the default.
 - `engineering_mode`: The session's engineering mode to begin with; a plugin may turn it on when the host loads plugins.
 - `simulated_scope`: The scope a simulated session is built as and the faults it shows from bring-up on (`SimulatedScope`, the simulator surface's); None (the default) is the declared model with no fault. Refused unless `simulate`.
 - `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. A factory that raises takes it back once it has heard the raise; otherwise the session's `shutdown()` does.
@@ -2463,7 +2461,7 @@ Raises nothing.
 
 The plugin API level, an integer that rises with each addition a plugin may rely on.
 
-Each level's additions: [plugin-api-levels.md](plugin-api-levels.md).
+What each level holds: [plugin-api-levels.md](plugin-api-levels.md).
 
 <a id="ScopeSession.plugin_health"></a>
 ### `ScopeSession.plugin_health`
@@ -3994,7 +3992,6 @@ def start_window_bring_up(
     installation_path: FilePath | None = None,
     *,
     simulate: bool = False,
-    warn_pre_release: bool = True,
     engineering_mode: bool | None = None,
     simulated_scope: SimulatedScope | None = None,
     outcome_listener: Callable[[Notification], None] | None = None,
@@ -4052,7 +4049,6 @@ operation settles with the session, which the caller then closes
 - `settings`: As `create`'s; None (the default) is the installation's own, read and recovered as above.
 - `installation_path`: As `create`'s.
 - `simulate`: As `create`'s.
-- `warn_pre_release`: As `create`'s.
 - `engineering_mode`: As `create`'s; None (the default) is the mode the installation's settings name when `settings` is left out, kept by the defaults' bring-up, and False for a dict handed in.
 - `simulated_scope`: As `create`'s.
 - `outcome_listener`: As `create`'s; what bring-up reports reaches it on the bring-up thread.
@@ -10179,7 +10175,7 @@ Holds the simulated boards the scope built, which are the drivers
 themselves on the fast tier, the boards behind the production drivers
 on the firmware tiers, and the devices behind them on a Classic model.
 
-The simulator's own surface, outside what 4.0 freezes: its members may
+The simulator's own surface, outside the freeze: its members may
 change in any 4.x release, and it carries no version of its own, since
 it ships with the release.
 
@@ -18024,7 +18020,7 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.binning.size"></a>`binning.size` | `"1x1"` | string | a square label 'NxN', N a whole number of at least 1 | [`CameraAPI.set_binning`](#CameraAPI.set_binning) | [`scope.camera.binning`](#CameraAPI.binning) | -- |
 | <a id="setting.camera.high_conversion_gain"></a>`camera.high_conversion_gain` | `false` | bool | -- | [`CameraAPI.set_high_conversion_gain`](#CameraAPI.set_high_conversion_gain) | [`scope.camera.high_conversion_gain`](#CameraAPI.high_conversion_gain) | -- |
 | <a id="setting.camera.line_noise_reduction"></a>`camera.line_noise_reduction` | `false` | bool | -- | [`CameraAPI.set_line_noise_reduction`](#CameraAPI.set_line_noise_reduction) | [`scope.camera.line_noise_reduction`](#CameraAPI.line_noise_reduction) | -- |
-| <a id="setting.logging.default.level"></a>`logging.default.level` | `"VERBOSE"` | string | a log level, in any case: CRITICAL, DEBUG, ERROR, FATAL, INFO, NOTICE, NOTSET, VERBOSE, WARN, WARNING | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | The level of the main, serial, camera and API logs; DEBUG instead while `debug_mode` is on. |
+| <a id="setting.logging.default.level"></a>`logging.default.level` | `"INFO"` | string | a log level, in any case: CRITICAL, DEBUG, ERROR, FATAL, INFO, NOTICE, NOTSET, VERBOSE, WARN, WARNING | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | The level of the main, serial, camera and API logs; DEBUG instead while `debug_mode` is on. |
 | <a id="setting.logging.autofocus"></a>`logging.autofocus` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | Each autofocus step's focus score logged. |
 | <a id="setting.mode"></a>`mode` | `"normal"` | string | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | `engineering` starts the GUI in engineering mode: a still or run image on a turret scope names its slot, and system metrics are logged each minute. Read by the GUI alone. |
 | <a id="setting.debug_mode"></a>`debug_mode` | `false` | bool | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | Every log at DEBUG from its first line, in place of `logging.default.level`; read before the settings are prepared. |

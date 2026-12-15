@@ -1,8 +1,9 @@
 # The Lumascope API changelog
 
-Every change to the API after `4.0.0` is a row here, with the plugin API level
-it raised ([`plugin-api-levels.md`](plugin-api-levels.md)). Before `4.0.0`
-the API is fluid by design, and nothing is recorded here. What the API is, and
+Every change to the API since it froze, at plugin API level 330
+([`plugin-api-levels.md`](plugin-api-levels.md)), is a row here, with the
+level it raised and the first version that carries it. Before the freeze the API changed
+freely, and nothing from then is recorded here. What the API is, and
 what freezes, is the guide's ([`api-guide.md`](api-guide.md)).
 
 - **Type** `additive` (a new optional argument, field or member): a minor
@@ -14,4 +15,4 @@ what freezes, is the guide's ([`api-guide.md`](api-guide.md)).
 | Level | Version | Type | Member | Change |
 |---|---|---|---|---|
 
-(No entries yet: 4.0.0 has not shipped.)
+(No entries yet.)

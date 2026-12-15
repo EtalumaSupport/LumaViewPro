@@ -64,7 +64,6 @@ def test_the_scope_answers_while_a_board_is_busy(driver, question):
         simulate=True,
         sim_tier='firmware',
         sim_model='LS850T',
-        warn_pre_release=False,
         register_atexit=False,
     )
     board = getattr(scope, driver)

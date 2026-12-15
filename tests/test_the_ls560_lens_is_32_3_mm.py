@@ -21,7 +21,6 @@ def ls560(tmp_path):
     s = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), microscope='LS560'),
         simulate=True,
-        warn_pre_release=False,
     )
     yield s
     s.shutdown()

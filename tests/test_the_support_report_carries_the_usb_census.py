@@ -31,7 +31,6 @@ def el_0940_session():
         complete_settings(microscope='LS850T'),
         simulate=True,
         simulated_scope=SimulatedScope(unidentified_usb_devices=1),
-        warn_pre_release=False,
     )
     yield session
     session.shutdown()

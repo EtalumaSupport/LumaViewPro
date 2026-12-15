@@ -25,9 +25,7 @@ from tests.stock_channels import LED0
 
 @pytest.fixture
 def ls620():
-    session = ScopeSession.create(
-        complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS620'), simulate=True)
     yield session
     session.shutdown()
 

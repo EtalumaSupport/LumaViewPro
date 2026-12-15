@@ -584,9 +584,7 @@ class TestCaptureTimeChunkVerification:
         from tests.settings_fixtures import complete_settings
 
         # The Classic's FX2 frames carry no chunks.
-        session = ScopeSession.create(
-            complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
-        )
+        session = ScopeSession.create(complete_settings(microscope='LS620'), simulate=True)
         try:
             session.scope.imaging._frame_validity.set_target('exposure', 3730.0)
 

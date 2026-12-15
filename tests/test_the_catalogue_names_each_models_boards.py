@@ -44,7 +44,7 @@ def _folder(tmp_path, model, mutate) -> pathlib.Path:
 
 
 def _scope(model, **kwargs):
-    return build_scope(simulate=True, sim_model=model, warn_pre_release=False, **kwargs)
+    return build_scope(simulate=True, sim_model=model, **kwargs)
 
 
 def test_every_row_names_a_motor_board_exactly_when_it_has_axes():

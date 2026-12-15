@@ -52,7 +52,6 @@ def _session(tier: str, unit: object, microscope: str = 'LS850') -> ScopeSession
         complete_settings(simulator_tier=tier, microscope=microscope),
         simulate=True,
         simulated_scope=SimulatedScope(unit_config=unit),
-        warn_pre_release=False,
     )
 
 
@@ -81,9 +80,7 @@ class TestTheScopeIsTheUnit:
         assert set(scope.capabilities.axes) == {'Z'}
         identity = scope.channel_identity
         assert (identity.model, identity.source) == (OEM_NAME, IdentitySource.STOCK)
-        stock = ScopeSession.create(
-            complete_settings(microscope=STOCK_OPTICS_MODEL), simulate=True, warn_pre_release=False
-        )
+        stock = ScopeSession.create(complete_settings(microscope=STOCK_OPTICS_MODEL), simulate=True)
         try:
             assert [c.key_name for c in identity.channels] == [
                 c.key_name for c in stock.scope.channel_identity.channels

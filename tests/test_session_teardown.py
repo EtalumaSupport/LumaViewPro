@@ -108,7 +108,6 @@ class TestAFactoryBuiltScopeIsTornDown:
         session = ScopeSession.create(
             settings=complete_settings(live_folder=str(tmp_path)),
             simulate=True,
-            warn_pre_release=False,
         )
         scope = session.scope
         monkeypatch.setattr(session.io_executor, 'put', lambda *a, **k: None)
@@ -143,9 +142,7 @@ class TestAFactoryBuiltScopeIsTornDown:
 
 class TestASecondShutdown:
     def test_a_second_shutdown_logs_and_touches_nothing(self, session_log, tmp_path):
-        session = ScopeSession.create(
-            complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
-        )
+        session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
         session.shutdown()
         session.executor_bundle.shutdown = MagicMock()
         session.shutdown()
@@ -160,7 +157,7 @@ class TestDisconnectShutsTheLanesFirst:
         # An LED on still waiting on the io lane behind work in flight must
         # not run after disconnect()'s off: the scope would read as
         # disconnected with a channel lit. Shutting the lanes first drops it.
-        scope = build_scope(simulate=True, warn_pre_release=False)
+        scope = build_scope(simulate=True)
         lane = scope.io_lane()
         in_flight, release = threading.Event(), threading.Event()
 
@@ -236,7 +233,6 @@ class TestTheCloseShowsNothingWhileItRuns:
         session = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path)),
             simulate=True,
-            warn_pre_release=False,
             outcome_listener=heard.append,
         )
         _a_disconnect_that_reports_then_fail(session.scope, 'cut off by the close')
@@ -260,9 +256,7 @@ class TestTheCloseShowsNothingWhileItRuns:
             session.shutdown()
 
     def test_a_close_that_raised_leaves_a_later_sessions_outcomes_shown(self, tmp_path):
-        first = ScopeSession.create(
-            complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
-        )
+        first = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
         _a_disconnect_that_reports_then_fail(first.scope, 'cut off by the first close')
         with pytest.raises(ScopeDisconnectFailedError):
             first.shutdown()
@@ -270,7 +264,6 @@ class TestTheCloseShowsNothingWhileItRuns:
         second = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path)),
             simulate=True,
-            warn_pre_release=False,
             outcome_listener=heard.append,
         )
         try:
@@ -293,7 +286,6 @@ class TestTheCloseShowsNothingWhileItRuns:
         session = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path)),
             simulate=True,
-            warn_pre_release=False,
             outcome_listener=heard.append,
         )
         _a_disconnect_that_reports_then_fail(session.scope, 'cut off by the close')

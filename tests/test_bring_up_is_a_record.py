@@ -112,7 +112,6 @@ def _bring_up(monkeypatch, tmp_path, *, motor=None, led=None, camera=None, **set
     return ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), **settings),
         installation_path=str(installation_of_its_own()),
-        warn_pre_release=False,
     )
 
 
@@ -347,9 +346,7 @@ class TestASimulatedScopeReportsNothing:
     def test_a_simulated_scope_s_parts_are_all_up_and_nothing_is_reported(
         self, tmp_path, centre_posts
     ):
-        s = ScopeSession.create(
-            complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
-        )
+        s = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
         try:
             record = s.bring_up_record
             assert [p.up for p in record.parts] == [True, True, True]
@@ -365,7 +362,6 @@ class TestASimulatedManualScope:
         s = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path), microscope='LS620'),
             simulate=True,
-            warn_pre_release=False,
         )
         try:
             motor = _status(s.bring_up_record, Board.MOTOR)
@@ -394,7 +390,6 @@ class TestASimulatedManualScope:
                 settings,
                 simulate=True,
                 simulated_scope=SimulatedScope(model=model),
-                warn_pre_release=False,
             )
             try:
                 motor = _status(s.bring_up_record, Board.MOTOR)
@@ -426,7 +421,6 @@ class TestAClassicRefusedItsDriver:
             simulated_scope=SimulatedScope(
                 camera_usb_bindings=(SimulatedUsbBinding(FX2_FIRMWARE, 'WinUSB', 31),)
             ),
-            warn_pre_release=False,
         )
         try:
             record = s.bring_up_record
@@ -463,7 +457,6 @@ class TestAClassicRefusedItsDriver:
                 simulated_scope=SimulatedScope(
                     camera_usb_bindings=(SimulatedUsbBinding(FX2_FIRMWARE, 'WinUSB', 31),)
                 ),
-                warn_pre_release=False,
             )
             try:
                 kept = _status(s.bring_up_record, Board.CAMERA).remedy
@@ -512,7 +505,6 @@ def test_a_classic_still_running_lumaview_firmware_is_told_so_by_the_camera_alon
         complete_settings(live_folder=str(tmp_path), microscope='LS620'),
         simulate=True,
         simulated_scope=SimulatedScope(classic_running_lumaview_firmware=True),
-        warn_pre_release=False,
     )
     try:
         record = s.bring_up_record
@@ -857,7 +849,7 @@ class TestTheSettingsFileSetAside:
     def test_the_record_carries_the_rejected_file_and_its_reason(self, tmp_path):
         settings = complete_settings(live_folder=str(tmp_path))
         settings[settings_init.SET_ASIDE] = ('/x/data/current.json', 'not valid JSON')
-        session = ScopeSession.create(settings, simulate=True, warn_pre_release=False)
+        session = ScopeSession.create(settings, simulate=True)
         try:
             set_aside = session.bring_up_record.settings_set_aside
         finally:
@@ -866,9 +858,7 @@ class TestTheSettingsFileSetAside:
         assert set_aside == SettingsSetAside(pathlib.Path('/x/data/current.json'), 'not valid JSON')
 
     def test_a_session_whose_load_set_nothing_aside_records_none(self, tmp_path):
-        session = ScopeSession.create(
-            complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
-        )
+        session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
         try:
             assert session.bring_up_record.settings_set_aside is None
         finally:
@@ -885,7 +875,7 @@ class TestTheSettingsFileSetAside:
         current.write_text('{not json')
         settings = complete_settings(live_folder=str(tmp_path))
         settings[settings_init.SET_ASIDE] = (str(current), 'not valid JSON')
-        session = ScopeSession.create(settings, simulate=True, warn_pre_release=False)
+        session = ScopeSession.create(settings, simulate=True)
         try:
             set_aside = SettingsSetAside(current, 'not valid JSON')
             assert session.scope.bring_up_record.settings_set_aside == set_aside

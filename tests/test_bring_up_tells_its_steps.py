@@ -37,7 +37,6 @@ def _bring_up(model, heard):
     return ScopeSession.create(
         complete_settings(microscope=model),
         simulate=True,
-        warn_pre_release=False,
         on_progress=lambda percent, words: heard.append(
             (percent, words, threading.current_thread())
         ),
@@ -101,7 +100,6 @@ def test_a_raise_from_the_callback_is_a_raise_from_create():
         ScopeSession.create(
             complete_settings(microscope='LS850'),
             simulate=True,
-            warn_pre_release=False,
             on_progress=refuse_the_camera,
         )
 

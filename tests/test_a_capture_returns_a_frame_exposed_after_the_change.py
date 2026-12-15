@@ -147,7 +147,6 @@ def realistic_session(tmp_path_factory):
             live_folder=str(tmp_path_factory.mktemp('stale_frame')),
         ),
         simulate=True,
-        warn_pre_release=False,
     )
     try:
         session.scope.motion.home()

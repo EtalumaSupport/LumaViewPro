@@ -39,9 +39,7 @@ _READS = ('INFO', 'LEDREAD0', 'LEDREADS', 'LEDREAD', 'LEDREAD9', 'I2CSCAN', 'ADC
 
 @pytest.fixture(scope='module')
 def session():
-    session = ScopeSession.create(
-        complete_settings(microscope='LS850'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS850'), simulate=True)
     yield session
     session.shutdown()
 

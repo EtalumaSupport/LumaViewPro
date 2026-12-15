@@ -11,7 +11,7 @@
 #
 # USAGE:
 #   .\build.ps1                          # interactive branch selection
-#   .\build.ps1 -Branch 4.0.0-beta      # specific branch
+#   .\build.ps1 -Branch 4.0.0           # specific branch
 #   .\build.ps1 -Sign                    # a signed build (thumbprint.txt)
 #   .\build.ps1 -SignClassicDriver       # sign the Classic driver package in
 #                                        # the branch's fresh clone and leave

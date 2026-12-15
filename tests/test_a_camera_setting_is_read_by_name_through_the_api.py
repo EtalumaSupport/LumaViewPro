@@ -49,9 +49,7 @@ _NODES = {
 
 
 def _session(model='LS850', **kwargs) -> ScopeSession:
-    return ScopeSession.create(
-        complete_settings(microscope=model), simulate=True, warn_pre_release=False, **kwargs
-    )
+    return ScopeSession.create(complete_settings(microscope=model), simulate=True, **kwargs)
 
 
 @pytest.fixture

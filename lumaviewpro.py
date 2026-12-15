@@ -808,16 +808,13 @@ class LumaViewProApp(TooltipMixin, App):
         # labware and objective catalogues), the executor topology and the autofocus
         # pair -- and brings the scope up (configure from settings,
         # then release the camera start gate) before it returns. What
-        # only this host knows goes in by name. The pre-release
-        # warning is gated off: the GUI ships in the same commit as
-        # the API, so it has nothing to tell it and would only reach
-        # the user's console. A raise inside the factory tears down
-        # what it had started before the operation settles with it.
+        # only this host knows goes in by name. A raise inside the
+        # factory tears down what it had started before the operation
+        # settles with it.
         with calling(Caller.GUI):
             self._bring_up = ScopeSession.start_window_bring_up(
                 installation_path=installation_path,
                 simulate=simulate_mode,
-                warn_pre_release=False,
                 simulated_scope=simulated_scope,
                 outcome_listener=notification_popup_bridge,
                 on_progress=on_progress,

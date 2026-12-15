@@ -52,7 +52,6 @@ def test_an_led_writes_change_is_earliest_at_the_writes_start():
     session = ScopeSession.create(
         complete_settings(simulator_tier='firmware', microscope='LS850T'),
         simulate=True,
-        warn_pre_release=False,
     )
     try:
         scope = session.scope

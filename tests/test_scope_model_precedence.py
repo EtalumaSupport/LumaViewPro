@@ -29,7 +29,6 @@ def _sim_scope(**kwargs):
     return build_scope(
         simulate=True,
         register_atexit=False,
-        warn_pre_release=False,
         **kwargs,
     )
 
@@ -83,7 +82,6 @@ class TestTheBringUpRunsAsTheReportedModel:
             complete_settings(live_folder=str(tmp_path), **settings_overrides),
             simulate=True,
             simulated_scope=SimulatedScope(model=sim_model, model_answer=sim_model_answer),
-            warn_pre_release=False,
         )
 
     def test_a_catalogued_reported_model_decides_the_turret_and_the_stored_one_stands(
@@ -212,7 +210,6 @@ def test_with_no_board_to_say_what_the_scope_is_an_unlisted_stored_model_is_refu
             complete_settings(microscope='LS999'),
             installation_path=str(installation_of_its_own()),
             simulate=False,
-            warn_pre_release=False,
         )
     assert refused.value.reason == 'model_unknown'
     assert refused.value.argument == 'microscope'

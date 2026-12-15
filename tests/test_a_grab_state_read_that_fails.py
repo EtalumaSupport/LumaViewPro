@@ -34,7 +34,7 @@ _MANY = 1000
 
 @pytest.fixture
 def session():
-    s = ScopeSession.create(complete_settings(), simulate=True, warn_pre_release=False)
+    s = ScopeSession.create(complete_settings(), simulate=True)
     yield s
     s.shutdown()
 
@@ -102,7 +102,7 @@ def test_the_stream_watch_asks_the_camera_nothing_and_reports_nothing(session, c
 def test_a_capture_whose_grab_state_read_fails_raises_the_read():
     """A pin: the capture's caller already met the read's raise as itself on
     a driver that raised; it is never the ``camera_not_streaming`` refusal."""
-    s = ScopeSession.create(complete_settings(), simulate=True, warn_pre_release=False)
+    s = ScopeSession.create(complete_settings(), simulate=True)
     try:
         s.scope.simulation.refuse_camera_read('grabbing', 'failed', count=_MANY)
         with pytest.raises(CameraReadFailedError):
@@ -156,9 +156,7 @@ def test_bring_up_whose_grab_state_reads_fail_after_connect_comes_up_saying_so(m
 
     monkeypatch.setattr(SimulatedCamera, 'connect', connect_then_fail_the_grab_state)
     with caplog.at_level(logging.INFO):
-        session = ScopeSession.create(
-            complete_settings(binning={'size': '2x2'}), simulate=True, warn_pre_release=False
-        )
+        session = ScopeSession.create(complete_settings(binning={'size': '2x2'}), simulate=True)
     try:
         session.scope._camera_driver.allow_read('grabbing')
         part = _camera_part(session)

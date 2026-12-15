@@ -21,9 +21,7 @@ from tests.settings_fixtures import complete_settings
 
 @pytest.fixture
 def session():
-    s = ScopeSession.create(
-        complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
-    )
+    s = ScopeSession.create(complete_settings(microscope='LS850T'), simulate=True)
     # Homed: the turret home is refused while any axis is unhomed.
     home_sim_scope(s.scope)
     yield s

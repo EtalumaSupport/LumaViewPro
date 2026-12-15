@@ -91,7 +91,6 @@ import subprocess
 import traceback
 import urllib.parse
 from unittest import mock
-import warnings
 
 import pytest
 
@@ -286,7 +285,6 @@ def live_objects(tmp_path_factory):
     Module-scoped: the headless session builds the full executor topology,
     which is ~0.5s and pointless to repeat per test.
     """
-    warnings.simplefilter('ignore', FutureWarning)
     from _lumascope.modules.scope_session import ScopeSession
 
     # The reference's `scope` is a session's: a scope reads the labware,
@@ -937,9 +935,7 @@ class _ChapterSessions:
         self._made.extend(v for v in self._namespace.values() if isinstance(v, ScopeSession))
         self._key = (tier, model)
         bringup = self._bringup
-        with warnings.catch_warnings():
-            warnings.simplefilter('ignore', FutureWarning)
-            failure = _run_fence(bringup.label, bringup.start, {}, bringup.source, self._namespace)
+        failure = _run_fence(bringup.label, bringup.start, {}, bringup.source, self._namespace)
         # Kept as soon as the bring-up leaves it: a fence that binds
         # ``session`` to a session of its own would otherwise leave it open.
         self._made.extend(v for v in self._namespace.values() if isinstance(v, ScopeSession))
@@ -1019,9 +1015,7 @@ def _chapter_failure(label, runnable, bringup):
                 failure = failure or sessions.use(options)
                 if failure:
                     return failure
-                with warnings.catch_warnings():
-                    warnings.simplefilter('ignore', FutureWarning)
-                    failure = _run_fence(label, start, options, source, namespace)
+                failure = _run_fence(label, start, options, source, namespace)
                 if failure:
                     return failure
             return failure
@@ -1349,7 +1343,7 @@ def _walk(text, label):
     from _lumascope.rest.app import build_app
 
     settings = complete_settings(simulator_tier=_DEFAULT_TIER, objective_confirmed=None)
-    session = ScopeSession.create(settings, simulate=True, warn_pre_release=False)
+    session = ScopeSession.create(settings, simulate=True)
     try:
         session.startup_motion()
         with TestClient(build_app(session)) as client:

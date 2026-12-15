@@ -1,10 +1,8 @@
 # LumaViewPro
 
-> **PRE-RELEASE API**: the API LumaViewPro exposes, in Python and over REST, may change without a deprecation cycle until 4.0.0 ships; see the preface of [`docs/api-guide.md`](docs/api-guide.md). If you build on it before then, contact Etaluma support, so we can consult you before a structural change.
-
 LumaViewPro is an open-source fluorescence microscope control application written in Python. Sponsored by [Etaluma, Inc.](https://www.etaluma.com/), it provides a full-featured GUI and a Python API for controlling Etaluma Lumascope microscopes.
 
-**Current version:** 4.0.0-beta
+**Current version:** 4.0.0
 
 <img width="1920" height="1038" alt="850System" src="https://github.com/user-attachments/assets/e402a4b3-ea5d-4f4b-847e-8dc5b9784ad0" />
 

@@ -34,9 +34,7 @@ def test_the_simulated_camera_is_on_usb3_and_reports_nothing_more(sim_scope):
 
 @pytest.fixture(scope='module')
 def fx2_session():
-    session = ScopeSession.create(
-        complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS620'), simulate=True)
     yield session
     session.shutdown()
 

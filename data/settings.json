@@ -121,7 +121,7 @@
     },
     "logging": {
         "default": {
-            "level": "VERBOSE"
+            "level": "INFO"
         },
         "autofocus": false
     },

@@ -102,9 +102,7 @@ def started(tmp_path):
     def _start(simulated, settings=None, **overrides):
         if settings is None:
             settings = complete_settings(live_folder=str(tmp_path / 'live'), **overrides)
-        session = ScopeSession.create(
-            settings, simulate=True, simulated_scope=simulated, warn_pre_release=False
-        )
+        session = ScopeSession.create(settings, simulate=True, simulated_scope=simulated)
         sessions.append(session)
         return session
 

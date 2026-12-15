@@ -55,7 +55,6 @@ def _catalogue_axes(model: str) -> set[str]:
 def _scope(**kwargs) -> Lumascope:
     return build_scope(
         simulate=True,
-        warn_pre_release=False,
         register_atexit=False,
         **kwargs,
     )

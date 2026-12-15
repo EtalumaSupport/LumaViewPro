@@ -216,8 +216,7 @@ LumaViewPro" (`'low_system_resources'`) names what the host is short of,
 often the free space on a development machine. On Windows the simulator
 runs only its fast tier, said once as "Simulator on the Fast Tier"
 (`'simulator_tier_fallback'`): moves and homes end at once, so a scan may
-end before its Stop is pressed. Until 4.0 ships, bring-up also prints a
-`FutureWarning` that the API is pre-release; it is not a fault.
+end before its Stop is pressed.
 
 The window's controls read their state from the session, never from a copy
 of their own. `session.something_to_stop` says whether

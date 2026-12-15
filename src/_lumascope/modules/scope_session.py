@@ -2236,7 +2236,6 @@ class ScopeSession:
         installation_path: FilePath | None = None,
         *,
         simulate: bool = False,
-        warn_pre_release: bool = True,
         engineering_mode: bool = False,
         simulated_scope: 'SimulatedScope | None' = None,
         outcome_listener: Callable[['Notification'], None] | None = None,
@@ -2289,10 +2288,6 @@ class ScopeSession:
                 ``settings['simulator_tier']``, the firmware it runs there
                 from ``settings['simulator_firmware']``, the LED board's
                 from ``settings['simulator_led_firmware']``).
-            warn_pre_release: Whether this construction fires the
-                pre-release FutureWarning -- the factory's own call and the
-                scope constructor's. A host that ships with the API passes
-                False; a separately shipped caller leaves the default.
             engineering_mode: The session's engineering mode to begin with;
                 a plugin may turn it on when the host loads plugins.
             simulated_scope: The scope a simulated session is built as and the
@@ -2396,7 +2391,6 @@ class ScopeSession:
             cls._handed(settings, installation_path, settings_file, engineering_mode),
             installation_path,
             simulate=simulate,
-            warn_pre_release=warn_pre_release,
             simulated_scope=simulated_scope,
             outcome_listener=outcome_listener,
             on_progress=on_progress,
@@ -2436,7 +2430,6 @@ class ScopeSession:
         installation_path: FilePath | None,
         *,
         simulate: bool,
-        warn_pre_release: bool,
         simulated_scope: 'SimulatedScope | None',
         outcome_listener: Callable[['Notification'], None] | None,
         on_progress: ProgressCallback | None,
@@ -2450,10 +2443,7 @@ class ScopeSession:
         """
         from _lumascope.lvp_logger import log_environment_banner, start_session_logging, version
         from _lumascope.modules.app_environment import camera_sdk_probe
-        from _lumascope.modules.lumascope_api._lumascope import (
-            _fire_pre_release_warning,
-            driver_availability_lines,
-        )
+        from _lumascope.modules.lumascope_api._lumascope import driver_availability_lines
         from _lumascope.lib.build_files import build_root
         from _lumascope.modules.path_utils import get_source_root
 
@@ -2520,15 +2510,11 @@ class ScopeSession:
             _apply_profile_trace(settings)
             _apply_memory_profile(settings)
             _apply_handle_trace(settings)
-            if warn_pre_release:
-                _fire_pre_release_warning()
-
             import _lumascope.modules.lumascope_api as lumascope_api
 
             tier_run = cls._simulator_tier(settings) if simulate else None
             scope = lumascope_api.Lumascope(
                 simulate=simulate,
-                warn_pre_release=warn_pre_release,
                 configured_model=settings.get('microscope'),
                 sim_model=simulated_scope.model,
                 sim_tier=tier_run or SimulatorTier.FAST,
@@ -2642,7 +2628,6 @@ class ScopeSession:
         installation_path: FilePath | None = None,
         *,
         simulate: bool = False,
-        warn_pre_release: bool = True,
         engineering_mode: bool | None = None,
         simulated_scope: 'SimulatedScope | None' = None,
         outcome_listener: Callable[['Notification'], None] | None = None,
@@ -2696,7 +2681,6 @@ class ScopeSession:
                 installation's own, read and recovered as above.
             installation_path: As ``create``'s.
             simulate: As ``create``'s.
-            warn_pre_release: As ``create``'s.
             engineering_mode: As ``create``'s; None (the default) is the
                 mode the installation's settings name when ``settings`` is
                 left out, kept by the defaults' bring-up, and False for a
@@ -2740,7 +2724,6 @@ class ScopeSession:
                 source,
                 installation_path,
                 simulate=simulate,
-                warn_pre_release=warn_pre_release,
                 simulated_scope=simulated_scope,
                 outcome_listener=outcome_listener,
                 on_progress=progress,
@@ -7505,7 +7488,7 @@ class ScopeSession:
     def plugin_api_level(self) -> int:
         """The plugin API level, an integer that rises with each addition a plugin may rely on.
 
-        Each level's additions: [plugin-api-levels.md](plugin-api-levels.md).
+        What each level holds: [plugin-api-levels.md](plugin-api-levels.md).
 
         Raises:
             Nothing.

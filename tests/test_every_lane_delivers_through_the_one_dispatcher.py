@@ -43,9 +43,7 @@ def _delivered_through_the_store(lane, scheduled) -> bool:
 
 
 def test_a_session_dispatches_every_lane_through_the_store(scheduled, tmp_path):
-    session = ScopeSession.create(
-        complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
     try:
         lanes = session.executor_bundle.queued_executors()
         undelivered = [
@@ -59,7 +57,7 @@ def test_a_session_dispatches_every_lane_through_the_store(scheduled, tmp_path):
 
 
 def test_with_no_dispatcher_a_lane_calls_its_callback_on_the_worker(tmp_path):
-    scope = build_scope(simulate=True, warn_pre_release=False)
+    scope = build_scope(simulate=True)
     try:
         seen = {}
         ran = threading.Event()

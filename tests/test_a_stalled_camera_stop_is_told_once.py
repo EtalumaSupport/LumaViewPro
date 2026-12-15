@@ -41,9 +41,7 @@ _TICKS_S = 0.6
 def session(monkeypatch):
     monkeypatch.setattr(ImagingAPI, '_SLOW_STOP_MARGIN_S', _MARGIN_S)
     monkeypatch.setattr(ImagingAPI, '_STREAM_CHECK_INTERVAL_S', 0.1)
-    session = ScopeSession.create(
-        complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS850T'), simulate=True)
     yield session
     session.shutdown()
 

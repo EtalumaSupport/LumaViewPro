@@ -33,7 +33,6 @@ def offered(tmp_path, monkeypatch):
         session = ScopeSession.create(
             complete_settings(microscope=model, live_folder=str(tmp_path)),
             simulate=True,
-            warn_pre_release=False,
         )
         sessions.append(session)
         monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(scope=session.scope))

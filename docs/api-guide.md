@@ -7,15 +7,8 @@ it. Every member, field, closed set and outcome class is in the
 it rather than repeating it. The guide is this page and the files under
 [`guide/`](guide): load the ones [the map](#the-map) names for your task.
 
-> **Pre-release.** Until LumaViewPro `4.0.0` ships, the API may change without a
-> deprecation cycle: members, routes, records and outcome reasons may be
-> renamed, moved or removed. Most likely to move are the REST surface (its
-> routes, handles, jobs, problems and event stream) and the protocol members
-> and file columns. If you build on the API before `4.0.0`, **contact Etaluma
-> support**, so we can consult you before a structural change.
-
-**What freezes.** From `4.0.0`, a 4.x release changes the API only as the
-[changelog](api-changelog.md)'s rules allow: an addition or a behavior change
+**What freezes.** The API is frozen: a release changes it only as the
+[changelog](api-changelog.md)'s rules allow, an addition or a behavior change
 at a minor version, never a rename or removal without a deprecation cycle.
 Each change is a row there. Every 4.x release serves the REST API at the same
 `/api/v1/<member>` routes, and your program reads the version it runs against as
@@ -181,10 +174,10 @@ A plugin extends LumaViewPro: a post-processor or a live frame processor.
 It is a Python package loaded at startup, handed the
 session, and it uses the API this guide describes. How to write one, its
 lifecycle, and which plugin API level a host offers are in
-[`plugin-tutorial.md`](plugin-tutorial.md); what each level added is
+[`plugin-tutorial.md`](plugin-tutorial.md); what each level holds is
 [`plugin-api-levels.md`](plugin-api-levels.md). A plugin needs LumaViewPro
 run from source: an installed LumaViewPro loads its built-in plugins alone. The plugin contract -- the session's
-`plugins` and the namespaces' members the tutorial teaches -- freezes with the
-API at `4.0.0`. A plugin cannot add REST routes in this release, and that
+`plugins` and the namespaces' members the tutorial teaches -- is frozen with the
+API. A plugin cannot add REST routes in this release, and that
 namespace is outside the freeze
 ([The reserved namespace](plugin-tutorial.md#the-reserved-namespace)).

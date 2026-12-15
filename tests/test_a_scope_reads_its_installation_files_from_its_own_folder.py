@@ -87,9 +87,7 @@ def _stub_real_boards(monkeypatch):
 def test_a_simulated_scope_takes_its_models_from_its_folder():
     root = _folder(_only_ls620)
 
-    scope = build_scope(
-        simulate=True, sim_model='LS620', installation_path=str(root), warn_pre_release=False
-    )
+    scope = build_scope(simulate=True, sim_model='LS620', installation_path=str(root))
 
     assert sorted(scope.scope_models) == ['LS620']
 
@@ -102,7 +100,6 @@ def test_a_real_scope_takes_its_models_from_its_folder(monkeypatch):
         simulate=False,
         configured_model='LS620',
         installation_path=str(root),
-        warn_pre_release=False,
         register_atexit=False,
     )
 
@@ -115,9 +112,7 @@ def test_a_model_the_folder_does_not_list_is_refused_before_a_lane_starts():
 
     # The setting names a model the folder lacks: the settings' fault, not the file's.
     with pytest.raises(CatalogNameRefusedError) as refused:
-        construct_scope(
-            simulate=True, sim_model='LS850T', installation_path=str(root), warn_pre_release=False
-        )
+        construct_scope(simulate=True, sim_model='LS850T', installation_path=str(root))
     assert refused.value.reason == 'model_unknown'
     # The model came from the simulated scope asked for, not from the settings.
     assert refused.value.argument == 'simulated_scope'
@@ -145,7 +140,6 @@ class TestABadFileInTheScopesFolder:
                 simulate=True,
                 sim_model='LS850T',
                 installation_path=str(root),
-                warn_pre_release=False,
             )
 
         assert refused.value.file_path == root / 'data' / name
@@ -162,7 +156,6 @@ class TestABadFileInTheScopesFolder:
                 simulate=False,
                 configured_model='LS850T',
                 installation_path=str(root),
-                warn_pre_release=False,
                 register_atexit=False,
             )
 
@@ -178,9 +171,7 @@ def test_the_identity_resolves_against_the_release_vocabulary():
         _write_scopes(data, contents)
 
     root = _folder(reversed_order)
-    scope = build_scope(
-        simulate=True, sim_model='LS850T', installation_path=str(root), warn_pre_release=False
-    )
+    scope = build_scope(simulate=True, sim_model='LS850T', installation_path=str(root))
 
     vocabulary = channel_record.release_catalog()
     assert scope.channel_identity.channels
@@ -231,7 +222,7 @@ def test_a_broken_vocabulary_stops_a_scope_before_a_lane_starts(tmp_path, monkey
     before = set(threading.enumerate())
 
     with pytest.raises(InstallationFileError, match='LayerOrder') as refused:
-        construct_scope(simulate=True, sim_model='LS850T', warn_pre_release=False)
+        construct_scope(simulate=True, sim_model='LS850T')
 
     assert refused.value.file_path == path
     assert set(threading.enumerate()) <= before
@@ -246,9 +237,7 @@ def test_a_model_entry_that_is_not_an_object_is_refused_by_name():
     root = _folder(text_entry)
 
     with pytest.raises(InstallationFileError, match="model 'LS850T'") as refused:
-        construct_scope(
-            simulate=True, sim_model='LS850T', installation_path=str(root), warn_pre_release=False
-        )
+        construct_scope(simulate=True, sim_model='LS850T', installation_path=str(root))
 
     assert refused.value.file_path == root / 'data' / 'scopes.json'
 
@@ -263,9 +252,7 @@ def test_the_motor_driver_takes_the_folders_defaults():
     root = _folder(longer_z_travel)
     shipped = json.loads((REPO_DATA / 'motorconfig_defaults.json').read_text(encoding='utf-8'))
 
-    scope = build_scope(
-        simulate=True, sim_model='LS850T', installation_path=str(root), warn_pre_release=False
-    )
+    scope = build_scope(simulate=True, sim_model='LS850T', installation_path=str(root))
 
     assert (
         scope._motion_driver.motorconfig.travel_limit_mm('Z')

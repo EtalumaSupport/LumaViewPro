@@ -65,7 +65,7 @@ def _process(input_dir: str, manifest: dict, output_dir: str) -> ProcessorResult
 
 
 #: The lowest plugin API level carrying everything this plugin calls.
-PLUGIN_API_LEVEL_NEEDED = 207
+PLUGIN_API_LEVEL_NEEDED = 330
 
 
 def register(ctx: Any) -> None:

@@ -77,7 +77,6 @@ def replayed_on_the_fast_tier():
     session = ScopeSession.create(
         complete_settings(simulator_tier='fast', microscope=BENCH['unit']['model']),
         simulate=True,
-        warn_pre_release=False,
     )
     return replay(session)
 

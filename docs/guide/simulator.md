@@ -19,7 +19,7 @@ specimen, not a fault; raise the current, the exposure or the gain to see it.
 
 The simulator's surface -- `SimulationAPI` (`scope.simulation`),
 `SimulatedScope` (the `simulated_scope=` of `create`) and every type only those two
-take, hold or return -- is outside what `4.0.0` freezes: it may change in any
+take, hold or return -- is outside the freeze: it may change in any
 4.x release ([the hub](../api-guide.md)). It carries no version of its own: it
 ships with the release.
 

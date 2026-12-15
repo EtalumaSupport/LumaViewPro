@@ -124,9 +124,7 @@ def test_with_no_active_camera_the_range_read_is_refused_naming_it(sim_scope):
 
 @pytest.fixture(scope='module')
 def fx2_session():
-    session = ScopeSession.create(
-        complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS620'), simulate=True)
     yield session
     session.shutdown()
 

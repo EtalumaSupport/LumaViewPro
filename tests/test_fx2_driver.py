@@ -1256,9 +1256,7 @@ class TestANewCaptureKeepsTheLastFrame:
         from _lumascope.modules.scope_session import ScopeSession
         from tests.settings_fixtures import complete_settings
 
-        session = ScopeSession.create(
-            complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
-        )
+        session = ScopeSession.create(complete_settings(microscope='LS620'), simulate=True)
         try:
             scope = session.scope
             scope.imaging.capture_still(timeout_s=1.0)  # a frame stored before the silence

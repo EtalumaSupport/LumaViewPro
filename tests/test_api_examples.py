@@ -152,7 +152,6 @@ def served(prepared_settings, tmp_path):
         ScopeSession.load_user_settings(str(installation)),
         installation_path=str(installation),
         simulate=True,
-        warn_pre_release=False,
         settings_file=settings_file,
     )
     server = build_server(session, shut_down=session.shutdown)

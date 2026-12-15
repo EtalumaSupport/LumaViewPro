@@ -96,7 +96,6 @@ def test_the_scope_tells_the_probe_whether_its_model_has_a_motor_board(
     build_scope(
         simulate=False,
         configured_model=model,
-        warn_pre_release=False,
         register_atexit=False,
     )
 

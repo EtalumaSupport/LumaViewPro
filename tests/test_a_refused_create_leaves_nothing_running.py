@@ -95,7 +95,6 @@ def _what_was_left(tmp_path, monkeypatch, owner, member, simulated) -> list[str]
             ScopeSession.create(
                 complete_settings(live_folder=str(tmp_path / 'capture')),
                 simulate=True,
-                warn_pre_release=False,
                 simulated_scope=simulated,
                 settings_file=settings_file,
             )

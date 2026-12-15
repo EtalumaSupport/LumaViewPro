@@ -41,7 +41,7 @@ from _lumascope.modules.lumascope_api.camera import CameraAutoMode
 
 @pytest.fixture
 def session():
-    s = ScopeSession.create(complete_settings(), simulate=True, warn_pre_release=False)
+    s = ScopeSession.create(complete_settings(), simulate=True)
     yield s
     s.shutdown()
 
@@ -313,9 +313,7 @@ def test_bring_up_with_a_binning_write_whose_read_fails_comes_up_and_records_it(
         raise CameraReadFailedError('simulated binning read before the write failed')
 
     monkeypatch.setattr(SimulatedCamera, 'set_binning_size', unreadable)
-    session = ScopeSession.create(
-        complete_settings(binning={'size': '2x2'}), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(binning={'size': '2x2'}), simulate=True)
     try:
         part = _camera_part(session)
         assert part.reason == 'settings_not_applied'
@@ -337,9 +335,7 @@ def test_bring_up_whose_binning_is_unoffered_and_unreadable_comes_up_and_records
         raise CameraReadFailedError('simulated binning node read failed')
 
     monkeypatch.setattr(SimulatedCamera, 'get_binning_size', unreadable)
-    session = ScopeSession.create(
-        complete_settings(binning={'size': '3x3'}), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(binning={'size': '3x3'}), simulate=True)
     try:
         part = _camera_part(session)
         assert part.reason == 'settings_not_applied'
@@ -381,7 +377,6 @@ def test_bring_ups_populate_reports_a_read_that_fails_once_and_shows_nothing(mon
         session = ScopeSession.create(
             complete_settings(),
             simulate=True,
-            warn_pre_release=False,
             simulated_scope=SimulatedScope(),
             outcome_listener=heard.append,
         )

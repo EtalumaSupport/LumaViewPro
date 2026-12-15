@@ -409,7 +409,7 @@ _AUTO_GAIN = AutoGainSettings(
 
 def _create(settings: dict, **kwargs) -> None:
     """``create`` as its fault rows call it: a session that comes up is shut down at once."""
-    ScopeSession.create(settings, simulate=True, warn_pre_release=False, **kwargs).shutdown()
+    ScopeSession.create(settings, simulate=True, **kwargs).shutdown()
 
 
 def _broken_installation(name: str, content: str) -> str:
@@ -441,9 +441,7 @@ def _valid_rows() -> list[Valid]:
         Valid(
             'create, a simulated LS850',
             'ScopeSession.create',
-            lambda s: ScopeSession.create(
-                complete_settings(microscope='LS850'), simulate=True, warn_pre_release=False
-            ),
+            lambda s: ScopeSession.create(complete_settings(microscope='LS850'), simulate=True),
             lambda s, session: _came_up(session, 'LS850'),
         ),
         Valid(

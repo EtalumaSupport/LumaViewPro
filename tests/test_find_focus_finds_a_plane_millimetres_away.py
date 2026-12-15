@@ -62,7 +62,6 @@ def _homed_session(model: str, objective: str, start_z_um: float):
             },
         ),
         simulate=True,
-        warn_pre_release=False,
     )
     try:
         session.scope.motion.home()

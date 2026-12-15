@@ -259,7 +259,7 @@ def test_a_sum_of_blown_frames_reads_saturated(sim_camera, pixel_format, frames)
 def ls620_session():
     settings = complete_settings(microscope='LS620')
     settings['image_mode'] = image_mode.ImageMode.SCIENTIFIC
-    session = ScopeSession.create(settings, simulate=True, warn_pre_release=False)
+    session = ScopeSession.create(settings, simulate=True)
     yield session
     session.shutdown()
 

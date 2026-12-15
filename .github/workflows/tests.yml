@@ -5,7 +5,7 @@
 #
 # Reports, does not block. Branch protection is a separate decision.
 #
-# Targets 4.0.0-beta and the dev/4.0.0 trunk. `tools/check_rules.py` does not
+# Targets the 4.0.0 release branch and the dev/4.0.0 trunk. `tools/check_rules.py` does not
 # exist on `main` yet, so a `main` job today would fail for the wrong reason
 # and teach everyone to ignore it. Add `main` when 4.0.0 promotes.
 #
@@ -13,7 +13,7 @@
 # test not marked slow -- a clean Linux checkout that installs, imports and
 # passes, in minutes. The local push suite already ran every test on the other
 # interpreter (its summary names which). The FULL suite, every test on each
-# Python from 3.12 to 3.14, runs on a push to 4.0.0-beta, on a pull request,
+# Python from 3.12 to 3.14, runs on a push to 4.0.0, on a pull request,
 # and nightly on the trunk: `nightly.yml` on main calls this file with `full`,
 # because GitHub schedules only from the default branch. A slow, shared runner
 # is where timing races show (a z-stack's autofocus centred on the floor,
@@ -52,9 +52,9 @@ name: tests
 
 on:
   push:
-    branches: [4.0.0-beta, dev/4.0.0]
+    branches: [4.0.0, dev/4.0.0]
   pull_request:
-    branches: [4.0.0-beta]
+    branches: [4.0.0]
   workflow_call:
     inputs:
       ref:

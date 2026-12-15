@@ -144,7 +144,6 @@ def test_a_save_writes_back_the_rest_api_the_user_wrote():
         ScopeSession.load_user_settings(str(root)),
         installation_path=str(root),
         simulate=True,
-        warn_pre_release=False,
         settings_file=settings_file,
     )
     try:

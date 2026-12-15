@@ -121,7 +121,6 @@ def main(argv: list[str] | None = None) -> int:
             settings=settings,
             installation_path=str(installation_path),
             simulate=args.simulate,
-            warn_pre_release=False,
             settings_file=(
                 None if args.simulate else ScopeSession.user_settings_file(installation_path)
             ),

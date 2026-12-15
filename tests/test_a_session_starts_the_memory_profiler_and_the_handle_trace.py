@@ -47,9 +47,7 @@ def snapshots(monkeypatch):
 
 
 def _create(**settings):
-    session = ScopeSession.create(
-        complete_settings(**settings), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(**settings), simulate=True)
     session.shutdown()
 
 
@@ -126,9 +124,7 @@ def test_the_sessions_metrics_take_the_settled_footprint_on_its_timer(
 
 @pytest.fixture
 def session():
-    s = ScopeSession.create(
-        complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
-    )
+    s = ScopeSession.create(complete_settings(microscope='LS850T'), simulate=True)
     yield s
     s.shutdown()
 

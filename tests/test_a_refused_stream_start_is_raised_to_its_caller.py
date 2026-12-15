@@ -36,9 +36,7 @@ def fx2_session(monkeypatch):
     # tests do, so a stall would be reported well inside the wait below.
     monkeypatch.setattr(video_cadence, 'STALL_FLOOR_S', 0.5)
     monkeypatch.setattr(ImagingAPI, '_STREAM_CHECK_INTERVAL_S', 0.1)
-    session = ScopeSession.create(
-        complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS620'), simulate=True)
     session.scope.imaging.disable_streaming()
     session.scope.simulation.refuse_stream_start()
     yield session
@@ -96,9 +94,7 @@ def test_a_rest_caller_is_answered_with_the_refused_start(fx2_session):
 def basler_session(monkeypatch):
     monkeypatch.setattr(video_cadence, 'STALL_FLOOR_S', 0.5)
     monkeypatch.setattr(ImagingAPI, '_STREAM_CHECK_INTERVAL_S', 0.1)
-    session = ScopeSession.create(
-        complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS850T'), simulate=True)
     yield session
     session.shutdown()
 

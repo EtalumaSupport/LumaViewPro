@@ -578,7 +578,6 @@ def test_a_real_scope_refuses_a_fault_over_the_wire_before_a_held_session_is_ask
     session = ScopeSession.create(
         complete_settings(),
         installation_path=str(installation_of_its_own()),
-        warn_pre_release=False,
     )
     try:
         with calling(Caller.GUI):

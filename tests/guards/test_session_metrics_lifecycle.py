@@ -43,9 +43,7 @@ def created(tmp_path):
     sessions = []
 
     def bring_up():
-        session = ScopeSession.create(
-            complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
-        )
+        session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
         sessions.append(session)
         return session
 

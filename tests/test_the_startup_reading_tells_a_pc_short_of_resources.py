@@ -448,7 +448,6 @@ def _session(notices) -> ScopeSession:
     return ScopeSession.create(
         complete_settings(microscope='LS850T'),
         simulate=True,
-        warn_pre_release=False,
         outcome_listener=heard,
     )
 
@@ -566,7 +565,6 @@ def test_a_read_windows_refuses_is_reported_and_the_motion_still_ends(monkeypatc
     session = ScopeSession.create(
         complete_settings(microscope='LS850T'),
         simulate=True,
-        warn_pre_release=False,
         outcome_listener=heard.append,
     )
     try:
@@ -660,7 +658,6 @@ def test_the_gpu_the_host_hands_create_is_judged_in_the_reading(monkeypatch, not
     session = ScopeSession.create(
         complete_settings(microscope='LS850T'),
         simulate=True,
-        warn_pre_release=False,
         outcome_listener=lambda n: notices.append(n) if n.title == TITLE else None,
         drawing_gpu=ON_INTEL,
     )

@@ -60,7 +60,6 @@ def _create(
     return ScopeSession.create(
         complete_settings(microscope=microscope, BF={**_BF, **(bf or {})}),
         simulate=True,
-        warn_pre_release=False,
         simulated_scope=SimulatedScope(
             refused_camera_writes=refusals,
             refused_camera_reads=read_failures,

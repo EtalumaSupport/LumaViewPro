@@ -337,7 +337,7 @@ the clone:
 
 ```powershell
 cd C:\LVP\appbuild
-git clone --depth 1 --branch 4.0.0-beta https://github.com/EtalumaSupport/LumaViewPro.git _getscript
+git clone --depth 1 --branch 4.0.0 https://github.com/EtalumaSupport/LumaViewPro.git _getscript
 copy _getscript\scripts\appBuild\build.ps1 .\build.ps1
 copy _getscript\scripts\appBuild\dependencies\README.md .\dependencies\README.md
 rmdir _getscript -Recurse -Force
@@ -441,7 +441,7 @@ If `build.ps1` changes in the repo, refresh the copy in your build folder:
 
 ```powershell
 cd C:\LVP\appbuild
-git clone --depth 1 --branch 4.0.0-beta https://github.com/EtalumaSupport/LumaViewPro.git _getscript
+git clone --depth 1 --branch 4.0.0 https://github.com/EtalumaSupport/LumaViewPro.git _getscript
 copy _getscript\scripts\appBuild\build.ps1 .\build.ps1 -Force
 copy _getscript\scripts\appBuild\dependencies\README.md .\dependencies\README.md -Force
 rmdir _getscript -Recurse -Force

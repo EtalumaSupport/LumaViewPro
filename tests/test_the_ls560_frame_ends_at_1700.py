@@ -24,7 +24,6 @@ def _session(tmp_path, microscope):
             frame={'width': 1000, 'height': 1000},
         ),
         simulate=True,
-        warn_pre_release=False,
     )
 
 

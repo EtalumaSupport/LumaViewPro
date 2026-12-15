@@ -35,7 +35,6 @@ def _session(tmp_path, **settings) -> ScopeSession:
     return ScopeSession.create(
         complete_settings(microscope='LS850', live_folder=str(tmp_path), **settings),
         simulate=True,
-        warn_pre_release=False,
     )
 
 

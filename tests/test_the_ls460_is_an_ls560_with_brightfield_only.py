@@ -25,7 +25,6 @@ def _capabilities(tmp_path, microscope):
     s = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), microscope=microscope),
         simulate=True,
-        warn_pre_release=False,
     )
     return s, s.scope.capabilities
 

@@ -709,7 +709,6 @@ class TestTheBoardsChannelBlock:
             simulate=True,
             simulated_scope=SimulatedScope(unit_config=unit),
             outcome_listener=heard.append,
-            warn_pre_release=False,
         )
         try:
             identity = session.scope.channel_identity

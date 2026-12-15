@@ -30,9 +30,7 @@ def _ls620_simulator():
 
     from tests.settings_fixtures import complete_settings
 
-    session = ScopeSession.create(
-        complete_settings(microscope='LS620'), simulate=True, warn_pre_release=False
-    )
+    session = ScopeSession.create(complete_settings(microscope='LS620'), simulate=True)
     try:
         yield session, None
     finally:
