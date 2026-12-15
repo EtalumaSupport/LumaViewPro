@@ -68,7 +68,7 @@ _FORWARDERS = (app_context.AppContext,)
 # (publish it, or name the published read the windows move onto).
 _PINNED: dict[str, int] = {
     'DeliveredRate.megabytes_per_s': 2,
-    'ImagingAPI.buffered_image': 2,
+    'ImagingAPI.buffered_image': 1,
     'Labware.get_well_label': 1,
     'Lumascope.camera_connected': 4,
     'Lumascope.host_steady_ns': 1,

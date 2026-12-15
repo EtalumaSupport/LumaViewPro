@@ -1,12 +1,12 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The shown channel's histogram: 128 bars of the newest frame's 8-bit values, drawn twice a second.
+"""The shown channel's histogram: the newest frame's 8-bit values in bars, drawn twice a second.
 
-The sample is the API's (``scope.imaging.buffered_image`` with a stride of
-4, every fourth pixel of every fourth row, converted to 8 bits), so a 12-bit
-frame is binned as the Kivy histogram bins it. No frame is read while a run
-holds the scope or while the histogram is not on screen; with no frame the
-bars are taken off, since bars left from an earlier frame would describe one
-no longer shown. While the live picture is frozen nothing is read, and the
+The counts are the API's (``scope.imaging.histogram``), the one binning
+every window draws, so Kivy's, this window's and a customer's bars agree;
+the heights, linear or log, and the drawing are this window's. No frame is
+read while a run holds the scope or while the histogram is not on screen;
+with no frame the bars are taken off, since bars left from an earlier frame
+would describe one no longer shown. While the live picture is frozen nothing is read, and the
 bars stay those of the frame frozen on, as Kivy's.
 """
 
@@ -22,10 +22,6 @@ from PySide6.QtWidgets import QWidget
 if TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
     from qt.live_view import LiveView
-
-BINS = 128
-# The sample's stride: every fourth pixel of every fourth row.
-_STRIDE = 4
 
 
 class Histogram(QWidget):
@@ -60,13 +56,11 @@ class Histogram(QWidget):
         if self._session.controls_lock.run_named is not None:
             self.blank()
             return
-        sampled, _frame = self._session.scope.imaging.buffered_image(
-            force_to_8bit=True, stride=_STRIDE
-        )
-        if sampled is None:
+        histogram = self._session.scope.imaging.histogram
+        if histogram is None:
             self.blank()
             return
-        counts, _edges = np.histogram(sampled, bins=BINS, range=(0, 256))
+        counts = np.asarray(histogram.counts)
         heights = np.log(counts + 1.0) if self.logarithmic else counts.astype(np.float64)
         top = heights.max()
         if top <= 0:
@@ -82,7 +76,7 @@ class Histogram(QWidget):
         if self._heights is not None:
             color = QColor(self._color)
             color.setAlphaF(0.8)
-            width = self.width() / BINS
+            width = self.width() / len(self._heights)
             height = self.height()
             for index, share in enumerate(self._heights):
                 bar = share * height
