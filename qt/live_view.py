@@ -489,11 +489,6 @@ class LiveView(QOpenGLWidget):
         self._stretcher = ContrastStretcher(**_STRETCH) if on else None
         self.update()
 
-    @property
-    def contrast_stretched(self) -> bool:
-        """Whether the person turned live contrast stretching on."""
-        return self._stretcher is not None
-
     def set_bullseye(self, shown: bool) -> None:
         """Draw the bullseye focus map in place of each live frame, as Kivy's Enable Bullseye Mode."""
         self._bullseye = shown
