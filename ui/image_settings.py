@@ -215,7 +215,8 @@ class ImageSettings(BoxLayout):
 
     def set_channel_slider_spans(self):
         """Size each channel's sliders to the session's answer
-        (``channel_sliders``), the one owner of their min, max and step; the
+        (``channel_sliders``), the one owner of their min, max, step and
+        per-click nudge; the
         .kv values are placeholders until this runs. An end not known (no
         camera, or its range unread; no LED board, or no LED for the
         channel) leaves the slider's own: its controls are disabled or
@@ -238,6 +239,7 @@ class ImageSettings(BoxLayout):
                 if span.min is not None:
                     slider.min = span.min
                 slider.step = span.step
+                slider.nudge = span.nudge
 
     def set_channel_autogain_support(self):
         """Gate the Auto Gain/Exp control on the camera's hardware auto-gain.
