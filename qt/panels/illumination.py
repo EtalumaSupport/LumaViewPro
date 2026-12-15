@@ -75,6 +75,7 @@ from qt import gestures
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.illumination_histogram import Histogram
 from qt.panels.illumination_rows import Gesture, ValueRow, signals_blocked
+from qt.panels.rows import DEPTH_TRUNCATION_HINT, advisory
 
 if TYPE_CHECKING:
     from lumascope import LedReading, SettingsChanged, ShownChannel
@@ -382,12 +383,7 @@ class IlluminationPanel(Panel):
             'exposure will be minimized with gain compensation'
         )
         self._auto_gain.clicked.connect(self._auto_gain_pressed)
-        self._sum_hint = QLabel(
-            '8-bit mode saves at 8-bit -- the added range from summing/binning is not kept. '
-            'Switch to a full-depth mode to preserve it.'
-        )
-        self._sum_hint.setWordWrap(True)
-        self._sum_hint.setStyleSheet('color: #e0a040;')
+        self._sum_hint = advisory(DEPTH_TRUNCATION_HINT)
         self._section('Camera', '', self._auto_gain, *_CAMERA_ROWS, self._sum_hint)
 
         # Focus.

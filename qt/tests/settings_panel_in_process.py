@@ -509,6 +509,41 @@ def test_each_field_keeps_its_own_width_and_a_slider_row_fills_its_row(session):
         app.setStyle(QStyleFactory.create(style_before))
 
 
+def test_microscope_settings_has_kivys_rows_and_says_kivys_words(session):
+    """The Microscope section is the model alone, as Kivy's panel has no Labware row; the hints and tips are Kivy's.
+
+    The binning hint says what Kivy's says, the illumination panel's sum hint
+    in the same words; the crosshairs' tip tells that a capture also saves a
+    marked copy, as Kivy's does.
+    """
+    app, session = session
+    from PySide6.QtWidgets import QFormLayout, QGroupBox, QLabel
+
+    panel, window = _panel(session, _LiveViewStandIn())
+    try:
+        app.processEvents()
+        boxes = {box.title(): box for box in panel.findChildren(QGroupBox)}
+        form = boxes['Microscope'].layout()
+        assert isinstance(form, QFormLayout)
+        labels = [
+            form.itemAt(row, QFormLayout.ItemRole.LabelRole).widget().text()
+            for row in range(form.rowCount())
+        ]
+        assert labels == ['Model']
+        assert panel._binning_hint.text() == (
+            '8-bit mode saves at 8-bit -- the added range from summing/binning is not kept. '
+            'Switch to a full-depth mode to preserve it.'
+        )
+        display = boxes['Display'].layout()
+        row, _ = display.getWidgetPosition(panel._crosshairs)
+        tip = display.itemAt(row, QFormLayout.ItemRole.LabelRole).widget().toolTip()
+        assert 'a capture also saves a second copy with the overlay' in tip
+        assert all(label.text() != 'Labware' for label in panel.findChildren(QLabel))
+    finally:
+        panel.close_panel()
+        window.close()
+
+
 def test_the_scale_bar_is_under_display_before_the_crosshairs(session):
     """The scale bar check box sits in Display, above Crosshairs as in Kivy's list (Eric, gui 54 and 57)."""
     app, session = session

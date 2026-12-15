@@ -63,7 +63,7 @@ from qt.panels.settings_controls import (
     image_mode_tip,
     show_row,
 )
-from qt.panels.rows import narrow, section_box
+from qt.panels.rows import DEPTH_TRUNCATION_HINT, advisory, narrow, section_box
 from qt.panels.settings_support import SupportActions
 
 if TYPE_CHECKING:
@@ -109,10 +109,6 @@ class _FrameBox(QLineEdit):
         return self.sizeHint()
 
 
-_BINNING_DEPTH_HINT = (
-    '8-bit mode saves at 8 bits: the added range from binning is not kept. '
-    'Choose a full-depth mode to keep it.'
-)
 _JPG_DEPTH_HINT = 'JPG saves 8-bit; the full-depth payload is kept only in TIFF.'
 
 
@@ -238,14 +234,6 @@ class MicroscopeSettingsPanel(Panel):
             ),
             self._model,
         )
-        labware_label = QLabel('Labware')
-        # Shown, not picked: the plate is chosen in the Protocol tab, whose
-        # picker moves the open protocol to the plate with the scope's.
-        self._labware = QLabel()
-        form.addRow(
-            self._tip(labware_label, 'The plate on the stage; chosen in the Protocol tab'),
-            self._labware,
-        )
         return box
 
     def _build_camera(self) -> QGroupBox:
@@ -293,9 +281,7 @@ class MicroscopeSettingsPanel(Panel):
             ),
             self._binning,
         )
-        self._binning_hint = QLabel(_BINNING_DEPTH_HINT)
-        self._binning_hint.setWordWrap(True)
-        self._binning_hint.setStyleSheet('color: #e0b040;')
+        self._binning_hint = advisory(DEPTH_TRUNCATION_HINT)
         form.addRow(self._binning_hint)
         self._image_mode = QComboBox()
         self._image_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
@@ -307,9 +293,7 @@ class MicroscopeSettingsPanel(Panel):
             ),
             self._image_mode,
         )
-        self._jpg_hint = QLabel(_JPG_DEPTH_HINT)
-        self._jpg_hint.setWordWrap(True)
-        self._jpg_hint.setStyleSheet('color: #e0b040;')
+        self._jpg_hint = advisory(_JPG_DEPTH_HINT)
         form.addRow(self._jpg_hint)
         return box
 
@@ -365,7 +349,12 @@ class MicroscopeSettingsPanel(Panel):
         self._crosshairs = QCheckBox()
         self._crosshairs.clicked.connect(self._crosshairs_clicked)
         form.addRow(
-            self._tip(QLabel('Crosshairs'), 'Draw crosshairs over the live image'), self._crosshairs
+            self._tip(
+                QLabel('Crosshairs'),
+                'Draw crosshairs over the live image\n'
+                '(a capture also saves a second copy with the overlay)',
+            ),
+            self._crosshairs,
         )
         # The Kivy view's live contrast stretch: the Qt live view has no
         # equalisation yet, so the row is shown, grayed, saying so.
@@ -507,7 +496,6 @@ class MicroscopeSettingsPanel(Panel):
         self._model.setText(
             identity.model + (f'  ({next_start} at next start)' if next_start else '')
         )
-        self._show_labware()
 
         camera_free = not lock.run_lockout and Board.CAMERA not in scope.unconnected_parts
         for widget in (self._frame_width, self._frame_height, self._binning):
@@ -542,12 +530,6 @@ class MicroscopeSettingsPanel(Panel):
         gui_logger.display('JPG_DEPTH_HINT', jpg_hint)
         show_row(self._binning_hint, binning_hint)
         show_row(self._jpg_hint, jpg_hint)
-
-    def _show_labware(self) -> None:
-        # A scope with no XY stage has the one plate it sits on, so the row
-        # is not offered there, as the Kivy panel hides it.
-        show_row(self._labware, self.session.scope.capabilities.has_xy_stage)
-        self._labware.setText(self.session.labware_id)
 
     def _show_frame(self) -> None:
         # A box with an edit not yet committed keeps what is typed; with
