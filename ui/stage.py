@@ -278,7 +278,13 @@ class Stage(Widget):
         fbo.release()
 
         runtime_state = _app_ctx.ctx.scope.runtime_state
-        to_plate = runtime_state.plate_transform()
+        # One frame of reference for every point drawn: the plate drawn and
+        # the offset read once.
+        to_plate = partial(
+            runtime_state.stage_to_plate,
+            labware_id=labware.id,
+            stage_offset=runtime_state.stage_offset,
+        )
 
         # Now draw to the FBO
         with fbo:
@@ -550,8 +556,12 @@ class Stage(Widget):
         # Only draw crosshairs and selected well if position is available (after homing)
         if position_available:
             # Bound once, so the target and the crosshair are drawn in one
-            # frame of reference.
-            to_plate = scope.runtime_state.plate_transform()
+            # frame of reference: the plate drawn and the offset read once.
+            to_plate = partial(
+                scope.runtime_state.stage_to_plate,
+                labware_id=labware.id,
+                stage_offset=scope.runtime_state.stage_offset,
+            )
             target = to_plate(x_target, y_target)
             target_well = labware.well_index(target.x_mm, target.y_mm)
             gui_logger.display(
