@@ -319,7 +319,8 @@ def test_a_turreted_start_with_the_slot_unknown_asks_nothing_and_opens_the_proto
 def test_the_window_opens_maximized_over_kivys_splash_with_its_icon_the_platforms_menus_and_the_banner():
     """As Kivy's window: opened maximized over the splash, the Etaluma icon, MB/s on the status line in engineering mode alone, a named hold said there, and while a client holds the scope a banner over the image's top center.
 
-    No menus, as Kivy has none, except on macOS: Settings... and About in the
+    The system's own parts (title bars, file dialogs) are asked for dark,
+    as the window is. No menus, as Kivy has none, except on macOS: Settings... and About in the
     application menu, where a Mac user looks for them.
     """
     import os
@@ -354,6 +355,7 @@ def test_the_window_opens_maximized_over_kivys_splash_with_its_icon_the_platform
             else []
         ),
         'icon_is_kivys': True,
+        'color_scheme': 'Dark',
         'hidden_at_start': True,
         'megabytes_shown_off_engineering': False,
         'megabytes_shown_in_engineering': True,

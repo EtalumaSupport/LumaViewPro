@@ -8,7 +8,8 @@ PYTHONPATH:
 
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
 the start has finished, reads whether the window is maximized, the
-bring-up view's splash, the window's icon and each menu entry with its
+bring-up view's splash, the window's icon, the color scheme the
+application asks of the system, and each menu entry with its
 role (macOS's application menu takes Settings... and About by role), reads the
 status line with engineering mode off and on and while a named frame is
 held, takes a control session as a client would, reads the banner, takes control back and
@@ -21,7 +22,7 @@ import json
 import sys
 
 import numpy as np
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QApplication, QLabel
 
 import lumaviewpro_qt
 from qt.testing import start_host_here
@@ -78,6 +79,7 @@ def _drive(host, arguments) -> None:
             for entry in menu.menu().actions()
         ]
         _report['icon_is_kivys'] = _shown_icon_is_kivys(window)
+        _report['color_scheme'] = QApplication.styleHints().colorScheme().name
         banner = window.control_banner
         image = window.live_view
         canvas = window.centralWidget()

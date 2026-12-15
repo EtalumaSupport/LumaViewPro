@@ -198,6 +198,7 @@ def main(argv: list[str]) -> int:
 
     matplotlib.use('Agg')
 
+    from PySide6.QtCore import Qt
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
@@ -220,6 +221,9 @@ def main(argv: list[str]) -> int:
     app.setWindowIcon(QIcon(build_file('data/icons/icon.png')))
     app.setStyle(KivyLayoutStyle())
     app.setPalette(kivy_palette())
+    # The window is dark whatever the system's appearance, so the system's
+    # own parts (title bars, the file dialogs) are asked for dark too.
+    app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     app.setStyleSheet(OPTION_LIST_SHEET)
 
     # One LumaViewPro per installation: taken before the window opens, so a
