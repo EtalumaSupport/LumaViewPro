@@ -52,6 +52,10 @@ def test_ctrl_wheel_focuses_a_right_click_centers_and_neither_moves_while_locked
     zoom_before, zoomed, z_after_zoom = free['zoom']
     assert zoomed > zoom_before
     assert z_after_zoom == pytest.approx(z_down, abs=0.01)
+    # The zoom is told as a change of where the image is drawn, and the image is drawn larger.
+    told, width_before, width_after = free['placement']
+    assert told == 1
+    assert width_after == pytest.approx(width_before * zoomed / zoom_before)
     # A right click right of the center moves the stage in X, recorded with where it fell on
     # the image, which is fitted whole in the view, centered.
     assert free['xy_after'][0] != pytest.approx(free['xy_before'][0], abs=1)

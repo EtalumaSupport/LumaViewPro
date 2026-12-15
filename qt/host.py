@@ -355,6 +355,18 @@ class QtHost:
         by an earlier press is not taken as this input's.
         """
         advance_input()
+        # Recorded before anything is decided, the second request of a close
+        # too, so the record names what asked to close and what was held.
+        if self._fitted:
+            session = self.session
+            locked_by = session.controls_lock.named
+            logger.info(
+                f'[LVP Qt    ] close requested; locked_by={locked_by} '
+                f'live_work={[item.kind for item in session.live_work.work]}'
+            )
+            gui_logger.window_event('close-requested', f'locked_by={locked_by}')
+        else:
+            gui_logger.window_event('close-requested', 'bringing up')
         if self._closing_begun:
             logger.info('[LVP Qt    ] close already in progress; ignoring the request')
             return

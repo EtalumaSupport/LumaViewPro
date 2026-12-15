@@ -52,6 +52,7 @@ from qt.panels.motion_stage_map import StageMap
 from qt.panels.registry import PANELS
 from qt.style import ROUNDED_BUTTON_SHEET, SECTION_HEADERS, kivy_font, kivy_padded
 from qt.tooltips import TooltipGate
+from qt.window_records import WindowRecords
 
 if TYPE_CHECKING:
     from _lumascope.modules.live_work import WorkItem
@@ -326,6 +327,7 @@ class MainWindow(QMainWindow):
         self._closing_allowed = False
         # Every dialog over the window is recorded as it opens, from here on.
         DialogRecords(self)
+        self._window_records = WindowRecords(self)
         self.bring_up_view = BringUpView()
         self._stack = QStackedWidget()
         self._stack.addWidget(self.bring_up_view)
@@ -358,6 +360,7 @@ class MainWindow(QMainWindow):
         self.live_view = live_view
         self._stack.addWidget(live_view)
         self._stack.setCurrentWidget(live_view)
+        self._window_records.follow(live_view)
         live_view.cursorPixelChanged.connect(self._cursor_moved)
         live_view.start()
 
@@ -516,8 +519,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._closing_allowed:
+            gui_logger.window_event('close')
             event.accept()
             return
         event.ignore()
-        gui_logger.window_event('close-requested', 'window')
         self._request_close()

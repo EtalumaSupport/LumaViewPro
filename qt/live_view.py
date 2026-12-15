@@ -50,7 +50,7 @@ import time
 from typing import TYPE_CHECKING
 
 import numpy as np
-from PySide6.QtCore import QPointF, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QMouseEvent, QOpenGLContext, QSurfaceFormat, QWheelEvent
 from PySide6.QtOpenGL import (
     QOpenGLBuffer,
@@ -260,6 +260,8 @@ class LiveView(QOpenGLWidget):
     _repaint = Signal()
     # The sensor pixel under the cursor, or (-1, -1) off the image.
     cursorPixelChanged = Signal(int, int)
+    # Where the image is drawn moved: a zoom, a pan, Fit, 1:1 or a new frame size.
+    placementChanged = Signal()
 
     def __init__(self, session: ScopeSession, parent=None) -> None:
         super().__init__(parent)
@@ -532,6 +534,7 @@ class LiveView(QOpenGLWidget):
         self._zoom = 1.0
         self._pan = QPointF(0.0, 0.0)
         gui_logger.display('VIEW_ZOOM', 'fit')
+        self.placementChanged.emit()
         self.update()
 
     def one_to_one(self) -> None:
@@ -549,11 +552,20 @@ class LiveView(QOpenGLWidget):
         self._zoom = width / (fitted_width * self.devicePixelRatioF())
         self._pan = QPointF(0.0, 0.0)
         gui_logger.display('VIEW_ZOOM', 'one-to-one')
+        self.placementChanged.emit()
         self.update()
 
     @property
     def zoom(self) -> float:
         return self._zoom
+
+    def image_rect(self) -> QRectF:
+        """Where the image is drawn, in this widget's pixels from its top left, after the zoom and pan; the whole widget before a frame."""
+        extent_x, extent_y = self._extent()
+        width, height = self.width(), self.height()
+        left = (self._pan.x() - extent_x + 1.0) / 2.0 * width
+        top = (1.0 - (self._pan.y() + extent_y)) / 2.0 * height
+        return QRectF(left, top, extent_x * width, extent_y * height)
 
     @property
     def image_size(self) -> tuple[int, int]:
@@ -758,7 +770,9 @@ class LiveView(QOpenGLWidget):
         if texture.mipLevels() > 1:
             self._generate_mipmap(_GL_TEXTURE_2D)
         texture.release()
-        self._image_wh = (width, height)
+        if (width, height) != self._image_wh:
+            self._image_wh = (width, height)
+            self.placementChanged.emit()
 
     def _extent(self) -> tuple[float, float]:
         """The image's half-size in NDC at this zoom: contain-fit in the widget."""
@@ -907,6 +921,7 @@ class LiveView(QOpenGLWidget):
             self._pan = QPointF(0.0, 0.0)
         self._zoom = zoom
         gui_logger.display('VIEW_ZOOM', f'{zoom:.2f}')
+        self.placementChanged.emit()
         self.update()
 
     def _scroll_focus(self, up: bool, coarse: bool) -> None:
@@ -990,6 +1005,7 @@ class LiveView(QOpenGLWidget):
                 self._pan.y() + here.y() - self._drag_from.y(),
             )
             self._drag_from = here
+            self.placementChanged.emit()
             self.update()
         at = self._fraction_at(event.position())
         width, height = self._image_wh

@@ -79,6 +79,9 @@ def main() -> None:
         live_view.show()
         live_view.start()
         pump_until(lambda: live_view.stats().frames_drawn > 0, 20)
+        # Each change of where the image is drawn, as the window's records hear it.
+        placed: list[None] = []
+        live_view.placementChanged.connect(lambda: placed.append(None))
 
         def at(axis: str) -> float:
             return motion.axis_positions[axis].position_um
@@ -126,9 +129,11 @@ def main() -> None:
             settled()
             z_down = at('Z')
             zoom_before = live_view._zoom
+            placed_before, width_before = len(placed), live_view.image_rect().width()
             wheel(True, Qt.KeyboardModifier.NoModifier)
             settled()
             zoomed = live_view._zoom
+            placement = [len(placed) - placed_before, width_before, live_view.image_rect().width()]
             live_view.fit()
             x0, y0 = at('X'), at('Y')
             right_click(0.75, 0.5)
@@ -136,6 +141,7 @@ def main() -> None:
             report[name] = {
                 'z': [z0, z_up, z_down],
                 'zoom': [zoom_before, zoomed, at('Z')],
+                'placement': placement,
                 'xy_before': [x0, y0],
                 'xy_after': [at('X'), at('Y')],
                 'records': recorded[records_before:],
