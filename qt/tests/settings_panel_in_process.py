@@ -544,6 +544,63 @@ def test_microscope_settings_has_kivys_rows_and_says_kivys_words(session):
         window.close()
 
 
+def test_advanced_settings_protocol_rows_are_kivys_and_show_step_locations_stays_live_in_a_run(
+    session,
+):
+    """The Protocol section is in Kivy's order, and while the run surface is held only Show step locations is live.
+
+    Kivy's rows: Preview LED, Keep LED, Tiling Overlap, Show step locations,
+    then Save channels in separate folders; every row carries the run lock
+    but Show step locations, which a person turns on to watch a run's steps.
+    A control session holds the run surface as a run does.
+    """
+    app, session = session
+    from PySide6.QtWidgets import QFormLayout, QGroupBox
+
+    panel, window = _panel(session, _LiveViewStandIn())
+    try:
+        panel.open_advanced_settings()
+        dialog = panel._advanced
+        app.processEvents()
+        boxes = {box.title(): box for box in dialog.findChildren(QGroupBox)}
+        form = boxes['Protocol'].layout()
+        assert isinstance(form, QFormLayout)
+
+        def rows() -> dict[str, bool]:
+            dialog.redraw()
+            return {
+                form.itemAt(row, QFormLayout.ItemRole.LabelRole).widget().text(): form.itemAt(
+                    row, QFormLayout.ItemRole.FieldRole
+                )
+                .widget()
+                .isEnabled()
+                for row in range(form.rowCount())
+            }
+
+        free = rows()
+        assert list(free) == [
+            'Preview LED when stepping',
+            'Keep LED on across moves',
+            'Tiling overlap',
+            'Show step locations',
+            'Save channels in separate folders',
+        ]
+        assert all(free.values())
+        session.take_control('a test client')
+        try:
+            held = rows()
+            general_held = boxes['General'].isEnabled()
+        finally:
+            session.take_back_control()
+        assert held == {name: name == 'Show step locations' for name in free}
+        assert not general_held
+        assert all(rows().values()) and boxes['General'].isEnabled()
+    finally:
+        panel._advanced.close()
+        panel.close_panel()
+        window.close()
+
+
 def test_the_scale_bar_is_under_display_before_the_crosshairs(session):
     """The scale bar check box sits in Display, above Crosshairs as in Kivy's list (Eric, gui 54 and 57)."""
     app, session = session

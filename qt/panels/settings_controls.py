@@ -200,12 +200,14 @@ PROTOCOL_ROWS: tuple[SettingRow, ...] = (
         'During a protocol scan, keep the LED on while the stage moves between\n'
         'steps instead of switching it off and back on.',
     ),
-    Toggle(
-        'separate_folder_per_channel',
-        'SEPARATE_FOLDERS',
-        'Save channels in separate folders',
-        "Save each channel's images in a folder of its own",
-    ),
+)
+# The stage map's marks: shown while a run holds the scope, as Kivy's row,
+# the one Advanced Settings row its run lock leaves live.
+SHOW_STEP_LOCATIONS = Toggle(
+    'show_step_locations',
+    'SHOW_STEP_LOCATIONS',
+    'Show step locations',
+    'Show a yellow cross at each step',
 )
 # Shown only on a scope with an XY stage.
 STAGE_ROWS: tuple[SettingRow, ...] = (
@@ -217,12 +219,14 @@ STAGE_ROWS: tuple[SettingRow, ...] = (
         _percent,
         'Tile overlap percentage for acquisition tiling',
     ),
-    Toggle(
-        'show_step_locations',
-        'SHOW_STEP_LOCATIONS',
-        'Show step locations',
-        'Show a yellow cross at each step',
-    ),
+    SHOW_STEP_LOCATIONS,
+)
+# Last in the Protocol section, after the stage rows, as in Kivy's.
+SEPARATE_FOLDERS_ROW = Toggle(
+    'separate_folder_per_channel',
+    'SEPARATE_FOLDERS',
+    'Save channels in separate folders',
+    "Save each channel's images in a folder of its own",
 )
 
 

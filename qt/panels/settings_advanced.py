@@ -3,7 +3,7 @@
 
 The Kivy popup's rows (``ui/advanced_settings.py``), in its General /
 Camera / Protocol sections, in a non-modal dialog opened from the settings
-panel or the Settings menu. A row the attached hardware lacks is hidden,
+panel or Settings... in the macOS application menu. A row the attached hardware lacks is hidden,
 read from the scope's capabilities: the low-noise modes where the camera
 answered it has none, acceleration and the stage rows with no XY stage,
 stimulation with no firmware stimulation.
@@ -49,6 +49,8 @@ from qt.armed_slider import ArmedSlider
 from qt.panels.settings_controls import (
     GENERAL_ROWS,
     PROTOCOL_ROWS,
+    SEPARATE_FOLDERS_ROW,
+    SHOW_STEP_LOCATIONS,
     STAGE_ROWS,
     STIMULATION_ROW,
     VIDEO_TIMESTAMP_ROW,
@@ -114,7 +116,8 @@ class AdvancedSettingsDialog(QDialog):
         body.setContentsMargins(0, 0, 0, 0)
         body.addWidget(self._build_general())
         body.addWidget(self._build_camera())
-        body.addWidget(self._build_protocol())
+        self._protocol_box = self._build_protocol()
+        body.addWidget(self._protocol_box)
         layout.addWidget(self._body)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.close)
@@ -205,7 +208,8 @@ class AdvancedSettingsDialog(QDialog):
         self._labeled(
             form,
             'Video time limit (s)',
-            'Longest video, in seconds: a manual recording stops itself at this limit',
+            'Longest video, in seconds: a manual recording stops itself at this limit\n'
+            '(press Record again to stop sooner)',
             self._video_limit,
         )
         self._display_fps = _CapSlider(LIVE_VIEW_FPS_LIMIT)
@@ -215,7 +219,8 @@ class AdvancedSettingsDialog(QDialog):
         self._labeled(
             form,
             'Display max FPS',
-            'Most frames per second the live view draws. Recordings and captures\nare not affected.',
+            'Most frames per second the live view draws. Lower uses less CPU.\n'
+            'Recordings and captures are not affected.',
             self._display_fps,
         )
         shown = QWidget()
@@ -248,8 +253,9 @@ class AdvancedSettingsDialog(QDialog):
     def _build_protocol(self) -> QGroupBox:
         box = QGroupBox('Protocol')
         form = QFormLayout(box)
-        for row in PROTOCOL_ROWS + STAGE_ROWS:
+        for row in PROTOCOL_ROWS + STAGE_ROWS + (SEPARATE_FOLDERS_ROW,):
             self._labeled(form, row.text, row.tip, self._rows.widget(row))
+        self._protocol_form = form
         return box
 
     # ---- open and close ----
@@ -374,13 +380,26 @@ class AdvancedSettingsDialog(QDialog):
 
     # ---- drawing ----
 
+    def _lock_rows(self, locked: bool) -> None:
+        """Gray every row while a run holds the scope, Show step locations aside, as Kivy's rows."""
+        for section in self._body.findChildren(QGroupBox):
+            if section is not self._protocol_box:
+                section.setEnabled(not locked)
+        form = self._protocol_form
+        for row in range(form.rowCount()):
+            label = form.itemAt(row, QFormLayout.ItemRole.LabelRole).widget()
+            field = form.itemAt(row, QFormLayout.ItemRole.FieldRole).widget()
+            live = field is self._rows.widget(SHOW_STEP_LOCATIONS)
+            for widget in (label, field):
+                widget.setEnabled(live or not locked)
+
     def redraw(self) -> None:
         if not self.isVisible():
             return
         session = self.session
         scope = session.scope
         caps = scope.capabilities
-        self._body.setEnabled(not session.controls_lock.run_lockout)
+        self._lock_rows(session.controls_lock.run_lockout)
 
         identity = scope.channel_identity
         models = [model.id for model in scope.all_scope_models]
