@@ -27,7 +27,7 @@ Every shipped Lumascope is supported, the Classics (LS460, LS560, LS620, LS720) 
 - **GUI** with live image display, protocol editor, and full microscope controls
 - **Protocol Engine** for automated multi-well, multi-channel, time-lapse, Z-stack, and video capture
 - **Autofocus** with frame-based settling
-- **Simulate Mode** -- run without hardware using `python lumaviewpro.py --simulate`
+- **Simulate Mode** -- run without hardware using `./run_simulate.sh` (`run_simulate.bat` on Windows), which the install script writes
 - **API** -- the scope driven from Python through a `ScopeSession`, or over REST, with or without the GUI
 
 To start using the API, from installing it to your first program on a simulated or a real scope, read [`getting-started.md`](docs/guide/getting-started.md). The API is documented in `docs/`: [`api-guide.md`](docs/api-guide.md), the guide, whose map says which of its files under [`docs/guide/`](docs/guide) a task loads; [`api-reference.md`](docs/api-reference.md), every member, generated from the code; and [`api_examples/`](docs/api_examples), a script per task with its REST twin. Plugins: [`plugin-tutorial.md`](docs/plugin-tutorial.md). A program that uses the API imports it from one module, `lumascope` (`from lumascope import ScopeSession`), and is run with the Python the install scripts set up, from any folder.
@@ -51,8 +51,8 @@ To run from source on any platform (Windows, macOS, or Linux), use the install s
 - On macOS/Linux, try `python3 --version` to check your installed version
 
 **Application crashes on startup**
-- Try running from the command line to see error messages: `python lumaviewpro.py`
-- Try simulate mode to rule out hardware issues: `python lumaviewpro.py --simulate`
+- Try running from the command line to see error messages: `venv/bin/python lumaviewpro.py` (`venv\Scripts\python lumaviewpro.py` on Windows)
+- Try simulate mode to rule out hardware issues: the same command with `--simulate`
 
 **Permission denied on Linux (serial port)**
 ```bash
@@ -152,25 +152,18 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
    cd LumaViewPro     # the folder holding lumaviewpro.py
    ```
 
-4. **Install Python dependencies**
-   ```bash
-   pip install -r requirements.txt
-   python3 scripts/install_lumascope_pth.py
-   ```
-
-   Or use a virtual environment:
+4. **Install Python dependencies** into a virtual environment, `venv`, as the install script does:
    ```bash
    python3 -m venv venv
-   source venv/bin/activate
-   pip install -r requirements.txt
-   python scripts/install_lumascope_pth.py
+   venv/bin/python -m pip install -r requirements.txt
+   venv/bin/python scripts/install_lumascope_pth.py
    ```
 
-   The `install_lumascope_pth.py` line makes the API (`lumascope`) importable by that Python.
+   The first line makes `venv` (with `python3` 3.12 or 3.13; name `python3.13` if `python3` is another); the third makes the API (`lumascope`) importable by its Python.
 
 5. **Run LumaViewPro**
    ```bash
-   python lumaviewpro.py
+   venv/bin/python lumaviewpro.py
    ```
 
 ### Manual Install: Linux
@@ -203,21 +196,14 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
    cd LumaViewPro     # the folder holding lumaviewpro.py
    ```
 
-4. **Install Python dependencies**
-   ```bash
-   pip install -r requirements.txt
-   python3 scripts/install_lumascope_pth.py
-   ```
-
-   Or use a virtual environment:
+4. **Install Python dependencies** into a virtual environment, `venv`, as the install script does:
    ```bash
    python3 -m venv venv
-   source venv/bin/activate
-   pip install -r requirements.txt
-   python scripts/install_lumascope_pth.py
+   venv/bin/python -m pip install -r requirements.txt
+   venv/bin/python scripts/install_lumascope_pth.py
    ```
 
-   The `install_lumascope_pth.py` line makes the API (`lumascope`) importable by that Python.
+   The first line makes `venv` (with `python3` 3.12 or 3.13; name `python3.13` if `python3` is another); the third makes the API (`lumascope`) importable by its Python.
 
 5. **USB device permissions** (required for microscope communication)
    ```bash
@@ -227,7 +213,7 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
 
 6. **Run LumaViewPro**
    ```bash
-   python lumaviewpro.py
+   venv/bin/python lumaviewpro.py
    ```
 
 ## Development
@@ -235,8 +221,8 @@ Each script installs into a virtual environment, the `venv` folder in the LumaVi
 To run the test suite or build release packages, install the development dependencies:
 
 ```bash
-pip install -r requirements-dev.txt
-pytest tests/
+venv/bin/python -m pip install -r requirements-dev.txt
+venv/bin/python -m pytest tests/
 ```
 
 ## Updating

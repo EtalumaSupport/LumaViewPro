@@ -11,8 +11,8 @@ events and listeners, and operations. A still as an image,
 
 The API is the `lumascope` package in LumaViewPro's
 source, not published to PyPI; the installed app keeps it inside its program file, where no other
-Python reaches it. Get the source and run its install script, as LumaViewPro's
-[README](../../README.md#quick-install) says
+Python reaches it. Get the source and run its install script, as
+[Getting started](getting-started.md) walks it
 (Python 3.12 or 3.13): the script makes `lumascope` importable by the Python
 it installed into, and that Python runs your program. On macOS and Linux the
 script installs into `venv/` in the source folder, so run your program with
