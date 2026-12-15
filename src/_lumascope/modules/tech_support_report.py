@@ -55,7 +55,7 @@ from _lumascope import lvp_logger
 from _lumascope.lvp_logger import collect_installed_packages, logging_started
 from _lumascope.modules import recording_frames
 from _lumascope.modules import wall_time
-from _lumascope.modules import windows_update
+from _lumascope.modules import host_network, windows_update
 from _lumascope.modules.exceptions import (
     HARDWARE_STATE_REASONS,
     AxisStateUnknownError,
@@ -2087,6 +2087,18 @@ class TechSupportReport:
             # a Basler USB camera it counts from LumaViewPro's reset at connect.
             'uptime_s': _hardware_reading(self.scope.diagnostics.read_camera_uptime_s),
         }
+
+        def host_adapter() -> str | None:
+            link = self.scope.diagnostics.read_camera_link()
+            if link is None or link.host_address is None:
+                return None
+            facts = host_network.read_adapter(link.host_address)
+            return host_network.log_line(facts, link.host_address)
+
+        # The link, and for a GigE camera this PC's adapter it streams to:
+        # a stream lost on one PC and clean on another is often the adapter.
+        info['link'] = _hardware_reading(self.scope.diagnostics.read_camera_link)
+        info['host_adapter'] = _hardware_reading(host_adapter)
         temperatures = _hardware_reading(self.scope.diagnostics.read_camera_temperatures_degc)
         if isinstance(temperatures, _NotRead):
             info['Temperatures'] = temperatures

@@ -51,6 +51,9 @@ _JSON_PARSERS = {
     ('src/_lumascope/modules/video_builder.py', 'VideoBuilder._manifest_facts'): (
         "a recording's manifest"
     ),
+    ('src/_lumascope/modules/host_network.py', 'read_adapter'): (
+        "PowerShell's answer about a network adapter"
+    ),
     ('src/_lumascope/modules/tech_support_report.py', 'validate_motorconfig'): (
         "the board's reported config"
     ),

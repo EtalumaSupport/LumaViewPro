@@ -28,6 +28,7 @@ def test_the_simulated_camera_is_on_usb3_and_reports_nothing_more(sim_scope):
         link_speed_unit=None,
         packet_size_bytes=None,
         inter_packet_delay_ticks=None,
+        host_address=None,
     )
 
 
@@ -47,6 +48,7 @@ def test_the_fx2_is_usb2_at_the_speed_it_negotiated(fx2_session):
         link_speed_unit='Mbps',
         packet_size_bytes=None,
         inter_packet_delay_ticks=None,
+        host_address=None,
     )
 
 
@@ -122,6 +124,7 @@ def test_pylon_usb3_reports_its_link_speed_in_the_unit_it_declares():
         'link_speed_unit': 'bps',
         'packet_size_bytes': None,
         'inter_packet_delay_ticks': None,
+        'host_address': None,
     }
 
 
@@ -133,18 +136,21 @@ def test_pylon_speed_with_no_declared_unit_is_not_reported():
     assert (info['link_speed'], info['link_speed_unit']) == (None, None)
 
 
-def test_pylon_gige_reports_its_stream_packet_settings():
+def test_pylon_gige_reports_its_stream_packet_settings_and_the_host_adapter():
     cam = _pylon(
         {'DeviceLinkSpeed': 125_000_000, 'GevSCPSPacketSize': 9000, 'GevSCPD': 1000},
         device_class='BaslerGigE',
         speed_unit='Bps',
     )
+    # pylon's device record names the host adapter's address as Interface.
+    cam.active.GetDeviceInfo.return_value.GetInterface.return_value = '169.254.10.1'
     assert cam.get_link_info() == {
         'transport': 'GigE',
         'link_speed': 125_000_000,
         'link_speed_unit': 'Bps',
         'packet_size_bytes': 9000,
         'inter_packet_delay_ticks': 1000,
+        'host_address': '169.254.10.1',
     }
 
 
@@ -181,6 +187,7 @@ def test_ids_usb3_reports_its_transport_and_link_speed():
         'link_speed_unit': 'Bps',
         'packet_size_bytes': None,
         'inter_packet_delay_ticks': None,
+        'host_address': None,
     }
 
 

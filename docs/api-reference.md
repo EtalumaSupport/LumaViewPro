@@ -10653,6 +10653,7 @@ camera does not report it.
 
 **Fields**
 
+- <a id="CameraLink.host_address"></a>`host_address`: `str | None` -- GigE's host side: the IPv4 address of this PC's network adapter the camera streams to.
 - <a id="CameraLink.inter_packet_delay_ticks"></a>`inter_packet_delay_ticks`: `int | None` -- GigE's inter-packet delay, in the camera's ticks.
 - <a id="CameraLink.link_speed"></a>`link_speed`: `float | None` -- The negotiated speed, in `link_speed_unit`, never converted: GenICam's DeviceLinkSpeed has a unit that varies by Basler model, and libusb reports the FX2's in Mbps. A speed whose camera declares no unit is None with its unit, a number no caller could read.
 - <a id="CameraLink.link_speed_unit"></a>`link_speed_unit`: `str | None` -- The unit the camera declares for `link_speed`.

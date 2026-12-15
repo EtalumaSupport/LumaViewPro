@@ -43,6 +43,7 @@ from _lumascope.drivers.simulated_camera import SimulatedStall
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import (
     common_utils,
+    host_network,
     host_resources,
     ui_queue,
     live_work,
@@ -8873,6 +8874,7 @@ class ScopeSession:
         # Before the read, so a host whose read Windows refuses runs them too.
         self._start_metrics()
         self._read_windows_update_later(solicited=False, category='Host')
+        self._read_camera_adapter_later()
         live_folder = self.setting('live_folder')
         try:
             settled = host_resources.read_host(live_folder, read_gpus=True)
@@ -8912,6 +8914,27 @@ class ScopeSession:
                 kwargs={'solicited': solicited, 'category': category},
             )
         )
+
+    def _read_camera_adapter_later(self) -> None:
+        """The GigE camera's host adapter read and logged on the diagnostics lane, so nothing waits on it.
+
+        A task of its own, as Windows Update's reach is: on Windows the read
+        starts PowerShell, seconds on a slow PC. Queued with ``put``, which
+        reports a task that raises.
+        """
+        self.executor_bundle.diagnostics_executor.put(IOTask(action=self._log_camera_adapter))
+
+    def _log_camera_adapter(self) -> None:
+        """Log the setup of this PC's adapter a GigE camera streams to; a camera on any other link logs nothing.
+
+        Raises:
+            CameraReadFailedError: the camera's link could not be read.
+        """
+        link = self.scope.diagnostics.read_camera_link()
+        if link is None or link.host_address is None:
+            return
+        facts = host_network.read_adapter(link.host_address)
+        logger.info(f'[NETWORK   ] {host_network.log_line(facts, link.host_address)}')
 
     def _tell_windows_update(self, *, solicited: bool, category: str) -> None:
         """Read Windows Update's reach, log it, and tell what can stop a run.

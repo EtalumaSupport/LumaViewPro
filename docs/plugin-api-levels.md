@@ -337,3 +337,4 @@ whose change concerns only Etaluma's own tools says so.
 | level 326 | `Protocol.copy_for_execution()` is `Protocol.copy_for_run()`, renamed to the API's word for a run, as `validate_for_run` names it; it copies as before. |
 | level 327 | `FrameHistogram.seq` is `FrameHistogram.frame_seq`, the name `Judgment.frame_seq` gives the same thing, over REST too; it holds the binned frame's `seq` as before. |
 | level 328 | `SliderSpan.nudge`, a new field, is how far one arrow-key press or wheel click moves a slider, apart from `step`, its grid: 1 ms for exposure on either grid (0.01 ms or 1 ms), 1 s for video duration (0.1 s grid), the step for gain and illumination. Over REST too, in every `channel_sliders` answer. |
+| level 329 | `CameraLink.host_address`: for a GigE camera, the IPv4 address of this PC's network adapter the camera streams to (pylon's device record), over REST too; None on any other link and on an IDS camera. |

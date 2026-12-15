@@ -1088,6 +1088,7 @@ OPEN_STRINGS: dict[str, str] = {
     'CameraAPI.pixel_format return': _CAMERA,
     'CameraAPI.read_pixel_format return': _CAMERA,
     'CameraAPI.save_camera_state parameter tag': _TAG,
+    'CameraLink.host_address field': _CAMERA,
     'CameraLink.link_speed_unit field': _CAMERA,
     'CameraLink.transport field': _CAMERA,
     'CameraNodeValue.unit field': _CAMERA,
