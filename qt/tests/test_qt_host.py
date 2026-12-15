@@ -176,8 +176,9 @@ def test_the_closing_box_holds_the_window_until_the_close_ends():
 
     The box holds the whole window with no title-bar close; the
     window system's close, Escape and a platform quit leave it on the screen, and a
-    press on a panel button behind it reaches nothing. The close then ends
-    and the window exits.
+    press on a panel button behind it reaches nothing; its progress is
+    recorded as Kivy's (``CLOSE_PROGRESS``). The close then ends and the
+    window exits.
     """
     import os
     import subprocess
@@ -207,6 +208,8 @@ def test_the_closing_box_holds_the_window_until_the_close_ends():
         assert report['after_escape'] is True
         assert report['after_platform_quit'] is True
         assert report['presses_behind_the_box'] == []
+        # The close's progress is recorded as Kivy's, its stage the work waited on.
+        assert report['close_progress'][:1] == ['Closing LumaViewPro...']
         assert report['exit'] == 0
     finally:
         installation.remove()
@@ -523,6 +526,43 @@ def test_a_shutdown_that_raises_at_a_failed_start_still_lets_go_of_the_window_an
     report = _run_start_fails_drive('--shutdown-raises')
     assert report['exit'] == 1
     assert report['events'] == ['shutdown', 'disposed', 'lock released']
+
+
+def test_a_close_asked_during_bring_up_shows_bring_ups_step_in_the_closing_box():
+    """A person closes while the scope comes up: the Closing box names what bring-up is doing, and follows it.
+
+    Kivy's words while a close waits for bring-up are "Closing LumaViewPro
+    once the scope is up." and the bring-up view's step under them, set
+    again at each step (``_closing_once_up``); the close ends once the
+    scope is up.
+    """
+    import os
+    import subprocess
+    import sys
+
+    installation = make_installation(prefix='lvp_qt_close_during_bring_up_test_')
+    try:
+        environment = dict(os.environ)
+        environment.pop('PYTHONPATH', None)
+        done = subprocess.run(
+            [sys.executable, '-m', 'qt.tests.close_during_bring_up_drive'],
+            cwd=installation.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stderr[-4000:]
+        mark = 'CLOSE_DURING_BRING_UP_REPORT '
+        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
+        report = json.loads(line[len(mark) :])
+    finally:
+        installation.remove()
+    waiting, after = report['step_while_waiting'], report['step_after_next_step']
+    assert waiting and after and waiting != after
+    assert report['words_while_waiting'] == f'Closing LumaViewPro once the scope is up.\n{waiting}'
+    assert report['words_after_next_step'] == f'Closing LumaViewPro once the scope is up.\n{after}'
+    assert report['exit'] == 0
 
 
 def test_a_loop_that_ends_during_bring_up_stops_it_rather_than_waiting_it_out():

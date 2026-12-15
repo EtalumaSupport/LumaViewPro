@@ -14,7 +14,8 @@ the box's modality and title-bar close, sends it the window system's close
 (the title bar, Alt+F4), presses Escape, closes every window as a platform
 quit does, and
 presses a panel button on the main window the way the window system
-delivers a press. Then it lets the close end. It prints, on one line after
+delivers a press, and records the close's progress lines (``CLOSE_PROGRESS``).
+Then it lets the close end. It prints, on one line after
 the mark, what it read.
 """
 
@@ -112,6 +113,19 @@ def _drive(host, arguments) -> None:
                 return real_shutdown(*args, **kwargs)
 
             session.shutdown = held_shutdown
+            from _lumascope.modules import gui_logger
+
+            real_display = gui_logger.display
+            progress: list[str] = []
+            _report['close_progress'] = progress
+
+            # A stand-in by design: the record is the subject, as gui_logger's is the product.
+            def display(name, value, *args, stage=None, **kwargs):
+                if name == 'CLOSE_PROGRESS':
+                    progress.append(str(stage))
+                return real_display(name, value, *args, stage=stage, **kwargs)
+
+            gui_logger.display = display
             host.request_close()
             steps.wait(lambda: closing_box() is not None, read_the_box, seconds=30)
 

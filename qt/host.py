@@ -197,7 +197,7 @@ class QtHost:
         def on_progress(percent: float, step: str | None) -> None:
             ScopeSession.post_state_to_ui(
                 (self, 'bring_up_step'),
-                lambda: self.window.bring_up_view.show_step(percent, step),
+                lambda: self._show_bring_up_step(percent, step),
             )
 
         self.bring_up = ScopeSession.start_window_bring_up(
@@ -211,6 +211,16 @@ class QtHost:
         self.bring_up.add_done_callback(
             lambda done: ScopeSession.post_to_ui(lambda: self._hand_over(done))
         )
+
+    def _show_bring_up_step(self, percent: float, step: str | None) -> None:
+        """Show bring-up's step on the bring-up view, and in the Closing box while a close waits on it, as Kivy's."""
+        self.window.bring_up_view.show_step(percent, step)
+        if self._closing_begun and not self._fitted and self._close_dialog is not None:
+            self._close_dialog.setLabelText(self._closing_once_up())
+
+    def _closing_once_up(self) -> str:
+        """The Closing box's words while the close waits for bring-up: what bring-up is doing."""
+        return f'Closing LumaViewPro once the scope is up.\n{self.window.bring_up_view.step}'
 
     def _hand_over(self, done: Operation[ScopeSession]) -> None:
         """On the UI thread, once: the session goes to a close begun during bring-up, else to the window.
@@ -346,7 +356,7 @@ class QtHost:
                 f'[LVP Qt    ] close during bring-up; step={self.window.bring_up_view.step!r}'
             )
             self._prepare_the_close()
-            self._show_close_dialog('Closing LumaViewPro once the scope is up.')
+            self._show_close_dialog(self._closing_once_up())
             return
         # A value typed and not yet committed is an edit, so it is committed
         # before the close asks anything; one the API refuses stops the close,
@@ -454,7 +464,8 @@ class QtHost:
         self._discard = discard
 
     def _discard_pressed(self) -> None:
-        gui_logger.button('DISCARD_REMAINING_VIDEO')
+        # The Closing box's answer, recorded as Kivy's popup records its action.
+        gui_logger.popup_response('Closing', 'ACTION:Discard Remaining Video Frames')
         session = self.bring_up.result()
         # Called here, never through the request door: the close is the
         # door's running request, and the Discard is the close's escape.
@@ -486,6 +497,12 @@ class QtHost:
                 if self._close_dialog is not None:
                     self._close_dialog.setLabelText(words)
                     self._discard.setVisible(any(item.discardable for item in work))
+                # The words are the progress; the work still waited on is the stage.
+                gui_logger.display(
+                    'CLOSE_PROGRESS',
+                    words,
+                    stage=', '.join(item.name for item in work) or 'Closing LumaViewPro...',
+                )
                 return
             timer.stop()
             if self._close_dialog is not None:
