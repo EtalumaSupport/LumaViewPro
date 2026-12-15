@@ -67,7 +67,7 @@ NOT_WRITERS = MemberNames(
         'capture_prefix',
         'file_name_prefix',
         'channel_settings',
-        'copy_for_execution',
+        'copy_for_run',
         'create_empty',
         'duration_s',
         'estimate_write_mb',

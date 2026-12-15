@@ -99,9 +99,16 @@ refused `capture_location_unusable`.
 `start_go_to_step(protocol, step_index, step_list_revision=...)` moves the
 scope to a step: its objective, its X, Y and Z. The index is the one the
 caller chose from the list at `Protocol.step_list_revision`, read with it;
-a list changed since is refused `step_list_changed`, and nothing moves.
+a list changed since is refused `step_list_changed`, and nothing moves. A
+click on a plate map picks its step the same way: read
+`step_list_revision`, then `protocol.nearest_step_index(x_mm, y_mm)` at the
+click's plate position (`scope.runtime_state.stage_to_plate`, [Two
+frames](concepts.md#two-frames)), None when no step has a place, then go to that index
+with the revision read.
 `session.start_go_to_channel_focus(channel)` moves
-Z to a channel's saved focus, the one an autofocus saves.
+Z to a channel's saved focus: the one an autofocus saves,
+`session.save_channel_focus(channel)` saves from the live Z, or
+`set_channel_settings(channel, focus_z_um=...)` writes.
 
 A protocol says whether it has changed since it was built, loaded or saved
 (`has_unsaved_changes`), and which file it was loaded from or last saved to
@@ -304,7 +311,8 @@ refused (`'post_processing_running'`), and so is a recording's.
 
 `session.post_processing` also enhances an image (`enhance`), counts cells
 (`count_cells`, with saved methods: `save_cell_count_method`,
-`load_cell_count_method`; and the ranges a method takes: `cell_count_limits`) and draws graphs of what was counted (`graph`).
+`load_cell_count_method`; and the ranges a method takes: `cell_count_limits`) and draws graphs of what was counted (`graph`; in-process,
+`draw_graph(...)` answers the same figure unsaved, for a window to show).
 `build`, `enhance` and `count_cells` each wait for their work. `start_build`,
 `start_enhance` and `start_count_cells` start the same work and return its
 `Operation` at once, the form a REST client calls and reads as a job. None

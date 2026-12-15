@@ -5647,7 +5647,7 @@ class TestManualVideoSpinners:
 
 class TestModSliderScrollWheel:
     """ModSlider must accept mouse-wheel events to adjust value by
-    step. Default Kivy Slider ignores scroll, so users could only
+    its nudge. Default Kivy Slider ignores scroll, so users could only
     click+drag to adjust illumination / exposure / gain / Z. All
     13 ModSlider instances in lumaviewpro.kv inherit the fix.
 
@@ -5660,17 +5660,6 @@ class TestModSliderScrollWheel:
         import pathlib
 
         return pathlib.Path('ui/mod_slider.py').read_text(encoding='utf-8')
-
-    def test_scroll_uses_step_attribute(self):
-        src = self._src()
-        idx = src.find('def on_touch_down')
-        assert idx >= 0
-        next_def = src.find('\n    def ', idx + 1)
-        body = src[idx:next_def] if next_def > 0 else src[idx:]
-        assert 'self.step' in body, (
-            'Scroll delta must derive from self.step so each ModSlider '
-            "instance's configured step (default 5) is honored."
-        )
 
     def test_scroll_clamps_at_min_max(self):
         src = self._src()

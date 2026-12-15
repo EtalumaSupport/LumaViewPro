@@ -207,7 +207,7 @@ class TestASaveIsTheProtocolsLayerSettings:
         # A run writes its copy of the protocol into its folder this way
         # (``SequencedCaptureRunner._initialize_run_dir``).
         run_copy = tmp_path / 'run' / 'saved.tsv'
-        protocol.copy_for_execution().to_file(file_path=run_copy)
+        protocol.copy_for_run().to_file(file_path=run_copy)
         assert session.load_protocol(run_copy).channel_settings['BF'].gain_db == 9.0
         _set_layer(session, 'BF', gain_db=4.0)
         session.apply_channel_settings(protocol)

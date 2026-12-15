@@ -12,7 +12,9 @@ misdiagnosis cycle on a client machine (2026-07-29 installer incident).
 
 Contract under test: probes answer by IMPORTING, and every import
 failure surfaces its exception text -- banner, tech-support system info,
-and the driver import guards.
+and the driver import guards. (Frozen builds have shipped every bundled
+distribution's dist-info since 2026-11-03; the version each probe states is
+its driver's one reader, pinned in ``tests/test_ids_diagnostics.py``.)
 """
 
 import json
@@ -21,46 +23,22 @@ import pathlib
 import re
 import subprocess
 import sys
-import types
 
 from _lumascope.modules import app_environment, tech_support_report
 
 
-def _stub_ids_peak(monkeypatch, version='9.9.9-stub'):
-    pkg = types.ModuleType('ids_peak')
-    binding = types.ModuleType('ids_peak.ids_peak')
-    binding.__version__ = version
-    pkg.ids_peak = binding
-    monkeypatch.setitem(sys.modules, 'ids_peak', pkg)
-    monkeypatch.setitem(sys.modules, 'ids_peak.ids_peak', binding)
-
-
-def test_probe_reports_importable_binding_despite_missing_metadata(monkeypatch):
-    """Frozen-build shape: module imports fine, dist metadata absent."""
-    _stub_ids_peak(monkeypatch)
-    import importlib.metadata as imeta
-
-    def _no_metadata(name):
-        raise imeta.PackageNotFoundError(name)
-
-    monkeypatch.setattr(imeta, 'version', _no_metadata)
-
-    lines = app_environment.camera_sdk_probe()
-
-    ids_lines = [line for line in lines if 'ids_peak' in line]
-    assert ids_lines, f'probe must emit an ids_peak line; got: {lines}'
-    assert not any('not installed' in line for line in ids_lines), (
-        f'metadata absence must not be reported as not-installed when the '
-        f'binding imports; got: {ids_lines}'
-    )
-    assert any('9.9.9-stub' in line for line in ids_lines), (
-        f'probe must report the importable binding version; got: {ids_lines}'
-    )
+def _ids_peak_absent(monkeypatch):
+    """A host where ``ids_peak`` cannot import. The probes import the IDS
+    driver, which imports the binding; the driver module is taken out of
+    ``sys.modules`` for the test so the import runs again whether or not an
+    earlier test imported it, and both entries come back after."""
+    monkeypatch.setitem(sys.modules, 'ids_peak', None)
+    monkeypatch.delitem(sys.modules, '_lumascope.drivers.idscamera', raising=False)
 
 
 def test_probe_names_the_import_failure_reason(monkeypatch):
     """When the binding truly cannot import, the probe names why."""
-    monkeypatch.setitem(sys.modules, 'ids_peak', None)
+    _ids_peak_absent(monkeypatch)
 
     lines = app_environment.camera_sdk_probe()
 
@@ -89,7 +67,7 @@ def test_environment_banner_consumes_the_import_probe():
 
 
 def test_system_info_records_import_failure_text(monkeypatch):
-    monkeypatch.setitem(sys.modules, 'ids_peak', None)
+    _ids_peak_absent(monkeypatch)
 
     info = tech_support_report._collect_system_info()
 

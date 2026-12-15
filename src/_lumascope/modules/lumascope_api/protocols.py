@@ -1440,7 +1440,7 @@ class ProtocolsAPI:
         on a camera or LED board that could reach it, or above the 100 frames
         a capture may sum -- runs at the limit, as a value written to a
         channel does. ``protocol`` is the run's own copy
-        (``Protocol.copy_for_execution``): the run, its images' records and
+        (``Protocol.copy_for_run``): the run, its images' records and
         its folder's protocol file hold the values used, and the person's
         protocol keeps what it says, since the same value may be right on the
         next, larger camera.

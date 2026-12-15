@@ -3,7 +3,7 @@ import weakref
 
 from kivy.factory import Factory
 from kivy.graphics import Color, Line
-from kivy.properties import BooleanProperty
+from kivy.properties import AliasProperty, BooleanProperty
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.slider import Slider
 
@@ -24,6 +24,22 @@ class ModSlider(Slider):
     # Weakref to the currently-armed slider so arming a new one disarms the
     # previous. Weakref so an unmounted slider is not kept alive past teardown.
     _armed_ref: 'weakref.ReferenceType | None' = None
+
+    # How far one wheel click moves the value. The step is the grid a drag
+    # lands on, which on a narrow grid (exposure in 0.01 ms) is far too small a
+    # click; the session's slider span states the click where it sizes the
+    # slider (SliderSpan.nudge), and a slider it does not size clicks its own
+    # step.
+    _spanned_nudge: 'float | None' = None
+
+    def _get_nudge(self):
+        return self.step if self._spanned_nudge is None else self._spanned_nudge
+
+    def _set_nudge(self, value):
+        self._spanned_nudge = value
+        return True
+
+    nudge = AliasProperty(_get_nudge, _set_nudge, bind=('step',))
 
     def __init__(self, **kwargs):
         self.register_event_type('on_release')
@@ -86,7 +102,7 @@ class ModSlider(Slider):
             return True
 
     def on_touch_down(self, touch):
-        # Mouse-wheel over the slider adjusts value by step (5x with shift),
+        # Mouse-wheel over the slider adjusts value by nudge (5x with shift),
         # but ONLY while this slider is armed (most-recently-clicked, cursor
         # still on it). An unarmed slider lets the wheel fall through so the
         # parent scroll-view scrolls the menu. The touch.ud marker tells the
@@ -98,7 +114,7 @@ class ModSlider(Slider):
         if direction is not None and self.collide_point(*touch.pos):
             if not self.armed:
                 return False
-            delta = self.step * (5 if shift_held() else 1)
+            delta = self.nudge * (5 if shift_held() else 1)
             # The direction is ui.wheel's, the one reading shader.py's focus
             # and zoom share: all three wheel gestures have to agree, or one
             # roll moves the objective up and the Z slider down.

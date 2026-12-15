@@ -310,7 +310,7 @@ def test_a_runs_copy_reads_its_cells_as_its_source_does():
     # The copy is built without the constructor, so it carries the flag
     # itself; a frame replacement on it types the new frame as the source's
     # would.
-    copy = _build_protocol(TWO_STEPS).copy_for_execution()
+    copy = _build_protocol(TWO_STEPS).copy_for_run()
 
     with pytest.raises(ProtocolFormatError, match='Auto_Focus'):
         copy.insert_step(

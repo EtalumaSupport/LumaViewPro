@@ -10,7 +10,9 @@ real scope.
 Every command on this page is typed in a terminal whose current folder is
 **the LumaViewPro folder**: the folder holding `lumaviewpro.py` and `data/`.
 A downloaded ZIP unpacks to one named for what you downloaded, as
-`LumaViewPro-main`; a clone is `LumaViewPro`. Open a terminal there:
+`LumaViewPro-main`; a clone is `LumaViewPro`. On Windows, Extract All puts it
+inside a folder of the same name: the LumaViewPro folder is the inner one.
+Open a terminal there:
 
 | Platform | A terminal in the LumaViewPro folder |
 |---|---|
@@ -34,14 +36,21 @@ LumaViewPro's packages, and fails at the import:
 `ModuleNotFoundError: No module named 'lumascope'`. From another folder,
 name LumaViewPro's Python by its full path, as
 `/Users/you/Downloads/LumaViewPro-main/venv/bin/python` (macOS, Linux) or
-`C:\Users\you\Downloads\LumaViewPro-main\venv\Scripts\python` (Windows).
+`C:\Users\you\Downloads\LumaViewPro-main\LumaViewPro-main\venv\Scripts\python`
+(Windows).
 `pwd` in the LumaViewPro folder prints its full path on macOS and Linux,
 `cd` on Windows.
 
 ## 1. Install, once
 
 You need Python 3.12 or 3.13 (the README's
-[Requirements](../../README.md#requirements-running-from-source)). Get the
+[Requirements](../../README.md#requirements-running-from-source)), and on a
+Mac, macOS 14 (Sonoma) or later. With no Python yet, take a 3.13 installer
+from python.org's list of releases
+([macOS](https://www.python.org/downloads/macos/),
+[Windows](https://www.python.org/downloads/windows/)), not the newest one its
+download button offers, which the install script refuses; then open a new
+terminal. Get the
 source, as a ZIP or with Git ([Get the Source](../../README.md#get-the-source)),
 then run the install script for your platform in the LumaViewPro folder
 ([Quick Install](../../README.md#quick-install)): `bash scripts/install_mac.sh`,
@@ -49,9 +58,15 @@ then run the install script for your platform in the LumaViewPro folder
 
 The script finds a Python 3.12 or 3.13 (on macOS, it asks which when you
 have both; Enter takes the newest), makes `venv`, and installs the packages.
-It ends with `LumaViewPro installation complete!`. After an update, a new ZIP
-or a `git pull`, run the script again: a LumaViewPro whose packages are not
-the ones `requirements.txt` pins refuses to start and says so.
+On Linux it installs system packages with `sudo`, so it asks your password,
+and it uses `python3`, which must itself be 3.12 or 3.13 (Ubuntu 24.04 or
+Fedora 40 and later). On macOS, lines saying `Ignoring ids-peak...` are
+expected: the IDS packages are for Windows and Linux. It ends with
+`LumaViewPro installation complete!`. After an update, a new ZIP or a
+`git pull`, run the script again: a LumaViewPro whose packages are not the
+ones `requirements.txt` pins refuses to start and says so. Run again where
+`venv` already is, the macOS script asks whether to recreate it (Enter keeps
+it) and ends `Update complete!`.
 
 On a real scope, the camera's SDK is also needed: Basler pylon for a Basler
 camera, IDS peak for an IDS one. The simulator needs neither. Where to get
@@ -67,16 +82,20 @@ venv/bin/python -c "import lumascope; print(lumascope.__file__)"
 
 (`venv\Scripts\python -c "import lumascope; print(lumascope.__file__)"` on
 Windows.) It prints the path of `src/lumascope/__init__.py` in your
-LumaViewPro folder. `No such file or directory` (macOS, Linux) or
-`is not recognized as an internal or external command` (Windows) means the
+LumaViewPro folder. `no such file or directory: venv/bin/python` (macOS, Linux)
+or `is not recognized as an internal or external command` (Windows) means the
 command was not typed in the LumaViewPro folder, or the install script has
 not run there.
+
+On macOS, this and every later command may first print two lines beginning
+`objc[...]: Class AVFFrameReceiver` and `objc[...]: Class AVFAudioReceiver`,
+`is implemented in both`: they come from two of the installed packages and do
+no harm.
 
 ## 3. A simulated scope
 
 The simulator stands in for a scope: no hardware, nothing real moves, and
-every example runs on it. Close any LumaViewPro window first: one
-LumaViewPro, or one REST server, runs on a computer at a time.
+every example runs on it.
 
 **From Python**, an example brings up its own simulated scope. In the
 LumaViewPro folder:
@@ -85,20 +104,35 @@ LumaViewPro folder:
 venv/bin/python docs/api_examples/first_still.py
 ```
 
-(`venv\Scripts\python docs\api_examples\first_still.py` on Windows.)
+(`venv\Scripts\python docs\api_examples\first_still.py` on Windows.) Until
+4.0.0 ships, a `FutureWarning` that the API is pre-release comes first; it is
+not a fault. Then it prints what it took, something like this (the file's
+number and path, and the brightness, vary):
+
+```text
+Saved .../capture/Manual/live_B2_BF_000001.tiff
+channel BF, well B2
+exposure 2.0 ms, gain 1.0 dB
+lit: True
+brightest pixel 52 of 255
+```
+
+It saves into your LumaViewPro folder's own `capture/`.
 
 **Over REST**, for `curl`, MATLAB or any HTTP client, start a simulated
-server. It runs on a copy of `data/`, so the settings the examples write and
-the images they save stay out of your own. In the LumaViewPro folder:
+server. Close any LumaViewPro window first: one LumaViewPro, or one REST
+server, runs on a computer at a time. The server runs on a copy of `data/`,
+so the images the examples save stay out of your own; a simulated server
+saves no settings. In the LumaViewPro folder:
 
 macOS and Linux:
 
 ```text
-mkdir -p /tmp/lvp-sim && cp -R data /tmp/lvp-sim/ && rm -f /tmp/lvp-sim/data/current.json
+rm -rf /tmp/lvp-sim && mkdir -p /tmp/lvp-sim && cp -R data /tmp/lvp-sim/ && rm -f /tmp/lvp-sim/data/current.json
 venv/bin/python -m lumascope.rest --simulate --installation /tmp/lvp-sim
 ```
 
-Windows, in Command Prompt:
+Windows, in Command Prompt (in PowerShell, type `cmd` first):
 
 ```text
 rmdir /S /Q "%TEMP%\lvp-sim" 2>nul
@@ -115,16 +149,18 @@ LumaViewPro REST server: http://127.0.0.1:8000/api/v1 (127.0.0.1:8000, HTTP, thi
 ```
 
 It serves until you press Ctrl-C in its terminal, so leave that terminal
-open and run your client in another. On macOS, two lines beginning
-`objc[...]: Class AVFFrameReceiver is implemented in both` may come first:
-they come from two of the installed packages, and the server runs past
-them. `Another LumaViewPro or REST server is already running on this
+open and run your client in another; the two macOS `objc[...]` lines of
+step 2 may come first. `Another LumaViewPro or REST server is already running on this
 computer.` means a LumaViewPro window or another server is still open:
 close it and start again. While the server runs,
 `http://127.0.0.1:8000/docs` in a browser is the reference of every route,
 and its Try it out sends a request.
 
 ## 4. Your client
+
+A REST client first checks the server answers: in another terminal,
+`curl http://127.0.0.1:8000/api/v1/app_version` prints LumaViewPro's version
+(in MATLAB, `webread('http://127.0.0.1:8000/api/v1/app_version')`).
 
 | Client | How to run it |
 |---|---|
@@ -136,7 +172,7 @@ A MATLAB example is run by its full path, in a folder you can write to:
 
 ```text
 run('/Users/you/Downloads/LumaViewPro-main/docs/api_examples/first_still.m')
-run('C:\Users\you\Downloads\LumaViewPro-main\docs\api_examples\first_still.m')
+run('C:\Users\you\Downloads\LumaViewPro-main\LumaViewPro-main\docs\api_examples\first_still.m')
 ```
 
 How a program of your own goes on from an example is the guide's
@@ -144,9 +180,10 @@ How a program of your own goes on from an example is the guide's
 
 ## 5. A real scope
 
-The same client runs on a scope through a server on the scope's computer.
-The scope's camera SDK is installed (step 1), the scope is connected and on,
-and no simulated server is running. Two hosts serve it:
+A REST or MATLAB client runs on a scope through a server on the scope's
+computer; a Python program is its own host (below). The scope's camera SDK is
+installed (step 1), the scope is connected and on, and no simulated server is
+running. Two hosts serve REST:
 
 **LumaViewPro's window.** LumaViewPro serves REST beside its window when
 `rest_api.enabled` is `true` in its settings; it ships `false`. No control in
@@ -156,9 +193,10 @@ closes.
 
 1. Close LumaViewPro.
 2. Open `data/current.json` in a text editor: in the LumaViewPro folder from
-   source, or, for an installed LumaViewPro on Windows, in
-   `Documents\LumaViewPro <version>\` ([The
-   installation](concepts.md#the-installation)). With no `current.json`,
+   source, or, for an installed LumaViewPro on Windows, in the `data` folder
+   of `Documents\LumaViewPro <version>\` ([The
+   installation](concepts.md#the-installation)); where Documents is kept in
+   OneDrive, it is OneDrive's Documents. With no `current.json`,
    LumaViewPro has not yet run on a scope from that folder: start it once,
    let it come up, and close it.
 3. In its `"rest_api"` block, change `"enabled": false` to `"enabled": true`,
@@ -185,7 +223,16 @@ proposes that one. How the server runs and stops, its port, and serving a
 client on another computer: [Serving it](rest.md#serving-it) and
 [Serving another computer](rest.md#serving-another-computer).
 
-Of the examples, run `first_still` alone on a real scope: the others write
-the settings they use, and on a scope they would write them into your own.
-On a scope with an XY stage it moves to well B2 first; on one with focus
-alone (an LS820) it takes its still where the sample is.
+**From Python**, your program is the host, with no server: close LumaViewPro
+(a session on the scope is refused while the window holds it,
+`ScopeInUseError`), and create the session with `simulate=False`, the
+default. Its writes are kept only with
+`settings_file=ScopeSession.user_settings_file(root)` ([Saving](python.md#saving)).
+`first_still.py` runs on the scope with its `simulate=True` changed to
+`simulate=False`.
+
+Of the examples, run `first_still` alone on a real scope (`.sh` or `.m` over
+REST, `.py` as above): the others write the settings they use, and on a
+scope they would write them into your own. On a scope with an XY stage it
+moves to well B2 first; on one with focus alone (an LS820) it takes its still
+where the sample is.

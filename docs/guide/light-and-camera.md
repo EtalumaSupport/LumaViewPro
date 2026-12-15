@@ -15,6 +15,7 @@ numbered: a number where a channel is taken is refused.
 ```python
 for channel in scope.channel_identity.channels:
     print(channel.key_name, channel.label, channel.led_addresses)
+print(scope.channel_identity.find('BF'))   # one channel by its key, None if absent
 ```
 
 Before fluorescence channels were named for their excitation they were named
@@ -94,7 +95,9 @@ A gain, exposure or black level past the camera's declared range is set at the
 range's end and reported once, a `'value_clamped'` notice on the event stream.
 The range for gain and exposure is `scope.camera.setting_limits`, read again
 after each change of the camera's readout, since a pixel format or a binning
-moves it. A value no range makes sense of -- not a finite number, an exposure
+moves it. A window's slider reads `scope.camera.known_setting_limits`: the same
+range, None where `setting_limits` raises (no camera, or a read of the range
+that failed), so a display never fails; a write's bound is never it. A value no range makes sense of -- not a finite number, an exposure
 of 0 or below, a gain or black level below 0 -- is refused
 (`ArgumentRefusedError`).
 
@@ -218,7 +221,10 @@ binning). The frame is floored to even sides, and a side of 0 or below is
 refused `'out_of_range'`.
 `frame_at_binning(binning)` answers the `FrameSize` `set_binning(binning)` will ask
 for, without applying it. `set_image_mode(mode)` chooses the
-`ImageMode`: 8-bit, or 12-bit scientific, scaled or false-color. A camera that
+`ImageMode`: 8-bit, or full depth, scientific, scaled or false-color. How many
+bits a frame keeps in a full-depth mode is
+`scope.capabilities.camera_full_depth_bits`: 12 on a camera whose full-depth
+modes take a 12-bit format, 8 on a Classic. A camera that
 lacks a binning factor or a feature refuses it `CameraSettingUnsupportedError`.
 `session.set_scale_bar_enabled(True)` draws the scale bar on captured images,
 and `session.scale_bar_enabled` reads it. A window that shows the bar on its

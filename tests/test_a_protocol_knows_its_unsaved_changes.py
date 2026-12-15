@@ -97,7 +97,7 @@ class TestAProtocolArrivesUnchanged:
 
 def _shift_every_z(session, protocol):
     """A scan's copy of ``protocol`` with every Z moved, for ``adopt_focus_from``."""
-    scanned = protocol.copy_for_execution()
+    scanned = protocol.copy_for_run()
     for idx in range(scanned.num_steps):
         scanned.modify_step_z_height(step_index=idx, z=scanned.step_row(step_index=idx)['Z'] + 7)
     protocol.adopt_focus_from(scanned)
@@ -206,7 +206,7 @@ def test_a_runs_write_of_its_copy_is_not_a_save(make_session, tmp_path):
     """A run's copy is not the person's protocol: writing it records nothing."""
     session = make_session('LS820')
     protocol = session.create_empty_protocol()
-    copy = protocol.copy_for_execution()
+    copy = protocol.copy_for_run()
 
     copy.to_file(tmp_path / 'run.tsv')
 
@@ -219,7 +219,7 @@ def test_a_runs_copy_carries_its_protocols_file_and_is_never_unchanged(make_sess
     file; it is still not the file, and writing it records nothing."""
     session = make_session('LS820')
     path = session.save_protocol(session.create_empty_protocol(), tmp_path / 'p.tsv')
-    copy = session.load_protocol(path).copy_for_execution()
+    copy = session.load_protocol(path).copy_for_run()
 
     assert (copy.has_unsaved_changes, copy.file_path) == (True, path)
     copy.to_file(tmp_path / 'run.tsv')

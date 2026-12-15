@@ -231,7 +231,7 @@ class ProtocolRuns(QWidget):
         # The run's own copy, taken at the press: the run starts on a worker,
         # so it runs what was shown when pressed; the panel's protocol is the
         # person's, and is not the run's to change.
-        protocol = panel.protocol.copy_for_execution()
+        protocol = panel.protocol.copy_for_run()
         events = self._events(trigger, protocol)
         start = runner.start_single_scan if trigger == 'scan' else runner.start_protocol
         enable_image_saving = not panel.saving_disabled

@@ -93,7 +93,7 @@ def test_a_run_clamp_names_five_steps_then_the_rest(scope):
     maximum = scope.camera.setting_limits.max_gain_db
     proto = _make_multi_step_protocol(
         [{'name': f'Step {n}', 'gain_db': maximum + 10.0, 'well': f'A{n}'} for n in range(1, 9)]
-    ).copy_for_execution()
+    ).copy_for_run()
 
     clamped = scope.protocols.hold_run_copy_to_hardware(proto)
 

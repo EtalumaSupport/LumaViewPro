@@ -1342,7 +1342,7 @@ class ProtocolSettings(FloatLayout):
         return self._sequenced_capture_start(
             start_run=ctx.session.protocol_runner.start_single_scan,
             button='scan',
-            protocol=self._protocol.copy_for_execution(),
+            protocol=self._protocol.copy_for_run(),
             scan_started=lambda _started: self._run_scan_pre_callback(),
             scan_ended=lambda _ended: self.draw_protocol_buttons(),
         )
@@ -1360,7 +1360,7 @@ class ProtocolSettings(FloatLayout):
         # The run's own copy, taken at the press: the run starts on a worker,
         # so it runs what was shown when pressed; the panel's protocol is the
         # person's, and is not the run's to change.
-        protocol = self._protocol.copy_for_execution()
+        protocol = self._protocol.copy_for_run()
 
         def _scan_started(_started: ScanStarted):
             self.draw_protocol_buttons()

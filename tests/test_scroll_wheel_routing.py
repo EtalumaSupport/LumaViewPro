@@ -187,7 +187,7 @@ class TestWheelDirectionIsConsistent:
     TOKEN_PHYSICAL_DOWN = 'scrollup'
 
     @staticmethod
-    def _armed_slider(value=50.0):
+    def _armed_slider(value=50.0, step=5, nudge=5):
         """A stand-in exposing only what on_touch_down touches.
 
         ModSlider itself cannot be instantiated here -- the stubbed Widget
@@ -198,7 +198,8 @@ class TestWheelDirectionIsConsistent:
 
         return types.SimpleNamespace(
             armed=True,
-            step=5,
+            step=step,
+            nudge=nudge,
             value=value,
             min=0.0,
             max=100.0,
@@ -219,16 +220,20 @@ class TestWheelDirectionIsConsistent:
             grab_current=None,
         )
 
-    def _roll(self, monkeypatch, token, start=50.0):
+    def _roll(self, monkeypatch, token, start=50.0, **span):
         from ui import wheel
         from ui.mod_slider import ModSlider
 
         # Window.modifiers is a MagicMock attribute under the stubs; give the
         # wheel reading's Window a real empty sequence, so no shift multiplier applies.
         monkeypatch.setattr(wheel.Window, 'modifiers', [], raising=False)
-        slider = self._armed_slider(start)
+        slider = self._armed_slider(start, **span)
         ModSlider.on_touch_down(slider, self._wheel(token))
         return slider.value
+
+    def test_a_wheel_click_moves_a_slider_its_nudge_not_its_step(self, monkeypatch):
+        """Exposure's grid is 0.01 ms on a transmitted channel; one click moves its 1 ms nudge."""
+        assert self._roll(monkeypatch, self.TOKEN_PHYSICAL_UP, step=0.01, nudge=1.0) == 51.0
 
     def test_wheel_up_increases_slider_value(self, monkeypatch):
         assert self._roll(monkeypatch, self.TOKEN_PHYSICAL_UP) == 55.0, (
@@ -395,6 +400,7 @@ class TestWheelDirectionIsConsistent:
         released = []
         slider.armed = armed
         slider.step = 5
+        slider.nudge = 5
         slider.value = value
         slider.min = 0.0
         slider.max = 100.0
@@ -403,7 +409,7 @@ class TestWheelDirectionIsConsistent:
         slider._arm = lambda: None
         return slider, released
 
-    def test_shift_wheel_on_a_mac_moves_an_armed_slider_five_steps(self, monkeypatch):
+    def test_shift_wheel_on_a_mac_moves_an_armed_slider_five_nudges(self, monkeypatch):
         reached = self._kivy_base_records_touches(monkeypatch)
         from ui import wheel
 
@@ -415,7 +421,7 @@ class TestWheelDirectionIsConsistent:
 
         ModSlider.on_touch_down(up, self._wheel(self.TOKEN_SHIFTED_UP))
         ModSlider.on_touch_down(down, self._wheel(self.TOKEN_SHIFTED_DOWN))
-        assert (up.value, down.value) == (75.0, 25.0), 'five steps each way'
+        assert (up.value, down.value) == (75.0, 25.0), 'five nudges each way'
         assert up_released == ['on_release'], 'the value is sent on, as a plain tick sends it'
         assert reached == [], "Kivy's own slider must never see a wheel tick"
 

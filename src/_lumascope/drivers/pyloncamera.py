@@ -2570,7 +2570,8 @@ class PylonCamera(Camera):
 
     def get_link_info(self) -> dict | None:
         """The device class, DeviceLinkSpeed and, on GigE, the stream packet
-        size and inter-packet delay, live. See ``Camera.get_link_info``."""
+        size, inter-packet delay and the host adapter's address, live. See
+        ``Camera.get_link_info``."""
         if not self.active:
             return None
         try:
@@ -2583,11 +2584,15 @@ class PylonCamera(Camera):
             node = self._node('DeviceLinkSpeed')
             if node is not None:
                 speed = declared_speed(node.GetValue(), node.GetUnit())
+            device_info = self.active.GetDeviceInfo()
+            transport = device_info.GetDeviceClass()
             return link_info(
-                transport=self.active.GetDeviceInfo().GetDeviceClass(),
+                transport=transport,
                 link_speed=speed,
                 packet_size_bytes=_read('GevSCPSPacketSize'),
                 inter_packet_delay_ticks=_read('GevSCPD'),
+                # A GigE device's Interface is the host adapter's address.
+                host_address=device_info.GetInterface() if 'GigE' in transport else None,
             )
         except Exception as e:
             raise CameraReadFailedError(f'Link info read failed: {type(e).__name__}: {e}') from e

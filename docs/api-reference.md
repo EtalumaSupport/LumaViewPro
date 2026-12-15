@@ -10653,6 +10653,7 @@ camera does not report it.
 
 **Fields**
 
+- <a id="CameraLink.host_address"></a>`host_address`: `str | None` -- GigE's host side: the IPv4 address of this PC's network adapter the camera streams to.
 - <a id="CameraLink.inter_packet_delay_ticks"></a>`inter_packet_delay_ticks`: `int | None` -- GigE's inter-packet delay, in the camera's ticks.
 - <a id="CameraLink.link_speed"></a>`link_speed`: `float | None` -- The negotiated speed, in `link_speed_unit`, never converted: GenICam's DeviceLinkSpeed has a unit that varies by Basler model, and libusb reports the FX2's in Mbps. A speed whose camera declares no unit is None with its unit, a number no caller could read.
 - <a id="CameraLink.link_speed_unit"></a>`link_speed_unit`: `str | None` -- The unit the camera declares for `link_speed`.
@@ -11027,10 +11028,10 @@ never by this record.
 
 **Fields**
 
-- <a id="ChannelSliders.exposure_ms"></a>`exposure_ms`: `SliderSpan` -- The exposure slider, in milliseconds. Its minimum is the larger of the camera's shortest exposure and the channel's usable floor (0.1 ms for transmitted light, 1 ms for fluorescence and luminescence), rounded up onto its step; its step is 1 ms on a 1 ms floor, else 0.01 ms. Its ends are None with no camera connected, or while its range is not known (`CameraAPI.setting_limits` raises).
-- <a id="ChannelSliders.gain_db"></a>`gain_db`: `SliderSpan` -- The gain slider, in dB: the camera's gain range now (`CameraAPI.setting_limits`), at 0.1 dB steps; its ends are None with no camera connected, or while its range is not known.
-- <a id="ChannelSliders.illumination_ma"></a>`illumination_ma`: `SliderSpan` -- The illumination slider, in mA, from 0 at 1 mA steps; its maximum is None with no LED board, or for a channel with no LED on this scope (luminescence).
-- <a id="ChannelSliders.video_duration_s"></a>`video_duration_s`: `SliderSpan` -- The video duration slider, in seconds, 0.1 s to 60 s at 0.1 s steps.
+- <a id="ChannelSliders.exposure_ms"></a>`exposure_ms`: `SliderSpan` -- The exposure slider, in milliseconds. Its minimum is the larger of the camera's shortest exposure and the channel's usable floor (0.1 ms for transmitted light, 1 ms for fluorescence and luminescence), rounded up onto its step; its step is 1 ms on a 1 ms floor, else 0.01 ms; a press moves it 1 ms. Its ends are None with no camera connected, or while its range is not known (`CameraAPI.setting_limits` raises).
+- <a id="ChannelSliders.gain_db"></a>`gain_db`: `SliderSpan` -- The gain slider, in dB: the camera's gain range now (`CameraAPI.setting_limits`), at 0.1 dB steps, a press one step; its ends are None with no camera connected, or while its range is not known.
+- <a id="ChannelSliders.illumination_ma"></a>`illumination_ma`: `SliderSpan` -- The illumination slider, in mA, from 0 at 1 mA steps, a press one step; its maximum is None with no LED board, or for a channel with no LED on this scope (luminescence).
+- <a id="ChannelSliders.video_duration_s"></a>`video_duration_s`: `SliderSpan` -- The video duration slider, in seconds, 0.1 s to 60 s at 0.1 s steps; a press moves it 1 s.
 
 <a id="ClockMapping"></a>
 ## `lumascope.ClockMapping`
@@ -11428,7 +11429,7 @@ A frame's 8-bit values, counted in 128 equal bins over 0-255.
 **Fields**
 
 - <a id="FrameHistogram.counts"></a>`counts`: `tuple[int, ...]` -- The sampled pixels in each bin, the darkest bin first.
-- <a id="FrameHistogram.seq"></a>`seq`: `int` -- The `seq` of the frame binned.
+- <a id="FrameHistogram.frame_seq"></a>`frame_seq`: `int` -- The `seq` of the frame binned.
 
 <a id="FramePointPlate"></a>
 ## `lumascope.FramePointPlate`
@@ -12670,7 +12671,7 @@ A protocol: its steps, its plate and its schedule, and the file it is read from 
 | Member | Summary |
 |---|---|
 | [`channel_settings`](#Protocol.channel_settings) | Each channel's Layer Settings row as its record, keyed by channel. |
-| [`copy_for_execution`](#Protocol.copy_for_execution) | Lightweight copy for protocol execution. |
+| [`copy_for_run`](#Protocol.copy_for_run) | Lightweight copy for a run. |
 | [`duration_s`](#Protocol.duration_s) | How long the protocol runs its scans, in seconds; 0 or None for one scan. |
 | [`file_name_prefix`](#Protocol.file_name_prefix) | The prefix a run's saved file names begin with, as it was typed or loaded. |
 | [`file_path`](#Protocol.file_path) | The file this protocol was last loaded from or saved to; None when it has none. |
@@ -12708,17 +12709,17 @@ when the file was read; a blank cell but Acquire is None, and so is
 an inferred one its step cannot supply (see
 _channel_settings_inferred_from_steps).
 
-<a id="Protocol.copy_for_execution"></a>
-### `Protocol.copy_for_execution`
+<a id="Protocol.copy_for_run"></a>
+### `Protocol.copy_for_run`
 
 ```python
-def copy_for_execution(self) -> Protocol
+def copy_for_run(self) -> Protocol
 ```
 
 Marks: in-process.  
 Raises nothing.
 
-Lightweight copy for protocol execution.
+Lightweight copy for a run.
 
 Copies the config dict and the steps DataFrame (which get mutated by
 autofocus Z updates), so nothing the run writes reaches the caller's
@@ -13566,7 +13567,7 @@ A build `build` was asked for that had nothing to do in the folder.
 A record ([`to_dict()`](#to_dict)).  
 Held in: [`ChannelSliders.exposure_ms`](#ChannelSliders.exposure_ms), [`ChannelSliders.gain_db`](#ChannelSliders.gain_db), [`ChannelSliders.illumination_ma`](#ChannelSliders.illumination_ma), [`ChannelSliders.video_duration_s`](#ChannelSliders.video_duration_s).
 
-Where one slider starts and stops, and the step it moves by: display, never a bound.
+Where one slider starts and stops, its grid, and how far one press moves it: display, never a bound.
 
 A value stored off the step's grid or outside the span is shown as
 stored; a drag moves it onto the grid. What a writer accepts is the
@@ -13576,7 +13577,8 @@ writer's (`ScopeSession.set_channel_settings`), never this record's.
 
 - <a id="SliderSpan.max"></a>`max`: `float | None` -- The slider's highest value; None while it is not known.
 - <a id="SliderSpan.min"></a>`min`: `float | None` -- The slider's lowest value; None while it is not known.
-- <a id="SliderSpan.step"></a>`step`: `float` -- The amount one step of the slider moves the value.
+- <a id="SliderSpan.nudge"></a>`nudge`: `float` -- How far one arrow-key press or wheel click moves the value; coarser than `step` where the grid is finer than a useful press.
+- <a id="SliderSpan.step"></a>`step`: `float` -- The slider's grid: the finest value a drag lands on.
 
 <a id="SlowCameraStop"></a>
 ## `lumascope.SlowCameraStop`

@@ -553,7 +553,7 @@ class ProtocolRunner:
             BoardReportedError: ``'board_reported_error'``, the motor board
                 refused the interlocks read.
         """
-        scan = protocol.copy_for_execution()
+        scan = protocol.copy_for_run()
         scan.modify_autofocus_all_steps(enabled=True)
         return self._run(
             settings=self.session.settings_snapshot,

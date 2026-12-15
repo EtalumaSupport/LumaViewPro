@@ -265,7 +265,12 @@ class UsbBusCensus:
 
 
 @api_fields(
-    'transport', 'link_speed', 'link_speed_unit', 'packet_size_bytes', 'inter_packet_delay_ticks'
+    'transport',
+    'link_speed',
+    'link_speed_unit',
+    'packet_size_bytes',
+    'inter_packet_delay_ticks',
+    'host_address',
 )
 @dataclass(frozen=True)
 class CameraLink:
@@ -283,6 +288,8 @@ class CameraLink:
         link_speed_unit: The unit the camera declares for ``link_speed``.
         packet_size_bytes: GigE's stream packet size.
         inter_packet_delay_ticks: GigE's inter-packet delay, in the camera's ticks.
+        host_address: GigE's host side: the IPv4 address of this PC's network
+            adapter the camera streams to.
     """
 
     transport: str | None
@@ -290,6 +297,7 @@ class CameraLink:
     link_speed_unit: str | None
     packet_size_bytes: int | None
     inter_packet_delay_ticks: int | None
+    host_address: str | None
 
 
 class MotorCommandSet(enum.StrEnum):

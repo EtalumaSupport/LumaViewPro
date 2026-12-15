@@ -164,17 +164,21 @@ Its fields, each with its reference entry:
   found, as on the bench; to simulate one as itself, declare it as
   `microscope` in the settings too.
 - `camera_present=False` brings it up with no camera.
-- `slide` puts a Ronchi ruling on the stage in place of the cells.
-- `camera_stall` stops the camera's frames for a while; `file_stall` stalls
-  the save drive.
-- `refused_camera_writes` and `refused_camera_reads` have the camera refuse a
-  setting's writes or fail its reads from bring-up on, so bring-up meets
-  them.
-- `camera_usb_bindings`, on a Classic, starts the FX2 on another driver, on
-  none, or on LumaViewPro's with a Windows problem code. Bring-up then reports
-  the camera's fault once, as on a PC whose driver went wrong:
-  `'camera_driver_unusable'`, whose `remedy` is
-  `repair_camera_driver` only on an installed Windows build.
+- `camera_supports_high_conversion_gain=True` gives the camera a switchable
+  conversion gain, as an IDS camera has.
+- `classic_running_lumaview_firmware=True`, on a Classic, finds the FX2 still
+  running LumaView's firmware, as a Classic LumaView ran last is until it is
+  power-cycled.
+- `slide` puts a Ronchi ruling on the stage in place of the cells
+  (`ronchi_lines_per_mm` its pitch), or a folder of pictures, one per channel
+  (`slide_images`).
+- `drift=True` moves the slide a pixel a frame, so a stream looks alive; a
+  measurement wants the default, a still slide.
+- `focal_spread_um` puts the sample's focus up to that far from where
+  bring-up places the stage, so every session needs a real autofocus.
+- `file_stall` stalls the save drive.
+- `refused_camera_writes` has the camera refuse a setting's writes from
+  bring-up on, so bring-up meets them.
 - `unidentified_usb_devices` adds devices whose descriptor Windows could not
   read, as Device Manager lists them. A simulated scope's USB census,
   `scope.diagnostics.read_usb_census()`, is its own parts, never the host's

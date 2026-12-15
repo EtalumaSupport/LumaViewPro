@@ -679,6 +679,7 @@ def link_info(
     link_speed: tuple[float, str] | None = None,
     packet_size_bytes: int | None = None,
     inter_packet_delay_ticks: int | None = None,
+    host_address: str | None = None,
 ) -> dict:
     """The one shape of a camera's link report; None where the camera does
     not report a field. ``transport`` is mapped to 'USB3' / 'GigE' / 'USB2'
@@ -689,6 +690,9 @@ def link_info(
     declares, never converted: Basler's DeviceLinkSpeed is in a unit that
     varies by model (bits per second on newer bodies), so a fixed
     conversion would be wrong on some.
+
+    ``host_address`` is the IPv4 address of the host adapter a GigE camera
+    streams to, as the camera's SDK reports it.
     """
     speed, unit = link_speed if link_speed is not None else (None, None)
     return {
@@ -697,6 +701,7 @@ def link_info(
         'link_speed_unit': unit,
         'packet_size_bytes': packet_size_bytes,
         'inter_packet_delay_ticks': inter_packet_delay_ticks,
+        'host_address': host_address,
     }
 
 

@@ -1511,10 +1511,10 @@ class TestProtocolNumStepsCache:
         assert proto.num_steps == 3  # count unchanged, but cache should be
         # consistent with the new dataframe
 
-    def test_cache_independent_across_copy_for_execution(self):
+    def test_cache_independent_across_copy_for_run(self):
         proto = _build_protocol([_make_step(name=f's{i}') for i in range(3)])
         assert proto.num_steps == 3  # prime cache on original
-        copy = proto.copy_for_execution()
+        copy = proto.copy_for_run()
         # copy should compute its own count, not reuse original's cached value
         assert copy.num_steps == 3
         # mutating the copy must not affect the original
@@ -1523,11 +1523,11 @@ class TestProtocolNumStepsCache:
         assert proto.num_steps == 3
 
     def test_cache_attribute_exists_on_new_instances(self):
-        """Both __init__ and copy_for_execution must set _num_steps_cache.
+        """Both __init__ and copy_for_run must set _num_steps_cache.
         A missing attribute would AttributeError on first num_steps call."""
         proto = _build_protocol([_make_step()])
         assert hasattr(proto, '_num_steps_cache')
-        copy = proto.copy_for_execution()
+        copy = proto.copy_for_run()
         assert hasattr(copy, '_num_steps_cache')
 
     def test_repeated_num_steps_calls_are_identical(self):

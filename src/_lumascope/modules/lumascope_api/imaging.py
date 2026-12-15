@@ -289,18 +289,18 @@ HISTOGRAM_BINS = 128
 HISTOGRAM_STRIDE = 4
 
 
-@api_fields('counts', 'seq')
+@api_fields('counts', 'frame_seq')
 @dataclasses.dataclass(frozen=True)
 class FrameHistogram:
     """A frame's 8-bit values, counted in 128 equal bins over 0-255.
 
     Attributes:
         counts: The sampled pixels in each bin, the darkest bin first.
-        seq: The ``seq`` of the frame binned.
+        frame_seq: The ``seq`` of the frame binned.
     """
 
     counts: tuple[int, ...]
-    seq: int
+    frame_seq: int
 
 
 if TYPE_CHECKING:
@@ -2374,7 +2374,7 @@ class ImagingAPI:
         if sample is None:
             return None
         counts, _edges = np.histogram(sample, bins=HISTOGRAM_BINS, range=(0, 256))
-        return FrameHistogram(counts=tuple(int(n) for n in counts), seq=frame.seq)
+        return FrameHistogram(counts=tuple(int(n) for n in counts), frame_seq=frame.seq)
 
     @api
     @property

@@ -375,7 +375,7 @@ class RunPlan:
     the only way to call start(), a caller physically cannot commit
     run-is-underway state (events, buttons, motion locks) before the run
     has passed every gate. The held protocol is prepare()'s private
-    execution copy and the dicts are snapshots, so mid-run UI mutations
+    run copy (``copy_for_run``) and the dicts are snapshots, so mid-run UI mutations
     cannot leak into an in-flight run.
     """
 
@@ -1539,7 +1539,7 @@ class SequencedCaptureRunner:
         # takes, and the person's protocol keeps what it says. Lightweight --
         # it shares the read-only loaders and copies the steps frame, which
         # the clamp and the autofocus Z updates write.
-        protocol = protocol.copy_for_execution()
+        protocol = protocol.copy_for_run()
 
         # Ahead of the empty-protocol gate: a composite with no channel set
         # to capture is an empty protocol too, and "turn on another channel"

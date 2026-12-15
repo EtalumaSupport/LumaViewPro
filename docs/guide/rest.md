@@ -56,10 +56,8 @@ A simulated server runs as the model its settings' `microscope` names
 (`LS850` shipped); a copy whose `data/settings.json` names another, with no
 `current.json` beside it, comes up as that model (`"LS850T"` for a turret).
 
-```bash
-mkdir -p /tmp/lvp-sim && cp -R data /tmp/lvp-sim/    # from the source folder
-venv/bin/python -m lumascope.rest --simulate --installation /tmp/lvp-sim
-```
+The commands that make the copy and serve it, on each platform, are
+[Getting started, A simulated scope](getting-started.md#3-a-simulated-scope).
 
 To serve a session your own program has brought up, its startup motion
 included (`build_server` and `build_app` run none), build its server, the one
@@ -104,8 +102,8 @@ with LumaViewPro and the server closed. Each of them on a scope writes the whole
 settings file back as it runs and when it closes, over an edit made meanwhile;
 run with `--simulate`, neither saves. A source
 folder neither has run in has no `current.json`, and serves from the template's
-`rest_api`. To change it there, copy `data/settings.json` to
-`data/current.json` and edit the copy. The port is
+`rest_api`; to make one, start LumaViewPro there once on the scope and close it
+([Getting started, A real scope](getting-started.md#5-a-real-scope)). The port is
 `rest_api.port`, 1024 to 65535, and the command takes no port of its own: to
 serve on another, change the setting. The lock that lets one of LumaViewPro and the
 server run at a time on a computer is a port too, `lvp_lock_port` (shipped
@@ -428,7 +426,11 @@ Every job's end is a
 following. A run's `files` job ends with its own, so
 match a `job_ended` by its `id`. Every notice, and every outcome nobody asked
 for, is an `outcome` event (a model set for the next start among them), its
-words a `title` and a `detail` as a problem's are. A
+words a `title` and a `detail` as a problem's are. A window holds until the
+person has read it an outcome whose `kind` is a fault or a refusal, a notice
+whose `notice_level` is `warning`, one that carries a `remedy`, and an
+unclassified report; the rest it may show and let pass (in-process this is
+`Notification.interrupts`, [python.md](python.md)). A
 refusal or fault that answered a call is not, its asker having had it, and
 neither is a notice that ended a REST client's job (a move stopped by its
 `POST /api/v1/jobs/<id>/stop`, `'stopped'`): it reaches the stream as that job's

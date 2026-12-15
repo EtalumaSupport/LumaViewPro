@@ -80,18 +80,19 @@ until it closes.
 A REST example runs against a simulated server started from the source
 on a copy of its `data/` folder, never against LumaViewPro's own settings.
 Each example confirms the objective the simulator proposes and writes the
-settings it uses. On your own `data/`, a scope with no turret would then
-never be asked which objective is mounted, and its files would carry the
-default objective's scale, whatever is mounted. A copy keeps every write and capture out of your files.
+settings it uses; a simulated server saves none of them, and a copy keeps
+the images it captures out of your own folders.
 On a real scope, run `first_still` alone, once the objective LumaViewPro
 shows is the one mounted
 ([A real scope](../guide/getting-started.md#5-a-real-scope)).
 
 You need LumaViewPro's source, installed as in [Running a Python
 example](#running-a-python-example), and `bash`, `curl` 7.82 or newer and
-[`jq`](https://jqlang.github.io/jq/). On Windows, run them in Git Bash (from
+[`jq`](https://jqlang.github.io/jq/) (macOS has `jq` from macOS 15; on
+macOS 14, `brew install jq`). On Windows, run them in Git Bash (from
 [Git for Windows](https://gitforwindows.org)), which has `bash` and `curl`
-(install `jq` with `winget install jqlang.jq`), or in WSL with the source
+(install `jq` with `winget install jqlang.jq`, then open a new Git Bash so it
+finds it), or in WSL with the source
 installed there; in WSL, start the server in WSL too.
 
 1. Start the simulated server on a copy of `data/`, as
