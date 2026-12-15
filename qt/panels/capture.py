@@ -46,10 +46,21 @@ shown while it is on), its tooltips, and a 30 dp gap before STOP.
 from __future__ import annotations
 
 import logging
+import math
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QEvent, QObject, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QInputDevice, QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, QUrl
+from PySide6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QInputDevice,
+    QKeySequence,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QPolygonF,
+    QShortcut,
+)
 from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QPushButton
 
 from _lumascope.modules import gui_logger, gui_request, image_utils
@@ -59,7 +70,7 @@ from qt import modality
 from qt.icon_button import ICON_SIZE, icon_button
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.held_frames import hold, hold_brief
-from qt.style import kivy_padded
+from qt.style import kivy_font, kivy_padded
 
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
@@ -82,12 +93,62 @@ ROW_IDLE_S = 3.0
 _MOVES = (QEvent.Type.MouseMove,)
 _PRESSES = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick)
 
-STOP_STYLE = (
-    'QPushButton { background: #d91a1a; color: white; font-weight: bold;'
-    ' border-radius: 20px; min-width: 40px; min-height: 40px; }'
-    'QPushButton:pressed { background: #990d0d; }'
-    'QPushButton:disabled { background: #737373; color: #cccccc; }'
-)
+# Kivy's STOP colours: its fill lit, pressed and with nothing to stop, and
+# its words, at Kivy's disabled 30% when grey.
+_STOP_LIT = QColor.fromRgbF(0.85, 0.1, 0.1)
+_STOP_PRESSED = QColor.fromRgbF(0.6, 0.05, 0.05)
+_STOP_GREY = QColor.fromRgbF(0.45, 0.45, 0.45)
+_STOP_WORDS = QColor.fromRgbF(1.0, 1.0, 1.0)
+_STOP_WORDS_GREY = QColor.fromRgbF(1.0, 1.0, 1.0, 0.3)
+
+
+def _octagon(bounds: QRectF) -> QPolygonF:
+    # Kivy's 8-segment ellipse from 22.5 degrees: the vertices on the
+    # ellipse inside ``bounds``, so a flat side is up.
+    centre = bounds.center()
+    rx, ry = bounds.width() / 2, bounds.height() / 2
+    return QPolygonF(
+        [
+            QPointF(centre.x() + rx * math.sin(angle), centre.y() - ry * math.cos(angle))
+            for angle in (math.radians(22.5 + 45 * k) for k in range(8))
+        ]
+    )
+
+
+class StopSign(QPushButton):
+    """The camera row's STOP, drawn as Kivy's: a red octagon, flat side up, a white octagon edge 2 px inside it.
+
+    Darker red while pressed, grey while there is nothing to stop. A press
+    anywhere in its square is a press, as on Kivy's button. A Qt style
+    sheet draws only rounded rectangles, so it paints itself.
+    """
+
+    def __init__(self) -> None:
+        super().__init__('STOP')
+        self.setFixedSize(ICON_SIZE)
+        font = kivy_font(11)
+        font.setBold(True)
+        self.setFont(font)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        if not self.isEnabled():
+            fill = _STOP_GREY
+        elif self.isDown():
+            fill = _STOP_PRESSED
+        else:
+            fill = _STOP_LIT
+        bounds = QRectF(self.rect())
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(fill)
+        painter.drawPolygon(_octagon(bounds))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(_STOP_WORDS, 1.2))
+        painter.drawPolygon(_octagon(bounds.adjusted(2, 2, -2, -2)))
+        painter.setPen(_STOP_WORDS if self.isEnabled() else _STOP_WORDS_GREY)
+        painter.drawText(bounds, Qt.AlignmentFlag.AlignCenter, self.text())
+        painter.end()
 
 
 class CapturePanel(Panel):
@@ -145,9 +206,7 @@ class CapturePanel(Panel):
             shortcut = QShortcut(self)
             shortcut.setKeys([QKeySequence(key) for key in keys])
             shortcut.activated.connect(action)
-        self._stop = QPushButton('STOP')
-        self._stop.setFixedSize(ICON_SIZE)
-        self._stop.setStyleSheet(STOP_STYLE)
+        self._stop = StopSign()
         self._stop.setToolTip('Stop the stage and whatever is driving it')
         self._stop.clicked.connect(self._stop_pressed)
         # Live behind every box that holds the window, whenever it is lit.
