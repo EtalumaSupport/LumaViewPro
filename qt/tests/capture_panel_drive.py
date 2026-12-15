@@ -51,6 +51,7 @@ class RecordingLiveView:
         self.zoom_steps: list[bool] = []
         self.frozen = False
         self.crosshairs_shown = False
+        self.bullseye_shown = False
 
     def set_frozen(self, frozen: bool) -> None:
         self.frozen = frozen
@@ -218,6 +219,15 @@ def main() -> None:
         pump_until(lambda: len(saved('*.tif*')) >= 3, 30)
         report['crosshair_still_files'] = saved('*.tif*')
         live_view.set_crosshairs(False)
+
+        # A still with the bullseye map drawn: its marked copy too, once the
+        # still before it has ended (a still pressed while one runs is refused).
+        report['crosshair_still_ended'] = pump_until(lambda: not session.live_work.work, 30)
+        live_view.bullseye_shown = True
+        panel._capture.click()
+        pump_until(lambda: len(saved('*.tif*')) >= 5, 30)
+        report['bullseye_still_files'] = saved('*.tif*')
+        live_view.bullseye_shown = False
 
         # Fit goes to the live view.
         panel._fit.click()

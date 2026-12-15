@@ -99,8 +99,9 @@ class PanelContext:
             to the instrument (its members, and ``session.scope.<api>``).
         live_view: The live image, for a panel that shows a held frame
             (``show_held``), toggles its crosshair (``set_crosshairs``) or
-            reads it (``crosshairs_shown``), or toggles its contrast stretch
-            (``set_contrast_stretch``).
+            reads it (``crosshairs_shown``), toggles its contrast stretch
+            (``set_contrast_stretch``), or toggles or reads its bullseye map
+            (``set_bullseye``, ``bullseye_shown``).
         scheduler: The Qt-clock scheduler for a panel's periodic redraw on
             the UI thread (``schedule_interval(callback, seconds)``, handle
             to ``unschedule``); a tick's raise is reported and the schedule

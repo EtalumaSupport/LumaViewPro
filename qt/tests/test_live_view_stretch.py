@@ -56,3 +56,10 @@ def test_the_stretch_is_on_live_frames_while_ticked_and_off_while_a_run_holds_th
         assert not drawn['own_pixels']
         assert drawn['uploaded_spread'] > drawn['own_spread_8bit'], stretched
     assert report['outcomes'] == []
+
+
+def test_the_bullseye_map_is_drawn_in_place_of_live_frames_while_on(report):
+    """Enable Bullseye Mode draws the API's map of each live frame, RGB, as Kivy's; off, the frame's own pixels."""
+    assert report['bullseye']['is_the_map']
+    assert report['bullseye']['shape'][2:] == [3]
+    assert report['bullseye_off']['own_pixels']

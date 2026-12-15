@@ -29,8 +29,8 @@ never shows an older frame than the newest stored. Events and states that
 must run in order with other posts still go through the one queue, posted
 with ``ScopeSession.post_to_ui`` or ``post_state_to_ui``.
 
-What the Kivy display does that this one does not yet: the bullseye focus
-map, the engineering statistics overlay, the
+What the Kivy display does that this one does not yet: the engineering
+statistics overlay, the
 frame-validity dot, a reduced preview for slow GPUs
 (``preview_host_downscale``), and showing a run's saved frame on its own
 (a panel hands one to ``show_held``). There are no user flips or rotations
@@ -62,7 +62,7 @@ from PySide6.QtOpenGL import (
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from _lumascope.drivers import host_clock
-from _lumascope.modules import channel_record, gui_logger, image_utils
+from _lumascope.modules import capture_overlays, channel_record, gui_logger, image_utils
 from _lumascope.modules.contrast_stretcher import ContrastStretcher
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.scope_parts import Board
@@ -299,6 +299,10 @@ class LiveView(QOpenGLWidget):
         # while it is on. None while off, so turning it on starts a fresh
         # window of frames.
         self._stretcher: ContrastStretcher | None = None
+        # The bullseye focus map, drawn in place of each live frame while on,
+        # into one reused buffer.
+        self._bullseye = False
+        self._bullseye_buf: np.ndarray | None = None
         self._zoom = 1.0
         self._pan = QPointF(0.0, 0.0)  # in NDC units
         self._drag_from: QPointF | None = None
@@ -490,13 +494,31 @@ class LiveView(QOpenGLWidget):
         """Whether the person turned live contrast stretching on."""
         return self._stretcher is not None
 
-    def _stretched(self, image: np.ndarray, significant_bits: int) -> tuple[np.ndarray, int]:
-        """A live frame as it is drawn: stretched while the setting is on and no run holds the scope.
+    def set_bullseye(self, shown: bool) -> None:
+        """Draw the bullseye focus map in place of each live frame, as Kivy's Enable Bullseye Mode."""
+        self._bullseye = shown
+        self._uploaded_key = None
+        self.update()
 
-        Kivy's stretch: the frame at 8 bits through one ``ContrastStretcher``,
-        off while a run, a home or a diagnostic holds the scope, so a run's
-        frames are shown as they are saved.
+    @property
+    def bullseye_shown(self) -> bool:
+        """Whether the bullseye map is drawn, so a still asks for its marked copy as Kivy's does."""
+        return self._bullseye
+
+    def _drawn(self, image: np.ndarray, significant_bits: int) -> tuple[np.ndarray, int]:
+        """A live frame as it is drawn: the bullseye map while on, else stretched while the setting is on and no run holds the scope.
+
+        The bullseye map is the API's (``capture_overlays.transform_to_bullseye``)
+        of the frame at 8 bits, RGB, so it is drawn untinted; Kivy draws no
+        stretch under it. Kivy's stretch: the frame at 8 bits through one
+        ``ContrastStretcher``, off while a run, a home or a diagnostic holds
+        the scope, so a run's frames are shown as they are saved.
         """
+        if self._bullseye:
+            self._bullseye_buf = capture_overlays.transform_to_bullseye(
+                image_utils.convert_to_8bit(image, significant_bits), out=self._bullseye_buf
+            )
+            return self._bullseye_buf, 8
         stretcher = self._stretcher
         held = stretcher is not None and self._session.controls_lock.run_named is not None
         if stretcher is not None:
@@ -781,7 +803,7 @@ class LiveView(QOpenGLWidget):
                 # asks for it; the frame's own pixels otherwise, which can be
                 # a non-contiguous view.
                 image = self._scope.imaging.pixels_with_scale_bar(frame)
-                image, significant_bits = self._stretched(image, frame.significant_bits)
+                image, significant_bits = self._drawn(image, frame.significant_bits)
                 if not image.flags.c_contiguous:
                     image = np.ascontiguousarray(image)
                 self._upload(image, significant_bits)

@@ -8,7 +8,8 @@ platform's own windows. Argument: the installation's root.
 Off, then on, then on while a home holds the scope, then off again: for
 each, the first live frame uploaded after the change is compared with that
 frame's own pixels at 8 bits and with what one ``ContrastStretcher`` makes
-of them, and its spread of values is reported.
+of them, and its spread of values is reported. Then the bullseye map is
+turned on and off: the upload is compared with the API's map of the frame.
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ def main() -> None:
         from qt.dispatch import install_ui_dispatcher
 
         install_ui_dispatcher()
-        from _lumascope.modules import image_utils
+        from _lumascope.modules import capture_overlays, image_utils
         from _lumascope.modules.caller import Caller, calling
 
         from qt.live_view import LiveView
@@ -126,6 +127,22 @@ def main() -> None:
         report['on_after_home'] = state(held=False)
         live_view.set_contrast_stretch(False)
         report['off_again'] = state(held=False)
+
+        # The bullseye map: the API's map of the frame at 8 bits, drawn in its place.
+        live_view.set_bullseye(True)
+        after = max(live_view.frames, default=-1)
+        pump_until(lambda: any(s > after for s, _, _ in live_view.uploads), 20)
+        seq, _, pixels = next((s, h, p) for s, h, p in live_view.uploads if s > after)
+        frame = live_view.frames[seq]
+        mapped = capture_overlays.transform_to_bullseye(
+            image_utils.convert_to_8bit(np.asarray(frame.image), frame.significant_bits)
+        )
+        report['bullseye'] = {
+            'shape': list(pixels.shape),
+            'is_the_map': bool(np.array_equal(pixels, mapped)),
+        }
+        live_view.set_bullseye(False)
+        report['bullseye_off'] = state(held=False)
         live_view.stop()
         live_view.close()
     print(REPORT_MARK + json.dumps(report, default=str), flush=True)

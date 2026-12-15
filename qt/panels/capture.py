@@ -369,13 +369,14 @@ class CapturePanel(Panel):
             return
         session = self.session
         # Read at the press, on this thread: the still's marked copy carries
-        # what the person saw. This live view draws no bullseye map.
+        # what the person saw.
+        bullseye = self.context.live_view.bullseye_shown
         crosshairs = self.context.live_view.crosshairs_shown
 
         def start() -> Operation:
             # Returned, so the request reports what the still settles with.
             still = session.manual_capture.start_save_still(
-                bullseye=False,
+                bullseye=bullseye,
                 crosshairs=crosshairs,
                 events=RunEvents(frame_captured=self._hold_still),
             )

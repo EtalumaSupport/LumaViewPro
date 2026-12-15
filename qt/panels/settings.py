@@ -370,6 +370,10 @@ class MicroscopeSettingsPanel(Panel):
             self._tip(QLabel(SHOW_TOOLTIPS.text), SHOW_TOOLTIPS.tip),
             self._rows.widget(SHOW_TOOLTIPS),
         )
+        # Kivy's last row, shown in engineering mode alone.
+        self._bullseye = QCheckBox()
+        self._bullseye.clicked.connect(self._bullseye_clicked)
+        form.addRow(QLabel('Enable Bullseye Mode'), self._bullseye)
         return box
 
     def _build_actions(self) -> QWidget:
@@ -468,6 +472,11 @@ class MicroscopeSettingsPanel(Panel):
             lane=session.executor_bundle.worker_pool,
         )
 
+    def _bullseye_clicked(self, checked: bool) -> None:
+        # The live view's own preference, as Kivy's, which no file keeps.
+        gui_logger.toggle('BULLSEYE', checked)
+        self.context.live_view.set_bullseye(checked)
+
     def _stretch_clicked(self, checked: bool) -> None:
         # The live view's own preference, as Kivy's, which no file keeps.
         gui_logger.toggle('LIVE_HISTOGRAM_EQUALIZATION', checked)
@@ -512,6 +521,7 @@ class MicroscopeSettingsPanel(Panel):
         self._image_mode.setEnabled(not lock.run_lockout)
         self._crosshairs.setEnabled(not lock.run_lockout)
         self._stretch.setEnabled(not lock.run_lockout)
+        show_row(self._bullseye, session.engineering_mode)
         self._show_frame()
         self._show_binning()
         self._show_image_mode()

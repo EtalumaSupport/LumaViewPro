@@ -20,6 +20,7 @@ class LiveViewStandIn:
         pass
 
     crosshairs_shown = False
+    bullseye_shown = False
 
     def set_crosshairs(self, shown: bool) -> None:
         self.crosshairs_shown = shown
