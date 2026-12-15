@@ -41,7 +41,7 @@ from PySide6.QtGui import QOffscreenSurface, QOpenGLContext
 from PySide6.QtWidgets import QApplication, QProgressDialog, QPushButton
 
 from _lumascope.lib.lumascope_error import Fault, RefusalCause
-from _lumascope.modules import gui_logger, gui_request
+from _lumascope.modules import gui_logger, gui_request, live_work
 from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.exceptions import SessionClosingError
 from _lumascope.modules.host_resources import DrawingGpu
@@ -318,8 +318,15 @@ class QtHost:
             'Use defaults',
             'Quit and repair',
             on_confirm=use_defaults,
-            on_cancel=self.request_close,
+            on_cancel=self._quit_and_repair,
         )
+
+    def _quit_and_repair(self) -> None:
+        """End the loop with nothing saved, as Kivy's: no exit question, no Closing box; the session closes after the loop."""
+        logger.warning('[LVP Qt    ] user chose to repair settings; exiting without saving')
+        # exit, not quit: Qt's quit first offers the window a close, which is
+        # the close with its question and Closing box this answer skips.
+        QApplication.instance().exit(0)
 
     def _after_retire(self, session: ScopeSession) -> None:
         # The retire can fail under a Windows file lock and leave the file
@@ -543,16 +550,15 @@ class QtHost:
         failed or was stopped made nothing to close. A session it made is
         closed as the window's close closes it, the window's part first, and
         a raise from the close is reported, not raised, so the window and
-        the lock are still let go after it. A close the window already ran
-        leaves nothing to do.
+        the lock are still let go after it. A session the window's close
+        closed leaves nothing to do; one whose close raised part-way is
+        closed again, as Kivy's ``on_stop`` does.
 
         The loop has ended, so the wait runs with the dispatcher's ended
         form in place: what is posted to this thread from here on runs
         nowhere, so the hand-over never fits, and with no UI thread named
         the wait on this thread is not refused.
         """
-        if self.closed.done():
-            return
         bring_up = self.bring_up
         if not bring_up.done():
             from _lumascope.modules.ui_queue import UiDispatcher
@@ -570,6 +576,10 @@ class QtHost:
             )
             return
         session = bring_up.result()
+        if session.live_work.lifecycle == live_work.SessionLifecycle.CLOSED:
+            return
+        # Reached without the window's close (a platform quit, Quit and
+        # repair), or after a close that raised part-way: the close runs here.
         logger.info('[LVP Qt    ] the loop ended with the session open; closing it')
         if not self._closing_begun:
             self._prepare_the_close()

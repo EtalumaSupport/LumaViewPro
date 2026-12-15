@@ -565,6 +565,47 @@ def test_a_close_asked_during_bring_up_shows_bring_ups_step_in_the_closing_box()
     assert report['exit'] == 0
 
 
+def _close_again(mode: str) -> dict:
+    import os
+    import subprocess
+    import sys
+
+    installation = make_installation(prefix='lvp_qt_close_again_test_')
+    try:
+        environment = dict(os.environ)
+        environment.pop('PYTHONPATH', None)
+        done = subprocess.run(
+            [sys.executable, '-m', 'qt.tests.close_again_drive', mode],
+            cwd=installation.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stderr[-4000:]
+        mark = 'CLOSE_AGAIN_REPORT '
+        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
+        return json.loads(line[len(mark) :])
+    finally:
+        installation.remove()
+
+
+def test_quit_and_repair_ends_the_loop_with_no_question_and_the_session_closed_after_it():
+    """Quit and repair on an unreadable settings file exits as Kivy's: no Confirm Exit, no Closing box, the session closed."""
+    report = _close_again('--quit-and-repair')
+    assert report['asked'] == 1
+    assert report['boxes_after_the_answer'] == []
+    assert report['shutdowns'] == ['closed']
+    assert report['exit'] == 0
+
+
+def test_a_close_that_raised_part_way_is_run_again_after_the_loop():
+    """The window's close raised before it closed the session: after the loop the session is closed, as Kivy's on_stop."""
+    report = _close_again('--close-raises')
+    assert report['shutdowns'] == ['raised', 'closed']
+    assert report['exit'] == 0
+
+
 def test_a_loop_that_ends_during_bring_up_stops_it_rather_than_waiting_it_out():
     """The event loop ended while the scope comes up: bring-up is asked to stop, settles stopped, and nothing starts.
 
