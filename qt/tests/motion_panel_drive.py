@@ -169,7 +169,7 @@ def main() -> None:
             report['asked_at_start'] = pump_until(lambda: objective._box is not None, 10)
             if report['asked_at_start']:
                 objective._box.accept()
-                pump_until(lambda: scope.runtime_state.turret_config().get(start_slot), 10)
+                pump_until(lambda: session.turret_objectives.get(start_slot), 10)
             # Slot 2 pressed: the turret turns there; its unassigned slot owes
             # the objective question, which the window opens; its Confirm
             # assigns the proposed objective to slot 2.
@@ -180,13 +180,13 @@ def main() -> None:
                 box = objective._box
                 report['question_proposed'] = box._choices.currentData(Qt.ItemDataRole.UserRole)
                 box.accept()
-                pump_until(lambda: scope.runtime_state.turret_config().get(2) is not None, 10)
+                pump_until(lambda: session.turret_objectives.get(2) is not None, 10)
             settle()
             report['after_turret'] = {
                 'objective': objective_shown(),
                 'checked': [slot for slot, b in panel._turret_buttons.items() if b.isChecked()],
                 'texts': [b.text() for b in panel._turret_buttons.values()],
-                'assigned': scope.runtime_state.turret_config(),
+                'assigned': session.turret_objectives,
             }
 
             # The window's settings panel beside it. Another slot is assigned an

@@ -49,7 +49,7 @@ def _nothing_owed(session) -> None:
     if owed is not None:
         session.confirm_objective(owed.proposed, slot=owed.turret_slot)
     here = session.scope.motion.turret_status.slot
-    for slot, assigned in session.scope.runtime_state.turret_config().items():
+    for slot, assigned in session.turret_objectives.items():
         if slot != here and assigned is not None:
             session.clear_turret_objective(slot)
 
@@ -120,7 +120,7 @@ def _by_another_client(work) -> None:
 
 def _an_empty_slot(session) -> int:
     here = session.scope.motion.turret_status.slot
-    config = session.scope.runtime_state.turret_config()
+    config = session.turret_objectives
     return next(slot for slot, assigned in config.items() if slot != here and assigned is None)
 
 
@@ -161,7 +161,7 @@ def test_a_told_question_is_one_box_holding_the_window_and_cancel_settles_writin
 
     _cancel(app, box)
     assert window.box is None and window.settled == [True, True]
-    assert session.scope.runtime_state.turret_config()[slot] is None
+    assert session.turret_objectives[slot] is None
     assert _cancels_recorded(caplog) == 1
 
 
@@ -181,7 +181,7 @@ def test_esc_and_the_title_bars_close_are_cancel_recorded_once_writing_nothing(
         box.windowHandle().close()
     app.processEvents()
     assert window.box is None and window.settled == [True, True]
-    assert session.scope.runtime_state.turret_config()[slot] is None
+    assert session.turret_objectives[slot] is None
     assert _cancels_recorded(caplog) == 1
 
 
@@ -197,7 +197,7 @@ def test_enter_answers_nothing_the_box_stays_open_with_the_proposal_unconfirmed(
     QTest.keyClick(box.windowHandle(), Qt.Key.Key_Return)
     app.processEvents()
     assert window.box is box and box.isVisible() and window.settled == [True]
-    assert session.scope.runtime_state.turret_config()[slot] is None
+    assert session.turret_objectives[slot] is None
     assert not [r for r in caplog.records if 'POPUP_RESPONSE' in r.getMessage()]
 
 
@@ -223,7 +223,7 @@ def test_a_confirm_assigns_the_slot_the_box_named_and_settles(started, window):
     _confirm(app, window.box)
     # Settled by the answer, and again by the None told after it: the host latches it.
     pump_until(app, lambda: len(window.settled) >= 2, 10)
-    assert session.scope.runtime_state.turret_config()[slot] == proposed
+    assert session.turret_objectives[slot] == proposed
     assert session.objective_question is None and window.box is None
 
 
@@ -299,7 +299,7 @@ def test_reset_turret_objective_is_followed_by_the_box_and_cancel_keeps_the_slot
         pump_until(app, lambda: window.box is not None, 10)
         assert f'turret position {slot}' in window.box._words
         _cancel(app, window.box)
-        assert session.scope.runtime_state.turret_config()[slot] is None
+        assert session.turret_objectives[slot] is None
     finally:
         panel.close_panel()
 

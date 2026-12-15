@@ -198,7 +198,7 @@ class MotionPanel(Panel):
             slots.setFixedHeight(44)
             row = QHBoxLayout(slots)
             row.setContentsMargins(0, 0, 0, 0)
-            for slot in self.session.scope.runtime_state.turret_config():
+            for slot in self.session.turret_objectives:
                 button = QPushButton()
                 button.setCheckable(True)
                 button.setToolTip(f'Select turret position {slot}')
@@ -427,7 +427,7 @@ class MotionPanel(Panel):
         scope = self.session.scope
         turret = scope.motion.turret_status
         slot = turret.slot if turret is not None else None
-        config = scope.runtime_state.turret_config()
+        config = self.session.turret_objectives
         for position, button in self._turret_buttons.items():
             assigned = config.get(position)
             button.setChecked(position == slot)
