@@ -2,6 +2,8 @@
 import logging
 from functools import partial
 
+import numpy as np
+
 from kivy.clock import Clock
 from kivy.graphics import Color, Line, Rectangle, Ellipse, Fbo
 from kivy.uix.widget import Widget
@@ -67,7 +69,7 @@ class Stage(Widget):
         self._redraw_trigger = Clock.create_trigger(self._triggered_full_redraw, 0.1)
         self.full_redraw()
         self.bind(pos=self._redraw_trigger, size=self._redraw_trigger)
-        self._protocol_step_locations_df = None
+        self._protocol_step_locations: tuple[tuple[float, float], ...] | None = None
         self._protocol_step_labware = None
         self._protocol_step_redraw = False
         self._protocol_step_locations_show = False
@@ -150,10 +152,14 @@ class Stage(Widget):
 
     def set_protocol_steps(self, protocol):
         # The positions are stated against the protocol's plate, so the plate
-        # travels with them. Filter to only keep the X/Y locations; a step
-        # with none has no place on the map.
-        df = protocol.steps()[['X', 'Y']].dropna()
-        self._protocol_step_locations_df = df.drop_duplicates()
+        # travels with them. Each place once; a step with no X or Y has no
+        # place on the map.
+        placed = (
+            (step.x_mm, step.y_mm)
+            for step in protocol.step_records()
+            if step.x_mm is not None and step.y_mm is not None
+        )
+        self._protocol_step_locations = tuple(dict.fromkeys(placed))
         self._protocol_step_labware = protocol.labware_id
         self._protocol_step_redraw = True
         # Invalidate step locations FBO cache
@@ -374,7 +380,7 @@ class Stage(Widget):
         labware_name = labware.id
 
         # Check if we need to regenerate the FBO
-        if self._protocol_step_locations_df is None or not self._protocol_step_locations_show:
+        if self._protocol_step_locations is None or not self._protocol_step_locations_show:
             return None
         # The map draws the scope's plate; a protocol on another plate (an API
         # caller can put it there) has positions in that plate's frame, which
@@ -420,14 +426,9 @@ class Stage(Widget):
             half_size = 2
             Color(1.0, 1.0, 0.0, 1.0)  # Yellow color for step markers
 
-            # Every marker's place at once, from the columns.
-            pixels_x, pixels_y = _plate_to_pixel(
-                labware,
-                self._protocol_step_locations_df['X'].to_numpy(),
-                self._protocol_step_locations_df['Y'].to_numpy(),
-                scale_x,
-                scale_y,
-            )
+            # Every marker's place at once.
+            plate_x, plate_y = np.array(self._protocol_step_locations, dtype=float).reshape(-1, 2).T
+            pixels_x, pixels_y = _plate_to_pixel(labware, plate_x, plate_y, scale_x, scale_y)
             for pixel_x, pixel_y in zip(pixels_x.tolist(), pixels_y.tolist(), strict=True):
                 x_center = x + pixel_x
                 y_center = y + pixel_y

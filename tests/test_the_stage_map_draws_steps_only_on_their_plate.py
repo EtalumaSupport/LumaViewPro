@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import types
 
-import pandas as pd
 import pytest
 
 from ui.stage import Stage
@@ -23,8 +22,11 @@ CACHED = object()
 
 
 def _protocol(plate):
-    steps = pd.DataFrame({'X': [10.0, 20.0], 'Y': [5.0, 5.0], 'Z': [0.0, 0.0]})
-    return types.SimpleNamespace(steps=lambda: steps, labware_id=plate)
+    steps = (
+        types.SimpleNamespace(x_mm=10.0, y_mm=5.0),
+        types.SimpleNamespace(x_mm=20.0, y_mm=5.0),
+    )
+    return types.SimpleNamespace(step_records=lambda: steps, labware_id=plate)
 
 
 @pytest.fixture
