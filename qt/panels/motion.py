@@ -59,7 +59,6 @@ from PySide6.QtWidgets import (
 )
 
 from _lumascope.modules import gui_logger, gui_request
-from _lumascope.modules.config_helpers import find_nearest_step
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.debounce import debounce
 from _lumascope.modules.scope_session import ScopeSession
@@ -576,9 +575,9 @@ class MotionPanel(Panel):
         if not gestures.xy_gestures_offered(self.session):
             return
         editor = self.context.protocol_editor()
-        step_index = find_nearest_step(x_mm, y_mm, editor.protocol)
+        step_index = editor.protocol.nearest_step_index(x_mm=x_mm, y_mm=y_mm)
         where = f'right plate=({x_mm:.2f},{y_mm:.2f})'
-        if step_index == -1:
+        if step_index is None:
             gui_logger.button('STAGE_CLICK', f'{where} step=none')
             return
         gui_logger.button('STAGE_CLICK', f'{where} step={step_index}')
