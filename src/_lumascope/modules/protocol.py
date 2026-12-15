@@ -3461,6 +3461,30 @@ class Protocol:
         """
         return tuple(_step_record(row) for row in self._step_rows())
 
+    @api(reads=True)
+    def nearest_step_index(self, x_mm: float, y_mm: float) -> int | None:
+        """The index of the step nearest a point on the plate, as a right-click on the map asks.
+
+        A step with no X and Y is at no place on the plate, so it is never
+        the nearest.
+
+        Args:
+            x_mm: The point's plate X, in mm.
+            y_mm: The point's plate Y, in mm.
+
+        Returns:
+            The nearest step's index; None when no step has a place.
+
+        Raises:
+            Nothing.
+        """
+        placed = self._config['steps'][['X', 'Y']].dropna()
+        if placed.empty:
+            return None
+        # int(): idxmin answers a numpy integer, and the index is handed on
+        # as a step number that callers store, display and send on the wire.
+        return int(placed.sub([x_mm, y_mm]).pow(2).sum(axis=1).idxmin())
+
     def _step_rows(self) -> list[dict]:
         """Every step, in order, as a plain dict keyed by the steps table's columns.
 

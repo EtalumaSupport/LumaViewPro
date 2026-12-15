@@ -78,6 +78,7 @@ NOT_WRITERS = MemberNames(
         'has_saved_channel_settings',
         'has_unsaved_changes',
         'labware_id',
+        'nearest_step_index',
         'channel_acquires',
         'new_channel_group_id',
         'num_scans',

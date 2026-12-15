@@ -26,7 +26,6 @@ from ui.setting_controls import SettingControl, Toggle
 
 import _lumascope.modules.app_context as _app_ctx
 import _lumascope.modules.common_utils as common_utils
-import _lumascope.modules.config_helpers as config_helpers
 
 if typing.TYPE_CHECKING:
     from _lumascope.modules.coord_transformations import PlateLocation
@@ -403,10 +402,6 @@ def sync_channel_widgets_from_settings():
     ctx = _app_ctx.ctx
     for channel in common_utils.get_channels():
         ctx.image_settings.channel_control_lookup(channel=channel).sync_widgets_from_settings()
-
-
-def find_nearest_step(x, y, protocol):
-    return config_helpers.find_nearest_step(x, y, protocol)
 
 
 # ============================================================================

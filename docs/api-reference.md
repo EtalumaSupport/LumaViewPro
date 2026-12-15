@@ -12626,6 +12626,7 @@ A protocol: its steps, its plate and its schedule, and the file it is read from 
 | [`file_path`](#Protocol.file_path) | The file this protocol was last loaded from or saved to; None when it has none. |
 | [`has_unsaved_changes`](#Protocol.has_unsaved_changes) | Whether the protocol has changed since it was last built, loaded or saved. |
 | [`labware_id`](#Protocol.labware_id) | The catalog key of the plate the protocol's steps are placed on. |
+| [`nearest_step_index`](#Protocol.nearest_step_index) | The index of the step nearest a point on the plate, as a right-click on the map asks. |
 | [`num_scans`](#Protocol.num_scans) | How many scans a full run of the protocol takes: its duration over its period, whole. |
 | [`num_steps`](#Protocol.num_steps) | How many steps the protocol holds. |
 | [`period_s`](#Protocol.period_s) | How often the protocol scans, in seconds; 0 or None for one scan. |
@@ -12755,6 +12756,31 @@ Route: `GET /api/v1/handles/Protocol/{handle_id}/labware_id`.
 Raises nothing.
 
 The catalog key of the plate the protocol's steps are placed on.
+
+<a id="Protocol.nearest_step_index"></a>
+### `Protocol.nearest_step_index`
+
+```python
+def nearest_step_index(self, x_mm: float, y_mm: float) -> int | None
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/handles/Protocol/{handle_id}/nearest_step_index`.  
+Raises nothing.
+
+The index of the step nearest a point on the plate, as a right-click on the map asks.
+
+A step with no X and Y is at no place on the plate, so it is never
+the nearest.
+
+**Args**
+
+- `x_mm`: The point's plate X, in mm.
+- `y_mm`: The point's plate Y, in mm.
+
+**Returns**
+
+The nearest step's index; None when no step has a place.
 
 <a id="Protocol.num_scans"></a>
 ### `Protocol.num_scans`
@@ -17637,6 +17663,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/file_path` | [`Protocol.file_path`](#Protocol.file_path) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/has_unsaved_changes` | [`Protocol.has_unsaved_changes`](#Protocol.has_unsaved_changes) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/labware_id` | [`Protocol.labware_id`](#Protocol.labware_id) |
+| `GET` | `/api/v1/handles/Protocol/{handle_id}/nearest_step_index` | [`Protocol.nearest_step_index`](#Protocol.nearest_step_index) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/num_scans` | [`Protocol.num_scans`](#Protocol.num_scans) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/num_steps` | [`Protocol.num_steps`](#Protocol.num_steps) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/period_s` | [`Protocol.period_s`](#Protocol.period_s) |

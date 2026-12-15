@@ -20,7 +20,6 @@ import csv
 
 import pytest
 
-import _lumascope.modules.config_helpers as config_helpers
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from _lumascope.modules.protocol import ProtocolFormatError
@@ -119,7 +118,13 @@ def test_a_step_without_x_and_y_is_never_the_nearest(make_session, tmp_path):
     )
     protocol = stage.load_protocol(path)
 
-    assert config_helpers.find_nearest_step(x=0.0, y=0.0, protocol=protocol) == 1
+    assert protocol.nearest_step_index(x_mm=0.0, y_mm=0.0) == 1
+
+
+def test_with_no_step_placed_no_step_is_the_nearest(make_session, tmp_path):
+    protocol = make_session('LS850').load_protocol(_blank_xy_file(make_session, tmp_path))
+
+    assert protocol.nearest_step_index(x_mm=0.0, y_mm=0.0) is None
 
 
 # --- Refused on a scope that has the axis ---------------------------------------------
