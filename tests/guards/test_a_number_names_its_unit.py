@@ -54,9 +54,9 @@ UNITLESS = Words(
 # a binning factor (``binning_size``) or a percentile of pixel values.
 ANYWHERE = Words({'frames', 'scans', 'images', 'steps', 'binning', 'percentile'})
 
-# Named alone, a limit or a slider's step on a record whose name, or the
-# key it is answered under, names the quantity (``FilterBounds.min``).
-BARE = Words({'min', 'max', 'step'})
+# Named alone, a limit, or a slider's step or nudge, on a record whose name,
+# or the key it is answered under, names the quantity (``FilterBounds.min``).
+BARE = Words({'min', 'max', 'step', 'nudge'})
 
 # A number no word can give its unit, each with why. Ruled 2026-12-06.
 EXEMPT = {

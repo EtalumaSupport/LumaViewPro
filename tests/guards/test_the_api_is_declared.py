@@ -960,6 +960,7 @@ UNITLESS: dict[str, str] = {
     'SliderSpan.min field': 'in the unit of the ChannelSliders field it spans',
     'SliderSpan.max field': 'in the unit of the ChannelSliders field it spans',
     'SliderSpan.step field': 'in the unit of the ChannelSliders field it spans',
+    'SliderSpan.nudge field': 'in the unit of the ChannelSliders field it spans',
     'SizeSliderStops.positions field': 'slider positions',
     'SizeSliderStops.size_at parameter positions': 'slider positions',
     'SizeSliderStops.reach field': "a size in the measure's scale, um or px by the image's scale",

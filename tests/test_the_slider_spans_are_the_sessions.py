@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Where a channel's manual sliders start and stop, and their steps, are the session's answer, and only a hint.
+"""Where a channel's manual sliders start and stop, their steps and how far a press moves them, are the session's answer, and only a hint.
 
 ``ScopeSession.channel_sliders`` answers each channel's exposure, gain,
 illumination and video duration slider span, with the connected part's
@@ -55,8 +55,8 @@ def test_with_no_camera_the_camera_ends_are_none(make_session, monkeypatch):
     session = _camera_less(make_session, 'LS850')
 
     sliders = session.channel_sliders('BF')
-    assert sliders.exposure_ms == SliderSpan(None, None, 0.01)
-    assert sliders.gain_db == SliderSpan(None, None, 0.1)
+    assert sliders.exposure_ms == SliderSpan(None, None, 0.01, 1.0)
+    assert sliders.gain_db == SliderSpan(None, None, 0.1, 0.1)
     assert sliders.illumination_ma.max == 50
 
 
@@ -110,6 +110,18 @@ def test_the_exposure_floor_is_the_channels_usable_floor_on_its_step(make_sessio
     assert session.channel_sliders('Lumi').exposure_ms.min == 1.0
 
 
+def test_a_press_moves_the_exposure_a_millisecond_on_either_grid(make_session):
+    # Transmitted light's grid is 0.01 ms, fine enough to set an exposure
+    # under 1 ms, and a press on it must still move a whole millisecond.
+    session = make_session('LS850')
+
+    presses = [
+        (sliders.exposure_ms.step, sliders.exposure_ms.nudge)
+        for sliders in map(session.channel_sliders, ('BF', LED0))
+    ]
+    assert presses == [(0.01, 1.0), (1.0, 1.0)]
+
+
 def test_a_camera_floor_off_the_grid_is_rounded_up_onto_it():
     # The FX2's shortest exposure at 1900 wide is one shutter row, 0.1028 ms:
     # above transmitted light's 0.1 ms floor and off the 0.01 ms grid.
@@ -133,11 +145,11 @@ def test_the_gain_span_is_the_cameras_range(make_session):
     limits = session.scope.camera.setting_limits
 
     assert session.channel_sliders('BF').gain_db == SliderSpan(
-        limits.min_gain_db, limits.max_gain_db, 0.1
+        limits.min_gain_db, limits.max_gain_db, 0.1, 0.1
     )
 
 
-def test_the_video_duration_moves_in_tenths_of_a_second(make_session):
+def test_the_video_duration_is_on_tenths_of_a_second_and_a_press_moves_a_second(make_session):
     session = _camera_less(make_session, 'LS850')
 
-    assert session.channel_sliders('BF').video_duration_s == SliderSpan(0.1, 60.0, 0.1)
+    assert session.channel_sliders('BF').video_duration_s == SliderSpan(0.1, 60.0, 0.1, 1.0)

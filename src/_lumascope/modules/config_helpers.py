@@ -1071,9 +1071,12 @@ def _narrowed(cap: float | None, ceiling: float | None) -> float | None:
 
 GAIN_SLIDER_STEP_DB = 0.1
 ILLUMINATION_SLIDER_STEP_MA = 1.0
+# One press of the exposure slider, on either grid: a 0.01 ms press is too
+# slow to reach a useful exposure by key or wheel.
+EXPOSURE_SLIDER_NUDGE_MS = 1.0
 # The video duration slider's span. Its top is a useful drag range, not the
 # writer's bound: a typed duration reaches VIDEO_STEP_DURATION_S_MAX.
-VIDEO_DURATION_SLIDER_S = SliderSpan(min=0.1, max=60.0, step=0.1)
+VIDEO_DURATION_SLIDER_S = SliderSpan(min=0.1, max=60.0, step=0.1, nudge=1.0)
 
 
 def _up_onto_grid(value: float, step: float) -> float:
@@ -1090,12 +1093,13 @@ def _exposure_slider(channel: str, limits: 'CameraSettingLimits | None', top: fl
     exposure and the channel's usable floor (``get_ag_ae_min_exposure_ms``),
     rounded up onto the step so a drag from the floor lands on round values;
     1 ms steps on a 1 ms floor, where sub-millisecond values are never used,
-    else 0.01 ms. The floor is None while the camera's is not known."""
+    else 0.01 ms; a press moves it 1 ms on either. The floor is None while
+    the camera's is not known."""
     usable_floor = get_ag_ae_min_exposure_ms(channel)
     step = 1.0 if usable_floor >= 1.0 else 0.01
     camera_floor = None if limits is None else limits.min_exposure_ms
     floor = None if camera_floor is None else _up_onto_grid(max(camera_floor, usable_floor), step)
-    return SliderSpan(min=floor, max=top, step=step)
+    return SliderSpan(min=floor, max=top, step=step, nudge=EXPOSURE_SLIDER_NUDGE_MS)
 
 
 def channel_sliders(
@@ -1124,11 +1128,13 @@ def channel_sliders(
             min=None if camera_limits is None else camera_limits.min_gain_db,
             max=camera_max_gain_for_ui(camera_limits),
             step=GAIN_SLIDER_STEP_DB,
+            nudge=GAIN_SLIDER_STEP_DB,
         ),
         illumination_ma=SliderSpan(
             min=0.0,
             max=_narrowed(illumination_cap_ma, catalog.manual_max_illumination_ma),
             step=ILLUMINATION_SLIDER_STEP_MA,
+            nudge=ILLUMINATION_SLIDER_STEP_MA,
         ),
         video_duration_s=VIDEO_DURATION_SLIDER_S,
     )

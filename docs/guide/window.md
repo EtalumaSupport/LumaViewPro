@@ -226,7 +226,8 @@ lights on. `session.add_shown_channel_listener` tells the `ShownChannel` each
 time the shown channel moves, or the session lights or darkens it (over REST
 the stream's `shown_channel` event). `session.channel_sliders(channel)`
 answers where a channel's gain, exposure, illumination and video-duration
-sliders start and stop, and their steps; `session.channel_colors` the color each channel is shown and
+sliders start and stop, their steps, and how far one key or wheel press
+moves each (`nudge`); `session.channel_colors` the color each channel is shown and
 written in. `session.clamped_channels` names the channels whose stored gain,
 exposure or current the attached hardware cannot reach, so the window can
 show the stored value beside the one applied.

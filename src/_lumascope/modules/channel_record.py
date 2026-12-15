@@ -212,10 +212,10 @@ class ChannelRecord:
     label: str
 
 
-@api_fields('min', 'max', 'step')
+@api_fields('min', 'max', 'step', 'nudge')
 @dataclass(frozen=True)
 class SliderSpan:
-    """Where one slider starts and stops, and the step it moves by: display, never a bound.
+    """Where one slider starts and stops, its grid, and how far one press moves it: display, never a bound.
 
     A value stored off the step's grid or outside the span is shown as
     stored; a drag moves it onto the grid. What a writer accepts is the
@@ -224,12 +224,16 @@ class SliderSpan:
     Attributes:
         min: The slider's lowest value; None while it is not known.
         max: The slider's highest value; None while it is not known.
-        step: The amount one step of the slider moves the value.
+        step: The slider's grid: the finest value a drag lands on.
+        nudge: How far one arrow-key press or wheel click moves the value;
+            coarser than ``step`` where the grid is finer than a useful
+            press.
     """
 
     min: float | None
     max: float | None
     step: float
+    nudge: float
 
 
 @api_fields('exposure_ms', 'gain_db', 'illumination_ma', 'video_duration_s')
@@ -249,17 +253,18 @@ class ChannelSliders:
             the larger of the camera's shortest exposure and the channel's
             usable floor (0.1 ms for transmitted light, 1 ms for
             fluorescence and luminescence), rounded up onto its step; its
-            step is 1 ms on a 1 ms floor, else 0.01 ms. Its ends are None
-            with no camera connected, or while its range is not known
-            (``CameraAPI.setting_limits`` raises).
+            step is 1 ms on a 1 ms floor, else 0.01 ms; a press moves it
+            1 ms. Its ends are None with no camera connected, or while its
+            range is not known (``CameraAPI.setting_limits`` raises).
         gain_db: The gain slider, in dB: the camera's gain range now
-            (``CameraAPI.setting_limits``), at 0.1 dB steps; its ends are
-            None with no camera connected, or while its range is not known.
+            (``CameraAPI.setting_limits``), at 0.1 dB steps, a press one
+            step; its ends are None with no camera connected, or while its
+            range is not known.
         illumination_ma: The illumination slider, in mA, from 0 at 1 mA
-            steps; its maximum is None with no LED board, or for a channel
-            with no LED on this scope (luminescence).
+            steps, a press one step; its maximum is None with no LED board,
+            or for a channel with no LED on this scope (luminescence).
         video_duration_s: The video duration slider, in seconds, 0.1 s to
-            60 s at 0.1 s steps.
+            60 s at 0.1 s steps; a press moves it 1 s.
     """
 
     exposure_ms: SliderSpan
