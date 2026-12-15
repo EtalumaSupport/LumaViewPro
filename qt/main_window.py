@@ -42,6 +42,7 @@ from _lumascope.modules.coord_transformations import PlateLocation
 
 from qt.control_banner import ControlBanner
 from qt.homing_banner import HomingBanner
+from qt.dialog_records import DialogRecords
 from qt.dispatch import QtScheduler
 from qt.live_view import LiveView
 from qt.logged_sections import LoggedSections
@@ -323,6 +324,8 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1024, 600)
         self._request_close = request_close
         self._closing_allowed = False
+        # Every dialog over the window is recorded as it opens, from here on.
+        DialogRecords(self)
         self.bring_up_view = BringUpView()
         self._stack = QStackedWidget()
         self._stack.addWidget(self.bring_up_view)

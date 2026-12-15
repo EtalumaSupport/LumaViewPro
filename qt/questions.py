@@ -6,9 +6,9 @@ cancel; Save, Don't Save or Cancel; or one of several choices or decide
 later. Each holds the whole
 window, as Kivy's popup does, STOP alone live behind it (``qt.modality``),
 without blocking the event loop: the
-answer arrives through its callback. Each records its showing
-(``gui_logger.dialog``), the person's answer (``popup_response``) and its
-close (``dialog_closed``), in Kivy's words: ``CONFIRM:<text>``,
+answer arrives through its callback. Each records the person's answer
+(``popup_response``) and its close (``dialog_closed``), in Kivy's words, its
+showing recorded as every dialog's is (``qt.dialog_records``): ``CONFIRM:<text>``,
 ``CANCEL:<text>``, ``CHOICE:<text>``, ``LATER:<text>``, and a close with no
 button pressed as the cancel or decide-later, ``CANCEL:dismissed_without_button``
 or ``LATER:dismissed_without_button``. The box is returned, so a caller can
@@ -149,7 +149,6 @@ def _confirm_or_cancel(
         buttons.append((confirm, words, on_confirm))
     cancel = box.addButton(cancel_text, QMessageBox.ButtonRole.RejectRole)
     box.setEscapeButton(cancel)
-    gui_logger.dialog(title, message)
     box.show()
     return box
 
@@ -229,6 +228,5 @@ def ask_choice(
     buttons.extend(box.addButton(words, QMessageBox.ButtonRole.AcceptRole) for words in choices)
     later = box.addButton(later_text, QMessageBox.ButtonRole.RejectRole)
     box.setEscapeButton(later)
-    gui_logger.dialog(title, message)
     box.show()
     return box

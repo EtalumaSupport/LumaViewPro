@@ -317,7 +317,6 @@ class PostProcessingPanel(Panel):
             self._popups[title] = dialog
         window = self.window()
         dialog.resize(round(window.width() * 0.85), round(window.height() * 0.85))
-        gui_logger.dialog(title, '')
         dialog.show()
         return dialog
 

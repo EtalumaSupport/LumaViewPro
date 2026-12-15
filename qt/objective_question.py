@@ -222,7 +222,6 @@ class _ObjectiveBox(QDialog):
         self.finished.connect(self._finished)
 
     def show_question(self) -> None:
-        gui_logger.dialog(_TITLE, self._words)
         self.show()
 
     # The response is recorded at the person's gesture, as Kivy's: Cancel,

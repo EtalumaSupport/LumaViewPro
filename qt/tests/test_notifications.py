@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from _lumascope.modules.notification_center import NotificationCenter, Severity
 from _lumascope.modules.scope_session import ScopeSession
+from qt.dialog_records import DialogRecords
 from qt.dispatch import install_ui_dispatcher
 from qt.notifications import OutcomePresenter
 
@@ -124,6 +125,8 @@ def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_on
 
     app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     install_ui_dispatcher()
+    # The window's dialog records, as the main window makes them.
+    recorder = DialogRecords()
     records: list[tuple[str, str]] = []
     monkeypatch.setattr(gui_logger, 'dialog', lambda title, body: records.append(('open', title)))
     monkeypatch.setattr(
@@ -206,6 +209,7 @@ def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_on
         # hold on its own parent, whose deletion deletes the box again.
         QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         ScopeSession.set_ui_dispatcher(None)
+        recorder.release()
 
 
 def test_a_held_box_under_another_is_still_replaced_by_its_operations_newer_outcome():

@@ -4,12 +4,14 @@
 Pins ``qt.questions``: each box holds the whole window (``qt.modality``), its
 decide-later or cancel button is the one Escape presses, and the showing, the
 answer and the close are recorded in Kivy's words. No window: the offscreen
-platform carries the boxes, and the records are read from ``gui_logger``.
+platform carries the boxes, and the records are read from ``gui_logger``,
+the showing written by the window's dialog records (``qt.dialog_records``).
 """
 
 import sys
 import time
 
+import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtTest import QTest
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import QApplication
 
 from _lumascope.modules import gui_logger
 from qt import modality, questions
+from qt.dialog_records import DialogRecords
 
 
 def _pump_until(app, done) -> None:
@@ -24,6 +27,15 @@ def _pump_until(app, done) -> None:
     while not done() and time.monotonic() < deadline:
         app.processEvents()
         time.sleep(0.01)
+
+
+@pytest.fixture(autouse=True)
+def _dialogs_recorded():
+    """The window's dialog records, as the main window makes them, gone after the test."""
+    QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    recorder = DialogRecords()
+    yield
+    recorder.release()
 
 
 def _records(monkeypatch) -> list[tuple[str, ...]]:

@@ -139,12 +139,11 @@ class SupportActions(QObject):
     def _box(self, title: str, body: str) -> None:
         box = questions.headed(QMessageBox(self._owner.window()), title, body)
         box.setStandardButtons(QMessageBox.StandardButton.Ok)
-        self._show(box, title, body)
+        self._show(box, title)
 
-    def _show(self, widget: QWidget, title: str, body: str) -> None:
-        """Show a box without blocking the loop, recorded as it opens and closes."""
+    def _show(self, widget: QWidget, title: str) -> None:
+        """Show a box without blocking the loop, its close recorded here, its opening as every dialog's (``qt.dialog_records``)."""
         widget.setWindowModality(Qt.WindowModality.NonModal)
-        gui_logger.dialog(title, body)
         self._open.add(widget)
 
         def closed(*_args) -> None:

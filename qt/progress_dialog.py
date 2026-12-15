@@ -120,7 +120,6 @@ class ProgressDialog(QDialog):
         self._fit()
         self.finished.connect(self._left)
         logger.info(f'[Popup    ] progress popup opened for {title}')
-        gui_logger.dialog(title, words)
         gui_logger.display('PROGRESS_POPUP', title)
         self._record_words()
         self.show()

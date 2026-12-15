@@ -20,7 +20,6 @@ is up. No box closes on a press outside it.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt
@@ -30,9 +29,6 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.notification_center import Notification
 from _lumascope.modules.scope_session import ScopeSession
 from qt import modality, questions
-
-
-logger = logging.getLogger('LVP.qt.notifications')
 
 
 class OutcomePresenter:
@@ -85,9 +81,6 @@ class OutcomePresenter:
 
     def _open_box(self, n: Notification) -> QMessageBox:
         heading = n.heading
-        logger.info(
-            f'[Popup    ] show notification -- {gui_logger.one_line(heading)}: {gui_logger.one_line(n.detail)}'
-        )
         remedy = n.remedy
         if remedy is not None:
             # An offer is a question, asked as every question is: it holds the window.
@@ -108,7 +101,6 @@ class OutcomePresenter:
             else:
                 box.setModal(False)
             box.setStandardButtons(QMessageBox.StandardButton.Ok)
-            gui_logger.dialog(heading, n.detail)
             box.show()
         box.finished.connect(lambda _result: self._closed(box, n))
         self._open.add(box)

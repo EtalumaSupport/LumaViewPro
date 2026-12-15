@@ -265,7 +265,6 @@ class AdvancedSettingsDialog(QDialog):
             self._hearing = True
             self.session.add_settings_listener(self._settings_changed)
             self.session.add_status_listener(self._status_edge)
-        gui_logger.dialog('Advanced Settings', '')
         self.redraw()
         super().showEvent(event)
 
