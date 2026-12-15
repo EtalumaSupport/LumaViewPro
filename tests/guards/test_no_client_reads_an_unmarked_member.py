@@ -68,7 +68,6 @@ _PINNED: dict[str, int] = {
     'DeliveredRate.megabytes_per_s': 1,
     'ImagingAPI.buffered_image': 1,
     'Labware.get_well_label': 1,
-    'Lumascope.camera_connected': 2,
     'PostProcessingAPI.composite': 1,
     'PostProcessingAPI.stitch': 1,
     'PostProcessingAPI.video': 1,
