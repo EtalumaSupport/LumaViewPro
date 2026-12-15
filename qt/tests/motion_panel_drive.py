@@ -201,7 +201,13 @@ def main() -> None:
                 o for o in ('4x Oly', '10x Oly') if o != report['question_proposed']
             )
             session.assign_turret_objective(other_slot, other_objective)
+            from PySide6.QtWidgets import QMainWindow
+
             settings_panel = MicroscopeSettingsPanel(context)
+            # Started in a main window, as the window starts it: its start
+            # puts Settings... into that window's application menu.
+            settings_window = QMainWindow()
+            settings_window.setCentralWidget(settings_panel)
             settings_panel.started()
             settle()
             fov_before = settings_panel._fov.text()
@@ -217,6 +223,7 @@ def main() -> None:
                 'optics': f'{fov_w} x {fov_h} um',
             }
             settings_panel.close_panel()
+            settings_window.close()
 
         # A fine jog right: X grows by the fine XY step.
         x_before = at('X')
