@@ -463,10 +463,13 @@ class ProtocolPanel(Panel):
             return self.protocol is not protocol or protocol.step_list_revision != revision
 
         def _go() -> Operation | None:
-            if superseded():
+            if self.protocol is not protocol:
+                # A New or a Load while this press waited: the protocol
+                # pressed in is no longer the one shown.
                 return None
-            # Returned, so the request reports how the move ends.
-            going = self.session.start_go_to_step(protocol, step_index)
+            # Returned, so the request reports how the move ends. The Session
+            # refuses a list edited since this press read it.
+            going = self.session.start_go_to_step(protocol, step_index, step_list_revision=revision)
             went.append(step_index)
             return going
 
