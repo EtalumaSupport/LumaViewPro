@@ -824,11 +824,12 @@ class ProtocolPanel(Panel):
             # Of the added steps, the one for the channel being viewed, so
             # adding changes nothing on screen; of a stack's slices, the one
             # nearest where Z stands.
-            of_shown = [index for index in added if protocol.step_row(index)['channel'] == shown]
+            records = protocol.step_records
+            of_shown = [index for index in added if records[index].channel == shown]
             if len(of_shown) > 1:
                 z = self.session.scope.motion.axis_positions['Z'].position_um
                 if z is not None:
-                    of_shown.sort(key=lambda index: abs(protocol.step_row(index)['Z'] - z))
+                    of_shown.sort(key=lambda index: abs(records[index].z_um - z))
             target.append(of_shown[0] if of_shown else added[0])
 
         def _after() -> None:
@@ -931,16 +932,16 @@ class ProtocolPanel(Panel):
             self.focus_z.setText('')
             self.steps_view.clearSelection()
             return
-        step = protocol.step_row(self.curr_step)
-        if step['Auto_Named'] or step['Label'] == '':
+        step = protocol.step_records[self.curr_step]
+        if step.auto_named or step.label == '':
             # A step on its auto name shows it as the hint, the field
             # blank, so typing replaces it; blank means keep. The name is
             # the protocol's, rendered and stored as its fields change.
             self.step_name.show_text('')
-            self.step_name.setPlaceholderText(step['Name'])
+            self.step_name.setPlaceholderText(step.name)
         else:
-            self.step_name.show_text(step['Label'])
-        self.focus_z.setText('' if step['Z'] is None else f'{float(step["Z"]):.0f} um')
+            self.step_name.show_text(step.label)
+        self.focus_z.setText('' if step.z_um is None else f'{step.z_um:.0f} um')
         # A run moves the pointer as it goes, so each step it reaches is a line, as Kivy's.
         shown_name = self.step_name.text() or self.step_name.placeholderText()
         gui_logger.display('STEP_POINTER', f'{self.curr_step + 1}/{num_steps} {shown_name}')

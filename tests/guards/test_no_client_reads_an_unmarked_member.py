@@ -75,7 +75,7 @@ _PINNED: dict[str, int] = {
     'PostProcessingAPI.stitch': 1,
     'PostProcessingAPI.video': 1,
     'PostProcessingAPI.zproject': 1,
-    'Protocol.step_row': 7,
+    'Protocol.step_row': 6,
     'RuntimeState.plate_transform': 2,
     'ScopeCapabilities.has_firmware_stim': 4,
     'ScopeSession.acceleration_limit_pct': 2,
