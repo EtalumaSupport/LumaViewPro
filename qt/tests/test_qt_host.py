@@ -436,7 +436,10 @@ def test_the_window_is_drawn_in_kivys_colours_whatever_the_platforms_theme():
     mode, where the panels came out white and the headings tinted for a dark
     panel all but vanished; the window states its colours itself. An open
     section header is Kivy's blue; a closed one a dark grey, well apart from
-    a button's slate, so a header is not read as a button. A drop-down's open
+    a button's slate, so a header is not read as a button. The right panel's
+    channel bars are section bars of the same look, square and as tall, and
+    each side's bars stand the same room apart, the panel's own grey between
+    them, not what lies under the panel. A drop-down's open
     list is white words on Kivy's option grey in every left section, a framed
     one too: under a section's stylesheet a palette set on the list was put
     back, and the list's words were black on the dark panel.
@@ -464,12 +467,19 @@ def test_the_window_is_drawn_in_kivys_colours_whatever_the_platforms_theme():
     finally:
         installation.remove()
     open_lists = report.pop('open_lists')
+    heights = report.pop('bar_heights')
+    assert heights['right'] == heights['left'], heights
     assert report == {
         'exit': 0,
         'left_section': [29, 29, 29],
         'right_panel': [29, 29, 29],
         'open_bar': [50, 164, 206],
         'closed_bar': [60, 60, 60],
+        'open_channel_bar': [50, 164, 206],
+        'closed_channel_bar': [60, 60, 60],
+        'closed_channel_corner': [60, 60, 60],
+        'left_gap': {'px': 4, 'colour': [29, 29, 29]},
+        'right_gap': {'px': 4, 'colour': [29, 29, 29]},
     }
     # Microscope Settings' drop-downs sit in framed sections, each with a stylesheet of its own.
     assert sum(entry['section'] == 'Microscope Settings' for entry in open_lists) >= 2, open_lists

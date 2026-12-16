@@ -9,7 +9,10 @@ PYTHONPATH:
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
 the start has finished, draws the side panels as the window draws them and
 reads the colour most of the left panel's open section and of the right panel
-is drawn in, and the colour of a closed section bar and of the open one; then
+is drawn in, and the colour of a closed section bar and of the open one, on
+the left and among the right panel's channel bars; a closed channel bar's
+corner; each side's bar height; and the room between two closed bars on each
+side, its height and the colour the window draws there; then
 opens each drop-down of every left section, in turn, and reads its open
 list's ground and the lightest colour along its first row not chosen, the
 row's words; then closes.
@@ -49,6 +52,37 @@ def _colour_at_right_end(bar) -> list[int]:
     return [colour.red(), colour.green(), colour.blue()]
 
 
+def _colour_at_corner(window, bar) -> list[int]:
+    """The colour the whole window draws 1 px in from ``bar``'s top-left corner: the bar's own where it is square.
+
+    Read from the window's own grab, since a bar's grab fills a rounded
+    corner with the bar's own colour.
+    """
+    from PySide6.QtCore import QPoint
+
+    corner = bar.mapTo(window, QPoint(1, 1))
+    image = window.grab().toImage()
+    scale = image.width() / window.width()
+    colour = image.pixelColor(int(corner.x() * scale), int(corner.y() * scale))
+    return [colour.red(), colour.green(), colour.blue()]
+
+
+def _gap_between(window, upper, lower) -> dict:
+    """The room between two stacked bars: its height, and the colour the whole window draws midway in it.
+
+    Read from the window's own grab, since a widget's grab fills what lies
+    under it with its own ground.
+    """
+    from PySide6.QtCore import QPoint
+
+    top = upper.mapTo(window, QPoint(upper.width() // 2, upper.height()))
+    bottom = lower.mapTo(window, QPoint(0, 0))
+    image = window.grab().toImage()
+    scale = image.width() / window.width()
+    colour = image.pixelColor(int(top.x() * scale), int((top.y() + bottom.y()) / 2 * scale))
+    return {'px': bottom.y() - top.y(), 'colour': [colour.red(), colour.green(), colour.blue()]}
+
+
 def _open_list_colours(combo) -> dict:
     """The open list of ``combo``: its ground beside a row not chosen, and the lightest colour along that row."""
     view = combo.view()
@@ -66,6 +100,8 @@ def _open_list_colours(combo) -> dict:
 
 def _drive(host, arguments) -> None:
     from PySide6.QtWidgets import QAbstractButton, QComboBox
+
+    from qt.panels.illumination import IlluminationPanel
 
     from qt.tests.host_drive import Steps
 
@@ -86,6 +122,21 @@ def _drive(host, arguments) -> None:
         _report['right_panel'] = _most_drawn_colour(right)
         _report['open_bar'] = _colour_at_right_end(bars[open_index])
         _report['closed_bar'] = _colour_at_right_end(bars[open_index + 1])
+        _report['left_gap'] = _gap_between(window, bars[open_index + 1], bars[open_index + 2])
+        channel_group = right.findChild(IlluminationPanel)._channel_buttons
+        channel_bars = sorted(
+            channel_group.buttons(), key=lambda bar: bar.mapTo(right, bar.rect().topLeft()).y()
+        )
+        open_channel = channel_group.checkedButton()
+        closed_channels = [bar for bar in channel_bars if bar is not open_channel]
+        _report['open_channel_bar'] = _colour_at_right_end(open_channel)
+        _report['closed_channel_bar'] = _colour_at_right_end(closed_channels[-1])
+        _report['closed_channel_corner'] = _colour_at_corner(window, closed_channels[-1])
+        _report['right_gap'] = _gap_between(window, closed_channels[-2], closed_channels[-1])
+        _report['bar_heights'] = {
+            'left': bars[open_index + 1].height(),
+            'right': closed_channels[-1].height(),
+        }
         # Every drop-down a left section shows when opened, each opened in turn.
         drop_downs = []
         for index in range(sections.count()):

@@ -195,14 +195,24 @@ _WHITE = (255, 255, 255)
 
 @dataclass(frozen=True)
 class HeaderLevel:
-    """How one level of the left panel's accordions draws its headers: its tool box's name, sheet and triangle."""
+    """How one level of the left panel's accordions draws its headers: its tool box's name, sheet, size and triangle."""
 
     name: str
     sheet: str
+    # The room between two headers, and under an open one above its page;
+    # None leaves the style's layout spacing.
+    gap_px: int | None
+    # A header's height; None leaves the height the tool box gives its words.
+    bar_px: int | None
     # The triangle's width, and its colour on a closed and on an open header.
     triangle_px: int
     closed_rgb: tuple[int, int, int]
     open_rgb: tuple[int, int, int]
+
+
+# The object name of the right panel's channel bars, which wear the section
+# headers' sheet.
+CHANNEL_BAR_NAME = 'channel_bar'
 
 
 # The two levels of the left panel's headers, drawn as most desktop side
@@ -218,21 +228,33 @@ class HeaderLevel:
 # edge, the fold tabs' blue, white on the open header; closed a dark grey
 # well apart from a button's slate, open Kivy's blue, the one place that
 # blue fills a header.
+#
+# The right panel's channel bars are section bars too, push buttons rather
+# than tabs, so the one sheet names both, and both are ``bar_px`` tall. A bar
+# states its square corner, since the side panel's button sheet rounds a
+# button that states none; its words dim when the panel is grayed, as a
+# button's do.
 SECTION_HEADERS = HeaderLevel(
     name='sections',
-    sheet="""
-QToolBox#sections::tab {
+    sheet=f"""
+QToolBox#sections::tab, QPushButton#{CHANNEL_BAR_NAME} {{
     color: white;
     background: rgb(60, 60, 60);
     border: none;
     border-bottom: 1px solid rgb(20, 20, 20);
     padding: 0px 4px;
-    font-size: 13px;
+    font-size: 18px;
     font-weight: bold;
-}
-QToolBox#sections::tab:selected { background: rgb(50, 164, 206); }
+}}
+QToolBox#sections::tab:selected, QPushButton#{CHANNEL_BAR_NAME}:checked {{
+    background: rgb(50, 164, 206);
+}}
+QPushButton#{CHANNEL_BAR_NAME} {{ border-radius: 0px; text-align: left; }}
+QPushButton#{CHANNEL_BAR_NAME}:disabled {{ color: rgba(255, 255, 255, 77); }}
 """,
-    triangle_px=10,
+    gap_px=4,
+    bar_px=34,
+    triangle_px=11,
     closed_rgb=_KIVY_TRIANGLE,
     open_rgb=_WHITE,
 )
@@ -255,6 +277,8 @@ QToolBox#tools::tab:selected {
     border-left: 3px solid rgb(50, 164, 206);
 }
 """,
+    gap_px=None,
+    bar_px=None,
     triangle_px=8,
     closed_rgb=_KIVY_TRIANGLE,
     open_rgb=_KIVY_TRIANGLE,

@@ -76,6 +76,7 @@ from qt.panels import Panel, PanelContext, Place
 from qt.panels.illumination_histogram import Histogram
 from qt.panels.illumination_rows import Gesture, ValueRow, signals_blocked
 from qt.panels.rows import DEPTH_TRUNCATION_HINT, advisory
+from qt.style import CHANNEL_BAR_NAME, SECTION_HEADERS
 
 if TYPE_CHECKING:
     from lumascope import LedReading, SettingsChanged, ShownChannel
@@ -479,7 +480,7 @@ class IlluminationPanel(Panel):
         # The drawers: a title bar per channel, the open one's body under it.
         self._drawers = QVBoxLayout(self)
         self._drawers.setContentsMargins(4, 4, 4, 4)
-        self._drawers.setSpacing(2)
+        self._drawers.setSpacing(SECTION_HEADERS.gap_px)
         self._draw_channel_bars()
         self._drawers.insertWidget(1, scroll, 1)
         self._record_camera_controls()
@@ -547,8 +548,11 @@ class IlluminationPanel(Panel):
             bar = QPushButton(_swatch(colors[record.key_name]), _drawer_title(record))
             bar.setIconSize(QSize(*_SWATCH_SIZE))
             bar.setCheckable(True)
-            bar.setStyleSheet('text-align: left; padding: 4px 8px;')
+            # A section bar, as the left panel's: the swatch stands where its triangle stands.
+            bar.setObjectName(CHANNEL_BAR_NAME)
+            bar.setStyleSheet(SECTION_HEADERS.sheet)
             bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            bar.setFixedHeight(SECTION_HEADERS.bar_px)
             self._channel_buttons.addButton(bar, index)
             self._drawers.addWidget(bar)
             self._channel_keys.append(record.key_name)

@@ -12,8 +12,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import QStyle, QToolBox, QWidget
+from PySide6.QtWidgets import QAbstractButton, QStyle, QToolBox, QWidget
 
 from _lumascope.modules import gui_logger
 from qt.panels import Section
@@ -34,6 +35,11 @@ class LoggedSections(QToolBox):
         # A tool box paints its pages in the button colour; Kivy's sections
         # are the panel's own.
         self.setBackgroundRole(QPalette.ColorRole.Window)
+        # Filled, so the room between headers is the panel's, not whatever
+        # lies under the tool box (the live view, under a side panel).
+        self.setAutoFillBackground(True)
+        if level.gap_px is not None:
+            self.layout().setSpacing(level.gap_px)
         self.setObjectName(level.name)
         self.setStyleSheet(level.sheet)
         self._level = level
@@ -42,6 +48,15 @@ class LoggedSections(QToolBox):
         self._choosing = False
         for section in sections:
             self.addItem(page(section), section.title)
+        if level.bar_px is not None:
+            # The tool box sizes a header to its words alone, whatever its
+            # sheet says. Its own headers only: a nested tool box keeps its level's.
+            for header in self.findChildren(
+                QAbstractButton,
+                'qt_toolbox_toolboxbutton',
+                Qt.FindChildOption.FindDirectChildrenOnly,
+            ):
+                header.setFixedHeight(level.bar_px)
         self._draw_triangles()
         self.currentChanged.connect(self._changed)
 
