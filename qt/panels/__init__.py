@@ -42,7 +42,8 @@ import dataclasses
 import enum
 from typing import TYPE_CHECKING, ClassVar
 
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import QDialog, QWidget
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -206,3 +207,23 @@ class Panel(QWidget):
         Remove every listener and schedule the panel added. The default does
         nothing.
         """
+
+
+def show_kept_dialog(dialog: QDialog, size: QSize | None = None) -> None:
+    """Show ``dialog``, a panel's window kept between openings, in front.
+
+    One already on the screen is only raised. One shown again opens as it
+    first did, neither maximized nor minimized, at ``size``, or with None at
+    the size Qt fits a new window to its contents: a kept window keeps the
+    state it was closed in, so without this a window closed maximized would
+    open maximized every time after.
+    """
+    if not dialog.isVisible():
+        dialog.setWindowState(Qt.WindowState.WindowNoState)
+        if size is None:
+            dialog.adjustSize()
+        else:
+            dialog.resize(size)
+    dialog.show()
+    dialog.raise_()
+    dialog.activateWindow()

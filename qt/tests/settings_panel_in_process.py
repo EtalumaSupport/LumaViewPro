@@ -626,6 +626,37 @@ def test_advanced_settings_protocol_rows_are_kivys_and_show_step_locations_stays
         window.close()
 
 
+def test_advanced_settings_closed_maximized_opens_again_fitted_to_its_rows(session):
+    """A person who maximized Advanced Settings and closed it finds it fitted to its rows the next time, not maximized.
+
+    The dialog is kept between openings, as the post-processing popups are,
+    and a kept window keeps the state it was closed in; each opening after
+    the first is a fresh one's.
+    """
+    app, session = session
+    panel, window = _panel(session, _LiveViewStandIn())
+    try:
+        panel.open_advanced_settings()
+        dialog = panel._advanced
+        app.processEvents()
+        dialog.showMaximized()
+        app.processEvents()
+        assert dialog.isMaximized()
+        dialog.close()
+        app.processEvents()
+
+        panel.open_advanced_settings()
+        app.processEvents()
+        assert panel._advanced is dialog
+        assert not dialog.isMaximized()
+        # Fitted to its rows, as Qt fits a new window: not the screen it was maximized to.
+        assert dialog.size() == dialog.sizeHint().expandedTo(dialog.minimumSize())
+    finally:
+        panel._advanced.close()
+        panel.close_panel()
+        window.close()
+
+
 def test_the_scale_bar_is_under_display_before_the_crosshairs(session):
     """The scale bar check box sits in Display, above Crosshairs as in Kivy's list (Eric, gui 54 and 57)."""
     app, session = session

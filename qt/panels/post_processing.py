@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING
 import pathlib
 
 import numpy as np
-from PySide6.QtCore import QRegularExpression
+from PySide6.QtCore import QRegularExpression, QSize
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -60,7 +60,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from qt import modality
 from qt.commit_box import CommitBox
 from qt.logged_sections import LoggedSections
-from qt.panels import Panel, PanelContext, Section
+from qt.panels import Panel, PanelContext, Section, show_kept_dialog
 from qt.panels.post_processing_cell_count import CellCountPanel
 from qt.panels.post_processing_graphing import GraphingPanel
 from qt.panels.post_processing_work import ask_folder, button, run_build
@@ -316,8 +316,7 @@ class PostProcessingPanel(Panel):
             dialog.finished.connect(lambda _result: gui_logger.dialog_closed(title))
             self._popups[title] = dialog
         window = self.window()
-        dialog.resize(round(window.width() * 0.85), round(window.height() * 0.85))
-        dialog.show()
+        show_kept_dialog(dialog, QSize(round(window.width() * 0.85), round(window.height() * 0.85)))
         return dialog
 
     def _ask(self, context: str, operation: PostProcessingOperation) -> pathlib.Path | None:

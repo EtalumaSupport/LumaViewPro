@@ -52,7 +52,7 @@ from _lumascope.modules.settings_paths import JPG_QUALITY_RANGE
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.scope_parts import Board
 from qt.armed_slider import ArmedSlider
-from qt.panels import Panel, PanelContext
+from qt.panels import Panel, PanelContext, show_kept_dialog
 from qt.panels.settings_controls import (
     LIVE_IMAGE_FORMAT,
     SEQUENCED_IMAGE_FORMAT,
@@ -494,9 +494,7 @@ class MicroscopeSettingsPanel(Panel):
 
         if self._advanced is None:
             self._advanced = AdvancedSettingsDialog(self.session, self.context.rest, self.window())
-        self._advanced.show()
-        self._advanced.raise_()
-        self._advanced.activateWindow()
+        show_kept_dialog(self._advanced)
 
     # ---- drawing ----
 
