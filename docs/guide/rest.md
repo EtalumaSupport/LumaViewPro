@@ -7,7 +7,8 @@ from its source ([Serving it](#serving-it)). `GET /api` answers
 the versions served, and `GET /api/v1/app_version` the LumaViewPro version
 behind them. The OpenAPI 3.1 description of every route is at
 `/api/v1/openapi.json`, with an interactive reference at `/docs`, served
-whole by the server, so it works with no internet. Each route's
+whole by the server, so it works with no internet; the bare address, `/`,
+redirects to it. Each route's
 description lists the refusals and faults its member declares, under the
 status each answers.
 

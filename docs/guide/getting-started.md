@@ -152,8 +152,8 @@ open and run your client in another; the two macOS `objc[...]` lines of
 step 2 may come first. `Another LumaViewPro or REST server is already running on this
 computer.` means a LumaViewPro window or another server is still open:
 close it and start again. While the server runs,
-`http://127.0.0.1:8000/docs` in a browser is the reference of every route,
-and its Try it out sends a request.
+`http://127.0.0.1:8000` in a browser opens the reference of every route
+(`/docs`), and its Try it out sends a request.
 
 ## 4. Your client
 
