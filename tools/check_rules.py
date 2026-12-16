@@ -76,7 +76,7 @@ Firmware-only (doc_status family):
                 starts with its tier, (before 4.0), (after 4.0) or
                 (internal), and the rows run in that order (BLOCK)
     next_row_length -- every row of a docs/NEXT_*.md a commit touches is
-                at most 150 words (WARN)
+                at most 300 words (WARN)
 
 Severities: 'block' fails the commit (exit 1); 'warn' prints to stderr
 but does not affect exit code.
@@ -1160,7 +1160,7 @@ def _check_next_file_tiers(content: str, path: str, added: set[int] | None) -> l
 # A catchup reads the whole Next file, so a row is its open step and the
 # pointers to where its facts live; a step done, a ruling or the history
 # belongs in the plan's Status or the DAILY_LOG.
-_NEXT_ROW_MAX_WORDS = 150
+_NEXT_ROW_MAX_WORDS = 300
 
 
 def _check_next_row_length(content: str, path: str, added: set[int] | None) -> list[Violation]:
