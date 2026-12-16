@@ -9,7 +9,8 @@ Four examples do a task each, as their Python and `curl` forms do:
 [`first_still.m`](../api_examples/first_still.m),
 [`scan.m`](../api_examples/scan.m),
 [`stop_a_run.m`](../api_examples/stop_a_run.m) and
-[`refusals_and_faults.m`](../api_examples/refusals_and_faults.m). How to run
+[`refusals_and_faults.m`](../api_examples/refusals_and_faults.m), each sending
+its requests through [`lvp.m`](../api_examples/lvp.m) beside it. How to run
 them on a simulated server is [their README](../api_examples/README.md).
 
 ### The request helper
@@ -17,15 +18,17 @@ them on a simulated server is [their README](../api_examples/README.md).
 `webread` and `webwrite` raise on a `4xx` or `5xx` with its status alone,
 so a refusal's `reason` and `detail` never reach the program. A request sent
 with `matlab.net.http.RequestMessage` comes back whatever its status, with
-its body. Each example ends with the same helpers: `request` sends one
-request and answers its status and its body decoded from JSON; `call` answers
-the body, and ends the script, printing the problem, on any status from `300`
-up. A refusal met on purpose goes through `request`, which never ends the
-script:
+its body. [`lvp.m`](../api_examples/lvp.m) is a class of four such helpers,
+and a program of your own uses it by keeping a copy in its folder:
+`lvp.request` sends one request and answers its status and its body decoded
+from JSON; `lvp.call` answers the body, and ends the script, printing the
+problem, on any status from `300` up; `lvp.download` saves a file the server
+answers; `lvp.ended_as` checks how a job ended. A refusal met on purpose goes
+through `lvp.request`, which never ends the script:
 
 ```matlab
-job = call('POST', '/manual_capture/start_save_still', struct('bullseye', false, 'crosshairs', false));
-[status, problem] = request('POST', '/scope/motion/start_move_z', struct('z_um', 1000000));
+job = lvp.call('POST', '/manual_capture/start_save_still', struct('bullseye', false, 'crosshairs', false));
+[status, problem] = lvp.request('POST', '/scope/motion/start_move_z', struct('z_um', 1000000));
 ```
 
 The helpers send with `HTTPOptions('ConvertResponse', false, 'SavePayload', true)`
@@ -33,9 +36,11 @@ and decode `Body.Payload`, the answer's bytes, with `jsondecode`. MATLAB
 decodes only `application/json` on its own, and a problem is
 `application/problem+json`; decoding every answer the one way reads both.
 `SavePayload` is what keeps the bytes: without it MATLAB empties `Payload`,
-and every answer reads as empty. A body is encoded with
-`jsonencode` and set as the message's `Payload` with a `ContentTypeField` of
-`application/json`, so it is sent as encoded.
+and every answer reads as empty. A body is encoded with `jsonencode` and set
+as the message's `Payload` with a `ContentTypeField` of `application/json`,
+so it is sent as encoded. The server is this computer's on port 8000; a
+server on another port is named with `LVP_PORT`, set before the first
+request: `setenv('LVP_PORT', '8001')`.
 
 ### JSON both ways
 
@@ -68,8 +73,8 @@ however the job ended, so a program checks its `status`: `completed`, its
 a second, `files`, which ends once the run's images are on disk:
 
 ```matlab
-job = completed(call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'));
-files = completed(call('GET', ['/jobs/' job.files.id], [], 'Prefer', 'wait=60'));
+job = lvp.ended_as(lvp.call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'), 'completed');
+files = lvp.ended_as(lvp.call('GET', ['/jobs/' job.files.id], [], 'Prefer', 'wait=60'), 'completed');
 ```
 
 `POST /api/v1/jobs/<id>/stop` stops a running job: it only asks, and the
@@ -84,9 +89,9 @@ every write it sends carries its id in the `Control-Session` header, a header
 name and value after the body:
 
 ```matlab
-taken = call('POST', '/take_control', struct('name', 'my experiment'));
+taken = lvp.call('POST', '/take_control', struct('name', 'my experiment'));
 control = taken.control_session_id;   % the id, a string
-call('POST', '/show_channel', struct('channel', 'BF'), 'Control-Session', control);
+lvp.call('POST', '/show_channel', struct('channel', 'BF'), 'Control-Session', control);
 ```
 
 ### Problems

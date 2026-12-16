@@ -2,12 +2,12 @@
 """Every MATLAB example calls routes the app serves, with the keys their records have.
 
 The suite has no MATLAB, so the ``.m`` examples under ``docs/api_examples/``
-are not run here: they were run by hand in MATLAB. What a rename breaks in
-them is read here instead, as a rename fails a Python example's run:
+are not run here. What a rename breaks in them is read here instead, as a
+rename fails a Python example's run:
 
-- every request a ``.m`` sends -- ``call``, ``request`` or ``download``, its
-  method and path -- matches a route of the app, as the app's router matches
-  it;
+- every request a ``.m`` sends through the helper class ``lvp.m`` --
+  ``lvp.call``, ``lvp.request`` or ``lvp.download``, its method and path --
+  matches a route of the app, as the app's router matches it;
 - every key of a body it sends, a ``struct(...)`` built in the call or in a
   variable before it, is a field of that route's request record, and every
   field that record requires is sent: a body left out, or ``[]``, sends none;
@@ -18,12 +18,16 @@ them is read here instead, as a rename fails a Python example's run:
   an answer of ``request``, which may be a refusal, is also read as a
   ``Problem``. A key read below a record that declares no fields (a job's
   untyped ``result``, an event's ``data``) is not judged;
-- the helpers' own reads, of a ``job`` and a ``problem``, are fields of
-  ``Job`` and ``Problem``;
+- the helpers' own reads, ``lvp.m``'s and an example's local functions', of
+  a ``job`` and a ``problem``, are fields of ``Job`` and ``Problem``;
+- ``lvp.m`` keeps each answer's bytes: with ``ConvertResponse`` off, MATLAB
+  empties ``Body.Payload`` unless ``SavePayload`` is on, and every answer
+  then reads as empty;
 - the same of every ``matlab`` fence on the guide's MATLAB page, each read
   where it stands on the page;
 - every ``.m`` is in the README's table and on the guide's MATLAB page, and
-  its opening comment carries its printout (lines indented under ``%``).
+  its opening comment carries its printout (lines indented under ``%``);
+  ``lvp.m`` is named on both.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ from tests.ast_seams import REPO_ROOT, tracked_files
 
 EXAMPLES_DIR = REPO_ROOT / 'docs' / 'api_examples'
 README = EXAMPLES_DIR / 'README.md'
+HELPER = EXAMPLES_DIR / 'lvp.m'
 GUIDE_PAGE = REPO_ROOT / 'docs' / 'guide' / 'matlab.md'
 API = '/api/v1'
 
@@ -218,6 +223,35 @@ def _reads(text, names):
             yield name, keys
 
 
+def _judge_reads(text, line_no, bound, schemas, label, failures, checked):
+    """Every key ``text`` reads off a name in ``bound`` that its record lacks, into ``failures``."""
+    for name, keys in _reads(_unquoted(text), list(bound)):
+        if not any(keys):
+            continue
+        schema = bound[name]
+        walked = name
+        for key in keys:
+            schema, judged = schemas.step(schema, key)
+            walked += f'.{key}' if key else '(k)'
+            if not judged:
+                break
+            if schema is None:
+                failures.append(f'{label}:{line_no}  {walked}  no such field in its answer')
+                break
+            if key:
+                checked['keys'] += 1
+
+
+def helper_failures(source, label, described, first_line=1):
+    """Every read of a helper's ``job`` or ``problem`` in ``source`` that ``Job`` or ``Problem`` lacks."""
+    schemas = _Schemas(described)
+    failures, checked = [], {'requests': 0, 'keys': 0}
+    bound = {name: schemas.named(record) for name, record in _HELPER_RECORDS.items()}
+    for offset, line in enumerate(source.splitlines()):
+        _judge_reads(_code(line), first_line + offset, bound, schemas, label, failures, checked)
+    return failures, checked
+
+
 def matlab_failures(source, label, app, described):
     """Every request, sent key and read key of one ``.m`` that the app does not have."""
     schemas = _Schemas(described)
@@ -226,21 +260,7 @@ def matlab_failures(source, label, app, described):
     bound, struct_keys = {}, {}
 
     def judge_reads(text, line_no):
-        for name, keys in _reads(_unquoted(text), list(bound)):
-            if not any(keys):
-                continue
-            schema = bound[name]
-            walked = name
-            for key in keys:
-                schema, judged = schemas.step(schema, key)
-                walked += f'.{key}' if key else '(k)'
-                if not judged:
-                    break
-                if schema is None:
-                    failures.append(f'{label}:{line_no}  {walked}  no such field in its answer')
-                    break
-                if key:
-                    checked['keys'] += 1
+        _judge_reads(text, line_no, bound, schemas, label, failures, checked)
 
     lines = script.splitlines()
     statements, carried = [], ''
@@ -335,12 +355,13 @@ def matlab_failures(source, label, app, described):
                     if schema is not None:
                         bound[name] = schema
 
-    helper_text = 'function ' + helpers if helpers else ''
-    bound = {name: schemas.named(record) for name, record in _HELPER_RECORDS.items()}
-    # The first helper's line: the script's lines, then the one ``\nfunction`` split on.
-    base = script.count('\n') + 2
-    for offset, line in enumerate(helper_text.splitlines()):
-        judge_reads(_code(line), base + offset)
+    if helpers:
+        # The first helper's line: the script's lines, then the one ``\nfunction`` split on.
+        found, read = helper_failures(
+            'function ' + helpers, label, described, script.count('\n') + 2
+        )
+        failures += found
+        checked['keys'] += read['keys']
     return failures, checked
 
 
@@ -362,7 +383,12 @@ def served(tmp_path_factory):
 
 
 def _examples():
-    return [REPO_ROOT / name for name in tracked_files(('docs/api_examples',), '*.m')]
+    """Every ``.m`` under ``docs/api_examples/`` but the helper class they call."""
+    return [
+        REPO_ROOT / name
+        for name in tracked_files(('docs/api_examples',), '*.m')
+        if REPO_ROOT / name != HELPER
+    ]
 
 
 def _guide_fences():
@@ -404,10 +430,32 @@ def test_every_matlab_example_calls_routes_served_with_their_records_keys(served
     )
 
 
+def test_the_helper_class_reads_only_fields_of_job_and_problem(served):
+    _, described = served
+    failures, checked = helper_failures(HELPER.read_text(encoding='utf-8'), HELPER.name, described)
+    assert checked['keys'], f'{HELPER.name}: no key of a job or problem was read'
+    assert not failures, '\n'.join(failures)
+
+
+def test_the_helper_class_keeps_each_answers_bytes():
+    options = [
+        _code(line)
+        for line in HELPER.read_text(encoding='utf-8').splitlines()
+        if 'HTTPOptions(' in _code(line)
+    ]
+    assert len(options) == 1, options
+    assert "'ConvertResponse', false" in options[0], options[0]
+    assert "'SavePayload', true" in options[0], options[0]
+
+
 def test_every_matlab_example_is_listed_and_opens_with_its_printout():
     readme = README.read_text(encoding='utf-8')
     page = GUIDE_PAGE.read_text(encoding='utf-8')
     failures = []
+    if f'({HELPER.name})' not in readme:
+        failures.append(f'{HELPER.name}  not linked from the README')
+    if f'(../api_examples/{HELPER.name})' not in page:
+        failures.append(f'{HELPER.name}  not linked from docs/guide/matlab.md')
     for path in _examples():
         name = path.name
         if not re.search(

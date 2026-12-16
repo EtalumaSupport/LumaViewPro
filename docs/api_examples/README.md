@@ -8,7 +8,8 @@ and four of them in a third:
 - `<task>.sh` -- the same task over REST, with `curl`, against a simulated
   server running on a copy of LumaViewPro's `data/`.
 - `<task>.m` -- the same task over REST from MATLAB, against the same
-  server ([matlab.md](../guide/matlab.md)).
+  server, each request sent through [`lvp.m`](lvp.m), the helper class
+  beside it ([matlab.md](../guide/matlab.md)).
 
 | Task | Python | REST | MATLAB |
 |---|---|---|---|
@@ -139,5 +140,7 @@ MATLAB R2016b or later; it uses MATLAB's own `matlab.net.http`, and
 
 An example stops at the first answer it does not expect, with the problem it
 was answered printed. A server on another port is named with `LVP_PORT`, set
-before running it: `setenv('LVP_PORT', '8001')`. Restart the server after
-`refusals_and_faults.m`, which pulls the simulated camera's cable.
+before running it: `setenv('LVP_PORT', '8001')`. Run `refusals_and_faults.m`
+last: it pulls the simulated camera's cable, and the others need the server
+restarted after it. A program of your own sends its requests the same way,
+with a copy of `lvp.m` in its folder.
