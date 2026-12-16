@@ -128,13 +128,16 @@ MATLAB R2016b or later; it uses MATLAB's own `matlab.net.http`, and
 1. Start the simulated server on a copy of `data/`, as step 1 of [Running a
    REST example](#running-a-rest-example) says. An installed LumaViewPro has
    no such command: it needs the source.
-2. In MATLAB, change to a folder you can write to (`first_still.m` and
-   `scan.m` download an image into it), and run the example by its path:
+2. In MATLAB, make the LumaViewPro folder the current folder: choose it in
+   the Current Folder bar, or `cd` to its full path (`pwd` in a terminal in
+   that folder prints it). Run the example by its path from there:
 
    ```
-   run('<LumaViewPro folder>/docs/api_examples/first_still.m')
+   run('docs/api_examples/first_still.m')
    ```
 
+   `run` runs it in its own folder, where it finds `lvp.m`; `first_still.m`
+   and `scan.m` save the image they download there, beside themselves.
 3. Compare what it prints with the printout at the top of its file. A file's
    number, a run's folder and a pixel value vary; the lines do not.
 

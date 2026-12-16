@@ -167,11 +167,12 @@ A REST client first checks the server answers: in another terminal,
 | `curl` (a shell) | [Running a REST example](../api_examples/README.md#running-a-rest-example) |
 | MATLAB | [Running a MATLAB example](../api_examples/README.md#running-a-matlab-example) |
 
-A MATLAB example is run by its full path, in a folder you can write to:
+In MATLAB, make the LumaViewPro folder the current folder (its Current
+Folder bar, or `cd` to its full path), then run an example by its
+path from there:
 
 ```text
-run('/Users/you/Downloads/LumaViewPro-main/docs/api_examples/first_still.m')
-run('C:\Users\you\Downloads\LumaViewPro-main\LumaViewPro-main\docs\api_examples\first_still.m')
+run('docs/api_examples/first_still.m')
 ```
 
 How a program of your own goes on from an example is the guide's
