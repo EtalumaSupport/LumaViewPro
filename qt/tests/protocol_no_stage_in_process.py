@@ -6,7 +6,9 @@ picker on 1x1, so New makes untiled steps; its labware picker is hidden
 with the stage, and the focus row, the Z-Stacking rows and Autofocus All
 Steps with the focus axis. Each is judged once, as the section is built.
 Post Processing still offers Stitch, which stitches tiles another scope
-took. The plate map draws the default travel's outline, as Kivy's.
+took. The plate map draws the default travel's outline, as Kivy's. STOP
+shows with the camera row on every scope that can run a protocol, grayed
+while there is nothing to stop.
 
 The scope is an LS620, which has neither. The module enters an
 installation at import, so it runs in a pytest process of its own, started
@@ -116,3 +118,20 @@ def test_the_plate_map_draws_the_default_travel_with_no_stage_as_kivy():
         assert x_band[0] > 1.0
         assert inside != outside, (inside, outside)
         stage_map.close()
+
+
+def test_stop_shows_with_the_camera_row_on_a_scope_with_no_motors():
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    from qt.panels.capture import CapturePanel
+
+    with testing.isolated_session(_INSTALLATION) as session:
+        capabilities = session.scope.capabilities
+        assert not (capabilities.has_xy_stage or capabilities.has_focus or capabilities.has_turret)
+        panel = CapturePanel(panel_context(session))
+        panel.show()
+        app.processEvents()
+        [stop] = [b for b in panel.findChildren(QAbstractButton) if b.text() == 'STOP']
+        assert not session.something_to_stop
+        assert stop.isVisibleTo(panel)
+        assert not stop.isEnabled()
+        panel.close_panel()

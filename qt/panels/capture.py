@@ -531,10 +531,8 @@ class CapturePanel(Panel):
             'RECORD_BUTTON', f'{"Stop" if recording_now else "Record"} held={lock.named}'
         )
 
-        capabilities = session.scope.capabilities
-        motors = capabilities.has_xy_stage or capabilities.has_focus or capabilities.has_turret
-        lit = motors and session.something_to_stop
-        self._stop.setVisible(motors and (self.row_shown or lit))
+        lit = session.something_to_stop
+        self._stop.setVisible(self.row_shown or lit)
         self._stop.setEnabled(lit)
         gui_logger.display('STOP_BUTTON', 'lit' if lit else 'grayed')
 
