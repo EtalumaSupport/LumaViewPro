@@ -279,9 +279,8 @@ it with `heading`: `Warning: <title>` or `Caution: <title>` at those levels,
 else the title. `interrupts` says whether a display holds the window until
 the person has read it: True for a fault, a refusal, a `warning` notice, one
 that offers a `remedy`, and an `unclassified` report; False for a `caution` or
-`none` notice, whether or not someone asked. Over REST the event carries
-`notice_level` and `title`, from which a client composes the same heading, and
-`kind`, `notice_level` and `remedy`, from which it composes `interrupts`.
+`none` notice, whether or not someone asked. Over REST the `outcome` event
+carries both, `heading` and `interrupts`, as fields.
 
 ```python
 heard = []

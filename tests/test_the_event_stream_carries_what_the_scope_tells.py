@@ -39,6 +39,7 @@ from _lumascope.modules import wire_encoding
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.api_surface import api_fields
 from _lumascope.modules.exceptions import (
+    CapturePositionNotRecordedNotice,
     PathRefusedError,
     ScopeModelDeferredNotice,
     WindowsUpdateNotice,
@@ -522,6 +523,35 @@ def test_an_outcomes_event_carries_a_notices_level_and_a_refusal_none(client):
     ] == [
         ('Windows Can Stop a Run', 'warning'),
         (refused.title, None),
+    ]
+
+
+def test_an_outcomes_event_carries_the_heading_and_whether_it_interrupts(client):
+    """``Notification.heading`` and ``interrupts`` are fields of the wire
+    event, read as Python reads them: a warning notice headed and holding the
+    window, a caution notice headed and letting it pass, a refusal under its
+    title and holding it."""
+    refused = PathRefusedError('path_not_found', 'gone.tsv', 'Nothing is at gone.tsv.')
+    with _reading(client) as stream:
+        stream.until('status')
+        notifications.report_outcome(WindowsUpdateNotice(), solicited=False, category='Warned')
+        notifications.report_outcome(
+            CapturePositionNotRecordedNotice(), solicited=False, category='Cautioned'
+        )
+        notifications.report_outcome(refused, solicited=False, category='Refused')
+        client.post(
+            '/api/v1/scope/illumination/led_on', json={'channel': LED0, 'illumination_ma': 10.0}
+        )
+        events = stream.until('led')
+
+    outcomes = {e['data']['category']: e['data'] for e in events if e['event'] == 'outcome'}
+    assert [
+        (outcomes[c]['heading'], outcomes[c]['interrupts'])
+        for c in ('Warned', 'Cautioned', 'Refused')
+    ] == [
+        ('Warning: Windows Can Stop a Run', True),
+        ('Caution: Position Not Recorded', False),
+        (refused.title, True),
     ]
 
 

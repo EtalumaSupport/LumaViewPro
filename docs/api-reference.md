@@ -12062,15 +12062,15 @@ them all.
 heading: str  # property
 ```
 
-Marks: in-process; reads (changes nothing).  
+Marks: reads (changes nothing).  
 Raises nothing.
 
 What a display heads it with: `Warning: <title>` or `Caution: <title>` for a notice at that level, else the title.
 
 Read, never stored: `title` stays the type's, so the repeat
 window, an operation's key and every record that names a title
-read the same string whatever the level. A wire client composes
-it from `notice_level` and `title`.
+read the same string whatever the level. It crosses the wire as a
+field of its own, so a client never composes it.
 
 <a id="Notification.interrupts"></a>
 ### `Notification.interrupts`
@@ -12079,7 +12079,7 @@ it from `notice_level` and `title`.
 interrupts: bool  # property
 ```
 
-Marks: in-process; reads (changes nothing).  
+Marks: reads (changes nothing).  
 Raises nothing.
 
 Whether a display holds the window until the person has read it.
@@ -12092,8 +12092,9 @@ WARNING or above. False for a notice at CAUTION or no level, asked
 for or not. Whether someone asked decides nothing; `shown` still
 says whether to display it at all.
 
-Read, never stored, from `kind`, `notice_level` and `remedy`,
-so a wire client composes the same answer from those fields.
+Read, never stored, from `kind`, `notice_level` and `remedy`;
+it crosses the wire as a field of its own, so a client never
+composes it.
 
 <a id="Objective"></a>
 ## `lumascope.Objective`

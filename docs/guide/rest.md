@@ -427,11 +427,12 @@ Every job's end is a
 following. A run's `files` job ends with its own, so
 match a `job_ended` by its `id`. Every notice, and every outcome nobody asked
 for, is an `outcome` event (a model set for the next start among them), its
-words a `title` and a `detail` as a problem's are. A window holds until the
-person has read it an outcome whose `kind` is a fault or a refusal, a notice
-whose `notice_level` is `warning`, one that carries a `remedy`, and an
-unclassified report; the rest it may show and let pass (in-process this is
-`Notification.interrupts`, [python.md](python.md)). A
+words a `title` and a `detail` as a problem's are, headed by its `heading`
+(`Warning: <title>`, `Caution: <title>` or the title). A window holds until
+the person has read an outcome whose `interrupts` is true (a fault or a
+refusal, a notice whose `notice_level` is `warning`, one that carries a
+`remedy`, and an unclassified report); the rest it may show and let pass
+([python.md](python.md)). A
 refusal or fault that answered a call is not, its asker having had it, and
 neither is a notice that ended a REST client's job (a move stopped by its
 `POST /api/v1/jobs/<id>/stop`, `'stopped'`): it reaches the stream as that job's

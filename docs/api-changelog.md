@@ -14,5 +14,4 @@ what freezes, is the guide's ([`api-guide.md`](api-guide.md)).
 
 | Level | Version | Type | Member | Change |
 |---|---|---|---|---|
-
-(No entries yet.)
+| 331 | 4.0.0 | additive | `Notification.heading`, `Notification.interrupts` | Fields on the wire: the `outcome` event carries both, as Python reads them, so a REST client no longer composes them from `notice_level`, `title`, `kind` and `remedy`. |
