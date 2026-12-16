@@ -86,8 +86,13 @@ if TYPE_CHECKING:
 # How often the shown channel's histogram is drawn, as the Kivy window draws it.
 HISTOGRAM_INTERVAL_S = 0.5
 
-# A drawer's swatch, as Kivy draws it beside the title.
+# A drawer's swatch, as Kivy draws it beside the title: a rounded rectangle
+# with the buttons' corner radius.
 _SWATCH_SIZE = (28, 16)
+_SWATCH_RADIUS = 6
+# The pixel ratios a swatch is painted at, so its corners are drawn at the
+# screen's own resolution, not scaled from one picture.
+_SWATCH_PIXEL_RATIOS = (1, 2)
 # Kivy's Enable LED switch and histogram box.
 _LED_SWITCH_SIZE = (45, 30)
 _HISTOGRAM_HEIGHT = 128
@@ -289,9 +294,20 @@ def _drawer_title(record: ChannelRecord) -> str:
 
 
 def _swatch(color: tuple[float, float, float]) -> QIcon:
-    pixmap = QPixmap(*_SWATCH_SIZE)
-    pixmap.fill(QColor.fromRgbF(*color))
-    return QIcon(pixmap)
+    icon = QIcon()
+    width, height = _SWATCH_SIZE
+    for ratio in _SWATCH_PIXEL_RATIOS:
+        pixmap = QPixmap(width * ratio, height * ratio)
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor.fromRgbF(*color))
+        painter.drawRoundedRect(0, 0, width, height, _SWATCH_RADIUS, _SWATCH_RADIUS)
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
 
 
 def _lightened(color: tuple[float, float, float]) -> tuple[float, float, float]:

@@ -192,8 +192,19 @@ def main() -> None:
         [panel._false_color.text(), panel._false_color.toolTip()],
         [panel._log_histogram.text(), panel._log_histogram.toolTip()],
     ]
+
+    def swatch_alphas(bar) -> dict[str, list[int]]:
+        # The swatch as drawn at each pixel ratio a screen asks for: its corner and its middle.
+        corner, middle = [], []
+        for ratio in (1, 2):
+            image = bar.icon().pixmap(bar.iconSize(), ratio).toImage()
+            corner.append(image.pixelColor(0, 0).alpha())
+            middle.append(image.pixelColor(image.width() // 2, image.height() // 2).alpha())
+        return {'corner': corner, 'middle': middle}
+
     results['channel_bars'] = [
-        {'title': bar.text(), 'tooltip': bar.toolTip()} for bar in panel._channel_buttons.buttons()
+        {'title': bar.text(), 'tooltip': bar.toolTip(), 'swatch': swatch_alphas(bar)}
+        for bar in panel._channel_buttons.buttons()
     ]
 
     # To All Steps: the live Z becomes the Z of every step of the shown channel in the open protocol.

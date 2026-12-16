@@ -160,6 +160,15 @@ def test_a_channel_drawer_shows_its_channel_and_opens_under_its_bar(driven):
     )
 
 
+def test_a_drawers_swatch_is_kivys_rounded_rectangle(driven):
+    """Each drawer's swatch is a rounded rectangle, as Kivy's: its corners are clear and its middle
+    is its colour, at the pixel ratio of an ordinary screen and of a Retina one."""
+    results, _errors = driven
+    swatches = [bar['swatch'] for bar in results['channel_bars']]
+    assert swatches
+    assert all(swatch == {'corner': [0, 0], 'middle': [255, 255]} for swatch in swatches)
+
+
 def test_false_color_acquire_and_an_outside_write(driven):
     results, _errors = driven
     assert results['false_color_toggled'] is True
