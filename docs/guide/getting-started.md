@@ -89,8 +89,15 @@ not run there.
 
 On macOS, this and every later command may first print two lines beginning
 `objc[...]: Class AVFFrameReceiver` and `objc[...]: Class AVFAudioReceiver`,
-`is implemented in both`: they come from two of the installed packages and do
-no harm.
+`is implemented in both`, ending `This may cause spurious casting failures and
+mysterious crashes`. They do no harm to LumaViewPro. Two of its packages each
+carry their own copy of FFmpeg: OpenCV (image processing) and PyAV (writing
+recordings as MP4). macOS warns when two loaded libraries define the same
+class, and these two classes are FFmpeg's capture of a camera or microphone
+on the Mac, which LumaViewPro never uses: its cameras are read through their
+own SDKs. The warning's failures can come only from code that uses those
+classes. Neither package can be dropped (OpenCV's FFmpeg cannot write the
+H.264 recordings PyAV does), so the two lines stay.
 
 ## 3. A simulated scope
 
