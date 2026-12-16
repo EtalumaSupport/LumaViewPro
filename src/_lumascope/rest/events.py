@@ -371,7 +371,7 @@ def _resume_from(last_event_id: str | None) -> int | None:
 
 
 def _fields(record: type) -> tuple[str, ...]:
-    published = api_surface.fields_of(record)
+    published = wire_encoding.wire_keys(record)
     if published:
         return published
     return tuple(f.name for f in dataclasses.fields(record))

@@ -320,6 +320,16 @@ def _wire_properties(cls: type) -> list[str]:
     return [n for n, v in _marked(cls).items() if isinstance(v, property) and mark_of(v) == API]
 
 
+def wire_keys(cls: type) -> tuple[str, ...]:
+    """The keys a record crosses the wire with: its published fields, then its wire-marked properties.
+
+    The one list of them: a record's answer, its described form and an
+    event's data each read it, so a record crosses in one shape whatever
+    carries it.
+    """
+    return _fields(cls) + tuple(_wire_properties(cls))
+
+
 def _wire_methods(cls: type) -> list[str]:
     return [n for n, v in _marked(cls).items() if not isinstance(v, property) and mark_of(v) == API]
 
@@ -425,14 +435,18 @@ def _edges(cls: type, name: str, member: object) -> list[tuple[str, str, str | N
 def field_annotation(cls: type, name: str) -> object:
     """The annotation ``cls`` or the nearest base declares for field ``name``; ``inspect.Parameter.empty`` when none does.
 
-    Read through ``inspect.get_annotations``: from Python 3.14 a class's
-    annotations are made when first asked for and are no longer in its
-    namespace, so ``vars(klass)['__annotations__']`` reads nothing there.
+    A marked property's is its return annotation, so each of ``wire_keys``
+    has one. Read through ``inspect.get_annotations``: from Python 3.14 a
+    class's annotations are made when first asked for and are no longer in
+    its namespace, so ``vars(klass)['__annotations__']`` reads nothing there.
     """
     for klass in cls.__mro__:
         annotations = inspect.get_annotations(klass)
         if name in annotations:
             return annotations[name]
+    member = _marked(cls).get(name)
+    if isinstance(member, property):
+        return member.fget.__annotations__.get('return', inspect.Parameter.empty)
     return inspect.Parameter.empty
 
 
@@ -679,7 +693,7 @@ def _walk(
             return outcome_fields(v, form) if wire else v
         cls = type(v)
         if is_record(cls):
-            names = _fields(cls) + tuple(_wire_properties(cls))
+            names = wire_keys(cls)
             if not names:
                 # Refused in both walks: an unpublished record would cross
                 # as {}, a plausible empty answer where its data was meant.
@@ -1041,12 +1055,9 @@ def outbound(
         if form in (ARRAY, OBJECT):
             found.append(_outbound_items(node, form, name, classes, aliases))
         elif form == RECORD:
-            keys = [(f, field_text(cls, f)) for f in _fields(cls)]
-            keys += [
-                (p, annotation_text(_marked(cls)[p].fget.__annotations__.get('return')))
-                for p in _wire_properties(cls)
-            ]
-            fields = tuple((k, outbound(t, classes, aliases)) for k, t in keys)
+            fields = tuple(
+                (k, outbound(field_text(cls, k), classes, aliases)) for k in wire_keys(cls)
+            )
             found.append(Outbound(form, name, cls, fields=fields))
         elif form == JOB and isinstance(node, ast.Subscript):
             result = outbound(ast.unparse(node.slice), classes, aliases)
