@@ -194,6 +194,29 @@ def main(argv: list[str]) -> int:
         title_version = f'{environment.version} ({environment.build_timestamp})'
     logger.info(f'[LVP Qt    ] LumaViewPro {title_version}, Qt window')
 
+    # One LumaViewPro per installation: taken before Qt starts, so a second
+    # launch exits before it touches the scope, and its refusal window, Tk's,
+    # opens in a process Qt does not own (on macOS Tk aborts the process when
+    # the application object is Qt's).
+    import _lumascope.modules.lvp_lock as lvp_lock
+
+    instance_lock = lvp_lock.take_instance_lock(installation_path)
+    if instance_lock is None:
+        logger.error('[LVP Lock ] Another instance of LVP may already be running. Exiting.')
+        # Kivy's refusal, in its window and words, so a second launch looks
+        # the same whichever window the first copy is.
+        from ui.startup_window import show_refusal
+
+        not_shown = show_refusal(
+            'LumaViewPro: already running',
+            'Another copy of LumaViewPro is already running.\n\n'
+            'This copy will now close. Switch to the existing window,\n'
+            'or close the other instance first before launching again.',
+        )
+        if not_shown is not None:
+            logger.warning(f'[LVP Lock ] Could not display already-running popup: {not_shown}')
+        return 1
+
     import matplotlib
 
     matplotlib.use('Agg')
@@ -225,27 +248,6 @@ def main(argv: list[str]) -> int:
     # own parts (title bars, the file dialogs) are asked for dark too.
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     app.setStyleSheet(OPTION_LIST_SHEET)
-
-    # One LumaViewPro per installation: taken before the window opens, so a
-    # second launch exits before it touches the scope.
-    import _lumascope.modules.lvp_lock as lvp_lock
-
-    instance_lock = lvp_lock.take_instance_lock(installation_path)
-    if instance_lock is None:
-        logger.error('[LVP Lock ] Another instance of LVP may already be running. Exiting.')
-        # Kivy's refusal, in its window and words, so a second launch looks
-        # the same whichever window the first copy is.
-        from ui.startup_window import show_refusal
-
-        not_shown = show_refusal(
-            'LumaViewPro: already running',
-            'Another copy of LumaViewPro is already running.\n\n'
-            'This copy will now close. Switch to the existing window,\n'
-            'or close the other instance first before launching again.',
-        )
-        if not_shown is not None:
-            logger.warning(f'[LVP Lock ] Could not display already-running popup: {not_shown}')
-        return 1
 
     from _lumascope.modules.caller import Caller, calling
     from _lumascope.modules.notification_center import notifications
