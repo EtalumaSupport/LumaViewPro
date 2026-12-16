@@ -109,9 +109,10 @@ function [status, bytes] = send_request(method, path, body, varargin)
         message.Body.Payload = jsonencode(body);
     end
     % A 4xx or 5xx is answered, not raised: the caller reads its problem.
-    % ConvertResponse off keeps every answer as its bytes, a problem's
-    % application/problem+json among them.
-    options = matlab.net.http.HTTPOptions('ConvertResponse', false);
+    % ConvertResponse off leaves every answer unconverted, a problem's
+    % application/problem+json among them; SavePayload keeps its bytes in
+    % Payload, which MATLAB otherwise empties.
+    options = matlab.net.http.HTTPOptions('ConvertResponse', false, 'SavePayload', true);
     response = message.send(['http://127.0.0.1:' port '/api/v1' path], options);
     status = double(response.StatusCode);
     bytes = response.Body.Payload;

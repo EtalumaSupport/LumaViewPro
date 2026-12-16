@@ -28,10 +28,12 @@ job = call('POST', '/manual_capture/start_save_still', struct('bullseye', false,
 [status, problem] = request('POST', '/scope/motion/start_move_z', struct('z_um', 1000000));
 ```
 
-The helpers send with `HTTPOptions('ConvertResponse', false)` and decode
-`Body.Payload`, the answer's bytes, with `jsondecode`. MATLAB decodes only
-`application/json` on its own, and a problem is `application/problem+json`;
-decoding every answer the one way reads both. A body is encoded with
+The helpers send with `HTTPOptions('ConvertResponse', false, 'SavePayload', true)`
+and decode `Body.Payload`, the answer's bytes, with `jsondecode`. MATLAB
+decodes only `application/json` on its own, and a problem is
+`application/problem+json`; decoding every answer the one way reads both.
+`SavePayload` is what keeps the bytes: without it MATLAB empties `Payload`,
+and every answer reads as empty. A body is encoded with
 `jsonencode` and set as the message's `Payload` with a `ContentTypeField` of
 `application/json`, so it is sent as encoded.
 
