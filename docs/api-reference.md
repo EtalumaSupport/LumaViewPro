@@ -13128,6 +13128,7 @@ The run's batch's own account, read when it completed.
 
 - <a id="RunFiles.not_written"></a>`not_written`: `int` -- How many images the run captured that are not on disk.
 - <a id="RunFiles.not_written_reason"></a>`not_written_reason`: `str | None` -- Why some are not on disk, as a reason code: `write_batch_abandoned` (a recovery or a shutdown gave up on some writes), `write_batch_not_taken` (the writer never took some), or the first of `write_batch_save_failed`, `write_batch_disk_full` and `write_batch_video_unfinished` to happen. None when none is missing.
+- <a id="RunFiles.run_dir"></a>`run_dir`: `Path | None` -- The run's folder, as its `files_written` names it; None for a run that saved nothing.
 - <a id="RunFiles.status"></a>`status`: `FilesOutcome` -- `WRITTEN` when every image the run captured is on disk, `INCOMPLETE` when some are not.
 - <a id="RunFiles.written"></a>`written`: `int` -- How many of the run's images landed on disk.
 

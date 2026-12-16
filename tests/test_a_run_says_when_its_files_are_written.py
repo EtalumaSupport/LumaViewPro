@@ -18,7 +18,7 @@ import _lumascope.modules.image_mode as image_mode
 import _lumascope.modules.protocol_image_writer as protocol_image_writer
 import _lumascope.modules.stack_builder as stack_builder
 from _lumascope.modules.exceptions import ArgumentRefusedError
-from _lumascope.modules.run_events import FilesWritten
+from _lumascope.modules.run_events import FilesWritten, RunEvents
 from _lumascope.modules.run_outcome import FilesOutcome
 from _lumascope.modules.sequenced_capture_runner import RunFiles
 from tests.test_a_late_write_records_its_frame import _protocol, _step
@@ -83,16 +83,47 @@ def test_the_files_wait_returns_once_the_images_land_and_the_next_run_is_admitte
 def test_a_files_status_is_one_of_the_set_wherever_it_is_built(tmp_path):
     # Both records a caller reads it in: the operation's result and the
     # event a host carries elsewhere builds from its arguments.
-    assert RunFiles('incomplete', 0, 1, 'write_batch_save_failed').status == (
+    assert RunFiles('incomplete', 0, 1, 'write_batch_save_failed', None).status == (
         FilesOutcome.INCOMPLETE
     )
     assert type(FilesWritten(tmp_path, 'written').status) is FilesOutcome
     with pytest.raises(ArgumentRefusedError) as refused:
-        RunFiles('partial', 0, 1, 'write_batch_save_failed')
+        RunFiles('partial', 0, 1, 'write_batch_save_failed', None)
     assert (refused.value.reason, refused.value.argument) == ('not_offered', 'RunFiles.status')
     with pytest.raises(ArgumentRefusedError) as refused:
         FilesWritten(tmp_path, 'partial')
     assert (refused.value.reason, refused.value.argument) == ('not_offered', 'FilesWritten.status')
+
+
+def test_a_runs_files_name_the_folder_its_files_written_names(tmp_path):
+    """``RunFiles.run_dir`` is the folder ``files_written`` names, so a caller
+    holding only the files job (``last_run``'s, a reconnect's) finds the
+    run's images. A run saving no images still saves its protocol and record
+    there; an autofocus saves nothing, and says None."""
+    heard = []
+    with open_composite_session(headless_settings(tmp_path)) as (session, runner):
+        session.set_setting('image_output_format.run', 'TIFF')
+        saved = runner.start_single_scan(
+            protocol=_protocol([_step('C1', 0, x=20.0, gain=1.0)]),
+            parent_dir=str(tmp_path / 'runs'),
+            events=RunEvents(files_written=heard.append),
+        )
+        files = saved.files.result(timeout=WAIT_S)
+        unsaved = runner.start_single_scan(
+            protocol=_protocol([_step('C1', 0, x=20.0, gain=1.0)]),
+            parent_dir=str(tmp_path / 'runs'),
+            enable_image_saving=False,
+            events=RunEvents(files_written=heard.append),
+        )
+        unsaved_files = unsaved.files.result(timeout=WAIT_S)
+        focused = runner.start_autofocus('BF', events=RunEvents(files_written=heard.append))
+        focused_files = focused.files.result(timeout=WAIT_S)
+
+    assert [f.run_dir for f in (files, unsaved_files, focused_files)] == [h.run_dir for h in heard]
+    assert files.run_dir.parent == tmp_path / 'runs'
+    assert list(files.run_dir.glob('*.tiff')), list(files.run_dir.iterdir())
+    assert unsaved_files.run_dir.parent == tmp_path / 'runs'
+    assert focused_files.run_dir is None
 
 
 def test_an_image_that_failed_to_save_is_counted(tmp_path, monkeypatch):

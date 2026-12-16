@@ -49,7 +49,7 @@ job = lvp.ended_as(lvp.call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'), 
 files = lvp.ended_as(lvp.call('GET', ['/jobs/' job.files.id], [], 'Prefer', 'wait=60'), 'completed');
 
 outcome = job.result;
-run_dir = job.progress.run_dir.name;
+run_dir = files.result.run_dir.name;
 fprintf('Ended: %s (%s) -- %s\n', outcome.status, outcome.reason, outcome.message);
 fprintf('Captured %d of %d\n', outcome.captures.captured, outcome.captures.asked);
 fprintf('Images written: %d, in %s\n', files.result.written, run_dir);

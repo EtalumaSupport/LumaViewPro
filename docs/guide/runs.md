@@ -207,9 +207,10 @@ it `aborted`, `'stopped'`. A STOP ends it as [Stopping](motion.md#stopping) says
 A run lets go of the scope before its images are on disk:
 its operation ends with the run, and `files`, its own operation, once they are
 written ([Operations](python.md#operations); over REST, the run's job and its
-`files` job, [Jobs](rest.md#jobs)). Read the run's folder
-(`progress().run_dir`), or start the next run, after `files`. Its result, a
-[`RunFiles`](../api-reference.md#RunFiles), counts the run's images:
+`files` job, [Jobs](rest.md#jobs)). Read the run's folder, or start the next
+run, after `files`. Its result, a
+[`RunFiles`](../api-reference.md#RunFiles), names the run's folder (`run_dir`,
+None for a run that saved nothing) and counts the run's images:
 `status` is `written` when every image captured is on disk, else
 `incomplete`, with `not_written` and `not_written_reason`. `written` is the
 images on disk, so a folder of two images and its protocol and record says

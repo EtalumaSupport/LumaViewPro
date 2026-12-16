@@ -212,7 +212,7 @@ step_dict = {
 T = typing.TypeVar('T')
 
 
-@api_fields('not_written', 'not_written_reason', 'status', 'written')
+@api_fields('not_written', 'not_written_reason', 'run_dir', 'status', 'written')
 @dataclasses.dataclass(frozen=True)
 class RunFiles:
     """What became of one run's images, once its writes are done.
@@ -230,12 +230,15 @@ class RunFiles:
             some), or the first of ``write_batch_save_failed``,
             ``write_batch_disk_full`` and ``write_batch_video_unfinished``
             to happen. None when none is missing.
+        run_dir: The run's folder, as its ``files_written`` names it; None
+            for a run that saved nothing.
     """
 
     status: FilesOutcome
     written: int
     not_written: int
     not_written_reason: str | None
+    run_dir: pathlib.Path | None
 
 
 @api_fields(
@@ -354,6 +357,7 @@ class EngineRun:
                     written=batch.written,
                     not_written=batch.not_written,
                     not_written_reason=batch.not_written_reason,
+                    run_dir=self._run_dir,
                 ),
             )
 

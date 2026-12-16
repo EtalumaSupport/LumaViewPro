@@ -47,7 +47,7 @@ def main():
         stacking = runner.start_zstack('BF')
         outcome = stacking.result(timeout=120)
         files = stacking.files.result(timeout=60)
-        run_dir = stacking.progress().run_dir
+        run_dir = files.run_dir
         print(f'Ended: {outcome.status} ({outcome.reason}) -- {outcome.message}')
         print(f'Slices written: {files.written}, in {run_dir}')
 
