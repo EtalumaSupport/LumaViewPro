@@ -212,11 +212,11 @@ class Panel(QWidget):
 def show_kept_dialog(dialog: QDialog, size: QSize | None = None) -> None:
     """Show ``dialog``, a panel's window kept between openings, in front.
 
-    One already on the screen is only raised. One shown again opens as it
-    first did, neither maximized nor minimized, at ``size``, or with None at
-    the size Qt fits a new window to its contents: a kept window keeps the
-    state it was closed in, so without this a window closed maximized would
-    open maximized every time after.
+    One already on the screen is only raised. One shown again opens neither
+    maximized nor minimized, at ``size``, or with None fitted to its
+    contents as they stand now: a kept window keeps the state it was closed
+    in, so without this a window closed maximized would open maximized every
+    time after.
     """
     if not dialog.isVisible():
         dialog.setWindowState(Qt.WindowState.WindowNoState)
