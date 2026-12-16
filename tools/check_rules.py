@@ -76,7 +76,7 @@ Firmware-only (doc_status family):
                 starts with its tier, (before 4.0), (after 4.0) or
                 (internal), and the rows run in that order (BLOCK)
     next_row_length -- every row of a docs/NEXT_*.md a commit touches is
-                at most 150 words (BLOCK)
+                at most 150 words (WARN)
 
 Severities: 'block' fails the commit (exit 1); 'warn' prints to stderr
 but does not affect exit code.
@@ -1164,11 +1164,12 @@ _NEXT_ROW_MAX_WORDS = 150
 
 
 def _check_next_row_length(content: str, path: str, added: set[int] | None) -> list[Violation]:
-    """BLOCK a commit to a track's Next file holding a row over ``_NEXT_ROW_MAX_WORDS`` words.
+    """WARN on a commit to a track's Next file holding a row over ``_NEXT_ROW_MAX_WORDS`` words.
 
     Checked whole on any commit that touches the file, as the tiers are, so
-    a row grown at an earlier close is trimmed by the next one; an untouched
-    file stays silent.
+    a row grown at an earlier close is named at the next one; an untouched
+    file stays silent. WARN, not BLOCK: a block makes a close cut a row's
+    facts to land, and a fact that lives only in its row is lost.
     """
     if not _NEXT_FILE_RE.search(path.replace('\\', '/')) or not added:
         return []
@@ -1186,6 +1187,7 @@ def _check_next_row_length(content: str, path: str, added: set[int] | None) -> l
                     'next_row_length',
                     f'Next row is {words} words, over {_NEXT_ROW_MAX_WORDS}: keep its open step and '
                     'pointers; move done steps, rulings and history to the plan or the DAILY_LOG',
+                    severity='warn',
                 )
             )
     return violations
@@ -1569,13 +1571,6 @@ def _check_sibling_copy(staged: str, sibling: Path) -> list[Violation]:
     ]
 
 
-def _staged_doc_files(entries: list[_StagedEntry]) -> list[_StagedEntry]:
-    docs = _staged_files(entries, '.md')
-    return [
-        e for e in docs if _is_rule_45_doc(e.path) or _is_daily_log(e.path) or _is_handover(e.path)
-    ]
-
-
 def _read_staged_content(path: str) -> str:
     return subprocess.check_output(['git', 'show', f':{path}'], text=True)
 
@@ -1686,7 +1681,10 @@ def main(argv: list[str] | None = None) -> int:
                     file_violations = _filter_to_added(file_violations, added)
                 violations.extend(file_violations)
         if config['doc_status']:
-            for e in _staged_doc_files(entries):
+            # Every staged markdown file goes to check_doc: each doc check
+            # names the files it governs, so a second list here would drop
+            # a check whose files it forgot.
+            for e in _staged_files(entries, '.md'):
                 p = e.path
                 try:
                     content = _read_staged_content(p)
