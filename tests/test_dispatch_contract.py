@@ -113,14 +113,16 @@ FAMILY_IDS = [f'{family}.{member}' for family, member, _, _ in FAMILIES]
 
 # A member that answers by raising: its body's answer says only whether the
 # camera was there, so it returns nothing rather than passing the answer on.
-_RETURNS_NOTHING = frozenset(
-    {
-        'set_image_mode',
-        'set_high_conversion_gain',
-        'set_line_noise_reduction',
-        'auto_gain_once',
-    }
-)
+_RETURNS_NOTHING = frozenset({'auto_gain_once'})
+
+# A setter that answers its read once the body has run, whatever the body
+# answered, as its PUT answers over REST.
+_RETURNS_ITS_READ = {
+    'set_auto_exposure': 'auto_exposure',
+    'set_image_mode': 'image_mode',
+    'set_high_conversion_gain': 'high_conversion_gain',
+    'set_line_noise_reduction': 'line_noise_reduction',
+}
 
 # A member that answers with the frame the camera delivers: the frame
 # setter's body is the frame write, so its probe answers a frame.
@@ -260,6 +262,8 @@ def test_live_executor_submits_and_blocks(sim_scope, executors, family, member, 
         assert result == FrameSize(**_PROBE_ANSWER[member])
     elif member in _RETURNS_WHAT_IT_SET:
         assert result == kwargs[_RETURNS_WHAT_IT_SET[member]]
+    elif member in _RETURNS_ITS_READ:
+        assert result == getattr(sub, _RETURNS_ITS_READ[member])
     else:
         assert result is (None if member in _RETURNS_NOTHING else IMPL_RESULT)
 

@@ -898,7 +898,7 @@ writes those settings first.
 ### `ScopeSession.assign_turret_objective`
 
 ```python
-def assign_turret_objective(self, slot: int, objective_id: str) -> None
+def assign_turret_objective(self, slot: int, objective_id: str) -> str | None
 ```
 
 Marks: sets [`turret_objective`](#ScopeSession.turret_objective); enters: `guarded_write`.  
@@ -916,6 +916,10 @@ under a hold too.
 
 - `slot`: The turret slot, 1-4.
 - `objective_id`: The objective's catalog key.
+
+**Returns**
+
+The objective bound to `slot`, as `turret_objective` reads it.
 
 **Raises**
 
@@ -3318,7 +3322,7 @@ The channel's settings as stored once the write is done, the lock's values and t
 ### `ScopeSession.set_engineering_mode`
 
 ```python
-def set_engineering_mode(self, enabled: bool) -> None
+def set_engineering_mode(self, enabled: bool) -> bool
 ```
 
 Marks: sets [`engineering_mode`](#ScopeSession.engineering_mode); enters: `guarded_write`.  
@@ -3332,6 +3336,10 @@ prepared keeps the mode it was prepared with.
 **Args**
 
 - `enabled`: True turns engineering mode on, False off.
+
+**Returns**
+
+Whether engineering mode is on, as `engineering_mode` reads it.
 
 **Raises**
 
@@ -3460,7 +3468,7 @@ Set `protocol`'s period and duration, in seconds; 0 for both is one scan.
 ### `ScopeSession.set_scale_bar_enabled`
 
 ```python
-def set_scale_bar_enabled(self, enabled: bool) -> None
+def set_scale_bar_enabled(self, enabled: bool) -> bool
 ```
 
 Marks: sets [`scale_bar_enabled`](#ScopeSession.scale_bar_enabled); enters: `guarded_write`.  
@@ -3476,6 +3484,10 @@ does a window that shows the bar on its live picture
 
 - `enabled`: True draws the scale bar on captured images and on a window's live picture that asks for it; False does not.
 
+**Returns**
+
+Whether captures carry the scale bar, as `scale_bar_enabled` reads it.
+
 **Raises**
 
 - `HardwareCommandRefusedError`: `'scope_held'`, a run, a diagnostic, a home or a recording holds the scope and `enabled` is not the setting now: each is captured under the setting it started with. Nothing is written.
@@ -3489,7 +3501,7 @@ does a window that shows the bar on its live picture
 ### `ScopeSession.set_setting`
 
 ```python
-def set_setting(self, path: str, value: SettingValue) -> None
+def set_setting(self, path: str, value: SettingValue) -> SettingValue
 ```
 
 Marks: sets [`setting`](#ScopeSession.setting); enters: `lane_call`, `guarded_write`.  
@@ -3517,6 +3529,10 @@ settings has a path.
 
 - `path`: The setting's dotted path, each segment a key one level down the settings.
 - `value`: The value stored, of the setting's kind and within its range.
+
+**Returns**
+
+A copy of the setting as stored, as `setting` reads it.
 
 **Raises**
 
@@ -7083,7 +7099,7 @@ str: The format.
 ### `CameraAPI.set_auto_exposure`
 
 ```python
-def set_auto_exposure(self, mode: SettableAutoMode) -> None
+def set_auto_exposure(self, mode: SettableAutoMode) -> CameraAutoMode | None
 ```
 
 Marks: sets [`auto_exposure`](#CameraAPI.auto_exposure); enters: `lane_call`.  
@@ -7100,6 +7116,10 @@ never had, with nothing written.
 **Args**
 
 - `mode`: `CameraAutoMode.OFF` or `CONTINUOUS` (`'off'` or `'continuous'` on the wire).
+
+**Returns**
+
+The camera's auto-exposure mode, as `auto_exposure` reads it; None when it is not known, as with no camera connected.
 
 **Raises**
 
@@ -7383,7 +7403,7 @@ float | None: The gain in dB now in effect, which differs from the request when 
 ### `CameraAPI.set_high_conversion_gain`
 
 ```python
-def set_high_conversion_gain(self, enabled: bool) -> None
+def set_high_conversion_gain(self, enabled: bool) -> bool | None
 ```
 
 Marks: sets [`high_conversion_gain`](#CameraAPI.high_conversion_gain); enters: `lane_call`, `guarded_write`.  
@@ -7400,6 +7420,10 @@ without the mode is its state, and is saved.
 **Args**
 
 - `enabled`: True for high conversion gain, False for low.
+
+**Returns**
+
+Whether the camera's high conversion gain is on, as `high_conversion_gain` reads it.
 
 **Raises**
 
@@ -7418,7 +7442,7 @@ without the mode is its state, and is saved.
 ### `CameraAPI.set_image_mode`
 
 ```python
-def set_image_mode(self, mode: ImageMode) -> None
+def set_image_mode(self, mode: ImageMode) -> ImageMode
 ```
 
 Marks: sets [`image_mode`](#CameraAPI.image_mode); enters: `lane_call`, `guarded_write`.  
@@ -7437,6 +7461,10 @@ nothing to apply; the mode is saved and bring-up applies it.
 
 - `mode`: The image mode, the capture depth and save encoding to use.
 
+**Returns**
+
+The image mode captures are taken in, as `image_mode` reads it.
+
 **Raises**
 
 - `ArgumentRefusedError`: `'not_offered'`, `mode` is not an image mode. Nothing is applied or saved.
@@ -7454,7 +7482,7 @@ nothing to apply; the mode is saved and bring-up applies it.
 ### `CameraAPI.set_line_noise_reduction`
 
 ```python
-def set_line_noise_reduction(self, enabled: bool) -> None
+def set_line_noise_reduction(self, enabled: bool) -> bool | None
 ```
 
 Marks: sets [`line_noise_reduction`](#CameraAPI.line_noise_reduction); enters: `lane_call`, `guarded_write`.  
@@ -7468,6 +7496,10 @@ the camera took it, as `set_high_conversion_gain` is.
 **Args**
 
 - `enabled`: True to turn the filter on, False to turn it off.
+
+**Returns**
+
+Whether the camera's line-noise filter is on, as `line_noise_reduction` reads it.
 
 **Raises**
 
@@ -14443,7 +14475,7 @@ Which host a call came through.
 <a id="CameraAutoMode"></a>
 ### `lumascope.CameraAutoMode`
 
-Returned by: [`CameraAPI.auto_exposure`](#CameraAPI.auto_exposure), [`CameraAPI.auto_gain`](#CameraAPI.auto_gain).  
+Returned by: [`CameraAPI.auto_exposure`](#CameraAPI.auto_exposure), [`CameraAPI.auto_gain`](#CameraAPI.auto_gain), [`CameraAPI.set_auto_exposure`](#CameraAPI.set_auto_exposure).  
 Taken by: [`CameraAPI.set_auto_exposure`](#CameraAPI.set_auto_exposure), [`CameraAPI.set_auto_gain`](#CameraAPI.set_auto_gain).
 
 What one of the camera's auto loops is doing, as the camera reports it.
@@ -14632,7 +14664,7 @@ Which rung of the identity resolver answered.
 <a id="ImageMode"></a>
 ### `lumascope.ImageMode`
 
-Returned by: [`CameraAPI.image_mode`](#CameraAPI.image_mode).  
+Returned by: [`CameraAPI.image_mode`](#CameraAPI.image_mode), [`CameraAPI.set_image_mode`](#CameraAPI.set_image_mode).  
 Taken by: [`CameraAPI.set_image_mode`](#CameraAPI.set_image_mode).
 
 The image mode captures are taken and saved in.

@@ -416,7 +416,11 @@ for (`run_single_scan`, `run_protocol`, ...). Not every `start_` member has a
 waiting form; where one has none (`start_hold_axis`), its operation's
 `result()` waits. The waiting forms are in-process only. Over REST a run
 is a job ([Jobs](rest.md#jobs)). An `asyncio` program waits for one off its
-event loop: `outcome = await asyncio.to_thread(running.result)`.
+event loop: `outcome = await asyncio.to_thread(running.result)`. A setter
+returns its setting as its read answers it after the write, as its `PUT`
+answers over REST ([Routes](rest.md#routes)):
+`session.set_setting('video.max_fps', 30)` returns `30`, and
+`scope.camera.set_binning(2)` the binning the camera holds.
 
 ```python
 import threading

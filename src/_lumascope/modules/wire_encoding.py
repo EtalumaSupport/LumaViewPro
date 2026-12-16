@@ -809,6 +809,19 @@ class Outbound:
     result: tuple[Outbound, ...] = ()
 
 
+# The kind of a None alternative, as ``kinds`` gives it.
+NONE_KIND = (SCALAR, 'None', None)
+
+
+def kinds(alternatives: typing.Iterable[Outbound | Inbound]) -> set[tuple[str, str, type | None]]:
+    """What each alternative is, sent or answered, by its form, its name and its class.
+
+    Two members take or answer alike when their alternatives' kinds are the
+    same: a setter and the read it pairs with are judged by them.
+    """
+    return {(a.form, a.name, a.cls) for a in alternatives}
+
+
 @dataclasses.dataclass(frozen=True)
 class WireParameter:
     """A parameter a wire client sends by name.

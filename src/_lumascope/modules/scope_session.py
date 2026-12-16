@@ -1528,7 +1528,7 @@ class ScopeSession:
 
     @api(sets='engineering_mode', admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def set_engineering_mode(self, enabled: bool) -> None:
+    def set_engineering_mode(self, enabled: bool) -> bool:
         """Turn engineering mode on or off.
 
         A plugin may turn it on when the host loads plugins. A run already
@@ -1537,14 +1537,17 @@ class ScopeSession:
         Args:
             enabled: True turns engineering mode on, False off.
 
+        Returns:
+            Whether engineering mode is on, as ``engineering_mode`` reads it.
+
         Raises:
             ControlSessionRefusedError: ``'control_session_held'``, a control
                 session is held by someone else. Nothing is written.
         """
-        if enabled == self._engineering_mode:
-            return
-        self._engineering_mode = enabled
-        logger.info(f'[Session  ] Engineering mode {"on" if enabled else "off"}')
+        if enabled != self._engineering_mode:
+            self._engineering_mode = enabled
+            logger.info(f'[Session  ] Engineering mode {"on" if enabled else "off"}')
+        return self.engineering_mode
 
     @api
     @property
@@ -5854,7 +5857,7 @@ class ScopeSession:
             return copy.deepcopy(value)
 
     @api(sets='setting', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
-    def set_setting(self, path: str, value: 'SettingValue') -> None:
+    def set_setting(self, path: str, value: 'SettingValue') -> 'SettingValue':
         """Write one setting, named by its dotted path: ``'video.max_fps'``, ``'zstack.range_um'``.
 
         The one write to the live settings for any caller, on any thread;
@@ -5878,6 +5881,9 @@ class ScopeSession:
                 down the settings.
             value: The value stored, of the setting's kind and within its
                 range.
+
+        Returns:
+            A copy of the setting as stored, as ``setting`` reads it.
 
         Raises:
             SettingRefusedError: ``'has_member'``, ``path`` is owned by a
@@ -5963,6 +5969,7 @@ class ScopeSession:
                 self._store_setting(path, value)
                 if path.startswith('logging.'):
                     _apply_logging(self._settings)
+        return self.setting(path)
 
     def _an_activity_holds_the_scope(self) -> bool:
         """Whether a run, a diagnostic or a home holds the scope: a channel
@@ -8113,7 +8120,7 @@ class ScopeSession:
 
     @api(sets='turret_objective', admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def assign_turret_objective(self, slot: int, objective_id: str) -> None:
+    def assign_turret_objective(self, slot: int, objective_id: str) -> 'str | None':
         """Bind ``objective_id`` to the turret's ``slot``: a person saying which glass the slot holds.
 
         Records that a person has confirmed the objective for this light
@@ -8125,6 +8132,9 @@ class ScopeSession:
         Args:
             slot: The turret slot, 1-4.
             objective_id: The objective's catalog key.
+
+        Returns:
+            The objective bound to ``slot``, as ``turret_objective`` reads it.
 
         Raises:
             HardwareCommandRefusedError: ``'axis_absent'``, the scope has no
@@ -8149,6 +8159,7 @@ class ScopeSession:
                 slots = {**self._settings['turret_objectives'], slot: objective_id}
                 self._store_setting('turret_objectives', slots)
             self._store_setting('objective_confirmed', OBJECTIVE_CONFIRMED_ON_A_TURRET)
+        return self.turret_objective(slot)
 
     @api(reads=True)
     def turret_objective(self, slot: int) -> 'str | None':
@@ -8311,7 +8322,7 @@ class ScopeSession:
 
     @api(sets='scale_bar_enabled', admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def set_scale_bar_enabled(self, enabled: bool) -> None:
+    def set_scale_bar_enabled(self, enabled: bool) -> bool:
         """Draw the scale bar on captured images, or stop, and store it.
 
         Stored in ``scale_bar.enabled``, which each capture reads, and so
@@ -8322,19 +8333,23 @@ class ScopeSession:
             enabled: True draws the scale bar on captured images and on a
                 window's live picture that asks for it; False does not.
 
+        Returns:
+            Whether captures carry the scale bar, as ``scale_bar_enabled``
+            reads it.
+
         Raises:
             HardwareCommandRefusedError: ``'scope_held'``, a
                 run, a diagnostic, a home or a recording holds the scope and
                 ``enabled`` is not the setting now: each is captured under the
                 setting it started with. Nothing is written.
         """
-        if enabled == self._settings['scale_bar']['enabled']:
-            # The objective's and the plate's rule: a write that changes
-            # nothing is admitted under any hold.
-            return
-        self._refuse_configuration_change_while_held('set_scale_bar_enabled')
-        with self.settings_lock:
-            self._store_setting('scale_bar.enabled', enabled)
+        # The objective's and the plate's rule: a write that changes
+        # nothing is admitted under any hold.
+        if enabled != self._settings['scale_bar']['enabled']:
+            self._refuse_configuration_change_while_held('set_scale_bar_enabled')
+            with self.settings_lock:
+                self._store_setting('scale_bar.enabled', enabled)
+        return self.scale_bar_enabled
 
     @api
     @property

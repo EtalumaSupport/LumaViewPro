@@ -272,7 +272,13 @@ def test_with_no_camera_every_off_is_satisfied_with_its_own_answer(
     session = _camera_less(make_session, model)
     centre_posts.clear()
 
-    assert {name: off(session.scope) for name, off in SATISFIED.items()} == with_camera
+    # A setter answers its read, as its PUT does over REST: with no camera
+    # the held read is None, where the camera's answered its mode.
+    assert {name: off(session.scope) for name, off in SATISFIED.items()} == {
+        **with_camera,
+        'set_auto_exposure_off': session.scope.camera.auto_exposure,
+    }
+    assert session.scope.camera.auto_exposure is None
     assert _camera_posts(centre_posts) == []
 
 
