@@ -140,10 +140,6 @@ To let LumaViewPro run, turn Smart App Control off:
 
 ![Smart App Control in Windows Security, set to On](images/windows-smart-app-control.png){#fig-smart-app-control width=70%}
 
-From Windows 11 version 25H2, you can turn Smart App Control back on from
-the same page. On earlier versions, once it's off, only resetting or
-reinstalling Windows turns it back on.
-
 For your IT staff or Etaluma support: each block is recorded in Event
 Viewer, under Applications and Services Logs, Microsoft, Windows,
 CodeIntegrity, Operational, as event 3077.
