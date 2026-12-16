@@ -15,3 +15,4 @@ what freezes, is the guide's ([`api-guide.md`](api-guide.md)).
 | Level | Version | Type | Member | Change |
 |---|---|---|---|---|
 | 331 | 4.0.0 | additive | `Notification.heading`, `Notification.interrupts` | Fields on the wire: the `outcome` event carries both, as Python reads them, so a REST client no longer composes them from `notice_level`, `title`, `kind` and `remedy`. |
+| 332 | 4.0.0 | additive | `PostProcessingAPI.with_pixels_per_um` | New: a cell-count method at a typed pixels-per-um, by the rule the windows' Pixel Ratio box uses (the words typed for a number; empty or None for each image's own scale), in-process and over REST. |

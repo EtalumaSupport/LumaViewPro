@@ -1199,6 +1199,7 @@ OPEN_STRINGS: dict[str, str] = {
     'ProcessorResult.message field': _PROSE,
     'PostProcessingAPI.count_cells parameter channel': _CHANNEL,
     'PostProcessingAPI.start_count_cells parameter channel': _CHANNEL,
+    'PostProcessingAPI.with_pixels_per_um parameter pixels_per_um': _NUMBER_TEXT,
     'CellCountImage.channel field': _CHANNEL,
     'PostProcessingAPI.graph parameter x': _COLUMN,
     'PostProcessingAPI.graph parameter y': _COLUMN,

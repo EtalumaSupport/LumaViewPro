@@ -799,7 +799,9 @@ class CellCountControls(BoxLayout):
         gui_logger.text_input('CELL_COUNT_PIXELS_PER_UM', typed)
 
         def _apply():
-            self._method = post_processing.with_pixels_per_um(self._method, typed)
+            self._method = _app_ctx.ctx.session.post_processing.with_pixels_per_um(
+                self._method, typed
+            )
 
         run_reported(_apply, self._show_pixels_per_um, 'CELL_COUNT_PIXELS_PER_UM')
 

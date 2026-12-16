@@ -1549,6 +1549,33 @@ class PostProcessingAPI:
         save_cell_count_method(method, file_path)
 
     @api
+    def with_pixels_per_um(
+        self, method: CellCountMethod, pixels_per_um: float | str | None
+    ) -> CellCountMethod:
+        """``method``, counting at ``pixels_per_um`` pixels per um.
+
+        A string is read as the number it spells, as a person types it into
+        a box: a whole number as an integer, so the box can show back exactly
+        what was typed. An empty or blank string, like None, is no override:
+        the count reads each image's own scale.
+
+        Args:
+            method: The cell-count method to change.
+            pixels_per_um: The pixels per um to count at: a number, the words
+                typed for one, or None or an empty string for each image's
+                own scale.
+
+        Raises:
+            PostProcessingRefusedError: ``'method_invalid'``, a string that
+                spells no number, a scale the count cannot use, or a
+                ``method`` sent as its fields that ``CellCountMethod``
+                refuses. Nothing changes.
+        """
+        from _lumascope.modules.post_processing import with_pixels_per_um
+
+        return with_pixels_per_um(method, pixels_per_um)
+
+    @api
     def cell_count_size_scale(
         self,
         method: CellCountMethod,

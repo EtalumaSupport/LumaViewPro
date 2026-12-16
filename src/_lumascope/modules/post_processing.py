@@ -236,7 +236,9 @@ def _number_typed(text: str) -> int | float | str:
     return text
 
 
-def with_pixels_per_um(method: CellCountMethod, pixels_per_um: float | str) -> CellCountMethod:
+def with_pixels_per_um(
+    method: CellCountMethod, pixels_per_um: float | str | None
+) -> CellCountMethod:
     """*method*, counting at *pixels_per_um*, refused if the count cannot use it.
 
     A string is read as the number it spells, as a person types it into a

@@ -4734,6 +4734,7 @@ The post-processing builds, each run on the post-processing lane.
 | [`preview_cell_count`](#PostProcessingAPI.preview_cell_count) | Count the cells in `image` by `method`, as `count_cells` counts each image of a folder, and answer the outlines and the counts. |
 | [`read_cell_count_image`](#PostProcessingAPI.read_cell_count_image) | The image saved at `file_path`, as `preview_cell_count` counts it. |
 | [`save_cell_count_method`](#PostProcessingAPI.save_cell_count_method) | Write `method` to `file_path` as a cell-count method file, which `load_cell_count_method` reads back. |
+| [`with_pixels_per_um`](#PostProcessingAPI.with_pixels_per_um) | `method`, counting at `pixels_per_um` pixels per um. |
 
 <a id="PostProcessingAPI.build"></a>
 ### `PostProcessingAPI.build`
@@ -5416,6 +5417,39 @@ was.
 
 - 422: [`PathRefusedError`](#PathRefusedError): [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid)
 - 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed)
+
+<a id="PostProcessingAPI.with_pixels_per_um"></a>
+### `PostProcessingAPI.with_pixels_per_um`
+
+```python
+def with_pixels_per_um(
+    self,
+    method: CellCountMethod,
+    pixels_per_um: float | str | None,
+) -> CellCountMethod
+```
+
+Route: `POST /api/v1/post_processing/with_pixels_per_um`.
+
+`method`, counting at `pixels_per_um` pixels per um.
+
+A string is read as the number it spells, as a person types it into
+a box: a whole number as an integer, so the box can show back exactly
+what was typed. An empty or blank string, like None, is no override:
+the count reads each image's own scale.
+
+**Args**
+
+- `method`: The cell-count method to change.
+- `pixels_per_um`: The pixels per um to count at: a number, the words typed for one, or None or an empty string for each image's own scale.
+
+**Raises**
+
+- `PostProcessingRefusedError`: `'method_invalid'`, a string that spells no number, a scale the count cannot use, or a `method` sent as its fields that `CellCountMethod` refuses. Nothing changes.
+
+**Outcomes by REST status**
+
+- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid)
 
 <a id="ProtocolRunner"></a>
 ## `lumascope.ProtocolRunner`
@@ -10802,8 +10836,8 @@ take any number: their reach depends on the image's scale
 ## `lumascope.CellCountMethod`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`PostProcessingAPI.default_cell_count_method`](#PostProcessingAPI.default_cell_count_method), [`PostProcessingAPI.load_cell_count_method`](#PostProcessingAPI.load_cell_count_method).  
-Taken by: [`PostProcessingAPI.cell_count_size_scale`](#PostProcessingAPI.cell_count_size_scale), [`PostProcessingAPI.count_cells`](#PostProcessingAPI.count_cells), [`PostProcessingAPI.preview_cell_count`](#PostProcessingAPI.preview_cell_count), [`PostProcessingAPI.save_cell_count_method`](#PostProcessingAPI.save_cell_count_method), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells).
+Returned by: [`PostProcessingAPI.default_cell_count_method`](#PostProcessingAPI.default_cell_count_method), [`PostProcessingAPI.load_cell_count_method`](#PostProcessingAPI.load_cell_count_method), [`PostProcessingAPI.with_pixels_per_um`](#PostProcessingAPI.with_pixels_per_um).  
+Taken by: [`PostProcessingAPI.cell_count_size_scale`](#PostProcessingAPI.cell_count_size_scale), [`PostProcessingAPI.count_cells`](#PostProcessingAPI.count_cells), [`PostProcessingAPI.preview_cell_count`](#PostProcessingAPI.preview_cell_count), [`PostProcessingAPI.save_cell_count_method`](#PostProcessingAPI.save_cell_count_method), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.with_pixels_per_um`](#PostProcessingAPI.with_pixels_per_um).
 
 How a count finds and keeps cells, checked as it is built.
 
@@ -17752,6 +17786,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/post_processing/start_build` | [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build) |
 | `POST` | `/api/v1/post_processing/start_count_cells` | [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells) |
 | `POST` | `/api/v1/post_processing/start_enhance` | [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance) |
+| `POST` | `/api/v1/post_processing/with_pixels_per_um` | [`PostProcessingAPI.with_pixels_per_um`](#PostProcessingAPI.with_pixels_per_um) |
 | `POST` | `/api/v1/protocol_runner/start_autofocus` | [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus) |
 | `POST` | `/api/v1/protocol_runner/start_autofocus_all_steps` | [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps) |
 | `POST` | `/api/v1/protocol_runner/start_composite` | [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite) |
