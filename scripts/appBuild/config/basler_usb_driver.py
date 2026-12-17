@@ -33,6 +33,17 @@ EXTRACT_LIST = 'P_ExtractFilesList_x64'
 # Basler's installer program, unpacked beside the package to run it; the
 # package is added by pnputil, so it is not carried.
 INSTALLER_PROGRAM = 'dpinst.exe'
+# The package's files, under their installed names: what Package.wxs installs
+# to drivers\basler_usb\, one component each. An MSI whose package is other
+# than these is refused, since a file laid out and not installed, or installed
+# and not laid out, is met only when Windows refuses the package on a PC.
+PACKAGE_FILES = (
+    'plnu3v.sys',
+    'plnu3v.inf',
+    'plnu3v.cat',
+    'PylonUsbRes.dll',
+    'WdfCoInstaller01009.dll',
+)
 _WXS = '{http://wixtoolset.org/schemas/v4/wxs}'
 
 
@@ -54,8 +65,8 @@ def lay_out(wxs_path: str, package_dir: str) -> list[str]:
 
     Raises:
         SystemExit: The MSI lists no package (no ``P_ExtractFilesList_x64``),
-            lists a stream the decompile wrote no file for, or lists other
-            than one INF; or the folder is not empty.
+            lists a package other than ``PACKAGE_FILES``, or lists a stream
+            the decompile wrote no file for; or the folder is not empty.
     """
     root = ElementTree.parse(wxs_path).getroot()
     listing = [p.get('Value') for p in root.iter(f'{_WXS}Property') if p.get('Id') == EXTRACT_LIST]
@@ -67,15 +78,17 @@ def lay_out(wxs_path: str, package_dir: str) -> list[str]:
         if not sep or not stream or not name:
             raise _refuse(wxs_path, f'{EXTRACT_LIST} entry {entry!r} is not <stream>=<file>')
         pairs.append((stream, name))
-    infs = [name for _, name in pairs if name.lower().endswith('.inf')]
-    if len(infs) != 1:
-        raise _refuse(wxs_path, f'{EXTRACT_LIST} names {len(infs)} INF files, not one: {infs}')
+    package = [(stream, name) for stream, name in pairs if name.lower() != INSTALLER_PROGRAM]
+    if sorted(name for _, name in package) != sorted(PACKAGE_FILES):
+        raise _refuse(
+            wxs_path,
+            f'{EXTRACT_LIST} lists the package {[name for _, name in package]}, not '
+            f'{list(PACKAGE_FILES)}: the installer carries those (Package.wxs)',
+        )
     exported = {b.get('Id'): b.get('SourceFile') for b in root.iter(f'{_WXS}Binary')}
     folder = os.path.dirname(os.path.abspath(wxs_path))
     sources = []
-    for stream, name in pairs:
-        if name.lower() == INSTALLER_PROGRAM:
-            continue
+    for stream, name in package:
         source = exported.get(stream)
         if not source or not os.path.isfile(os.path.join(folder, source)):
             raise _refuse(wxs_path, f'stream {stream} ({name}) was not exported by the decompile')

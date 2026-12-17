@@ -100,11 +100,13 @@ def test_a_listed_stream_the_decompile_did_not_export_is_refused_naming_it(tmp_p
         basler_usb_driver.lay_out(str(wxs), str(tmp_path / 'package'))
 
 
-def test_a_list_without_exactly_one_inf_is_refused(tmp_path):
-    two_infs = BASLER_EXTRACT_LIST + ';plnu3v.inf_Win7=plnu3v_win7.inf'
+def test_an_msi_whose_package_is_not_the_one_the_installer_carries_is_refused(tmp_path):
+    # Package.wxs installs PACKAGE_FILES; a file the MSI adds, or one it drops,
+    # would leave a package Windows refuses on a customer's PC.
+    added = BASLER_EXTRACT_LIST + ';plnu3v_win7.inf_x64=plnu3v_win7.inf'
 
-    with pytest.raises(SystemExit, match=r'names 2 INF files, not one'):
-        basler_usb_driver.lay_out(str(_decompiled(tmp_path, two_infs)), str(tmp_path / 'package'))
+    with pytest.raises(SystemExit, match=r"lists the package .*'plnu3v_win7\.inf'\], not"):
+        basler_usb_driver.lay_out(str(_decompiled(tmp_path, added)), str(tmp_path / 'package'))
 
 
 def test_a_package_folder_already_holding_files_is_refused(tmp_path):
@@ -167,6 +169,8 @@ def test_the_msi_adds_basler_s_package_by_its_own_pnputil_before_the_classics_an
     basler = folders['BaslerUsbDriverSubDir']
     assert basler.get('Name') == 'basler_usb'
     assert basler in list(folders['DriversDir'])
+    # The layout refuses any other package, so the two lists are one.
+    assert sorted(PACKAGE_FILES) == sorted(basler_usb_driver.PACKAGE_FILES)
     assert sorted(f.get('Source') for f in basler.iter(f'{WIX}File')) == sorted(
         f'$(var.BaslerUsbDriverDir)\\{name}' for name in PACKAGE_FILES
     )
