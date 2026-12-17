@@ -108,7 +108,8 @@ class _Shown:
 
     channel: str
     lit: bool
-    record: ChannelRecord | None
+    # Whether the channel lights an LED on this scope's model (the scope's capabilities).
+    lights_an_led: bool
     settings: ChannelSettings
     camera_connected: bool
     auto_gain_applied: bool
@@ -126,7 +127,7 @@ def _read_shown(session: ScopeSession) -> _Shown:
     return _Shown(
         channel=shown.channel,
         lit=shown.lit,
-        record=scope.channel_identity.find(shown.channel),
+        lights_an_led=shown.channel in capabilities.led_channels,
         settings=settings,
         camera_connected=Board.CAMERA not in scope.unconnected_parts,
         auto_gain_applied=scope.camera.applied_auto_gain_for(bool(settings.auto_gain)).applied,
@@ -183,7 +184,7 @@ def _published(field: str) -> Callable[[ScopeSession, _Shown], channel_record.Sl
 
 
 def _lit_by_an_led(shown: _Shown) -> bool:
-    return shown.led_board and shown.record is not None and bool(shown.record.led_addresses)
+    return shown.led_board and shown.lights_an_led
 
 
 # The shown channel's numbers, in the order the panel shows them.
