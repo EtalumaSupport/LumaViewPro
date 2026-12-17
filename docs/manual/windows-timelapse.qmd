@@ -3,6 +3,9 @@
 A computer that sleeps, or restarts for an update, interrupts a run, and a
 graphics driver that Windows Update installs while LumaViewPro is open
 closes LumaViewPro. Before a long time-lapse, set up Windows 11 as below.
+On Windows 10 the settings have the same names in slightly different
+places: Power & Battery is Power & sleep, under System; Windows Update and
+Delivery Optimization are under Update & Security.
 
 ## Restarting before a run {#sec-windows-restart}
 
