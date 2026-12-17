@@ -431,7 +431,7 @@ _UI_EXCEPT_PIN = {
     ('ui/channel_control.py', 'TypeError, ValueError'): 0,
     ('ui/listener_bridge.py', 'Exception'): 0,
     ('ui/main_display.py', 'Exception'): 0,
-    ('ui/microscope_settings.py', 'Exception'): 1,
+    ('ui/microscope_settings.py', 'Exception'): 0,
     ('ui/microscope_settings.py', 'ValueError'): 0,
     ('ui/motion_settings.py', 'Exception'): 0,
     ('ui/notification_popup.py', 'Exception'): 0,

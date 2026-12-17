@@ -1,6 +1,5 @@
 # Copyright Etaluma, Inc.
 import logging
-import threading
 from typing import TYPE_CHECKING
 
 from kivy.properties import BooleanProperty, StringProperty
@@ -11,7 +10,6 @@ import _lumascope.modules.binning as binning
 import _lumascope.modules.common_utils as common_utils
 from _lumascope.modules import gui_logger, path_utils
 from _lumascope.modules.scope_session import ScopeSession
-from _lumascope.modules.notification_center import notifications
 import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules.image_mode import ImageMode, OutputFormat
 from ui.setting_controls import MICROSCOPE_SETTINGS
@@ -52,74 +50,58 @@ IMAGE_MODE_LABELS = {
 LABEL_TO_IMAGE_MODE = {label: mode for mode, label in IMAGE_MODE_LABELS.items()}
 
 
-class _CoalescingApplier:
-    """One-at-a-time worker that keeps only the LATEST pending value.
+class _FrameEdits:
+    """The sides a person typed, sent to the camera one apply at a time, those typed meanwhile kept while one runs.
 
-    Used by MicroscopeSettings.frame_size so rapid frame edits do not stack
-    up slow resizes on the camera lane (issue #624). On large frames each
-    Pylon stop_grabbing/start_grabbing cycle blocks the camera worker for
-    ~11s; naive queueing of rapid user edits (committing width, then
-    height, while the first apply still runs) produced multi-minute
-    backlogs that made the UI feel frozen.
-
-    Pattern:
-      - submit(value) stashes value in a single pending slot and returns
-        True only when the caller should enqueue the worker task (no task
-        already in flight).
-      - apply_pending(fn) drains the pending slot and calls fn(value) for
-        each value. Loops until pending is empty so late-arriving updates
-        during an apply() are picked up in the SAME task rather than
-        spawning a new one.
-
-    Whether a value is already in force is not decided here: the apply
-    itself skips a size the camera already delivers, against the camera's
-    own record. A record kept here went stale whenever something else
-    framed the camera (a binning change applies its own frame) and then
-    swallowed a real edit as a repeat.
+    A frame apply restarts the camera's grab, which takes seconds on a
+    large sensor (about 11 s a cycle on a Basler at full frame); a width and
+    then a height committed while the first apply runs fold into one more
+    apply with both, rather than queueing one per edit. Each apply carries
+    the sides typed since the last and reads every other side from the
+    camera's frame as it is sent, after the previous apply was answered: the
+    side that apply set, or clamped, never a box's text. Lives on the UI
+    thread only: the typed sides are set by a box's commit and read by the
+    apply's answer, both posted there.
     """
 
-    def __init__(self, name='coalescing_applier'):
-        self._name = name
-        self._pending = None
+    def __init__(self, applied) -> None:
+        self._applied = applied
+        self._typed: dict[str, int] = {}
         self._in_flight = False
-        self._lock = threading.Lock()
 
-    def submit(self, value):
-        with self._lock:
-            self._pending = value
-            if self._in_flight:
-                return False
-            self._in_flight = True
-            return True
+    def ask(self, axis: str, value: int) -> None:
+        """Ask for ``axis`` (``'width'`` or ``'height'``) at ``value``, the other side as the camera has it."""
+        self._typed[axis] = value
+        if not self._in_flight:
+            self._send()
 
-    def apply_pending(self, fn):
-        """Apply each pending value in turn; raise the first failure.
+    def _send(self) -> None:
+        typed, self._typed = self._typed, {}
+        ctx = _app_ctx.ctx
+        camera = ctx.scope.camera
+        if len(typed) < 2:
+            frame = camera.frame_size
+            if frame is None:
+                # The camera's frame became unknown (the camera went) with one
+                # side typed: there is no size to ask for, as with an empty box.
+                self._applied()
+                return
+            typed = {'width': frame.width, 'height': frame.height, **typed}
+        width, height = typed['width'], typed['height']
+        self._in_flight = True
+        submit_reported(
+            lambda: camera.set_frame_size(width, height),
+            self._answered,
+            'FRAME_SIZE',
+            lane=ctx.camera_executor,
+        )
 
-        A failure does not stop the drain: an edit that arrived while a
-        refused one was applying is still the person's latest request. The
-        first exception is raised once the slot is empty, so the caller
-        reports it; the gate is open again by then. Each later failure is
-        logged through the reporter and not shown: one popup per drain.
-        """
-        failure = None
-        while True:
-            with self._lock:
-                val = self._pending
-                self._pending = None
-                if val is None:
-                    self._in_flight = False
-                    break
-            try:
-                fn(val)
-            except Exception as e:
-                if failure is None:
-                    failure = e
-                else:
-                    notifications.report_outcome(
-                        e, solicited=True, category=f'UI:{self._name}', log_only=True
-                    )
-        if failure is not None:
-            raise failure
+    def _answered(self) -> None:
+        self._in_flight = False
+        if self._typed:
+            self._send()
+            return
+        self._applied()
 
 
 class MicroscopeSettings(BoxLayout, SettingControls):
@@ -134,9 +116,7 @@ class MicroscopeSettings(BoxLayout, SettingControls):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         logger.debug('[LVP Main  ] MicroscopeSettings.__init__()')
-        # Coalesce rapid set_frame_size requests. See
-        # _CoalescingApplier + issue #624.
-        self._frame_size_applier = _CoalescingApplier(name='FRAME_SIZE')
+        self._frame_edits = _FrameEdits(self._framing_applied)
 
         # try:
         #     os.chdir(source_path)
@@ -653,29 +633,18 @@ class MicroscopeSettings(BoxLayout, SettingControls):
             frame = ctx.settings['frame']
             self._write_frame_text(frame['width'], frame['height'])
 
-        typed = self._typed_frame_dimensions()
-        width = typed_number(typed['width'], int, put_back)
-        height = None if width is None else typed_number(typed['height'], int, put_back)
-        if width is None or height is None:
-            # An entry that is not a pair of integers is a CORRECTION, not a
-            # request. Substituting the stored size and applying it reported a
-            # framing the user never asked for -- emptying a box logged the
-            # size already in force, so the bundle claimed an edit that never
+        # The other box is not read: a side not retyped is the camera's, read
+        # when the apply is sent.
+        value = typed_number(self._typed_frame_dimensions()[axis], int, put_back)
+        if value is None:
+            # An entry that is not an integer is a CORRECTION, not a request.
+            # Substituting the stored size and applying it reported a framing
+            # the user never asked for -- emptying a box logged the size
+            # already in force, so the bundle claimed an edit that never
             # happened while the box sat blank. Both boxes are back; stop.
             gui_logger.text_input(f'{record}_APPLIED', ctx.settings['frame'][axis])
             return
-
-        # Rapid edits (width, then height, each committing on focus loss)
-        # fold into one apply while one is in flight -- see _CoalescingApplier.
-        if self._frame_size_applier.submit((width, height)):
-            camera = ctx.scope.camera
-            applier = self._frame_size_applier
-            submit_reported(
-                lambda: applier.apply_pending(lambda wh: camera.set_frame_size(*wh)),
-                self._framing_applied,
-                'FRAME_SIZE',
-                lane=ctx.camera_executor,
-            )
+        self._frame_edits.ask(axis, value)
 
     def refresh_fov_labels(self) -> None:
         """Show the scope's field of view; 'unknown' when it cannot say one."""
