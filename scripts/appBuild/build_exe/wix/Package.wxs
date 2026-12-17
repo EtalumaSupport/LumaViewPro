@@ -146,9 +146,23 @@
 	    (UPGRADINGPRODUCTCODE), one beta over another included, through the
 	    MajorUpgrade's AllowSameVersionUpgrades: an upgrade leaves our driver
 	    installed and working, and only a full uninstall removes it.
+
+	    Basler's USB camera driver package, installed to drivers\basler_usb\,
+	    in every build: build.ps1 lays it out of Basler's driver MSI and
+	    defines BaslerUsbDriverDir as its folder, after the same check
+	    (basler_usb_driver.py, driver_package.py). It is added the same way,
+	    by its own pnputil command: Windows ranks it against any Basler driver
+	    already on the PC, so a newer one (Basler's pylon) stays bound and an
+	    older one is replaced, which Basler's MSI, chained before, could do
+	    neither of (its identity never changed, and its dpinst /f forced its
+	    driver over a newer one). It is added before the Classic's and in a
+	    pnputil of its own, so Windows' trust prompt for Etaluma's catalog,
+	    which shows on PCs with no Classic, never holds it back or stands in
+	    for its result. No action removes it: other Basler software uses it,
+	    as before.
 	  -->
 	  <DirectoryRef Id="INSTALLFOLDER">
-	    <Directory Id="Fx2DriverDir" Name="drivers">
+	    <Directory Id="DriversDir" Name="drivers">
 	      <Directory Id="Fx2DriverSubDir" Name="fx2">
 	        <Component Id="Fx2WinUSBInfFile" Guid="3a7b5f48-9e2a-4d1c-bf67-2ca1d8fe9e10">
 	          <File Id="Fx2WinUSBInf"
@@ -161,8 +175,42 @@
 	                KeyPath="yes" />
 	        </Component>
 	      </Directory>
+	      <Directory Id="BaslerUsbDriverSubDir" Name="basler_usb">
+	        <Component Id="BaslerUsbInfFile" Guid="16eb4dd6-b4bd-474a-936d-1982f0e3074a">
+	          <File Id="BaslerUsbInf"
+	                Source="$(var.BaslerUsbDriverDir)\plnu3v.inf"
+	                KeyPath="yes" />
+	        </Component>
+	        <Component Id="BaslerUsbCatFile" Guid="632574a4-4153-42b9-9787-edbb6dc0a068">
+	          <File Id="BaslerUsbCat"
+	                Source="$(var.BaslerUsbDriverDir)\plnu3v.cat"
+	                KeyPath="yes" />
+	        </Component>
+	        <Component Id="BaslerUsbSysFile" Guid="c1c90e66-a631-4306-bda8-ce42ae79c3b3">
+	          <File Id="BaslerUsbSys"
+	                Source="$(var.BaslerUsbDriverDir)\plnu3v.sys"
+	                KeyPath="yes" />
+	        </Component>
+	        <Component Id="BaslerUsbResFile" Guid="cf4a4e03-30c1-49d3-a28e-c196a005f226">
+	          <File Id="BaslerUsbRes"
+	                Source="$(var.BaslerUsbDriverDir)\PylonUsbRes.dll"
+	                KeyPath="yes" />
+	        </Component>
+	        <Component Id="BaslerUsbWdfCoInstallerFile" Guid="90d2294a-3f68-46c7-9b72-cff17f73900e">
+	          <File Id="BaslerUsbWdfCoInstaller"
+	                Source="$(var.BaslerUsbDriverDir)\WdfCoInstaller01009.dll"
+	                KeyPath="yes" />
+	        </Component>
+	      </Directory>
 	    </Directory>
 	  </DirectoryRef>
+
+	  <CustomAction Id="InstallBaslerUsbDriver"
+	                Directory="INSTALLFOLDER"
+	                ExeCommand="&quot;[System64Folder]pnputil.exe&quot; /add-driver &quot;[#BaslerUsbInf]&quot; /install"
+	                Execute="deferred"
+	                Impersonate="no"
+	                Return="ignore" />
 
 	  <CustomAction Id="InstallFx2Driver"
 	                Directory="INSTALLFOLDER"
@@ -179,7 +227,8 @@
 	                Return="ignore" />
 
 	  <InstallExecuteSequence>
-	    <Custom Action="InstallFx2Driver" After="InstallFiles" Condition="NOT REMOVE=&quot;ALL&quot;" />
+	    <Custom Action="InstallBaslerUsbDriver" After="InstallFiles" Condition="NOT REMOVE=&quot;ALL&quot;" />
+	    <Custom Action="InstallFx2Driver" After="InstallBaslerUsbDriver" Condition="NOT REMOVE=&quot;ALL&quot;" />
 	    <Custom Action="UninstallFx2Driver" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
 	  </InstallExecuteSequence>
 

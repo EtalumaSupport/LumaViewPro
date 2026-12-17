@@ -10,7 +10,12 @@ decompiles it with WiX (``wix msi decompile -x``) and
 ``basler_usb_driver.lay_out`` copies the package's files out under their
 installed names, from the ``.wxs`` the decompile wrote. WiX's decompile runs
 only on Windows, so the ``.wxs`` here is written in its shape, with the
-extract list read from Basler's 4.4.0 and 11.4.0.1020 MSIs.
+extract list as Basler's 4.4.0 MSI holds it (its 11.4.0.1020 MSI lists the
+same five files).
+
+The installer then adds the package by its own pnputil command, before the
+Classic's: the Classic's Etaluma trust prompt shows on PCs with no Classic,
+and one command for both would let a declined prompt hold Basler's back.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from __future__ import annotations
 import importlib.util
 import pathlib
 import re
+from xml.etree import ElementTree
 
 import pytest
 
@@ -146,3 +152,55 @@ def test_every_build_lays_out_and_checks_the_basler_package_before_the_msi():
         assert re.match(r'if \(\$LASTEXITCODE -ne 0\) \{ Write-Host "ERROR: .*Exit 1 \}$', line), (
             step
         )
+
+
+WIX = '{http://wixtoolset.org/schemas/v4/wxs}'
+BUILD_EXE = REPO_ROOT / 'scripts' / 'appBuild' / 'build_exe'
+
+
+def test_the_msi_adds_basler_s_package_by_its_own_pnputil_before_the_classics_and_never_removes_it():
+    # pin-justified: the WiX sources run in Windows Installer on the build
+    # box, not here.
+    package = ElementTree.parse(BUILD_EXE / 'wix' / 'Package.wxs').getroot()
+    folders = {d.get('Id'): d for d in package.iter(f'{WIX}Directory')}
+
+    basler = folders['BaslerUsbDriverSubDir']
+    assert basler.get('Name') == 'basler_usb'
+    assert basler in list(folders['DriversDir'])
+    assert sorted(f.get('Source') for f in basler.iter(f'{WIX}File')) == sorted(
+        f'$(var.BaslerUsbDriverDir)\\{name}' for name in PACKAGE_FILES
+    )
+    (inf,) = [f for f in basler.iter(f'{WIX}File') if f.get('Source').endswith('plnu3v.inf')]
+    actions = {a.get('Id'): a for a in package.iter(f'{WIX}CustomAction')}
+    add = actions['InstallBaslerUsbDriver']
+    assert add.get('ExeCommand') == (
+        f'"[System64Folder]pnputil.exe" /add-driver "[#{inf.get("Id")}]" /install'
+    )
+    assert (add.get('Execute'), add.get('Impersonate'), add.get('Return')) == (
+        'deferred',
+        'no',
+        'ignore',
+    )
+    scheduled = {c.get('Action'): c for c in package.iter(f'{WIX}Custom')}
+    assert scheduled['InstallBaslerUsbDriver'].get('After') == 'InstallFiles'
+    assert scheduled['InstallBaslerUsbDriver'].get('Condition') == 'NOT REMOVE="ALL"'
+    assert scheduled['InstallFx2Driver'].get('After') == 'InstallBaslerUsbDriver'
+    # Other Basler software uses the driver, so no action removes it.
+    assert not [
+        a
+        for a in actions.values()
+        if 'Basler' in a.get('Id') and a.get('Id') != 'InstallBaslerUsbDriver'
+    ]
+
+
+def test_the_bundle_chains_no_driver_msi_and_the_build_hands_the_msi_the_package():
+    # pin-justified: Bundle.wxs and build.ps1 run on the Windows build box,
+    # not here. The chained Basler MSI is what failed Repair and forced its
+    # driver; the bundle's one MSI is LumaViewPro's, which carries the package.
+    bundle = ElementTree.parse(BUILD_EXE / 'wix' / 'Bundle.wxs').getroot()
+    code = _build_ps1_code()
+
+    assert [m.get('Id') for m in bundle.iter(f'{WIX}MsiPackage')] == ['LVP']
+    assert '"BaslerUsbDriverDir=$basler_package"' in code
+    assert 'PylonDriverDir' not in code
+    assert 'if ($vc_redist_exe) {\n    Write-Host "`n--- WiX Bundle ---"' in code

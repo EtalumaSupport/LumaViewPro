@@ -11,9 +11,6 @@
   <?ifndef LVPMsiDir ?>
   	<?define LVPMsiDir = "LumaViewPro.msi" ?>
   <?endif ?>
-  <?ifndef PylonDriverDir ?>
-  	<?define PylonDriverDir = "pylon_USB_Camera_Driver.msi" ?>
-  <?endif ?>
   <?ifndef VCRedistExe ?>
   	<?define VCRedistExe = "vc_redist.x64.exe" ?>
   <?endif ?>
@@ -62,17 +59,6 @@
 					Vital="yes">
 			<MsiProperty Name="INSTALLFOLDER" Value="[InstallFolder]" />
 		</MsiPackage>
-
-		<MsiPackage Id="PylonDriver"
-					Permanent="yes"
-					SourceFile="$(var.PylonDriverDir)" />
-		<!-- Note: Pylon force-repair via MsiProperty REINSTALL=ALL was tried
-		     in dc26684 but WiX 6 rejects REINSTALL / REINSTALLMODE inside a
-		     bundle's MsiPackage (WIX0365: bootstrapper-controlled properties).
-		     Orphaned-ProductCode case (driver INF removed via Device Manager
-		     while MSI registration persists -> camera enumerates as unknown
-		     USB device) requires a different mechanism; tracked as a separate
-		     concern from the bench-build unblock. -->
 
 		<!--
 		  Optional: IDS Peak runtime (USB3 transport layer + drivers for IDS

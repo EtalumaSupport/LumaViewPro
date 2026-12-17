@@ -1307,7 +1307,7 @@ if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: the Basler USB driver package was 
 $basler_driver_ver = & $venv_python $driver_package_py check $basler_package
 if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: the Basler USB driver package failed its check"; Set-Location $build_dir; Exit 1 }
 Write-Host "Basler USB driver package: DriverVer $basler_driver_ver"
-$msi_args += @('-d', "Fx2InfPath=$fx2_inf", '-d', "Fx2CatPath=$fx2_cat")
+$msi_args += @('-d', "Fx2InfPath=$fx2_inf", '-d', "Fx2CatPath=$fx2_cat", '-d', "BaslerUsbDriverDir=$basler_package")
 $msi_args += @('-out', $msi, 'Package.wxs', 'Folders.wxs')
 & $wix_exe @msi_args
 
@@ -1323,7 +1323,7 @@ $bundle = ""
 # "a bundle was attempted and failed". Both leave $bundle empty, so $bundle
 # alone cannot tell the summary below which happened.
 $bundle_failed = $false
-if ($pylon_msi -and $vc_redist_exe) {
+if ($vc_redist_exe) {
     Write-Host "`n--- WiX Bundle ---"
     $bundle = Join-Path $output_dir "$product-setup.exe"
 
@@ -1361,7 +1361,6 @@ if ($pylon_msi -and $vc_redist_exe) {
         '-d', "LVPInstallFolderDir=$install",
         '-d', "InstallerAssetsDir=$installer_assets_dir",
         '-d', "LVPMsiDir=$msi",
-        '-d', "PylonDriverDir=$pylon_msi",
         '-d', "VCRedistExe=$vc_redist_exe",
         '-d', "ProductName=$product_installed",
         '-d', "Manufacturer=$publisher_name",
@@ -1433,7 +1432,7 @@ Write-Host "  Build ID: $build_id"
 # expensive thing to discover later, so it gets stated where the builder
 # already looks.
 $dep_receipt = @(
-    "Pylon=$(if ($pylon_msi) {'bundled'} else {'NOT BUNDLED'})"
+    "BaslerUsbDriver=in the MSI (DriverVer $basler_driver_ver)"
     "VCRedist=$(if ($vc_redist_exe) {'bundled'} else {'NOT BUNDLED'})"
     "IDS=$(if ($ids_peak_exe -and $ids_peak_iss) {'bundled'} else {'NOT BUNDLED'})"
     "ClassicDriver=bundled (DriverVer $fx2_driver_ver)"

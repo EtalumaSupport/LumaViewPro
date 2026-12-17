@@ -383,7 +383,7 @@ def test_every_build_carries_the_committed_pair_checked_and_runs_the_step_only_t
     assert 'Invoke-Sign $fx2_cat' not in build
     assert '"ClassicDriver=bundled (DriverVer $fx2_driver_ver)"' in build
     assert 'Fx2InfPath ?>' not in package
-    driver = package[package.index('<Directory Id="Fx2DriverDir"') :]
+    driver = package[package.index('<Directory Id="DriversDir"') :]
     driver = driver[: driver.index('</InstallExecuteSequence>')]
     assert '$(var.Fx2InfPath)' in driver and '$(var.Fx2CatPath)' in driver
     assert '[INSTALLFOLDER]lvp_fx2_driver_step.exe&quot; uninstall' in driver
@@ -411,7 +411,7 @@ def test_the_msi_adds_the_driver_with_pnputil_and_no_python_step_is_built_for_th
     (inf,) = [f for f in package.iter(f'{wix}File') if f.get('Id') == 'Fx2WinUSBInf']
     assert inf.get('Source') == '$(var.Fx2InfPath)'
     folders = {d.get('Id'): d for d in package.iter(f'{wix}Directory')}
-    assert [folders['Fx2DriverDir'].get('Name'), folders['Fx2DriverSubDir'].get('Name')] == [
+    assert [folders['DriversDir'].get('Name'), folders['Fx2DriverSubDir'].get('Name')] == [
         'drivers',
         'fx2',
     ]
@@ -419,7 +419,9 @@ def test_the_msi_adds_the_driver_with_pnputil_and_no_python_step_is_built_for_th
     (scheduled,) = [
         c for c in package.iter(f'{wix}Custom') if c.get('Action') == 'InstallFx2Driver'
     ]
-    assert scheduled.get('After') == 'InstallFiles'
+    # After the files and after Basler's add, which waits on no prompt of ours
+    # (test_the_build_lays_out_baslers_driver_package.py).
+    assert scheduled.get('After') == 'InstallBaslerUsbDriver'
     assert scheduled.get('Condition') == 'NOT REMOVE="ALL"'
 
     assert 'lvp_fx2_driver_step_setup' not in spec
