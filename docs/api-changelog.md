@@ -14,5 +14,10 @@ what freezes, is the guide's ([`api-guide.md`](api-guide.md)).
 
 | Level | Version | Type | Member | Change |
 |---|---|---|---|---|
-
-(No entries yet.)
+| 331 | 4.0.0 | additive | `Notification.heading`, `Notification.interrupts` | Fields on the wire: the `outcome` event carries both, as Python reads them, so a REST client no longer composes them from `notice_level`, `title`, `kind` and `remedy`. |
+| 332 | 4.0.0 | additive | `PostProcessingAPI.with_pixels_per_um` | New: a cell-count method at a typed pixels-per-um, by the rule the windows' Pixel Ratio box uses (the words typed for a number; empty or None for each image's own scale), in-process and over REST. |
+| 333 | 4.0.0 | additive | `RunFiles.run_dir` | New field: the run's folder, as `files_written` names it (None for a run that saved nothing), so a caller holding only the files job finds the run's images. |
+| 334 | 4.0.0 | additive | `ScopeSession.set_engineering_mode`, `set_setting`, `assign_turret_objective`, `set_scale_bar_enabled`; `CameraAPI.set_auto_exposure`, `set_high_conversion_gain`, `set_line_noise_reduction`, `set_image_mode` | Each returns its read after the write (`engineering_mode`, `setting(path)`, `turret_objective(slot)`, ...), where it returned None, so a Python caller is told what a `PUT` over REST answers. |
+| 335 | 4.0.0 | additive | `WorkItem.text` | New: the work in words a person reads, its name then its seconds, percent or count left, as LumaViewPro's status line and its close show it; the `status` event's `live_work` items carry it, so a REST client no longer composes it from `name`, `elapsed_s`, `total_s`, `progress_pct` and `left`. |
+| 336 | 4.0.0 | additive | `ScopeSession.folder_to_open` | New: the folder to show a person asking to see their saves, the last save's (`last_save_folder`), else the live folder, absolute, so a window no longer joins the two itself. |
+| 337 | 4.0.0 | additive | `RuntimeState.target_well`, `TargetWell`, `PlateWell`, `NoWell`, `NoWellReason` | New: the well under where X and Y are going on a plate, its column, row and label, or `NoWell` with why there is none (`no_stage`, `target_unknown`, `no_wells`, `off_plate`), so a window drawing a plate map no longer converts the target and looks the well up itself. |

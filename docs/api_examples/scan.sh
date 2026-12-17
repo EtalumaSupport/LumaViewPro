@@ -44,12 +44,14 @@ call --json "{\"protocol\": \"$PROTOCOL\", \"channels\": [\"BF\"]}" $API/add_ste
 # scope; the job's files job ends once the run's images are on disk.
 JOB=$(call --json "{\"protocol\": \"$PROTOCOL\"}" $API/protocol_runner/start_single_scan | jq -r .id)   # 202
 FILES=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -r "$COMPLETED | .files.id")   # 200: "result" the RunOutcome
-call -H 'Prefer: wait=60' $API/jobs/$FILES | jq -c "$COMPLETED"   # 200: "result" the RunFiles, once the images are on disk
+WRITTEN=$(call -H 'Prefer: wait=60' $API/jobs/$FILES | jq -c "$COMPLETED")   # 200: "result" the RunFiles, once the images are on disk
+printf '%s\n' "$WRITTEN"
 
-# The run's folder, by its name under the live folder, and its first image.
-# An image's name is the run's to choose (on a scope with a turret it
-# carries the objective), so it is read from the listing, never built.
-RUN_DIR=$(call $API/jobs/$JOB | jq -r .progress.run_dir.name)   # 200
+# The run's folder, by its name under the live folder, as the RunFiles names
+# it, and its first image. An image's name is the run's to choose (on a scope
+# with a turret it carries the objective), so it is read from the listing,
+# never built.
+RUN_DIR=$(printf '%s\n' "$WRITTEN" | jq -r .result.run_dir.name)
 LISTING=$(call "$API/live_folder_listing?name=$RUN_DIR")   # 200: the images, the protocol, the record
 printf '%s\n' "$LISTING"
 FIRST=$(printf '%s\n' "$LISTING" | jq -r '[.[] | select(.name | endswith(".tiff"))][0].name')

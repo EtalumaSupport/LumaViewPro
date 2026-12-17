@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from _lumascope.modules.exceptions import AxisStateUnknownError
+from _lumascope.modules.lumascope_api.runtime_state import NoWell, NoWellReason
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
 from tests.settings_fixtures import complete_settings
@@ -161,10 +162,10 @@ def test_a_homing_axis_may_be_moved_but_not_recorded(unhomed_scope, centre_posts
 # ---------------------------------------------------------------------------
 
 
-def test_the_well_label_of_an_unknown_position_is_none_not_a_stale_well(unhomed_scope):
-    # '' is a plate with no wells; None is a position nobody knows. Both are
-    # omitted from the file name, and they stay distinct for the caller.
-    assert unhomed_scope.runtime_state.well_label() is None
+def test_the_target_well_of_an_unknown_position_is_its_reason_not_a_stale_well(sim_session):
+    # The last number an unhomed axis had names a well the stage may not be
+    # over; the read answers why there is no well instead.
+    assert sim_session.scope.runtime_state.target_well().well == NoWell(NoWellReason.TARGET_UNKNOWN)
 
 
 def test_a_hyperstack_states_no_position_it_does_not_have(tmp_path):

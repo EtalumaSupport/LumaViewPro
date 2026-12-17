@@ -148,8 +148,8 @@ A notice also has a level, `notice_level` (`NoticeLevel`): `warning` when its
 case can lose a run or its data, or leaves the scope unable to do what it is
 asked until someone acts; `caution` when it may slow or degrade the work;
 `none` when it only reports. A display heads a notice `Warning: <title>` or
-`Caution: <title>` at those levels, and with the title alone otherwise; in
-Python that string is the outcome's `heading`.
+`Caution: <title>` at those levels, and with the title alone otherwise; that
+string is a notification's `heading`, in Python and on REST's `outcome` event.
 
 ### Reasons and causes
 

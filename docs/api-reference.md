@@ -145,6 +145,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`MissingPart`](#MissingPart)
 - [`MotorBoardInfo`](#MotorBoardInfo)
 - [`NamespaceHealth`](#NamespaceHealth)
+- [`NoWell`](#NoWell)
 - [`Notification`](#Notification)
 - [`Objective`](#Objective)
 - [`ObjectiveQuestion`](#ObjectiveQuestion)
@@ -155,6 +156,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`PartStatus`](#PartStatus)
 - [`PlateLocation`](#PlateLocation)
 - [`PlateReach`](#PlateReach)
+- [`PlateWell`](#PlateWell)
 - [`PluginHealth`](#PluginHealth)
 - [`PluginNotLoaded`](#PluginNotLoaded)
 - [`PluginRuntimeFailure`](#PluginRuntimeFailure)
@@ -199,6 +201,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Stitch`](#Stitch)
 - [`Substitution`](#Substitution)
 - [`SupportReportSaved`](#SupportReportSaved)
+- [`TargetWell`](#TargetWell)
 - [`TilingConfig`](#TilingConfig)
 - [`TurretChanged`](#TurretChanged)
 - [`TurretSlotQuestion`](#TurretSlotQuestion)
@@ -249,6 +252,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`MetBy`](#MetBy)
 - [`Modality`](#Modality)
 - [`MotorCommandSet`](#MotorCommandSet)
+- [`NoWellReason`](#NoWellReason)
 - [`NoticeLevel`](#NoticeLevel)
 - [`OutcomeKind`](#OutcomeKind)
 - [`OutputFormat`](#OutputFormat)
@@ -419,6 +423,7 @@ Session things are its members; hardware is `scope`
 | [`discard_pending_video`](#ScopeSession.discard_pending_video) | Drop every video frame not yet written, a manual recording's and a run's. |
 | [`end_control`](#ScopeSession.end_control) | End the control session named by its id: its taker ends it, or the person at the scope. |
 | [`engineering_mode`](#ScopeSession.engineering_mode) | Whether the session runs in engineering mode, as `create` began it or `set_engineering_mode` last set it. |
+| [`folder_to_open`](#ScopeSession.folder_to_open) | The folder a person asking to see their saves is shown: the last save's, else the live folder. |
 | [`go_to_step`](#ScopeSession.go_to_step) | Go to step `step_index` of `protocol`; return once the camera holds the step's channel and the stage has arrived. |
 | [`start_go_to_step`](#ScopeSession.start_go_to_step) | Start going to step `step_index` of `protocol` (the window's click on a step). |
 | [`held_by_other`](#ScopeSession.held_by_other) | Whether the scope is held by anything but `run`, the operation a run member returned. |
@@ -898,7 +903,7 @@ writes those settings first.
 ### `ScopeSession.assign_turret_objective`
 
 ```python
-def assign_turret_objective(self, slot: int, objective_id: str) -> None
+def assign_turret_objective(self, slot: int, objective_id: str) -> str | None
 ```
 
 Marks: sets [`turret_objective`](#ScopeSession.turret_objective); enters: `guarded_write`.  
@@ -916,6 +921,10 @@ under a hold too.
 
 - `slot`: The turret slot, 1-4.
 - `objective_id`: The objective's catalog key.
+
+**Returns**
+
+The objective bound to `slot`, as `turret_objective` reads it.
 
 **Raises**
 
@@ -1612,6 +1621,23 @@ sampled more often unless the settings name an interval, and an
 autofocus whose caller does not say saves its characterization data.
 A run reads it once, when it is prepared; a still, when it is asked
 for.
+
+<a id="ScopeSession.folder_to_open"></a>
+### `ScopeSession.folder_to_open`
+
+```python
+folder_to_open: Path  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/folder_to_open`.  
+Raises nothing.
+
+The folder a person asking to see their saves is shown: the last save's, else the live folder.
+
+`last_save_folder` once anything is saved, else the `live_folder`
+setting, either made absolute. A folder that is not there (a drive
+unplugged since) is answered as it is: opening it is the window's.
 
 <a id="ScopeSession.go_to_step"></a>
 ### `ScopeSession.go_to_step`
@@ -3318,7 +3344,7 @@ The channel's settings as stored once the write is done, the lock's values and t
 ### `ScopeSession.set_engineering_mode`
 
 ```python
-def set_engineering_mode(self, enabled: bool) -> None
+def set_engineering_mode(self, enabled: bool) -> bool
 ```
 
 Marks: sets [`engineering_mode`](#ScopeSession.engineering_mode); enters: `guarded_write`.  
@@ -3332,6 +3358,10 @@ prepared keeps the mode it was prepared with.
 **Args**
 
 - `enabled`: True turns engineering mode on, False off.
+
+**Returns**
+
+Whether engineering mode is on, as `engineering_mode` reads it.
 
 **Raises**
 
@@ -3460,7 +3490,7 @@ Set `protocol`'s period and duration, in seconds; 0 for both is one scan.
 ### `ScopeSession.set_scale_bar_enabled`
 
 ```python
-def set_scale_bar_enabled(self, enabled: bool) -> None
+def set_scale_bar_enabled(self, enabled: bool) -> bool
 ```
 
 Marks: sets [`scale_bar_enabled`](#ScopeSession.scale_bar_enabled); enters: `guarded_write`.  
@@ -3476,6 +3506,10 @@ does a window that shows the bar on its live picture
 
 - `enabled`: True draws the scale bar on captured images and on a window's live picture that asks for it; False does not.
 
+**Returns**
+
+Whether captures carry the scale bar, as `scale_bar_enabled` reads it.
+
 **Raises**
 
 - `HardwareCommandRefusedError`: `'scope_held'`, a run, a diagnostic, a home or a recording holds the scope and `enabled` is not the setting now: each is captured under the setting it started with. Nothing is written.
@@ -3489,7 +3523,7 @@ does a window that shows the bar on its live picture
 ### `ScopeSession.set_setting`
 
 ```python
-def set_setting(self, path: str, value: SettingValue) -> None
+def set_setting(self, path: str, value: SettingValue) -> SettingValue
 ```
 
 Marks: sets [`setting`](#ScopeSession.setting); enters: `lane_call`, `guarded_write`.  
@@ -3517,6 +3551,10 @@ settings has a path.
 
 - `path`: The setting's dotted path, each segment a key one level down the settings.
 - `value`: The value stored, of the setting's kind and within its range.
+
+**Returns**
+
+A copy of the setting as stored, as `setting` reads it.
 
 **Raises**
 
@@ -4734,6 +4772,7 @@ The post-processing builds, each run on the post-processing lane.
 | [`preview_cell_count`](#PostProcessingAPI.preview_cell_count) | Count the cells in `image` by `method`, as `count_cells` counts each image of a folder, and answer the outlines and the counts. |
 | [`read_cell_count_image`](#PostProcessingAPI.read_cell_count_image) | The image saved at `file_path`, as `preview_cell_count` counts it. |
 | [`save_cell_count_method`](#PostProcessingAPI.save_cell_count_method) | Write `method` to `file_path` as a cell-count method file, which `load_cell_count_method` reads back. |
+| [`with_pixels_per_um`](#PostProcessingAPI.with_pixels_per_um) | `method`, counting at `pixels_per_um` pixels per um. |
 
 <a id="PostProcessingAPI.build"></a>
 ### `PostProcessingAPI.build`
@@ -5416,6 +5455,39 @@ was.
 
 - 422: [`PathRefusedError`](#PathRefusedError): [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid)
 - 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed)
+
+<a id="PostProcessingAPI.with_pixels_per_um"></a>
+### `PostProcessingAPI.with_pixels_per_um`
+
+```python
+def with_pixels_per_um(
+    self,
+    method: CellCountMethod,
+    pixels_per_um: float | str | None,
+) -> CellCountMethod
+```
+
+Route: `POST /api/v1/post_processing/with_pixels_per_um`.
+
+`method`, counting at `pixels_per_um` pixels per um.
+
+A string is read as the number it spells, as a person types it into
+a box: a whole number as an integer, so the box can show back exactly
+what was typed. An empty or blank string, like None, is no override:
+the count reads each image's own scale.
+
+**Args**
+
+- `method`: The cell-count method to change.
+- `pixels_per_um`: The pixels per um to count at: a number, the words typed for one, or None or an empty string for each image's own scale.
+
+**Raises**
+
+- `PostProcessingRefusedError`: `'method_invalid'`, a string that spells no number, a scale the count cannot use, or a `method` sent as its fields that `CellCountMethod` refuses. Nothing changes.
+
+**Outcomes by REST status**
+
+- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid)
 
 <a id="ProtocolRunner"></a>
 ## `lumascope.ProtocolRunner`
@@ -7049,7 +7121,7 @@ str: The format.
 ### `CameraAPI.set_auto_exposure`
 
 ```python
-def set_auto_exposure(self, mode: SettableAutoMode) -> None
+def set_auto_exposure(self, mode: SettableAutoMode) -> CameraAutoMode | None
 ```
 
 Marks: sets [`auto_exposure`](#CameraAPI.auto_exposure); enters: `lane_call`.  
@@ -7066,6 +7138,10 @@ never had, with nothing written.
 **Args**
 
 - `mode`: `CameraAutoMode.OFF` or `CONTINUOUS` (`'off'` or `'continuous'` on the wire).
+
+**Returns**
+
+The camera's auto-exposure mode, as `auto_exposure` reads it; None when it is not known, as with no camera connected.
 
 **Raises**
 
@@ -7349,7 +7425,7 @@ float | None: The gain in dB now in effect, which differs from the request when 
 ### `CameraAPI.set_high_conversion_gain`
 
 ```python
-def set_high_conversion_gain(self, enabled: bool) -> None
+def set_high_conversion_gain(self, enabled: bool) -> bool | None
 ```
 
 Marks: sets [`high_conversion_gain`](#CameraAPI.high_conversion_gain); enters: `lane_call`, `guarded_write`.  
@@ -7366,6 +7442,10 @@ without the mode is its state, and is saved.
 **Args**
 
 - `enabled`: True for high conversion gain, False for low.
+
+**Returns**
+
+Whether the camera's high conversion gain is on, as `high_conversion_gain` reads it.
 
 **Raises**
 
@@ -7384,7 +7464,7 @@ without the mode is its state, and is saved.
 ### `CameraAPI.set_image_mode`
 
 ```python
-def set_image_mode(self, mode: ImageMode) -> None
+def set_image_mode(self, mode: ImageMode) -> ImageMode
 ```
 
 Marks: sets [`image_mode`](#CameraAPI.image_mode); enters: `lane_call`, `guarded_write`.  
@@ -7403,6 +7483,10 @@ nothing to apply; the mode is saved and bring-up applies it.
 
 - `mode`: The image mode, the capture depth and save encoding to use.
 
+**Returns**
+
+The image mode captures are taken in, as `image_mode` reads it.
+
 **Raises**
 
 - `ArgumentRefusedError`: `'not_offered'`, `mode` is not an image mode. Nothing is applied or saved.
@@ -7420,7 +7504,7 @@ nothing to apply; the mode is saved and bring-up applies it.
 ### `CameraAPI.set_line_noise_reduction`
 
 ```python
-def set_line_noise_reduction(self, enabled: bool) -> None
+def set_line_noise_reduction(self, enabled: bool) -> bool | None
 ```
 
 Marks: sets [`line_noise_reduction`](#CameraAPI.line_noise_reduction); enters: `lane_call`, `guarded_write`.  
@@ -7434,6 +7518,10 @@ the camera took it, as `set_high_conversion_gain` is.
 **Args**
 
 - `enabled`: True to turn the filter on, False to turn it off.
+
+**Returns**
+
+Whether the camera's line-noise filter is on, as `line_noise_reduction` reads it.
 
 **Raises**
 
@@ -9861,6 +9949,7 @@ The answers for the user configuration a Lumascope acts on
 | [`remove_optics_listener`](#RuntimeState.remove_optics_listener) | Unregister an optics listener. |
 | [`stage_offset`](#RuntimeState.stage_offset) | The stage offset for coordinate transformations, from the settings. |
 | [`stage_to_plate`](#RuntimeState.stage_to_plate) | Convert a stage position (um) to a plate position (mm). |
+| [`target_well`](#RuntimeState.target_well) | The well under where the stage is going on a plate, or why there is none. |
 
 <a id="RuntimeState.add_optics_listener"></a>
 ### `RuntimeState.add_optics_listener`
@@ -10156,6 +10245,51 @@ as it is, moving X and Y and leaving Z where it is.
 
 - `ArgumentRefusedError`: `'not_a_number'`, a coordinate or an offset axis is not a finite number.
 - `CatalogNameRefusedError`: `'labware_unknown'`, `labware_id` is not a plate the catalog has.
+- `ConfigurationDefectError`: `'scope_not_composed'`, no session has bound this scope, and `labware_id` or `stage_offset` was left to the settings.
+
+**Outcomes by REST status**
+
+- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+
+<a id="RuntimeState.target_well"></a>
+### `RuntimeState.target_well`
+
+```python
+def target_well(
+    self,
+    *,
+    labware_id: str | None = None,
+    stage_offset: coord_transformations.StageOffset | None = None,
+) -> TargetWell
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/scope/runtime_state/target_well`.
+
+The well under where the stage is going on a plate, or why there is none.
+
+Where X and Y are going (`MotionAPI.target_positions`), stated on
+the plate as `stage_to_plate` states it, and the well whose center
+is within half a pitch of it. The read for a display, such as the
+ring a plate map draws: no well is answered as its reason, never
+raised. A display drawing one plate and offset passes them, so the
+well is on the plate it draws even when the selection changes
+between its reads.
+
+**Args**
+
+- `labware_id`: The plate; None for the selected plate.
+- `stage_offset`: Where the plate is mounted on the stage, in um; None for the live offset.
+
+**Returns**
+
+The well, or the first reason there is none (`TargetWell.well`).
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_a_number'`, an offset axis is not a finite number.
+- `CatalogNameRefusedError`: `'labware_unknown'`, `labware_id`, or the selected plate, is not a plate the catalog has.
 - `ConfigurationDefectError`: `'scope_not_composed'`, no session has bound this scope, and `labware_id` or `stage_offset` was left to the settings.
 
 **Outcomes by REST status**
@@ -10802,8 +10936,8 @@ take any number: their reach depends on the image's scale
 ## `lumascope.CellCountMethod`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`PostProcessingAPI.default_cell_count_method`](#PostProcessingAPI.default_cell_count_method), [`PostProcessingAPI.load_cell_count_method`](#PostProcessingAPI.load_cell_count_method).  
-Taken by: [`PostProcessingAPI.cell_count_size_scale`](#PostProcessingAPI.cell_count_size_scale), [`PostProcessingAPI.count_cells`](#PostProcessingAPI.count_cells), [`PostProcessingAPI.preview_cell_count`](#PostProcessingAPI.preview_cell_count), [`PostProcessingAPI.save_cell_count_method`](#PostProcessingAPI.save_cell_count_method), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells).
+Returned by: [`PostProcessingAPI.default_cell_count_method`](#PostProcessingAPI.default_cell_count_method), [`PostProcessingAPI.load_cell_count_method`](#PostProcessingAPI.load_cell_count_method), [`PostProcessingAPI.with_pixels_per_um`](#PostProcessingAPI.with_pixels_per_um).  
+Taken by: [`PostProcessingAPI.cell_count_size_scale`](#PostProcessingAPI.cell_count_size_scale), [`PostProcessingAPI.count_cells`](#PostProcessingAPI.count_cells), [`PostProcessingAPI.preview_cell_count`](#PostProcessingAPI.preview_cell_count), [`PostProcessingAPI.save_cell_count_method`](#PostProcessingAPI.save_cell_count_method), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.with_pixels_per_um`](#PostProcessingAPI.with_pixels_per_um).
 
 How a count finds and keeps cells, checked as it is built.
 
@@ -12016,6 +12150,18 @@ One namespace's registered plugins and their failures, read once.
 - <a id="NamespaceHealth.namespace"></a>`namespace`: `str` -- The namespace this snapshot is of: `'ui'` (the window's widget mounts, not published), `post_processing`, `live_processing` or `rest`.
 - <a id="NamespaceHealth.runtime_failures"></a>`runtime_failures`: `tuple[PluginRuntimeFailure, ...]` -- Every failure of a plugin handler in this namespace since it was created, raised or returned, oldest first; never trimmed.
 
+<a id="NoWell"></a>
+## `lumascope.NoWell`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`TargetWell.well`](#TargetWell.well).
+
+No well under where the stage is going, and why.
+
+**Fields**
+
+- <a id="NoWell.reason"></a>`reason`: `NoWellReason` -- The first `NoWellReason` there is none, in this order: `NO_STAGE`, `TARGET_UNKNOWN`, `NO_WELLS`, `OFF_PLATE`.
+
 <a id="Notification"></a>
 ## `lumascope.Notification`
 
@@ -12062,15 +12208,15 @@ them all.
 heading: str  # property
 ```
 
-Marks: in-process; reads (changes nothing).  
+Marks: reads (changes nothing).  
 Raises nothing.
 
 What a display heads it with: `Warning: <title>` or `Caution: <title>` for a notice at that level, else the title.
 
 Read, never stored: `title` stays the type's, so the repeat
 window, an operation's key and every record that names a title
-read the same string whatever the level. A wire client composes
-it from `notice_level` and `title`.
+read the same string whatever the level. It crosses the wire as a
+field of its own, so a client never composes it.
 
 <a id="Notification.interrupts"></a>
 ### `Notification.interrupts`
@@ -12079,7 +12225,7 @@ it from `notice_level` and `title`.
 interrupts: bool  # property
 ```
 
-Marks: in-process; reads (changes nothing).  
+Marks: reads (changes nothing).  
 Raises nothing.
 
 Whether a display holds the window until the person has read it.
@@ -12092,8 +12238,9 @@ WARNING or above. False for a notice at CAUTION or no level, asked
 for or not. Whether someone asked decides nothing; `shown` still
 says whether to display it at all.
 
-Read, never stored, from `kind`, `notice_level` and `remedy`,
-so a wire client composes the same answer from those fields.
+Read, never stored, from `kind`, `notice_level` and `remedy`;
+it crosses the wire as a field of its own, so a client never
+composes it.
 
 <a id="Objective"></a>
 ## `lumascope.Objective`
@@ -12417,6 +12564,20 @@ The band of plate coordinates on X or Y the stage reaches, in mm: a move outside
 
 - <a id="PlateReach.max_mm"></a>`max_mm`: `float` -- The highest plate coordinate a move takes, in mm.
 - <a id="PlateReach.min_mm"></a>`min_mm`: `float` -- The lowest plate coordinate a move takes, in mm.
+
+<a id="PlateWell"></a>
+## `lumascope.PlateWell`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`TargetWell.well`](#TargetWell.well).
+
+One well of a plate.
+
+**Fields**
+
+- <a id="PlateWell.column"></a>`column`: `int` -- The well's column, from 0 at the plate's left, as `Labware.well_index` counts it.
+- <a id="PlateWell.label"></a>`label`: `str` -- The well's name, as a saved file records it, such as `'A1'`.
+- <a id="PlateWell.row"></a>`row`: `int` -- The well's row, from 0 at the plate's top.
 
 <a id="PluginHealth"></a>
 ## `lumascope.PluginHealth`
@@ -13093,6 +13254,7 @@ The run's batch's own account, read when it completed.
 
 - <a id="RunFiles.not_written"></a>`not_written`: `int` -- How many images the run captured that are not on disk.
 - <a id="RunFiles.not_written_reason"></a>`not_written_reason`: `str | None` -- Why some are not on disk, as a reason code: `write_batch_abandoned` (a recovery or a shutdown gave up on some writes), `write_batch_not_taken` (the writer never took some), or the first of `write_batch_save_failed`, `write_batch_disk_full` and `write_batch_video_unfinished` to happen. None when none is missing.
+- <a id="RunFiles.run_dir"></a>`run_dir`: `Path | None` -- The run's folder, as its `files_written` names it; None for a run that saved nothing.
 - <a id="RunFiles.status"></a>`status`: `FilesOutcome` -- `WRITTEN` when every image the run captured is on disk, `INCOMPLETE` when some are not.
 - <a id="RunFiles.written"></a>`written`: `int` -- How many of the run's images landed on disk.
 
@@ -13611,7 +13773,7 @@ A distance the stage moves on X and Y, in micrometers.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`RuntimeState.stage_offset`](#RuntimeState.stage_offset).  
-Taken by: [`MotionAPI.plate_reach`](#MotionAPI.plate_reach), [`RuntimeState.plate_to_stage`](#RuntimeState.plate_to_stage), [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate).
+Taken by: [`MotionAPI.plate_reach`](#MotionAPI.plate_reach), [`RuntimeState.plate_to_stage`](#RuntimeState.plate_to_stage), [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate), [`RuntimeState.target_well`](#RuntimeState.target_well).
 
 Where the plate is mounted on the stage, in um: the offset the two conversions apply.
 
@@ -13828,6 +13990,22 @@ Marks: reads (changes nothing).
 Raises nothing.
 
 The title the saved report's notice is shown under.
+
+<a id="TargetWell"></a>
+## `lumascope.TargetWell`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`RuntimeState.target_well`](#RuntimeState.target_well).
+
+The well under where the stage is going, or why there is none (`RuntimeState.target_well`).
+
+The state a display shows, read with no catch, as `FramePointPlate`
+is: no well is answered as the reason, never a bare None. One field,
+so a well and a reason cannot both be held.
+
+**Fields**
+
+- <a id="TargetWell.well"></a>`well`: `PlateWell | NoWell` -- The `PlateWell`, or `NoWell` with the reason there is none.
 
 <a id="TilingConfig"></a>
 ## `lumascope.TilingConfig`
@@ -14094,6 +14272,10 @@ Held in: [`LiveWork.work`](#LiveWork.work).
 
 One piece of work the session is still doing.
 
+| Member | Summary |
+|---|---|
+| [`text`](#WorkItem.text) | The work in words a person reads: its name, then its seconds, percent or count left. |
+
 **Fields**
 
 - <a id="WorkItem.discardable"></a>`discardable`: `bool = False` -- True when `ScopeSession.discard_pending_video` drops what this work has left; a host offers that discard only while some item says so.
@@ -14104,6 +14286,25 @@ One piece of work the session is still doing.
 - <a id="WorkItem.progress_pct"></a>`progress_pct`: `float | None = None` -- How far a build has got, as its own progress last said; None before it has said, or for work that reports none.
 - <a id="WorkItem.stuck_write"></a>`stuck_write`: `str | None = None` -- The write in flight, named for a person, once it is stuck rather than slow: from the moment a new run would be refused `'files_writing_stalled'` for it, never before. Only a run's images (`RUN_FILES`) are ever stuck; None while their writes make progress, and for all other work.
 - <a id="WorkItem.total_s"></a>`total_s`: `float | None = None` -- How long that recording records, when it has a length (a run's video step); None otherwise.
+
+<a id="WorkItem.text"></a>
+### `WorkItem.text`
+
+```python
+text: str  # property
+```
+
+Marks: reads (changes nothing).  
+Raises nothing.
+
+The work in words a person reads: its name, then its seconds, percent or count left.
+
+`Recording (12.3s)`, or `(12.3s of 30s)` when it has a length;
+else `(40%)` from its progress; else `(12 left)`; else the name
+alone. Its figures are unpadded, so a count changing moves only
+what comes after it. Read, never stored; it crosses the wire as a
+field of its own, so every window, a REST client's too, shows the
+same words.
 
 <a id="ZProject"></a>
 ## `lumascope.ZProject`
@@ -14407,7 +14608,7 @@ Which host a call came through.
 <a id="CameraAutoMode"></a>
 ### `lumascope.CameraAutoMode`
 
-Returned by: [`CameraAPI.auto_exposure`](#CameraAPI.auto_exposure), [`CameraAPI.auto_gain`](#CameraAPI.auto_gain).  
+Returned by: [`CameraAPI.auto_exposure`](#CameraAPI.auto_exposure), [`CameraAPI.auto_gain`](#CameraAPI.auto_gain), [`CameraAPI.set_auto_exposure`](#CameraAPI.set_auto_exposure).  
 Taken by: [`CameraAPI.set_auto_exposure`](#CameraAPI.set_auto_exposure), [`CameraAPI.set_auto_gain`](#CameraAPI.set_auto_gain).
 
 What one of the camera's auto loops is doing, as the camera reports it.
@@ -14596,7 +14797,7 @@ Which rung of the identity resolver answered.
 <a id="ImageMode"></a>
 ### `lumascope.ImageMode`
 
-Returned by: [`CameraAPI.image_mode`](#CameraAPI.image_mode).  
+Returned by: [`CameraAPI.image_mode`](#CameraAPI.image_mode), [`CameraAPI.set_image_mode`](#CameraAPI.set_image_mode).  
 Taken by: [`CameraAPI.set_image_mode`](#CameraAPI.set_image_mode).
 
 The image mode captures are taken and saved in.
@@ -14735,6 +14936,25 @@ with no text command channel (the TMCM-6110, which speaks binary
 datagrams), or no board connected, answers None.
 
 - `text`
+
+<a id="NoWellReason"></a>
+### `lumascope.NoWellReason`
+
+Held in: [`NoWell.reason`](#NoWell.reason).
+
+Why no well is under where the stage is going (`NoWell.reason`).
+
+`NO_STAGE`: no motor controller answers for X and Y: the scope has
+no X or Y, its motor board did not come up, or the scope has shut down.
+`TARGET_UNKNOWN`: X or Y does not know its position, homing or lost,
+so it has no target. `NO_WELLS`: the plate has no wells (the Blank
+plate). `OFF_PLATE`: the target is more than half a pitch beyond the
+plate's outer well centers.
+
+- `no_stage`
+- `target_unknown`
+- `no_wells`
+- `off_plate`
 
 <a id="NoticeLevel"></a>
 ### `lumascope.NoticeLevel`
@@ -17706,6 +17926,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/end_control` | [`ScopeSession.end_control`](#ScopeSession.end_control) |
 | `GET` | `/api/v1/engineering_mode` | [`ScopeSession.engineering_mode`](#ScopeSession.engineering_mode) |
 | `PUT` | `/api/v1/engineering_mode` | [`ScopeSession.set_engineering_mode`](#ScopeSession.set_engineering_mode) |
+| `GET` | `/api/v1/folder_to_open` | [`ScopeSession.folder_to_open`](#ScopeSession.folder_to_open) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/channel_settings` | [`Protocol.channel_settings`](#Protocol.channel_settings) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/duration_s` | [`Protocol.duration_s`](#Protocol.duration_s) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/file_name_prefix` | [`Protocol.file_name_prefix`](#Protocol.file_name_prefix) |
@@ -17751,6 +17972,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/post_processing/start_build` | [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build) |
 | `POST` | `/api/v1/post_processing/start_count_cells` | [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells) |
 | `POST` | `/api/v1/post_processing/start_enhance` | [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance) |
+| `POST` | `/api/v1/post_processing/with_pixels_per_um` | [`PostProcessingAPI.with_pixels_per_um`](#PostProcessingAPI.with_pixels_per_um) |
 | `POST` | `/api/v1/protocol_runner/start_autofocus` | [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus) |
 | `POST` | `/api/v1/protocol_runner/start_autofocus_all_steps` | [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps) |
 | `POST` | `/api/v1/protocol_runner/start_composite` | [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite) |
@@ -17859,6 +18081,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/scope/runtime_state/plate_to_stage` | [`RuntimeState.plate_to_stage`](#RuntimeState.plate_to_stage) |
 | `GET` | `/api/v1/scope/runtime_state/stage_offset` | [`RuntimeState.stage_offset`](#RuntimeState.stage_offset) |
 | `GET` | `/api/v1/scope/runtime_state/stage_to_plate` | [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate) |
+| `GET` | `/api/v1/scope/runtime_state/target_well` | [`RuntimeState.target_well`](#RuntimeState.target_well) |
 | `POST` | `/api/v1/scope/simulation/clear` | [`SimulationAPI.clear`](#SimulationAPI.clear) |
 | `POST` | `/api/v1/scope/simulation/drop_replies` | [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies) |
 | `GET` | `/api/v1/scope/simulation/injected` | [`SimulationAPI.injected`](#SimulationAPI.injected) |

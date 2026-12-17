@@ -272,9 +272,13 @@ from _lumascope.modules.lumascope_api.protocols import (
 )
 from _lumascope.modules.lumascope_api.runtime_state import (
     FramePointPlate,
+    NoWell,
+    NoWellReason,
     OpticsChanged,
     OpticsStatus,
+    PlateWell,
     RuntimeState,
+    TargetWell,
 )
 from _lumascope.modules.lumascope_api.simulation import (
     CameraWriteAnswer,
@@ -609,6 +613,8 @@ __all__ = [
     'MoveWaitExpiredError',
     'NamespaceHealth',
     'NoSavedFocusError',
+    'NoWell',
+    'NoWellReason',
     'NoWireFormError',
     'Notice',
     'NoticeLevel',
@@ -632,6 +638,7 @@ __all__ = [
     'PlateAxis',
     'PlateLocation',
     'PlateReach',
+    'PlateWell',
     'PluginError',
     'PluginHealth',
     'PluginNotLoaded',
@@ -727,6 +734,7 @@ __all__ = [
     'SupportReportKind',
     'SupportReportNotSavedError',
     'SupportReportSaved',
+    'TargetWell',
     'TilingConfig',
     'TimestampSource',
     'Trendline',

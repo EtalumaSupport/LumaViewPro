@@ -2636,7 +2636,7 @@ class CameraAPI:
             self._report_refused_write(not_rearmed)
 
     @api(sets='auto_exposure', admitted_by=(Admission.LANE_CALL,))
-    def set_auto_exposure(self, mode: SettableAutoMode) -> None:
+    def set_auto_exposure(self, mode: SettableAutoMode) -> CameraAutoMode | None:
         """Put the camera's auto-exposure in ``mode``, and wait for it.
 
         One command on the camera's lane, waited for; a write the camera
@@ -2648,6 +2648,10 @@ class CameraAPI:
         Args:
             mode: ``CameraAutoMode.OFF`` or ``CONTINUOUS`` (``'off'`` or
                 ``'continuous'`` on the wire).
+
+        Returns:
+            The camera's auto-exposure mode, as ``auto_exposure`` reads it;
+            None when it is not known, as with no camera connected.
 
         Raises:
             ArgumentRefusedError: ``'not_offered'``, for any other
@@ -2664,13 +2668,14 @@ class CameraAPI:
                 or one removed during the write; turning it off is satisfied
                 either way.
         """
-        return self._dispatch_camera(
+        self._dispatch_camera(
             self._no_channels_write(self._set_auto_exposure_impl),
             'set_auto_exposure',
             args=(mode,),
             timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
             satisfied_when_absent=(None if mode == CameraAutoMode.OFF else _REFUSED_WHEN_ABSENT),
         )
+        return self.auto_exposure
 
     def _set_auto_exposure_impl(self, mode: CameraAutoMode) -> None:
         """Put automatic exposure adjustment in ``mode``.
@@ -2746,7 +2751,7 @@ class CameraAPI:
 
     @api(sets='high_conversion_gain', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def set_high_conversion_gain(self, enabled: bool) -> None:
+    def set_high_conversion_gain(self, enabled: bool) -> bool | None:
         """Turn the camera's high conversion gain on or off, then save it.
 
         High conversion gain lowers the sensor's read-noise floor at the cost
@@ -2757,6 +2762,10 @@ class CameraAPI:
 
         Args:
             enabled: True for high conversion gain, False for low.
+
+        Returns:
+            Whether the camera's high conversion gain is on, as
+            ``high_conversion_gain`` reads it.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -2781,10 +2790,11 @@ class CameraAPI:
             args=(enabled,),
             timeout_s=self._CAMERA_GEOMETRY_TIMEOUT_S,
         )
+        return self.high_conversion_gain
 
     @api(sets='line_noise_reduction', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def set_line_noise_reduction(self, enabled: bool) -> None:
+    def set_line_noise_reduction(self, enabled: bool) -> bool | None:
         """Turn the camera's line-noise filter on or off, then save it.
 
         The one writer of ``camera.line_noise_reduction``, saved only once
@@ -2792,6 +2802,10 @@ class CameraAPI:
 
         Args:
             enabled: True to turn the filter on, False to turn it off.
+
+        Returns:
+            Whether the camera's line-noise filter is on, as
+            ``line_noise_reduction`` reads it.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -2816,10 +2830,11 @@ class CameraAPI:
             args=(enabled,),
             timeout_s=self._CAMERA_GEOMETRY_TIMEOUT_S,
         )
+        return self.line_noise_reduction
 
     @api(sets='image_mode', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def set_image_mode(self, mode: ImageMode) -> None:
+    def set_image_mode(self, mode: ImageMode) -> ImageMode:
         """Capture in ``mode``: apply the camera format it needs, then save it.
 
         The one writer of ``image_mode`` for every host. The mode names a
@@ -2831,6 +2846,9 @@ class CameraAPI:
 
         Args:
             mode: The image mode, the capture depth and save encoding to use.
+
+        Returns:
+            The image mode captures are taken in, as ``image_mode`` reads it.
 
         Raises:
             ArgumentRefusedError: ``'not_offered'``, ``mode`` is not an image
@@ -2855,7 +2873,7 @@ class CameraAPI:
         )
         if target is None:
             self._scope._store_settings({'image_mode': mode})
-            return
+            return self.image_mode
         self._dispatch_camera(
             self._saved_after(self._set_pixel_format_impl, {'image_mode': mode}),
             'set_image_mode',
@@ -2863,6 +2881,7 @@ class CameraAPI:
             timeout_s=self._CAMERA_GEOMETRY_TIMEOUT_S,
             falsifies_recording=True,
         )
+        return self.image_mode
 
     @api(sets='binning', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write

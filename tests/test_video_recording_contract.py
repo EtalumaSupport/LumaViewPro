@@ -1426,6 +1426,37 @@ class TestTheCamerasOwnLossesAreCounted:
             'a recording with gaps was told every frame was kept'
         )
 
+    @staticmethod
+    def _record_from_start(tmp_path, frames, *, fps):
+        """Deliver (seconds from the start, FrameID) pairs, in order, to a take begun at the clock's now."""
+        engine, _writer, clock, _ = make_engine(tmp_path)
+        engine.start(lambda: (make_config(tmp_path, fps=fps, duration_s=60), None))
+        start = clock()
+        for offset_s, frame_id in frames:
+            image = FrameFeed().frame(start + offset_s)[0]
+            engine.ingest_frame(image, start + offset_s, {'FrameID': frame_id}, fact=None)
+        engine.stop('stopped')
+        assert engine.wait_for_drain(timeout=5)
+        return engine.result()
+
+    def test_a_frame_lost_before_the_start_is_not_lost_from_the_recording(self, tmp_path):
+        # A take the simulator reported after a still: four frames taken
+        # before Record arrive after it, 609 lost among them; 613 on are unbroken.
+        before = [(-0.234, 608), (-0.184, 610), (-0.159, 611), (-0.003, 612)]
+        taken = [(0.022 + 0.025 * k, 613 + k) for k in range(124)]
+        result = self._record_from_start(tmp_path, before + taken, fps=None)
+        assert result.frames_selected == 124
+        assert result.frames_lost_at_camera == 0
+        assert result.kept_every_frame()
+
+    def test_a_frame_lost_after_the_start_before_a_rates_first_slot_is_counted(self, tmp_path):
+        # At 10 fps the first slot is 0.1 s after the start; the camera's
+        # 101, due at 0.0375 s, was taken from the start on and never came.
+        frames = [(0.025, 100), (0.05, 102), (0.075, 103)]
+        frames += [(0.1 + 0.025 * k, 104 + k) for k in range(20)]
+        result = self._record_from_start(tmp_path, frames, fps=10)
+        assert result.frames_lost_at_camera == 1
+
     def test_frames_the_cadence_passes_over_are_no_loss(self, tmp_path):
         result = self._record(
             tmp_path, lambda engine, clock: _deliver(engine, clock, 20, first_id=0), fps=5

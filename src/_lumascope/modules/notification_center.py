@@ -392,15 +392,15 @@ class Notification:
     # orders two notifications within this one.
     wall_time: datetime = field(default_factory=wall_time.now)
 
-    @api(in_process=True)
+    @api
     @property
     def heading(self) -> str:
         """What a display heads it with: ``Warning: <title>`` or ``Caution: <title>`` for a notice at that level, else the title.
 
         Read, never stored: ``title`` stays the type's, so the repeat
         window, an operation's key and every record that names a title
-        read the same string whatever the level. A wire client composes
-        it from ``notice_level`` and ``title``.
+        read the same string whatever the level. It crosses the wire as a
+        field of its own, so a client never composes it.
 
         Raises:
             Nothing.
@@ -409,7 +409,7 @@ class Notification:
             return f'{self.notice_level.value.capitalize()}: {self.title}'
         return self.title
 
-    @api(in_process=True)
+    @api
     @property
     def interrupts(self) -> bool:
         """Whether a display holds the window until the person has read it.
@@ -422,8 +422,9 @@ class Notification:
         for or not. Whether someone asked decides nothing; ``shown`` still
         says whether to display it at all.
 
-        Read, never stored, from ``kind``, ``notice_level`` and ``remedy``,
-        so a wire client composes the same answer from those fields.
+        Read, never stored, from ``kind``, ``notice_level`` and ``remedy``;
+        it crosses the wire as a field of its own, so a client never
+        composes it.
 
         Raises:
             Nothing.

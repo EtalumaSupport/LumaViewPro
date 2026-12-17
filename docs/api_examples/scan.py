@@ -49,7 +49,7 @@ def main():
         # them, so the files are their own wait.
         outcome = started.result(timeout=120)
         files = started.files.result(timeout=60)
-        run_dir = started.progress().run_dir
+        run_dir = files.run_dir
         print(f'Ended: {outcome.status} ({outcome.reason}) -- {outcome.message}')
         print(f'Captured {outcome.captures.captured} of {outcome.captures.asked}')
         print(f'Images written: {files.written}, in {run_dir}')

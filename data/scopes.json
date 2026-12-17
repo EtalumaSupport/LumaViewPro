@@ -16,39 +16,6 @@
         "Red": {"led_address": 2, "stock_key": "Ex589"}
     },
     "Models": {
-        "Lumi": {
-            "Focus": true,
-            "XYStage": false,
-            "Turret": false,
-            "LEDBoard": "EL-0940",
-            "MotorBoard": "EL-0940",
-            "Layers": [
-                {
-                    "key_name": "BF",
-                    "display_name": "Brightfield",
-                    "led_channel": 3,
-                    "excitation_nm": null
-                },
-                {
-                    "key_name": "PC",
-                    "display_name": "Phase Contrast",
-                    "led_channel": 4,
-                    "excitation_nm": null
-                },
-                {
-                    "key_name": "DF",
-                    "display_name": "Darkfield",
-                    "led_channel": 5,
-                    "excitation_nm": null
-                },
-                {
-                    "key_name": "Lumi",
-                    "display_name": "Luminescence",
-                    "led_channel": null,
-                    "excitation_nm": null
-                }
-            ]
-        },
         "LS820": {
             "Focus": true,
             "XYStage": false,
@@ -232,6 +199,89 @@
                 }
             ]
         },
+        "Lumi": {
+            "Focus": true,
+            "XYStage": false,
+            "Turret": false,
+            "LEDBoard": "EL-0940",
+            "MotorBoard": "EL-0940",
+            "Layers": [
+                {
+                    "key_name": "BF",
+                    "display_name": "Brightfield",
+                    "led_channel": 3,
+                    "excitation_nm": null
+                },
+                {
+                    "key_name": "PC",
+                    "display_name": "Phase Contrast",
+                    "led_channel": 4,
+                    "excitation_nm": null
+                },
+                {
+                    "key_name": "DF",
+                    "display_name": "Darkfield",
+                    "led_channel": 5,
+                    "excitation_nm": null
+                },
+                {
+                    "key_name": "Lumi",
+                    "display_name": "Luminescence",
+                    "led_channel": null,
+                    "excitation_nm": null
+                }
+            ]
+        },
+        "LS460": {
+            "Focus": false,
+            "XYStage": false,
+            "Turret": false,
+            "LEDBoard": "FX2",
+            "Optics": {
+                "LensFocalLength": 32.3,
+                "PixelSize": 2.2
+            },
+            "MaxFrame": {
+                "width": 1700,
+                "height": 1700
+            },
+            "Layers": [
+                {
+                    "key_name": "BF",
+                    "display_name": "BF-Phase",
+                    "led_channel": 3,
+                    "excitation_nm": null
+                }
+            ]
+        },
+        "LS560": {
+            "Focus": false,
+            "XYStage": false,
+            "Turret": false,
+            "LEDBoard": "FX2",
+            "Optics": {
+                "LensFocalLength": 32.3,
+                "PixelSize": 2.2
+            },
+            "MaxFrame": {
+                "width": 1700,
+                "height": 1700
+            },
+            "Layers": [
+                {
+                    "key_name": "BF",
+                    "display_name": "BF-Phase",
+                    "led_channel": 3,
+                    "excitation_nm": null
+                },
+                {
+                    "key_name": "Ex488",
+                    "led_channel": 1,
+                    "excitation_nm": 488
+                }
+            ],
+            "Filterset": "488"
+        },
         "LS620": {
             "Focus": false,
             "XYStage": false,
@@ -300,56 +350,6 @@
                 }
             ],
             "Filterset": "405/488/589"
-        },
-        "LS560": {
-            "Focus": false,
-            "XYStage": false,
-            "Turret": false,
-            "LEDBoard": "FX2",
-            "Optics": {
-                "LensFocalLength": 32.3,
-                "PixelSize": 2.2
-            },
-            "MaxFrame": {
-                "width": 1700,
-                "height": 1700
-            },
-            "Layers": [
-                {
-                    "key_name": "BF",
-                    "display_name": "BF-Phase",
-                    "led_channel": 3,
-                    "excitation_nm": null
-                },
-                {
-                    "key_name": "Ex488",
-                    "led_channel": 1,
-                    "excitation_nm": 488
-                }
-            ],
-            "Filterset": "488"
-        },
-        "LS460": {
-            "Focus": false,
-            "XYStage": false,
-            "Turret": false,
-            "LEDBoard": "FX2",
-            "Optics": {
-                "LensFocalLength": 32.3,
-                "PixelSize": 2.2
-            },
-            "MaxFrame": {
-                "width": 1700,
-                "height": 1700
-            },
-            "Layers": [
-                {
-                    "key_name": "BF",
-                    "display_name": "BF-Phase",
-                    "led_channel": 3,
-                    "excitation_nm": null
-                }
-            ]
         }
     }
 }

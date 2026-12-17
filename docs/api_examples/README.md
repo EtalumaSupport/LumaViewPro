@@ -8,7 +8,8 @@ and four of them in a third:
 - `<task>.sh` -- the same task over REST, with `curl`, against a simulated
   server running on a copy of LumaViewPro's `data/`.
 - `<task>.m` -- the same task over REST from MATLAB, against the same
-  server ([matlab.md](../guide/matlab.md)).
+  server, each request sent through [`lvp.m`](lvp.m), the helper class
+  beside it ([matlab.md](../guide/matlab.md)).
 
 | Task | Python | REST | MATLAB |
 |---|---|---|---|
@@ -22,14 +23,17 @@ and four of them in a third:
 | A saved z-stack and its maximum projection | [`z_stack_saved.py`](z_stack_saved.py) | [`z_stack_saved.sh`](z_stack_saved.sh) | |
 | Refusals, one of each cause | [`refusals_and_faults.py`](refusals_and_faults.py) | [`refusals_and_faults.sh`](refusals_and_faults.sh) | [`refusals_and_faults.m`](refusals_and_faults.m) |
 | Taking the control session | [`control_session.py`](control_session.py) | [`control_session.sh`](control_session.sh) | |
+| The live view in a figure, for framing and focusing by eye | | | [`live_view.m`](live_view.m) |
 | A program with a window: live view, the stage and focus moved, a still, a scan and its Stop, every notice, a clean close | [`window/window.py`](window/window.py) | | |
 
 The window is Python alone: a REST client draws its own window from the
-same routes the other twins call. How any window drives LumaViewPro, in any
+same routes the other twins call. The live view in a figure is MATLAB's
+alone, since a Python program shows frames as the window does and `curl`
+has no figure to show them in. It changes nothing on the scope. How any window drives LumaViewPro, in any
 toolkit, is [window.md](../guide/window.md).
 
 The examples are written for the shipped model, the LS850, and run as the
-model your settings name. `first_still` and `still_as_array` run on every
+model your settings name. `first_still`, `still_as_array` and `live_view` run on every
 model. `channel_settings`, `scan`, `listen`, `stop_a_run`, `z_stack_saved`,
 `control_session` and the window's scan move to well B2, so they need an XY stage and a well
 plate; a scope without them refuses the move.
@@ -127,17 +131,22 @@ MATLAB R2016b or later; it uses MATLAB's own `matlab.net.http`, and
 1. Start the simulated server on a copy of `data/`, as step 1 of [Running a
    REST example](#running-a-rest-example) says. An installed LumaViewPro has
    no such command: it needs the source.
-2. In MATLAB, change to a folder you can write to (`first_still.m` and
-   `scan.m` download an image into it), and run the example by its path:
+2. In MATLAB, make the LumaViewPro folder the current folder: choose it in
+   the Current Folder bar, or `cd` to its full path (`pwd` in a terminal in
+   that folder prints it). Run the example by its path from there:
 
    ```
-   run('<LumaViewPro folder>/docs/api_examples/first_still.m')
+   run('docs/api_examples/first_still.m')
    ```
 
+   `run` runs it in its own folder, where it finds `lvp.m`; `first_still.m`
+   and `scan.m` save the image they download there, beside themselves.
 3. Compare what it prints with the printout at the top of its file. A file's
    number, a run's folder and a pixel value vary; the lines do not.
 
 An example stops at the first answer it does not expect, with the problem it
 was answered printed. A server on another port is named with `LVP_PORT`, set
-before running it: `setenv('LVP_PORT', '8001')`. Restart the server after
-`refusals_and_faults.m`, which pulls the simulated camera's cable.
+before running it: `setenv('LVP_PORT', '8001')`. Run `refusals_and_faults.m`
+last: it pulls the simulated camera's cable, and the others need the server
+restarted after it. A program of your own sends its requests the same way,
+with a copy of `lvp.m` in its folder.

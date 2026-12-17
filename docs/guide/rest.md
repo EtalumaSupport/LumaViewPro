@@ -7,7 +7,8 @@ from its source ([Serving it](#serving-it)). `GET /api` answers
 the versions served, and `GET /api/v1/app_version` the LumaViewPro version
 behind them. The OpenAPI 3.1 description of every route is at
 `/api/v1/openapi.json`, with an interactive reference at `/docs`, served
-whole by the server, so it works with no internet. Each route's
+whole by the server, so it works with no internet; the bare address, `/`,
+redirects to it. Each route's
 description lists the refusals and faults its member declares, under the
 status each answers.
 
@@ -426,11 +427,12 @@ Every job's end is a
 following. A run's `files` job ends with its own, so
 match a `job_ended` by its `id`. Every notice, and every outcome nobody asked
 for, is an `outcome` event (a model set for the next start among them), its
-words a `title` and a `detail` as a problem's are. A window holds until the
-person has read it an outcome whose `kind` is a fault or a refusal, a notice
-whose `notice_level` is `warning`, one that carries a `remedy`, and an
-unclassified report; the rest it may show and let pass (in-process this is
-`Notification.interrupts`, [python.md](python.md)). A
+words a `title` and a `detail` as a problem's are, headed by its `heading`
+(`Warning: <title>`, `Caution: <title>` or the title). A window holds until
+the person has read an outcome whose `interrupts` is true (a fault or a
+refusal, a notice whose `notice_level` is `warning`, one that carries a
+`remedy`, and an unclassified report); the rest it may show and let pass
+([python.md](python.md)). A
 refusal or fault that answered a call is not, its asker having had it, and
 neither is a notice that ended a REST client's job (a move stopped by its
 `POST /api/v1/jobs/<id>/stop`, `'stopped'`): it reaches the stream as that job's
@@ -469,9 +471,9 @@ the top of the picture, as LumaViewPro's window and its saved files have it.
 - `GET /api/v1/live_folder_listing?name=<folder>` -- what a folder in the live
   folder holds, one level, each entry by its full name. A download sends that
   name percent-encoded, its `/` kept as `/`: a protocol's file name can put a
-  space, `#` or `%` in it (`curl` needs `%20` for a space). A run's folder is its job's `progress.run_dir`
-  ([`RunProgress`](../api-reference.md#RunProgress)), there from the run's
-  start, so list it once the run's `files` job has ended.
+  space, `#` or `%` in it (`curl` needs `%20` for a space). A run's folder is its `files` job's
+  `result.run_dir` ([`RunFiles`](../api-reference.md#RunFiles)), so list it once
+  that job has ended; its job's `progress.run_dir` names it from the run's start.
 - `GET /api/v1/files/<name>` -- a file in the live folder, as an attachment; a
   `Range` request resumes a large download.
 - `PUT /api/v1/files/<name>` -- a new file in the live folder, answered `201`

@@ -31,7 +31,7 @@ from _lumascope.lib.lumascope_error import NoticeLevel
 from _lumascope.modules.exceptions import RefusalCause
 from _lumascope.modules.notification_center import Outcome, OutcomeKind
 from _lumascope.modules.operation import Operation
-from _lumascope.modules.wire_encoding import WireMember, WireParameter
+from _lumascope.modules.wire_encoding import NONE_KIND, WireMember, WireParameter, kinds
 
 # The Python type a JSON value of each scalar name is checked as.
 _SCALARS: dict[str, type] = {
@@ -268,34 +268,26 @@ def _paired_read(owner: type, setter: WireMember, by_name: dict[str, WireMember]
     parameters = {p.name: p for p in setter.parameters}
     for key in read.parameters:
         given = parameters.pop(key.name, None)
-        if given is None or _kinds(given.alternatives) != _kinds(key.alternatives):
+        if given is None or kinds(given.alternatives) != kinds(key.alternatives):
             raise TypeError(f'{where}, whose key {key.name!r} the setter does not take alike')
-    answered = _kinds(read.returns) - {_NONE}
+    answered = kinds(read.returns) - {NONE_KIND}
     written = list(parameters.values())
-    if len(written) == 1 and _kinds(written[0].alternatives) - {_NONE} == answered:
+    if len(written) == 1 and kinds(written[0].alternatives) - {NONE_KIND} == answered:
         return read
     records = [a for a in read.returns if a.form == wire_encoding.RECORD]
     record = records[0] if len(records) == 1 else None
     if (
         record is not None
-        and answered == _kinds((record,))
+        and answered == kinds((record,))
         and [p.name for p in written] == [f for f, _ in record.fields]
         and all(
-            _kinds(p.alternatives) <= _kinds(alts) <= _kinds(p.alternatives) | {_NONE}
+            kinds(p.alternatives) <= kinds(alts) <= kinds(p.alternatives) | {NONE_KIND}
             for p, (_, alts) in zip(written, record.fields, strict=True)
         )
     ):
         return read
     answers = sorted(name for _, name, _ in answered)
     raise TypeError(f'{where}, which answers {answers}, not what the setter writes')
-
-
-_NONE = (wire_encoding.SCALAR, 'None', None)
-
-
-def _kinds(alternatives: typing.Iterable[object]) -> set[tuple[str, str, type | None]]:
-    """What each alternative is, sent or answered, by its form, its name and its class."""
-    return {(a.form, a.name, a.cls) for a in alternatives}
 
 
 def _body(

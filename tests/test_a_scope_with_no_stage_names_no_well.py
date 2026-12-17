@@ -14,6 +14,7 @@ LS850 (X, Y and Z) as the control.
 
 import tifffile
 
+from _lumascope.modules.lumascope_api.runtime_state import NoWell, NoWellReason
 from _lumascope.modules.notification_center import Severity
 from tests.test_manual_capture_member import (
     _files,
@@ -39,10 +40,10 @@ def _description(path):
 
 
 class TestAZOnlyScope:
-    def test_the_well_label_is_none(self, tmp_path):
+    def test_the_target_well_is_no_stage(self, tmp_path):
         with _session(tmp_path, 'LS820') as session:
             assert not session.scope.capabilities.has_xy_stage
-            assert session.scope.runtime_state.well_label() is None
+            assert session.scope.runtime_state.target_well().well == NoWell(NoWellReason.NO_STAGE)
 
     def test_a_still_is_saved_without_a_well_and_says_nothing(self, tmp_path, centre_posts):
         with _session(tmp_path, 'LS820') as session:

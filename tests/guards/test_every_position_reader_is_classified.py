@@ -58,7 +58,7 @@ CLASSIFIED = {
     'src/_lumascope/modules/lumascope_api/_lumascope.py::Lumascope.__init__._sim_sensor_inputs': DISPLAYS,
     'src/_lumascope/modules/lumascope_api/protocols.py::ProtocolsAPI.focus_z_um': SAVES,
     'src/_lumascope/modules/lumascope_api/runtime_state.py::RuntimeState._frame_point_location': DISPLAYS,
-    'src/_lumascope/modules/lumascope_api/runtime_state.py::RuntimeState.well_label': CAPTURE_METADATA,
+    'src/_lumascope/modules/lumascope_api/runtime_state.py::RuntimeState.target_well': DISPLAYS,
     'src/_lumascope/modules/recording_frames.py::frame_fact': CAPTURE_METADATA,
     'src/_lumascope/modules/scope_session.py::ScopeSession.get_sequenced_capture_config': FEEDS_A_REFUSING_API,
     'src/_lumascope/modules/scope_session.py::ScopeSession.status_at_edge': DISPLAYS,

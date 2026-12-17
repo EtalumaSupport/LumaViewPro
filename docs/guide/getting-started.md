@@ -89,8 +89,19 @@ not run there.
 
 On macOS, this and every later command may first print two lines beginning
 `objc[...]: Class AVFFrameReceiver` and `objc[...]: Class AVFAudioReceiver`,
-`is implemented in both`: they come from two of the installed packages and do
-no harm.
+`is implemented in both`, ending `This may cause spurious casting failures and
+mysterious crashes`; starting LumaViewPro's window prints about seventeen more,
+`Class SDLApplication`, `Class SDLWindow`, `Class METAL_RenderData` and the
+like. They are noise: no failure has been seen from them. macOS warns
+when two loaded libraries define the same class, and OpenCV (image
+processing) carries its own copy of FFmpeg, and with it SDL, beside PyAV's
+FFmpeg (writing recordings as MP4) and Kivy's SDL (the window). The first
+two classes are FFmpeg's capture of a camera or microphone on the Mac, which
+LumaViewPro never uses: its cameras are read through their own SDKs. The SDL
+ones are OpenCV's copy of what draws a window, which OpenCV never opens:
+Kivy draws LumaViewPro's window. No package can be dropped (OpenCV's FFmpeg
+cannot write the H.264 recordings PyAV does), and only rebuilding OpenCV
+would remove its copies, so the lines stay.
 
 ## 3. A simulated scope
 
@@ -152,8 +163,8 @@ open and run your client in another; the two macOS `objc[...]` lines of
 step 2 may come first. `Another LumaViewPro or REST server is already running on this
 computer.` means a LumaViewPro window or another server is still open:
 close it and start again. While the server runs,
-`http://127.0.0.1:8000/docs` in a browser is the reference of every route,
-and its Try it out sends a request.
+`http://127.0.0.1:8000` in a browser opens the reference of every route
+(`/docs`), and its Try it out sends a request.
 
 ## 4. Your client
 
@@ -167,11 +178,12 @@ A REST client first checks the server answers: in another terminal,
 | `curl` (a shell) | [Running a REST example](../api_examples/README.md#running-a-rest-example) |
 | MATLAB | [Running a MATLAB example](../api_examples/README.md#running-a-matlab-example) |
 
-A MATLAB example is run by its full path, in a folder you can write to:
+In MATLAB, make the LumaViewPro folder the current folder (its Current
+Folder bar, or `cd` to its full path), then run an example by its
+path from there:
 
 ```text
-run('/Users/you/Downloads/LumaViewPro-main/docs/api_examples/first_still.m')
-run('C:\Users\you\Downloads\LumaViewPro-main\LumaViewPro-main\docs\api_examples\first_still.m')
+run('docs/api_examples/first_still.m')
 ```
 
 How a program of your own goes on from an example is the guide's

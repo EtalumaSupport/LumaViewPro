@@ -14,7 +14,7 @@ from _lumascope.modules import gui_logger, live_work
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.exceptions import Refusal
 from _lumascope.modules.channel_record import GRAY, Color, format_display_color
-from ui.ui_helpers import schedule_ui_interval, work_item_text
+from ui.ui_helpers import schedule_ui_interval
 from ui.wheel import wheel_direction
 
 logger = logging.getLogger('LVP.ui.shader')
@@ -94,7 +94,7 @@ def work_title(work: tuple[live_work.WorkItem, ...], *, hold: tuple[str, float] 
     ``hold`` is the display's named hold (``ScopeDisplayThread.named_hold``),
     said after the work with its seconds counting down; None for none.
     """
-    pieces = [work_item_text(item) for item in work]
+    pieces = [item.text for item in work]
     if hold is not None:
         label, left_s = hold
         pieces.append(f'Showing {label} ({left_s:.1f}s)')
@@ -334,8 +334,8 @@ void main (void) {
 
         It composes 'Camera: X fps[, Z MB/s] | Display: Y fps
         [ | Pixel: (px, py) [ | Plate: (sx, sy) mm ] ]', then what the session
-        is doing (``ScopeSession.live_work``), each piece as ``work_item_text``
-        words it, then the held image the display names. The window's title
+        is doing (``ScopeSession.live_work``), each piece in its own words
+        (``WorkItem.text``), then the held image the display names. The window's title
         is the product name and version, set once at startup, and nothing
         here writes it.
         """

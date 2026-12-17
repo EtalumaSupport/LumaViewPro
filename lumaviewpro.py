@@ -386,7 +386,6 @@ from ui.ui_helpers import (
     draw_shared_run_displays,
     report_ui_thread_hold,
     schedule_ui_interval,
-    work_item_text,
 )
 
 # Imported for kv: <MainDisplay> builds a HomingBanner by name.
@@ -1337,7 +1336,7 @@ class LumaViewProApp(TooltipMixin, App):
         if work:
             told.append(
                 'LumaViewPro is still doing:\n'
-                + '\n'.join(f'- {work_item_text(item)}' for item in work)
+                + '\n'.join(f'- {item.text}' for item in work)
                 + '\n\nExiting stops a running protocol or recording, keeping what it '
                 'captured, and lets the rest finish before LumaViewPro closes.'
             )
@@ -1413,8 +1412,7 @@ class LumaViewProApp(TooltipMixin, App):
             if not self._close.done():
                 work = session.live_work.work
                 message = (
-                    'Finishing before LumaViewPro closes:\n'
-                    + '\n'.join(work_item_text(item) for item in work)
+                    'Finishing before LumaViewPro closes:\n' + '\n'.join(item.text for item in work)
                     if work
                     else 'Closing LumaViewPro...'
                 )

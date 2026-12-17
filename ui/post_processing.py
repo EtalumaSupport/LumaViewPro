@@ -799,7 +799,9 @@ class CellCountControls(BoxLayout):
         gui_logger.text_input('CELL_COUNT_PIXELS_PER_UM', typed)
 
         def _apply():
-            self._method = post_processing.with_pixels_per_um(self._method, typed)
+            self._method = _app_ctx.ctx.session.post_processing.with_pixels_per_um(
+                self._method, typed
+            )
 
         run_reported(_apply, self._show_pixels_per_um, 'CELL_COUNT_PIXELS_PER_UM')
 
@@ -918,11 +920,7 @@ def open_last_save_folder():
         return
 
     command = OS_FOLDER_MAP[sys.platform]
-    folder = ctx.session.last_save_folder
-    if folder is None:
-        subprocess.Popen([command, str(pathlib.Path(ctx.settings['live_folder']).resolve())])
-    else:
-        subprocess.Popen([command, str(folder)])
+    subprocess.Popen([command, str(ctx.session.folder_to_open)])
 
 
 # ============================================================================

@@ -790,7 +790,6 @@ RUNTIME_STATE_ONLY_METHODS = MemberNames(
         'get_current_objective',
         'turret_config',
         'stage_offset',
-        'well_label',
     },
 )
 

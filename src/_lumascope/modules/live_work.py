@@ -125,6 +125,32 @@ class WorkItem:
     discardable: bool = False
     stuck_write: str | None = None
 
+    @api
+    @property
+    def text(self) -> str:
+        """The work in words a person reads: its name, then its seconds, percent or count left.
+
+        ``Recording (12.3s)``, or ``(12.3s of 30s)`` when it has a length;
+        else ``(40%)`` from its progress; else ``(12 left)``; else the name
+        alone. Its figures are unpadded, so a count changing moves only
+        what comes after it. Read, never stored; it crosses the wire as a
+        field of its own, so every window, a REST client's too, shows the
+        same words.
+
+        Raises:
+            Nothing.
+        """
+        if self.elapsed_s is not None:
+            elapsed = f'{self.elapsed_s:.1f}'
+            if self.total_s is not None:
+                return f'{self.name} ({elapsed}s of {self.total_s:.0f}s)'
+            return f'{self.name} ({elapsed}s)'
+        if self.progress_pct is not None:
+            return f'{self.name} ({self.progress_pct:.0f}%)'
+        if self.left is not None:
+            return f'{self.name} ({self.left} left)'
+        return self.name
+
 
 @api_fields('work', 'lifecycle')
 @dataclasses.dataclass(frozen=True)

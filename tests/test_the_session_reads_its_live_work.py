@@ -81,6 +81,28 @@ def test_a_work_item_is_of_a_kind_of_the_set():
     assert (refused.value.reason, refused.value.argument) == ('not_offered', 'WorkItem.kind')
 
 
+def test_a_work_items_text_is_its_name_then_its_first_figure_unpadded():
+    """``WorkItem.text``: seconds (of a length) before a percent, a percent
+    before a count left, the name alone with none; so a recording step that
+    also reports progress shows its seconds, never a percent."""
+    kind = live_work.WorkKind.PROTOCOL
+    items = [
+        live_work.WorkItem(kind, 'Recording', elapsed_s=0.04),
+        live_work.WorkItem(kind, 'A video step', elapsed_s=12.34, total_s=30, progress_pct=41),
+        live_work.WorkItem(kind, 'A build', progress_pct=42.4, left=3),
+        live_work.WorkItem(kind, "A run's images", left=3),
+        live_work.WorkItem(kind, 'Running the protocol'),
+    ]
+
+    assert [item.text for item in items] == [
+        'Recording (0.0s)',
+        'A video step (12.3s of 30s)',
+        'A build (42%)',
+        "A run's images (3 left)",
+        'Running the protocol',
+    ]
+
+
 def test_the_records_lifecycle_is_of_the_set():
     """The close state is one of three: no record holds a state outside them."""
     with pytest.raises(ArgumentRefusedError) as refused:

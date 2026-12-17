@@ -115,20 +115,21 @@ Check, then restart LumaViewPro:
    and its barrel connector into **POWER INPUT 24V DC**.
 2. The USB cable is plugged in at both ends.
 3. The USB cable is in a USB3 port (@sec-usb2).
-4. On Windows 11, Smart App Control isn't blocking LumaViewPro
-   (@sec-smart-app-control).
 
-### Windows 11 blocks part of LumaViewPro {#sec-smart-app-control}
+### LumaViewPro doesn't open on Windows 11 {#sec-smart-app-control}
 
 *Windows 11 only.*
 
 Smart App Control, a Windows 11 security setting, blocks a program file
-when Windows can't confirm who published it. When it's on, it blocks some
-of the files LumaViewPro loads to reach the microscope: its USB library and
-the Basler and IDS camera modules. Each time LumaViewPro starts you then
-see a "Bad Image" message naming `libusb-1.0.dll`, with error status
-0xc0e90002, and a Windows Security message, "Part of this app has been
-blocked". LumaViewPro can't reach the camera.
+when Windows can't confirm who published it. When it's on, it blocks the
+Basler camera module that LumaViewPro loads as it starts, so LumaViewPro
+doesn't open, whichever microscope you have. Instead, each time you start
+it, a box titled "Unhandled exception in script" says "Failed to execute
+script 'lumaviewpro' due to unhandled exception: DLL load failed while
+importing _genicam: An Application Control policy has blocked this file."
+(@fig-smart-app-control-blocked).
+
+![LumaViewPro blocked by Smart App Control](images/windows-smart-app-control-blocked.png){#fig-smart-app-control-blocked width=60%}
 
 To let LumaViewPro run, turn Smart App Control off:
 
@@ -138,10 +139,6 @@ To let LumaViewPro run, turn Smart App Control off:
 3. Start LumaViewPro again.
 
 ![Smart App Control in Windows Security, set to On](images/windows-smart-app-control.png){#fig-smart-app-control width=70%}
-
-From Windows 11 version 25H2, you can turn Smart App Control back on from
-the same page. On earlier versions, once it's off, only resetting or
-reinstalling Windows turns it back on.
 
 For your IT staff or Etaluma support: each block is recorded in Event
 Viewer, under Applications and Services Logs, Microsoft, Windows,

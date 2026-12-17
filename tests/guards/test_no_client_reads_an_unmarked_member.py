@@ -68,7 +68,6 @@ _FORWARDERS = (app_context.AppContext,)
 # (publish it, or name the published read the windows move onto).
 _PINNED: dict[str, int] = {
     'ImagingAPI.buffered_image': 1,
-    'Labware.get_well_label': 1,
     'PostProcessingAPI.composite': 1,
     'PostProcessingAPI.stitch': 1,
     'PostProcessingAPI.video': 1,
