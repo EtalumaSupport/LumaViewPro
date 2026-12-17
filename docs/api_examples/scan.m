@@ -12,8 +12,8 @@
 %   Images written: 2, in ProtocolData/20261130_081037
 %     ProtocolData/20261130_081037/custom0000_BF_0000.tiff
 %     ProtocolData/20261130_081037/custom0001_BF_0000.tiff
-%     ProtocolData/20261130_081037/unsaved_protocol.tsv
 %     ProtocolData/20261130_081037/protocol_record.tsv
+%     ProtocolData/20261130_081037/unsaved_protocol.tsv
 %
 % The folder is named for the moment the run started.
 
