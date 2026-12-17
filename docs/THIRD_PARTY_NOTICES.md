@@ -2,7 +2,7 @@
 
 LumaViewPro is distributed under the MIT License (see `docs/LICENSE`). It bundles and uses software from the third parties listed below. Each entry identifies the component, the license under which it is distributed, and the upstream source. License texts for the common license families are provided in `docs/licenses/`.
 
-This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §4(d) and comparable attribution requirements from BSD, LGPL, and GPL-with-Classpath-Exception licenses that apply to bundled components.
+This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §4(d) and comparable attribution requirements from BSD, LGPL, GPL, and GPL-with-Classpath-Exception licenses that apply to bundled components.
 
 **Last updated**: 2026-12-17 (for LumaViewPro 4.0.0). The list is every package the 4.0.0 Windows build installs from `requirements-build.txt`, except the build tools (PyInstaller, pyinstaller-hooks-contrib, altgraph, pefile, pywin32-ctypes, macholib). Versions are not listed: each installed package's exact version and its own license files are in its `<name>-<version>.dist-info` folder in the installation folder.
 **Regenerating**: For each package `requirements-build.txt` pins for Windows, read the license its Windows wheel declares (`pip download --no-deps --platform win_amd64 --only-binary=:all: <name>==<pin>`, then the wheel's `METADATA` and its license files).
@@ -30,7 +30,7 @@ This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §
 | pypylon | BSD-3-Clause (the wrapper; the wheel's metadata declares Other/Proprietary). It carries the Basler pylon runtime, below. | https://github.com/basler/pypylon |
 | ids-peak | IDS license terms (proprietary) | https://pypi.org/project/ids-peak/ |
 | ids-peak-ipl | IDS license terms (proprietary) | https://pypi.org/project/ids-peak-ipl/ |
-| PyAV (`av`) | BSD-3-Clause wrapper over LGPL-2.1 FFmpeg | https://github.com/PyAV-Org/PyAV |
+| PyAV (`av`) | BSD-3-Clause wrapper over FFmpeg (see FFmpeg, x264 and x265 below) | https://github.com/PyAV-Org/PyAV |
 | FastAPI | MIT | https://github.com/fastapi/fastapi |
 | uvicorn | BSD-3-Clause | https://github.com/Kludex/uvicorn |
 | pydantic | MIT | https://github.com/pydantic/pydantic |
@@ -111,7 +111,9 @@ These ship inside the application folder after PyInstaller builds the Windows in
 
 | Binary | License | Upstream | How it's bundled |
 |---|---|---|---|
-| FFmpeg shared libraries (`avcodec`, `avformat`, `avutil`, `swscale`, `swresample`) | LGPL-2.1-or-later | https://ffmpeg.org/download.html | Dynamically linked from PyAV. LumaViewPro ships PyAV's stock PyPI wheels, whose FFmpeg binaries are built LGPL-only (no `--enable-gpl` components) per PyAV's upstream wheel build configuration. DLLs live in the application's `av.libs/` folder (or equivalent) and are user-replaceable per LGPL §6. |
+| FFmpeg shared libraries (`avcodec`, `avformat`, `avutil`, `swscale`, `swresample`) | LGPL-3.0-or-later | https://ffmpeg.org/download.html | Dynamically linked from PyAV. LumaViewPro ships PyAV's stock PyPI wheels, whose FFmpeg is configured with `--enable-version3` (so `avutil` reports "LGPL version 3 or later") and with `--enable-libx264 --enable-libx265`; the wheels' build configuration is https://github.com/PyAV-Org/pyav-ffmpeg. DLLs live in the application's `av.libs/` folder and are user-replaceable per the LGPL. |
+| x264 (`libx264`) | GPL-2.0-or-later | https://www.videolan.org/developers/x264.html | Bundled in PyAV's wheels and linked by FFmpeg; LumaViewPro encodes its MP4 recordings with it. |
+| x265 (`libx265`) | GPL-2.0-or-later | https://www.videolan.org/developers/x265.html | Bundled in PyAV's wheels and linked by FFmpeg; LumaViewPro does not encode with it. |
 | SDL2 + SDL2_image / SDL2_mixer / SDL2_ttf | zlib license | https://www.libsdl.org/ | Bundled via `kivy_deps.sdl2` and included in the PyInstaller `.spec` via `Tree(sdl2.dep_bins)`. See `docs/licenses/LICENSE.*.txt` for each sub-component. |
 | GLEW | Modified BSD / MIT | http://glew.sourceforge.net/ | Bundled via `kivy_deps.glew`. |
 | OpenBLAS | BSD-3-Clause | https://www.openblas.net/ | Bundled inside NumPy/SciPy wheels. |
@@ -149,6 +151,9 @@ Full license text for each distinct license used above is provided alongside thi
 - `docs/licenses/LICENSE.Apache-2.0.txt`
 - `docs/licenses/LICENSE.matplotlib.txt`
 - `docs/licenses/LICENSE.LGPL-2.1.txt`
+- `docs/licenses/LICENSE.LGPL-3.0.txt`
+- `docs/licenses/LICENSE.GPL-2.0.txt`
+- `docs/licenses/LICENSE.GPL-3.0.txt` (which the LGPL-3.0 adds its permissions to)
 - `docs/licenses/LICENSE.CC0-1.0.txt`
 - `docs/licenses/LICENSE.swagger-ui-bundle.txt` -- the notices of the components compiled into Swagger UI's bundle, as its release ships them.
 - Each bundled package's own license files are not copied here: the installation carries them where its wheel puts them, in the package's `<name>-<version>.dist-info` folder in the installation folder (the IDS license terms among them), and imagecodecs' codec licenses in `imagecodecs\licenses\`.
