@@ -102,7 +102,7 @@ itself, within a second and at shutdown, once the scope is up. While the
 settings are provisional (`session.bring_up_record.settings_set_aside` is
 not None), or when the scope found no hardware at bring-up, writes are kept
 unsaved; while provisional the session says so once
-(`SettingsNotSavedNotice`, `'settings_provisional'`), and with no hardware it
+(a notice, `'settings_provisional'`), and with no hardware it
 logs it. Without `settings_file` nothing is saved, which is what a test or a one-off script usually wants. Pass it,
 `settings_file=ScopeSession.user_settings_file(root)`, only when your
 program's writes should become LumaViewPro's stored settings: a simulated
@@ -159,7 +159,7 @@ the root logger and your own records stay yours. The session's first call
 LumaViewPro logs everything under one logger, `LVP`, and
 the files hang off it. Its main-log records also reach your logging as any
 library's do, so a handler on `LVP` captures them. Its level is the setting
-`logging.default.level` (shipped `VERBOSE`). `create` applies it and the end
+`logging.default.level` (shipped `INFO`). `create` applies it and the end
 of the startup motion applies it again, so a `setLevel` on `LVP` made before
 then is replaced. To quiet it, set `logging.default.level` (a level's name,
 such as `WARNING`) in the settings handed to `create`. Seven trace areas under it write
@@ -236,8 +236,8 @@ A window brings its session up with `ScopeSession.start_window_bring_up` instead
 ### Shutting down
 
 Call `session.shutdown()` at the end of every program, in a `finally`. A
-process that exits without it still turns the LEDs off, stops motion and
-disconnects, but waits for no file still being written and, with
+process that exits normally without it still turns the LEDs off, stops motion
+and disconnects (a process that is killed runs none of it), but waits for no file still being written and, with
 `settings_file`, loses a setting written in its last second.
 
 `session.shutdown()` first finishes what the session is doing:

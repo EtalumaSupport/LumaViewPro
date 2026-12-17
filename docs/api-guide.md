@@ -47,7 +47,7 @@ Choose your way in by what it needs:
 
 | Way in | Needs | Beside LumaViewPro's open window? |
 |---|---|---|
-| A Python program | LumaViewPro's source and the Python its install script set up ([Where it runs](guide/python.md#where-it-runs)) | No: one program opens a scope at a time; a second is refused `ScopeInUseError` ([One session per scope](guide/concepts.md#one-session-per-scope)) |
+| A Python program | LumaViewPro's source and the Python its install script set up ([Where it runs](guide/python.md#where-it-runs)) | No, on a real scope: one program opens a scope at a time; a second is refused `ScopeInUseError` ([One session per scope](guide/concepts.md#one-session-per-scope)). A simulated one runs beside it. |
 | A REST client of LumaViewPro's own server | An installed or source LumaViewPro with `rest_api.enabled` on ([Serving it](guide/rest.md#serving-it)) | Yes: the server runs beside the window |
 | A REST client of a server with no window | LumaViewPro's source, `python -m lumascope.rest` ([Serving it](guide/rest.md#serving-it)) | No: it is the one program on the scope |
 | A plugin | LumaViewPro run from source: an installed LumaViewPro loads its built-in plugins alone ([plugin-tutorial.md](plugin-tutorial.md)) | It runs inside the window |

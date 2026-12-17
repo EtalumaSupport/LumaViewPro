@@ -93,8 +93,11 @@ host which has not homed, or after a fault, homes the scope (`home()`, over REST
 LumaViewPro's own `binning` and `frame` settings: the person at LumaViewPro's
 window sees the engine's geometry, and the next session opens with it.
 
+A factor the camera does not offer is refused `'binning_unsupported'`; the
+factors are `scope.capabilities.camera_binning_sizes` (a Classic's camera
+offers 1 alone).
+
 ```python
-scope.simulation.clear()
 scope.camera.set_binning(2)
 assert scope.camera.binning == 2    # taken, and saved as the window's own
 scope.camera.set_binning(1)

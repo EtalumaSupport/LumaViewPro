@@ -288,7 +288,8 @@ What each step does:
    ([Homing is required](motion.md#homing-is-required)).
 3. A new install does not yet know which objective is mounted. Until its
    question is answered (below), everything that needs the objective's scale
-   or step is refused `ObjectiveUnknownError` (`'objective_not_confirmed'`):
+   or step is refused `ObjectiveUnknownError` (`'objective_not_confirmed'`, or
+   `'slot_unassigned'` on a scope with a turret):
    a saved still, a recording, a run, a jog and its step, and a center-on.
 4. A home that fails is not raised: it is reported as an outcome
    ([Hearing outcomes](python.md#hearing-outcomes); over REST an `outcome`
@@ -642,7 +643,8 @@ A channel's fields are heard under their `ChannelSettings` names:
 A setting keeps the value asked for, even
 when the hardware delivers less; the member that drives the hardware answers
 what it delivered. An LED board drives in steps -- whole milliamps on the
-EL-0940, about 3.29 mA on the FX2 models -- so `led_on` answers the current it
+EL-0940's field firmware, tenths on its 5.0 firmware, about 3.29 mA on the FX2
+models -- so `led_on` answers the current it
 commanded, the nearest step. A camera snaps or quantizes a gain or an exposure, so
 `set_gain_db` and `set_exposure_ms` answer the value now in effect. A stored
 gain or exposure outside the camera's range stays stored. What the camera would

@@ -214,7 +214,8 @@ schema's `SignificantBits`, so a reader that knows neither LumaViewPro's record
 nor OME still finds it. A `SavedStill` states the frame's depth, not the
 file's: its `significant_bits` is 12 for a 12-bit frame in every mode, and its
 `statistics` are in those counts, so a `SCALED` file's values are them
-shifted left by `16 - significant_bits` bits (16 times them, for 12). A still's or a run's image also carries private tag
+shifted left by `16 - significant_bits` bits (16 times them, for 12); an
+8-bit frame, a Classic's in any mode, is saved as it is. A still's or a run's image also carries private tag
 65124: the depth one frame's white is at. For a single frame it is the same as
 65123 (8 and 8 for an 8-bit still). For a full-depth sum it is lower: the sum
 states the bits it can reach, 14 for four 12-bit frames, and 65124 is 12. Every sum states
@@ -312,7 +313,8 @@ and a structured fact's field dotted, `objective.id` or `plate_pos_mm.x`.
 **Derived files.** A z-projection, a stitch, a composite or a video states a
 fact only when every input states the same: a composite of several channels
 states no current, and a sum of slices no `FramesSummed`. A run's hyperstack is
-an OME-TIFF per well and scan, its channels colored by OME `Channel.Color`. In
+one OME-TIFF per well, its scans the T axis (a video step's frames are a stack
+of their own per well and scan), its channels colored by OME `Channel.Color`. In
 Fiji, open it with `Plugins > Bio-Formats > Importer`, color mode Composite.
 
 **Recordings.** A recording is saved as numbered TIFFs, each frame with its

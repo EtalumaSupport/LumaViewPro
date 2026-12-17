@@ -111,13 +111,18 @@ member's own fault, and its arguments, are in the
 | `remove_camera` | camera | camera | FX2 |
 | `refuse_camera_write`, `light_outside` | camera | camera | refused |
 
+On the firmware tiers the LED board's lost line is its echo, so its command
+still succeeds; `drop_replies`' `count=None` and `command=` are the fast motor
+board's alone, refused `'argument_not_on_board'` elsewhere.
+
 On a Classic the TMCM-6110 is `Board.MOTOR` and the FX2 `Board.LED`.
 
 `start_hold_axis` halts the axis's next move part of the way and returns an
 operation done once it has halted there (over REST, a job). So a caller acts
 on a move while it travels, without a clock. The move travels on after
-`clear()`, and a hold that a stop, a new target, a home or `clear()` ends first
-raises `HoldEndedError`.
+`clear()`. A hold that a stop, a home or `clear()` ends first raises
+`HoldEndedError`, and one a new target on the axis ends raises
+`MoveSupersededError` (`'superseded'`).
 
 A fault is armed for the next command, not the one in flight. A removed camera
 stays removed after `clear()`, as on a real scope: nothing reconnects a part
@@ -176,8 +181,10 @@ Its fields, each with its reference entry:
   (`slide_images`).
 - `drift=True` moves the slide a pixel a frame, so a stream looks alive; a
   measurement wants the default, a still slide.
-- `focal_spread_um` puts the sample's focus up to that far from where
-  bring-up places the stage, so every session needs a real autofocus.
+- `focal_spread_um` puts the sample's focus up to that far from where the
+  startup motion leaves Z, so every session needs a real autofocus. Without
+  it the simulator's startup motion ends with Z at the sample's plane, so a
+  frame is in focus with no autofocus; a real scope's leaves Z at the bottom.
 - `file_stall` stalls the save drive.
 - `refused_camera_writes` has the camera refuse a setting's writes from
   bring-up on, so bring-up meets them.

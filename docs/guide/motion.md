@@ -34,9 +34,10 @@ assert scope.motion.axes_without_position == {}
 
 `start_home(target)` starts the same home and returns its `Operation` at once. A
 home holds the scope ([The holders](concepts.md#the-holders)), its `holder`
-`home`, and a second home is refused `'home_in_flight'`. Only the LS720's
-board can stop a home. On every other, a stop while the home drives is refused (`'home_not_stoppable'`) and the home runs
-to its end.
+`home`, and a second home is refused `'home_in_flight'`. A home can be
+stopped only on a board that takes a STOP while it homes (the LS720's, and
+not the EL-0940 boards in the field). On any other, a stop while the home
+drives is refused (`'home_not_stoppable'`) and the home runs to its end.
 
 A home leaves each axis where the board's home ends it, and the turret on slot
 1: read `axis_positions` for where, never assume 0. With the setting `motion.restore_after_home` on (off as shipped;
@@ -140,8 +141,10 @@ print(well)                     # PlateWell(column=1, row=1, label='B2') after m
 
 Each X, Y and Z move has a `start_` form that returns at
 once with an [`Operation`](python.md#operations): wait on `result()`, or
-`stop()` it. A move's `stop()` is `stop_motion()` while the move still runs: it
-halts every axis and ends the live run. A stop of an operation that has ended
+`stop()` it. A move's `stop()` sends the board a STOP while the move still
+runs, which halts every axis, so a run whose move it cuts short ends as any
+STOP ends it. It is not a press of Stop: unlike `stop_motion()`, it does not
+end a manual recording. A stop of an operation that has ended
 does nothing, so a late stop never halts what took the axis after it.
 
 ```python
@@ -165,14 +168,16 @@ request after a failure is refused `AxisStateUnknownError`.
 
 ### Stopping
 
-`stop_motion()` halts every axis at once, whoever started the
-move, and ends the live run (`'stage_stopped'`). Every STOP the board is sent
+`stop_motion()` is the press of Stop: it halts every axis at once, whoever
+started the move, and ends the live run (`'stage_stopped'`) and a manual
+recording, even when the STOP itself is then refused or fails. Every STOP the board is sent
 halts every axis. So when a STOP cuts a run's move short, the run ends the same
 way whoever sent the STOP, even when it was the `stop()` of an earlier move of
 your own. No holder and no control
-session refuses a stop. It is refused on a scope with no motor controller
-(`'axis_absent'`, `'not_connected'`), and while a home drives on a board that
-cannot stop one (`'home_not_stoppable'`). A board that does not take the STOP
+session refuses a stop. It is refused when a motorized scope's controller is
+not connected (`'not_connected'`), and while a home drives on a board that
+cannot stop one (`'home_not_stoppable'`); on a scope with no motors it is
+taken, with nothing to halt. A board that does not take the STOP
 raises `MotorStopFailedError`: the stage may still be moving.
 
 ### Motion you did not start

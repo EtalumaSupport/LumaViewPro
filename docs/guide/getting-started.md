@@ -264,8 +264,8 @@ proposes, so check first that LumaViewPro's window shows the one mounted
 (step 5 of the window's list above).
 
 Of the examples, run `first_still` alone on a real scope (`.sh` or `.m` over
-REST, `.py` as above): the others write the settings they use, and on a
-scope they would write them into your own. On a scope with an XY stage it
+REST, `.py` as above): the others' `.sh` and `.m` forms write the settings
+they use, and on a scope they would write them into your own. On a scope with an XY stage it
 moves to well B2 first; on one with focus alone (an LS820) it takes its still
 where the sample is. On a real scope the startup motion leaves the stage at
 its lowest focus, not at the sample's, so the first still is out of focus

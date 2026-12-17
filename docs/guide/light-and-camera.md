@@ -63,11 +63,15 @@ light and gives it back reads it first and restores it after
 **The shown channel.** LumaViewPro shows one channel at a time, and so does
 the session. `session.shown_channel` answers which channel is shown and
 whether it is lit (`GET /api/v1/shown_channel`), the read a client makes
-before it names a capture. `session.show_channel(channel)` puts that channel's stored gain,
-exposure and auto-gain on the camera. With no camera connected, the channel is
-still shown and the camera half is skipped. `session.light_shown_channel(lit)`
-lights or darkens it at its stored current. This is the one way a channel's
-settings reach the camera. A run and a go-to-step move it too. Its `lit` is
+before it names a capture. `session.show_channel(channel)` makes it the shown
+channel: every other LED is turned off, the channel is lit at its stored
+current if the channel shown before was lit, and its stored gain, exposure and
+auto-gain go on the camera. With no camera connected, the channel is still
+shown and the camera half is skipped. `session.light_shown_channel(lit)`
+lights or darkens it at its stored current, and puts its stored camera
+settings back on the camera. A channel's settings reach the camera only these
+two ways, when a run's step or a go-to-step shows it, or when the shown
+channel's settings are written. Its `lit` is
 what the LEDs read, whoever lit or darkened them: after a raw
 `illumination.leds_off()` it is dark, and the next channel shown is dark too.
 Each move of the shown channel and each LED change is an event
@@ -147,8 +151,8 @@ print(scope.camera.gain_db, scope.camera.read_gain_db())
 
 **A raw write and a channel's settings.** The camera's setters are raw writes:
 `set_gain_db`, `set_exposure_ms` and `set_auto_gain` change the camera now. The written values stand until a channel's settings are put back:
-`show_channel`, a run's step, `go_to_step`, or a write to the shown channel's
-gain or exposure. Until then a still takes its frame with them, its record's
+`show_channel`, `light_shown_channel`, a run's step, `go_to_step`, or a write
+to the shown channel's gain or exposure. Until then a still takes its frame with them, its record's
 `held_channel` None. A channel's own gain, exposure and auto-gain are its stored
 settings, which a capture of that channel uses:
 `session.set_channel_settings('BF', gain_db=..., exposure_ms=..., auto_gain=...)`. A script that images a channel
@@ -157,7 +161,8 @@ sets the channel's settings. A raw write is for work on the camera itself.
 **Auto gain and exposure.** `set_auto_gain(mode, settings)` and
 `set_auto_exposure(mode)` take `CameraAutoMode.OFF` or `CONTINUOUS` (`"off"`
 or `"continuous"` over REST), the closed set their reads answer; a read also
-answers `ONCE` while a one-shot `auto_gain_once()` started is still running.
+answers `ONCE` while a one-shot auto-gain the window started is still
+running.
 Auto-gain is armed with an `AutoGainSettings`,
 its target and the bounds it settles in, given with `CONTINUOUS` and only
 with it. `lock_auto_gain()` fixes the gain and exposure it reached. On a
@@ -197,7 +202,16 @@ scope.camera.set_auto_gain(CameraAutoMode.OFF)
 
 **Black level.** `set_black_level(level)` writes the camera's black level,
 `read_black_level()` reads it fresh, and `read_black_level_range()` answers its
-range. Every saved file records it.
+range. Every saved file records it. It is in the camera's own units and is not
+kept: the camera goes back to its default at the next connect. A camera whose
+black level is fixed (a Classic's) reads it and refuses the write
+(`CameraSettingUnsupportedError`, `'black_level_unsupported'`);
+`scope.capabilities.camera_supports_black_level` says which. What a camera
+offers is its scope's capabilities (`scope.capabilities`:
+`camera_supports_auto_gain`, `camera_binning_sizes` and the rest): a Classic's
+camera offers binning 1 alone and no auto-gain, an IDS camera no hardware
+auto-gain, and the fluorescence channels are the unit's own
+(`scope.channel_identity`).
 
 **The camera's modes.** `set_high_conversion_gain(enabled)` lowers the
 sensor's read-noise floor at the cost of dynamic range, and
