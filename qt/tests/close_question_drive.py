@@ -11,8 +11,9 @@ the start has finished and its notice of this PC's resources, when the
 host's reading owes one, is answered OK as a person does (an
 application-modal box left up holds the drive's every pump), closes three times as the title bar does
 (``request_close``), each with the Protocol panel's interval typed and still
-focused: a valid interval, answered Cancel; a refused one; and a refused one
-followed by a press on the panel's background. The installation remembers
+focused: a valid interval, answered Cancel; a refused one; and, its
+refusal's notice read, a refused one followed by a press on the panel's
+background. The installation remembers
 no protocol, so the panel's has no file: that close is answered Save, and its
 Save As cancelled, which stops it; then Don't Save, which closes.
 The close's question is the window's modal box, answered by pressing its
@@ -106,6 +107,14 @@ def _drive(host, arguments) -> None:
         host.request_close()
         answer('Cancel')
         _report['refused'] = {'asked': list(asked), 'closing': host._closing_begun}
+
+        # The refusal's notice, posted to the window's thread, holds the window
+        # and has the keyboard: read, as a person does, before typing again.
+        app.processEvents()
+        for box in host.window.findChildren(QMessageBox):
+            if box.isVisible() and box.text() != 'Confirm Exit':
+                box.button(QMessageBox.StandardButton.Ok).click()
+        app.processEvents()
 
         # A refused interval, a press on the panel's background, then the close: it goes ahead.
         asked.clear()

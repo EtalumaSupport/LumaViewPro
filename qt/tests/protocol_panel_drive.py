@@ -82,6 +82,7 @@ def main() -> None:
         from _lumascope.rest.server import ServedBeside
         from qt.panels import PanelContext
         from qt.objective_question import ObjectiveAsker
+        from qt.tests.in_process import box_window
         from qt.panels.motion_stage_map import StageMap
         from qt.panels.protocol import ProtocolPanel
 
@@ -121,7 +122,7 @@ def main() -> None:
                 session=session,
                 live_view=live_view,
                 scheduler=scheduler,
-                objective=ObjectiveAsker(session, None),
+                objective=ObjectiveAsker(session, box_window()),
                 stage_map=StageMap(session, protocol=lambda: None),
                 open_channel_panel=lambda: channel_panel_opens.append(True),
                 protocol_editor=lambda: None,
@@ -137,7 +138,8 @@ def main() -> None:
         column.addWidget(section.widget, 1)
         column.addWidget(section.footer)
         page.resize(760, 1400)
-        page.show()
+        # Its questions are held inside it, as the main window holds them.
+        box_window(page)
 
         def controls(holder) -> list:
             """Each label and button shown, as (kind, words, tooltip), read down then left to right."""
@@ -422,14 +424,16 @@ def main() -> None:
             from PySide6.QtCore import Qt
             from PySide6.QtTest import QTest
 
-            # Pressed through the box's window, as a person's press arrives:
-            # each answer is an input of its own, so a refusal is this answer's.
+            # Pressed through the window the box is drawn in, as a person's
+            # press arrives: each answer is an input of its own, so a refusal
+            # is this answer's.
             button = next(b for b in asked.buttons() if b.text() == words)
+            window = asked.window()
             QTest.mouseClick(
-                asked.windowHandle(),
+                window.windowHandle(),
                 Qt.MouseButton.LeftButton,
                 Qt.KeyboardModifier.NoModifier,
-                button.mapTo(asked, button.rect().center()),
+                button.mapTo(window, button.rect().center()),
             )
             return shown
 

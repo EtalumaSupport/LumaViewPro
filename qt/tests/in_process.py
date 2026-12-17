@@ -31,8 +31,27 @@ class LiveViewStandIn:
         self.frozen = frozen
 
 
+# Every window ``box_window`` made, kept so none is collected while its boxes are up.
+_BOX_WINDOWS: list = []
+
+
+def box_window(window=None):
+    """``window``, or a new plain one, made able to hold boxes as the main window is (``qt.modality.box_layer``) and shown."""
+    from PySide6.QtWidgets import QWidget
+
+    from qt import modality
+
+    if window is None:
+        window = QWidget()
+        window.resize(1200, 800)
+        _BOX_WINDOWS.append(window)
+    modality.box_layer(window)
+    window.show()
+    return window
+
+
 def panel_context(session):
-    """The context a panel is built with, its live view the stand-in and its objective question windowless."""
+    """The context a panel is built with, its live view the stand-in and its objective question asked in a window of its own."""
     from qt.dispatch import QtScheduler
     from qt.objective_question import ObjectiveAsker
     from qt.panels.motion_stage_map import StageMap
@@ -43,7 +62,7 @@ def panel_context(session):
         session=session,
         live_view=LiveViewStandIn(),
         scheduler=QtScheduler(),
-        objective=ObjectiveAsker(session, None),
+        objective=ObjectiveAsker(session, box_window()),
         stage_map=StageMap(session, protocol=lambda: None),
         open_channel_panel=lambda: None,
         protocol_editor=lambda: None,

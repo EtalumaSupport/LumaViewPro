@@ -3,27 +3,47 @@
 
 Pins ``qt.notifications.OutcomePresenter`` as a listener of a real
 ``NotificationCenter``, its posts delivered through the Qt UI dispatcher.
-No window: the offscreen platform carries the boxes.
+A plain window with a box layer holds the boxes, as the main window does,
+on the offscreen platform.
 """
 
 import time
 
-from PySide6.QtWidgets import QApplication
+import pytest
+from PySide6.QtCore import QEvent
+from PySide6.QtWidgets import QApplication, QWidget
 
 from _lumascope.modules.notification_center import NotificationCenter, Severity
 from _lumascope.modules.scope_session import ScopeSession
 from qt.dialog_records import DialogRecords
 from qt.dispatch import install_ui_dispatcher
+from qt import modality
 from qt.notifications import OutcomePresenter
 
 
-def test_a_second_refusal_of_one_operation_replaces_the_open_box_with_its_own():
+@pytest.fixture
+def window():
+    """A window the boxes are drawn in, as the main window draws them."""
+    QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    shown = QWidget()
+    shown.resize(1200, 800)
+    modality.box_layer(shown)
+    shown.show()
+    yield shown
+    shown.close()
+    # The test's closed boxes are deleted while this still holds the window:
+    # a box's deletion may free the last other hold on it (the presenter's),
+    # and the window's deletion then deletes the box a second time.
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def test_a_second_refusal_of_one_operation_replaces_the_open_box_with_its_own(window):
     """A person refused twice, the first box still up, sees one box: the second refusal's."""
     app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     install_ui_dispatcher()
     center = NotificationCenter()
     # A stand-in by design: no remedy is confirmed here, so no session is handed.
-    presenter = OutcomePresenter(lambda use: None)
+    presenter = OutcomePresenter(window, lambda use: None)
     center.add_listener(presenter.listener)
 
     def shown_words() -> list[str]:
@@ -57,7 +77,7 @@ def test_a_second_refusal_of_one_operation_replaces_the_open_box_with_its_own():
         ScopeSession.set_ui_dispatcher(None)
 
 
-def test_a_shown_box_draws_no_icon_whatever_its_severity():
+def test_a_shown_box_draws_no_icon_whatever_its_severity(window):
     """A warning, a critical and an offer each open a box with no icon, as Kivy's popups draw none."""
     from PySide6.QtWidgets import QMessageBox
 
@@ -67,7 +87,7 @@ def test_a_shown_box_draws_no_icon_whatever_its_severity():
     install_ui_dispatcher()
     center = NotificationCenter()
     # A stand-in by design: no remedy is confirmed here, so no session is handed.
-    presenter = OutcomePresenter(lambda use: None)
+    presenter = OutcomePresenter(window, lambda use: None)
     center.add_listener(presenter.listener)
 
     def shown_titles() -> set[str]:
@@ -121,7 +141,6 @@ def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_on
         DuplicateCaptureFilenamesNotice,
         ExposureAtMaximumNotice,
     )
-    from qt import modality
 
     app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     install_ui_dispatcher()
@@ -142,11 +161,11 @@ def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_on
     row.addWidget(stop)
     row.addWidget(other)
     modality.keep_live(stop)
+    modality.box_layer(window)
     window.show()
     center = NotificationCenter()
     # A stand-in by design: no remedy is confirmed here, so no session is handed.
-    presenter = OutcomePresenter(lambda use: None)
-    presenter.set_parent(window)
+    presenter = OutcomePresenter(window, lambda use: None)
     # Heard at every severity, as the Session registers its outcome listener.
     center.add_listener(presenter.listener, min_severity=Severity.DEBUG)
 
@@ -212,14 +231,14 @@ def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_on
         recorder.release()
 
 
-def test_a_held_box_under_another_is_still_replaced_by_its_operations_newer_outcome():
+def test_a_held_box_under_another_is_still_replaced_by_its_operations_newer_outcome(window):
     """Both holding the window, the older refusal under a later notice: the newer refusal of the
     older's operation still replaces it, since the hold stops a person's close, not the window's."""
     app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     install_ui_dispatcher()
     center = NotificationCenter()
     # A stand-in by design: no remedy is confirmed here, so no session is handed.
-    presenter = OutcomePresenter(lambda use: None)
+    presenter = OutcomePresenter(window, lambda use: None)
     center.add_listener(presenter.listener, min_severity=Severity.DEBUG)
 
     def shown_words() -> set[str]:
@@ -252,7 +271,9 @@ def test_a_held_box_under_another_is_still_replaced_by_its_operations_newer_outc
         ScopeSession.set_ui_dispatcher(None)
 
 
-def test_a_box_the_person_closed_is_not_reopened_by_an_older_outcome_of_its_operation_arriving_late():
+def test_a_box_the_person_closed_is_not_reopened_by_an_older_outcome_of_its_operation_arriving_late(
+    window,
+):
     """A person who closed an operation's newest box does not see an older outcome of it come back
     when that one is delivered late: the newer one still decides, as Kivy's record keeps it."""
     from PySide6.QtWidgets import QMessageBox
@@ -263,7 +284,7 @@ def test_a_box_the_person_closed_is_not_reopened_by_an_older_outcome_of_its_oper
     posted = []
     center.add_listener(posted.append)
     # A stand-in by design: no remedy is confirmed here, so no session is handed.
-    presenter = OutcomePresenter(lambda use: None)
+    presenter = OutcomePresenter(window, lambda use: None)
 
     def shown_words() -> set[str]:
         return {box.informativeText() for box in presenter.open_boxes if box.isVisible()}

@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger, gui_request, path_utils
 from _lumascope.modules.scope_session import ScopeSession
-from qt import questions
+from qt import modality, questions
 from qt.progress_dialog import ProgressDialog
 
 
@@ -114,7 +114,8 @@ class SupportActions(QObject):
             popup.dismiss()
             saved = produced.get('saved')
             if saved is not None:
-                self._box(saved.title, saved.message)
+                # The answer to the person's press: it holds the window, as a notice does.
+                self._box(saved.title, saved.message, holds=True)
 
         gui_request.submit_reported(
             made,
@@ -134,16 +135,22 @@ class SupportActions(QObject):
             f'Qt window: PySide6 {PySide6.__version__}, Qt {qVersion()}\n'
             f'Python {platform.python_version()} on {platform.platform()}'
         )
-        self._box(_ABOUT_TITLE, body)
+        # A desktop app's About is a window of its own, holding nothing.
+        self._box(_ABOUT_TITLE, body, holds=False)
 
-    def _box(self, title: str, body: str) -> None:
+    def _box(self, title: str, body: str, *, holds: bool) -> None:
         box = questions.headed(QMessageBox(self._owner.window()), title, body)
         box.setStandardButtons(QMessageBox.StandardButton.Ok)
+        # Neither blocks the loop. Held, it is a child of the window, and a
+        # modality set on a child makes it a window again: the hold sets it.
+        if holds:
+            modality.hold(box, stays_on_top=True)
+        else:
+            box.setWindowModality(Qt.WindowModality.NonModal)
         self._show(box, title)
 
     def _show(self, widget: QWidget, title: str) -> None:
-        """Show a box without blocking the loop, its close recorded here, its opening as every dialog's (``qt.dialog_records``)."""
-        widget.setWindowModality(Qt.WindowModality.NonModal)
+        """Show a box, its close recorded here, its opening as every dialog's (``qt.dialog_records``)."""
         self._open.add(widget)
 
         def closed(*_args) -> None:

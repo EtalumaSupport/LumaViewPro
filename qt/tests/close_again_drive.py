@@ -32,7 +32,9 @@ _report: dict = {'shutdowns': []}
 
 
 def _drive(host, arguments, mode: str) -> None:
-    from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    from qt.host import ClosingBox
 
     def record_the_shutdowns(session) -> None:
         real_shutdown = session.shutdown
@@ -51,8 +53,8 @@ def _drive(host, arguments, mode: str) -> None:
     def boxes_shown() -> list:
         return [
             w
-            for w in QApplication.topLevelWidgets()
-            if w.isVisible() and isinstance(w, (QMessageBox, QProgressDialog))
+            for w in QApplication.allWidgets()
+            if w.isVisible() and isinstance(w, (QMessageBox, ClosingBox))
         ]
 
     def when_started(session) -> None:
@@ -62,7 +64,7 @@ def _drive(host, arguments, mode: str) -> None:
             return
         asked = [
             button
-            for w in QApplication.topLevelWidgets()
+            for w in QApplication.allWidgets()
             if isinstance(w, QMessageBox) and w.isVisible()
             for button in w.buttons()
             if button.text() == 'Quit and repair'

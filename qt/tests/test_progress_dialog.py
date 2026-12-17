@@ -3,10 +3,11 @@
 
 Pins ``qt.progress_dialog.ProgressDialog``: the button only takes the popup
 off the screen while the work runs on, so it reads Close, not Cancel; Escape
-closes it the same way, as in any desktop app; a window-system close still
-leaves it on the screen. A Close is recorded as the popup's response,
-``CANCEL``, the word Kivy's record keeps. No window: the offscreen platform
-carries the popup, and the records are read from ``gui_logger``.
+closes it the same way, as in any desktop app; a close event still leaves
+it on the screen. A Close is recorded as the popup's response, ``CANCEL``,
+the word Kivy's record keeps. A plain window with a box layer holds the
+popup, as the main window does, and the records are read from
+``gui_logger``.
 """
 
 from PySide6.QtCore import Qt
@@ -34,12 +35,14 @@ def test_the_progress_popup_is_closed_by_its_close_button_and_by_escape(monkeypa
     records = _records(monkeypatch)
     window = QWidget()
     window.resize(1000, 800)
+    modality.box_layer(window)
+    window.show()
     try:
         popup = ProgressDialog(window, 'Enhance', 'Enhancing...')
         app.processEvents()
         assert modality.holds(popup)
         assert [b.text() for b in popup.findChildren(QPushButton)] == ['Close']
-        # The window system's close is still refused: only Close and Escape take it away.
+        # A close event is still refused: only Close and Escape take it away.
         popup.close()
         app.processEvents()
         assert popup.isVisible()
@@ -82,6 +85,7 @@ def test_the_progress_popup_is_as_tall_as_its_words_at_its_share_of_the_window()
     app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     window = QWidget()
     window.resize(1512, 860)
+    modality.box_layer(window)
     window.show()
     popup = ProgressDialog(window, 'Generating Support Report...', 'Collecting logs')
     try:

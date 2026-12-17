@@ -71,7 +71,6 @@ class ControlBanner(QFrame):
         self.adjustSize()
         self._place()
         self.show()
-        self.raise_()
 
     def _place(self) -> None:
         self.move((self._over.width() - self.width()) // 2, 0)

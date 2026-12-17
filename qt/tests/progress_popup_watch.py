@@ -18,7 +18,7 @@ from qt.progress_dialog import ProgressDialog
 
 def open_popup() -> ProgressDialog | None:
     """The progress popup on the screen now, or None."""
-    for widget in QApplication.topLevelWidgets():
+    for widget in QApplication.allWidgets():
         if isinstance(widget, ProgressDialog) and widget.isVisible():
             return widget
     return None

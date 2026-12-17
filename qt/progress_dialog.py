@@ -5,9 +5,9 @@ Modal over the whole application while the work runs, so no second piece
 of work can be pressed behind it: a title, the words, a bar and a Close.
 Close only takes the popup off the screen; the work runs on to its end,
 and what it says after is never shown, so the button is not called Cancel
-or Stop. Close and Escape are its ways out: it has no title-bar close, as
-Kivy's has none. A Close is recorded as the popup's response, ``CANCEL``,
-the word Kivy's record keeps. It
+or Stop. Close and Escape are its ways out: drawn inside the window, it
+has no title bar, as Kivy's has none. A Close is recorded as the popup's
+response, ``CANCEL``, the word Kivy's record keeps. It
 is logged as a dialog opening and closing, as the window's questions
 are. The record follows the popup's time
 on the screen in Kivy's words: ``PROGRESS_POPUP`` names it as it opens,
@@ -38,7 +38,7 @@ from qt.style import POPUP_SHARE_OF_THE_WINDOW
 class _OnlyItsWorkClosesIt(QObject):
     """Refuses the ways the window system, and when told the cancel key, close the box it watches.
 
-    A close event (the title bar, Alt+F4, a platform quit), and when
+    A close event (a platform quit), and when
     ``escape_closes`` is False the cancel key (Escape, and Command+period on
     macOS), which a dialog answers with ``reject()``. The key reaches the
     box's filter as it passes up from the focused button.
@@ -64,21 +64,15 @@ class _OnlyItsWorkClosesIt(QObject):
 def hold_the_window(dialog: QDialog, *, escape_closes: bool) -> None:
     """Make ``dialog`` hold the whole application until its own work takes it away, as Kivy's blocking popups do.
 
-    Holding the window (``modality.hold``), STOP alone live behind it, with no title-bar close, and deaf to a
-    close the window system sends, so only the dialog's own buttons, its
-    work's end (``done``, ``accept``, ``hide``) and, when ``escape_closes``,
-    Escape (the dialog's ``reject()``) take it off the screen. Each caller
-    says what Escape does: a box with a button that takes it away answers
-    Escape as that button, one that only its work ends refuses it.
-    Called before the dialog is shown.
+    Holding the window (``modality.hold``), drawn inside it with no title
+    bar, STOP alone live behind it, and deaf to a close event, so only the
+    dialog's own buttons, its work's end (``done``, ``accept``, ``hide``)
+    and, when ``escape_closes``, Escape (the dialog's ``reject()``) take it
+    off the screen. Each caller says what Escape does: a box with a button
+    that takes it away answers Escape as that button, one that only its
+    work ends refuses it. Called before the dialog is shown.
     """
     modality.hold(dialog)
-    # The window system draws a dialog's default buttons unless the hints
-    # are customized: macOS keeps its close button for the bare hint alone.
-    dialog.setWindowFlags(
-        (dialog.windowFlags() | Qt.WindowType.CustomizeWindowHint | Qt.WindowType.WindowTitleHint)
-        & ~Qt.WindowType.WindowCloseButtonHint
-    )
     dialog.installEventFilter(_OnlyItsWorkClosesIt(dialog, escape_closes=escape_closes))
 
 

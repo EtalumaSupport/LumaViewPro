@@ -20,7 +20,7 @@ import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from qt.dispatch import install_ui_dispatcher  # noqa: E402
-from qt.tests.in_process import panel_context, pump_until  # noqa: E402
+from qt.tests.in_process import box_window, panel_context, pump_until  # noqa: E402
 
 DOUBLED = '10x Oly'
 
@@ -80,6 +80,8 @@ def test_the_box_asks_in_the_sessions_words_and_a_slot_chosen_there_is_the_steps
     assert not thread.is_alive() and path.exists()
 
     panel = ProtocolPanel(panel_context(session))
+    # Its question is held inside the panel's window, as the main window holds it.
+    box_window(panel)
     try:
         panel.load(str(path), navigate=False)
         pump_until(app, lambda: _turret_slot_box() is not None)

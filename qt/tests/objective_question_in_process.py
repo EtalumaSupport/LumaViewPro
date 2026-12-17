@@ -59,8 +59,9 @@ class _Window:
 
     def __init__(self, app, session) -> None:
         from qt.objective_question import ObjectiveAsker
+        from qt.tests.in_process import box_window
 
-        self.asker = ObjectiveAsker(session, None)
+        self.asker = ObjectiveAsker(session, box_window())
         self.settled: list[bool] = []
         self.asker.start_asking(lambda: self.settled.append(True))
         # The answer now, None, told once to a listener added after the start.
@@ -127,9 +128,10 @@ def _an_empty_slot(session) -> int:
 def test_a_question_told_before_the_start_ends_waits_for_it(started):
     app, session = started
     from qt.objective_question import ObjectiveAsker
+    from qt.tests.in_process import box_window
 
     _nothing_owed(session)
-    waiting = ObjectiveAsker(session, None)
+    waiting = ObjectiveAsker(session, box_window())
     try:
         # A window already started shows the question; the one still starting shows nothing.
         with _started_window(app, session) as shown:
@@ -165,20 +167,15 @@ def test_a_told_question_is_one_box_holding_the_window_and_cancel_settles_writin
     assert _cancels_recorded(caplog) == 1
 
 
-@pytest.mark.parametrize('gesture', ['escape', 'title_bar_close'])
-def test_esc_and_the_title_bars_close_are_cancel_recorded_once_writing_nothing(
-    started, window, caplog, gesture
-):
-    """The platform's ways out of a box: each is Cancel, one CANCEL record, the slot left empty."""
+def test_escape_is_cancel_recorded_once_writing_nothing(started, window, caplog):
+    """The platform's way out of a box, drawn inside the window with no title bar: Cancel, one CANCEL record, the slot left empty."""
     app, session = started
     slot = session.scope.motion.turret_status.slot
     session.clear_current_turret_objective()
     pump_until(app, lambda: window.box is not None, 10)
     box = window.box
-    if gesture == 'escape':
-        QTest.keyClick(box.windowHandle(), Qt.Key.Key_Escape)
-    else:
-        box.windowHandle().close()
+    # Typed at the window, as a person's key reaches the box that has the keyboard.
+    QTest.keyClick(box.window().windowHandle(), Qt.Key.Key_Escape)
     app.processEvents()
     assert window.box is None and window.settled == [True, True]
     assert session.turret_objectives[slot] is None
@@ -194,7 +191,7 @@ def test_enter_answers_nothing_the_box_stays_open_with_the_proposal_unconfirmed(
     session.clear_current_turret_objective()
     pump_until(app, lambda: window.box is not None, 10)
     box = window.box
-    QTest.keyClick(box.windowHandle(), Qt.Key.Key_Return)
+    QTest.keyClick(box.window().windowHandle(), Qt.Key.Key_Return)
     app.processEvents()
     assert window.box is box and box.isVisible() and window.settled == [True]
     assert session.turret_objectives[slot] is None

@@ -57,6 +57,7 @@ def main() -> None:
         from qt.panels import PanelContext
         from qt.dispatch import QtScheduler
         from qt.objective_question import ObjectiveAsker
+        from qt.tests.in_process import box_window
         from qt.panels.motion_stage_map import StageMap
         from qt.panels.motion import MotionPanel
 
@@ -103,7 +104,7 @@ def main() -> None:
 
         from qt.panels.protocol import ProtocolPanel
 
-        objective = ObjectiveAsker(session, None)
+        objective = ObjectiveAsker(session, box_window())
         # Shown from here on, as the host starts it at the start's end.
         objective.start_asking(lambda: None)
         # The window's protocol panel: the map's step markers and its right click are its protocol's.

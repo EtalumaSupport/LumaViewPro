@@ -30,7 +30,7 @@ _report: dict = {}
 
 
 def _drive(host, arguments) -> None:
-    from PySide6.QtWidgets import QProgressDialog
+    from qt.host import ClosingBox
 
     from _lumascope.modules.scope_session import ScopeSession
 
@@ -38,8 +38,8 @@ def _drive(host, arguments) -> None:
     real_start_window_bring_up = ScopeSession.start_window_bring_up
 
     def closing_words() -> str | None:
-        shown = [box for box in host.window.findChildren(QProgressDialog) if box.isVisible()]
-        return shown[0].labelText() if shown else None
+        shown = [box for box in host.window.findChildren(ClosingBox) if box.isVisible()]
+        return shown[0].words() if shown else None
 
     def ask_and_read() -> None:
         try:

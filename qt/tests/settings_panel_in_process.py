@@ -99,6 +99,7 @@ def _panel(session, live_view):
     from _lumascope.rest.server import ServedBeside
     from qt.panels import PanelContext
     from qt.objective_question import ObjectiveAsker
+    from qt.tests.in_process import box_window
     from qt.panels.motion_stage_map import StageMap
     from qt.panels.settings import MicroscopeSettingsPanel
 
@@ -107,7 +108,7 @@ def _panel(session, live_view):
             session=session,
             live_view=live_view,
             scheduler=QtScheduler(),
-            objective=ObjectiveAsker(session, None),
+            objective=ObjectiveAsker(session, box_window()),
             stage_map=StageMap(session, protocol=lambda: None),
             open_channel_panel=lambda: None,
             protocol_editor=lambda: None,
@@ -116,7 +117,8 @@ def _panel(session, live_view):
     )
     window = QMainWindow()
     window.setCentralWidget(panel)
-    window.show()
+    # Its boxes are held inside it, as the main window holds them.
+    box_window(window)
     _WINDOWS.append(window)
     return panel, window
 
@@ -376,6 +378,7 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
     from PySide6.QtWidgets import QMessageBox, QPushButton
 
     from _lumascope.modules import path_utils
+    from qt import modality
     from qt.tests.progress_popup_watch import PopupWatch, open_popup
 
     # a stand-in by design: the person's Desktop, which a test must not write to.
@@ -387,9 +390,7 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
 
     def boxes() -> list[QMessageBox]:
         return [
-            w
-            for w in QApplication.topLevelWidgets()
-            if isinstance(w, QMessageBox) and w.isVisible()
+            w for w in QApplication.allWidgets() if isinstance(w, QMessageBox) and w.isVisible()
         ]
 
     try:
@@ -403,6 +404,8 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
         zips = sorted(tmp_path.glob('*.zip'))
         assert len(zips) == 1
         assert zips[0].name in boxes()[0].informativeText()
+        # Where it went is the answer to the press: held inside the window, as a notice is.
+        assert modality.holds(boxes()[0]) and not boxes()[0].isWindow()
         for box in boxes():
             box.close()
 

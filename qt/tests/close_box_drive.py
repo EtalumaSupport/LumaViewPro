@@ -10,8 +10,8 @@ It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
 the start has finished and its notice of this PC's resources, when the
 host's reading owes one, is answered OK, holds the session's close open and
 closes the window as a person would. While the Closing box shows it reads
-the box's modality and title-bar close, sends it the window system's close
-(the title bar, Alt+F4), presses Escape, closes every window as a platform
+the box's modality and whether it is a window of its own, sends it a
+close event as the window system's close would, presses Escape, closes every window as a platform
 quit does, and
 presses a panel button on the main window the way the window system
 delivers a press, and records the close's progress lines (``CLOSE_PROGRESS``).
@@ -38,9 +38,10 @@ def _drive(host, arguments) -> None:
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QCloseEvent
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QPushButton
+    from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
     from _lumascope.modules import host_resources
+    from qt.host import ClosingBox
     from qt.tests.host_drive import Steps
 
     steps = Steps(host, _report)
@@ -59,8 +60,8 @@ def _drive(host, arguments) -> None:
             box.button(QMessageBox.StandardButton.Ok).click()
         return bool(shown)
 
-    def closing_box() -> QProgressDialog | None:
-        shown = [box for box in host.window.findChildren(QProgressDialog) if box.isVisible()]
+    def closing_box() -> ClosingBox | None:
+        shown = [box for box in host.window.findChildren(ClosingBox) if box.isVisible()]
         return shown[0] if shown else None
 
     def read_the_box(found: bool) -> None:
@@ -71,7 +72,8 @@ def _drive(host, arguments) -> None:
             app = QApplication.instance()
             box = closing_box()
             _report['holds'] = modality.holds(box)
-            _report['close_button'] = bool(box.windowFlags() & Qt.WindowType.WindowCloseButtonHint)
+            # Drawn inside the window, it has no title bar to close it from.
+            _report['is_window'] = box.isWindow()
             app.sendEvent(box, QCloseEvent())
             app.processEvents()
             _report['after_window_system_close'] = box.isVisible()

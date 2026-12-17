@@ -6,7 +6,7 @@ tells each change of ``objective_question``'s answer
 (``add_objective_question_listener``), whatever caused it, a turret move, an
 answer, a run's end or another client's control session ending alike.
 ``ObjectiveAsker`` shows the question told last in one box: it holds the
-window (``qt.modality``); Cancel, Esc and the title bar's close each leave
+window (``qt.modality``); Cancel and Esc each leave
 it unanswered, recorded CANCEL once. It has no default button: it opens
 unasked with the Session's proposal chosen, so an Enter meant for another
 box would set an objective, and the image scale, nobody chose; Confirm
@@ -224,8 +224,8 @@ class _ObjectiveBox(QDialog):
     def show_question(self) -> None:
         self.show()
 
-    # The response is recorded at the person's gesture, as Kivy's: Cancel,
-    # Esc and the title bar's close all reach reject(); a box taken down
+    # The response is recorded at the person's gesture, as Kivy's: Cancel
+    # and Esc both reach reject(); a box taken down
     # unanswered (replaced, or closed by None told) is done() without it,
     # and is no person's answer.
     def reject(self) -> None:

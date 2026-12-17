@@ -44,6 +44,7 @@ from qt.control_banner import ControlBanner
 from qt.homing_banner import HomingBanner
 from qt.dialog_records import DialogRecords
 from qt.dispatch import QtScheduler
+from qt import modality
 from qt.live_view import LiveView
 from qt.logged_sections import LoggedSections
 from qt.objective_question import ObjectiveAsker
@@ -247,8 +248,9 @@ class Canvas(QWidget):
     """The window's client area: the image filling it, and what Kivy draws over the image.
 
     The side panels over its edges, the camera row over its bottom center
-    and the control banner over its top center, in that order, each drawn
-    over the ones before it, as Kivy declares them.
+    and the banners (control, homing), in that order, each drawn over the
+    ones before it, as Kivy declares them; over them all, the layer the
+    boxes that hold the window are drawn in (``qt.box_layer``).
     """
 
     def __init__(self, stack: QStackedWidget) -> None:
@@ -257,6 +259,14 @@ class Canvas(QWidget):
         stack.setParent(self)
         self.side_panels: list[SidePanel] = []
         self.camera_row: QWidget | None = None
+        self.banners: list[QWidget] = []
+        self.box_layer = modality.box_layer(self)
+
+    def order_overlays(self) -> None:
+        """Stack the overlays in their one order, the box layer last; the one routine that orders them."""
+        for overlay in (*self.side_panels, self.camera_row, *self.banners, self.box_layer):
+            if overlay is not None:
+                overlay.raise_()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -375,6 +385,8 @@ class MainWindow(QMainWindow):
         self.control_banner = ControlBanner(session, self._canvas)
         # Over the middle of the window while a home holds the scope, as Kivy's.
         self.homing_banner = HomingBanner(session, self._canvas)
+        self._canvas.banners.extend((self.control_banner, self.homing_banner))
+        self._canvas.order_overlays()
 
         self._ticks.append(self.scheduler.schedule_interval(self._draw_status, STATUS_TICK_S))
         self._ticks.append(
@@ -413,7 +425,6 @@ class MainWindow(QMainWindow):
             panel.show()
         if canvas.camera_row is not None:
             canvas.camera_row.show()
-            canvas.camera_row.raise_()
         canvas.place_overlays()
 
     def _protocol_editor(self) -> ProtocolPanel:

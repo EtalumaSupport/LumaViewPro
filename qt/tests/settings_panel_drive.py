@@ -45,6 +45,7 @@ def main() -> None:
     from _lumascope.rest.server import ServedBeside
     from qt.panels import PanelContext
     from qt.objective_question import ObjectiveAsker
+    from qt.tests.in_process import box_window
     from qt.panels.motion_stage_map import StageMap
     from qt.panels.settings import MicroscopeSettingsPanel
 
@@ -56,7 +57,7 @@ def main() -> None:
                 session=session,
                 live_view=_LiveViewStandIn(),
                 scheduler=QtScheduler(),
-                objective=ObjectiveAsker(session, None),
+                objective=ObjectiveAsker(session, box_window()),
                 stage_map=StageMap(session, protocol=lambda: None),
                 open_channel_panel=lambda: None,
                 protocol_editor=lambda: None,

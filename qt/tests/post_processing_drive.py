@@ -94,7 +94,7 @@ def _popup_shown(window, title: str) -> dict:
 
     dialog = next(
         widget
-        for widget in QApplication.topLevelWidgets()
+        for widget in QApplication.allWidgets()
         if isinstance(widget, QDialog) and widget.windowTitle() == title and widget.isVisible()
     )
     return {
@@ -154,6 +154,7 @@ def main() -> None:
         from _lumascope.rest.server import ServedBeside
         from qt.panels import PanelContext
         from qt.objective_question import ObjectiveAsker
+        from qt.tests.in_process import box_window
         from qt.panels.motion_stage_map import StageMap
         from qt.panels.post_processing import PostProcessingPanel
 
@@ -178,7 +179,7 @@ def main() -> None:
             session=session,
             live_view=live_view,
             scheduler=scheduler,
-            objective=ObjectiveAsker(session, None),
+            objective=ObjectiveAsker(session, box_window()),
             stage_map=StageMap(session, protocol=lambda: None),
             open_channel_panel=lambda: None,
             protocol_editor=lambda: None,
@@ -193,7 +194,8 @@ def main() -> None:
         panel = PostProcessingPanel(context)
         panel.setParent(window)
         panel.setGeometry(0, 0, 460, 600)
-        window.show()
+        # Its popups are held inside it, as the main window holds them.
+        box_window(window)
         tools = panel.tools
         sections = [(section.title, section.log_item) for section in tools.sections]
         open_at_start = tools.itemText(tools.currentIndex())

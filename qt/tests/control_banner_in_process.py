@@ -68,3 +68,36 @@ def test_a_held_scope_shows_the_banner_over_the_image_top_center_and_take_back_e
     finally:
         banner.release()
         holder.close()
+
+
+def test_a_banner_shown_while_a_box_holds_the_window_is_drawn_under_the_box_layer(started):
+    """The canvas orders its overlays once, the box layer last: a banner showing never comes over a held box's dimmed window."""
+    app, session = started
+    from PySide6.QtWidgets import QMessageBox, QStackedWidget
+
+    from qt import modality
+    from qt.control_banner import ControlBanner
+    from qt.main_window import Canvas
+
+    canvas = Canvas(QStackedWidget())
+    canvas.resize(900, 600)
+    canvas.show()
+    banner = ControlBanner(session, canvas)
+    canvas.banners.append(banner)
+    canvas.order_overlays()
+    box = QMessageBox(canvas)
+    box.setText('Held')
+    modality.hold(box)
+    box.show()
+    try:
+        app.processEvents()
+        session.take_control('a test client')
+        pump_until(app, banner.isVisible, 10)
+        found = canvas.childAt(banner.geometry().center())
+        assert found is canvas.box_layer or canvas.box_layer.isAncestorOf(found)
+    finally:
+        box.hide()
+        session.take_back_control()
+        pump_until(app, lambda: not banner.isVisible(), 10)
+        banner.release()
+        canvas.close()

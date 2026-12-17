@@ -33,8 +33,9 @@ from qt import modality, questions
 
 
 class OutcomePresenter:
-    """Shows each shown notification; ``listener`` is what the session hears through.
+    """Shows each shown notification over ``window``; ``listener`` is what the session hears through.
 
+    ``window`` is the one its boxes are drawn in (``qt.modality.box_layer``).
     ``with_the_session`` is the host's: it hands a call the session on the
     UI thread, once bring-up has brought it up, so a box opened during
     bring-up, whose remedy is confirmed before the session exists, applies
@@ -42,9 +43,13 @@ class OutcomePresenter:
     first.
     """
 
-    def __init__(self, with_the_session: Callable[[Callable[[ScopeSession], None]], None]) -> None:
+    def __init__(
+        self,
+        window: QWidget,
+        with_the_session: Callable[[Callable[[ScopeSession], None]], None],
+    ) -> None:
+        self._window = window
         self._with_the_session = with_the_session
-        self._parent: QWidget | None = None
         # Both touched only on the UI thread. When each named operation's
         # newest shown outcome was posted (its monotonic_s), kept after its
         # box is closed, so an older outcome arriving late does not reopen
@@ -54,10 +59,6 @@ class OutcomePresenter:
         self._open_by_operation: dict[str, QMessageBox] = {}
         # Every open box, so none is collected while it is on screen.
         self._open: set[QMessageBox] = set()
-
-    def set_parent(self, parent: QWidget | None) -> None:
-        """The window boxes open over, once it exists."""
-        self._parent = parent
 
     def listener(self, n: Notification) -> None:
         """The outcome listener, on whichever thread posted ``n``."""
@@ -90,7 +91,7 @@ class OutcomePresenter:
         if remedy is not None:
             # An offer is a question, asked as every question is: it holds the window.
             box = questions.ask(
-                self._parent,
+                self._window,
                 heading,
                 n.detail,
                 remedy.confirm_text,
@@ -98,7 +99,7 @@ class OutcomePresenter:
                 on_confirm=lambda: self._apply_remedy(remedy),
             )
         else:
-            box = questions.headed(QMessageBox(self._parent), heading, n.detail)
+            box = questions.headed(QMessageBox(self._window), heading, n.detail)
             # Gone once closed, as a question's box is, so the hold forgets it.
             box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             if n.interrupts:

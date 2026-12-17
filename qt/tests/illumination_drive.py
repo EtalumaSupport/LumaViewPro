@@ -43,6 +43,7 @@ from qt.dispatch import QtScheduler, advance_input, install_ui_dispatcher  # noq
 from _lumascope.rest.server import ServedBeside  # noqa: E402
 from qt.panels import PanelContext  # noqa: E402
 from qt.objective_question import ObjectiveAsker  # noqa: E402
+from qt.tests.in_process import box_window  # noqa: E402
 from qt.panels.motion_stage_map import StageMap  # noqa: E402
 from qt.panels.illumination import IlluminationPanel  # noqa: E402
 from qt.tests.in_process import LiveViewStandIn  # noqa: E402
@@ -157,7 +158,7 @@ def main() -> None:
         session=session,
         live_view=live_view,
         scheduler=scheduler,
-        objective=ObjectiveAsker(session, None),
+        objective=ObjectiveAsker(session, box_window()),
         stage_map=StageMap(session, protocol=lambda: None),
         open_channel_panel=lambda: None,
         protocol_editor=lambda: editors[0],

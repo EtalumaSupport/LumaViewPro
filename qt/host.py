@@ -36,9 +36,17 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, ClassVar
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QOffscreenSurface, QOpenGLContext
-from PySide6.QtWidgets import QApplication, QProgressDialog, QPushButton
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from _lumascope.lib.lumascope_error import Fault, RefusalCause
 from _lumascope.modules import gui_logger, gui_request, live_work
@@ -113,6 +121,47 @@ def _no_opengl(gave: str) -> OpenGlNotAvailableError:
     )
 
 
+class ClosingBox(QDialog):
+    """The Closing box, as Kivy's Closing popup: what the close waits for over a running bar, held until the close ends.
+
+    Its Discard button, hidden until a recording's frames are waited on,
+    lets those frames go; nothing else takes it away but the close's end
+    (``hide``): no close event, no Escape (``hold_the_window``).
+    """
+
+    def __init__(self, words: str, parent: QWidget, on_discard: Callable[[], None]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle('Closing')
+        self._words = QLabel(words)
+        bar = QProgressBar()
+        # A bar with no range runs without an end, as the close has none it can tell.
+        bar.setRange(0, 0)
+        self._discard = QPushButton('Discard Remaining Video Frames')
+        self._discard.setVisible(False)
+        self._discard.clicked.connect(lambda checked=False: on_discard())
+        layout = QVBoxLayout(self)
+        layout.addWidget(self._words)
+        layout.addWidget(bar)
+        layout.addWidget(self._discard, 0, Qt.AlignmentFlag.AlignRight)
+        hold_the_window(self, escape_closes=False)
+
+    def words(self) -> str:
+        """What the box says the close waits for."""
+        return self._words.text()
+
+    def say(self, words: str) -> None:
+        """Say ``words`` for what the close waits for, the box grown or shrunk to them."""
+        self._words.setText(words)
+        # Inside the window it does not grow to its contents as a window does.
+        self.adjustSize()
+
+    def offer_discard(self, offered: bool) -> None:
+        """Show the Discard button while there are frames to discard."""
+        if offered != self._discard.isVisibleTo(self):
+            self._discard.setVisible(offered)
+            self.adjustSize()
+
+
 def drawing_gpu() -> DrawingGpu:
     """The GPU the window draws on, as an OpenGL context of the window's default format names it; on the UI thread.
 
@@ -160,18 +209,16 @@ class QtHost:
         self.bring_up: Operation[ScopeSession] | None = None
         self.started: concurrent.futures.Future[None] = concurrent.futures.Future()
         self.closed: concurrent.futures.Future[None] = concurrent.futures.Future()
-        self.presenter = OutcomePresenter(self.with_the_session)
         # The REST server beside the window, made here so every close finds
         # it, a close during bring-up included.
         self.rest = ServedBeside(self._shut_the_session_down)
         self.window = MainWindow(options.title, self.request_close)
-        self.presenter.set_parent(self.window)
+        self.presenter = OutcomePresenter(self.window, self.with_the_session)
         self._closing_begun = False
         self._fitted = False
         self._start_questions_done = False
         self._close_request: Operation | None = None
-        self._close_dialog: QProgressDialog | None = None
-        self._discard: QPushButton | None = None
+        self._close_dialog: ClosingBox | None = None
 
     @property
     def session(self) -> ScopeSession:
@@ -216,7 +263,7 @@ class QtHost:
         """Show bring-up's step on the bring-up view, and in the Closing box while a close waits on it, as Kivy's."""
         self.window.bring_up_view.show_step(percent, step)
         if self._closing_begun and not self._fitted and self._close_dialog is not None:
-            self._close_dialog.setLabelText(self._closing_once_up())
+            self._close_dialog.say(self._closing_once_up())
 
     def _closing_once_up(self) -> str:
         """The Closing box's words while the close waits for bring-up: what bring-up is doing."""
@@ -476,20 +523,11 @@ class QtHost:
             self.window.release()
 
     def _show_close_dialog(self, words: str) -> None:
-        dialog = QProgressDialog(words, None, 0, 0, self.window)
-        dialog.setWindowTitle('Closing')
-        discard = QPushButton('Discard Remaining Video Frames')
-        discard.setVisible(False)
-        discard.clicked.connect(self._discard_pressed)
-        dialog.setCancelButton(discard)
-        dialog.canceled.disconnect()
         # Kivy's Closing popup holds the window: nothing behind it is pressed
         # while the close drains, and only the close's end takes it away.
-        hold_the_window(dialog, escape_closes=False)
-        dialog.setMinimumDuration(0)
+        dialog = ClosingBox(words, self.window, self._discard_pressed)
         dialog.show()
         self._close_dialog = dialog
-        self._discard = discard
 
     def _discard_pressed(self) -> None:
         # The Closing box's answer, recorded as Kivy's popup records its action.
@@ -522,8 +560,8 @@ class QtHost:
                     else 'Closing LumaViewPro...'
                 )
                 if self._close_dialog is not None:
-                    self._close_dialog.setLabelText(words)
-                    self._discard.setVisible(any(item.discardable for item in work))
+                    self._close_dialog.say(words)
+                    self._close_dialog.offer_discard(any(item.discardable for item in work))
                 # The words are the progress; the work still waited on is the stage.
                 gui_logger.display(
                     'CLOSE_PROGRESS',

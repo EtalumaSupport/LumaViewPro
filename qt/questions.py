@@ -26,10 +26,10 @@ from _lumascope.modules import gui_logger
 from qt import modality
 from qt.style import POPUP_SHARE_OF_THE_WINDOW
 
-# A close with no button pressed (the title bar's, Alt+F4), recorded in Kivy's words.
+# A close with no button pressed (the program's own, an offer replaced by a newer outcome), recorded in Kivy's words.
 _NO_BUTTON = 'dismissed_without_button'
 
-# Every box's title bar: the box's own title is its heading.
+# The title bar of a box shown as a window of its own (About): the box's own title is its heading.
 _BOX_WINDOW_TITLE = 'LumaViewPro'
 
 # The box's heading and body, by the object names Qt gives them.
@@ -39,9 +39,10 @@ _TEXT_LABELS = 'QLabel#qt_msgbox_label, QLabel#qt_msgbox_informativelabel'
 def headed(box: QMessageBox, title: str, body: str) -> QMessageBox:
     """``box`` headed with ``title`` once on every platform, ``body`` beneath it, and sized as it shows; returns ``box``.
 
-    The title is the box's heading, as Kivy's popup heads itself, and the
-    title bar names the program: macOS draws no title on a box, and Windows
-    draws the title bar and the heading both. Every message box the window
+    The title is the box's heading, as Kivy's popup heads itself. A box held
+    inside the window has no title bar; one shown as a window of its own
+    (About) has its title bar name the program: macOS draws no title on a
+    box, and Windows draws the title bar and the heading both. Every message box the window
     shows is headed here (``test_every_message_box_is_headed_once``); its
     icon, buttons and hold stay its own. Its width is ``_SizedAtShow``'s.
     """
@@ -106,7 +107,7 @@ def _box(
 ) -> QMessageBox:
     """The box, answered from its close: ``answer`` gets the button clicked, or None for a close without one.
 
-    Every close emits ``finished`` once, a click and the title bar's close
+    Every close emits ``finished`` once, a click and the program's own close
     alike, where ``buttonClicked`` comes only from a click; the answer is
     connected before the close's record, so the record reads answer, then close.
     """
@@ -136,7 +137,7 @@ def _confirm_or_cancel(
                 gui_logger.popup_response(title, f'CONFIRM:{words}')
                 on_confirm()
                 return
-        # Escape and the title bar's close are the cancel, so no close goes unanswered.
+        # Escape and a close with no button are the cancel, so no close goes unanswered.
         words = cancel_text if button is not None else _NO_BUTTON
         gui_logger.popup_response(title, f'CANCEL:{words}')
         if on_cancel is not None:
@@ -219,7 +220,7 @@ def ask_choice(
             gui_logger.popup_response(title, f'CHOICE:{choices[index]}')
             on_choice(index)
             return
-        # Escape and the title bar's close are the decide-later.
+        # Escape and a close with no button are the decide-later.
         words = later_text if button is not None else _NO_BUTTON
         gui_logger.popup_response(title, f'LATER:{words}')
         on_later()

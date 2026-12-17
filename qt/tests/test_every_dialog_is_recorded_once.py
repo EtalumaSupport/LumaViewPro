@@ -11,10 +11,11 @@ offscreen platform.
 import logging
 
 from PySide6.QtCore import QEvent
-from PySide6.QtWidgets import QApplication, QDialog, QLabel, QProgressDialog, QVBoxLayout
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QVBoxLayout
 
 from _lumascope.modules import gui_logger
 from qt import questions
+from qt.host import ClosingBox
 from qt.main_window import MainWindow
 
 
@@ -24,6 +25,8 @@ def test_every_dialog_is_recorded_once_as_it_opens_in_both_logs(monkeypatch, cap
     monkeypatch.setattr(gui_logger, 'dialog', lambda title, body: shown.append((title, body)))
     caplog.set_level(logging.INFO)
     window = MainWindow('LumaViewPro', lambda: None)
+    # On the screen: a box held by the window is drawn inside it, and shows with it.
+    window.show()
     opened: list[QDialog] = []
     try:
         opened.append(
@@ -36,9 +39,7 @@ def test_every_dialog_is_recorded_once_as_it_opens_in_both_logs(monkeypatch, cap
                 on_confirm=lambda: None,
             )
         )
-        closing = QProgressDialog('Closing LumaViewPro...', None, 0, 0, window)
-        closing.setWindowTitle('Closing')
-        closing.setMinimumDuration(0)
+        closing = ClosingBox('Closing LumaViewPro...', window, lambda: None)
         closing.show()
         opened.append(closing)
         settings = QDialog(window)

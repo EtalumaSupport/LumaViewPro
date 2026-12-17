@@ -3,19 +3,20 @@
 
 Pins ``qt.questions``: each box holds the whole window (``qt.modality``), its
 decide-later or cancel button is the one Escape presses, and the showing, the
-answer and the close are recorded in Kivy's words. No window: the offscreen
-platform carries the boxes, and the records are read from ``gui_logger``,
-the showing written by the window's dialog records (``qt.dialog_records``).
+answer and the close are recorded in Kivy's words. A plain window with a box
+layer, as the main window has, holds the boxes on the offscreen platform,
+and the records are read from ``gui_logger``, the showing written by the
+window's dialog records (``qt.dialog_records``).
 """
 
 import sys
 import time
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from _lumascope.modules import gui_logger
 from qt import modality, questions
@@ -38,6 +39,21 @@ def _dialogs_recorded():
     recorder.release()
 
 
+@pytest.fixture
+def window():
+    """A window the questions are drawn in, as the main window draws them."""
+    shown = QWidget()
+    shown.resize(1200, 800)
+    modality.box_layer(shown)
+    shown.show()
+    yield shown
+    shown.close()
+    # The test's closed boxes are deleted while this still holds the window:
+    # a box's deletion may free the last other hold on it (the presenter's),
+    # and the window's deletion then deletes the box a second time.
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 def _records(monkeypatch) -> list[tuple[str, ...]]:
     records: list[tuple[str, ...]] = []
     monkeypatch.setattr(gui_logger, 'dialog', lambda title, body: records.append(('shown', title)))
@@ -50,12 +66,12 @@ def _records(monkeypatch) -> list[tuple[str, ...]]:
     return records
 
 
-def test_a_confirmation_holds_the_window_and_records_its_answer_in_kivys_words(monkeypatch):
+def test_a_confirmation_holds_the_window_and_records_its_answer_in_kivys_words(monkeypatch, window):
     app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     records = _records(monkeypatch)
     answers: list[str] = []
     box = questions.ask(
-        None,
+        window,
         'Unsaved Changes',
         'Discard them?',
         'Discard',
@@ -85,7 +101,7 @@ def test_a_confirmation_holds_the_window_and_records_its_answer_in_kivys_words(m
     # Escape is the cancel.
     records.clear()
     box = questions.ask(
-        None,
+        window,
         'Unsaved Changes',
         'Discard them?',
         'Discard',
@@ -101,12 +117,12 @@ def test_a_confirmation_holds_the_window_and_records_its_answer_in_kivys_words(m
     assert records[1:] == [('Unsaved Changes', 'CANCEL:Cancel'), ('closed', 'Unsaved Changes')]
 
 
-def test_a_choice_offers_not_now_and_records_the_choice_in_kivys_words(monkeypatch):
+def test_a_choice_offers_not_now_and_records_the_choice_in_kivys_words(monkeypatch, window):
     app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     records = _records(monkeypatch)
     answers: list[object] = []
     box = questions.ask_choice(
-        None,
+        window,
         'Turret Slot',
         'Which slot?',
         ['Slot 1', 'Slot 3'],
@@ -124,7 +140,7 @@ def test_a_choice_offers_not_now_and_records_the_choice_in_kivys_words(monkeypat
     # Escape is the decide-later.
     records.clear()
     box = questions.ask_choice(
-        None,
+        window,
         'Turret Slot',
         'Which slot?',
         ['Slot 1', 'Slot 3'],
@@ -140,7 +156,7 @@ def test_a_choice_offers_not_now_and_records_the_choice_in_kivys_words(monkeypat
 
 
 def test_a_save_question_offers_save_dont_save_and_cancel_and_greys_save_when_it_cannot(
-    monkeypatch,
+    monkeypatch, window
 ):
     """Before unsaved work is lost: Save, Don't Save or Cancel, recorded in Kivy's words.
 
@@ -153,7 +169,7 @@ def test_a_save_question_offers_save_dont_save_and_cancel_and_greys_save_when_it
 
     def save_question(*, can_save: bool = True):
         box = questions.ask_to_save(
-            None,
+            window,
             'Unsaved Changes',
             'Save them first?',
             on_save=lambda: answers.append('save'),
@@ -188,10 +204,10 @@ def test_a_save_question_offers_save_dont_save_and_cancel_and_greys_save_when_it
     app.processEvents()
 
 
-def test_a_question_closed_without_a_button_gives_its_cancel_or_later_once(monkeypatch):
-    """A close from the title bar or Alt+F4 answers as Kivy's dismissed popup does.
+def test_a_question_closed_without_a_button_gives_its_cancel_or_later_once(monkeypatch, window):
+    """A close with no button pressed (an offer replaced by a newer outcome) answers as Kivy's dismissed popup does.
 
-    The window system's close is a ``QCloseEvent`` to the box, which emits no
+    The close is a ``QCloseEvent`` to the box, which emits no
     ``buttonClicked``; the cancel's (or later's) action runs once, recorded in
     Kivy's words, ``CANCEL:dismissed_without_button`` and
     ``LATER:dismissed_without_button``, before the close.
@@ -200,7 +216,7 @@ def test_a_question_closed_without_a_button_gives_its_cancel_or_later_once(monke
     records = _records(monkeypatch)
     answers: list[object] = []
     box = questions.ask(
-        None,
+        window,
         'Settings file could not be used',
         'Continue with the defaults?',
         'Continue',
@@ -219,7 +235,7 @@ def test_a_question_closed_without_a_button_gives_its_cancel_or_later_once(monke
 
     records.clear()
     box = questions.ask_choice(
-        None,
+        window,
         'Turret Slot',
         'Which slot?',
         ['Slot 1', 'Slot 3'],

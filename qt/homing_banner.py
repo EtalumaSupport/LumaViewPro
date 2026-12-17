@@ -126,7 +126,6 @@ class HomingBanner(QWidget):
         self.adjustSize()
         self._place()
         self.show()
-        self.raise_()
 
     def _turned(self) -> None:
         self._arc.angle = ((time.monotonic() - self._shown_at) % _TURN_S) / _TURN_S * 360

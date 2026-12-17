@@ -241,8 +241,8 @@ def test_a_plugin_panel_the_window_cannot_attach_is_named_once_in_the_log_and_ne
 def test_the_closing_box_holds_the_window_until_the_close_ends():
     """While LumaViewPro closes, its Closing box stays and nothing behind it can be pressed, as Kivy's.
 
-    The box holds the whole window with no title-bar close; the
-    window system's close, Escape and a platform quit leave it on the screen, and a
+    The box holds the whole window, drawn inside it with no title bar; a
+    close event, Escape and a platform quit leave it on the screen, and a
     press on a panel button behind it reaches nothing; its progress is
     recorded as Kivy's (``CLOSE_PROGRESS``). The close then ends and the
     window exits.
@@ -270,7 +270,7 @@ def test_the_closing_box_holds_the_window_until_the_close_ends():
         assert 'raised' not in report, report
         assert report['box_shown'] is True
         assert report['holds'] is True
-        assert report['close_button'] is False
+        assert report['is_window'] is False
         assert report['after_window_system_close'] is True
         assert report['after_escape'] is True
         assert report['after_platform_quit'] is True

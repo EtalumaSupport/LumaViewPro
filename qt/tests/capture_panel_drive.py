@@ -135,6 +135,7 @@ def main() -> None:
         from _lumascope.rest.server import ServedBeside
         from qt.panels import PanelContext
         from qt.objective_question import ObjectiveAsker
+        from qt.tests.in_process import box_window
         from qt.panels.motion_stage_map import StageMap
         from qt.panels.capture import CapturePanel
 
@@ -155,7 +156,7 @@ def main() -> None:
                     session=session,
                     live_view=live_view,
                     scheduler=scheduler,
-                    objective=ObjectiveAsker(session, None),
+                    objective=ObjectiveAsker(session, box_window()),
                     stage_map=StageMap(session, protocol=lambda: None),
                     open_channel_panel=lambda: None,
                     protocol_editor=lambda: None,
@@ -167,7 +168,8 @@ def main() -> None:
             layout.addWidget(live_view, 1)
             layout.addWidget(panel)
             window.resize(900, 800)
-            window.show()
+            # Its question is held inside the window, as the main window holds it.
+            box_window(window)
             live_view.start()
         else:
             live_view = RecordingLiveView()
@@ -176,7 +178,7 @@ def main() -> None:
                     session=session,
                     live_view=live_view,
                     scheduler=scheduler,
-                    objective=ObjectiveAsker(session, None),
+                    objective=ObjectiveAsker(session, box_window()),
                     stage_map=StageMap(session, protocol=lambda: None),
                     open_channel_panel=lambda: None,
                     protocol_editor=lambda: None,
@@ -184,7 +186,8 @@ def main() -> None:
                 )
             )
             panel.resize(900, 140)
-            panel.show()
+            # Its question is held inside the panel's window, as the main window holds it.
+            box_window(panel)
         pump_until(lambda: False, 1.0)
 
         def grab_live(suffix: str) -> None:
