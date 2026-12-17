@@ -629,18 +629,6 @@ class ProtocolPanel(Panel):
                     then()
                 return
             question = pending.pop(0)
-            which = ', '.join(str(index + 1) for index in question.step_indexes)
-            slots = ' and '.join(str(slot) for slot in question.choices)
-            if question.reassigned_step_indexes:
-                first = (
-                    f'Steps {which} use {question.objective_id}. The turret slot some of them were '
-                    f'made at now holds another objective; {question.objective_id} is in slot {slots}.'
-                )
-            else:
-                first = (
-                    f'Steps {which} use {question.objective_id}, which is in turret slots {slots}, '
-                    'and this protocol does not record which.'
-                )
 
             def answered(index: int, question=question) -> None:
                 self._edit(
@@ -654,7 +642,7 @@ class ProtocolPanel(Panel):
             questions.ask_choice(
                 self,
                 'Turret Slot',
-                f'{first}\nWhich slot do these steps use?',
+                question.message,
                 [f'Slot {slot}' for slot in question.choices],
                 on_choice=answered,
                 on_later=ask_next,
