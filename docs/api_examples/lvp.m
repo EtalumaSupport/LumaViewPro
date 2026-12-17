@@ -6,6 +6,7 @@ classdef lvp
 %   job = lvp.ended_as(lvp.call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'), 'completed');
 %   [status, problem] = lvp.request('POST', '/scope/motion/start_move_z', struct('z_um', 1000000));
 %   lvp.download(['/files/' name], 'still.tiff');
+%   pixels = lvp.live_frame();
 %
 % Every example here calls it; a program of your own uses it by keeping a
 % copy of this file in its folder. The server is this computer's, on the
@@ -52,6 +53,14 @@ classdef lvp
             fclose(fid);
         end
 
+        function pixels = live_frame()
+        % The newest frame of the live view, as an image array: what the
+        % camera sees now, saved nowhere and changing no setting
+        % (GET /live.jpg, half the camera's width). It ends the script if
+        % the camera sends no frame in time.
+            pixels = webread(lvp.url('/live.jpg'), weboptions('Timeout', 10));
+        end
+
         function job = ended_as(job, status)
         % A job's read answers 200 however the job ended, so its end is
         % checked: this passes the job on if it ended STATUS ('completed',
@@ -63,12 +72,17 @@ classdef lvp
     end
 
     methods (Static, Access = private)
-        function [status, bytes] = send(method, path, body, varargin)
-        % The status and the raw bytes of the answer to one request.
+        function address = url(path)
+        % PATH's address on this computer's server, at LVP_PORT (8000 unset).
             port = getenv('LVP_PORT');
             if isempty(port)
                 port = '8000';
             end
+            address = ['http://127.0.0.1:' port '/api/v1' path];
+        end
+
+        function [status, bytes] = send(method, path, body, varargin)
+        % The status and the raw bytes of the answer to one request.
             header = matlab.net.http.HeaderField.empty;
             for k = 1:2:numel(varargin)
                 header(end + 1) = matlab.net.http.HeaderField(varargin{k}, varargin{k + 1}); %#ok<AGROW>
@@ -91,7 +105,7 @@ classdef lvp
             % problem's application/problem+json among them; SavePayload
             % keeps its bytes in Payload, which MATLAB otherwise empties.
             options = matlab.net.http.HTTPOptions('ConvertResponse', false, 'SavePayload', true);
-            response = message.send(['http://127.0.0.1:' port '/api/v1' path], options);
+            response = message.send(lvp.url(path), options);
             status = double(response.StatusCode);
             bytes = response.Body.Payload;
         end

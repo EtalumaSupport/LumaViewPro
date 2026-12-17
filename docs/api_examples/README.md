@@ -23,14 +23,17 @@ and four of them in a third:
 | A saved z-stack and its maximum projection | [`z_stack_saved.py`](z_stack_saved.py) | [`z_stack_saved.sh`](z_stack_saved.sh) | |
 | Refusals, one of each cause | [`refusals_and_faults.py`](refusals_and_faults.py) | [`refusals_and_faults.sh`](refusals_and_faults.sh) | [`refusals_and_faults.m`](refusals_and_faults.m) |
 | Taking the control session | [`control_session.py`](control_session.py) | [`control_session.sh`](control_session.sh) | |
+| The live view in a figure, for framing and focusing by eye | | | [`live_view.m`](live_view.m) |
 | A program with a window: live view, the stage and focus moved, a still, a scan and its Stop, every notice, a clean close | [`window/window.py`](window/window.py) | | |
 
 The window is Python alone: a REST client draws its own window from the
-same routes the other twins call. How any window drives LumaViewPro, in any
+same routes the other twins call. The live view in a figure is MATLAB's
+alone, since a Python program shows frames as the window does and `curl`
+has no figure to show them in. It changes nothing on the scope. How any window drives LumaViewPro, in any
 toolkit, is [window.md](../guide/window.md).
 
 The examples are written for the shipped model, the LS850, and run as the
-model your settings name. `first_still` and `still_as_array` run on every
+model your settings name. `first_still`, `still_as_array` and `live_view` run on every
 model. `channel_settings`, `scan`, `listen`, `stop_a_run`, `z_stack_saved`,
 `control_session` and the window's scan move to well B2, so they need an XY stage and a well
 plate; a scope without them refuses the move.

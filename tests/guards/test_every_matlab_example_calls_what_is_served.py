@@ -7,7 +7,9 @@ rename fails a Python example's run:
 
 - every request a ``.m`` sends through the helper class ``lvp.m`` --
   ``lvp.call``, ``lvp.request`` or ``lvp.download``, its method and path --
-  matches a route of the app, as the app's router matches it;
+  matches a route of the app, as the app's router matches it, and so does
+  the one route of each helper that reads a route of its own
+  (``lvp.live_frame``'s ``lvp.url('/live.jpg')``), a GET, wherever it is called;
 - every key of a body it sends, a ``struct(...)`` built in the call or in a
   variable before it, is a field of that route's request record, and every
   field that record requires is sent: a body left out, or ``[]``, sends none;
@@ -48,6 +50,8 @@ API = '/api/v1'
 _HELPER_RECORDS = {'job': 'Job', 'problem': 'Problem'}
 
 _SENDS = re.compile(r"\b(call|request|download)\(\s*(?:'(GET|POST|PUT|DELETE)',\s*)?")
+_OWN_ROUTE = re.compile(r"lvp\.url\('([^']+)'\)")
+_FUNCTION = re.compile(r'^\s*function\s+(?:[^=\n]+=\s*)?(\w+)\(', re.M)
 _ASSIGNED = re.compile(r'^\s*(?:\[[^\]]*,\s*(\w+)\]|(\w+))\s*=\s*(.*)$')
 _STRUCT_FIELD = re.compile(r'^\s*(\w+)\.(\w+)\s*=')
 
@@ -252,10 +256,28 @@ def helper_failures(source, label, described, first_line=1):
     return failures, checked
 
 
-def matlab_failures(source, label, app, described):
-    """Every request, sent key and read key of one ``.m`` that the app does not have."""
+def own_route_helpers():
+    """Each ``lvp.m`` helper that reads a route of its own, by name, with that route's path: a GET."""
+    source = '\n'.join(_code(line) for line in HELPER.read_text(encoding='utf-8').splitlines())
+    starts = list(_FUNCTION.finditer(source))
+    helpers = {}
+    for at, start in enumerate(starts):
+        end = starts[at + 1].start() if at + 1 < len(starts) else len(source)
+        for path in _OWN_ROUTE.findall(source[start.end() : end]):
+            helpers[start.group(1)] = path
+    return helpers
+
+
+def matlab_failures(source, label, app, described, own_routes=None):
+    """Every request, sent key and read key of one ``.m`` that the app does not have.
+
+    ``own_routes`` is the helpers that read a route of their own, as
+    ``own_route_helpers`` reads them from ``lvp.m`` when not given.
+    """
     schemas = _Schemas(described)
-    failures, checked = [], {'requests': 0, 'keys': 0}
+    failures, checked = [], {'requests': 0, 'keys': 0, 'own_route': 0}
+    if own_routes is None:
+        own_routes = own_route_helpers()
     script, _, helpers = source.partition('\nfunction ')
     bound, struct_keys = {}, {}
 
@@ -280,6 +302,12 @@ def matlab_failures(source, label, app, described):
         field = _STRUCT_FIELD.match(code)
         if field and field.group(1) in struct_keys:
             struct_keys[field.group(1)].append(field.group(2))
+        for name, path in own_routes.items():
+            for _ in re.finditer(rf'\b{name}\(', code):
+                checked['requests'] += 1
+                checked['own_route'] += 1
+                if _route(app, 'GET', path) is None:
+                    failures.append(f'{label}:{line_no}  GET {path} ({name})  no route serves it')
         answer = None
         for send in _SENDS.finditer(code):
             helper, method = send.group(1), send.group(2) or 'GET'
@@ -424,7 +452,12 @@ def test_every_matlab_example_calls_routes_served_with_their_records_keys(served
             path.read_text(encoding='utf-8'), path.name, app, described
         )
         failures += found
-        assert checked['requests'] and checked['keys'], f'{path.name}: no request or key was read'
+        # An example whose every request is a helper's own route (the live
+        # view's frames) sends and reads no record, so has no key to read.
+        reads_records = checked['requests'] > checked['own_route']
+        assert checked['requests'] and (checked['keys'] or not reads_records), (
+            f'{path.name}: no request or key was read'
+        )
     assert not failures, 'A MATLAB example names what the app does not serve:\n' + '\n'.join(
         failures
     )
@@ -503,3 +536,17 @@ def test_a_planted_route_sent_key_and_read_key_are_reported(served):
         'planted.m:8  POST /no_such_route  no route serves it',
         'planted.m:12  job.stauts  no such field in its answer',
     ]
+
+
+def test_a_helpers_own_route_is_read_from_the_helper_and_judged_where_it_is_called(served):
+    app, described = served
+    assert own_route_helpers() == {'live_frame': '/live.jpg'}
+    source = 'shown = imagesc(lvp.live_frame());\nshown.CData = lvp.live_frame();\n'
+    failures, checked = matlab_failures(
+        source, 'planted.m', app, described, own_routes={'live_frame': '/no_such_frame'}
+    )
+    assert failures == [
+        'planted.m:1  GET /no_such_frame (live_frame)  no route serves it',
+        'planted.m:2  GET /no_such_frame (live_frame)  no route serves it',
+    ]
+    assert checked['requests'] == checked['own_route'] == 2

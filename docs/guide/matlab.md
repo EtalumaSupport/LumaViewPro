@@ -9,7 +9,9 @@ Four examples do a task each, as their Python and `curl` forms do:
 [`first_still.m`](../api_examples/first_still.m),
 [`scan.m`](../api_examples/scan.m),
 [`stop_a_run.m`](../api_examples/stop_a_run.m) and
-[`refusals_and_faults.m`](../api_examples/refusals_and_faults.m), each sending
+[`refusals_and_faults.m`](../api_examples/refusals_and_faults.m); a fifth,
+[`live_view.m`](../api_examples/live_view.m), shows the live view in a
+figure ([The live view](#the-live-view)). Each sends
 its requests through [`lvp.m`](../api_examples/lvp.m) beside it. How to run
 them on a simulated server is [their README](../api_examples/README.md).
 
@@ -18,12 +20,13 @@ them on a simulated server is [their README](../api_examples/README.md).
 `webread` and `webwrite` raise on a `4xx` or `5xx` with its status alone,
 so a refusal's `reason` and `detail` never reach the program. A request sent
 with `matlab.net.http.RequestMessage` comes back whatever its status, with
-its body. [`lvp.m`](../api_examples/lvp.m) is a class of four such helpers,
+its body. [`lvp.m`](../api_examples/lvp.m) is a class of such helpers,
 and a program of your own uses it by keeping a copy in its folder:
 `lvp.request` sends one request and answers its status and its body decoded
 from JSON; `lvp.call` answers the body, and ends the script, printing the
 problem, on any status from `300` up; `lvp.download` saves a file the server
-answers; `lvp.ended_as` checks how a job ended. A
+answers; `lvp.live_frame` reads the live view's newest frame
+([The live view](#the-live-view)); `lvp.ended_as` checks how a job ended. A
 POST or PUT with nothing to send sends `{}`, since MATLAB warns at one with
 no body. A refusal met on purpose goes
 through `lvp.request`, which never ends the script:
@@ -133,6 +136,34 @@ TIFF's bytes are written to a file and read with `imread`
 (`first_still.m`). `POST /api/v1/still`, a still saved nowhere, answers its
 record and pixels in one body ([The live view and files](rest.md#the-live-view-and-files)),
 not an image; the examples read saved files.
+
+### The live view
+
+A still is a saved acquisition: `first_still.m` confirms the objective,
+shows and lights its channel, waits for the camera's frames to follow the
+change, writes a TIFF, and downloads it. Repeated in a loop, that is a few
+frames a second at best, whatever the client. Framing and focusing by eye
+read the live view instead: `GET /api/v1/live.jpg` answers the camera's
+newest frame as a JPEG, saved nowhere and changing nothing, and
+`lvp.live_frame` reads it as an image array. `live_view.m` shows it in a
+figure until the figure is closed:
+
+```matlab
+shown = imagesc(lvp.live_frame());
+colormap gray;
+axis image off;
+while true
+    drawnow limitrate;
+    if ~isvalid(shown)
+        break
+    end
+    shown.CData = lvp.live_frame();
+end
+```
+
+A JPEG is for the eye. A frame to measure, saved nowhere, is
+`POST /api/v1/still`, its record and pixels in one body
+([The live view and files](rest.md#the-live-view-and-files)).
 
 ### Octave
 
