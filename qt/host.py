@@ -259,6 +259,15 @@ class QtHost:
         # session's close unloads them, as its first step; no plugin widget
         # lives on this window's thread to be let go of sooner.
         session.load_plugins(no_engineering=self.options.no_engineering)
+        # Every mount is the Kivy window's (its builder answers a Kivy
+        # widget), so this window attaches none; each is named in the log so
+        # a plugin author finds why its panel is missing, and its builder is
+        # never called.
+        for plugin_name, mount_point, _builder in session.plugins.ui.mounts():
+            logger.warning(
+                f'[LVP Qt    ] The {plugin_name} plugin registered a panel at '
+                f'{mount_point}; this window attaches no plugin panel, so it is not shown.'
+            )
         self._fitted = True
         self.hold_watch.set_session(session)
         self.window.fit(session, self.rest)

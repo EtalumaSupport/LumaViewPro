@@ -123,14 +123,57 @@ def test_a_take_back_that_raises_at_the_close_is_shown_and_the_window_still_clos
         installation.remove()
 
 
-def _plugins_read(*flags: str) -> dict:
-    """Start the window with ``flags``; the plugins its session loaded and its engineering mode at the start's end."""
+# A plugin that registers a panel at the one mount, installed as pip installs
+# one: its module and the entry point the session discovers it by.
+_MOUNT_PLUGIN = """
+from _lumascope.modules.plugins import PluginSpec
+
+spec = PluginSpec(
+    name='qt_test_mount_plugin',
+    version='1.0.0',
+    requires_lvp_version='>=4.0.0',
+    description='Registers a panel at the left sidebar accordion.',
+)
+built = False
+
+
+def _build():
+    global built
+    built = True
+    raise AssertionError('the Qt window called a mount builder')
+
+
+def register(ctx):
+    ctx.plugins.ui.register(spec, 'left_sidebar.accordion', _build)
+"""
+
+
+def _install_the_mount_plugin(root) -> None:
+    (root / 'qt_test_mount_plugin.py').write_text(_MOUNT_PLUGIN, encoding='utf-8')
+    info = root / 'qt_test_mount_plugin-1.0.0.dist-info'
+    info.mkdir()
+    (info / 'METADATA').write_text(
+        'Metadata-Version: 2.1\nName: qt-test-mount-plugin\nVersion: 1.0.0\n', encoding='utf-8'
+    )
+    (info / 'entry_points.txt').write_text(
+        '[lvp.plugins]\nqt_test_mount_plugin = qt_test_mount_plugin\n', encoding='utf-8'
+    )
+
+
+def _plugins_read(*flags: str, mount_plugin: bool = False) -> dict:
+    """Start the window with ``flags``; the plugins its session loaded, its engineering mode and its warnings at the start's end.
+
+    ``mount_plugin`` installs a plugin that registers a panel at the Kivy
+    window's mount first.
+    """
     import os
     import subprocess
     import sys
 
     installation = make_installation(prefix='lvp_qt_plugins_test_')
     try:
+        if mount_plugin:
+            _install_the_mount_plugin(installation.root)
         environment = dict(os.environ)
         environment.pop('PYTHONPATH', None)
         done = subprocess.run(
@@ -151,14 +194,21 @@ def _plugins_read(*flags: str) -> dict:
         installation.remove()
 
 
-def test_the_window_loads_the_plugins_and_no_engineering_leaves_out_the_engineering_plugin():
+@pytest.fixture(scope='module')
+def left_out() -> dict:
+    """One ``--no-engineering`` start, with the mount plugin installed: what two tests read, for one window's start."""
+    return _plugins_read('--no-engineering', mount_plugin=True)
+
+
+def test_the_window_loads_the_plugins_and_no_engineering_leaves_out_the_engineering_plugin(
+    left_out,
+):
     """By the start's end the session has its plugins, the built-in stitcher among them, as Kivy's has.
 
     ``--no-engineering`` leaves the engineering plugin out and engineering
     mode off. Without it, engineering mode is on exactly when the engineering
     plugin is installed here and loaded, since its load switches it on.
     """
-    left_out = _plugins_read('--no-engineering')
     assert left_out['asked'] is True
     assert 'stitcher' in left_out['loaded']
     assert 'etaluma_engineering' not in left_out['loaded']
@@ -169,6 +219,23 @@ def test_the_window_loads_the_plugins_and_no_engineering_leaves_out_the_engineer
     assert 'stitcher' in plain['loaded']
     assert plain['not_loaded'] == []
     assert plain['engineering_mode'] is ('etaluma_engineering' in plain['loaded'])
+
+
+def test_a_plugin_panel_the_window_cannot_attach_is_named_once_in_the_log_and_never_built(left_out):
+    """A plugin's panel registered at the Kivy window's mount is not attached, and the log says so.
+
+    Its builder answers a Kivy widget, so the Qt window never calls it; it
+    logs one warning naming the plugin and the mount instead of dropping the
+    panel without a word, and the plugin stays loaded.
+    """
+    assert 'qt_test_mount_plugin' in left_out['loaded']
+    assert left_out['mount_built'] is False
+    # The log line is the product here: it is all the window does with the mount.
+    named = [w for w in left_out['warnings'] if 'qt_test_mount_plugin' in w]
+    assert named == [
+        '[LVP Qt    ] The qt_test_mount_plugin plugin registered a panel at '
+        'left_sidebar.accordion; this window attaches no plugin panel, so it is not shown.'
+    ]
 
 
 def test_the_closing_box_holds_the_window_until_the_close_ends():
