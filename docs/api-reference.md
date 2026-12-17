@@ -499,6 +499,7 @@ Session things are its members; hardware is `scope`
 | [`shown_channel`](#ScopeSession.shown_channel) | The channel the scope shows: its channel, and whether its LED is lit. |
 | [`shutdown`](#ScopeSession.shutdown) | Finish what the session is doing, then tear down everything it constructed. |
 | [`something_to_stop`](#ScopeSession.something_to_stop) | Whether `MotionAPI.stop_motion` has anything to stop now (the window's STOP lights on it). |
+| [`start_fan_watch`](#ScopeSession.start_fan_watch) | Read the fans now and once a second after, handing each answer to `listener`, until stopped. |
 | [`start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark) | Start `axes` moving to the bookmark; return the started moves (the window's go-to-bookmark buttons). |
 | [`start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus) | Start Z moving to `channel`'s saved focus; return the started move (the window's Go To Focus). |
 | [`start_request`](#ScopeSession.start_request) | Start a person's request from a window, off its UI thread; report what it raises, then redraw. |
@@ -3819,6 +3820,55 @@ the only work under way is work STOP does not stop (a finished
 run's files, a build, a still), and with the motor board lost and
 nothing running, when a press would only be refused. A wire client
 reads it in `status`.
+
+<a id="ScopeSession.start_fan_watch"></a>
+### `ScopeSession.start_fan_watch`
+
+```python
+def start_fan_watch(self, listener: Callable[[FanState], None]) -> Operation[None]
+```
+
+Marks: in-process.
+
+Read the fans now and once a second after, handing each answer to `listener`, until stopped.
+
+The board counts its tachometer once a second, so the count a set
+leaves settles over the
+reads that follow it, and a faster read would return the same count.
+The first read is `MotionAPI.read_fans` on the calling thread,
+before this returns, so it refuses and fails as that read does and
+nothing is started; each later read is on the session's scheduler,
+and a read still out holds back the next. A listener that draws
+hands the answer to its own thread. A REST client polls
+`read_fans` at its own rate instead.
+
+A later read that fails is reported once, as nobody's request, and
+the watch ends with that failure; a new watch reads again. The
+session's shutdown stops every watch still running.
+
+**Args**
+
+- `listener`: Called with each `FanState`: the first on the calling thread, the rest on the scheduler's.
+
+**Returns**
+
+Operation[None]: The watch: `stop()` ends it, settled with None; ended by a failed read, it raises that read's error.
+
+**Raises**
+
+- `HardwareCommandRefusedError`: `'scope_disconnected'` after the scope's shutdown; `'not_connected'` or `'axis_absent'`, no motor controller; `'not_on_this_scope'`, a controller whose firmware drives no fan; `'fans_not_known'`, the controller did not state its fans. Nothing was started.
+- `BoardNoReplyError`: `'board_no_reply'`, the first read was not answered. Nothing was started.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the board failed or is not open. Nothing was started.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the first answer could not be read. Nothing was started.
+- `BoardReportedError`: `'board_reported_error'`, the board refused the first read. Nothing was started.
+
+**Outcomes**
+
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`not_on_this_scope`](#reason-not_on_this_scope), [`scope_disconnected`](#reason-scope_disconnected), [`not_connected`](#reason-not_connected), [`fans_not_known`](#reason-fans_not_known)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
 
 <a id="ScopeSession.start_go_to_bookmark"></a>
 ### `ScopeSession.start_go_to_bookmark`
@@ -11314,7 +11364,8 @@ One capture a run was asked for that produced no image.
 ## `lumascope.FanState`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`MotionAPI.read_fans`](#MotionAPI.read_fans).
+Returned by: [`MotionAPI.read_fans`](#MotionAPI.read_fans).  
+Handed to a callback of: [`ScopeSession.start_fan_watch`](#ScopeSession.start_fan_watch).
 
 The motor board's fans as the board states them when asked.
 
@@ -12162,7 +12213,7 @@ An objective question event: `objective_question`'s answer after a change of it.
 <a id="Operation"></a>
 ## `lumascope.Operation`
 
-Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`ScopeSession.start_window_bring_up`](#ScopeSession.start_window_bring_up), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
+Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_fan_watch`](#ScopeSession.start_fan_watch), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`ScopeSession.start_window_bring_up`](#ScopeSession.start_window_bring_up), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
 Taken by: [`ScopeSession.held_by_other`](#ScopeSession.held_by_other).
 
 One operation in flight: its outcome, its done-callbacks, its stop and its progress.

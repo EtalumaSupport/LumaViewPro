@@ -12,6 +12,11 @@ import enum
 # The PWM fan's percent, inclusive: the board's range for ``FAN <percent>``.
 PWM_PERCENT_RANGE = (0, 100)
 
+# How often the 5.0 board turns its tachometer's edges into rpm, in seconds:
+# a read sooner than this after the last returns the same count, so the
+# session's fan watch reads at this interval and no faster.
+TACHOMETER_COUNT_S = 1.0
+
 
 class Fan(enum.StrEnum):
     """A fan circuit of the motor board.

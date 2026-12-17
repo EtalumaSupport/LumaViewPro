@@ -143,7 +143,8 @@ from _lumascope.modules.finite_number import (
     refuse_unless_wait_s,
 )
 from _lumascope.modules.lumascope_api.camera import CameraAPI
-from _lumascope.modules.lumascope_api.motion import MotionAPI
+from _lumascope.lib.fans import TACHOMETER_COUNT_S
+from _lumascope.modules.lumascope_api.motion import FanState, MotionAPI
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill, SumProgress
 from _lumascope.modules.lumascope_api.runtime_state import slots_holding
 from _lumascope.modules.manual_capture import ManualCaptureController
@@ -821,6 +822,62 @@ def _read_only(value):
     return value
 
 
+class _FanWatch:
+    """One running fan watch: its ticks on the session's scheduler and the operation they settle.
+
+    A tick runs on the scheduler's thread, and the scheduler arms the next
+    only once a tick returns, so no read starts while the last is out. The
+    lock orders a tick's end against ``stop``: the operation is settled
+    once, and no listener call follows a ``stop`` that has returned.
+    Reentrant, since a listener may stop its own watch.
+    """
+
+    def __init__(
+        self,
+        read: Callable[[], FanState],
+        listener: Callable[[FanState], None],
+        scheduler: Scheduler,
+        ended: Callable[['_FanWatch'], None],
+    ) -> None:
+        self._read = read
+        self._listener = listener
+        self._scheduler = scheduler
+        self._ended = ended
+        self._lock = threading.RLock()
+        self.operation: Operation[None] = Operation(stop=self.stop)
+        with self._lock:
+            self._handle = scheduler.schedule_interval(self._tick, TACHOMETER_COUNT_S)
+
+    def _tick(self) -> None:
+        if concurrent.futures.Future.done(self.operation):
+            return
+        try:
+            state = self._read()
+        except Exception as failed:
+            # Nobody waits on a tick: the read's failure is reported here,
+            # as nobody's request, and the watch ends with it.
+            notifications.report_outcome(failed, solicited=False, category='Motion')
+            self._end(failed)
+            return
+        with self._lock:
+            if not concurrent.futures.Future.done(self.operation):
+                self._listener(state)
+
+    def stop(self) -> None:
+        self._end(None)
+
+    def _end(self, failed: Exception | None) -> None:
+        with self._lock:
+            if concurrent.futures.Future.done(self.operation):
+                return
+            self._scheduler.unschedule(self._handle)
+            if failed is None:
+                concurrent.futures.Future.set_result(self.operation, None)
+            else:
+                concurrent.futures.Future.set_exception(self.operation, failed)
+        self._ended(self)
+
+
 class _BroughtUpFrom(typing.NamedTuple):
     """What a bring-up configures its session from: the prepared settings, the file it saves them to, and its engineering mode."""
 
@@ -917,6 +974,9 @@ class ScopeSession:
                 on_callback_error=_scheduler_callback_error,
             )
         self._scheduler = scheduler
+        # The fan watches running now: each removes itself as it ends, and
+        # the teardown stops the rest before the scheduler goes down.
+        self._fan_watches: set[_FanWatch] = set()
         # The one store for "metrics are running"; _start_metrics and
         # _stop_metrics are its only writers. Ordered without a lock: the
         # start runs at the startup motion's end, and the close stops them
@@ -2102,6 +2162,53 @@ class ScopeSession:
         """
         with contextlib.suppress(ValueError):
             self._run_state_listeners.remove(listener)
+
+    @api(in_process=True)
+    def start_fan_watch(self, listener: Callable[[FanState], None]) -> Operation[None]:
+        """Read the fans now and once a second after, handing each answer to ``listener``, until stopped.
+
+        The board counts its tachometer once a second, so the count a set
+        leaves settles over the
+        reads that follow it, and a faster read would return the same count.
+        The first read is ``MotionAPI.read_fans`` on the calling thread,
+        before this returns, so it refuses and fails as that read does and
+        nothing is started; each later read is on the session's scheduler,
+        and a read still out holds back the next. A listener that draws
+        hands the answer to its own thread. A REST client polls
+        ``read_fans`` at its own rate instead.
+
+        A later read that fails is reported once, as nobody's request, and
+        the watch ends with that failure; a new watch reads again. The
+        session's shutdown stops every watch still running.
+
+        Args:
+            listener: Called with each ``FanState``: the first on the
+                calling thread, the rest on the scheduler's.
+
+        Returns:
+            Operation[None]: The watch: ``stop()`` ends it, settled with
+            None; ended by a failed read, it raises that read's error.
+
+        Raises:
+            HardwareCommandRefusedError: ``'scope_disconnected'`` after the
+                scope's shutdown; ``'not_connected'`` or ``'axis_absent'``,
+                no motor controller; ``'not_on_this_scope'``, a controller
+                whose firmware drives no fan; ``'fans_not_known'``, the
+                controller did not state its fans. Nothing was started.
+            BoardNoReplyError: ``'board_no_reply'``, the first read was not
+                answered. Nothing was started.
+            BoardPortFailedError: ``'board_port_failed'``, the port to the
+                board failed or is not open. Nothing was started.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, the
+                first answer could not be read. Nothing was started.
+            BoardReportedError: ``'board_reported_error'``, the board
+                refused the first read. Nothing was started.
+        """
+        read = self.scope.motion.read_fans
+        listener(read())
+        watch = _FanWatch(read, listener, self._scheduler, self._fan_watches.discard)
+        self._fan_watches.add(watch)
+        return watch.operation
 
     def _run_went_idle(self) -> None:
         """The engine's run has ended: release any claim waiting on it, then tell the listeners."""
@@ -8610,7 +8717,10 @@ class ScopeSession:
         # nothing the request protected is still under way.
         self._keep_awake.release()
         # The session's timers end first: a live health check outliving the
-        # session would fire into torn-down state.
+        # session would fire into torn-down state. A fan watch is stopped
+        # before them, so its operation settles rather than waiting forever.
+        for watch in list(self._fan_watches):
+            watch.stop()
         self._scheduler.shutdown()
         if self.autofocus_thread is not None:
             self.autofocus_thread.stop(timeout=2.0)

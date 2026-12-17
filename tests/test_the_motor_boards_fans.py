@@ -14,7 +14,8 @@ import dataclasses
 
 import pytest
 
-from _lumascope.lib.fans import Fan, FanSpeed
+from _lumascope.drivers.exceptions import BoardPortFailedError
+from _lumascope.lib.fans import TACHOMETER_COUNT_S, Fan, FanSpeed
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     ControlSessionRefusedError,
@@ -239,3 +240,122 @@ def test_a_board_whose_firmware_drives_no_fan_has_none_says_nothing_and_keeps_th
         'not_on_this_scope',
         Part.ON_OFF_FAN,
     )
+
+
+class _TickedScheduler:
+    """The session's scheduler for the fan watch, ticked by the test.
+
+    A stand-in by design: the scheduler is the watch's interchangeable
+    clock, so the test fires its ticks instead of waiting a second for each.
+    Its shutdown is the real scheduler's, so the session's other timers end
+    as they always do.
+    """
+
+    def __init__(self, real):
+        self._real = real
+        self.callbacks = []
+
+    def schedule_interval(self, callback, interval_s):
+        assert interval_s == TACHOMETER_COUNT_S
+        self.callbacks.append(callback)
+        return callback
+
+    def unschedule(self, handle):
+        if handle in self.callbacks:
+            self.callbacks.remove(handle)
+
+    def shutdown(self):
+        self._real.shutdown()
+
+    def tick(self):
+        for callback in list(self.callbacks):
+            callback()
+
+
+def _ticked(session) -> _TickedScheduler:
+    scheduler = _TickedScheduler(session._scheduler)
+    session._scheduler = scheduler
+    return scheduler
+
+
+@pytest.mark.firmware_tier
+def test_a_fan_watch_hands_each_read_to_its_listener_until_it_is_stopped(tmp_path, closing):
+    """The watch reads the board at once and on each tick, handing each
+    answer to the listener; a set shows at the next tick; ``stop()`` ends
+    the reads and settles the watch with None."""
+    session = _session(tmp_path)
+    closing(session)
+    scheduler = _ticked(session)
+    heard = []
+
+    watch = session.start_fan_watch(heard.append)
+    assert [state.pwm_fan_pct for state in heard] == [100], 'the first read, before it returns'
+    session.scope.motion.set_pwm_fan_pct(40)
+    scheduler.tick()
+    scheduler.tick()
+    assert [state.pwm_fan_pct for state in heard] == [100, 40, 40]
+
+    watch.stop()
+    scheduler.tick()
+    assert len(heard) == 3, 'no read after the stop'
+    assert scheduler.callbacks == []
+    assert watch.result(timeout=0) is None
+
+
+@pytest.mark.firmware_tier
+def test_a_fan_watch_whose_read_fails_reports_it_once_unasked_and_ends_with_it(
+    tmp_path, closing, centre_posts
+):
+    session = _session(tmp_path)
+    closing(session)
+    scheduler = _ticked(session)
+    heard = []
+    watch = session.start_fan_watch(heard.append)
+
+    session.scope.simulation.unplug(Board.MOTOR)
+    scheduler.tick()
+    scheduler.tick()
+
+    assert len(heard) == 1, 'only the read before the unplug'
+    assert scheduler.callbacks == [], 'the watch is unscheduled'
+    with pytest.raises(BoardPortFailedError):
+        watch.result(timeout=0)
+    reported = [post for post in centre_posts if post.reason == 'board_port_failed']
+    assert [(post.solicited, post.category) for post in reported] == [(False, 'Motion')]
+
+
+def test_a_fan_watch_on_a_scope_with_no_fan_is_refused_as_the_read_is_and_starts_nothing(
+    tmp_path, closing
+):
+    """The field firmware's board drives no fan: the watch is refused at its
+    first read, with ``read_fans``'s reason, and nothing is scheduled."""
+    session = ScopeSession.create(
+        complete_settings(microscope='LS850', live_folder=str(tmp_path)),
+        simulate=True,
+        warn_pre_release=False,
+    )
+    closing(session)
+    scheduler = _ticked(session)
+    heard = []
+
+    with pytest.raises(HardwareCommandRefusedError) as refused:
+        session.start_fan_watch(heard.append)
+
+    assert (refused.value.reason, refused.value.missing.part) == (
+        'not_on_this_scope',
+        Part.ON_OFF_FAN,
+    )
+    assert (heard, scheduler.callbacks) == ([], [])
+
+
+@pytest.mark.firmware_tier
+def test_the_sessions_shutdown_ends_a_running_fan_watch(tmp_path):
+    session = _session(tmp_path)
+    scheduler = _ticked(session)
+    watch = session.start_fan_watch(lambda state: None)
+
+    session.shutdown()
+    session.scope.disconnect()
+
+    assert watch.result(timeout=0) is None
+    assert scheduler.callbacks == []
