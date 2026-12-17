@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import Future
 
 from qt.testing import Installation, enter
 
@@ -58,6 +59,25 @@ def pump_until(done: Callable[[], bool], timeout_s: float = 30.0) -> bool:
     return False
 
 
+def off_the_ui_thread(call: Callable[[], object], what: str, timeout_s: float):
+    """Run ``call`` on a thread of its own while the Qt loop runs, as a person waits on it.
+
+    Its answer is returned and its error raised here, so the drive stops at
+    the step that failed, named, and never goes on from a scope it did not get.
+    """
+    future: Future = Future()
+
+    def body() -> None:
+        try:
+            future.set_result(call())
+        except BaseException as error:
+            future.set_exception(error)
+
+    threading.Thread(target=body, name=what).start()
+    assert pump_until(future.done, timeout_s), f'{what} did not finish in {timeout_s:g} s'
+    return future.result()
+
+
 def settle(seconds: float = 0.3) -> None:
     """Run the Qt loop for ``seconds``, so posted redraws land."""
     pump_until(lambda: False, seconds)
@@ -78,11 +98,9 @@ def outcome_listener(notification) -> None:
 
 
 def bring_up() -> ScopeSession:
-    made: dict = {}
-
-    def compose() -> None:
+    def compose() -> ScopeSession:
         with calling(Caller.GUI):
-            made['session'] = ScopeSession.create(
+            return ScopeSession.create(
                 ScopeSession.load_user_settings(str(ROOT)),
                 installation_path=str(ROOT),
                 simulate=True,
@@ -90,10 +108,7 @@ def bring_up() -> ScopeSession:
                 settings_file=ScopeSession.user_settings_file(str(ROOT)),
             )
 
-    worker = threading.Thread(target=compose, name='bring-up')
-    worker.start()
-    assert pump_until(lambda: not worker.is_alive(), 120), 'bring-up did not finish'
-    session = made['session']
+    session = off_the_ui_thread(compose, 'bring-up', 120)
     started = session.start_startup_motion(skip_motion=True)
     assert pump_until(started.done, 120), 'the startup motion did not finish'
     started.result()
@@ -210,22 +225,25 @@ def main() -> None:
     # To All Steps: the live Z becomes the Z of every step of the shown channel in the open protocol.
     editor = editors[0]
     # Homed first, as a person does before a protocol: with homing off at the start nothing has a place.
-    homer = threading.Thread(target=session.scope.motion.home)
-    homer.start()
-    pump_until(lambda: not homer.is_alive(), 60)
+    off_the_ui_thread(session.scope.motion.home, 'homing', 60)
     shown_channel = session.shown_channel.channel
     acquire_before = stored('acquire')
     with calling(Caller.GUI):
         session.set_channel_settings(shown_channel, acquire=AcquireMode.IMAGE)
+    # Add runs in the press: a step is there when the click returns, or the Session refused it and told why.
+    told_before = len(told)
     editor.add_button.click()
-    pump_until(lambda: editor.protocol.num_steps == 1, 30)
-    settle(3.0)
+    assert editor.protocol.num_steps == 1, f'Add added no step; told: {told[told_before:]}'
+    # Add goes to the step it added: the pointer is on it once the stage has arrived.
+    assert pump_until(lambda: editor.curr_step == 0, 30), (
+        f'the go to the added step did not arrive; told: {told[told_before:]}'
+    )
     # The middle of Z's travel: with homing off, Z has no place until it is moved.
     limits = session.scope.motion.axis_limits('Z')
     moved_to = round((limits.min_um + limits.max_um) / 2, 1)
-    mover = threading.Thread(target=session.scope.motion.move_z, args=(moved_to,))
-    mover.start()
-    pump_until(lambda: not mover.is_alive(), 30)
+    off_the_ui_thread(
+        lambda: session.scope.motion.move_z(moved_to), 'the move to the middle of Z', 30
+    )
     settle()
     panel._to_all_steps.click()
     settle()
