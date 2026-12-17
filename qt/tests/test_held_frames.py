@@ -56,11 +56,15 @@ def test_frames_posted_faster_than_the_window_draws_are_held_once_the_newest():
         ui_queue.schedule_ui(lambda dt: app.quit())
 
     try:
+        # Every frame is posted, from the run's thread, before the loop
+        # starts: the UI thread draws nothing until all four wait, the case
+        # the hold is for. Posted while the loop ran, a loaded machine drew
+        # the first before the rest arrived.
         worker = threading.Thread(target=a_run_and_a_still)
-        QTimer.singleShot(5000, app.quit)
-        QTimer.singleShot(0, worker.start)
-        app.exec()
+        worker.start()
         worker.join()
+        QTimer.singleShot(5000, app.quit)
+        app.exec()
         assert shown.held == [(9, 12, 5.0, 'Red')]
 
         # One run frame alone: held briefly, at the frame's depth, in its channel.
