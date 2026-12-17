@@ -19,6 +19,8 @@ is a subprocess holding the port.
 
 import contextlib
 import json
+import os
+import pathlib
 import socket
 import subprocess
 import sys
@@ -26,6 +28,7 @@ import threading
 
 import pytest
 
+import _lumascope
 import _lumascope.modules.lumascope_api._lumascope as lumascope_module
 from _lumascope.modules.exceptions import (
     DisconnectStep,
@@ -43,19 +46,19 @@ from tests.scope_fakes import construct_scope
 # one worker (`--dist loadgroup`, in the pytest addopts).
 pytestmark = pytest.mark.xdist_group('installation_lock')
 
-# Binds the port it is given and holds it until its stdin closes; says
-# 'held', or 'taken' when a process outside the test already holds it.
-# Yielded with the holder's process id.
+# Takes the instance lock on the port it is given, as a running LumaViewPro
+# does, and holds it until its stdin closes; says 'held', or 'taken' when a
+# process outside the test already holds it. Yielded with the holder's
+# process id.
 _HOLD = (
-    'import socket, sys\n'
-    's = socket.socket()\n'
-    'try:\n'
-    "    s.bind(('127.0.0.1', int(sys.argv[1])))\n"
-    "    print('held', flush=True)\n"
-    'except OSError:\n'
-    "    print('taken', flush=True)\n"
+    'import sys\n'
+    'from _lumascope.modules.lvp_lock import LvpLock\n'
+    'lock = LvpLock(int(sys.argv[1]))\n'
+    "print('held' if lock.lock() else 'taken', flush=True)\n"
     'sys.stdin.read()\n'
 )
+# Where the holder imports _lumascope from: the folder this test imports it from.
+_PACKAGES = str(pathlib.Path(_lumascope.__file__).resolve().parents[1])
 
 
 def _free_port() -> int:
@@ -73,7 +76,10 @@ def _installation_on(port: int):
 @contextlib.contextmanager
 def _held_by_another_process(port: int):
     holder = subprocess.Popen(
-        [sys.executable, '-c', _HOLD, str(port)], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        [sys.executable, '-c', _HOLD, str(port)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        env={**os.environ, 'PYTHONPATH': _PACKAGES},
     )
     try:
         said = holder.stdout.readline().decode().strip()
