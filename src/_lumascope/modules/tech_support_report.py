@@ -134,8 +134,6 @@ SERIAL_LATENCY_ITERATIONS = 100
 # register dump we document the key diagnostic registers here.
 TMC5072_DIAG_REGISTERS = {
     'GSTAT': 0x01,  # Global status (reset, driver error, UV)
-    'IHOLD_IRUN0': 0x30,  # Motor 0 hold/run current
-    'IHOLD_IRUN1': 0x50,  # Motor 1 hold/run current
     'CHOPCONF0': 0x6C,  # Motor 0 chopper config
     'CHOPCONF1': 0x7C,  # Motor 1 chopper config
     'DRV_STATUS0': 0x6F,  # Motor 0 driver status (open load, short, OT)

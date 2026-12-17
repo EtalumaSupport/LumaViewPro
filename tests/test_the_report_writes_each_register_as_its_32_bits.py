@@ -10,9 +10,28 @@ the reply as the board sent it, and every reader converted by hand.
 
 import re
 
+from _lumascope.drivers.sim_wire.mp import tmc5072
 from _lumascope.modules.scope_session import ScopeSession
-from _lumascope.modules.tech_support_report import TechSupportReport, _NotRead, _register_word
+from _lumascope.modules.tech_support_report import (
+    TMC5072_DIAG_REGISTERS,
+    TechSupportReport,
+    _NotRead,
+    _register_word,
+)
 from tests.settings_fixtures import complete_settings
+
+
+def test_the_report_reads_no_write_only_register():
+    # A write-only register does not read back what was written: IHOLD_IRUN
+    # read 0 on 7162-19 while its motor ran, and the report printed that 0
+    # as the motor's current. The simulated chip holds the datasheet's
+    # write-only addresses.
+    write_only = {
+        name: hex(address)
+        for name, address in TMC5072_DIAG_REGISTERS.items()
+        if address in tmc5072.WRITE_ONLY
+    }
+    assert write_only == {}
 
 
 def test_a_reply_that_is_not_a_32_bit_word_is_written_as_the_board_sent_it():
@@ -55,7 +74,7 @@ def test_every_register_is_written_as_its_unsigned_word_in_hex(tmp_path):
 
     text = (tmp_path / 'hardware_checks' / 'motor_driver_registers.txt').read_text()
     rows = re.findall(r'^  (\w+)\s*: (.*)$', text, re.M)
-    assert len(rows) == 14, text
+    assert len(rows) == 10, text
     not_a_word = [
         (name, value) for name, value in rows if not re.fullmatch(r'0x[0-9A-F]{8}', value)
     ]
