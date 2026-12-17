@@ -37,7 +37,9 @@ model your settings name. `first_still`, `still_as_array` and `live_view` run on
 model. `channel_settings`, `scan`, `listen`, `stop_a_run`, `z_stack_saved`,
 `control_session` and the window's scan move to well B2, so they need an XY stage and a well
 plate; a scope without them refuses the move.
-What each one does and prints is at the top of its file. How the API fits
+What each one does is at the top of its file; `first_still.py` and the `.m`
+files show what they print, and a `.sh` file's line comments the status each
+answers. How the API fits
 together is the guide, [`api-guide.md`](../api-guide.md); every
 member is in [`api-reference.md`](../api-reference.md).
 
@@ -102,11 +104,13 @@ installed there; in WSL, start the server in WSL too.
 1. Start the simulated server on a copy of `data/`, as
    [Getting started](../guide/getting-started.md#3-a-simulated-scope) says
    for your platform. It serves until you press Ctrl-C.
-2. In another terminal, in a folder you can write to (`first_still.sh` and
-   `scan.sh` download an image into it), run the example by its path:
+2. In another terminal, in a folder you can write to (`first_still.sh`,
+   `scan.sh`, `still_as_array.sh` and `listen.sh` write files into it), run
+   the example by its path, the LumaViewPro folder's full path before
+   `docs/`:
 
    ```
-   bash <LumaViewPro folder>/docs/api_examples/first_still.sh
+   bash /Users/you/Downloads/LumaViewPro-main/docs/api_examples/first_still.sh
    ```
 
 Each line prints its answer, and its comment says the status it answers.

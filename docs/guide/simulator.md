@@ -58,7 +58,9 @@ it after. The settings it hands `create` are only what the test changes;
 new install does, whatever this computer's own settings are. With no
 `settings_file`, nothing the test writes is saved, and the live folder in the
 test's own folder keeps its captures there. `configure_logging(log_files=False)`
-opens no log file:
+opens no log file. `pytest` is not in what the install script puts in place:
+`venv/bin/python -m pip install -r requirements-dev.txt` in the LumaViewPro
+folder installs it (`venv\Scripts\python` on Windows):
 
 ```python
 import pytest

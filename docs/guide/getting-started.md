@@ -60,8 +60,9 @@ The script finds a Python 3.12 or 3.13 (on macOS, it asks which when you
 have both; Enter takes the newest), makes `venv`, and installs the packages.
 On Linux it installs system packages with `sudo`, so it asks your password,
 and it uses `python3`, which must itself be 3.12 or 3.13 (Ubuntu 24.04 or
-Fedora 40 and later). On macOS, lines saying `Ignoring ids-peak...` are
-expected: the IDS packages are for Windows and Linux. It ends with
+Fedora 40 and later). Lines beginning `Ignoring` (`ids-peak...`,
+`kivy-deps-...`, `pywin32`) are expected: those packages are for another
+platform. It ends with
 `LumaViewPro installation complete!`. After an update, a new ZIP or a
 `git pull`, run the script again: a LumaViewPro whose packages are not the
 ones `requirements.txt` pins refuses to start and says so. Run again where
@@ -152,18 +153,25 @@ venv\Scripts\python -m lumascope.rest --simulate --installation "%TEMP%\lvp-sim"
 ```
 
 The copy has no `current.json`, so the simulated scope comes up as a new
-install. It homes as it starts, and once it has, the server prints:
+install. It homes as it starts, printing nothing for about 15 seconds, and
+once it has, the server prints:
 
 ```text
 LumaViewPro REST server: http://127.0.0.1:8000/api/v1 (127.0.0.1:8000, HTTP, this computer only; reference: /docs)
 ```
 
-It serves until you press Ctrl-C in its terminal, so leave that terminal
-open and run your client in another; the two macOS `objc[...]` lines of
+It serves until you press Ctrl-C in its terminal (it prints nothing as it
+stops), so leave that terminal open and run your client in another; the two macOS `objc[...]` lines of
 step 2 may come first. `Another LumaViewPro or REST server is already running on this
 computer` means a LumaViewPro window or another server is still open, and
 names its process id and command line when it finds it: close it and start
-again. While the server runs,
+again. `The REST server was not started on 127.0.0.1:8000 (Address already in
+use ...)` means another program has port 8000: open the copy's
+`data/settings.json` (`/tmp/lvp-sim/data/settings.json`, or
+`%TEMP%\lvp-sim\data\settings.json` on Windows), change `"port": 8000` in its
+`"rest_api"` block to a free port, such as 8001, and run the server's line
+alone, since the lines before it remake the copy. Name that port to your
+client: `LVP_PORT=8001` for an example. While the server runs,
 `http://127.0.0.1:8000`, or the address it printed, in a browser opens the
 reference of every route (`/docs`), and its Try it out sends a request.
 
@@ -187,7 +195,13 @@ path from there:
 run('docs/api_examples/first_still.m')
 ```
 
-How a program of your own goes on from an example is the guide's
+A new server refuses a saved still or a run until it is told which
+objective is mounted (`objective_not_confirmed`, or `slot_unassigned` on a
+scope with a turret): every example confirms it in its first lines, with
+`GET /api/v1/current_slot_objective_question` and `POST
+/api/v1/confirm_objective`, and a program of your own does the same before its
+first capture ([Before the first capture](rest.md#a-walkthrough)). How a
+program of your own goes on from an example is the guide's
 [map](../api-guide.md#the-map).
 
 ## 5. A real scope
@@ -245,10 +259,15 @@ client on another computer: [Serving it](rest.md#serving-it) and
 default. Its writes are kept only with
 `settings_file=ScopeSession.user_settings_file(root)` ([Saving](python.md#saving)).
 `first_still.py` runs on the scope with its `simulate=True` changed to
-`simulate=False`.
+`simulate=False`; like the REST examples it confirms the objective the scope
+proposes, so check first that LumaViewPro's window shows the one mounted
+(step 5 of the window's list above).
 
 Of the examples, run `first_still` alone on a real scope (`.sh` or `.m` over
 REST, `.py` as above): the others write the settings they use, and on a
 scope they would write them into your own. On a scope with an XY stage it
 moves to well B2 first; on one with focus alone (an LS820) it takes its still
-where the sample is.
+where the sample is. On a real scope the startup motion leaves the stage at
+its lowest focus, not at the sample's, so the first still is out of focus
+until Z is moved to the sample (a stored focus, or an autofocus:
+[Motion](motion.md), [Runs](runs.md)).

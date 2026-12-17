@@ -32,7 +32,7 @@ REFUSAL='if .reason == $reason then . else error("not refused \($reason): \(.)")
 # scope has been told, it proposes what it was told, and this changes nothing.
 OBJECTIVE=$(call $API/current_slot_objective_question | jq -r .proposed)   # 200
 SLOT=$(call $API/current_slot_objective_question | jq -r .turret_slot)    # 200: null without a turret
-call --json "{\"objective_id\": \"$OBJECTIVE\", \"slot\": $SLOT}" $API/confirm_objective   # 200
+call --json "{\"objective_id\": \"$OBJECTIVE\", \"slot\": $SLOT}" $API/confirm_objective   # 200: true if the objective changed, false if the scope knew it
 
 CONTROL=$(call --json '{"name": "plate reader"}' $API/take_control | jq -r .control_session_id)   # 200: the id, for this client alone
 call $API/control                                        # 200: who holds it, and since when

@@ -38,7 +38,7 @@ events() { tr -d '\r' < events.txt | awk "$AS_JSON"; }
 # A run is refused until the scope knows which objective is mounted (scan.sh).
 OBJECTIVE=$(call $API/current_slot_objective_question | jq -r .proposed)   # 200
 SLOT=$(call $API/current_slot_objective_question | jq -r .turret_slot)    # 200: null without a turret
-call --json "{\"objective_id\": \"$OBJECTIVE\", \"slot\": $SLOT}" $API/confirm_objective   # 200
+call --json "{\"objective_id\": \"$OBJECTIVE\", \"slot\": $SLOT}" $API/confirm_objective   # 200: true if the objective changed, false if the scope knew it
 
 # One outcome on purpose: a current past the LED board's limit is set at the
 # limit, and the stream sends the notice as an outcome event.

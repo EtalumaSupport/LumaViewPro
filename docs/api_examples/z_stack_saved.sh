@@ -29,7 +29,7 @@ COMPLETED='if .status == "completed" then . else error("the job ended \(.status)
 # scope has been told, it proposes what it was told, and this changes nothing.
 OBJECTIVE=$(call $API/current_slot_objective_question | jq -r .proposed)   # 200
 SLOT=$(call $API/current_slot_objective_question | jq -r .turret_slot)    # 200: null without a turret
-call --json "{\"objective_id\": \"$OBJECTIVE\", \"slot\": $SLOT}" $API/confirm_objective   # 200
+call --json "{\"objective_id\": \"$OBJECTIVE\", \"slot\": $SLOT}" $API/confirm_objective   # 200: true if the objective changed, false if the scope knew it
 
 MOVE=$(call --json '{"well": "B2"}' $API/scope/motion/start_move_to_well | jq -r .id)   # 202
 call -H 'Prefer: wait=60' $API/jobs/$MOVE | jq -c "$COMPLETED"   # 200

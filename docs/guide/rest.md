@@ -137,8 +137,10 @@ application, inside a `with` or not. Make every client, a second one
 included, with its own `with`, each after the one before it has ended.
 `TestClient` returns a response only when its body ends, so it never returns
 from `GET /api/v1/events` or `/live`: read the events from `/events/held` and
-a frame from `/live.jpg`. `TestClient` needs `httpx2`, at the version
-`requirements-dev.txt` pins.
+a frame from `/live.jpg`. `TestClient` needs `httpx2`, which the install
+script does not put in place: `venv/bin/python -m pip install -r
+requirements-dev.txt` in the LumaViewPro folder installs it at the version
+that file pins, with `pytest` (`venv\Scripts\python` on Windows).
 
 ## Routes
 
@@ -539,7 +541,9 @@ still](captures-and-files.md#saved-files)).
 Against a simulated server on a copy of `data/`, the `--installation` form in
 [Serving it](#serving-it): the walkthrough confirms an objective and writes a
 channel's settings, which a server on your own `data/` would keep. It runs in
-`bash` (on Windows, Git Bash or WSL:
+`bash`: on macOS, type `bash` in Terminal first, since Terminal's own shell,
+zsh, does not take the lines' `#` comments and stops at `quote>` (on Windows,
+Git Bash or WSL:
 [the examples' README](../api_examples/README.md#running-a-rest-example)),
 with `curl` 7.82 or newer, and reads the answers with `jq`, as the sections
 above describe them. Each line calls the server through `call`, the first
