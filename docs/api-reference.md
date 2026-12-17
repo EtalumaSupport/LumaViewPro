@@ -15234,7 +15234,7 @@ and nothing else.
 
 - `completed` -- the run reached its end with every capture it was asked for.
 - `stopped` -- the run's own stop ended it: its `Operation.stop()`, whoever called it.
-- `stage_stopped` -- the stage was told to stop while the run was live, or a stop cut a move the run made.
+- `stage_stopped` -- a STOP was sent while the run was live, or a stop cut a move the run made.
 - `shutdown` -- the session closed while the run was live.
 - `captures_failed` -- the run reached its end without every capture it was asked for.
 - `start_failed` -- the run's setup raised a fault of no other reason after the run was committed.

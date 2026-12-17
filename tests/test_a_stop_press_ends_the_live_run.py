@@ -69,7 +69,11 @@ def test_stop_pressed_mid_move_ends_the_run_and_tells_it_once(session, tmp_path,
 def test_stop_pressed_with_nothing_moving_ends_the_run_before_its_next_step(
     session, tmp_path, centre_posts
 ):
-    """A STOP pressed as the first step's frame lands, with no axis moving."""
+    """A STOP pressed as the first step's frame lands, with no axis moving.
+
+    The run says it was stopped, never that the stage was told to stop:
+    nothing was moving.
+    """
     pressed = []
 
     def on_frame(*_args):
@@ -86,6 +90,7 @@ def test_stop_pressed_with_nothing_moving_ends_the_run_before_its_next_step(
 
     assert pressed
     assert (outcome.status, outcome.reason) == ('aborted', 'stage_stopped')
+    assert outcome.message == 'The run was stopped.'
     assert outcome.captures.captured == 1
     assert len(_told_stopped(centre_posts)) == 1
 

@@ -3874,9 +3874,8 @@ class RunEndedByStopNotice(Notice, Exception):  # noqa: N818 -- a notice, not an
     client, the GUI's button). A STOP the run never heard ends it the same
     way once it cuts a move the run made: a client's stop of an earlier move
     of its own, which halts every axis, or a press whose tell found no run
-    yet. The words say the stage was told to stop, which is true whether or
-    not the board took the STOP, and whichever host sent it; a STOP it did
-    not take is reported as that failure, where it was sent.
+    yet. A STOP the board did not take is reported as that failure, where
+    it was sent.
     """
 
     title = ENDING_TITLES['stage_stopped']
@@ -3884,7 +3883,7 @@ class RunEndedByStopNotice(Notice, Exception):  # noqa: N818 -- a notice, not an
     causes: ClassVar[dict[str, RefusalCause | None]] = {'stage_stopped': None}
 
     def __init__(self):
-        super().__init__('The stage was told to stop, so the run ended.')
+        super().__init__('The run was stopped.')
 
 
 class FocusKeptNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
