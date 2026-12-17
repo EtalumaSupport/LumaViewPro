@@ -4208,9 +4208,11 @@ class ScopeSession:
                 ``'zslices_outside_travel'``, as ``apply_zstacking`` refuses
                 the stored stack. Nothing is added.
             ObjectiveUnknownError: the objective in the light path is
-                unknown, as ``ScopeSession.objective_id`` refuses
-                (``'slot_unassigned'``, the turret's current slot has no
-                objective). Nothing is added.
+                unknown, as ``ScopeSession.objective_id`` refuses:
+                ``'slot_unknown'``, ``'slot_unassigned'`` or
+                ``'slot_objective_not_in_catalog'`` on a turret scope;
+                ``'objective_not_confirmed'`` with no turret, no person has
+                confirmed the objective. Nothing is added.
             ConfigurationDefectError: ``'channels_unresolved'``, ``channels`` is given
                 and this scope's channels could not be resolved. Nothing is added.
             ArgumentRefusedError: ``'channel_unknown'``, a name in ``channels``
@@ -4291,9 +4293,10 @@ class ScopeSession:
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope has
                 no ``channel``. Nothing is changed on either.
             ObjectiveUnknownError: the objective in the light path is
-                unknown, as ``add_step`` raises it (``'slot_unassigned'``, the
-                turret's current slot has no objective). The step is
-                unchanged.
+                unknown, as ``add_step`` raises it: ``'slot_unknown'``,
+                ``'slot_unassigned'`` or ``'slot_objective_not_in_catalog'`` on
+                a turret scope; ``'objective_not_confirmed'`` with no turret.
+                The step is unchanged.
             ProtocolRunRefusedError: ``'position_unknown'``, an axis
                 does not know its position; ``'no_acquiring_channel'``,
                 ``channel`` is not set to acquire; ``'channel_already_in_add'``,
@@ -6483,9 +6486,10 @@ class ScopeSession:
                 live folder itself.
 
         Raises:
-            PathRefusedError: as ``live_folder_path`` raises it;
-                ``'path_not_found'``, ``name`` names nothing; ``'not_a_folder'``,
-                ``name`` is a file.
+            PathRefusedError: ``'outside_live_folder'`` and
+                ``'capture_location_unusable'``, as ``live_folder_path``
+                raises them; ``'path_not_found'``, ``name`` names nothing;
+                ``'not_a_folder'``, ``name`` is a file.
         """
         root = self.live_folder_path('.')
         folder = path_utils.existing_folder(self.live_folder_path(name), given=name)
@@ -7302,8 +7306,13 @@ class ScopeSession:
 
         Raises:
             SessionClosingError: ``'session_closing'``, the session's close
-                is running or has finished; nothing was started. Every refusal and failure
-                ``make_support_report`` raises, the operation raises.
+                is running or has finished; nothing was started.
+            PathRefusedError: ``'not_a_folder'``, a file is at ``output_dir``
+                or above it, as ``make_support_report``; the operation raises it, never
+                the call.
+            SupportReportNotSavedError: ``'support_report_not_saved'``, no ZIP
+                was saved, as ``make_support_report``; the operation raises it, never the
+                call.
         """
         return self._start_on_diagnostics_lane(
             self.make_support_report,
@@ -7332,8 +7341,13 @@ class ScopeSession:
 
         Raises:
             SessionClosingError: ``'session_closing'``, the session's close
-                is running or has finished; nothing was started. Every refusal and failure
-                ``make_logs_zip`` raises, the operation raises.
+                is running or has finished; nothing was started.
+            PathRefusedError: ``'not_a_folder'``, a file is at ``output_dir``
+                or above it, as ``make_logs_zip``; the operation raises it, never
+                the call.
+            SupportReportNotSavedError: ``'support_report_not_saved'``, no ZIP
+                was saved, as ``make_logs_zip``; the operation raises it, never the
+                call.
         """
         return self._start_on_diagnostics_lane(
             self.make_logs_zip, output_dir=output_dir, on_progress=on_progress
@@ -7356,7 +7370,7 @@ class ScopeSession:
     @api
     @property
     def app_version(self) -> str | None:
-        """The application's version, ``4.0.0-beta36``; None where the build has none.
+        """The application's version, such as ``4.0.0``; None where the build has none.
 
         ``version.txt``'s first line, through its one reader. A build with no
         readable ``version.txt`` answers None rather than a name it does not

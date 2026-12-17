@@ -1048,7 +1048,9 @@ class PostProcessingAPI:
         The same builds, in the same order, as one task on the
         post-processing lane; the operation is done with what ``build`` would
         have returned or raised. A build has no stop: once started it runs to
-        its end.
+        its end. The admission's refusals (``'scope_held'``,
+        ``'files_writing'`` and the rest) are judged on the lane, so the
+        operation raises them, never the call.
 
         Args:
             folder: As for ``build``.
@@ -1061,8 +1063,19 @@ class PostProcessingAPI:
         Raises:
             PostProcessingRefusedError: ``'invalid_setting'``, no build is
                 chosen, or a chosen build's setting is one its own member
-                refuses; nothing was queued. Every other refusal and failure
-                ``build`` raises, the operation raises.
+                refuses; nothing was queued. The operation raises the refusal
+                of the build that stopped it, as ``build``:
+                ``'protocol_data_unreadable'``, ``'no_images'``,
+                ``'unsupported_source_format'``, ``'output_outside_folder'``,
+                ``'collision'``, ``'excluded_inputs'``, ``'names_exhausted'``
+                or ``'manifest_unreadable'``.
+            PathRefusedError: ``'path_not_found'``, nothing is at ``folder``;
+                ``'not_a_folder'``, a file is; the operation raises it, never
+                the call.
+            PostProcessingFailedError: ``'post_processing_failed'`` or
+                ``'post_processing_incomplete'``, the build that stopped the
+                call did not produce everything, as ``build``; the operation
+                raises it, never the call.
             SessionClosingError: ``'session_closing'``, the session's close
                 is running or has finished; nothing was started.
             FrameDepthError: ``'frame_depth_exceeded'``, a frame holds a value
@@ -1421,7 +1434,9 @@ class PostProcessingAPI:
         The same enhance, its settings read when it is asked, as one task on
         the post-processing lane; the operation is done with what ``enhance``
         would have returned or raised. An enhance has no stop: once started
-        it runs to its end.
+        it runs to its end. The admission's refusals (``'scope_held'``,
+        ``'files_writing'`` and the rest) are judged on the lane, so the
+        operation raises them, never the call.
 
         Args:
             target: As for ``enhance``.
@@ -1430,8 +1445,15 @@ class PostProcessingAPI:
 
         Raises:
             SessionClosingError: ``'session_closing'``, the session's close
-                is running or has finished; nothing was started. Every refusal and failure ``enhance``
-                raises, the operation raises.
+                is running or has finished; nothing was started.
+            PathRefusedError: ``'path_not_found'``, nothing is at ``target``;
+                the operation raises it, never the call.
+            PostProcessingRefusedError: ``'image_unreadable'``,
+                ``'no_images'`` or ``'no_data'``, as ``enhance``; the
+                operation raises it, never the call.
+            PostProcessingFailedError: ``'post_processing_failed'`` or
+                ``'post_processing_incomplete'``, as ``enhance``; the
+                operation raises it, never the call.
         """
         return Operation.following(
             self._enhance_on_lane(
@@ -1803,7 +1825,10 @@ class PostProcessingAPI:
 
         The same count, as one task on the post-processing lane; the
         operation is done with what ``count_cells`` would have returned or
-        raised. A count has no stop: once started it runs to its end.
+        raised. A count has no stop: once started it runs to its end. The
+        admission's refusals (``'scope_held'``, ``'files_writing'`` and the
+        rest) are judged on the lane, so the operation raises them, never the
+        call.
 
         Args:
             folder: As for ``count_cells``.
@@ -1813,9 +1838,17 @@ class PostProcessingAPI:
 
         Raises:
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not
-                one of this release's channels; nothing was queued. Every
-                other refusal and failure ``count_cells`` raises, the
-                operation raises.
+                one of this release's channels; nothing was queued.
+            PathRefusedError: ``'path_not_found'``, nothing is at ``folder``;
+                ``'not_a_folder'``, a file is; the operation raises it, never
+                the call.
+            PostProcessingRefusedError: ``'method_invalid'``,
+                ``'protocol_data_unreadable'``, ``'names_exhausted'``,
+                ``'no_images'`` or ``'no_data'``, as ``count_cells``; the
+                operation raises it, never the call.
+            PostProcessingFailedError: ``'post_processing_failed'`` or
+                ``'post_processing_incomplete'``, as ``count_cells``; the
+                operation raises it, never the call.
             SessionClosingError: ``'session_closing'``, the session's close
                 is running or has finished; nothing was started.
             FrameDepthError: ``'frame_depth_exceeded'``, an image holds a value

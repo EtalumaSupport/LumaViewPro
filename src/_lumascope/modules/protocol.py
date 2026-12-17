@@ -517,8 +517,9 @@ class StepNotFoundError(Refusal, ProtocolError):
     "Operation failed", an ERROR and a traceback for a designed answer.
 
     The words name no index: the index is the API's, zero-based, and a
-    person who typed a step number into the panel counts from 1. A caller
-    that wants it reads it here.
+    person who typed a step number into the panel counts from 1. A Python
+    caller that wants it reads ``index`` here; a REST problem does not carry
+    it.
 
     Attributes:
         reason: ``'no_such_step'``.

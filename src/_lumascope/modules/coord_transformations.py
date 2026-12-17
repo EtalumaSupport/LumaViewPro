@@ -85,11 +85,17 @@ class PlateLocation:
 class StageOffset:
     """Where the plate is mounted on the stage, in um: the offset the two conversions apply.
 
+    The plate's axes run opposite to the stage's, so a conversion adds the
+    offset and then turns the axis round: plate X (mm) = the plate's width -
+    (stage X + ``x_um``) / 1000, and Y likewise with the plate's height
+    (``RuntimeState.stage_to_plate`` does it, and ``plate_to_stage`` the
+    reverse).
+
     Attributes:
-        x_um: The mount's offset on X, in um, added to a stage X when it is
-            converted to a plate X.
-        y_um: The mount's offset on Y, in um, added to a stage Y when it is
-            converted to a plate Y.
+        x_um: The mount's offset on X, in um, added to a stage X before the
+            axis is turned round into a plate X.
+        y_um: The mount's offset on Y, in um, added to a stage Y before the
+            axis is turned round into a plate Y.
     """
 
     x_um: float

@@ -221,9 +221,18 @@ class ProtocolRunner:
     ) -> 'Operation[RunOutcome]':
         """Assemble a composite run and launch it, returning once committed.
 
-        The form of ``run_composite`` that does not wait: a caller that
+        A composite captures one frame per channel set to acquire an image,
+        at the current stage position, each at its own stored focus, and
+        merges them into one image. This is the form of ``run_composite``
+        that does not wait, and the one a REST client calls: a caller that
         must not block, such as a UI thread, gets the same run and waits on
         its operation or not.
+
+        The operation does not raise when the merge made no file, as
+        ``run_composite`` does: check the result's ``artifact_path``. None
+        means no composite was made, and ``merge_reason`` (with
+        ``merge_failure``) says why; the run's ``status`` and ``reason`` say
+        how the run itself ended, and are no word on the merge.
 
         Args:
             parent_dir: Parent directory for output. Defaults to
@@ -233,7 +242,8 @@ class ProtocolRunner:
 
         Returns:
             The run's operation, to wait on or to ignore; its result() is
-            the run's outcome.
+            the run's outcome once the merge has settled: ``artifact_path``
+            the merged file, None when none was made.
 
         Raises:
             AxisMovingError: ``'axis_moving'``, an axis is moving, so the
@@ -588,7 +598,10 @@ class ProtocolRunner:
 
         The stack's range, step size and reference -- whether the current
         position is the top, center or bottom of the sweep -- come from the
-        settings, as does everything else about the capture. The channel
+        settings ``zstack.range_um`` and ``zstack.step_size_um`` (both in
+        micrometers, shipped 0, so a stack is refused
+        ``'zstack_not_configured'`` until both are written) and
+        ``zstack.position``, as does everything else about the capture. The channel
         has no default, as for ``start_autofocus``.
 
         Autofocus is off for this run, so the stack is built around the
@@ -598,10 +611,10 @@ class ProtocolRunner:
         protocol's z-stack whose channel autofocuses is focused that way
         (``add_step`` with ``use_zstacking=True``).
 
-        When the run ends the stage is put back where the stack was
-        centered, since a stack leaves Z at whichever end it finished on,
-        which is not where the operator was looking; a press of STOP
-        (``stop_motion``) leaves it where it stopped.
+        When the run ends the stage is put back where it stood when the run
+        started (X, Y and Z), the stack's reference, since a stack leaves Z at
+        whichever end it finished on, which is not where the operator was
+        looking; a press of STOP (``stop_motion``) leaves it where it stopped.
 
         Args:
             channel: Which channel to capture ('BF', 'Ex488', ...).

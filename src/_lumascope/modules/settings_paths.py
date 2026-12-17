@@ -397,7 +397,10 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
         'The local port the single-instance lock holds, so one program at a time drives a '
         'scope from this installation; read before the settings are prepared.'
     ),
-    'rest_api.enabled': 'Whether the GUI serves the REST API beside its window.',
+    'rest_api.enabled': (
+        'Whether the GUI serves the REST API beside its window; `python -m lumascope.rest` '
+        'serves whichever it holds.'
+    ),
     'rest_api.port': 'The TCP port the REST server listens on.',
     'rest_api.address': (
         'The one IP address of this computer the REST server listens on; a loopback address '

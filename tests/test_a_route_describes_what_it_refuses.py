@@ -63,9 +63,9 @@ def test_each_reason_an_entry_quotes_is_described_under_the_status_it_answers(de
         '422',
         '503',
     }
-    # A start form answers the faults of its command at the call; the move's
-    # own faults end its operation, read from its job.
-    assert refusals['500']['MoveFaultError'] == ['driver_failed', 'board_lost']
+    # A start form's route answers its job, so the move's own faults, which end
+    # its operation, are described under the status the job's error carries.
+    assert set(refusals['500']['MoveFaultError']) == set(MoveFaultError.causes)
 
 
 def test_a_well_move_names_the_stop_it_could_not_send(described):

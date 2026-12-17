@@ -3355,9 +3355,10 @@ class PostProcessingFailedError(Fault, CaptureError):
 
     Raised whether nothing or only part was produced: a group that failed,
     a group refused because its output would share a name with another's,
-    or frames a video could not add. What WAS produced rides along, so a
-    caller that keeps artifacts keeps them, and no caller can read an
-    incomplete build as a complete one.
+    or frames a video could not add. What WAS produced rides along on the
+    Python exception (``produced_paths``), so a caller that keeps artifacts
+    keeps them, and no caller can read an incomplete build as a complete
+    one; a REST problem carries only ``excluded_inputs``.
 
     Attributes:
         operation: The operation that fell short (``STITCH``); its ``label`` leads the words.
@@ -5756,8 +5757,8 @@ class AxisMovingError(Refusal, Exception):
         reason: ``'axis_moving'``.
         axes: Every moving axis asked for, in the order asked, each an
             ``Axis``.
-        axis: The first of them, for callers that map a refusal to a
-            response by a single axis (REST status codes, SDK branches).
+        axis: The first of them, for a Python caller that branches on a
+            single axis; a REST problem carries neither.
     """
 
     title = 'Axis Moving'

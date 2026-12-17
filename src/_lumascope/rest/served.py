@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 import ipaddress
 import socket
+import typing
 import urllib.parse
 
 from _lumascope.lib.real_numbers import is_integer_number
@@ -21,6 +22,20 @@ from _lumascope.modules.exceptions import RestServerNotStartedError
 
 _PORT_RANGE = (1024, 65535)
 """The REST server's port, inclusive: above the ones the system reserves."""
+
+TAKES: typing.Final[dict[str, str]] = {
+    'rest_api.enabled': 'true or false',
+    'rest_api.port': f'a whole number from {_PORT_RANGE[0]} to {_PORT_RANGE[1]}',
+    'rest_api.address': (
+        'one IP address of this computer: not a name such as localhost, not 0.0.0.0 or ::, '
+        'not a link-local address with a zone'
+    ),
+    'rest_api.allowed_clients': (
+        "addresses, and networks such as 192.168.10.0/24, of the address's IP family; "
+        'empty on a loopback address'
+    ),
+}
+"""What each ``rest_api`` value takes, in words, as ``judged`` reads it."""
 
 _Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 _Network = ipaddress.IPv4Network | ipaddress.IPv6Network

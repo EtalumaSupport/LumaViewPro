@@ -49,7 +49,6 @@ from _lumascope.modules.api_surface import (
     field_descriptions,
     fields_of,
     field_event,
-    in_process_arguments_of,
     is_engineering,
     is_record,
     mark_of,
@@ -71,6 +70,7 @@ from _lumascope.rest import problems
 from _lumascope.rest.app import PREFIX, served
 from _lumascope.rest.events import _OFF_THE_STREAM, STREAM_EVENTS, _event_name
 from _lumascope.rest.routes import Route, routes
+from _lumascope.rest.served import TAKES as SERVED_TAKES
 from tests.ast_seams import REPO_ROOT
 from tests.marked_set import Marked
 from tests.settings_fixtures import shipped_template
@@ -108,7 +108,7 @@ Every name with a section of its own is imported from `lumascope`, as its headin
 
 Every entry has an anchor: `<a id="ScopeSession">` for a class, a function or an outcome, `<a id="ScopeSession.create">` for a member or a field. Read the one entry a task needs by its anchor, not the whole file; a class's section opens with a table of its members.
 
-A member's **Raises** is its contract: each outcome class it raises, with the reasons it quotes; a member that raises nothing says so beside its marks. **Outcomes** lists those with the outcomes of the doors the member enters (a hardware lane, a guarded write, a post-processing build's admission), refusals and faults alike; for a member on the wire they are **Outcomes by REST status**, under the HTTP status each answers, which leaves out what no route can meet (a `BlockingCallRefusedError`: a REST call runs its member on a thread of its own). A request can also be refused by the server before its member runs: [`invalid_request`](#reason-invalid_request) (422), arguments that do not fit the member, a NaN or an infinity among them, and the other reasons [Every reason](#every-reason) says the server answers; no route lists those. Every outcome a caller can catch by its class, with each reason's cause and status, is under [Outcomes](#outcomes), and every reason, caught or only reported, under [Every reason](#every-reason).
+A member's **Raises** is its contract: each outcome class it raises, with the reasons it quotes; a member that raises nothing says so beside its marks, *of its own* when its doors' outcomes are listed. A routed member's *in-process arguments*, beside its marks, are parameters its route does not take: a REST client that sends one is refused [`invalid_request`](#reason-invalid_request). Over REST a run's events are [the event stream](guide/rest.md#the-event-stream), and a call's progress is its job's `progress` ([Jobs](guide/rest.md#jobs)). **Outcomes** lists those with the outcomes of the doors the member enters (a hardware lane, a guarded write, a post-processing build's admission), refusals and faults alike; for a member on the wire they are **Outcomes by REST status**, under the HTTP status each answers, which leaves out what no route can meet (a `BlockingCallRefusedError`: a REST call runs its member on a thread of its own). A request can also be refused by the server before its member runs: [`invalid_request`](#reason-invalid_request) (422), arguments that do not fit the member, a NaN or an infinity among them, and the other reasons [Every reason](#every-reason) says the server answers; no route lists those. Every outcome a caller can catch by its class, with each reason's cause and status, is under [Outcomes](#outcomes), and every reason, caught or only reported, under [Every reason](#every-reason).
 
 A member's doors are named beside its marks (`enters:`):
 
@@ -521,7 +521,21 @@ def _reached(cls: type, index: _Index) -> list[str]:
     return lines
 
 
-def _marks(item: Marked) -> list[str]:
+def _untaken(item: Marked, routes: list[Route]) -> list[str]:
+    """A routed member's parameters its route does not take: its signature's, less those a wire client sends.
+
+    The wire drops a parameter three ways (declared in-process, filled by the
+    host, a live object no route hands out); this reads what the route takes,
+    so it names every one of them.
+    """
+    if not routes or isinstance(item.value, property):
+        return []
+    taken = {p.name for route in routes for p in route.member.parameters}
+    signature = inspect.signature(member_function(item.value))
+    return [n for n in signature.parameters if n not in ('self', 'cls') and n not in taken]
+
+
+def _marks(item: Marked, routes: list[Route]) -> list[str]:
     value = item.value
     marks = []
     if item.tag == IN_PROCESS:
@@ -532,8 +546,9 @@ def _marks(item: Marked) -> list[str]:
         marks.append(f'sets [`{sets_of(value)}`](#{item.owner_name}.{sets_of(value)})')
     if stop_of(value):
         marks.append(f'stopped by [`{stop_of(value)}`](#{stop_of(value)})')
-    if in_process_arguments_of(value):
-        names = ', '.join(f'`{n}`' for n in in_process_arguments_of(value))
+    untaken = _untaken(item, routes)
+    if untaken:
+        names = ', '.join(f'`{n}`' for n in untaken)
         marks.append(f'in-process arguments: {names}')
     if admitted_by_of(value):
         doors = ', '.join(f'`{d.value}`' for d in admitted_by_of(value))
@@ -622,22 +637,25 @@ def _member(item: Marked, index: _Index) -> str:
     heading = f'## `lumascope.{key}`' if item.at_top_level else f'### `{key}`'
     parts = [f'{_anchor(key)}\n{heading}', f'```python\n{code}\n```']
     facts = []
-    marks = _marks(item)
+    routes = index.routes.get((item.owner, item.member), [])
+    marks = _marks(item, routes)
     if marks:
         facts.append('Marks: ' + '; '.join(marks) + '.')
-    for route in index.routes.get((item.owner, item.member), []):
+    for route in routes:
         facts.append(_route_fact(route, item))
     doc = inspect.getdoc(function) or ''
     # A section that is the one line ``Nothing.`` is said with the facts, not as a heading of its own.
     section = RAISES_SECTION.search(doc)
     raises_nothing = section is not None and section.group(1).strip() == 'Nothing.'
+    outcomes = _outcomes(doc, item, index)
+    # A member that raises nothing itself can still meet its doors' outcomes,
+    # and an entry is read alone, so its first word on failure names them.
     if raises_nothing:
-        facts.append('Raises nothing.')
+        facts.append('Raises nothing of its own; see Outcomes.' if outcomes else 'Raises nothing.')
     if facts:
         parts.append('  \n'.join(facts))
     if doc:
         parts.append(markdown_of(doc, leave_out=('Raises',) if raises_nothing else ()))
-    outcomes = _outcomes(doc, item, index)
     if outcomes:
         parts.append(outcomes)
     return '\n\n'.join(parts)
@@ -1052,6 +1070,8 @@ def _setting_takes(path: str) -> str:
         return _takes(rule)
     if settings_paths._pattern_for(settings_paths.KIND_IS_THE_RANGE, path):
         return 'true or false'
+    if path in SERVED_TAKES:
+        return SERVED_TAKES[path]
     if path in settings_paths.BOUND_AT_USE:
         return 'any finite number; a move past travel is refused ([`MotionAPI.axis_limits`](#MotionAPI.axis_limits))'
     return '--'
@@ -1129,7 +1149,11 @@ def _settings_table() -> str:
         "its member's entry says; the others' meanings are in the last column. "
         '[`set_setting`](#ScopeSession.set_setting) writes the rest, a preference by '
         'any client even while another holds the control session; one the installation sets '
-        'is refused to every write. A camera or LED limit is not a range here: a value past '
+        "is refused to every write: it is edited in the installation's `data/current.json` "
+        'with LumaViewPro and the REST server closed '
+        '([The installation](guide/concepts.md#the-installation)), and the `rest_api` '
+        'settings are read as [Serving it](guide/rest.md#serving-it) says. '
+        'A camera or LED limit is not a range here: a value past '
         "the attached hardware's is clamped at the write and told. `<channel>` is any of "
         f"{', '.join(f'`{c}`' for c in channels)}; a channel's settings are written together "
         'by [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings), each as '
@@ -1320,7 +1344,10 @@ def render(sections: Declared) -> str:
         'REST answers it with. An outcome no member raises to its caller is only reported: a '
         'listener is handed it as a `Notification` carrying its reason and title, never as its '
         'class, so it has no class here and no status; its reasons are rows of '
-        '[Every reason](#every-reason) with the rest.'
+        '[Every reason](#every-reason) with the rest.\n\nUnder each class, **Fields** are '
+        'published: a REST problem carries them, and they keep their meaning across releases. '
+        '**Attributes** are what the Python exception also holds; a REST problem does not carry '
+        'them.'
     )
     sections.append(_root())
     for name, cls in sorted(index.published_outcomes.items()):

@@ -8,7 +8,7 @@ Every name with a section of its own is imported from `lumascope`, as its headin
 
 Every entry has an anchor: `<a id="ScopeSession">` for a class, a function or an outcome, `<a id="ScopeSession.create">` for a member or a field. Read the one entry a task needs by its anchor, not the whole file; a class's section opens with a table of its members.
 
-A member's **Raises** is its contract: each outcome class it raises, with the reasons it quotes; a member that raises nothing says so beside its marks. **Outcomes** lists those with the outcomes of the doors the member enters (a hardware lane, a guarded write, a post-processing build's admission), refusals and faults alike; for a member on the wire they are **Outcomes by REST status**, under the HTTP status each answers, which leaves out what no route can meet (a `BlockingCallRefusedError`: a REST call runs its member on a thread of its own). A request can also be refused by the server before its member runs: [`invalid_request`](#reason-invalid_request) (422), arguments that do not fit the member, a NaN or an infinity among them, and the other reasons [Every reason](#every-reason) says the server answers; no route lists those. Every outcome a caller can catch by its class, with each reason's cause and status, is under [Outcomes](#outcomes), and every reason, caught or only reported, under [Every reason](#every-reason).
+A member's **Raises** is its contract: each outcome class it raises, with the reasons it quotes; a member that raises nothing says so beside its marks, *of its own* when its doors' outcomes are listed. A routed member's *in-process arguments*, beside its marks, are parameters its route does not take: a REST client that sends one is refused [`invalid_request`](#reason-invalid_request). Over REST a run's events are [the event stream](guide/rest.md#the-event-stream), and a call's progress is its job's `progress` ([Jobs](guide/rest.md#jobs)). **Outcomes** lists those with the outcomes of the doors the member enters (a hardware lane, a guarded write, a post-processing build's admission), refusals and faults alike; for a member on the wire they are **Outcomes by REST status**, under the HTTP status each answers, which leaves out what no route can meet (a `BlockingCallRefusedError`: a REST call runs its member on a thread of its own). A request can also be refused by the server before its member runs: [`invalid_request`](#reason-invalid_request) (422), arguments that do not fit the member, a NaN or an infinity among them, and the other reasons [Every reason](#every-reason) says the server answers; no route lists those. Every outcome a caller can catch by its class, with each reason's cause and status, is under [Outcomes](#outcomes), and every reason, caught or only reported, under [Every reason](#every-reason).
 
 A member's doors are named beside its marks (`enters:`):
 
@@ -397,7 +397,7 @@ Session things are its members; hardware is `scope`
 | [`add_shown_channel_listener`](#ScopeSession.add_shown_channel_listener) | Tell `listener` the `ShownChannel` each time the shown channel moves, or the session lights or darkens it. |
 | [`add_status_listener`](#ScopeSession.add_status_listener) | Call `listener()` once now and again at each change of `status`'s run state. |
 | [`add_step`](#ScopeSession.add_step) | Add a step to `protocol` from this session's settings and live position. |
-| [`app_version`](#ScopeSession.app_version) | The application's version, `4.0.0-beta36`; None where the build has none. |
+| [`app_version`](#ScopeSession.app_version) | The application's version, such as `4.0.0`; None where the build has none. |
 | [`apply_focus_to_channel_steps`](#ScopeSession.apply_focus_to_channel_steps) | Save the live Z as `channel`'s focus and as the Z of its every step. |
 | [`apply_remedy`](#ScopeSession.apply_remedy) | Take the action an outcome named as its remedy, and return its answer. |
 | [`apply_tiling`](#ScopeSession.apply_tiling) | Expand each step of `protocol` not yet tiled into the tile grid `tiling`. |
@@ -728,7 +728,7 @@ stack's slices when stacked. They sit together, so
 
 - `AxisMovingError`: `'axis_moving'`, with no `at`, an axis is moving, so the live position is a place it is passing through. Nothing is added.
 - `ProtocolRunRefusedError`: `'position_unknown'`, an axis does not know its position; `'no_acquiring_channel'`, no channel acquires; `'step_position_missing'`, `at` is None on an axis this scope moves; `'positions_outside_travel'`, `at` lies outside the stage's travel. With `use_zstacking`, also `'zstack_not_configured'`, `'positions_unreachable'` or `'zslices_outside_travel'`, as `apply_zstacking` refuses the stored stack. Nothing is added.
-- `ObjectiveUnknownError`: the objective in the light path is unknown, as `ScopeSession.objective_id` refuses (`'slot_unassigned'`, the turret's current slot has no objective). Nothing is added.
+- `ObjectiveUnknownError`: the objective in the light path is unknown, as `ScopeSession.objective_id` refuses: `'slot_unknown'`, `'slot_unassigned'` or `'slot_objective_not_in_catalog'` on a turret scope; `'objective_not_confirmed'` with no turret, no person has confirmed the objective. Nothing is added.
 - `ConfigurationDefectError`: `'channels_unresolved'`, `channels` is given and this scope's channels could not be resolved. Nothing is added.
 - `ArgumentRefusedError`: `'channel_unknown'`, a name in `channels` is not a channel; `'not_a_number'`, an axis of `at` is NaN.
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope has no channel named in `channels`; `'not_connected'`, with no `at`, the model's motor controller is not connected, so there is no live position. Nothing is added.
@@ -737,7 +737,7 @@ stack's slices when stacked. They sit together, so
 
 **Outcomes by REST status**
 
-- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`position_unknown`](#reason-position_unknown), [`no_acquiring_channel`](#reason-no_acquiring_channel); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unassigned`](#reason-slot_unassigned); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`position_unknown`](#reason-position_unknown), [`no_acquiring_channel`](#reason-no_acquiring_channel); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`slot_objective_not_in_catalog`](#reason-slot_objective_not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`step_position_missing`](#reason-step_position_missing), [`positions_outside_travel`](#reason-positions_outside_travel), [`zstack_not_configured`](#reason-zstack_not_configured), [`positions_unreachable`](#reason-positions_unreachable), [`zslices_outside_travel`](#reason-zslices_outside_travel); [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope); [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step); [`StepEditRefusedError`](#StepEditRefusedError): [`step_value_refused`](#reason-step_value_refused)
 - 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -753,7 +753,7 @@ Marks: reads (changes nothing).
 Route: `GET /api/v1/app_version`.  
 Raises nothing.
 
-The application's version, `4.0.0-beta36`; None where the build has none.
+The application's version, such as `4.0.0`; None where the build has none.
 
 `version.txt`'s first line, through its one reader. A build with no
 readable `version.txt` answers None rather than a name it does not
@@ -1551,7 +1551,7 @@ def discard_pending_video(self) -> None
 
 Marks: enters: `guarded_write`.  
 Route: `POST /api/v1/discard_pending_video`.  
-Raises nothing.
+Raises nothing of its own; see Outcomes.
 
 Drop every video frame not yet written, a manual recording's and a run's.
 
@@ -1995,11 +1995,12 @@ refuses it.
 
 **Raises**
 
-- `PathRefusedError`: as `live_folder_path` raises it; `'path_not_found'`, `name` names nothing; `'not_a_folder'`, `name` is a file.
+- `PathRefusedError`: `'outside_live_folder'` and `'capture_location_unusable'`, as `live_folder_path` raises them; `'path_not_found'`, `name` names nothing; `'not_a_folder'`, `name` is a file.
 
 **Outcomes by REST status**
 
-- 422: [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
+- 409: [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable)
+- 422: [`PathRefusedError`](#PathRefusedError): [`outside_live_folder`](#reason-outside_live_folder), [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
 
 <a id="ScopeSession.live_folder_path"></a>
 ### `ScopeSession.live_folder_path`
@@ -2225,6 +2226,7 @@ def start_make_logs_zip(
 ) -> Operation[SupportReportSaved]
 ```
 
+Marks: in-process arguments: `on_progress`.  
 Route: `POST /api/v1/start_make_logs_zip`.
 
 Start `make_logs_zip` without waiting for it; returns its `Operation`.
@@ -2242,12 +2244,16 @@ stop: once started it runs to its end.
 
 **Raises**
 
-- `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started. Every refusal and failure `make_logs_zip` raises, the operation raises.
+- `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
+- `PathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it, as `make_logs_zip`; the operation raises it, never the call.
+- `SupportReportNotSavedError`: `'support_report_not_saved'`, no ZIP was saved, as `make_logs_zip`; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
+- 422: [`PathRefusedError`](#PathRefusedError): [`not_a_folder`](#reason-not_a_folder)
+- 500: [`SupportReportNotSavedError`](#SupportReportNotSavedError): [`support_report_not_saved`](#reason-support_report_not_saved)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.make_support_report"></a>
@@ -2305,6 +2311,7 @@ def start_make_support_report(
 ) -> Operation[SupportReportSaved]
 ```
 
+Marks: in-process arguments: `on_progress`.  
 Route: `POST /api/v1/start_make_support_report`.
 
 Start `make_support_report` without waiting for it; returns its `Operation`.
@@ -2323,12 +2330,16 @@ started during either waits for it to end.
 
 **Raises**
 
-- `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started. Every refusal and failure `make_support_report` raises, the operation raises.
+- `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
+- `PathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it, as `make_support_report`; the operation raises it, never the call.
+- `SupportReportNotSavedError`: `'support_report_not_saved'`, no ZIP was saved, as `make_support_report`; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
+- 422: [`PathRefusedError`](#PathRefusedError): [`not_a_folder`](#reason-not_a_folder)
+- 500: [`SupportReportNotSavedError`](#SupportReportNotSavedError): [`support_report_not_saved`](#reason-support_report_not_saved)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.model_at_next_start"></a>
@@ -3409,7 +3420,7 @@ def set_protocol_file_name_prefix(self, protocol: Protocol, prefix: str) -> None
 
 Marks: enters: `guarded_write`.  
 Route: `POST /api/v1/set_protocol_file_name_prefix`.  
-Raises nothing.
+Raises nothing of its own; see Outcomes.
 
 Give `protocol` the prefix its runs' saved file names begin with.
 
@@ -4467,14 +4478,14 @@ Returns the step's name after the update.
 - `AxisMovingError`: `'axis_moving'`, an axis is moving, so the live position is a place it is passing through. The step is unchanged.
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel.
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope has no `channel`. Nothing is changed on either.
-- `ObjectiveUnknownError`: the objective in the light path is unknown, as `add_step` raises it (`'slot_unassigned'`, the turret's current slot has no objective). The step is unchanged.
+- `ObjectiveUnknownError`: the objective in the light path is unknown, as `add_step` raises it: `'slot_unknown'`, `'slot_unassigned'` or `'slot_objective_not_in_catalog'` on a turret scope; `'objective_not_confirmed'` with no turret. The step is unchanged.
 - `ProtocolRunRefusedError`: `'position_unknown'`, an axis does not know its position; `'no_acquiring_channel'`, `channel` is not set to acquire; `'channel_already_in_add'`, `channel` is already taken by another step made by the same `add_step` call: steps added together are one composite, one image per channel. The step is unchanged.
 - `StepEditRefusedError`: `'step_value_refused'`, the step is a slice of a z-stack and `channel` is not its channel: a slice's place in its stack is measured from its channel's reference slice. The step is unchanged.
 - `StepNotFoundError`: `'no_such_step'`, `step_index` is not a step of `protocol`, judged before anything else.
 
 **Outcomes by REST status**
 
-- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unassigned`](#reason-slot_unassigned); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`position_unknown`](#reason-position_unknown), [`no_acquiring_channel`](#reason-no_acquiring_channel); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`slot_objective_not_in_catalog`](#reason-slot_objective_not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`position_unknown`](#reason-position_unknown), [`no_acquiring_channel`](#reason-no_acquiring_channel); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_already_in_add`](#reason-channel_already_in_add); [`StepEditRefusedError`](#StepEditRefusedError): [`step_value_refused`](#reason-step_value_refused); [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -4600,7 +4611,7 @@ def start_save_still(
 ) -> Operation[tuple[SavedStill, ...]]
 ```
 
-Marks: enters: `lane_submit`.  
+Marks: in-process arguments: `events`; enters: `lane_submit`.  
 Route: `POST /api/v1/manual_capture/start_save_still`.
 
 Take one still and save it into the live folder; returns at once with its operation (`ScopeSession.capture_still` hands back the array instead).
@@ -4863,7 +4874,7 @@ def start_build(
 ) -> Operation[BuildsResult]
 ```
 
-Marks: enters: `post_processing`.  
+Marks: in-process arguments: `on_progress`; enters: `post_processing`.  
 Route: `POST /api/v1/post_processing/start_build`.
 
 Start `build` without waiting for it; returns its `Operation`.
@@ -4871,7 +4882,9 @@ Start `build` without waiting for it; returns its `Operation`.
 The same builds, in the same order, as one task on the
 post-processing lane; the operation is done with what `build` would
 have returned or raised. A build has no stop: once started it runs to
-its end.
+its end. The admission's refusals (`'scope_held'`,
+`'files_writing'` and the rest) are judged on the lane, so the
+operation raises them, never the call.
 
 **Args**
 
@@ -4884,7 +4897,9 @@ its end.
 
 **Raises**
 
-- `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses; nothing was queued. Every other refusal and failure `build` raises, the operation raises.
+- `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses; nothing was queued. The operation raises the refusal of the build that stopped it, as `build`: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'` or `'manifest_unreadable'`.
+- `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is; the operation raises it, never the call.
+- `PostProcessingFailedError`: `'post_processing_failed'` or `'post_processing_incomplete'`, the build that stopped the call did not produce everything, as `build`; the operation raises it, never the call.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 - `FrameDepthError`: `'frame_depth_exceeded'`, a frame holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it; the operation raises it.
 
@@ -4892,9 +4907,9 @@ its end.
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
-- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`invalid_setting`](#reason-invalid_setting)
-- 500: [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
+- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
+- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`invalid_setting`](#reason-invalid_setting), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`unsupported_source_format`](#reason-unsupported_source_format), [`output_outside_folder`](#reason-output_outside_folder), [`collision`](#reason-collision), [`excluded_inputs`](#reason-excluded_inputs), [`manifest_unreadable`](#reason-manifest_unreadable); [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
+- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete); [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.cell_count_limits"></a>
@@ -5021,14 +5036,17 @@ def start_count_cells(
 ) -> Operation[CellCountResult]
 ```
 
-Marks: enters: `post_processing`.  
+Marks: in-process arguments: `on_progress`; enters: `post_processing`.  
 Route: `POST /api/v1/post_processing/start_count_cells`.
 
 Start `count_cells` without waiting for it; returns its `Operation`.
 
 The same count, as one task on the post-processing lane; the
 operation is done with what `count_cells` would have returned or
-raised. A count has no stop: once started it runs to its end.
+raised. A count has no stop: once started it runs to its end. The
+admission's refusals (`'scope_held'`, `'files_writing'` and the
+rest) are judged on the lane, so the operation raises them, never the
+call.
 
 **Args**
 
@@ -5039,7 +5057,10 @@ raised. A count has no stop: once started it runs to its end.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not one of this release's channels; nothing was queued. Every other refusal and failure `count_cells` raises, the operation raises.
+- `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not one of this release's channels; nothing was queued.
+- `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is; the operation raises it, never the call.
+- `PostProcessingRefusedError`: `'method_invalid'`, `'protocol_data_unreadable'`, `'names_exhausted'`, `'no_images'` or `'no_data'`, as `count_cells`; the operation raises it, never the call.
+- `PostProcessingFailedError`: `'post_processing_failed'` or `'post_processing_incomplete'`, as `count_cells`; the operation raises it, never the call.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 - `FrameDepthError`: `'frame_depth_exceeded'`, an image holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it; the operation raises it.
 
@@ -5047,9 +5068,9 @@ raised. A count has no stop: once started it runs to its end.
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
-- 500: [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
+- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
+- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete); [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.default_cell_count_method"></a>
@@ -5179,7 +5200,7 @@ def start_enhance(
 ) -> Operation[EnhanceResult]
 ```
 
-Marks: enters: `post_processing`.  
+Marks: in-process arguments: `on_progress`, `on_derived_image`; enters: `post_processing`.  
 Route: `POST /api/v1/post_processing/start_enhance`.
 
 Start `enhance` without waiting for it; returns its `Operation`.
@@ -5187,7 +5208,9 @@ Start `enhance` without waiting for it; returns its `Operation`.
 The same enhance, its settings read when it is asked, as one task on
 the post-processing lane; the operation is done with what `enhance`
 would have returned or raised. An enhance has no stop: once started
-it runs to its end.
+it runs to its end. The admission's refusals (`'scope_held'`,
+`'files_writing'` and the rest) are judged on the lane, so the
+operation raises them, never the call.
 
 **Args**
 
@@ -5197,13 +5220,18 @@ it runs to its end.
 
 **Raises**
 
-- `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started. Every refusal and failure `enhance` raises, the operation raises.
+- `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
+- `PathRefusedError`: `'path_not_found'`, nothing is at `target`; the operation raises it, never the call.
+- `PostProcessingRefusedError`: `'image_unreadable'`, `'no_images'` or `'no_data'`, as `enhance`; the operation raises it, never the call.
+- `PostProcessingFailedError`: `'post_processing_failed'` or `'post_processing_incomplete'`, as `enhance`; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
+- 422: [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`image_unreadable`](#reason-image_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
+- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.folder_to_choose_from"></a>
@@ -5926,7 +5954,7 @@ def start_autofocus(
 ) -> Operation[RunOutcome]
 ```
 
-Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
+Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`, `claim`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_autofocus`.
 
 Autofocus once on `channel`, at the current stage position.
@@ -6000,7 +6028,7 @@ def start_autofocus_all_steps(
 ) -> Operation[RunOutcome]
 ```
 
-Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
+Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_autofocus_all_steps`.
 
 Autofocus at every step of `protocol`, and write the focus into it.
@@ -6061,14 +6089,23 @@ def start_composite(
 ) -> Operation[RunOutcome]
 ```
 
-Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
+Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_composite`.
 
 Assemble a composite run and launch it, returning once committed.
 
-The form of `run_composite` that does not wait: a caller that
+A composite captures one frame per channel set to acquire an image,
+at the current stage position, each at its own stored focus, and
+merges them into one image. This is the form of `run_composite`
+that does not wait, and the one a REST client calls: a caller that
 must not block, such as a UI thread, gets the same run and waits on
 its operation or not.
+
+The operation does not raise when the merge made no file, as
+`run_composite` does: check the result's `artifact_path`. None
+means no composite was made, and `merge_reason` (with
+`merge_failure`) says why; the run's `status` and `reason` say
+how the run itself ended, and are no word on the merge.
 
 **Args**
 
@@ -6077,7 +6114,7 @@ its operation or not.
 
 **Returns**
 
-The run's operation, to wait on or to ignore; its result() is the run's outcome.
+The run's operation, to wait on or to ignore; its result() is the run's outcome once the merge has settled: `artifact_path` the merged file, None when none was made.
 
 **Raises**
 
@@ -6115,7 +6152,7 @@ def start_protocol(
 ) -> Operation[RunOutcome]
 ```
 
-Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
+Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_protocol`.
 
 Run a full protocol (multiple scans over time).
@@ -6165,7 +6202,7 @@ def start_single_scan(
 ) -> Operation[RunOutcome]
 ```
 
-Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
+Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_single_scan`.
 
 Run a single scan through the protocol steps.
@@ -6215,7 +6252,7 @@ def start_zstack(
 ) -> Operation[RunOutcome]
 ```
 
-Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
+Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_zstack`.
 
 Capture a z-stack on `channel`, around the current stage position.
@@ -6228,7 +6265,10 @@ otherwise.
 
 The stack's range, step size and reference -- whether the current
 position is the top, center or bottom of the sweep -- come from the
-settings, as does everything else about the capture. The channel
+settings `zstack.range_um` and `zstack.step_size_um` (both in
+micrometers, shipped 0, so a stack is refused
+`'zstack_not_configured'` until both are written) and
+`zstack.position`, as does everything else about the capture. The channel
 has no default, as for `start_autofocus`.
 
 Autofocus is off for this run, so the stack is built around the
@@ -6238,10 +6278,10 @@ and every slice is then placed around the focus it found. A
 protocol's z-stack whose channel autofocuses is focused that way
 (`add_step` with `use_zstacking=True`).
 
-When the run ends the stage is put back where the stack was
-centered, since a stack leaves Z at whichever end it finished on,
-which is not where the operator was looking; a press of STOP
-(`stop_motion`) leaves it where it stopped.
+When the run ends the stage is put back where it stood when the run
+started (X, Y and Z), the stack's reference, since a stack leaves Z at
+whichever end it finished on, which is not where the operator was
+looking; a press of STOP (`stop_motion`) leaves it where it stopped.
 
 **Args**
 
@@ -6815,7 +6855,7 @@ def lock_auto_gain(self) -> AutoGainLock
 
 Marks: enters: `lane_call`.  
 Route: `POST /api/v1/scope/camera/lock_auto_gain`.  
-Raises nothing.
+Raises nothing of its own; see Outcomes.
 
 Lock a standing continuous auto-gain arm and return the result.
 
@@ -8053,7 +8093,7 @@ def disable_streaming(self) -> None
 
 Marks: enters: `lane_call`.  
 Route: `POST /api/v1/scope/imaging/disable_streaming`.  
-Raises nothing.
+Raises nothing of its own; see Outcomes.
 
 Stop camera streaming, and wait.
 
@@ -8641,17 +8681,22 @@ a home, and nothing once the home has ended.
 **Raises**
 
 - `ArgumentRefusedError`: `'not_offered'`, `target` is not `'Z'`, `'T'` or `'ALL'`; nothing was asked of the scope.
-- `HardwareCommandRefusedError`: `'not_connected'`, no motor controller, or `'axis_absent'`, no turret for `'T'`, asked before the scope is taken; `'home_in_flight'`, while a home asked earlier has not ended; or the home was refused as `home` is refused.
+- `HardwareCommandRefusedError`: `'not_connected'`, no motor controller, or `'axis_absent'`, no turret for `'T'`, asked before the scope is taken; `'home_in_flight'`, while a home asked earlier has not ended; `'scope_held'`, a run, a diagnostic or a recording holds the scope. The operation raises the refusals of the home's own body, as `home`: `'lid_open_before_motion'`, `'stage_unpowered_before_motion'` or `'monitor_ended'`.
 - `ConfigurationDefectError`: `'scope_not_composed'`, as for `home`.
+- `HomingFaultError`: `'driver_failed'`, `'board_lost'`, `'position_unread_after_move'` or `'lid_open'`, as `home`; the operation raises it, never the call.
+- `HomingStoppedError`: `'stopped'`, a Stop ended the home; the operation raises it, never the call.
+- `AxisStateUnknownError`: `'position_unknown'`, for `'T'`, an axis of the scope has no known position; the operation raises it, never the call.
+- `MoveFaultError`: for `'T'`, or the restore after a home, as `home`: `'driver_failed'`, `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'`, `'monitor_ended_mid_move'` or `'faulted'`; the operation raises it, never the call.
+- `MoveStoppedError`: for `'T'`, or the restore after a home, as `home`: `'stopped'` or `'lid_open_mid_move'`; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`scope_held`](#reason-scope_held), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion); [`HomingStoppedError`](#HomingStoppedError): [`stopped`](#reason-stopped); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended)
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed); [`HomingFaultError`](#HomingFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`lid_open`](#reason-lid_open); [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.jog_step_um"></a>
 ### `MotionAPI.jog_step_um`
@@ -8804,16 +8849,18 @@ One `Operation` for the moves started, done once every one is; its `result()` ra
 - `PositionOutOfRangeError`: `'position_out_of_range'`, an axis given is outside the plate positions this stage can reach, in plate mm. Nothing was driven.
 - `AxisStateUnknownError`: An axis given does not know its position. Nothing was driven.
 - `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
-- `MoveFaultError`: `'driver_failed'`, the board did not take a command; `'board_lost'`, the board is no longer connected. When it is Y's, the X already driving is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles.
+- `MoveFaultError`: `'driver_failed'`, the board did not take a command; `'board_lost'`, the board is no longer connected. When it is Y's, the X already driving is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles. The operation raises the motion monitor's `'stalled'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`, an axis that did not arrive and is UNKNOWN, and `'board_lost'` when the board is lost mid-move.
 - `MotorStopFailedError`: Y's command failed after X was driven, and the board did not take that STOP or X did not settle after it.
+- `MoveStoppedError`: `'stopped'`, a stop ended the move, or `'lid_open_mid_move'`, the lid was opened while it moved; the operation raises it, never the call.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
-- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_to_plate_nearest"></a>
@@ -8898,16 +8945,18 @@ One `Operation` for the moves started, done once every one is; its `result()` is
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'lid_open_before_motion'` or `'monitor_ended'`, as `start_move_to_plate`.
 - `AxisStateUnknownError`: As `start_move_to_plate`.
 - `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
-- `MoveFaultError`: `'driver_failed'` or `'board_lost'`, as `start_move_to_plate`.
+- `MoveFaultError`: `'driver_failed'` or `'board_lost'`, as `start_move_to_plate`. The operation raises the motion monitor's `'stalled'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`, an axis that did not arrive and is UNKNOWN, and `'board_lost'` when the board is lost mid-move.
 - `MotorStopFailedError`: as `start_move_to_plate`.
+- `MoveStoppedError`: `'stopped'`, a stop ended the move, or `'lid_open_mid_move'`, the lid was opened while it moved; the operation raises it, never the call.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended)
-- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_to_well"></a>
@@ -8980,16 +9029,18 @@ Otherwise as `start_move_to_plate` for both axes.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'lid_open_before_motion'` or `'monitor_ended'`, as `start_move_to_plate`.
 - `PositionOutOfRangeError`: As `start_move_to_plate`.
 - `AxisStateUnknownError`: As `start_move_to_plate`.
-- `MoveFaultError`: `'driver_failed'` or `'board_lost'`, as `start_move_to_plate`.
+- `MoveFaultError`: `'driver_failed'` or `'board_lost'`, as `start_move_to_plate`. The operation raises the motion monitor's `'stalled'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`, an axis that did not arrive and is UNKNOWN, and `'board_lost'` when the board is lost mid-move.
 - `MotorStopFailedError`: as `start_move_to_plate`.
+- `MoveStoppedError`: `'stopped'`, a stop ended the move, or `'lid_open_mid_move'`, the lid was opened while it moved; the operation raises it, never the call.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`well_unknown`](#reason-well_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
-- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_turret"></a>
@@ -9064,13 +9115,18 @@ after: a stop asked before the change reached the lane withholds it.
 
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no turret; or `'scope_held'`, a run, a diagnostic, a home or a recording holds the scope. Nothing was driven.
 - `PositionOutOfRangeError`: The slot is not a whole number 1 to 4. Nothing was driven.
+- `AxisStateUnknownError`: `'position_unknown'`, the turret's position is unknown; the operation raises it, never the call.
+- `MoveFaultError`: `'driver_failed'`, `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'`, `'monitor_ended_mid_move'` or `'faulted'`, as `move_turret`; the operation raises it, never the call.
+- `MoveStoppedError`: `'stopped'` or `'lid_open_mid_move'`, as `move_turret`; the operation raises it, never the call.
+- `MoveSupersededError`: `'superseded'`, as `move_turret`; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_xy"></a>
@@ -9163,16 +9219,18 @@ One `Operation` for the axes given, done once every one is; its `result()` raise
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no such axis; `'monitor_ended'`, the motion monitor has ended, so nothing would judge the move. Nothing was driven. `'lid_open_before_motion'`, the stage's lid is open: nothing was driven when it was open before the request; when it opened after X was commanded, the stage stopped X and Y was not driven.
 - `PositionOutOfRangeError`: `'position_out_of_range'`, an axis given is outside its configured travel and `ignore_limits` is False. Nothing was driven.
 - `AxisStateUnknownError`: An axis given does not know its position. Nothing was driven.
-- `MoveFaultError`: `'driver_failed'`, the board did not take a command; `'board_lost'`, the board is no longer connected. When it is Y's, the X already driving is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles.
+- `MoveFaultError`: `'driver_failed'`, the board did not take a command; `'board_lost'`, the board is no longer connected. When it is Y's, the X already driving is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles. The operation raises the motion monitor's `'stalled'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`, an axis that did not arrive and is UNKNOWN, and `'board_lost'` when the board is lost mid-move.
 - `MotorStopFailedError`: Y's command failed after X was driven, and the board did not take that STOP or X did not settle after it.
+- `MoveStoppedError`: `'stopped'`, a stop ended the move, or `'lid_open_mid_move'`, the lid was opened while it moved; the operation raises it, never the call.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
-- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_xy_by"></a>
@@ -9253,16 +9311,18 @@ another, only the last one's operation ends with the motion.
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no such axis; `'position_unread'`, the board did not report a target to add to; `'monitor_ended'`, as `start_move_xy`. Nothing was driven. `'lid_open_before_motion'`, as `start_move_xy`.
 - `PositionOutOfRangeError`: `'position_out_of_range'`, a distance is beyond the safety limit or its target is outside the axis's travel. Nothing was driven.
 - `AxisStateUnknownError`: An axis given does not know its position. Nothing was driven.
-- `MoveFaultError`: `'driver_failed'`, the board did not take a command; `'board_lost'`, the board is no longer connected. When it is Y's, the X already driving is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles.
+- `MoveFaultError`: `'driver_failed'`, the board did not take a command; `'board_lost'`, the board is no longer connected. When it is Y's, the X already driving is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles. The operation raises the motion monitor's `'stalled'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`, an axis that did not arrive and is UNKNOWN, and `'board_lost'` when the board is lost mid-move.
 - `MotorStopFailedError`: Y's command failed after X was driven, and the board did not take that STOP or X did not settle after it.
+- `MoveStoppedError`: `'stopped'`, a stop ended the move, or `'lid_open_mid_move'`, the lid was opened while it moved; the operation raises it, never the call.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
-- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_z"></a>
@@ -9356,15 +9416,17 @@ The move's `Operation`. It is done once Z has been set at rest, or given up, and
 - `PositionOutOfRangeError`: `'position_out_of_range'`, the target is outside Z's configured travel and `ignore_limits` is False. Nothing was driven.
 - `AxisStateUnknownError`: Z does not know its position. Nothing was driven.
 - `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
-- `MoveFaultError`: `'driver_failed'`, the board did not take the move's first target; `'board_lost'`, the board is no longer connected.
+- `MoveFaultError`: `'driver_failed'`, the board did not take the move's first target; `'board_lost'`, the board is no longer connected. The operation raises the motion monitor's `'stalled'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`, an axis that did not arrive and is UNKNOWN, and `'board_lost'` when the board is lost mid-move.
+- `MoveStoppedError`: `'stopped'`, a stop ended the move, or `'lid_open_mid_move'`, the lid was opened while it moved; the operation raises it, never the call.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
-- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_z_by"></a>
@@ -9448,15 +9510,17 @@ The move's `Operation`, as `start_move_z`'s.
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no Z; `'position_unread'`, the board did not report the target to add to (or, approaching from below, the position); `'monitor_ended'`, as `start_move_z`. Nothing was driven.
 - `PositionOutOfRangeError`: `'position_out_of_range'`, the distance is beyond the safety limit or its target is outside Z's travel. Nothing was driven.
 - `AxisStateUnknownError`: Z does not know its position. Nothing was driven.
-- `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected.
+- `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected. The operation raises the motion monitor's `'stalled'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`, an axis that did not arrive and is UNKNOWN, and `'board_lost'` when the board is lost mid-move.
+- `MoveStoppedError`: `'stopped'`, a stop ended the move, or `'lid_open_mid_move'`, the lid was opened while it moved; the operation raises it, never the call.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
-- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.plate_reach"></a>
@@ -9712,16 +9776,18 @@ One `Operation` for the moves started, as `start_move_xy`'s.
 - `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `ObjectiveUnknownError`: The active objective is unknown, so no distance can be measured: `'slot_unknown'`, `'slot_unassigned'`, `'slot_objective_not_in_catalog'` or `'objective_not_confirmed'`. Nothing was driven.
 - `PixelSizeUnknownError`: `'optics_undeclared'`, `'binning_unread'` or `'frame_size_unread'`, the objective is known but no distance can be measured. Nothing was driven.
-- `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected. When it is Y's, the X already driving is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles.
+- `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected. When it is Y's, the X already driving is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles. The operation raises the motion monitor's `'stalled'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`, an axis that did not arrive and is UNKNOWN, and `'board_lost'` when the board is lost mid-move.
 - `MotorStopFailedError`: Y's command failed after X was driven, and the board did not take that STOP or X did not settle after it.
+- `MoveStoppedError`: `'stopped'`, a stop ended the move, or `'lid_open_mid_move'`, the lid was opened while it moved; the operation raises it, never the call.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`slot_objective_not_in_catalog`](#reason-slot_objective_not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`binning_unread`](#reason-binning_unread), [`frame_size_unread`](#reason-frame_size_unread); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`slot_objective_not_in_catalog`](#reason-slot_objective_not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`binning_unread`](#reason-binning_unread), [`frame_size_unread`](#reason-frame_size_unread); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`optics_undeclared`](#reason-optics_undeclared)
-- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.start_jog"></a>
@@ -9774,15 +9840,17 @@ The move's `Operation`, as `start_move_z_by`'s.
 - `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `ObjectiveUnknownError`: The scope may move but its active objective is unknown, so no step can be sized: `'slot_unknown'`, `'slot_unassigned'`, `'slot_objective_not_in_catalog'`, or `'objective_not_confirmed'` (no turret, no objective confirmed). Nothing was driven.
 - `PositionOutOfRangeError`: `'position_out_of_range'`, the jog is beyond the safety limit. Nothing was driven.
-- `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected.
+- `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected. The operation raises the motion monitor's `'stalled'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`, an axis that did not arrive and is UNKNOWN, and `'board_lost'` when the board is lost mid-move.
+- `MoveStoppedError`: `'stopped'`, a stop ended the move, or `'lid_open_mid_move'`, the lid was opened while it moved; the operation raises it, never the call.
+- `MoveSupersededError`: `'superseded'`, another move or a home took an axis first; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`slot_objective_not_in_catalog`](#reason-slot_objective_not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`MoveBehindAFailureError`](#MoveBehindAFailureError): [`behind_a_failure`](#reason-behind_a_failure); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`slot_objective_not_in_catalog`](#reason-slot_objective_not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move); [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
-- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.stop_motion"></a>
@@ -9800,8 +9868,9 @@ Idempotent. Each axis stops where it is. The stop does not wait
 behind queued moves, so it reaches the board while a move drives.
 
 A home is stopped only on a board that can take a STOP while it
-homes (the LS720's); on any other, a Stop while the home drives is
-refused and the home runs to its end.
+homes (the LS720's, and not the EL-0940 boards in the field); on any
+other, a Stop while the home drives is refused and the home runs to
+its end.
 
 A press -- taken, failed or refused -- withholds every move asked
 before it that has not yet driven, from any client and any queue.
@@ -13794,10 +13863,16 @@ Taken by: [`MotionAPI.plate_reach`](#MotionAPI.plate_reach), [`RuntimeState.plat
 
 Where the plate is mounted on the stage, in um: the offset the two conversions apply.
 
+The plate's axes run opposite to the stage's, so a conversion adds the
+offset and then turns the axis round: plate X (mm) = the plate's width -
+(stage X + `x_um`) / 1000, and Y likewise with the plate's height
+(`RuntimeState.stage_to_plate` does it, and `plate_to_stage` the
+reverse).
+
 **Fields**
 
-- <a id="StageOffset.x_um"></a>`x_um`: `float` -- The mount's offset on X, in um, added to a stage X when it is converted to a plate X.
-- <a id="StageOffset.y_um"></a>`y_um`: `float` -- The mount's offset on Y, in um, added to a stage Y when it is converted to a plate Y.
+- <a id="StageOffset.x_um"></a>`x_um`: `float` -- The mount's offset on X, in um, added to a stage X before the axis is turned round into a plate X.
+- <a id="StageOffset.y_um"></a>`y_um`: `float` -- The mount's offset on Y, in um, added to a stage Y before the axis is turned round into a plate Y.
 
 <a id="StagePosition"></a>
 ## `lumascope.StagePosition`
@@ -15525,6 +15600,8 @@ method carries `label`, the word a window shows for it.
 
 Every outcome a caller can catch by its class: its kind, its reasons, whether the same request could succeed later (each reason's cause), and the HTTP status REST answers it with. An outcome no member raises to its caller is only reported: a listener is handed it as a `Notification` carrying its reason and title, never as its class, so it has no class here and no status; its reasons are rows of [Every reason](#every-reason) with the rest.
 
+Under each class, **Fields** are published: a REST problem carries them, and they keep their meaning across releases. **Attributes** are what the Python exception also holds; a REST problem does not carry them.
+
 <a id="LumascopeError"></a>
 ### `lumascope.LumascopeError`
 
@@ -15706,7 +15783,7 @@ never homes.
 
 - `reason`: `'axis_moving'`.
 - `axes`: Every moving axis asked for, in the order asked, each an `Axis`.
-- `axis`: The first of them, for callers that map a refusal to a response by a single axis (REST status codes, SDK branches).
+- `axis`: The first of them, for a Python caller that branches on a single axis; a REST problem carries neither.
 
 Reason `axis_moving`: cause state, REST 409.
 
@@ -16924,9 +17001,10 @@ A post-processing build did not produce everything it was asked for.
 
 Raised whether nothing or only part was produced: a group that failed,
 a group refused because its output would share a name with another's,
-or frames a video could not add. What WAS produced rides along, so a
-caller that keeps artifacts keeps them, and no caller can read an
-incomplete build as a complete one.
+or frames a video could not add. What WAS produced rides along on the
+Python exception (`produced_paths`), so a caller that keeps artifacts
+keeps them, and no caller can read an incomplete build as a complete
+one; a REST problem carries only `excluded_inputs`.
 
 **Attributes**
 
@@ -17500,8 +17578,9 @@ are. Unmarked, a Delete on an empty protocol was reported as a fault --
 "Operation failed", an ERROR and a traceback for a designed answer.
 
 The words name no index: the index is the API's, zero-based, and a
-person who typed a step number into the panel counts from 1. A caller
-that wants it reads it here.
+person who typed a step number into the panel counts from 1. A Python
+caller that wants it reads `index` here; a REST problem does not carry
+it.
 
 **Attributes**
 
@@ -18250,7 +18329,7 @@ Then its key in the file's Plane block, the unit written beside it, whether a su
 
 ## Settings
 
-Every setting a new install holds, by its path: its value on a new install, its kind, what a write of it takes, how it is written, and the read that answers it: [`setting`](#ScopeSession.setting), or for a setting its member owns the member's read, which `setting` refuses it for (`has_member`), naming that read. A setting a member writes means what its member's entry says; the others' meanings are in the last column. [`set_setting`](#ScopeSession.set_setting) writes the rest, a preference by any client even while another holds the control session; one the installation sets is refused to every write. A camera or LED limit is not a range here: a value past the attached hardware's is clamped at the write and told. `<channel>` is any of `BF`, `PC`, `DF`, `Ex405`, `Ex488`, `Ex550`, `Ex589`, `Ex640`, `Lumi`; a channel's settings are written together by [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings), each as the field named.
+Every setting a new install holds, by its path: its value on a new install, its kind, what a write of it takes, how it is written, and the read that answers it: [`setting`](#ScopeSession.setting), or for a setting its member owns the member's read, which `setting` refuses it for (`has_member`), naming that read. A setting a member writes means what its member's entry says; the others' meanings are in the last column. [`set_setting`](#ScopeSession.set_setting) writes the rest, a preference by any client even while another holds the control session; one the installation sets is refused to every write: it is edited in the installation's `data/current.json` with LumaViewPro and the REST server closed ([The installation](guide/concepts.md#the-installation)), and the `rest_api` settings are read as [Serving it](guide/rest.md#serving-it) says. A camera or LED limit is not a range here: a value past the attached hardware's is clamped at the write and told. `<channel>` is any of `BF`, `PC`, `DF`, `Ex405`, `Ex488`, `Ex550`, `Ex589`, `Ex640`, `Lumi`; a channel's settings are written together by [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings), each as the field named.
 
 | Path | New install | Kind | Takes | Written by | Read by | Meaning |
 |---|---|---|---|---|---|---|
@@ -18328,10 +18407,10 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.protocol_led_on"></a>`protocol_led_on` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | Going to a protocol step lights the step's channel at its current, on the step's first visit; off leaves every channel dark. A run is not changed. |
 | <a id="setting.keep_led_between_steps"></a>`keep_led_between_steps` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | A run keeps the LED lit across a move when the next capture uses the same channel; off for an autofocus scan. |
 | <a id="setting.lvp_lock_port"></a>`lvp_lock_port` | `43101` | number | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | The local port the single-instance lock holds, so one program at a time drives a scope from this installation; read before the settings are prepared. |
-| <a id="setting.rest_api.enabled"></a>`rest_api.enabled` | `false` | bool | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | Whether the GUI serves the REST API beside its window. |
-| <a id="setting.rest_api.port"></a>`rest_api.port` | `8000` | number | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | The TCP port the REST server listens on. |
-| <a id="setting.rest_api.address"></a>`rest_api.address` | `"127.0.0.1"` | string | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | The one IP address of this computer the REST server listens on; a loopback address serves this computer alone. |
-| <a id="setting.rest_api.allowed_clients"></a>`rest_api.allowed_clients` | `[]` | list | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | The addresses and networks whose requests the REST server answers, any other refused `client_not_allowed`; empty answers every client that reaches the address. |
+| <a id="setting.rest_api.enabled"></a>`rest_api.enabled` | `false` | bool | true or false | the installation's settings file only | [`setting`](#ScopeSession.setting) | Whether the GUI serves the REST API beside its window; `python -m lumascope.rest` serves whichever it holds. |
+| <a id="setting.rest_api.port"></a>`rest_api.port` | `8000` | number | a whole number from 1024 to 65535 | the installation's settings file only | [`setting`](#ScopeSession.setting) | The TCP port the REST server listens on. |
+| <a id="setting.rest_api.address"></a>`rest_api.address` | `"127.0.0.1"` | string | one IP address of this computer: not a name such as localhost, not 0.0.0.0 or ::, not a link-local address with a zone | the installation's settings file only | [`setting`](#ScopeSession.setting) | The one IP address of this computer the REST server listens on; a loopback address serves this computer alone. |
+| <a id="setting.rest_api.allowed_clients"></a>`rest_api.allowed_clients` | `[]` | list | addresses, and networks such as 192.168.10.0/24, of the address's IP family; empty on a loopback address | the installation's settings file only | [`setting`](#ScopeSession.setting) | The addresses and networks whose requests the REST server answers, any other refused `client_not_allowed`; empty answers every client that reaches the address. |
 | <a id="setting.channel.focus_z_um"></a>`<channel>.focus_z_um` | BF, PC, DF, Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `null` | number or null | -- | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.focus_z_um`](#ChannelSettings.focus_z_um) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
 | <a id="setting.channel.autofocus"></a>`<channel>.autofocus` | BF, PC, DF, Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `false` | bool | true or false | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.autofocus`](#ChannelSettings.autofocus) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
 | <a id="setting.channel.display_color"></a>`<channel>.display_color` | BF, PC, DF, Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `null` | string or null | None or a '#rrggbb' color | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.display_color`](#ChannelSettings.display_color) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
