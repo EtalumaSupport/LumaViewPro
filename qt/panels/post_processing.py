@@ -44,7 +44,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QVBoxLayout,
@@ -52,7 +51,6 @@ from PySide6.QtWidgets import (
 )
 
 from _lumascope.modules import gui_logger, gui_request
-from _lumascope.modules.image_utils import IMAGE_SUFFIXES
 from _lumascope.modules.exceptions import PostProcessingOperation
 from _lumascope.modules.post_processing_api import Video, ZProject
 from _lumascope.modules.stitch_mode import StitchMode
@@ -63,15 +61,12 @@ from qt.logged_sections import LoggedSections
 from qt.panels import Panel, PanelContext, Section, show_kept_dialog
 from qt.panels.post_processing_cell_count import CellCountPanel
 from qt.panels.post_processing_graphing import GraphingPanel
-from qt.panels.post_processing_work import ask_folder, button, run_build
+from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
 from qt.panels.rows import narrow
 from qt.style import KIVY_LAYOUT_PX, TOOL_HEADERS
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged
-
-# The image dialog's filter: every image the project reads, as Kivy's.
-_IMAGES = f'Images ({" ".join(f"*{suffix}" for suffix in sorted(IMAGE_SUFFIXES))})'
 
 _ANALYSIS_TITLE = 'Post Processing - Object Analysis'
 _PLOTTING_TITLE = 'Post Processing - Object Plotting'
@@ -400,15 +395,11 @@ class PostProcessingPanel(Panel):
         )
 
     def _enhance_image(self) -> None:
-        gui_logger.button('FILE_CHOOSE_OPEN', 'context=load_quick_enhance_input_image')
-        chosen, _filter = QFileDialog.getOpenFileName(
-            self, 'Select an image to enhance', str(self.session.setting('live_folder')), _IMAGES
+        chosen = ask_image(
+            self, self.session, 'Select an image to enhance', 'load_quick_enhance_input_image'
         )
-        if not chosen:
-            gui_logger.select('FILE_CHOOSE', 'context=load_quick_enhance_input_image canceled')
-            return
-        gui_logger.select('FILE_CHOOSE', f'context=load_quick_enhance_input_image path={chosen}')
-        self.enhance(pathlib.Path(chosen))
+        if chosen is not None:
+            self.enhance(chosen)
 
     def _enhance_folder(self) -> None:
         folder = self._ask('apply_quick_enhance_to_folder', PostProcessingOperation.QUICK_ENHANCE)

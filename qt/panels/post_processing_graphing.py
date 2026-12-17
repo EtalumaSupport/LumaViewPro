@@ -22,8 +22,7 @@ import pathlib
 
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
-from PySide6.QtCore import QRectF
-from PySide6.QtGui import QImage, QPainter, QPaintEvent
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -39,6 +38,7 @@ from _lumascope.modules.graph_analysis import Trendline
 from _lumascope.modules.gui_request import run_reported, submit_reported
 from _lumascope.modules.scope_session import ScopeSession
 from qt.commit_box import CommitBox
+from qt.fitted_image import FittedImage
 
 
 # The axis pickers' words while no column is chosen, and the labels' first words, as Kivy's.
@@ -76,43 +76,18 @@ def _rows(*rows: tuple[str, QWidget]) -> list[QWidget]:
     return made
 
 
-class _FigureView(QWidget):
-    """Shows a matplotlib figure as Kivy's image of it does: scaled down to fit, never up, centered.
+def _figure_image(figure: Figure, pixel_ratio: float) -> QImage:
+    """``figure`` drawn at its own pixels, the screen's, as Kivy's image of it is.
 
-    The figure's pixels are the screen's, as Kivy's texture's are: on a
-    high-density screen it is drawn at its own pixels, not stretched.
+    On a high-density screen it is drawn at its own pixels, not stretched.
     """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._image: QImage | None = None
-
-    @property
-    def image(self) -> QImage | None:
-        """The figure last shown, drawn at its own size."""
-        return self._image
-
-    def show_figure(self, figure: Figure) -> None:
-        canvas = FigureCanvasAgg(figure)
-        canvas.draw()
-        width, height = canvas.get_width_height()
-        # Copied: the image must not outlive the canvas's buffer.
-        self._image = QImage(
-            bytes(canvas.buffer_rgba()), width, height, QImage.Format.Format_RGBA8888
-        ).copy()
-        self._image.setDevicePixelRatio(self.devicePixelRatioF())
-        self.update()
-
-    def paintEvent(self, event: QPaintEvent) -> None:
-        if self._image is None:
-            return
-        size = self._image.deviceIndependentSize()
-        scale = min(1.0, self.width() / size.width(), self.height() / size.height())
-        width, height = size.width() * scale, size.height() * scale
-        target = QRectF((self.width() - width) / 2, (self.height() - height) / 2, width, height)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.drawImage(target, self._image)
+    canvas = FigureCanvasAgg(figure)
+    canvas.draw()
+    width, height = canvas.get_width_height()
+    # Copied: the image must not outlive the canvas's buffer.
+    image = QImage(bytes(canvas.buffer_rgba()), width, height, QImage.Format.Format_RGBA8888).copy()
+    image.setDevicePixelRatio(pixel_ratio)
+    return image
 
 
 class GraphingPanel(QWidget):
@@ -184,7 +159,8 @@ class GraphingPanel(QWidget):
         self._controls = QWidget()
         self._controls.setLayout(column)
 
-        self.view = _FigureView()
+        # The figure scaled down to fit, never up, centered, as Kivy's image of it.
+        self.view = FittedImage(grows=False)
         session.add_status_listener(self._status_edge)
         self._show_lock()
         outer = QHBoxLayout(self)
@@ -365,4 +341,4 @@ class GraphingPanel(QWidget):
         self._trendline_picker.setCurrentIndex(choices.index(self._trendline))
         if self._figure is None:
             self._figure = self._drawn(self._trendline)
-        self.view.show_figure(self._figure)
+        self.view.show_image(_figure_image(self._figure, self.view.devicePixelRatioF()))

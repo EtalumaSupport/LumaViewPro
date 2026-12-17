@@ -1,8 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""What the post-processing panels share: asking for a build's folder, and a build's run and progress.
+"""What the post-processing panels share: asking for a build's folder or one image, and a build's run and progress.
 
 ``ask_folder`` asks the person for a build's folder at its press, as Kivy's
-folder buttons do. ``run_build`` sends one ``session.post_processing``
+folder buttons do; ``ask_image`` for one image, as Kivy's image buttons do. ``run_build`` sends one ``session.post_processing``
 member to the post-processing lane, where its member runs inline (as the
 Kivy window runs it), so a build that takes minutes holds neither the
 worker pool a Stop goes through nor a device lane; a progress popup shows
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QFileDialog, QPushButton, QWidget
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.exceptions import PostProcessingOperation
+from _lumascope.modules.image_utils import IMAGE_SUFFIXES
 from _lumascope.modules.post_processing_api import BuildResult, CellCountResult
 from _lumascope.modules.scope_session import ScopeSession
 from qt.progress_dialog import ProgressDialog
@@ -29,6 +30,9 @@ from qt.progress_dialog import ProgressDialog
 # ``session.post_processing`` member and answers its result, which carries
 # its outcome in words as ``message``.
 Build = Callable[[pathlib.Path, Callable[..., None]], object]
+
+# The image dialog's filter: every image the project reads, as Kivy's.
+_IMAGES = f'Images ({" ".join(f"*{suffix}" for suffix in sorted(IMAGE_SUFFIXES))})'
 
 
 def button(text: str, tip: str, pressed: Callable[[], None]) -> QPushButton:
@@ -59,6 +63,26 @@ def ask_folder(
         gui_logger.select('FOLDER_CHOOSE', f'context={context} canceled')
         return None
     gui_logger.select('FOLDER_CHOOSE', f'context={context} path={chosen}')
+    return pathlib.Path(chosen)
+
+
+def ask_image(
+    parent: QWidget, session: ScopeSession, title: str, context: str
+) -> pathlib.Path | None:
+    """Ask the person for one image, as Kivy's image button asks.
+
+    The question opens in the live folder, as Kivy's file dialogs do, and is
+    logged under Kivy's ``context`` for the button. Answers the image chosen,
+    or None when the person cancels.
+    """
+    gui_logger.button('FILE_CHOOSE_OPEN', f'context={context}')
+    chosen, _filter = QFileDialog.getOpenFileName(
+        parent, title, str(session.setting('live_folder')), _IMAGES
+    )
+    if not chosen:
+        gui_logger.select('FILE_CHOOSE', f'context={context} canceled')
+        return None
+    gui_logger.select('FILE_CHOOSE', f'context={context} path={chosen}')
     return pathlib.Path(chosen)
 
 
