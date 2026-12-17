@@ -5,8 +5,10 @@
 is shown in catalogue order, titled by its record's label (a fluorescence
 layer's as its excitation, ``'405 nm Excitation'``) beside a swatch of
 its display colour, its controls drawn in that colour lightened, with
-illumination where its row drives an LED and summing for luminescence; each
-layer it lacks is hidden, and the panel stores nothing: which layers acquire
+illumination where the scope's capabilities name the layer one that lights
+an LED (``ScopeCapabilities.led_channels``, the API's answer, pinned on a
+session in ``test_a_channel_added_by_data_is_set_coloured_and_composited.py``)
+and summing for luminescence; each layer it lacks is hidden, and the panel stores nothing: which layers acquire
 is the session's, which stops a missing layer acquiring at bring-up. The
 identities are the real ones, resolved from the installation's
 ``scopes.json`` for three models that differ in which layers they carry.
@@ -118,11 +120,12 @@ def _panel(monkeypatch):
         _app_ctx,
         'ctx',
         SimpleNamespace(
+            scope=SimpleNamespace(capabilities=SimpleNamespace(led_channels=())),
             session=SimpleNamespace(
                 set_channel_settings=lambda layer, **fields: acquire.append((layer, fields)),
                 channel_colors=channel_record.release_colors(),
                 channel_settings=_offered,
-            )
+            ),
         ),
     )
     panel = SimpleNamespace(
@@ -153,7 +156,6 @@ def test_each_layer_the_unit_has_is_shown_from_its_record(panel, model):
         assert drawer.color_rgba == (*color, 1.0)
         # The chrome is the colour moved toward white, so no plane is darker.
         assert all(c >= w for c, w in zip(drawer.chrome_rgba, (*color, 1.0), strict=True))
-        assert control.illumination_support == bool(record.led_addresses)
         # The controls the API offers the layer: no Sum, False Color box or
         # CBT row on transmitted light, no auto-gain on luminescence.
         assert control.exposure_summing_support == (record.modality != 'transmitted')
@@ -166,6 +168,24 @@ def test_each_layer_the_unit_has_is_shown_from_its_record(panel, model):
     assert all(panel._drawers[layer].collapse for layer in absent)
 
 
+def test_a_drawer_has_illumination_where_the_scope_names_its_layer_an_led_channel(panel):
+    """The drawer shows the API's answer, never the record's addresses.
+
+    Every LS850 layer's row drives an LED; the scope's capabilities naming
+    only 405 nm, only its drawer shows the LED toggle and current.
+    """
+    _app_ctx.ctx.scope.capabilities.led_channels = (LED0,)
+
+    ImageSettings.show_drawers(panel, _identity('LS850'))
+
+    lit = {
+        layer
+        for layer, drawer in panel._drawers.items()
+        if not drawer.collapse and drawer.ids['control'].illumination_support
+    }
+    assert lit == {LED0}
+
+
 def test_a_fluorescence_drawer_is_titled_by_its_excitation_and_both_emitted_kinds_sum(panel):
     ImageSettings.show_drawers(panel, _identity('LS850'))
     blue = panel._drawers[LED0]
@@ -176,7 +196,6 @@ def test_a_fluorescence_drawer_is_titled_by_its_excitation_and_both_emitted_kind
 
     ImageSettings.show_drawers(panel, _identity('Lumi'))
     lumi = panel._drawers['Lumi'].ids['control']
-    assert lumi.illumination_support is False
     assert lumi.exposure_summing_support is True
     assert lumi.autogain_support is False
 
@@ -204,4 +223,3 @@ def test_a_channel_added_by_data_gets_a_drawer_on_each_unit_carrying_it(
                 continue
             assert drawer.title == title, model
             assert drawer.color_rgba == color, model
-            assert drawer.ids['control'].illumination_support is True, model

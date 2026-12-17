@@ -194,11 +194,10 @@ class Operation[T](concurrent.futures.Future[T]):
         keeps the rule for itself.
 
         Raises:
-            HardwareCommandRefusedError: a move's or a home's stop, which is
-                ``stop_motion``'s: ``'not_connected'`` or ``'axis_absent'``, no
-                motor controller; ``'home_not_stoppable'``, a home drives on a
-                board that cannot stop one. A run's and a recording's stop
-                raise nothing.
+            HardwareCommandRefusedError: a move's or a home's stop:
+                ``'not_connected'`` or ``'axis_absent'``, no motor controller;
+                ``'home_not_stoppable'``, a home drives on a board that cannot
+                stop one. A run's and a recording's stop raise nothing.
             MotorStopFailedError: a move's or a home's STOP was not taken by
                 the board, so the stage may still be moving.
         """

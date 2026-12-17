@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from _lumascope.modules.sequenced_capture_runner import RunProgress
 from ui.step_navigation import go_to_step
 from _lumascope.modules.timedelta_formatter import strfdelta
-from _lumascope.modules import gui_logger, live_work, wall_time
+from _lumascope.modules import gui_logger, wall_time
 from _lumascope.modules.run_events import RunEnded, RunEvents, ScanEnded, ScanStarted
 from _lumascope.modules.gui_request import (
     refused_in_this_input,
@@ -87,9 +87,10 @@ _PANEL_RUN_BUTTONS = {
 }
 
 
-def _running_label(run: 'Operation | None', trigger: str, look: _PanelRunButton) -> str | None:
+def _running_label(
+    progress: 'RunProgress | None', trigger: str, look: _PanelRunButton
+) -> str | None:
     """What a panel button says while its run is live; None when it is not."""
-    progress = None if run is None else run.progress()
     if progress is None or not progress.is_live:
         return None
     if progress.is_stopping:
@@ -533,7 +534,7 @@ class ProtocolSettings(FloatLayout):
                 # default as a placeholder hint and leaves the field blank,
                 # so the user can type over it; blank means "keep".
                 new_text = ''
-                new_hint = self.get_default_name_for_curr_step()
+                new_hint = step['Name']
             else:
                 # A user-labeled step shows its label -- the user's own text,
                 # not the rendered name it decorates.
@@ -849,9 +850,9 @@ class ProtocolSettings(FloatLayout):
     def _ask_turret_slots(self, protocol: Protocol, then) -> None:
         """Ask each turret slot question the API has about ``protocol``, in turn; then ``then``.
 
-        Display only: the API names the steps and the slots, and takes the
-        answer. A question answered later leaves its steps for the run and
-        the step navigation to refuse, naming them.
+        Display only: the API names the steps and the slots, words the
+        question, and takes the answer. A question answered later leaves its
+        steps for the run and the step navigation to refuse, naming them.
         """
         from ui.notification_popup import show_choice_popup
 
@@ -863,22 +864,9 @@ class ProtocolSettings(FloatLayout):
                     then()
                 return
             question = questions.pop(0)
-            which = ', '.join(str(idx + 1) for idx in question.step_indexes)
-            slots = ' and '.join(str(slot) for slot in question.choices)
-            if question.reassigned_step_indexes:
-                first = (
-                    f'Steps {which} use {question.objective_id}. The turret slot some of them '
-                    f'were made at now holds another objective; {question.objective_id} is in '
-                    f'slot {slots}.'
-                )
-            else:
-                first = (
-                    f'Steps {which} use {question.objective_id}, which is in turret slots '
-                    f'{slots}, and this protocol does not record which.'
-                )
             show_choice_popup(
                 title='Turret Slot',
-                message=f'{first}\nWhich slot do these steps use?',
+                message=question.message,
                 choices=[f'Slot {slot}' for slot in question.choices],
                 on_choice=lambda index, q=question: run_reported(
                     lambda: _app_ctx.ctx.session.point_steps_at_turret_slot(
@@ -891,10 +879,6 @@ class ProtocolSettings(FloatLayout):
             )
 
         ask_next()
-
-    def get_default_name_for_curr_step(self):
-        step = self.get_curr_step()
-        return common_utils.build_step_name(common_utils.step_components(step))
 
     # Save Protocol to File
     def save_protocol(self) -> None:
@@ -1164,22 +1148,16 @@ class ProtocolSettings(FloatLayout):
         """
         ctx = _app_ctx.ctx
         session = ctx.session
-        # A finished run's writes still going, read from the Session at each
-        # draw, since the half-second tick redraws the count between edges.
-        # A start pressed now is the engine's to refuse; the button that
-        # started the run shows the count.
-        files = next(
-            (item for item in session.live_work.work if item.kind == live_work.WorkKind.RUN_FILES),
-            None,
-        )
 
         protocol_live = False
+        draining = False
         for trigger, look in _PANEL_RUN_BUTTONS.items():
             button = self.ids[look.button_id]
             run = self._runs_started_here.get(trigger)
             held = session.held_by_other(run)
             setattr(self, look.held_flag, held)
-            label = _running_label(run, trigger, look)
+            progress = None if run is None else run.progress()
+            label = _running_label(progress, trigger, look)
             if trigger == 'protocol':
                 protocol_live = label is not None
             if label is not None:
@@ -1191,10 +1169,16 @@ class ProtocolSettings(FloatLayout):
                 stage = label if label in ('Stopping...', look.running_text) else 'running'
             else:
                 button.state = 'normal'
-                if files is not None and run is not None and run.progress().is_last_run:
-                    stalled = files.stuck_write is not None
+                # A finished run's writes still going, read at each draw,
+                # since the half-second tick redraws the count between
+                # edges. A start pressed now is the engine's to refuse.
+                if progress is not None and progress.files_left is not None:
+                    draining = True
+                    stalled = progress.files_stuck_write is not None
                     button.text = (
-                        'File writer stalled' if stalled else f'Writing Files... ({files.left})'
+                        'File writer stalled'
+                        if stalled
+                        else f'Writing Files... ({progress.files_left})'
                     )
                     stage = button.text if stalled else 'Writing Files...'
                 else:
@@ -1208,7 +1192,7 @@ class ProtocolSettings(FloatLayout):
                 stage=f'{stage} held={held}',
             )
 
-        if files is not None:
+        if draining:
             self._drain_tick_trigger()
 
         if protocol_live and self._countdown_tick is None:

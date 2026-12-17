@@ -82,4 +82,5 @@ def test_a_published_record_answers_its_fields():
         'step_indexes': [0, 1],
         'reassigned_step_indexes': [],
         'choices': [1, 2],
+        'message': question.message,
     }

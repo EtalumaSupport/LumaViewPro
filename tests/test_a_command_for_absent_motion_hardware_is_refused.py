@@ -20,6 +20,9 @@ To Step drive only the axes the scope has, through one conversion.
 
 from __future__ import annotations
 
+import datetime
+import threading
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -29,6 +32,8 @@ from _lumascope.modules.exceptions import (
     MissingPart,
     ProtocolRunRefusedError,
 )
+from _lumascope.modules.activity_claim import acting
+from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.axes import AxisState, StageAxis
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
@@ -106,7 +111,8 @@ def _refused(call) -> HardwareCommandRefusedError:
 # --- The refusal names what is missing ----------------------------------------
 
 
-# Every motion command, which a manual scope refuses naming its motors.
+# Every motion command, which a manual scope refuses naming its motors; a STOP
+# press is taken there (below).
 _MANUAL_REFUSES = {
     'move_z': lambda m: m.move_z(1000.0),
     'move_xy_by': lambda m: m.move_xy_by(dx_um=10.0),
@@ -115,7 +121,6 @@ _MANUAL_REFUSES = {
     'home_all': lambda m: m.home('ALL'),
     'home_z': lambda m: m.home('Z'),
     'home_t': lambda m: m.home('T'),
-    'stop_motion': lambda m: m.stop_motion(),
     'precision': lambda m: m.set_precision_mode(True),
     'acceleration': lambda m: m.set_acceleration_limit_pct(limit_pct=50),
     'limits': lambda m: m.axis_limits('Z'),
@@ -156,6 +161,44 @@ def test_a_manual_scope_has_no_motors(make_session, model):
 
     commands = {name: (command, expected) for name, command in _MANUAL_REFUSES.items()}
     assert _refused_otherwise(commands, scope.motion) == {}
+
+
+def test_a_stop_press_on_a_manual_scope_ends_the_run_and_is_taken(make_session, tmp_path):
+    """A manual scope has no board to send a STOP to: a press, from Python or
+    over REST, ends the run as it does on any scope and raises nothing."""
+    session = make_session('LS620')
+    first_scan_ended = threading.Event()
+    protocol = _protocol()
+    protocol.modify_time_params(
+        period=datetime.timedelta(seconds=60), duration=datetime.timedelta(seconds=180)
+    )
+    run = session.protocol_runner.start_protocol(
+        protocol,
+        parent_dir=str(tmp_path),
+        events=RunEvents(scan_ended=lambda *_args: first_scan_ended.set()),
+    )
+    assert first_scan_ended.wait(_RUN_WAIT_S), 'the first scan never ended'
+
+    session.scope.motion.stop_motion()
+
+    assert _wait(run) == ('aborted', 'stage_stopped')
+    with TestClient(build_app(session)) as client:
+        answer = client.post('/api/v1/scope/motion/stop_motion')
+    assert answer.status_code == 200, answer.json()
+
+
+def test_a_halt_on_a_manual_scope_is_refused_naming_its_motors(make_session):
+    """``halt`` is no one's press: the holder's own stop is refused where there
+    are no motors, as every motion command is."""
+    scope = make_session('LS620').scope
+    held = scope._activity_claim.try_claim('diagnostic')
+    try:
+        with acting(held):
+            refusal = _refused(scope.motion.halt)
+    finally:
+        held.release()
+
+    assert (refusal.reason, refusal.missing) == ('axis_absent', MissingPart(Part.MOTORS))
 
 
 @pytest.mark.parametrize('model', Z_ONLY)

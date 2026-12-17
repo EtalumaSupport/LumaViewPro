@@ -174,12 +174,16 @@ class TestAStopControlCanSayTheRunIsStopping:
         """``is_stopping`` from the engine's progress read of a run that is *live* or not."""
         import types
 
+        from unittest.mock import MagicMock
+
+        from _lumascope.modules.protocol_image_writer import RunWriteBatch
         from _lumascope.modules.run_outcome import EndingLatch
         from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunner
 
         # A stand-in by design: the engine's progress read over its own
         # latch, with liveness and the counters given, so each ending's
-        # answer is read without driving a run to that ending.
+        # answer is read without driving a run to that ending. The run
+        # carries its own writes, as every run that start() makes does.
         runner = object.__new__(SequencedCaptureRunner)
         runner._run_lock = threading.RLock()
         runner._ending = EndingLatch()
@@ -190,7 +194,8 @@ class TestAStopControlCanSayTheRunIsStopping:
         for read in ('_step_index', '_num_steps', '_remaining_scans', '_protocol_period_s'):
             setattr(runner, read, lambda: None)
         runner._scan_schedule = lambda: (False, None)
-        return runner._progress_of(types.SimpleNamespace(_run_dir=None)).is_stopping
+        run = types.SimpleNamespace(_run_dir=None, _write_batch=RunWriteBatch(MagicMock()))
+        return runner._progress_of(run).is_stopping
 
     def test_a_live_run_nobody_stopped_is_not_stopping(self):
         assert self._stopping(True) is False

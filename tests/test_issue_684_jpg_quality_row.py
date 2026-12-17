@@ -8,12 +8,13 @@ Two reported defects:
      value_track_width + value_track so it matches.
   2. The quality row was always present (merely disabled) when the live format
      was not JPG, wasting space in an already-crowded panel. The fix collapses
-     the row's height and hides it unless the Live Image Format spinner reads
-     'JPG'.
+     the row's height and hides it unless a stored format, live or run, is
+     JPG.
 
-Both fixes live in lumaviewpro.kv as declarative bindings, and the previously
-imperative disable-toggle was removed from microscope_settings.py so the kv is
-the single source of the row's visibility. Kivy is not importable in the test
+Both fixes live in lumaviewpro.kv as declarative bindings: the row binds to
+the panel's ``jpg_quality_shown``, which the panel sets from the stored formats
+(pinned in tests/test_microscope_settings.py), never to a selector's shown
+text, and no Python writes the row's own properties. Kivy is not importable in the test
 env (the widget tree cannot be rendered here), so this pins the fix with a
 source-text structural lock -- the same approach the repo uses for kv-only
 changes. If a future edit drops a binding or re-introduces the imperative
@@ -36,12 +37,14 @@ def _jpg_row_block() -> str:
     return _KV[start : start + 1400]
 
 
-def test_row_visibility_binds_to_jpg_selection():
+def test_row_visibility_binds_to_the_stored_formats():
     block = _jpg_row_block()
-    # Part 2: height + opacity gate on JPG; disabled when not JPG.
-    assert "live_image_output_format_spinner.text == 'JPG'" in block
-    assert "live_image_output_format_spinner.text != 'JPG'" in block
-    assert 'opacity:' in block
+    # Part 2: height, opacity and disabled follow the panel's read of the
+    # stored formats; a selector's shown text is not the store.
+    assert "height: '30dp' if root.jpg_quality_shown else 0" in block
+    assert 'opacity: 1 if root.jpg_quality_shown else 0' in block
+    assert 'disabled: not root.jpg_quality_shown' in block
+    assert '_output_format_spinner.text' not in block
 
 
 def test_slider_matches_sibling_styling():

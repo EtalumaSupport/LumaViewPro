@@ -90,19 +90,19 @@ def settle(clock, ms=1):
 class TestReadsArePipelined:
     def test_a_read_answers_the_previous_datagrams_register(self):
         b, _ = board()
-        write(b, XY, M1 + chip.VMAX, 12345)
-        b.datagram(XY, struct.pack('>BI', M1 + chip.VMAX, 0))
-        first = b.datagram(XY, struct.pack('>BI', M1 + chip.AMAX, 0))
+        write(b, XY, M1 + chip.SW_MODE, 0x123)
+        b.datagram(XY, struct.pack('>BI', M1 + chip.SW_MODE, 0))
+        first = b.datagram(XY, struct.pack('>BI', M1 + chip.XLATCH, 0))
         second = b.datagram(XY, bytes(5))
-        assert int.from_bytes(first[1:5], 'big') == 12345
-        assert int.from_bytes(second[1:5], 'big') == 0  # AMAX, unwritten
+        assert int.from_bytes(first[1:5], 'big') == 0x123
+        assert int.from_bytes(second[1:5], 'big') == 0  # XLATCH, unwritten
 
     def test_each_chip_has_its_own_shift_register(self):
         b, _ = board()
-        write(b, XY, M1 + chip.VMAX, 111)
-        write(b, ZT, M1 + chip.VMAX, 222)
-        b.datagram(XY, struct.pack('>BI', M1 + chip.VMAX, 0))
-        b.datagram(ZT, struct.pack('>BI', M1 + chip.VMAX, 0))
+        write(b, XY, M1 + chip.SW_MODE, 111)
+        write(b, ZT, M1 + chip.SW_MODE, 222)
+        b.datagram(XY, struct.pack('>BI', M1 + chip.SW_MODE, 0))
+        b.datagram(ZT, struct.pack('>BI', M1 + chip.SW_MODE, 0))
         assert int.from_bytes(b.datagram(XY, bytes(5))[1:5], 'big') == 111
         assert int.from_bytes(b.datagram(ZT, bytes(5))[1:5], 'big') == 222
 
@@ -221,6 +221,16 @@ class TestDrvStatus:
         status = read(b, XY, chip.DRV_STATUS[0])
         assert status & chip.DRV_STST
         assert (status >> 16) & 0x1F == 3
+
+
+class TestWriteOnlyRegisters:
+    def test_a_write_only_register_reads_0_and_a_readable_one_reads_its_word(self):
+        # D5 on 7162-19, 2026-12-15: IHOLD_IRUN read 0 on both chips on all
+        # 20 reads while Z ran at IRUN 14; the datasheet marks it W.
+        b, _ = board()
+        write(b, XY, M1 + chip.IHOLD_IRUN, 0x00071103)
+        write(b, XY, 0x6C, 0x000101F5)  # CHOPCONF, RW
+        assert (read(b, XY, M1 + chip.IHOLD_IRUN), read(b, XY, 0x6C)) == (0, 0x000101F5)
 
 
 class TestTheRealisticRamp:

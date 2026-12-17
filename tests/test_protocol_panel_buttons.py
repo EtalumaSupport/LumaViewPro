@@ -52,11 +52,10 @@ for _name, _attr in (
 
 import _lumascope.modules.app_context as _app_ctx
 import ui.protocol_settings as ps
-from _lumascope.modules import common_utils, live_work
+from _lumascope.modules import common_utils
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.caller import Caller, current_caller
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
-from _lumascope.modules.live_work import LiveWork, SessionLifecycle, WorkItem
 from _lumascope.modules.run_events import RunEnded, ScanEnded
 from _lumascope.modules.run_outcome import PendingRunOutcome
 from _lumascope.modules.protocol_image_writer import RunWriteBatch
@@ -114,14 +113,10 @@ def session(engine):
 
 
 class _Session(SimpleNamespace):
-    """The session the panel reads: a finished run's drain as the tests set
-    it, answered in the live work as the Session's ``RUN_FILES`` item."""
+    """The session the panel reads."""
 
     def __init__(self, member):
         super().__init__(
-            files_draining=False,
-            files_stuck_write=None,
-            files_left=0,
             # Nothing holds the scope.
             held_by_other=lambda run: False,
             protocol_runner=member,
@@ -129,22 +124,6 @@ class _Session(SimpleNamespace):
             # the run is named for the file it is saved in.
             shown_protocol=MagicMock(file_path=pathlib.Path('/data/plate')),
         )
-
-    @property
-    def live_work(self):
-        files = (
-            (
-                WorkItem(
-                    live_work.WorkKind.RUN_FILES,
-                    "A run's images",
-                    left=self.files_left,
-                    stuck_write=self.files_stuck_write,
-                ),
-            )
-            if self.files_draining
-            else ()
-        )
-        return LiveWork(work=files, lifecycle=SessionLifecycle.OPEN)
 
 
 @pytest.fixture
@@ -193,15 +172,21 @@ def _live(
     period_s=None,
     is_scanning=False,
     next_scan_at=None,
+    drains=None,
 ):
     """The engine's progress record of each run: live for *runs*, ended for every other.
 
     *stopping* is asked at each read, so a Stop the test makes shows on the
     next redraw; *last* is the engine's most recent run, live or finished.
+    *drains* maps a run to its ``(files_left, files_stuck_write)``, read at
+    each read, so a drain the test changes shows on the next redraw; a run
+    it does not name has its files on disk.
     """
+    drains = {} if drains is None else drains
 
     def _progress_of(run):
         live = any(run is r for r in runs)
+        files_left, files_stuck_write = drains.get(run, (None, None))
         return RunProgress(
             is_live=live,
             is_stopping=live and stopping(),
@@ -213,6 +198,8 @@ def _live(
             period_s=period_s if live else None,
             is_scanning=is_scanning and live,
             next_scan_at=next_scan_at if live else None,
+            files_left=files_left,
+            files_stuck_write=files_stuck_write,
         )
 
     engine._progress_of.side_effect = _progress_of
@@ -441,13 +428,16 @@ def test_the_button_is_disabled_while_its_own_request_is_in_flight(app_ctx, held
     assert panel.scan_pending is False, "the request's own redraw brings the button back"
 
 
-def test_a_finished_runs_drain_shows_its_count(app_ctx, engine, session):
+def test_a_finished_runs_drain_shows_its_count_on_the_button_that_started_it(app_ctx, engine):
+    """The count is the run's own record's, so an earlier run's button stays
+    idle though a later run, started elsewhere, is the engine's last."""
     panel = _Panel()
     finished = _run(engine)
+    earlier = _run(engine)
     panel._runs_started_here['protocol'] = finished.operation
-    _live(engine, last=finished)
-    session.files_draining = True
-    session.files_left = 7
+    panel._runs_started_here['scan'] = earlier.operation
+    drains = {finished: (7, None)}
+    _live(engine, last=_run(engine), drains=drains)
 
     panel.draw_protocol_buttons()
 
@@ -455,12 +445,11 @@ def test_a_finished_runs_drain_shows_its_count(app_ctx, engine, session):
     assert panel.ids['run_scan_btn'].text == 'Run One Scan'
     panel._drain_tick_trigger.assert_called_once()
 
-    session.files_stuck_write = "write_capture 'A1_BF' 45s in flight"
+    drains[finished] = (7, "writing 'A1_BF', 45 s in flight")
     panel.draw_protocol_buttons()
     assert panel.ids['run_protocol_btn'].text == 'File writer stalled'
 
-    session.files_draining = False
-    session.files_stuck_write = None
+    del drains[finished]
     panel.draw_protocol_buttons()
     assert panel.ids['run_protocol_btn'].text == 'Run Full Protocol'
 
@@ -481,12 +470,12 @@ def test_each_button_records_what_it_shows_and_whether_it_is_held(app_ctx, engin
     panel = _Panel()
     finished = _run(engine)
     panel._runs_started_here['protocol'] = finished.operation
-    _live(engine, last=finished)
+    drains = {}
+    _live(engine, last=finished, drains=drains)
     session.held_by_other = lambda run: run is None
-    session.files_draining = True
 
     for pending in (12, 7, 3):
-        session.files_left = pending
+        drains[finished] = (pending, None)
         panel.draw_protocol_buttons()
 
     lines = [r.getMessage() for r in caplog.records if r.name == 'LVP.gui_interactions']
@@ -502,15 +491,14 @@ def test_a_live_runs_own_writes_do_not_disable_its_stop(app_ctx, engine, session
     panel = _Panel()
     run = _run(engine)
     panel._runs_started_here['scan'] = run.operation
-    _live(engine, run)
-    session.files_draining = True
+    _live(engine, run, drains={run: (4, None)})
 
     panel.draw_protocol_buttons()
 
     assert panel.ids['run_scan_btn'].state == 'down'
 
 
-def test_a_stalled_drain_opens_no_offer_of_its_own(app_ctx, session, monkeypatch):
+def test_a_stalled_drain_opens_no_offer_of_its_own(app_ctx, engine, monkeypatch):
     """The run engine reports a stalled writer, with its recovery; the drain tick only redraws."""
     import ui.notification_popup as notification_popup
 
@@ -519,12 +507,14 @@ def test_a_stalled_drain_opens_no_offer_of_its_own(app_ctx, session, monkeypatch
         notification_popup, 'show_confirmation_popup', lambda **kw: offers.append(kw)
     )
     panel = _Panel()
-    session.files_draining = True
-    session.files_stuck_write = "write_capture 'A1_BF' 45s in flight"
+    finished = _run(engine)
+    panel._runs_started_here['protocol'] = finished.operation
+    _live(engine, drains={finished: (3, "writing 'A1_BF', 45 s in flight")})
 
     panel._drain_tick(0)
     panel._drain_tick(0)
 
+    assert panel.ids['run_protocol_btn'].text == 'File writer stalled'
     assert offers == []
 
 
@@ -599,12 +589,13 @@ def test_a_press_during_a_finished_runs_drain_is_the_engines_to_refuse(
     """A finished run's files draining is no reason for the panel to say no:
     the press reaches the engine, whose refusal every client gets, and it is
     shown once."""
-    session.files_draining = True
-    session.files_left = 3
     engine.prepare.side_effect = ProtocolRunRefusedError(
         'files_writing', 'The last run is still writing its files.'
     )
     panel = _Panel()
+    finished = _run(engine)
+    panel._runs_started_here['scan'] = finished.operation
+    _live(engine, drains={finished: (3, None)})
 
     panel.run_scan_from_ui()
 

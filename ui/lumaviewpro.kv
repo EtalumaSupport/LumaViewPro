@@ -423,10 +423,12 @@
             background_color: 0, 0, 0, 0
             size_hint: None, None
             size: '40dp', '40dp'
-            opacity: 1 if root.stage_has_motors and (root.toolbar_shown or root.something_to_stop) else 0
+            # Shown on every scope, a scope with no motors too: a press ends
+            # a run or a recording wherever one can run.
+            opacity: 1 if root.toolbar_shown or root.something_to_stop else 0
             # Grayed while the Session says a press has nothing to stop;
             # never pressable where it is not shown.
-            disabled: not (root.stage_has_motors and root.something_to_stop)
+            disabled: not root.something_to_stop
             on_press: root.stop_the_stage()
             canvas.before:
                 Color:
@@ -2670,13 +2672,13 @@
 					orientation: 'horizontal'
 					size_hint_y: None
 					# One shared JPG-quality control for both Live and Sequenced
-					# capture (single jpg_quality setting). Shown only when either
-					# format is JPG. The settings panel is crowded, so collapse the
-					# row's height and hide it rather than leave an inert greyed-out
-					# row taking up space.
-					height: '30dp' if live_image_output_format_spinner.text == 'JPG' or sequenced_image_output_format_spinner.text == 'JPG' else 0
-					opacity: 1 if live_image_output_format_spinner.text == 'JPG' or sequenced_image_output_format_spinner.text == 'JPG' else 0
-					disabled: live_image_output_format_spinner.text != 'JPG' and sequenced_image_output_format_spinner.text != 'JPG'
+					# capture (single jpg_quality setting). Shown only while either
+					# stored format is JPG. The settings panel is crowded, so collapse
+					# the row's height and hide it rather than leave an inert
+					# greyed-out row taking up space.
+					height: '30dp' if root.jpg_quality_shown else 0
+					opacity: 1 if root.jpg_quality_shown else 0
+					disabled: not root.jpg_quality_shown
 					Label:
 						text: 'JPG Quality'
 						tooltip_text: 'JPEG quality 1-100. Higher = better image, larger file. Applies to both Live and Sequenced capture when their format is JPG.'

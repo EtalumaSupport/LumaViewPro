@@ -137,11 +137,13 @@ class ImageSettings(BoxLayout):
         filterset carrying only some channels (an Ex488-only unit) shows
         exactly what the unit has. A drawer is titled by its channel's label
         (``_drawer_title``) beside a swatch of its color, and has illumination controls where
-        the unit's row drives an LED. Its Sum, auto-gain, False Color and
-        composite threshold are shown where the API offers them
+        the scope's capabilities name the channel one that lights an LED
+        (``ScopeCapabilities.led_channels``). Its Sum, auto-gain, False Color
+        and composite threshold are shown where the API offers them
         (``ScopeSession.channel_settings`` reads None for one it does not).
         """
         records = {record.key_name: record for record in identity.channels}
+        led_channels = _app_ctx.ctx.scope.capabilities.led_channels
         session = _app_ctx.ctx.session
         colors = session.channel_colors
         for channel, drawer in self._drawers.items():
@@ -154,7 +156,7 @@ class ImageSettings(BoxLayout):
             drawer.chrome_rgba = (*_lightened(color), 1.0)
             drawer.title = _drawer_title(record)
             control = drawer.ids['control']
-            control.illumination_support = bool(record.led_addresses)
+            control.illumination_support = channel in led_channels
             # The controls the API offers the channel: a setting it does not
             # offer reads None.
             offered = session.channel_settings(channel)
@@ -249,9 +251,9 @@ class ImageSettings(BoxLayout):
         (IDS U3-34Lx, FX2 LS620), so there the control is hidden. Auto-gain
         and auto-exposure come together on every shipped camera. Parallel to
         set_channel_slider_spans: runs at every capability-sync point (connect /
-        scope-change). The per-channel static rule (Lumi has no autogain) is
-        preserved -- this only drives the orthogonal camera_autogain_support
-        gate, AND-ed with autogain_support in the kv. The answer is the
+        scope-change). It drives only the camera_autogain_support gate,
+        AND-ed in the kv with autogain_support, whether the API offers the
+        channel auto-gain at all (set by show_drawers). The answer is the
         scope's capability, camera_supports_auto_gain.
 
         Only the visibility gate is set here; the persisted per-channel auto_gain

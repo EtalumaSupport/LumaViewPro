@@ -89,6 +89,8 @@ def test_each_unit_has_a_block_and_a_colour_for_every_channel(installation, mode
     settings = _prepared(installation, model)
     with open_composite_session(settings, installation_path=installation) as (session, _):
         assert _fluorescence(session) == expected
+        # Every fluorescence channel, an added one too, lights an LED.
+        assert set(expected) <= set(session.scope.capabilities.led_channels)
         keys = channel_record.release_catalog()
         assert set(_ADDED) <= set(keys)
         # The block is the template's fluorescence default: the catalogue

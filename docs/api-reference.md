@@ -9806,16 +9806,17 @@ A press -- taken, failed or refused -- withholds every move asked
 before it that has not yet driven, from any client and any queue.
 It ends the live run and a manual recording, even when the STOP
 itself is refused or fails: its press listeners are told first.
+On a scope with no motors the press is taken once they are told:
+there is no board to send a STOP to, and nothing moves.
 
 **Raises**
 
-- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'` with no motor controller; `'home_not_stoppable'` while a home drives on a board that cannot stop one. Nothing was sent.
+- `HardwareCommandRefusedError`: `'not_connected'`, this scope's motor controller is out of reach, so a stage it drove may still be moving; `'home_not_stoppable'` while a home drives on a board that cannot stop one. Nothing was sent.
 - `MotorStopFailedError`: the board did not take the STOP, so the stage may still be moving. Chained from the driver's error. The moves asked before it are withheld regardless.
 
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_not_stoppable`](#reason-home_not_stoppable)
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
 - 500: [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
 
@@ -12454,7 +12455,7 @@ keeps the rule for itself.
 
 **Raises**
 
-- `HardwareCommandRefusedError`: a move's or a home's stop, which is `stop_motion`'s: `'not_connected'` or `'axis_absent'`, no motor controller; `'home_not_stoppable'`, a home drives on a board that cannot stop one. A run's and a recording's stop raise nothing.
+- `HardwareCommandRefusedError`: a move's or a home's stop: `'not_connected'` or `'axis_absent'`, no motor controller; `'home_not_stoppable'`, a home drives on a board that cannot stop one. A run's and a recording's stop raise nothing.
 - `MotorStopFailedError`: a move's or a home's STOP was not taken by the board, so the stage may still be moving.
 
 **Outcomes**
@@ -13304,6 +13305,8 @@ Where one run has got, read in one hold of the run lock: every field is that run
 
 **Fields**
 
+- <a id="RunProgress.files_left"></a>`files_left`: `int | None = None` -- The run's writes handed to the disk and not yet landed -- its images and the rows of its record -- counted from the run's start; None once every one has landed or been counted not written (`RunFiles`). Read from the run's own writes, never a later run's, so a finished run's count is still its own while the next run waits on it.
+- <a id="RunProgress.files_stuck_write"></a>`files_stuck_write`: `str | None = None` -- The write in flight on the file lane, named for a person, while the run has writes waiting and that write is stuck rather than slow: from the moment a new run would be refused `'files_writing_stalled'` for it, never before. It may be another run's write ahead of this run's; the words name its file. None while the run's writes make progress, and whenever `files_left` is None. The same judgment and words as the live work's `WorkItem.stuck_write`.
 - <a id="RunProgress.is_last_run"></a>`is_last_run`: `bool` -- The run is the engine's most recent, live or finished.
 - <a id="RunProgress.is_live"></a>`is_live`: `bool` -- The run holds the scope: started and not yet torn down. False once its teardown has finished, while its `run_ended` may still be on its way, so a run can be not live and its operation not yet done.
 - <a id="RunProgress.is_scanning"></a>`is_scanning`: `bool` -- A scan is running: from the start of its first step's move until it ends or fails. False between scans, and once the run is not live or has an ending (a Stop accepted, a failure).
@@ -14049,12 +14052,37 @@ objective. The answer goes back through
 `ScopeSession.point_steps_at_turret_slot`; until then a run and going
 to one of these steps are refused.
 
+| Member | Summary |
+|---|---|
+| [`message`](#TurretSlotQuestion.message) | The question as a person reads it: which steps, why it is asked, then the question. |
+
 **Fields**
 
 - <a id="TurretSlotQuestion.choices"></a>`choices`: `tuple[int, ...]` -- The slots that hold `objective_id` now, ascending.
 - <a id="TurretSlotQuestion.objective_id"></a>`objective_id`: `str` -- The objective the steps name.
 - <a id="TurretSlotQuestion.reassigned_step_indexes"></a>`reassigned_step_indexes`: `tuple[int, ...]` -- Those of `step_indexes` whose recorded slot now holds another objective; the others recorded no slot.
 - <a id="TurretSlotQuestion.step_indexes"></a>`step_indexes`: `tuple[int, ...]` -- The indexes of the steps the answer points at, ascending.
+
+<a id="TurretSlotQuestion.message"></a>
+### `TurretSlotQuestion.message`
+
+```python
+message: str  # property
+```
+
+Marks: reads (changes nothing).  
+Raises nothing.
+
+The question as a person reads it: which steps, why it is asked, then the question.
+
+The steps are numbered from 1, as a person counts them, where
+`step_indexes` counts from 0. The sentence says the protocol records
+no slot for them, or, when any of them is in
+`reassigned_step_indexes`, that the slot they were made at now holds
+another objective; it ends asking which slot they use. One step is
+spoken of as one (`Step 2 uses`), as is one slot. Read, never
+stored; it crosses the wire as a field of its own, so every window, a
+REST client's too, asks in the same words.
 
 <a id="TurretStatus"></a>
 ## `lumascope.TurretStatus`
@@ -14229,7 +14257,7 @@ A video, as `build` takes it: each position's time series to one video.
 
 **Fields**
 
-- <a id="Video.frame_rate_fps"></a>`frame_rate_fps`: `float | str | None = None` -- The playback rate, a finite number of at least 1 or its text; None plays a recording as it was recorded: each frame at the time it was taken, so a lost frame is a gap, or evenly at its measured rate when its first frame states no time; a protocol's stills then play at 5 frames a second.
+- <a id="Video.frame_rate_fps"></a>`frame_rate_fps`: `float | str | None = None` -- The playback rate, a finite number of at least 1 or its text; None, or text that is blank, plays a recording as it was recorded: each frame at the time it was taken, so a lost frame is a gap, or evenly at its measured rate when its first frame states no time; a protocol's stills then play at 5 frames a second.
 - <a id="Video.timestamp_overlay"></a>`timestamp_overlay`: `bool = True` -- Whether each frame shows its time; shown unless the caller says not to, from every client alike.
 
 <a id="VideoConfig"></a>
@@ -15207,7 +15235,7 @@ and nothing else.
 
 - `completed` -- the run reached its end with every capture it was asked for.
 - `stopped` -- the run's own stop ended it: its `Operation.stop()`, whoever called it.
-- `stage_stopped` -- the stage was told to stop while the run was live, or a stop cut a move the run made.
+- `stage_stopped` -- a STOP was sent while the run was live, or a stop cut a move the run made.
 - `shutdown` -- the session closed while the run was live.
 - `captures_failed` -- the run reached its end without every capture it was asked for.
 - `start_failed` -- the run's setup raised a fault of no other reason after the run was committed.

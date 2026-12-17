@@ -103,3 +103,49 @@ def test_a_lost_board_with_nothing_running_has_nothing_to_stop(session):
     assert not session.scope.motor_connected
 
     assert session.something_to_stop is False
+
+
+def test_a_scope_with_no_motors_lights_stop_while_a_run_holds_it(tmp_path):
+    """A manual scope runs protocols, so STOP is lit while one holds it, and a
+    press ends it; at rest there is nothing to stop."""
+    from tests.test_a_command_for_absent_motion_hardware_is_refused import _protocol
+
+    manual = ScopeSession.create(
+        complete_settings(**_settings(tmp_path, microscope='LS620')), simulate=True
+    )
+    try:
+        assert manual.something_to_stop is False
+        first_scan_ended = threading.Event()
+        protocol = _protocol()
+        protocol.modify_time_params(
+            period=datetime.timedelta(seconds=60), duration=datetime.timedelta(seconds=180)
+        )
+        run = manual.protocol_runner.start_protocol(
+            protocol,
+            parent_dir=str(tmp_path),
+            events=RunEvents(scan_ended=lambda *_args: first_scan_ended.set()),
+        )
+        assert first_scan_ended.wait(COMPLETION_TIMEOUT), 'the first scan never ended'
+        try:
+            assert manual.something_to_stop is True
+        finally:
+            manual.scope.motion.stop_motion()
+            run.result(timeout=COMPLETION_TIMEOUT)
+        assert manual.something_to_stop is False
+    finally:
+        manual.shutdown()
+
+
+def test_the_window_shows_stop_on_every_scope():
+    """Kivy's STOP is shown and lit from the Session's answer alone, never from
+    whether the scope has motors: a run on a manual scope is stopped by it."""
+    import pathlib
+
+    # pin-justified: a .kv rule has no headless seam; its text is the contract.
+    kv = (pathlib.Path(__file__).resolve().parents[1] / 'ui' / 'lumaviewpro.kv').read_text()
+    start = kv.index('id: stop_button_id')
+    button = kv[start : kv.index('on_press:', start)]
+
+    assert 'opacity: 1 if root.toolbar_shown or root.something_to_stop else 0' in button
+    assert 'disabled: not root.something_to_stop' in button
+    assert 'stage_has_motors' not in button

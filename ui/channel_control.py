@@ -44,7 +44,8 @@ class ChannelControl(BoxLayout):
     # checkbox drives the camera's hardware auto-gain, so it is hidden on a
     # camera whose profile reports no hardware AG (IDS U3-34Lx, FX2 LS620).
     # Set from scope.capabilities.camera_supports_auto_gain on connect /
-    # scope-change; AND-ed with the per-channel static autogain_support in the kv.
+    # scope-change; AND-ed in the kv with autogain_support, whether the API
+    # offers the channel auto-gain at all.
     camera_autogain_support = BooleanProperty(True)
     exposure_summing_support = BooleanProperty(False)
     # Hides the focus and autofocus rows on a scope with no Z axis; set from
@@ -53,7 +54,8 @@ class ChannelControl(BoxLayout):
     # Orthogonal runtime gate (like camera_autogain_support): hides the LED
     # toggle and the illumination current on a scope that came up without
     # its LED board; set from scope.capabilities when the camera's
-    # capabilities are synced. AND-ed with the static illumination_support.
+    # capabilities are synced. AND-ed with illumination_support, whether the
+    # channel lights an LED on this scope's model.
     led_controller_support = BooleanProperty(True)
     # Disables the gain, exposure and auto-gain controls on a scope with no
     # camera connected; set from scope.camera_connected when the camera's

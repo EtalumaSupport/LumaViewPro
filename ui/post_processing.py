@@ -244,10 +244,11 @@ class VideoCreationControls(BoxLayout):
         popup.progress = 0
         popup.auto_dismiss = False
 
-        # Blank (or 'auto') = a recording played as it was recorded; anything
-        # else is the user's playback-rate override, which the build judges.
-        fps_text = self.ids['video_gen_fps_id'].text.strip()
-        fps = None if fps_text.lower() in ('', 'auto') else fps_text
+        # 'auto', the box's word for no rate, is a recording played as it was
+        # recorded, as a blank is; anything else is the user's playback-rate
+        # override, which the build judges.
+        fps_text = self.ids['video_gen_fps_id'].text
+        fps = None if fps_text.strip().lower() == 'auto' else fps_text
         enable_timestamp_overlay = self.ids['enable_timestamp_overlay_btn'].state == 'down'
         _run_build(
             lambda progress: ctx.session.post_processing.video(

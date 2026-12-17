@@ -26,6 +26,7 @@ from _lumascope.modules.exceptions import (
     ProtocolRunRefusedError,
 )
 from _lumascope.modules.image_mode import ImageCaptureConfig
+from _lumascope.modules.lumascope_api.protocols import TurretSlotQuestion
 from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
@@ -214,6 +215,10 @@ class TestOldProtocols:
                     'step_indexes': [0, 1],
                     'reassigned_step_indexes': [],
                     'choices': [1, 2],
+                    'message': (
+                        'Steps 1, 2 use 10x Oly, which is in turret slots 1 and 2, and this '
+                        'protocol does not record which.\nWhich slot do these steps use?'
+                    ),
                 }
             ],
         )
@@ -262,6 +267,43 @@ class TestAReassignedSlot:
         session.point_steps_at_turret_slot(loaded, DOUBLED, 1)
 
         assert _targets(session, loaded) == [1, 1]
+
+
+def test_a_questions_words_number_its_steps_from_one_and_say_why_it_is_asked():
+    """``TurretSlotQuestion.message``: step indexes 0 and 2 are steps 1 and 3
+    as a person counts them, and the sentence says whether the steps recorded
+    no slot or one that now holds another objective, then asks."""
+    unrecorded = TurretSlotQuestion(
+        objective_id=DOUBLED, step_indexes=(0, 2), reassigned_step_indexes=(), choices=(1, 2)
+    )
+    reassigned = TurretSlotQuestion(
+        objective_id=DOUBLED, step_indexes=(0, 2), reassigned_step_indexes=(2,), choices=(1,)
+    )
+
+    assert [unrecorded.message, reassigned.message] == [
+        'Steps 1, 3 use 10x Oly, which is in turret slots 1 and 2, and this protocol does '
+        'not record which.\nWhich slot do these steps use?',
+        'Steps 1, 3 use 10x Oly. The turret slot some of them were made at now holds another '
+        'objective; 10x Oly is in slot 1.\nWhich slot do these steps use?',
+    ]
+
+
+def test_a_question_about_one_step_or_three_slots_reads_as_a_person_says_it():
+    """One step is ``Step 2 uses`` and asked of as ``this step``; three slots
+    are ``slots 1, 2 and 4``."""
+    unrecorded = TurretSlotQuestion(
+        objective_id=DOUBLED, step_indexes=(1,), reassigned_step_indexes=(), choices=(1, 2, 4)
+    )
+    reassigned = TurretSlotQuestion(
+        objective_id=DOUBLED, step_indexes=(1,), reassigned_step_indexes=(1,), choices=(3,)
+    )
+
+    assert [unrecorded.message, reassigned.message] == [
+        'Step 2 uses 10x Oly, which is in turret slots 1, 2 and 4, and this protocol does not '
+        'record which.\nWhich slot does this step use?',
+        'Step 2 uses 10x Oly. The turret slot it was made at now holds another objective; '
+        '10x Oly is in slot 3.\nWhich slot does this step use?',
+    ]
 
 
 def test_pointing_steps_at_a_slot_is_refused_on_a_scope_with_no_turret(tmp_path):

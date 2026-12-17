@@ -217,7 +217,9 @@ answers every slot at once (empty on a scope with no turret, where
 `session.turret_slot_questions(protocol)` answers what a protocol needs to
 know of the slots: a step whose objective is in two slots and that recorded
 none, or whose slot now holds another objective, is refused by a run until its
-question is answered (`point_steps_at_turret_slot`).
+question is answered (`point_steps_at_turret_slot`). Each question's
+`message` is its words for a person, its steps numbered from 1, as
+LumaViewPro's Turret Slot box shows them.
 
 ```python model=LS850T
 # A scope with a turret: the simulated LS850T, simulated_scope=SimulatedScope(model='LS850T').

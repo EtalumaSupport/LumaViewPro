@@ -26,123 +26,6 @@ import pytest
 from _lumascope.modules.scope_capabilities import FrameSize
 
 
-class TestCoalescingApplier:
-    """Issue #624: rapid set_frame_size calls on Pylon must NOT queue
-    up behind each other (each takes ~11s due to stop/start grabbing),
-    or the UI appears frozen for minutes. _CoalescingApplier keeps at
-    most one task in flight; new submissions during an apply collapse
-    into the latest value."""
-
-    def _make(self):
-        # kivy isn't importable in the test env, but _CoalescingApplier
-        # is pure Python -- import it directly without dragging in the
-        # MicroscopeSettings class (which imports Kivy).
-        import pathlib
-
-        src = pathlib.Path(__file__).parent.parent / 'ui' / 'microscope_settings.py'
-        # Load only the helper by reading the source and exec'ing the
-        # class block. Heavier but avoids Kivy / Clock imports at
-        # module load.
-        text = src.read_text()
-        # Carve out the _CoalescingApplier class by string slicing
-        # between its marker and the next class.
-        start = text.index('class _CoalescingApplier:')
-        end = text.index('class MicroscopeSettings')
-        snippet = (
-            'import logging, threading\n'
-            'from _lumascope.modules.notification_center import notifications\n'
-            'logger = logging.getLogger(__name__)\n' + text[start:end]
-        )
-        ns = {}
-        exec(compile(snippet, str(src), 'exec'), ns)
-        return ns['_CoalescingApplier']()
-
-    def test_single_submit_applies_once(self):
-        applier = self._make()
-        fn = MagicMock()
-        assert applier.submit((1900, 2100)) is True
-        applier.apply_pending(fn)
-        fn.assert_called_once_with((1900, 2100))
-
-    def test_submit_returns_false_when_in_flight(self):
-        applier = self._make()
-        assert applier.submit(('a',)) is True  # first queues
-        assert applier.submit(('b',)) is False  # second coalesces
-        # Apply picks up the LATEST only.
-        fn = MagicMock()
-        applier.apply_pending(fn)
-        fn.assert_called_once_with(('b',))
-
-    def test_late_arrival_picked_up_same_task(self):
-        applier = self._make()
-        applier.submit((1900, 2100))
-
-        calls = []
-
-        def _fn(val):
-            calls.append(val)
-            if len(calls) == 1:
-                # Simulate UI submitting a fresh value while the first
-                # apply is mid-execution.
-                applier.submit((3860, 2100))
-
-        applier.apply_pending(_fn)
-        assert calls == [(1900, 2100), (3860, 2100)]
-
-    def test_exception_clears_in_flight(self):
-        # The failure is raised to the caller, which reports it; the gate is
-        # open again by then, so the next edit is not wedged behind it.
-        applier = self._make()
-        applier.submit((1900, 2100))
-
-        def _fn(val):
-            raise RuntimeError('pylon sulked')
-
-        with pytest.raises(RuntimeError, match='pylon sulked'):
-            applier.apply_pending(_fn)
-        # Next submit should succeed as a fresh enqueue.
-        assert applier.submit((1900, 2100)) is True
-
-    def test_later_failures_are_logged_not_dropped(self, monkeypatch):
-        # The first failure is raised and shown; each later one in the same
-        # drain is reported log-only, so none of them vanishes unrecorded.
-        from _lumascope.modules.notification_center import notifications
-
-        reported = []
-        monkeypatch.setattr(
-            notifications, 'report_outcome', lambda e, **kw: reported.append((e, kw))
-        )
-        applier = self._make()
-        applier.submit(('first',))
-
-        def _fn(val):
-            if val == ('first',):
-                applier.submit(('second',))
-            raise RuntimeError(f'refused {val[0]}')
-
-        with pytest.raises(RuntimeError, match='refused first'):
-            applier.apply_pending(_fn)
-        assert [(str(e), kw['log_only']) for e, kw in reported] == [('refused second', True)]
-
-    def test_empty_pending_is_noop(self):
-        applier = self._make()
-        # Never submitted -- apply should short-circuit.
-        fn = MagicMock()
-        applier.apply_pending(fn)
-        fn.assert_not_called()
-
-    def test_distinct_value_still_applies(self):
-        """A new pair submitted after a drain (resolution edit,
-        binning-driven halving) is enqueued and applied."""
-        applier = self._make()
-        calls = []
-        applier.submit((1900, 1900))
-        applier.apply_pending(calls.append)
-        assert applier.submit((1896, 1896)) is True
-        applier.apply_pending(calls.append)
-        assert calls == [(1900, 1900), (1896, 1896)]
-
-
 # ---------------------------------------------------------------------------
 # The handlers read the widget and hand the value to the Session member on
 # the camera lane (submit_reported); the Session applies and stores. The
@@ -570,8 +453,11 @@ class TestTheFrameBoxesRecordWhatWasTyped:
     that never happened while the box sat blank.
     """
 
-    def _make(self, width_text, camera_present=True):
+    def _make(self, monkeypatch, width_text, camera_present=True):
         from types import SimpleNamespace
+
+        import _lumascope.modules.app_context as _app_ctx
+        import ui.microscope_settings as microscope_settings
 
         records = []
         # The record and the apply in the one order they happened.
@@ -591,17 +477,27 @@ class TestTheFrameBoxesRecordWhatWasTyped:
 
         def _set_frame_size(width, height):
             applied.append({'width': width, 'height': height})
-            return {'width': width, 'height': height} if camera_present else None
 
         ctx = SimpleNamespace(
             settings=settings,
-            scope=SimpleNamespace(camera=SimpleNamespace(set_frame_size=_set_frame_size)),
+            # a stand-in by design: the subject is the handler's record; the
+            # apply is pinned against the simulated camera below
+            scope=SimpleNamespace(
+                camera=SimpleNamespace(
+                    set_frame_size=_set_frame_size,
+                    frame_size=FrameSize(768, 1200) if camera_present else None,
+                )
+            ),
             camera_executor=object(),
         )
+        monkeypatch.setattr(_app_ctx, 'ctx', ctx)
 
         def _submit_reported(call, redraw, label, *, lane=None):
             # The camera lane, run inline: the apply is what is under test.
             call()
+            redraw()
+
+        monkeypatch.setattr(microscope_settings, 'submit_reported', _submit_reported)
 
         fn = _compile_ms_method(
             'frame_size',
@@ -612,20 +508,18 @@ class TestTheFrameBoxesRecordWhatWasTyped:
                 'gui_logger': SimpleNamespace(
                     text_input=lambda name, value: records.append((name, str(value)))
                 ),
-                'submit_reported': _submit_reported,
             },
         )
         fake_self = SimpleNamespace(
             ids=boxes,
             _typed_frame_dimensions=_typed,
-            _frame_size_applier=TestCoalescingApplier()._make(),
-            _framing_applied=lambda: None,
+            _frame_edits=microscope_settings._FrameEdits(lambda: None),
         )
         fake_self._write_frame_text = _bind_write_frame_text(fake_self)
         return fn, fake_self, records, applied, settings, boxes
 
-    def test_the_committed_box_names_itself(self):
-        fn, fake_self, records, _applied, _settings, boxes = self._make('800')
+    def test_the_committed_box_names_itself(self, monkeypatch):
+        fn, fake_self, records, _applied, _settings, boxes = self._make(monkeypatch, '800')
         boxes['frame_height_id'].text = '640'
 
         fn(fake_self, 'frame_height_id')
@@ -634,8 +528,8 @@ class TestTheFrameBoxesRecordWhatWasTyped:
             f'the height box reported under the wrong name: {records}'
         )
 
-    def test_a_blank_entry_is_reported_as_a_correction_and_applies_nothing(self):
-        fn, fake_self, records, applied, _settings, _boxes = self._make('')
+    def test_a_blank_entry_is_reported_as_a_correction_and_applies_nothing(self, monkeypatch):
+        fn, fake_self, records, applied, _settings, _boxes = self._make(monkeypatch, '')
 
         fn(fake_self, 'frame_width_id')
 
@@ -650,29 +544,104 @@ class TestTheFrameBoxesRecordWhatWasTyped:
             f'stored size reports a framing the user never asked for: {applied}'
         )
 
-    def test_a_blank_entry_puts_both_boxes_back(self):
-        fn, fake_self, _records, _applied, settings, boxes = self._make('')
+    def test_a_blank_entry_puts_both_boxes_back(self, monkeypatch):
+        fn, fake_self, _records, _applied, settings, boxes = self._make(monkeypatch, '')
 
         fn(fake_self, 'frame_width_id')
 
         assert boxes['frame_width_id'].text == str(settings['frame']['width'])
         assert boxes['frame_height_id'].text == str(settings['frame']['height'])
 
-    def test_a_disconnected_camera_still_records_the_entry(self):
-        """The user typed it whether or not a camera was there to hear it.
-
-        That an absent camera stores nothing is the camera API's answer, pinned
-        in tests/test_the_session_applies_and_stores_camera_settings.py.
+    def test_a_disconnected_camera_still_records_the_entry(self, monkeypatch):
+        """The user typed it whether or not a camera was there to hear it; with
+        the camera's frame unknown there is no other side, so nothing is sent.
         """
-        fn, fake_self, records, _applied, _settings, _boxes = self._make(
-            '800', camera_present=False
+        fn, fake_self, records, applied, _settings, _boxes = self._make(
+            monkeypatch, '800', camera_present=False
         )
 
         fn(fake_self, 'frame_width_id')
 
+        assert applied == [], f'a side was sent with no frame to take the other from: {applied}'
+
         assert ('FRAME_WIDTH', '800') in records, (
             f'a frame edit with no camera left no trace at all: {records}'
         )
+
+
+class TestAFrameEditSendsTheCamerasOtherSide:
+    """A frame edit sends the side typed and the camera's other side, read when
+    the apply is sent, never the other box's text; sides committed while an
+    apply runs fold into one more apply carrying every side typed."""
+
+    def _panel(self, monkeypatch, sim_session):
+        from types import SimpleNamespace
+
+        import _lumascope.modules.app_context as _app_ctx
+        import ui.microscope_settings as microscope_settings
+        from ui.microscope_settings import MicroscopeSettings
+
+        monkeypatch.setattr(
+            _app_ctx,
+            'ctx',
+            SimpleNamespace(
+                scope=sim_session.scope,
+                camera_executor=sim_session.camera_executor,
+                settings=sim_session.settings,
+            ),
+        )
+        sent = []
+        # a stand-in by design: the subject is what each apply asks for and
+        # when, so the test answers each apply itself, as the lane would
+        monkeypatch.setattr(
+            microscope_settings,
+            'submit_reported',
+            lambda call, redraw, label, *, lane: sent.append((call, redraw)),
+        )
+        # a stand-in by design: Kivy is stubbed in the test process; the subject is the handler
+        panel = SimpleNamespace(
+            ids={
+                'frame_width_id': SimpleNamespace(text='', focus=False),
+                'frame_height_id': SimpleNamespace(text='', focus=False),
+            },
+            _frame_edits=microscope_settings._FrameEdits(lambda: None),
+        )
+        panel._typed_frame_dimensions = lambda: MicroscopeSettings._typed_frame_dimensions(panel)
+
+        def commit(box, text):
+            panel.ids[box].text = text
+            MicroscopeSettings.frame_size(panel, box)
+
+        def answer():
+            call, redraw = sent.pop(0)
+            call()
+            redraw()
+
+        return panel, commit, answer, sent
+
+    def test_a_side_typed_during_an_apply_is_sent_with_it_after(self, monkeypatch, sim_session):
+        _panel, commit, answer, sent = self._panel(monkeypatch, sim_session)
+
+        commit('frame_width_id', '800')
+        commit('frame_height_id', '1000')
+        assert len(sent) == 1, 'a side typed while an apply runs waits for it'
+        answer()
+        assert len(sent) == 1, 'the side typed meanwhile is sent once the apply answers'
+        answer()
+
+        assert sim_session.scope.camera.frame_size == FrameSize(800, 1000)
+        assert sent == []
+
+    def test_the_other_side_is_the_cameras_not_its_box(self, monkeypatch, sim_session):
+        panel, commit, answer, _sent = self._panel(monkeypatch, sim_session)
+        camera_height = sim_session.scope.camera.frame_size.height
+
+        # The height box holds a size the camera is not at, never committed.
+        panel.ids['frame_height_id'].text = str(camera_height - 600)
+        commit('frame_width_id', '800')
+        answer()
+
+        assert sim_session.scope.camera.frame_size == FrameSize(800, camera_height)
 
 
 class TestTheImageModeSelectorRendersTheApi:
@@ -752,6 +721,38 @@ class TestTheImageModeSelectorRendersTheApi:
         assert shown == [True, False]
 
 
+def test_the_jpg_quality_row_follows_the_stored_formats(sim_session):
+    """The JPG quality row stands while either stored format, live or run, is
+    JPG, whatever the selectors show: a selector reading JPG over a stored
+    TIFF does not raise it."""
+    from types import SimpleNamespace
+
+    from _lumascope.modules.image_mode import OutputFormat
+
+    fn = _compile_ms_method(
+        '_show_jpg_quality_row',
+        {
+            '_app_ctx': SimpleNamespace(ctx=SimpleNamespace(session=sim_session)),
+            'OutputFormat': OutputFormat,
+        },
+    )
+    shown = {}
+    for live, run in (('TIFF', 'TIFF'), ('JPG', 'TIFF'), ('TIFF', 'JPG')):
+        sim_session.set_setting('image_output_format.live', live)
+        sim_session.set_setting('image_output_format.run', run)
+        panel = SimpleNamespace(
+            jpg_quality_shown=None,
+            ids={
+                'live_image_output_format_spinner': SimpleNamespace(text='JPG'),
+                'sequenced_image_output_format_spinner': SimpleNamespace(text='JPG'),
+            },
+        )
+        fn(panel)
+        shown[(live, run)] = panel.jpg_quality_shown
+
+    assert shown == {('TIFF', 'TIFF'): False, ('JPG', 'TIFF'): True, ('TIFF', 'JPG'): True}
+
+
 def test_a_stored_format_redraws_the_jpg_hint(monkeypatch):
     """The JPG hint follows the stored formats, whoever wrote them: a format's
     change routes to the capture redraw, which asks the API's predicate again."""
@@ -772,6 +773,9 @@ def test_a_stored_format_redraws_the_jpg_hint(monkeypatch):
             }
 
         def show_controls(self):
+            pass
+
+        def _show_jpg_quality_row(self):
             pass
 
         def _refresh_jpg_depth_hint(self):

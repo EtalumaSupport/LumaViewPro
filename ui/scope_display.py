@@ -733,14 +733,16 @@ class ScopeDisplay(Image):
     def _engineering_stats(image):
         """Mean and std for the engineering panel, on a stride-4 view of the frame.
 
-        A full pass over a 1900x1900 frame costs 55-125 ms on the field hosts
-        (numpy widens to float64 for std), on the render thread, twice a
-        second -- each one a stutter the slow-frame instrument then reports.
+        The numbers are ``image_utils.image_statistics``', the one routine a
+        saved still's statistics come from. A full numpy pass over a 1900x1900
+        frame cost 55-125 ms on the field hosts (numpy widens to float64 for
+        std), on the render thread, twice a second -- each one a stutter the
+        slow-frame instrument then reports.
         The histogram and the contrast stretcher subsample the same frame the
         same way; for a display label the difference is in the first decimal.
         """
-        sample = image[::4, ::4]
-        return round(float(np.mean(sample)), 2), round(float(np.std(sample)), 2)
+        stats = image_utils.image_statistics(image[::4, ::4])
+        return round(stats.mean, 2), round(stats.standard_deviation, 2)
 
     @staticmethod
     def _focus_score_enabled(ctx):

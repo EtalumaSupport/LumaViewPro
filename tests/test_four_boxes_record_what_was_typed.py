@@ -27,8 +27,9 @@ from typing import ClassVar
 import pytest
 
 import _lumascope.modules.app_context as _app_ctx
+from _lumascope.modules.scope_capabilities import FrameSize
 from ui.advanced_settings import AdvancedSettings
-from ui.microscope_settings import MicroscopeSettings, _CoalescingApplier
+from ui.microscope_settings import MicroscopeSettings, _FrameEdits
 from ui.protocol_settings import ProtocolSettings
 from ui.vertical_control import VerticalControl
 
@@ -150,7 +151,11 @@ def _frame_panel(monkeypatch, caplog, width_text):
         'ctx',
         SimpleNamespace(
             settings=settings,
-            scope=SimpleNamespace(camera=SimpleNamespace(set_frame_size=set_frame_size)),
+            scope=SimpleNamespace(
+                camera=SimpleNamespace(
+                    set_frame_size=set_frame_size, frame_size=FrameSize(768, 1200)
+                )
+            ),
             # a stand-in by design: the lane's threading is not the subject; the handler's record is
             camera_executor=_InlineLane(),
         ),
@@ -161,12 +166,12 @@ def _frame_panel(monkeypatch, caplog, width_text):
             'frame_width_id': SimpleNamespace(text=width_text, focus=False),
             'frame_height_id': SimpleNamespace(text='1200', focus=False),
         },
-        _frame_size_applier=_CoalescingApplier(name='FRAME_SIZE'),
         _ui_binning_size=lambda: 1,
         _redraw_framing=lambda: None,
     )
     panel._typed_frame_dimensions = lambda: MicroscopeSettings._typed_frame_dimensions(panel)
     panel._framing_applied = lambda: MicroscopeSettings._framing_applied(panel)
+    panel._frame_edits = _FrameEdits(panel._framing_applied)
     return panel, applies
 
 

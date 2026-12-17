@@ -52,7 +52,7 @@ from _lumascope.modules.axes import Axis, AxisState, StageAxis
 from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.zstack_config import ZStackReference
 from _lumascope.modules.lumascope_api.runtime_state import slots_holding
-from _lumascope.modules.api_surface import api_fields
+from _lumascope.modules.api_surface import api, api_fields
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -108,6 +108,43 @@ class TurretSlotQuestion:
     step_indexes: tuple[int, ...]
     reassigned_step_indexes: tuple[int, ...]
     choices: tuple[int, ...]
+
+    @api
+    @property
+    def message(self) -> str:
+        """The question as a person reads it: which steps, why it is asked, then the question.
+
+        The steps are numbered from 1, as a person counts them, where
+        ``step_indexes`` counts from 0. The sentence says the protocol records
+        no slot for them, or, when any of them is in
+        ``reassigned_step_indexes``, that the slot they were made at now holds
+        another objective; it ends asking which slot they use. One step is
+        spoken of as one (``Step 2 uses``), as is one slot. Read, never
+        stored; it crosses the wire as a field of its own, so every window, a
+        REST client's too, asks in the same words.
+
+        Raises:
+            Nothing.
+        """
+        which = ', '.join(str(index + 1) for index in self.step_indexes)
+        *rest, last = (str(slot) for slot in self.choices)
+        slots = f'slots {", ".join(rest)} and {last}' if rest else f'slot {last}'
+        if len(self.step_indexes) == 1:
+            steps, use, they_were, these = f'Step {which}', 'uses', 'it was', 'does this step'
+        else:
+            steps, use = f'Steps {which}', 'use'
+            they_were, these = 'some of them were', 'do these steps'
+        if self.reassigned_step_indexes:
+            first = (
+                f'{steps} {use} {self.objective_id}. The turret slot {they_were} made at now '
+                f'holds another objective; {self.objective_id} is in {slots}.'
+            )
+        else:
+            first = (
+                f'{steps} {use} {self.objective_id}, which is in turret {slots}, and this '
+                'protocol does not record which.'
+            )
+        return f'{first}\nWhich slot {these} use?'
 
 
 def _plate_location_axes(position: PlateLocation, argument: str) -> dict[str, float | None]:
