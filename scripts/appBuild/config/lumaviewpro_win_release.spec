@@ -46,6 +46,10 @@ datas = [
     ('docs/api-guide.md', 'docs'),
     ('docs/guide', 'docs/guide'),
     ('docs/api-reference.md', 'docs'),
+    ('docs/api-changelog.md', 'docs'),
+    # At the installation's root, as in the repository: the guide's getting
+    # started links its source-install sections.
+    ('README.md', '.'),
     ('docs/plugin-tutorial.md', 'docs'),
     ('docs/plugin-api-levels.md', 'docs'),
     ('docs/api_examples', 'docs/api_examples'),

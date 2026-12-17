@@ -10,6 +10,8 @@ in the repository, so every relative link between the pages resolves.
 """
 
 import ast
+import posixpath
+import re
 from pathlib import PurePosixPath
 
 from tests.ast_seams import REPO_ROOT, tracked_files
@@ -55,4 +57,38 @@ def test_every_example_and_guide_file_lands_at_its_own_path():
             wrong.append(f'{path}: lands at {sorted(map(str, landings)) or "nothing"}')
     assert not wrong, 'the Windows build does not carry these at their own paths:\n' + '\n'.join(
         wrong
+    )
+
+
+_LINK = re.compile(r'\]\(([^)\s]+)')
+
+
+def test_every_file_a_shipped_page_links_is_shipped_at_its_own_path():
+    # A page the spec ships whole, by its own entry, can link a page the
+    # spec does not name: the changelog the guide and the level table
+    # link was missing from the installation.
+    datas = _spec_datas()
+
+    def shipped(path: str) -> bool:
+        return {at for source, dest in datas if (at := _landing(path, source, dest))} == {
+            PurePosixPath(path)
+        }
+
+    pages = [
+        path
+        for path in ['README.md', *tracked_files(('docs',), pattern='**/*.md')]
+        if shipped(path)
+    ]
+    missing = set()
+    for page in pages:
+        text = (REPO_ROOT / page).read_text(encoding='utf-8')
+        for target in _LINK.findall(text):
+            target = target.split('#', 1)[0]
+            if not target or ':' in target:
+                continue
+            linked = posixpath.normpath(posixpath.join(posixpath.dirname(page), target))
+            if (REPO_ROOT / linked).is_file() and not shipped(linked):
+                missing.add(f'{linked}, linked from {page}')
+    assert not missing, 'shipped pages link files the Windows build does not carry:\n' + '\n'.join(
+        sorted(missing)
     )
