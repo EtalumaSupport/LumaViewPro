@@ -20,8 +20,9 @@ repo, dated 2024-01-01, so any Zadig binding made since outranked it (Windows
 ranks equally signed packages for one device by the INF's date). The INF is
 now in the repo with its signed catalog, binding both of the FX2's
 identities, signed once by ``build.ps1 -SignClassicDriver`` and carried by
-every build as committed, after ``fx2_driver_package`` checks that the INF is
-the one its catalog was signed over.
+every build as committed, after ``driver_package`` checks that the INF is
+the one its catalog was signed over (that check's own tests:
+``test_the_installer_checks_each_driver_package.py``).
 """
 
 from __future__ import annotations
@@ -56,6 +57,7 @@ def _load_config_module(name):
 
 fx2_bundle = _load_config_module('fx2_bundle')
 fx2_driver_package = _load_config_module('fx2_driver_package')
+driver_package = _load_config_module('driver_package')
 
 
 LIBUSB_DEST = str(pathlib.Path('_lumascope', 'drivers', 'libusb_windows'))
@@ -216,7 +218,7 @@ def _read_inf(path) -> configparser.ConfigParser:
 def test_the_committed_package_binds_both_identities_and_is_the_one_its_catalog_signed():
     # The check every build runs before the MSI: an INF edited and not signed
     # again fails here, on any platform, at its own commit.
-    driver_ver = fx2_driver_package.check_driver_package(str(SHIPPED_PACKAGE))
+    driver_ver = driver_package.check_driver_package(str(SHIPPED_PACKAGE))
 
     inf = _read_inf(SHIPPED_INF)
     assert inf['Version']['DriverVer'].strip() == driver_ver
@@ -233,44 +235,6 @@ def test_the_committed_package_binds_both_identities_and_is_the_one_its_catalog_
     assert strings['ManufacturerName'] == 'Etaluma'
 
 
-def _package_copy(tmp_path, inf: bytes | None = None, catalog_name: str = SHIPPED_CAT.name):
-    """The committed pair copied to its own folder, its INF's bytes optionally replaced."""
-    package = tmp_path / 'package'
-    package.mkdir()
-    (package / SHIPPED_INF.name).write_bytes(SHIPPED_INF.read_bytes() if inf is None else inf)
-    (package / catalog_name).write_bytes(SHIPPED_CAT.read_bytes())
-    return package
-
-
-def test_an_inf_whose_line_endings_changed_after_signing_is_refused(tmp_path):
-    # A checkout that converts line endings changes every byte the catalog's
-    # hash covers, and Windows then refuses the package at install.
-    package = _package_copy(tmp_path, inf=SHIPPED_INF.read_bytes().replace(b'\r\n', b'\n'))
-
-    with pytest.raises(SystemExit, match=r'is not the INF Lumascope_Classic\.cat was signed over'):
-        fx2_driver_package.check_driver_package(str(package))
-
-
-def test_a_catalog_named_in_another_case_than_the_infs_catalogfile_is_refused(tmp_path):
-    # Inf2Cat writes the catalog's name in lower case; Windows reads the file
-    # the INF names, and macOS's file system would match either.
-    package = _package_copy(tmp_path, catalog_name='lumascope_classic.cat')
-
-    with pytest.raises(SystemExit, match=r'holds no file named Lumascope_Classic\.cat'):
-        fx2_driver_package.check_driver_package(str(package))
-
-
-def test_a_driver_ver_that_names_no_real_date_is_refused(tmp_path):
-    driver_ver = fx2_driver_package.check_driver_package(str(SHIPPED_PACKAGE))
-    version = driver_ver.partition(',')[2]
-    inf = SHIPPED_INF.read_bytes().replace(
-        driver_ver.encode('ascii'), f'13/40/2026,{version}'.encode('ascii')
-    )
-
-    with pytest.raises(SystemExit, match='names no real date'):
-        fx2_driver_package.check_driver_package(str(_package_copy(tmp_path, inf=inf)))
-
-
 def _repo_inf_copy(tmp_path) -> pathlib.Path:
     inf = tmp_path / 'checkout' / 'Lumascope_Classic.inf'
     inf.parent.mkdir()
@@ -284,7 +248,7 @@ def test_a_signing_writes_the_signing_day_and_the_committed_version_raised_by_on
     # committed, so the writer changes the DriverVer value and nothing else.
     inf = _repo_inf_copy(tmp_path)
     before = inf.read_bytes()
-    committed = fx2_driver_package.check_driver_package(str(SHIPPED_PACKAGE))
+    committed = driver_package.check_driver_package(str(SHIPPED_PACKAGE))
     *head, last = committed.partition(',')[2].split('.')
     raised = '.'.join([*head, str(int(last) + 1)])
 
@@ -405,7 +369,7 @@ def test_every_build_carries_the_committed_pair_checked_and_runs_the_step_only_t
     build = _build_script()
     package = (BUILD_EXE / 'wix' / 'Package.wxs').read_text(encoding='utf-8-sig')
 
-    check = build.index('fx2_driver_package.py") check $fx2_package')
+    check = build.index('$fx2_driver_ver = & $venv_python $driver_package_py check $fx2_package')
     assert (
         build.index('$fx2_package = Join-Path $src "scripts\\appBuild\\build_exe\\fx2_driver"')
         < check

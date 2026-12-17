@@ -410,15 +410,26 @@ Write-Host "Building branch: $Branch"
 # ---------------------------------------------------------------------------
 # Find dependencies
 # ---------------------------------------------------------------------------
-$pylon_msi = ""
-
 if (-not (Test-Path $deps)) {
     New-Item $deps -ItemType Directory -Force | Out-Null
     Write-Host "`nCreated dependencies\ folder. See dependencies\README.md for what to put there."
 }
 
-$pylon_files = Get-ChildItem -Path $deps -Filter "*pylon*USB*.msi" -ErrorAction SilentlyContinue
-if ($pylon_files) { $pylon_msi = $pylon_files[0].FullName; Write-Host "Found Pylon: $pylon_msi" }
+# Basler's USB camera driver MSI. Required: the build lays Basler's driver
+# package out of it (basler_usb_driver.py) and the installer adds that package
+# with pnputil, so a build with none would ship an installer whose Basler
+# cameras find no driver, and a build with two would ship whichever a folder
+# listing names first. The signing modes build no installer and need none.
+$pylon_msi = ""
+$pylon_files = @(Get-ChildItem -Path $deps -File -Filter "*pylon*USB*.msi" -ErrorAction SilentlyContinue)
+if (-not $signing_mode -and $pylon_files.Count -ne 1) {
+    Write-Host ""
+    Write-Host "ERROR: dependencies\ must hold exactly one Basler USB camera driver MSI (*pylon*USB*.msi); it holds $($pylon_files.Count)$(if ($pylon_files) {': ' + (($pylon_files | ForEach-Object { $_.Name }) -join ', ')})."
+    Write-Host "Put the one driver MSI the installer is to carry there (see dependencies\README.md), and remove any other."
+    Set-Location $build_dir
+    Exit 1
+}
+if ($pylon_files) { $pylon_msi = $pylon_files[0].FullName; Write-Host "Found Basler USB driver MSI: $pylon_msi" }
 
 # ---------------------------------------------------------------------------
 # Optional dependencies — bundle uses them when present, skips silently when
@@ -533,7 +544,6 @@ if ($near_misses.Count -gt 0) {
     Exit 1
 }
 
-if (-not $pylon_msi) { Write-Host "No Pylon MSI in dependencies\ - bundle will be skipped" }
 if (-not $vc_redist_exe) { Write-Host "No vc_redist.x64.exe in dependencies\ - bundle will NOT be built (the app does not ship msvcp140; the installer must chain the redistributable)" }
 if (-not $ids_peak_exe) { Write-Host "No IDS Peak runtime in dependencies\ - IDS cameras will need manual driver install on customer machines" }
 
@@ -1276,12 +1286,27 @@ $msi_args = @(
 # once by -SignClassicDriver, so an unsigned build carries the same signed
 # catalog. Checked first: the INF is the one its catalog was signed over,
 # since Windows refuses a package whose INF has changed.
+$driver_package_py = Join-Path $src "scripts\appBuild\config\driver_package.py"
 $fx2_package = Join-Path $src "scripts\appBuild\build_exe\fx2_driver"
-$fx2_driver_ver = & $venv_python (Join-Path $src "scripts\appBuild\config\fx2_driver_package.py") check $fx2_package
+$fx2_driver_ver = & $venv_python $driver_package_py check $fx2_package
 if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: the Lumascope Classic driver package failed its check"; Set-Location $build_dir; Exit 1 }
 $fx2_inf = Join-Path $fx2_package "Lumascope_Classic.inf"
 $fx2_cat = Join-Path $fx2_package "Lumascope_Classic.cat"
 Write-Host "Lumascope Classic driver package: DriverVer $fx2_driver_ver"
+# Basler's USB camera driver package, from the one driver MSI in
+# dependencies\: WiX's decompiler writes the MSI's Binary streams to files,
+# basler_usb_driver.py copies the package's out under their installed names,
+# and the package is checked as the Classic's is.
+$basler_msi_dir = Join-Path $tmp "basler_usb_driver_msi"
+$basler_package = Join-Path $tmp "basler_usb_driver"
+$basler_wxs = Join-Path $basler_msi_dir "decompiled.wxs"
+& $wix_exe msi decompile $pylon_msi -x $basler_msi_dir -o $basler_wxs
+if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: WiX could not decompile $pylon_msi"; Set-Location $build_dir; Exit 1 }
+& $venv_python (Join-Path $src "scripts\appBuild\config\basler_usb_driver.py") lay-out $basler_wxs $basler_package
+if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: the Basler USB driver package was not laid out of $pylon_msi"; Set-Location $build_dir; Exit 1 }
+$basler_driver_ver = & $venv_python $driver_package_py check $basler_package
+if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: the Basler USB driver package failed its check"; Set-Location $build_dir; Exit 1 }
+Write-Host "Basler USB driver package: DriverVer $basler_driver_ver"
 $msi_args += @('-d', "Fx2InfPath=$fx2_inf", '-d', "Fx2CatPath=$fx2_cat")
 $msi_args += @('-out', $msi, 'Package.wxs', 'Folders.wxs')
 & $wix_exe @msi_args
