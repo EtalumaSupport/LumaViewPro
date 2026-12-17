@@ -242,6 +242,8 @@ class RunFiles:
 
 
 @api_fields(
+    'files_left',
+    'files_stuck_write',
     'is_last_run',
     'is_live',
     'is_scanning',
@@ -285,6 +287,20 @@ class RunProgress:
             at once: the scan before it ran past its period, or the run is
             about to start, or retry, its first scan. It names when the
             schedule fires however the wall clock is set meanwhile.
+        files_left: The run's writes handed to the disk and not yet landed
+            -- its images and the rows of its record -- counted from the
+            run's start; None once every one has landed or been counted
+            not written (``RunFiles``). Read from the run's own writes,
+            never a later run's, so a finished run's count is still its
+            own while the next run waits on it.
+        files_stuck_write: The write in flight on the file lane, named for
+            a person, while the run has writes waiting and that write is
+            stuck rather than slow: from the moment a new run would be
+            refused ``'files_writing_stalled'`` for it, never before. It may
+            be another run's write ahead of this run's; the words name its
+            file. None while the run's writes make progress, and whenever
+            ``files_left`` is None. The same judgment and words as the
+            live work's ``WorkItem.stuck_write``.
     """
 
     is_live: bool
@@ -297,6 +313,20 @@ class RunProgress:
     period_s: float | None
     is_scanning: bool
     next_scan_at: datetime.datetime | None
+    files_left: int | None = None
+    files_stuck_write: str | None = None
+
+
+def _files_of(batch: RunWriteBatch) -> dict:
+    """A run's ``files_left`` and ``files_stuck_write``, read from its own writes."""
+    if batch.outcome is not None:
+        return {'files_left': None, 'files_stuck_write': None}
+    return {
+        'files_left': batch.pending,
+        'files_stuck_write': (
+            batch.describe_stuck_write() if batch.stalled(WRITE_STALL_FATAL_S) else None
+        ),
+    }
 
 
 class EngineRun:
@@ -2925,6 +2955,7 @@ class SequencedCaptureRunner:
                 next_scan_at=(
                     None if due is None else wall_time.whole_second_after(due - time.monotonic())
                 ),
+                **_files_of(run._write_batch),
             )
 
     def held_by_other(self, run: Operation | None) -> bool:

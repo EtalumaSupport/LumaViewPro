@@ -13304,6 +13304,8 @@ Where one run has got, read in one hold of the run lock: every field is that run
 
 **Fields**
 
+- <a id="RunProgress.files_left"></a>`files_left`: `int | None = None` -- The run's writes handed to the disk and not yet landed -- its images and the rows of its record -- counted from the run's start; None once every one has landed or been counted not written (`RunFiles`). Read from the run's own writes, never a later run's, so a finished run's count is still its own while the next run waits on it.
+- <a id="RunProgress.files_stuck_write"></a>`files_stuck_write`: `str | None = None` -- The write in flight on the file lane, named for a person, while the run has writes waiting and that write is stuck rather than slow: from the moment a new run would be refused `'files_writing_stalled'` for it, never before. It may be another run's write ahead of this run's; the words name its file. None while the run's writes make progress, and whenever `files_left` is None. The same judgment and words as the live work's `WorkItem.stuck_write`.
 - <a id="RunProgress.is_last_run"></a>`is_last_run`: `bool` -- The run is the engine's most recent, live or finished.
 - <a id="RunProgress.is_live"></a>`is_live`: `bool` -- The run holds the scope: started and not yet torn down. False once its teardown has finished, while its `run_ended` may still be on its way, so a run can be not live and its operation not yet done.
 - <a id="RunProgress.is_scanning"></a>`is_scanning`: `bool` -- A scan is running: from the start of its first step's move until it ends or fails. False between scans, and once the run is not live or has an ending (a Stop accepted, a failure).

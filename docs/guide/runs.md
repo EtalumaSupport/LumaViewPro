@@ -286,6 +286,12 @@ ended or is ending. Once the run has ended, `step_index`, `num_steps` and
 `scans_remaining` are None. Scans are a period apart start to start, the first anchored
 at its first capture. A `next_scan_at` in the past means at once, after a scan
 that ran past its period.
+`files_left` is how many of the run's writes -- its images and the rows of its
+record -- are not yet on disk, from the run's start; it stays the run's own after
+the run ends, while its files are still being written, and is None once the last
+has landed. `files_stuck_write` names the write the run's files wait on once it
+is stuck rather than slow, the moment a new run would be refused
+`files_writing_stalled`; None until then.
 
 ### Post-processing
 

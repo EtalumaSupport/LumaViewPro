@@ -1234,6 +1234,7 @@ OPEN_STRINGS: dict[str, str] = {
     'Remedy.cancel_text field': _PROSE,
     'Remedy.confirm_text field': _PROSE,
     'RunFiles.not_written_reason field': _REASON,
+    'RunProgress.files_stuck_write field': _PROSE,
     'RunOutcome.cleanup_failures field': _PROSE,
     'RunOutcome.merge_failure field': _REASON,
     'RunOutcome.message field': _PROSE,

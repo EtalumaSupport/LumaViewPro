@@ -244,7 +244,8 @@ job:
 ```json
 {"id": "3", "member": "protocol_runner/start_single_scan", "status": "running",
  "requested": "2026-10-29T11:47:56.043127-07:00", "ended": null,
- "progress": {"is_last_run": true, "is_live": true, "is_scanning": true,
+ "progress": {"files_left": 0, "files_stuck_write": null,
+              "is_last_run": true, "is_live": true, "is_scanning": true,
               "is_stopping": false, "next_scan_at": null,
               "num_steps": 1, "period_s": null,
               "run_dir": {"name": "ProtocolData/20261029_114756", "host_path": ...},
