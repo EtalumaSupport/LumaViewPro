@@ -10,7 +10,8 @@ not a protocol limit; a multi-minute protocol video is allowed. So:
 - the protocol "video step exceeds limit" advisory is removed (its premise
   -- a protocol cap -- is gone),
 - the status line shows a recording step's elapsed and total seconds,
-  matching manual recording.
+  matching manual recording (``WorkItem.text``, pinned in
+  ``tests/test_the_session_reads_its_live_work.py``).
 """
 
 from __future__ import annotations
@@ -26,24 +27,6 @@ for _kivy_submod in ('kivy.core', 'kivy.core.window', 'kivy.uix', 'kivy.uix.scro
     sys.modules.setdefault(_kivy_submod, MagicMock())
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-
-
-# ---------------------------------------------------------------------------
-# A recording step's line shows seconds, not percent
-# ---------------------------------------------------------------------------
-
-
-def test_a_recording_steps_line_shows_its_seconds_not_a_percent():
-    import ui.ui_helpers as ui_helpers
-    from _lumascope.modules import live_work
-
-    text = ui_helpers.work_item_text(
-        live_work.WorkItem(
-            live_work.WorkKind.PROTOCOL, 'The protocol run', elapsed_s=12.0, total_s=30.0
-        )
-    )
-    assert '12.0s of 30s' in text, text
-    assert '%' not in text, f'a recording step must not show a percent: {text!r}'
 
 
 # ---------------------------------------------------------------------------

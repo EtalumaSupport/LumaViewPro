@@ -1365,6 +1365,7 @@ OPEN_STRINGS: dict[str, str] = {
     'UsbIdentityBindings.name field': _OS,
     'Video.frame_rate_fps field': _NUMBER_TEXT,
     'WorkItem.name field': _PROSE,
+    'WorkItem.text return': _PROSE,
     'WorkItem.stuck_write field': _PROSE,
 }
 # A string whose absence from the walk would mean it lost its way.

@@ -261,8 +261,8 @@ A window closes the session before it closes itself. The close is a request,
 `session.start_request(session.shutdown, label=...)`, so it runs after the
 person's earlier requests, in order. While it runs, the window goes on taking
 deliveries and shows what the session is still finishing:
-`session.live_work`, read from any thread, lists it, and its `lifecycle` is
-`CLOSING`. The request's `redraw` is the sign the close has returned; the
+`session.live_work`, read from any thread, lists it, each item's `text` the
+words to show, and its `lifecycle` is `CLOSING`. The request's `redraw` is the sign the close has returned; the
 window is destroyed then. The frame and objective question listeners are
 removed first (rule 11), so nothing is handed to a window that is going. While the close runs, no outcome is shown: a
 failure of work the close cut off, or a disconnect that failed, goes to the

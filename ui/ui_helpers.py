@@ -663,24 +663,6 @@ def live_histo_reverse():
         gui_logger.display('LIVE_EQUALIZATION', 'on')
 
 
-def work_item_text(item: live_work.WorkItem) -> str:
-    """One piece of the session's live work, as the status line and the close's popups show it.
-
-    Its figures unpadded: the work follows the line's fixed-width readouts,
-    so a count changing moves only what comes after it.
-    """
-    if item.elapsed_s is not None:
-        elapsed = f'{item.elapsed_s:.1f}'
-        if item.total_s is not None:
-            return f'{item.name} ({elapsed}s of {item.total_s:.0f}s)'
-        return f'{item.name} ({elapsed}s)'
-    if item.progress_pct is not None:
-        return f'{item.name} ({item.progress_pct:.0f}%)'
-    if item.left is not None:
-        return f'{item.name} ({item.left} left)'
-    return item.name
-
-
 def draw_shared_run_displays(lock, work) -> None:
     """Draw the displays every run shares -- equalization and the LED toggles.
 

@@ -15,7 +15,6 @@ import ast
 from _lumascope.modules import live_work
 from tests.ast_seams import find_def
 from ui.shader import work_stage, work_title
-from ui.ui_helpers import work_item_text
 
 
 def test_each_kind_of_work_is_on_the_status_line_in_its_own_words():
@@ -23,7 +22,7 @@ def test_each_kind_of_work_is_on_the_status_line_in_its_own_words():
 
     line = work_title(work, hold=None)
 
-    missing = [item.name for item in work if work_item_text(item) not in line]
+    missing = [item.name for item in work if item.text not in line]
     assert missing == [], f'work the status line does not say: {missing}'
 
 
@@ -73,19 +72,6 @@ def test_a_held_still_is_said_after_the_work_with_its_seconds_counting_down():
         ' | Capturing a summed still | Showing the captured still (1.4s)'
     )
     assert work_title((), hold=('the composite', 10.0)) == ' | Showing the composite (10.0s)'
-
-
-def test_a_recordings_seconds_follow_its_name_unpadded():
-    recording = live_work.WorkItem(live_work.WorkKind.RECORDING, 'Recording', elapsed_s=0.04)
-    step = live_work.WorkItem(
-        live_work.WorkKind.PROTOCOL,
-        'Running the protocol, recording video',
-        elapsed_s=12.34,
-        total_s=30,
-    )
-
-    assert work_item_text(recording) == 'Recording (0.0s)'
-    assert work_item_text(step) == 'Running the protocol, recording video (12.3s of 30s)'
 
 
 def test_the_record_names_the_hold_without_its_seconds():

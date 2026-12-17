@@ -35,7 +35,7 @@ import pytest
 import uvicorn
 
 import _lumascope.rest.events
-from _lumascope.modules import wire_encoding
+from _lumascope.modules import live_work, wire_encoding
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.api_surface import api_fields
 from _lumascope.modules.exceptions import (
@@ -311,6 +311,24 @@ def _run_one_step(client, session):
         '/api/v1/protocol_runner/start_single_scan',
         json={'protocol': protocol, 'enable_image_saving': False},
     )
+
+
+def test_a_status_events_work_carries_its_words_as_python_reads_them(client, session):
+    """``WorkItem.text`` is a field of each ``live_work`` item on the wire,
+    so a REST window shows the words the Python windows show."""
+    with _reading(client) as stream:
+        stream.until('status')
+        assert _run_one_step(client, session).status_code in (200, 202)
+        events = stream.until('job_ended')
+
+    items = [
+        item for e in events if e['event'] == 'status' for item in e['data']['live_work']['work']
+    ]
+    assert items, 'no status during the run carried its work'
+    fields = {f.name for f in dataclasses.fields(live_work.WorkItem)}
+    assert [item['text'] for item in items] == [
+        live_work.WorkItem(**{k: v for k, v in item.items() if k in fields}).text for item in items
+    ]
 
 
 def test_each_run_state_edge_sends_the_status_in_the_order_heard(client, session):

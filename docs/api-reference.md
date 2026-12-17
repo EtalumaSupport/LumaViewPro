@@ -14162,6 +14162,10 @@ Held in: [`LiveWork.work`](#LiveWork.work).
 
 One piece of work the session is still doing.
 
+| Member | Summary |
+|---|---|
+| [`text`](#WorkItem.text) | The work in words a person reads: its name, then its seconds, percent or count left. |
+
 **Fields**
 
 - <a id="WorkItem.discardable"></a>`discardable`: `bool = False` -- True when `ScopeSession.discard_pending_video` drops what this work has left; a host offers that discard only while some item says so.
@@ -14172,6 +14176,25 @@ One piece of work the session is still doing.
 - <a id="WorkItem.progress_pct"></a>`progress_pct`: `float | None = None` -- How far a build has got, as its own progress last said; None before it has said, or for work that reports none.
 - <a id="WorkItem.stuck_write"></a>`stuck_write`: `str | None = None` -- The write in flight, named for a person, once it is stuck rather than slow: from the moment a new run would be refused `'files_writing_stalled'` for it, never before. Only a run's images (`RUN_FILES`) are ever stuck; None while their writes make progress, and for all other work.
 - <a id="WorkItem.total_s"></a>`total_s`: `float | None = None` -- How long that recording records, when it has a length (a run's video step); None otherwise.
+
+<a id="WorkItem.text"></a>
+### `WorkItem.text`
+
+```python
+text: str  # property
+```
+
+Marks: reads (changes nothing).  
+Raises nothing.
+
+The work in words a person reads: its name, then its seconds, percent or count left.
+
+`Recording (12.3s)`, or `(12.3s of 30s)` when it has a length;
+else `(40%)` from its progress; else `(12 left)`; else the name
+alone. Its figures are unpadded, so a count changing moves only
+what comes after it. Read, never stored; it crosses the wire as a
+field of its own, so every window, a REST client's too, shows the
+same words.
 
 <a id="ZProject"></a>
 ## `lumascope.ZProject`
