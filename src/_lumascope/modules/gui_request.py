@@ -132,7 +132,6 @@ def submit_reported(
     ahead_of_queue: bool = False,
     lane: SequentialIOExecutor,
     budget_of: typing.Callable[..., object] | None = None,
-    unasked: bool = False,
 ) -> Operation:
     """Run an API call that may block off the GUI thread and report its outcome; then redraw.
 
@@ -188,11 +187,6 @@ def submit_reported(
     logged as a slow task each time it succeeds. The cost is the member's;
     the GUI only says which member it called.
 
-    ``unasked`` is for a call no person made: a display's own repeating
-    read. Its raise is reported as ``run_unasked`` reports one, never as a
-    person's answer; ``run_unasked`` itself runs on the caller's thread,
-    where a call that waits on a lane would hold the window.
-
     Returns:
         The request's ``Operation``, settled where its redraw is run, so it
         settles once on every path the redraw does: with the call's return
@@ -244,7 +238,7 @@ def submit_reported(
     def _off_the_gui_thread():
         # The GUI's request, on whichever worker or lane runs it.
         with calling(Caller.GUI):
-            _contained(_call, label, solicited=not unasked)
+            _reported(_call, label)
 
     # The executor names a refused task by its action, so the action carries
     # the gesture's label rather than this wrapper's name.

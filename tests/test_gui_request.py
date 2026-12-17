@@ -4,10 +4,8 @@
 ``gui_request`` is the routine every LVP GUI sends a gesture through, below
 the toolkit. These pin, with no toolkit imported, the contract both GUIs
 rely on: a call's raise is reported once, as the person's answer, under
-``UI:<label>``, wherever the call ran, but a call no person made (a
-display's own repeating read) is reported unsolicited; the redraw runs once
-whatever the outcome; and the refused-edit check answers per the GUI's own
-input count.
+``UI:<label>``, wherever the call ran; the redraw runs once whatever the
+outcome; and the refused-edit check answers per the GUI's own input count.
 """
 
 from __future__ import annotations
@@ -75,16 +73,6 @@ def test_a_fault_on_a_lane_is_reported_inside_the_task_as_the_persons_answer(cen
 
     assert redrawn.wait(_WAIT_S)
     assert _posts(centre_posts) == [('UI:MOVE_Z', True, Severity.ERROR)]
-
-
-def test_an_unasked_call_on_a_lane_is_reported_as_nobodys_request(centre_posts, lane):
-    """A display's own read: its fault is posted unsolicited, and the redraw still runs."""
-    redrawn = threading.Event()
-
-    gui_request.submit_reported(_fail, redrawn.set, 'FAN_READ', lane=lane, unasked=True)
-
-    assert redrawn.wait(_WAIT_S)
-    assert _posts(centre_posts) == [('UI:FAN_READ', False, Severity.ERROR)]
 
 
 def test_a_lane_that_takes_no_work_runs_no_call_and_still_redraws(centre_posts, lane):

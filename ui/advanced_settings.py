@@ -31,7 +31,7 @@ from _lumascope.modules.settings_paths import LIVE_VIEW_FPS_LIMIT, VIDEO_MAX_FPS
 from ui.setting_controls import ADVANCED_SETTINGS
 from _lumascope.modules.gui_request import refused_in_this_input, run_reported, submit_reported
 from ui.notification_popup import show_confirmation_popup
-from ui.ui_helpers import SettingControls, schedule_ui_interval, show_on_slider, typed_number
+from ui.ui_helpers import SettingControls, show_on_slider, typed_number
 
 
 class AdvancedSettings(Popup, SettingControls):
@@ -87,7 +87,7 @@ class AdvancedSettings(Popup, SettingControls):
     # The fans row: a control for each fan the unit has, as
     # scope.capabilities.fans states them on open; nothing for a unit with
     # none or whose fans are not known. What each shows is the board's own
-    # answer to read_fans, read once a second while the modal is open. Named fan_*
+    # answer to read_fans, read on open and after each setting. Named fan_*
     # first, never on_*: Kivy reads an on_ name as an event, and a kv rule
     # bound to such a property is never run again when it changes.
     fan_on_off_fitted = BooleanProperty(False)
@@ -95,15 +95,6 @@ class AdvancedSettings(Popup, SettingControls):
     fan_on_off_text = StringProperty('')
     fan_pwm_text = StringProperty('')
     fans_text = StringProperty('')
-
-    # The board turns its tachometer's edges into rpm once a second, so a
-    # faster read answers the same count, and a slower one trails a fan
-    # spinning up after a set.
-    _FAN_READ_INTERVAL_S = 1.0
-    # The fans' refresh while it runs, the event that cancels it; and
-    # whether a read is out, so a slow board never has reads stacked behind it.
-    _fan_refresh = None
-    _fan_read_out = False
 
     # True while the modal is open: closed, it needs no redraw, since it
     # fills from the store when it opens.
@@ -115,11 +106,9 @@ class AdvancedSettings(Popup, SettingControls):
         """Populate every row from the settings store when the modal opens."""
         self.shown = True
         self.show_settings()
-        self._start_fan_refresh()
 
     def on_dismiss(self):
         self.shown = False
-        self._stop_fan_refresh()
 
     def show_settings(self):
         """Show every row's stored setting: on open, and on a change to one while open."""
@@ -164,6 +153,8 @@ class AdvancedSettings(Popup, SettingControls):
         fitted = caps.fans or ()
         self.fan_on_off_fitted = Fan.ON_OFF in fitted
         self.fan_pwm_fitted = Fan.PWM in fitted
+        if fitted:
+            self._read_fans()
 
     # The on/off fan's speeds as the row's picker names them.
     _FAN_SPEED_WORDS: typing.ClassVar[dict[FanSpeed, str]] = {
@@ -172,58 +163,22 @@ class AdvancedSettings(Popup, SettingControls):
         FanSpeed.OFF: 'Off',
     }
 
-    def _start_fan_refresh(self) -> None:
-        """Read the fans now, and once a second after while the modal is shown.
-
-        On open and as each set's redraw, so a set is shown at once. Nothing
-        when the modal is closed or the unit has no fan: a set's redraw that
-        lands after the modal closed starts nothing. One schedule however
-        often it is called.
-        """
-        if not self.shown or not (self.fan_on_off_fitted or self.fan_pwm_fitted):
-            return
-        if self._fan_refresh is None:
-            self._fan_refresh = schedule_ui_interval(
-                self._read_fans, self._FAN_READ_INTERVAL_S, 'FAN_READ'
-            )
-        self._read_fans()
-
-    def _stop_fan_refresh(self) -> None:
-        if self._fan_refresh is not None:
-            Clock.unschedule(self._fan_refresh)
-            self._fan_refresh = None
-
-    def _read_fans(self, _dt: float = 0) -> None:
+    def _read_fans(self) -> None:
         """Ask the board how its fans are driven, then show its answer.
 
         On the diagnostics executor, never the motion lane, which a home or a
         run holds: read_fans answers off the lane, and the GUI thread does not
-        wait on the serial exchange. No person asked for it, so a failed read
-        is reported unasked; it ends the refresh, which a set or the next
-        open starts again.
+        wait on the serial exchange.
         """
-        if self._fan_read_out:
-            return
-        self._fan_read_out = True
         ctx = _app_ctx.ctx
         motion = ctx.scope.motion
         read = {}
         submit_reported(
             lambda: read.update(state=motion.read_fans()),
-            lambda: self._fans_read(read.get('state')),
+            lambda: self._show_fans(read.get('state')),
             'FAN_READ',
             lane=ctx.session.executor_bundle.diagnostics_executor,
-            unasked=True,
         )
-
-    def _fans_read(self, state) -> None:
-        """A read has come back: shown while the modal is, and a failed one ends the refresh."""
-        self._fan_read_out = False
-        if not self.shown:
-            return
-        self._show_fans(state)
-        if state is None:
-            self._stop_fan_refresh()
 
     def _show_fans(self, state) -> None:
         """Show the fans as the board stated them; '--' where the read failed, whose
@@ -238,19 +193,7 @@ class AdvancedSettings(Popup, SettingControls):
         if state.pwm_fan_pct is not None:
             self.fan_pwm_text = str(state.pwm_fan_pct)
             show_on_slider(self.ids['pwm_fan_slider'], state.pwm_fan_pct)
-        self.fans_text = (
-            f'The fans cool the electronics. Tachometer: {self._tachometer_words(state)}'
-        )
-
-    @staticmethod
-    def _tachometer_words(state) -> str:
-        """The count as far as the line can say it: with both fans fitted their
-        pulses merge, so only whether pulses arrive is shown, never a speed."""
-        if not state.tachometer_rpm:
-            return 'no pulses'
-        if _app_ctx.ctx.scope.capabilities.tachometer_shared:
-            return 'pulses arriving (both fans share its line, so no speed is shown)'
-        return f'{state.tachometer_rpm} rpm'
+        self.fans_text = f'The fans cool the electronics. Tachometer: {state.tachometer_rpm} rpm'
 
     def pick_on_off_fan(self, word: str) -> None:
         """Set the on/off fan to the speed picked; the row then shows what the board states."""
@@ -259,7 +202,7 @@ class AdvancedSettings(Popup, SettingControls):
         speed = next(s for s, shown in self._FAN_SPEED_WORDS.items() if shown == word)
         submit_reported(
             lambda: motion.set_on_off_fan(speed),
-            self._start_fan_refresh,
+            self._read_fans,
             'ON_OFF_FAN',
             lane=ctx.motion_executor,
         )
@@ -272,7 +215,7 @@ class AdvancedSettings(Popup, SettingControls):
         gui_logger.slider('PWM_FAN_PCT', pct)
         submit_reported(
             lambda: motion.set_pwm_fan_pct(pct),
-            self._start_fan_refresh,
+            self._read_fans,
             'PWM_FAN_PCT',
             lane=ctx.motion_executor,
         )

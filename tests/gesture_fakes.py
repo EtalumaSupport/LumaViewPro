@@ -28,7 +28,7 @@ _WORKER_WAIT_S = 120.0
 
 
 def worker_submit_reported(
-    call, redraw, label, *, ahead_of_queue=False, lane=None, budget_of=None, unasked=False
+    call, redraw, label, *, ahead_of_queue=False, lane=None, budget_of=None
 ) -> None:
     """A ``submit_reported`` stand-in: *call* on a thread of its own, then *redraw* here.
 
@@ -40,11 +40,11 @@ def worker_submit_reported(
     import threading
 
     from _lumascope.modules.caller import Caller, calling
-    from _lumascope.modules.gui_request import _contained, _reported
+    from _lumascope.modules.gui_request import _reported
 
     def off_the_gui_thread():
         with calling(Caller.GUI):
-            _contained(call, label, solicited=not unasked)
+            _reported(call, label)
 
     worker = threading.Thread(target=off_the_gui_thread, name=f'UI:{label}', daemon=True)
     worker.start()
