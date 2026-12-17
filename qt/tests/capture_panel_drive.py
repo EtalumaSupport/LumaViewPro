@@ -203,6 +203,19 @@ def main() -> None:
                 str(p.relative_to(live)) for p in live.rglob(pattern) if p.suffix != '.tmp'
             )
 
+        # Open Last Save Folder hands the desktop a folder; a stand-in by
+        # design: the desktop's file browser is not this test's, so what it
+        # is handed is caught here.
+        from PySide6.QtGui import QDesktopServices
+
+        opened: list[str] = []
+        QDesktopServices.openUrl = lambda url: opened.append(url.toLocalFile()) or True
+
+        # Before anything is saved: the live folder.
+        panel._open_folder.click()
+        report['opened_before_a_save'] = opened[-1] if opened else None
+        report['folder_to_open_before_a_save'] = str(session.folder_to_open)
+
         # A still: its file is written and it is held on the live view.
         panel._capture.click()
         report['still_held'] = pump_until(lambda: len(live_view.held) >= 1, 30)
@@ -212,6 +225,10 @@ def main() -> None:
         pump_until(lambda: session.last_save_folder is not None, 10)
         report['still_files'] = saved('*.tif*')
         report['last_save_folder'] = str(session.last_save_folder)
+        # Once a still is saved: its folder.
+        panel._open_folder.click()
+        report['opened_after_a_save'] = opened[-1] if opened else None
+        report['folder_to_open_after_a_save'] = str(session.folder_to_open)
 
         # A still with the crosshairs drawn: its marked copy is saved beside it.
         live_view.set_crosshairs(True)

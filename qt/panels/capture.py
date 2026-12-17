@@ -10,8 +10,9 @@ What it offers, each a request to the API and nothing decided here:
   Stop of the one this button started; each captured frame is held briefly,
   the merged composite for ``capture_shown_s`` once the run has merged it.
 - Record: a manual recording (``session.manual_recording``), or its Stop.
-- The save folder: chosen (``session.set_live_folder``), and the last
-  save's folder opened in the system's file browser.
+- The save folder: chosen (``session.set_live_folder``), and the folder the
+  session names for a person's saves (``session.folder_to_open``) opened in
+  the system's file browser.
 - Freeze: the live picture held on its last frame, or let go
   (``LiveView.set_frozen``); the display's alone, so never locked.
 - Fit: the whole frame in the live view.
@@ -499,10 +500,7 @@ class CapturePanel(Panel):
 
     def _open_last_save_folder(self) -> None:
         gui_logger.button('OPEN_SAVE_FOLDER')
-        folder = self.session.last_save_folder
-        if folder is None:
-            folder = self.session.setting('live_folder')
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.session.folder_to_open)))
 
     # ---- drawing ----
 

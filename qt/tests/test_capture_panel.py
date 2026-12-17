@@ -10,6 +10,7 @@ the API saved and refused, never pixels on a screen.
 
 import json
 import os
+import pathlib
 import subprocess
 import sys
 
@@ -48,12 +49,21 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
     """Capture saves a still of the shown channel and holds it, and with the crosshairs drawn saves its marked
     copy beside it, as with the bullseye map drawn; Record starts and its Stop ends a recording;
     Objective Control's Autofocus runs once and is drawn back; Composite is refused by the engine with too
-    few channels and runs with two; a refused save folder is reported and the stored folder kept; Freeze
+    few channels and runs with two; a refused save folder is reported and the stored folder kept; Open Last Save Folder opens the live folder before a save and the save's folder after; Freeze
     holds the picture and lets it go; the zoom keys fit, show 1:1 and step the zoom; the row is Kivy's icons in Kivy's order, with Kivy's tooltips.
     """
     installation = make_installation(prefix='lvp_qt_capture_test_')
     try:
         report = _drive(installation)
+
+        # Open Last Save Folder opens the folder the session names (folder_to_open): the
+        # live folder before anything is saved, the last save's folder after.
+        assert report['opened_before_a_save'] == report['folder_to_open_before_a_save']
+        assert report['opened_before_a_save'] == str(installation.live_folder.resolve())
+        assert report['opened_after_a_save'] == report['folder_to_open_after_a_save']
+        assert report['opened_after_a_save'] == str(
+            pathlib.Path(report['last_save_folder']).resolve()
+        )
 
         # The still: one file, named for the shown channel, held for capture_shown_s in its color,
         # named on the status line as Kivy's.
