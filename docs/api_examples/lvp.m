@@ -74,6 +74,11 @@ classdef lvp
                 header(end + 1) = matlab.net.http.HeaderField(varargin{k}, varargin{k + 1}); %#ok<AGROW>
             end
             message = matlab.net.http.RequestMessage(method, header);
+            if isempty(body) && any(strcmp(method, {'POST', 'PUT'}))
+                % MATLAB warns at a POST or PUT with no body, so one with
+                % nothing to send sends {}, which the server reads as none.
+                body = struct();
+            end
             if isstruct(body)
                 % Encoded here and sent as its Payload, so MATLAB sends the
                 % text as it is.

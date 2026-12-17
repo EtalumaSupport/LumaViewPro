@@ -23,7 +23,9 @@ and a program of your own uses it by keeping a copy in its folder:
 `lvp.request` sends one request and answers its status and its body decoded
 from JSON; `lvp.call` answers the body, and ends the script, printing the
 problem, on any status from `300` up; `lvp.download` saves a file the server
-answers; `lvp.ended_as` checks how a job ended. A refusal met on purpose goes
+answers; `lvp.ended_as` checks how a job ended. A
+POST or PUT with nothing to send sends `{}`, since MATLAB warns at one with
+no body. A refusal met on purpose goes
 through `lvp.request`, which never ends the script:
 
 ```matlab
