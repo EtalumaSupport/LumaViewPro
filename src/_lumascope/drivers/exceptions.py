@@ -194,7 +194,7 @@ class CameraReadFailedError(Fault, HardwareError):
     words_for_person = False
     person_words = (
         'The camera did not answer when LumaViewPro read its settings. Check the '
-        "camera's USB cable; if it happens again, restart LumaViewPro."
+        "camera's cable; if it happens again, restart LumaViewPro."
     )
 
 
@@ -211,7 +211,7 @@ class CameraWriteFailedError(Fault, HardwareError):
     words_for_person = False
     person_words = (
         'The camera did not take a change to its settings. Try again; if it happens '
-        "again, check the camera's USB cable and restart LumaViewPro."
+        "again, check the camera's cable and restart LumaViewPro."
     )
 
 
@@ -229,7 +229,7 @@ class CameraNoAnswerError(Fault, HardwareError):
     words_for_person = False
     person_words = (
         'The camera did not answer in time, so a change to its settings may not have '
-        "been made. Try again; if it happens again, check the camera's USB cable and "
+        "been made. Try again; if it happens again, check the camera's cable and "
         'restart LumaViewPro.'
     )
 
@@ -294,16 +294,18 @@ class CameraUsbDriverUnusableError(Fault, HardwareError):
 
 
 class CameraUsbOpenFailedError(Fault, HardwareError):
-    """The camera's USB device was found and could not be opened or set up
-    for streaming. The words name the call and its error code.
+    """The camera was found and could not be opened or set up for streaming.
+
+    A USB camera's or a GigE camera's open alike. The words name the call
+    and its error code.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_usb_open_failed': None}
-    title = 'Camera USB Open Failed'
+    title = 'Camera Open Failed'
 
     words_for_person = False
     person_words = (
-        'The camera was found on USB and could not be opened. Close any other program '
+        'The camera was found and could not be opened. Close any other program '
         'using it, then restart LumaViewPro.'
     )
 

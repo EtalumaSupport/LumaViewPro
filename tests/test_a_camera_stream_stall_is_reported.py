@@ -95,8 +95,9 @@ class TestAStallIsReported:
         assert notice.category == 'Camera'
         assert 'no new frame' in notice.detail
         # A pulled cable meets this check before its driver reports the
-        # removal, so the words point at the cable and never claim a connection.
-        assert 'USB cable' in notice.detail
+        # removal, so the words point at the camera's cable, whatever its
+        # transport, and never claim a connection.
+        assert "the camera's cable" in notice.detail
         assert 'connected' not in notice.detail
         assert notice.solicited is False
         assert len(_stall_lines(caplog)) == 1

@@ -1490,8 +1490,8 @@ class CameraNotAvailableError(Fault, BringUpError):
             'Camera port is in use by another program. Close the other program and restart LumaViewPro.',
         ),
         'not_detected': (
-            'Not Found on USB',
-            'Camera not found. Check USB cable and power.',
+            'Not Found',
+            "Camera not found. Check the camera's cable and power.",
         ),
         'camera_driver_unavailable': (
             'Not Found on USB',
@@ -2513,7 +2513,7 @@ class CaptureFailedError(Fault, CaptureError):
             'Capture Failed',
             'The camera delivered no new frame in time, so nothing was captured. '
             'Check that the camera is delivering frames; if it is not, check its '
-            'USB cable.',
+            'cable.',
         ),
         'deadline_expired': (
             'Capture Failed',
@@ -2537,7 +2537,7 @@ class CaptureFailedError(Fault, CaptureError):
             'Capture Failed',
             'The camera did not answer a read of a setting the frame is saved '
             'with (its gain, exposure or black level), so nothing was captured. '
-            "Try again; if it repeats, check the camera's USB cable.",
+            "Try again; if it repeats, check the camera's cable.",
         ),
         'unknown_save_encoding': (
             'Capture Failed',
@@ -4325,7 +4325,7 @@ class CameraStreamStalledError(Fault, CaptureError):
 
     def __init__(self, seconds: float):
         super().__init__(
-            f'The camera has delivered no new frame for {seconds:.0f} s. Check the USB '
+            f"The camera has delivered no new frame for {seconds:.0f} s. Check the camera's "
             'cable and power connections; if frames do not resume, restart LumaViewPro.',
             'camera_stream_stalled',
         )

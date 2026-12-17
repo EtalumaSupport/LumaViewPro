@@ -450,7 +450,7 @@ class ProtocolRunLoop:
                     message = (
                         f'The scan failed {consecutive_scan_failures} times '
                         f'in a row; the last: {cause_in_words(ex).rstrip(".")}. '
-                        'Check the USB cable and power connections, save the '
+                        'Check the cables and power connections, save the '
                         'protocol, then restart LumaViewPro and the protocol.'
                     )
                     ending = RunEnding(RunStatus.FAILED, 'consecutive_scan_failures', message)

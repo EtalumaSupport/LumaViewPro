@@ -17697,7 +17697,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-camera_usb_driver_unusable"></a>`camera_usb_driver_unusable` | fault | -- | reported, never an answer | Camera Driver Not Usable | -- | -- |
 | <a id="reason-camera_usb_lookup_failed"></a>`camera_usb_lookup_failed` | fault | -- | REST 500 | Camera USB Lookup Failed | -- | [`CameraUsbLookupFailedError`](#CameraUsbLookupFailedError) |
 | <a id="reason-camera_usb_not_found"></a>`camera_usb_not_found` | fault | -- | reported, never an answer | Camera Not Found on USB | -- | -- |
-| <a id="reason-camera_usb_open_failed"></a>`camera_usb_open_failed` | fault | -- | reported, never an answer | Camera USB Open Failed | -- | -- |
+| <a id="reason-camera_usb_open_failed"></a>`camera_usb_open_failed` | fault | -- | reported, never an answer | Camera Open Failed | -- | -- |
 | <a id="reason-camera_write_failed"></a>`camera_write_failed` | fault | -- | reported, never an answer | Camera Write Failed | -- | -- |
 | <a id="reason-capture_config_inconsistent"></a>`capture_config_inconsistent` | fault | -- | REST 500 | Configuration Fault | -- | [`ConfigurationDefectError`](#ConfigurationDefectError) |
 | <a id="reason-capture_in_flight"></a>`capture_in_flight` | refusal | state | REST 409 | Microscope Busy | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
@@ -17863,7 +17863,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-not_a_setting"></a>`not_a_setting` | refusal | request | REST 422 | Not a Setting | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-not_an_installation"></a>`not_an_installation` | refusal | request | REST 422 | Not an Installation | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-not_connected"></a>`not_connected` | refusal | restart | REST 503 | Not Connected | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
-| <a id="reason-not_detected"></a>`not_detected` | fault | -- | reported, never an answer | Not Found on USB | -- | -- |
+| <a id="reason-not_detected"></a>`not_detected` | fault | -- | reported, never an answer | Not Found | -- | -- |
 | <a id="reason-not_found"></a>`not_found` | refusal | request | REST 404, the server | Not Found | -- | -- |
 | <a id="reason-not_injectable_on_board"></a>`not_injectable_on_board` | refusal | request | REST 422 | Fault Not Injectable | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-not_offered"></a>`not_offered` | refusal | request | REST 422 | Not One of the Values Offered | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |

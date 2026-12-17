@@ -123,7 +123,7 @@ class TestAFault:
             (
                 'Camera Read Failed',
                 'The camera did not answer when LumaViewPro read its settings. Check the '
-                "camera's USB cable; if it happens again, restart LumaViewPro.",
+                "camera's cable; if it happens again, restart LumaViewPro.",
             )
         ]
 

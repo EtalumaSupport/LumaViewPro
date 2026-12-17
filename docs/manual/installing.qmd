@@ -111,7 +111,7 @@ and, on a Lumascope with motors, its motor controller. If none of them is
 found, you'll see "No Microscope Connected" once. LumaViewPro carries on
 without it: you can design protocols and look through the controls, but
 nothing is captured. If just one part is missing, the message names it,
-for example "Camera not found. Check USB cable and power." While no camera is connected, the image
+for example "Camera not found. Check the camera's cable and power." While no camera is connected, the image
 area shows a picture of a camera and a USB cable.
 
 Check, then restart LumaViewPro:
