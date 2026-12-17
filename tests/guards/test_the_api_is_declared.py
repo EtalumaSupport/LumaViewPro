@@ -1334,6 +1334,7 @@ OPEN_STRINGS: dict[str, str] = {
     'SupportReportSaved.title return': _PROSE,
     'TilingConfig.available field': _TILING,
     'TilingConfig.default field': _TILING,
+    'TurretSlotQuestion.message return': _PROSE,
     'TurretSlotQuestion.objective_id field': _OBJECTIVE,
     'UnfitArgument.loc field': _READER,
     'UnfitArgument.msg field': _PROSE,

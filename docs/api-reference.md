@@ -14051,12 +14051,36 @@ objective. The answer goes back through
 `ScopeSession.point_steps_at_turret_slot`; until then a run and going
 to one of these steps are refused.
 
+| Member | Summary |
+|---|---|
+| [`message`](#TurretSlotQuestion.message) | The question as a person reads it: which steps, why it is asked, then the question. |
+
 **Fields**
 
 - <a id="TurretSlotQuestion.choices"></a>`choices`: `tuple[int, ...]` -- The slots that hold `objective_id` now, ascending.
 - <a id="TurretSlotQuestion.objective_id"></a>`objective_id`: `str` -- The objective the steps name.
 - <a id="TurretSlotQuestion.reassigned_step_indexes"></a>`reassigned_step_indexes`: `tuple[int, ...]` -- Those of `step_indexes` whose recorded slot now holds another objective; the others recorded no slot.
 - <a id="TurretSlotQuestion.step_indexes"></a>`step_indexes`: `tuple[int, ...]` -- The indexes of the steps the answer points at, ascending.
+
+<a id="TurretSlotQuestion.message"></a>
+### `TurretSlotQuestion.message`
+
+```python
+message: str  # property
+```
+
+Marks: reads (changes nothing).  
+Raises nothing.
+
+The question as a person reads it: which steps, why it is asked, then the question.
+
+The steps are numbered from 1, as a person counts them, where
+`step_indexes` counts from 0. The sentence says the protocol records
+no slot for them, or, when any of them is in
+`reassigned_step_indexes`, that the slot they were made at now holds
+another objective; it ends `Which slot do these steps use?`. Read,
+never stored; it crosses the wire as a field of its own, so every
+window, a REST client's too, asks in the same words.
 
 <a id="TurretStatus"></a>
 ## `lumascope.TurretStatus`

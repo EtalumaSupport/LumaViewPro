@@ -850,9 +850,9 @@ class ProtocolSettings(FloatLayout):
     def _ask_turret_slots(self, protocol: Protocol, then) -> None:
         """Ask each turret slot question the API has about ``protocol``, in turn; then ``then``.
 
-        Display only: the API names the steps and the slots, and takes the
-        answer. A question answered later leaves its steps for the run and
-        the step navigation to refuse, naming them.
+        Display only: the API names the steps and the slots, words the
+        question, and takes the answer. A question answered later leaves its
+        steps for the run and the step navigation to refuse, naming them.
         """
         from ui.notification_popup import show_choice_popup
 
@@ -864,22 +864,9 @@ class ProtocolSettings(FloatLayout):
                     then()
                 return
             question = questions.pop(0)
-            which = ', '.join(str(idx + 1) for idx in question.step_indexes)
-            slots = ' and '.join(str(slot) for slot in question.choices)
-            if question.reassigned_step_indexes:
-                first = (
-                    f'Steps {which} use {question.objective_id}. The turret slot some of them '
-                    f'were made at now holds another objective; {question.objective_id} is in '
-                    f'slot {slots}.'
-                )
-            else:
-                first = (
-                    f'Steps {which} use {question.objective_id}, which is in turret slots '
-                    f'{slots}, and this protocol does not record which.'
-                )
             show_choice_popup(
                 title='Turret Slot',
-                message=f'{first}\nWhich slot do these steps use?',
+                message=question.message,
                 choices=[f'Slot {slot}' for slot in question.choices],
                 on_choice=lambda index, q=question: run_reported(
                     lambda: _app_ctx.ctx.session.point_steps_at_turret_slot(

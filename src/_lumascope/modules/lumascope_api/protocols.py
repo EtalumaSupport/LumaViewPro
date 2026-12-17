@@ -52,7 +52,7 @@ from _lumascope.modules.axes import Axis, AxisState, StageAxis
 from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.zstack_config import ZStackReference
 from _lumascope.modules.lumascope_api.runtime_state import slots_holding
-from _lumascope.modules.api_surface import api_fields
+from _lumascope.modules.api_surface import api, api_fields
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -108,6 +108,36 @@ class TurretSlotQuestion:
     step_indexes: tuple[int, ...]
     reassigned_step_indexes: tuple[int, ...]
     choices: tuple[int, ...]
+
+    @api
+    @property
+    def message(self) -> str:
+        """The question as a person reads it: which steps, why it is asked, then the question.
+
+        The steps are numbered from 1, as a person counts them, where
+        ``step_indexes`` counts from 0. The sentence says the protocol records
+        no slot for them, or, when any of them is in
+        ``reassigned_step_indexes``, that the slot they were made at now holds
+        another objective; it ends ``Which slot do these steps use?``. Read,
+        never stored; it crosses the wire as a field of its own, so every
+        window, a REST client's too, asks in the same words.
+
+        Raises:
+            Nothing.
+        """
+        which = ', '.join(str(index + 1) for index in self.step_indexes)
+        slots = ' and '.join(str(slot) for slot in self.choices)
+        if self.reassigned_step_indexes:
+            first = (
+                f'Steps {which} use {self.objective_id}. The turret slot some of them were '
+                f'made at now holds another objective; {self.objective_id} is in slot {slots}.'
+            )
+        else:
+            first = (
+                f'Steps {which} use {self.objective_id}, which is in turret slots {slots}, '
+                'and this protocol does not record which.'
+            )
+        return f'{first}\nWhich slot do these steps use?'
 
 
 def _plate_location_axes(position: PlateLocation, argument: str) -> dict[str, float | None]:
