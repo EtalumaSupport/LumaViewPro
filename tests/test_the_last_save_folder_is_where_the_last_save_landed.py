@@ -41,6 +41,34 @@ def test_a_still_moves_it_to_the_stills_folder(sim_session):
     assert sim_session.last_save_folder == saved[0].file.parent
 
 
+def test_the_folder_to_open_is_the_live_folder_until_a_save_then_the_saves(sim_session):
+    """``ScopeSession.folder_to_open``, in Python and over REST: before any
+    save the live folder, absolute; after a still, the still's folder."""
+    from fastapi.testclient import TestClient
+
+    from _lumascope.rest.app import build_app
+    from tests.scope_fakes import home_sim_scope
+
+    live = pathlib.Path(sim_session.setting('live_folder')).resolve()
+    with TestClient(build_app(sim_session)) as client:
+        before = (
+            sim_session.folder_to_open,
+            client.get('/api/v1/folder_to_open').json()['host_path'],
+        )
+        home_sim_scope(sim_session.scope)
+        saved = sim_session.manual_capture.start_save_still(
+            bullseye=False, crosshairs=False
+        ).result(timeout=RESULT_TIMEOUT_S)
+        after = (
+            sim_session.folder_to_open,
+            client.get('/api/v1/folder_to_open').json()['host_path'],
+        )
+
+    still_folder = saved[0].file.parent.resolve()
+    assert before == (live, str(live))
+    assert after == (still_folder, str(still_folder))
+
+
 @pytest.fixture
 def scanning(tmp_path):
     """A homed simulated session ready to run, and a one-step BF scan of it."""

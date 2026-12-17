@@ -920,11 +920,7 @@ def open_last_save_folder():
         return
 
     command = OS_FOLDER_MAP[sys.platform]
-    folder = ctx.session.last_save_folder
-    if folder is None:
-        subprocess.Popen([command, str(pathlib.Path(ctx.settings['live_folder']).resolve())])
-    else:
-        subprocess.Popen([command, str(folder)])
+    subprocess.Popen([command, str(ctx.session.folder_to_open)])
 
 
 # ============================================================================

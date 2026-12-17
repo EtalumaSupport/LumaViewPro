@@ -5510,6 +5510,23 @@ class ScopeSession:
         """
         return self._last_save_folder
 
+    @api
+    @property
+    def folder_to_open(self) -> pathlib.Path:
+        """The folder a person asking to see their saves is shown: the last save's, else the live folder.
+
+        ``last_save_folder`` once anything is saved, else the ``live_folder``
+        setting, either made absolute. A folder that is not there (a drive
+        unplugged since) is answered as it is: opening it is the window's.
+
+        Raises:
+            Nothing.
+        """
+        folder = self._last_save_folder
+        if folder is None:
+            folder = pathlib.Path(self.setting('live_folder'))
+        return folder.resolve()
+
     def _saved(self, folder: pathlib.Path) -> None:
         """Record *folder* as where the last save landed: the producers' one writer of it."""
         self._last_save_folder = pathlib.Path(folder)

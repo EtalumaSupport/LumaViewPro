@@ -419,6 +419,7 @@ Session things are its members; hardware is `scope`
 | [`discard_pending_video`](#ScopeSession.discard_pending_video) | Drop every video frame not yet written, a manual recording's and a run's. |
 | [`end_control`](#ScopeSession.end_control) | End the control session named by its id: its taker ends it, or the person at the scope. |
 | [`engineering_mode`](#ScopeSession.engineering_mode) | Whether the session runs in engineering mode, as `create` began it or `set_engineering_mode` last set it. |
+| [`folder_to_open`](#ScopeSession.folder_to_open) | The folder a person asking to see their saves is shown: the last save's, else the live folder. |
 | [`go_to_step`](#ScopeSession.go_to_step) | Go to step `step_index` of `protocol`; return once the camera holds the step's channel and the stage has arrived. |
 | [`start_go_to_step`](#ScopeSession.start_go_to_step) | Start going to step `step_index` of `protocol` (the window's click on a step). |
 | [`held_by_other`](#ScopeSession.held_by_other) | Whether the scope is held by anything but `run`, the operation a run member returned. |
@@ -1616,6 +1617,23 @@ sampled more often unless the settings name an interval, and an
 autofocus whose caller does not say saves its characterization data.
 A run reads it once, when it is prepared; a still, when it is asked
 for.
+
+<a id="ScopeSession.folder_to_open"></a>
+### `ScopeSession.folder_to_open`
+
+```python
+folder_to_open: Path  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/folder_to_open`.  
+Raises nothing.
+
+The folder a person asking to see their saves is shown: the last save's, else the live folder.
+
+`last_save_folder` once anything is saved, else the `live_folder`
+setting, either made absolute. A folder that is not there (a drive
+unplugged since) is answered as it is: opening it is the window's.
 
 <a id="ScopeSession.go_to_step"></a>
 ### `ScopeSession.go_to_step`
@@ -17797,6 +17815,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/end_control` | [`ScopeSession.end_control`](#ScopeSession.end_control) |
 | `GET` | `/api/v1/engineering_mode` | [`ScopeSession.engineering_mode`](#ScopeSession.engineering_mode) |
 | `PUT` | `/api/v1/engineering_mode` | [`ScopeSession.set_engineering_mode`](#ScopeSession.set_engineering_mode) |
+| `GET` | `/api/v1/folder_to_open` | [`ScopeSession.folder_to_open`](#ScopeSession.folder_to_open) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/channel_settings` | [`Protocol.channel_settings`](#Protocol.channel_settings) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/duration_s` | [`Protocol.duration_s`](#Protocol.duration_s) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/file_name_prefix` | [`Protocol.file_name_prefix`](#Protocol.file_name_prefix) |
