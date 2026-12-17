@@ -489,14 +489,17 @@ class LedReading:
 @api_fields('port', 'build', 'uid')
 @dataclass(frozen=True)
 class LedBoardIdentity:
-    """The serial LED board the scope came up with, as it was found.
+    """The serial LED board the scope came up with, or found with no
+    firmware running, as it was found.
 
     Attributes:
         port: The serial port's name.
         build: The build a 5.0 board stated at connect; None for the field
-            and 3.0 firmwares, which state none.
+            and 3.0 firmwares, which state none, and for a board no firmware
+            runs on.
         uid: The unique id of the chip a 5.0 board stated at connect; None
-            for the field and 3.0 firmwares.
+            for the field and 3.0 firmwares, and for a board no firmware
+            runs on.
     """
 
     port: str
@@ -2011,16 +2014,21 @@ class IlluminationAPI:
 
     @api(in_process=True)
     def board_identity(self) -> LedBoardIdentity | None:
-        """Which serial LED board the scope is connected to, read with no
-        exchange: the port, and what a 5.0 board stated of itself.
+        """Which serial LED board the scope came up with, or found with no
+        firmware running, read with no exchange: the port, and what a 5.0
+        board stated of itself.
 
         Returns:
-            LedBoardIdentity | None: None with no LED board connected, and for
-                one on no serial port (a Classic's, on the camera's USB device).
+            LedBoardIdentity | None: The port alone for a board no firmware
+                runs on; None with no LED board, and for one on no serial
+                port (a Classic's, on the camera's USB device).
 
         Raises:
             Nothing.
         """
+        without_firmware = self._scope._led_port_without_firmware
+        if without_firmware is not None:
+            return LedBoardIdentity(port=without_firmware, build=None, uid=None)
         found = self._driver.serial_identity()
         if found is None:
             return None

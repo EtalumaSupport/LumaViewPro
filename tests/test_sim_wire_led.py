@@ -528,7 +528,7 @@ class TestTheFirmwareBoots:
             # The banner's date, and no version: the field firmware carries none.
             assert board.firmware_date == '2024-06-05'
             assert board.firmware_version is None
-            assert not board.firmware_silent
+            assert board.unanswered is None
         finally:
             board.disconnect()
 

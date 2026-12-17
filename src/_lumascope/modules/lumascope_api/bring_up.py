@@ -76,6 +76,7 @@ class PartReason(enum.StrEnum):
     NOT_DETECTED = 'not_detected', 'not detected on USB'
     PORT_IN_USE = 'port_in_use', 'port in use'
     NOT_RESPONDING = 'not_responding', 'not responding'
+    NO_FIRMWARE = 'no_firmware', 'firmware not running'
     CONNECT_FAILED = 'connect_failed', 'connect failed'
     NO_DRIVER = 'no_driver', 'no driver'
     CAMERA_DRIVER_UNAVAILABLE = 'camera_driver_unavailable', 'not detected; a driver did not load'

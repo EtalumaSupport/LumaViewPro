@@ -1584,6 +1584,10 @@ class Lumascope:
         else:
             self._led_driver, led_fallback = led_registry.create_with_fallback('auto')
             parts[Board.LED] = _board_status(Board.LED, led_fallback)
+        # The port of an LED board found with no firmware running, which the
+        # null stand-in cannot state: an update of its firmware is installed
+        # there (``IlluminationAPI.board_identity``). None otherwise.
+        self._led_port_without_firmware = None if led_fallback is None else led_fallback.port
 
         # ----- IlluminationAPI, and the LED safety off -----
         # The LEDs are turned off as soon as the board is up, before the

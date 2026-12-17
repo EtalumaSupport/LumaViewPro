@@ -7588,7 +7588,7 @@ listener registry.
 | Member | Summary |
 |---|---|
 | [`add_led_listener`](#IlluminationAPI.add_led_listener) | Register a callback for LED state changes. |
-| [`board_identity`](#IlluminationAPI.board_identity) | Which serial LED board the scope is connected to, read with no exchange: the port, and what a 5.0 board stated of itself. |
+| [`board_identity`](#IlluminationAPI.board_identity) | Which serial LED board the scope came up with, or found with no firmware running, read with no exchange: the port, and what a 5.0 board stated of itself. |
 | [`led_off`](#IlluminationAPI.led_off) | Turn off a channel's LED, and wait for it. |
 | [`led_on`](#IlluminationAPI.led_on) | Turn on a channel's LED at the specified current, and wait for it. |
 | [`led_states`](#IlluminationAPI.led_states) | Every LED address of the attached board, as the API holds it: no board is asked. |
@@ -7627,12 +7627,13 @@ def board_identity(self) -> LedBoardIdentity | None
 Marks: in-process.  
 Raises nothing.
 
-Which serial LED board the scope is connected to, read with no
-exchange: the port, and what a 5.0 board stated of itself.
+Which serial LED board the scope came up with, or found with no
+firmware running, read with no exchange: the port, and what a 5.0
+board stated of itself.
 
 **Returns**
 
-LedBoardIdentity | None: None with no LED board connected, and for one on no serial port (a Classic's, on the camera's USB device).
+LedBoardIdentity | None: The port alone for a board no firmware runs on; None with no LED board, and for one on no serial port (a Classic's, on the camera's USB device).
 
 <a id="IlluminationAPI.led_off"></a>
 ### `IlluminationAPI.led_off`
@@ -11868,13 +11869,14 @@ spacing on each axis, so each well fills its place in the grid.
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`IlluminationAPI.board_identity`](#IlluminationAPI.board_identity).
 
-The serial LED board the scope came up with, as it was found.
+The serial LED board the scope came up with, or found with no
+firmware running, as it was found.
 
 **Fields**
 
-- <a id="LedBoardIdentity.build"></a>`build`: `str | None` -- The build a 5.0 board stated at connect; None for the field and 3.0 firmwares, which state none.
+- <a id="LedBoardIdentity.build"></a>`build`: `str | None` -- The build a 5.0 board stated at connect; None for the field and 3.0 firmwares, which state none, and for a board no firmware runs on.
 - <a id="LedBoardIdentity.port"></a>`port`: `str` -- The serial port's name.
-- <a id="LedBoardIdentity.uid"></a>`uid`: `str | None` -- The unique id of the chip a 5.0 board stated at connect; None for the field and 3.0 firmwares.
+- <a id="LedBoardIdentity.uid"></a>`uid`: `str | None` -- The unique id of the chip a 5.0 board stated at connect; None for the field and 3.0 firmwares, and for a board no firmware runs on.
 
 <a id="LedBoardInfo"></a>
 ## `lumascope.LedBoardInfo`
@@ -14913,6 +14915,7 @@ Each carries its meaning, the phrase a list of parts names it by:
 - `not_detected` -- not detected on USB.
 - `port_in_use` -- port in use.
 - `not_responding` -- not responding.
+- `no_firmware` -- firmware not running.
 - `connect_failed` -- connect failed.
 - `no_driver` -- no driver.
 - `camera_driver_unavailable` -- not detected; a driver did not load.
@@ -17709,6 +17712,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-no_composite_config"></a>`no_composite_config` | fault | -- | REST 500 | Composite Failed | -- | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-no_data"></a>`no_data` | refusal | request | REST 422 | Needed Data Not Found | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-no_driver"></a>`no_driver` | fault | -- | reported, never an answer | Driver Not Installed | -- | -- |
+| <a id="reason-no_firmware"></a>`no_firmware` | fault | -- | reported, never an answer | Firmware Not Running | -- | -- |
 | <a id="reason-no_focus_scores"></a>`no_focus_scores` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- |
 | <a id="reason-no_frame"></a>`no_frame` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) |
 | <a id="reason-no_frame_yet"></a>`no_frame_yet` | refusal | state | REST 503, the server | No Frame Yet | -- | -- |

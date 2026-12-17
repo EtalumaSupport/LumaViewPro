@@ -66,6 +66,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 from collections.abc import Callable
 
+from _lumascope.drivers.serialboard import Unanswered
 from _lumascope.lib.lumascope_error import Fault, RefusalCause
 
 logger = logging.getLogger('LVP.drivers.registry')
@@ -186,7 +187,9 @@ class DriverFallback:
         cause: ``'not_detected'`` (every driver reported found=False),
             ``'port_in_use'`` (a port was found but could not be opened),
             ``'not_responding'`` (the port opened and the board answered
-            nothing), ``'connect_failed'`` (a driver raised, or every driver
+            nothing), ``'no_firmware'`` (the port opened and the board's
+            MicroPython answered, no firmware: its firmware has to be
+            installed), ``'connect_failed'`` (a driver raised, or every driver
             that met a working board passed it on as another driver's), or
             ``'no_driver'`` (no real driver is registered for this kind).
         tried: The driver classes that were tried, by name.
@@ -195,12 +198,21 @@ class DriverFallback:
             empty otherwise.
         declined: Each driver that did not load on this installation, at
             import or when it was tried.
+        port: The port of the board no firmware runs on, for
+            ``'no_firmware'``; None for every other cause.
     """
 
     cause: str
     tried: tuple[str, ...]
     detail: str = ''
     declined: tuple[DeclinedDriver, ...] = ()
+    # The port of the board no firmware runs on, for ``'no_firmware'`` and
+    # only for it: an update of its firmware is installed there.
+    port: str | None = None
+
+    def __post_init__(self) -> None:
+        if (self.port is not None) != (self.cause == 'no_firmware'):
+            raise TypeError(f'a port goes with no_firmware, not {self.cause!r}')
 
 
 class DriverRegistry:
@@ -264,7 +276,7 @@ class DriverRegistry:
     def _liveness_failure(instance: Any) -> tuple[str, str] | None:
         """Why a constructed driver is not a live one, or None when it is.
 
-        Four ways a constructor returns without a board of its own, each a
+        Five ways a constructor returns without a board of its own, each a
         (verdict, reason) pair:
 
         - ``another_drivers``: the driver met a working board that is not
@@ -277,13 +289,17 @@ class DriverRegistry:
           (another program holds it), and the driver swallowed that and
           left itself half-built; handed on, it crashes later on its
           first command rather than here.
+        - ``no_firmware``: the port opened and the board's MicroPython
+          answered the connect, but no firmware did (``unanswered`` is
+          ``Unanswered.NO_FIRMWARE``); a power cycle starts the same nothing
+          again, so it is told apart from ``responsive``.
         - ``responsive``: the port opened, but the board answered zero
           bytes to the whole connect-time reset sequence, or did not answer
           the connect's own commands, and will reject every command until a
           power cycle; selected anyway, the operator gets one failure per
-          command for the session. Asked before ``connected``: a connect
-          the board did not answer closes the port, and that board is not
-          a port another program holds.
+          command for the session. Both are asked before ``connected``: a
+          connect the board did not answer closes the port, and that board
+          is not a port another program holds.
 
         A check the driver does not implement passes. Each check reads the
         driver's own flags, so one that raises is a defect in the driver,
@@ -296,6 +312,11 @@ class DriverRegistry:
         if getattr(instance, 'found', True) is False:
             return 'found', 'found=False'
         if hasattr(instance, 'is_responsive') and not instance.is_responsive():
+            if getattr(instance, 'unanswered', None) is Unanswered.NO_FIRMWARE:
+                return (
+                    'no_firmware',
+                    'no firmware running (its MicroPython answered the connect, no firmware did)',
+                )
             return (
                 'responsive',
                 'not responding (no answer to the connect sequence)',
@@ -420,6 +441,8 @@ class DriverRegistry:
         found_false_names: list[str] = []
         not_connected_names: list[str] = []
         not_responsive_names: list[str] = []
+        # Each driver that met a board no firmware runs on, with its port.
+        no_firmware_met: list[tuple[str, str]] = []
         passed_on: list[str] = []
         declined_here: list[str] = []
         for entry in real_candidates:
@@ -438,6 +461,14 @@ class DriverRegistry:
                         logger.info(
                             f'[registry] {self._kind}: {entry.cls.__name__} {why}; '
                             f'trying next candidate'
+                        )
+                        _disconnect_quietly(instance)
+                        continue
+                    if verdict == 'no_firmware':
+                        no_firmware_met.append((entry.cls.__name__, instance.port))
+                        logger.warning(
+                            f'[registry] {self._kind}: {entry.cls.__name__} {why}; '
+                            f'refusing it. Its firmware has to be installed.'
                         )
                         _disconnect_quietly(instance)
                         continue
@@ -503,7 +534,13 @@ class DriverRegistry:
         )
         detail = '' if last_error is None else f'{type(last_error).__name__}: {last_error}'
         declined = tuple(self._declined.values())
-        if not_responsive_names:
+        port = None
+        if no_firmware_met:
+            # Its board is there, alive, and needs its firmware, which says
+            # more than any other driver's verdict on the same board.
+            cause = 'no_firmware'
+            port = no_firmware_met[0][1]
+        elif not_responsive_names:
             cause = 'not_responding'
         elif not_connected_names:
             cause = 'port_in_use'
@@ -518,16 +555,24 @@ class DriverRegistry:
             cause = 'not_detected'
         else:
             cause = 'no_driver'
-        fallback = DriverFallback(cause, tried, detail, declined)
+        fallback = DriverFallback(cause, tried, detail, declined, port)
         for entry in null_candidates:
             last_error_note = f' Last error: {detail}' if detail else ''
             declined_note = f' Not loaded: {"; ".join(map(str, declined))}.' if declined else ''
-            if cause == 'not_responding':
+            if cause == 'no_firmware':
+                logger.warning(
+                    f'[registry] {self._kind}: the board on {port} runs no firmware: '
+                    f'its MicroPython answered the connect and no firmware did, '
+                    f'and a power cycle will not change that. Tried: '
+                    f'{", ".join(name for name, _ in no_firmware_met)}. '
+                    f'Falling back to {entry.cls.__name__}.{last_error_note}'
+                )
+            elif cause == 'not_responding':
                 logger.warning(
                     f'[registry] {self._kind}: all real drivers connected but '
-                    f'returned zero bytes to the connect sequence -- the board '
-                    f'is powered and enumerated but its firmware is not '
-                    f'answering, which needs a power cycle. Tried: '
+                    f'the board answered nothing to the connect sequence -- it '
+                    f'is powered and enumerated, and a board that answers '
+                    f'nothing needs a power cycle. Tried: '
                     f'{", ".join(not_responsive_names)}. '
                     f'Falling back to {entry.cls.__name__}.{last_error_note}'
                 )

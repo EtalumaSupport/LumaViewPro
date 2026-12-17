@@ -317,11 +317,8 @@ class LEDBoard(SerialBoard):
             try:
                 response = self.exchange_command(command)
             except BoardNoReplyError:
-                # A board that connected silent never echoes a command until
-                # a power cycle, so polling it to the deadline only burns the
-                # full timeout, which on a multi-step protocol compounds into
-                # minutes. Any other dropped reply is asked again.
-                if getattr(self, 'firmware_silent', False) or time.monotonic() > deadline:
+                # A dropped reply is asked again until the deadline.
+                if time.monotonic() > deadline:
                     raise
             else:
                 if command in response or check_each_substr(

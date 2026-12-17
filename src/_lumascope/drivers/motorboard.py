@@ -270,7 +270,7 @@ class MotorBoard(SerialBoard):
         # Note: _lock is an RLock (from SerialBoard), so re-entrant acquisition
         # by _open_serial, _reset_firmware, exchange_command etc. is safe.
         with self._lock:
-            self._connect_unanswered = False
+            self.unanswered = None
             try:
                 # Skip if already connected
                 if self.driver is not None and self.driver.is_open:
@@ -292,7 +292,7 @@ class MotorBoard(SerialBoard):
                 logger.debug('[XYZ Class ] connect() port reopened after reset')
 
                 self._reset_firmware()
-                if self._passed_on_a_5_0_board():
+                if self._closed_unanswered() or self._passed_on_a_5_0_board():
                     return
                 info = self.fullinfo()
                 with self._state_lock:

@@ -53,8 +53,8 @@ class TestLedOnBlockAckShape:
     substring-match acks; no reply keeps polling.
 
     The field LED firmware's answer runs on the firmware-backed simulator.
-    The bare command echo (shape A) and a board that connected silent are
-    answers no emulated firmware gives, so those cases script the exchange."""
+    The bare command echo (shape A) is an answer no emulated firmware
+    gives, so that case scripts the exchange."""
 
     def _make_led(self, response_sequence):
         """Build a real LEDBoard with exchange_command monkeypatched."""
@@ -97,30 +97,6 @@ class TestLedOnBlockAckShape:
             led.led_on(channel=3, mA=2, block=True, timeout_s=1.0)
         assert time.monotonic() - t0 >= 1.0
         assert len(_asked(caplog, 'LED3_2')) >= 2, 'the loop gave up after one ask'
-
-    def test_firmware_silent_aborts_polling_immediately(self):
-        """A board that connected silent never echoes a command until a power
-        cycle, so the block loop must abort at once rather than poll the full
-        timeout -- otherwise every confirm-on caller (a protocol step light,
-        autofocus entry) stalls the whole timeout, compounding to minutes over a
-        run. Distinct from a live-but-transiently-empty firmware (above), which
-        keeps polling for a visible timeout."""
-        led = self._make_led(
-            [BoardNoReplyError('LED3_2: the board sent nothing at connect; power cycle it')] * 200
-        )
-        led.firmware_silent = True
-        import time
-
-        t0 = time.monotonic()
-        with pytest.raises(BoardNoReplyError, match='power cycle it'):
-            led.led_on(channel=3, mA=2, block=True, timeout_s=5.0)
-        elapsed = time.monotonic() - t0
-        assert elapsed < 0.5, (
-            f'silent-board block must abort fast, not poll: elapsed={elapsed:.3f}s'
-        )
-        # Only the first exchange ran; the loop aborted on the silent check
-        # before any retry.
-        assert led.exchange_command.call_count == 1
 
 
 class TestLedDriverRejectsNonAckResponses:

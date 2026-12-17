@@ -32,7 +32,7 @@ import _lumascope.drivers.serialboard as serialboard
 from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError, _PartAbsentError
 from _lumascope.drivers.ledboard import LEDBoard
-from _lumascope.drivers.serialboard import SerialBoard
+from _lumascope.drivers.serialboard import SerialBoard, Unanswered
 from _lumascope.drivers.sim_wire.mp.tmc5072 import VSTOP, XACTUAL, XTARGET
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 from tests.scripted_port import LED_PID, LED_VID, ScriptedBackend, ScriptedLink
@@ -572,8 +572,9 @@ class TestAPortThatFails:
 
 class TestABoardThatSendsNothing:
     """#619: a board that sends no byte through the whole connect is hung
-    firmware or a stuck USB hub, and needs a power cycle; a board that
-    answers without a version is not silent
+    firmware or a stuck USB hub, and needs a power cycle: the connect closes
+    its port and says so (``Unanswered.SENT_NOTHING``); a board that answers
+    without a version is not silent
     (`test_sim_wire_led.py::TestTheFirmwareBoots`)."""
 
     @pytest.fixture(autouse=True)
@@ -587,11 +588,14 @@ class TestABoardThatSendsNothing:
     @pytest.fixture
     def silent(self):
         link = ScriptedLink()
-        return _connected(link), link
+        board = SerialBoard(LED_VID, LED_PID, '[Test]', backend=ScriptedBackend(link))
+        board.connect()
+        return board, link
 
     def test_it_is_not_responsive_and_has_no_version(self, silent):
         board, _link = silent
         assert board.is_responsive() is False
+        assert board.unanswered is Unanswered.SENT_NOTHING
         assert board.firmware_version is None
 
     def test_the_soft_reset_is_tried_before_it_is_called_silent(self, silent):
@@ -601,23 +605,15 @@ class TestABoardThatSendsNothing:
         _board, link = silent
         assert b'\x02' in link.written and b'\x04' in link.written
 
-    def test_every_command_is_refused_at_once_with_nothing_sent_or_reopened(self, silent):
+    def test_the_connect_closes_it_and_every_command_is_refused_with_nothing_sent(self, silent):
         board, link = silent
+        assert board.is_connected() is False
         sent, opens = len(link.written), link.opens
         for _ in range(10):
-            with pytest.raises(BoardNoReplyError, match='power cycle it'):
+            with pytest.raises(BoardPortFailedError, match='the port is closed'):
                 board.exchange_command('LEDS_OFF')
         assert len(link.written) == sent
         assert link.opens == opens
-
-    def test_info_still_reaches_it_and_no_line_at_all_is_no_reply(self, silent):
-        """INFO is let through so a later connect can re-probe the board;
-        the detection's own read, every line empty, is no reply."""
-        board, link = silent
-        sent = link.commands().count('INFO')
-        with pytest.raises(BoardNoReplyError, match=r'^INFO: no reply from the board'):
-            board.exchange_command('INFO', response_numlines=6, stop_on_empty=True)
-        assert link.commands().count('INFO') == sent + 1
 
     def test_a_board_that_answers_again_is_not_silent_at_its_next_connect(self, silent):
         board, link = silent
