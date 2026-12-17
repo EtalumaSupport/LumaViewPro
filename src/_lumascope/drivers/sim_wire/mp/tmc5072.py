@@ -10,6 +10,8 @@
 # files configure: A1 and V1 are zero), the reference switch inputs with
 # SW_MODE's enable / polarity / swap bits, hard stops at a switch,
 # RAMP_STAT's status bits, and DRV_STATUS's standstill and open-load bits.
+# A write-only register reads 0, as IHOLD_IRUN did on a board; the word
+# written stays where the ramp and DRV_STATUS read it.
 # Not modelled: StallGuard, chopper and current, encoders, latching.
 #
 # Hardware faults a test can switch on per motor (`FAULTS`): a reference
@@ -56,9 +58,13 @@ VSTOP = 0x0B
 TZEROWAIT = 0x0C
 XTARGET = 0x0D
 IHOLD_IRUN = 0x10
+VCOOLTHRS = 0x11
+VHIGH = 0x12
+VDCMIN = 0x13
 SW_MODE = 0x14
 RAMP_STAT = 0x15
 XLATCH = 0x16
+ENC_CONST = 0x1A
 
 # A datagram is 40 bits: an address byte, its top bit set on a write, and
 # 32 bits of data.
@@ -67,6 +73,17 @@ DATAGRAM_BYTES = 5
 MOTOR_BASE = (0x20, 0x40)
 MOTOR_SPAN = 0x20
 DRV_STATUS = (0x6F, 0x7F)
+
+# The chip addresses the datasheet (rev 1.26) marks W, write only: each
+# motor's registers below; the global NODECONF, X_COMPARE, both PWMCONFs
+# and the microstep table; each driver's COOLCONF and DCCTRL.
+_WRITE_ONLY_PER_MOTOR = {VSTART, A1, V1, AMAX, VMAX, DMAX, D1, VSTOP, TZEROWAIT}
+_WRITE_ONLY_PER_MOTOR |= {IHOLD_IRUN, VCOOLTHRS, VHIGH, VDCMIN, ENC_CONST}
+WRITE_ONLY = (
+    {0x03, 0x05, 0x10, 0x18, 0x6D, 0x6E, 0x7D, 0x7E}
+    | set(range(0x60, 0x6A))
+    | {base + reg for base in MOTOR_BASE for reg in _WRITE_ONLY_PER_MOTOR}
+)
 
 # RAMPMODE values.
 MODE_POSITION = 0
@@ -478,6 +495,8 @@ class Chip:
         return None, None
 
     def read(self, addr: int) -> int:
+        if addr in WRITE_ONLY:
+            return 0
         motor, reg = self._locate(addr)
         if motor is None:
             return self.global_regs.get(addr, 0)
