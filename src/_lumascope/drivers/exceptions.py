@@ -91,6 +91,36 @@ class BoardNoReplyError(Fault, HardwareError):
     )
 
 
+class BoardFirmwareStoppedError(BoardNoReplyError):
+    """A controller board's firmware is not running: its MicroPython answered.
+
+    A field firmware that ended (a handler that raised, a ``0x03`` that
+    reached its loop) leaves MicroPython's traceback and prompt where the
+    firmware's reply would be, so the command was not done, or not
+    finished. A kind of no reply, so everything that holds a board's state
+    unknown when it does not answer holds it unknown here too; told apart
+    because no cable or retry brings the firmware back, and on MicroPython
+    1.19.1, whose prompt sends nothing, every command after this one goes
+    unanswered.
+
+    Attributes:
+        written: The lines MicroPython wrote, as read.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'firmware_stopped': None}
+    title = 'Board Firmware Stopped'
+
+    words_for_person = False
+    person_words = (
+        "A controller board's firmware in the microscope stopped running, so what it was "
+        'last asked was not done, or not finished. Restart LumaViewPro, which restarts it.'
+    )
+
+    def __init__(self, words: str, *, written: tuple[str, ...]):
+        super().__init__(words)
+        self.written = written
+
+
 class BoardReplyUnreadableError(Fault, HardwareError):
     """A controller board answered, and the answer could not be read.
 

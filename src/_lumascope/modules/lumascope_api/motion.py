@@ -1902,6 +1902,9 @@ class MotionAPI:
                 motor controller is not connected (its cable pulled).
             BoardNoReplyError: ``'board_no_reply'``, the controller did not
                 answer the read.
+            BoardFirmwareStoppedError: ``'firmware_stopped'``, the
+                controller's firmware is not running: its MicroPython
+                answered the read.
             BoardReplyUnreadableError: ``'board_reply_unreadable'``, the
                 controller's answer is not a position.
             BoardPortFailedError: ``'board_port_failed'``, the port to the
@@ -2012,6 +2015,8 @@ class MotionAPI:
         Raises:
             BoardNoReplyError: ``'board_no_reply'``, the board did not answer
                 the read.
+            BoardFirmwareStoppedError: ``'firmware_stopped'``, the board's
+                firmware is not running: its MicroPython answered the read.
             BoardReplyUnreadableError: ``'board_reply_unreadable'``, the
                 board's answer is not a status.
             BoardPortFailedError: ``'board_port_failed'``, the port to the

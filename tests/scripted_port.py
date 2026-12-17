@@ -92,6 +92,11 @@ class ScriptedPort:
     def reset_input_buffer(self) -> None:
         self._buffer.clear()
 
+    def arrive(self, data: bytes) -> None:
+        """Bytes the board sends unasked, waiting for the next read: what a
+        firmware writes as it ends, before anything is sent to it."""
+        self._buffer += data
+
     def open(self) -> None:
         self.is_open = True
 

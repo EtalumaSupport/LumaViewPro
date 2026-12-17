@@ -1254,6 +1254,9 @@ class IlluminationAPI:
                 lit LED's current may change). Nothing was sent.
             BoardNoReplyError: the board did not answer; whether the LED
                 is lit is unknown.
+            BoardFirmwareStoppedError: ``'firmware_stopped'``, the board's
+                firmware is not running: its MicroPython answered; whether
+                the LED is lit is unknown.
             BoardPortFailedError: the board's port failed during the write;
                 the LED is believed as it was before the write.
             BoardReportedError: the board refused the light, ``code`` its
@@ -1299,6 +1302,9 @@ class IlluminationAPI:
                 scope or the LEDs. Nothing was sent.
             BoardNoReplyError: the board did not answer; whether the LED
                 is lit is unknown.
+            BoardFirmwareStoppedError: ``'firmware_stopped'``, the board's
+                firmware is not running: its MicroPython answered; whether
+                the LED is lit is unknown.
             BoardPortFailedError: the board's port failed during the write;
                 the LED is believed as it was before the write.
         """
@@ -1421,6 +1427,9 @@ class IlluminationAPI:
                 home holds the scope. Nothing was sent.
             BoardNoReplyError: the board did not answer; whether each LED
                 is lit is unknown.
+            BoardFirmwareStoppedError: ``'firmware_stopped'``, the board's
+                firmware is not running: its MicroPython answered; whether
+                each LED is lit is unknown.
             BoardPortFailedError: the board's port failed during the write;
                 each LED is believed as it was before the write.
         """
@@ -1551,6 +1560,9 @@ class IlluminationAPI:
                 written.
             BoardNoReplyError: the board did not answer a write; that
                 channel is unknown and the writes after it are not made.
+            BoardFirmwareStoppedError: ``'firmware_stopped'``, the board's
+                firmware is not running: its MicroPython answered a write;
+                that channel is unknown and the writes after it are not made.
             BoardPortFailedError: the board's port failed during a write; that
                 channel is believed as it was, and the writes after it are not
                 made.

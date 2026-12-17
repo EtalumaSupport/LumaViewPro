@@ -111,10 +111,14 @@ class TestSupportsFirmwareStimProbe:
         assert len(_stim_probes(caplog)) == 2, 'nothing was cached, so the firmware was asked again'
 
     def test_lines_that_are_neither_answer_are_unreadable_and_not_cached(self):
-        """A board that talks but never says STIM or not-recognized gave no answer."""
+        """A firmware that talks but never says STIM or not-recognized gave
+        no answer. (MicroPython's prompt or traceback is the firmware's stop,
+        pinned in ``test_a_stopped_firmware_is_never_the_boards_reply.py``.)"""
         from _lumascope.drivers.exceptions import BoardReplyUnreadableError
 
-        led = self._make_led([b'>>> \r\n', b'Traceback (most recent call last):\r\n'])
+        led = self._make_led(
+            [b'Version:      EL-0925 Gen3 LED Controller\r\n', b'Calibration:  Std\r\n']
+        )
         with pytest.raises(BoardReplyUnreadableError, match=r'^STIM 0 0 1 2 1: the board answered'):
             led.supports_firmware_stim()
         assert not hasattr(led, '_supports_stim_cached')

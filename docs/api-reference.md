@@ -294,6 +294,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`AxisMovingError`](#AxisMovingError)
 - [`AxisStateUnknownError`](#AxisStateUnknownError)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError)
+- [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError)
 - [`BoardNoReplyError`](#BoardNoReplyError)
 - [`BoardPortFailedError`](#BoardPortFailedError)
 - [`BoardReplyUnreadableError`](#BoardReplyUnreadableError)
@@ -7661,13 +7662,14 @@ channel believed lit asks for the controller.
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel of this release, refused at the door whatever the scope is doing; nothing was sent.
 - `HardwareCommandRefusedError`: `'not_connected'`, the channel is believed lit and no LED controller is connected to darken it; `'scope_held'`, another activity holds the scope or the LEDs. Nothing was sent.
 - `BoardNoReplyError`: the board did not answer; whether the LED is lit is unknown.
+- `BoardFirmwareStoppedError`: `'firmware_stopped'`, the board's firmware is not running: its MicroPython answered; whether the LED is lit is unknown.
 - `BoardPortFailedError`: the board's port failed during the write; the LED is believed as it was before the write.
 
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
-- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError): [`firmware_stopped`](#reason-firmware_stopped); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="IlluminationAPI.led_on"></a>
@@ -7707,6 +7709,7 @@ The commanded current in mA.
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel of this release, refused at the door whatever the scope is doing; `'not_a_number'`, `illumination_ma` is not a finite number; `'out_of_range'`, it is below 0; `'led_total_exceeded'`, the light would take the currents lit across the board past `capabilities.max_led_total_ma`. Nothing was sent.
 - `HardwareCommandRefusedError`: `'not_connected'` with no LED controller connected; `'not_on_this_scope'` for a channel whose LED this model does not drive; `'scope_held'`, another activity holds the scope or the LEDs, or a manual recording runs and `illumination_ma` is above 0 mA while the LED is not lit above 0 mA (a recording keeps the light it started under; a lit LED's current may change). Nothing was sent.
 - `BoardNoReplyError`: the board did not answer; whether the LED is lit is unknown.
+- `BoardFirmwareStoppedError`: `'firmware_stopped'`, the board's firmware is not running: its MicroPython answered; whether the LED is lit is unknown.
 - `BoardPortFailedError`: the board's port failed during the write; the LED is believed as it was before the write.
 - `BoardReportedError`: the board refused the light, `code` its own code. A board that judges its limits itself (the 5.0 LED firmware's `RANGE` and `SAFETY`) is asked only what passed them here, so the two disagree; the LED is believed as it was before the write.
 
@@ -7714,7 +7717,7 @@ The commanded current in mA.
 
 - 409: [`ArgumentRefusedError`](#ArgumentRefusedError): [`led_total_exceeded`](#reason-led_total_exceeded); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended)
-- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError): [`firmware_stopped`](#reason-firmware_stopped); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="IlluminationAPI.led_states"></a>
@@ -7757,13 +7760,14 @@ nothing is believed lit.
 
 - `HardwareCommandRefusedError`: `'not_connected'`, a channel believed lit and no LED controller connected to darken it; `'scope_held'`, a run, a diagnostic or a home holds the scope. Nothing was sent.
 - `BoardNoReplyError`: the board did not answer; whether each LED is lit is unknown.
+- `BoardFirmwareStoppedError`: `'firmware_stopped'`, the board's firmware is not running: its MicroPython answered; whether each LED is lit is unknown.
 - `BoardPortFailedError`: the board's port failed during the write; each LED is believed as it was before the write.
 
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
-- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError): [`firmware_stopped`](#reason-firmware_stopped); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="IlluminationAPI.remove_led_listener"></a>
@@ -7806,6 +7810,7 @@ the addresses they have lit at a positive current.
 - `HardwareCommandRefusedError`: `'scope_held'`, another activity holds the scope or the LEDs, raised at the first channel it would change; or a manual recording runs and the readings light an LED not lit above 0 mA, raised before any change. `'not_connected'`, no LED controller is connected, or `'not_on_this_scope'`, before anything is written.
 - `ArgumentRefusedError`: `'led_address_unknown'`, `'not_a_number'` or `'out_of_range'` for a light in the readings, or `'led_total_exceeded'` for readings whose currents sum past `capabilities.max_led_total_ma`, before anything is written.
 - `BoardNoReplyError`: the board did not answer a write; that channel is unknown and the writes after it are not made.
+- `BoardFirmwareStoppedError`: `'firmware_stopped'`, the board's firmware is not running: its MicroPython answered a write; that channel is unknown and the writes after it are not made.
 - `BoardPortFailedError`: the board's port failed during a write; that channel is believed as it was, and the writes after it are not made.
 - `BoardReportedError`: the board refused a light, as `led_on` says; that channel is believed as it was, and the writes after it are not made.
 
@@ -7813,7 +7818,7 @@ the addresses they have lit at a positive current.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ArgumentRefusedError`](#ArgumentRefusedError): [`led_total_exceeded`](#reason-led_total_exceeded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`ArgumentRefusedError`](#ArgumentRefusedError): [`led_address_unknown`](#reason-led_address_unknown), [`out_of_range`](#reason-out_of_range)
-- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError): [`firmware_stopped`](#reason-firmware_stopped); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="ImagingAPI"></a>
@@ -15599,6 +15604,28 @@ as it was documented.
 
 Reasons `blocking_inline`, `blocking_on_worker`, `swap_in_delivery`, `wait_on_ui_thread`: cause request, REST 422.
 
+<a id="BoardFirmwareStoppedError"></a>
+### `lumascope.BoardFirmwareStoppedError`
+
+A fault; bases `BoardNoReplyError`.
+
+A controller board's firmware is not running: its MicroPython answered.
+
+A field firmware that ended (a handler that raised, a `0x03` that
+reached its loop) leaves MicroPython's traceback and prompt where the
+firmware's reply would be, so the command was not done, or not
+finished. A kind of no reply, so everything that holds a board's state
+unknown when it does not answer holds it unknown here too; told apart
+because no cable or retry brings the firmware back, and on MicroPython
+1.19.1, whose prompt sends nothing, every command after this one goes
+unanswered.
+
+**Attributes**
+
+- `written`: The lines MicroPython wrote, as read.
+
+Reason `firmware_stopped`: no cause, REST 500.
+
 <a id="BoardNoReplyError"></a>
 ### `lumascope.BoardNoReplyError`
 
@@ -17624,6 +17651,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-files_writing_stalled"></a>`files_writing_stalled` | refusal | state | REST 409 | File Writer Stalled | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-firmware_did_not_answer"></a>`firmware_did_not_answer` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-firmware_did_not_start"></a>`firmware_did_not_start` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
+| <a id="reason-firmware_stopped"></a>`firmware_stopped` | fault | -- | REST 500 | Board Firmware Stopped | -- | [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError) |
 | <a id="reason-firmware_update_record_unusable"></a>`firmware_update_record_unusable` | fault | -- | REST 500 | Firmware Update Not Recorded | -- | [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError) |
 | <a id="reason-firmware_updated"></a>`firmware_updated` | notice | -- | reported, never an answer | Board Firmware Updated | none | [`FirmwareUpdatedNotice`](#FirmwareUpdatedNotice) |
 | <a id="reason-fit_impossible"></a>`fit_impossible` | refusal | request | REST 422 | Fit Not Possible | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |

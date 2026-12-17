@@ -53,36 +53,37 @@ def test_stim_probe_logs_to_serial_log(caplog):
     )
 
 
-def test_the_lines_drained_after_a_reply_reach_the_serial_log(caplog):
-    """A one-line read takes the first line of a firmware traceback and the
-    exchange drains the rest before the next command; the drained lines
-    must be in serial.log, or the board's exception is never read. Driven
-    against a mock serial port; the LVP.serial record is the observable."""
+def test_a_firmware_traceback_reaches_the_serial_log_whole(caplog):
+    """A field motor firmware whose handler raises ends, and its traceback
+    is what answers the command: the exchange fails as the firmware's stop,
+    and every line of the traceback is in serial.log, or the board's
+    exception is never read. The LVP.serial record is the observable."""
     import logging
-    import threading
-    from unittest.mock import MagicMock, PropertyMock
 
-    from _lumascope.drivers.motorboard import MotorBoard
+    from _lumascope.drivers.exceptions import BoardFirmwareStoppedError
+    from _lumascope.drivers.serialboard import SerialBoard
+    from tests.scripted_port import LED_PID, LED_VID, ScriptedBackend, ScriptedLink
 
-    rest = b'  File "main.py", line 512, in home\r\nOSError: [Errno 5] EIO\r\n'
-    # No simulated board answers with a firmware traceback (the sim port's
-    # faults garble, delay or disarm), and the subject is the driver's read
-    # loop over its port.
-    # a stand-in by design: a fault the simulator cannot produce, as above
-    board = MotorBoard.__new__(MotorBoard)
-    board._lock = threading.RLock()
-    board._label = '[XYZ Class ]'
-    driver = MagicMock()  # a stand-in by design: the port, as above
-    driver.timeout = 1.0
-    driver.readline.return_value = b'Traceback (most recent call last):\r\n'
-    # Nothing waiting before the write; the traceback's rest once the line is read.
-    type(driver).in_waiting = PropertyMock(side_effect=[0, len(rest)])
-    driver.read.return_value = rest
-    board.driver = driver
+    # a stand-in by design: no simulated firmware raises in a handler (the
+    # sim port's faults garble, delay or disarm), so its traceback is scripted.
+    link = ScriptedLink(
+        {
+            'INFO': ['EL-0940-01 Integrated Mainboard Firmware:     2024-09-10'],
+            'HOME': [
+                'Traceback (most recent call last):',
+                '  File "main.py", line 512, in home',
+                'OSError: [Errno 5] EIO',
+            ],
+        }
+    )
+    board = SerialBoard(LED_VID, LED_PID, '[XYZ Class ]', backend=ScriptedBackend(link))
+    board.connect()
 
-    with caplog.at_level(logging.INFO, logger='LVP.serial'):
-        reply = board.exchange_command('HOME')
+    with (
+        caplog.at_level(logging.INFO, logger='LVP.serial'),
+        pytest.raises(BoardFirmwareStoppedError),
+    ):
+        board.exchange_command('HOME')
 
-    assert reply == 'Traceback (most recent call last):'
     logged = '\n'.join(r.getMessage() for r in caplog.records if r.name == 'LVP.serial')
     assert 'OSError: [Errno 5] EIO' in logged

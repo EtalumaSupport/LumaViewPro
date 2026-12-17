@@ -14,6 +14,7 @@ from _lumascope.drivers.camera import (
     Frame,
 )
 from _lumascope.drivers.exceptions import (
+    BoardFirmwareStoppedError,
     BoardNoReplyError,
     BoardPortFailedError,
     BoardReplyUnreadableError,
@@ -478,6 +479,7 @@ __all__ = [
     'Background',
     'BlockingCallRefusedError',
     'Board',
+    'BoardFirmwareStoppedError',
     'BoardNoReplyError',
     'BoardPortFailedError',
     'BoardReplyUnreadableError',

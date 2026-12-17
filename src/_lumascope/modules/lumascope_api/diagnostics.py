@@ -1364,6 +1364,8 @@ class DiagnosticsAPI:
                 the handshake). Nothing was sent.
             BoardNoReplyError: ``'board_no_reply'``, the board did not answer
                 FACTORY.
+            BoardFirmwareStoppedError: ``'firmware_stopped'``, the board's
+                firmware is not running: its MicroPython answered FACTORY.
             BoardReportedError: ``'board_reported_error'``, the board did not
                 complete the handshake: no Y/N prompt; or no engineering-mode
                 banner after Y, when the driver has already brought it back
