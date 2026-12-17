@@ -250,3 +250,54 @@ def test_a_held_box_under_another_is_still_replaced_by_its_operations_newer_outc
         for box in presenter.open_boxes:
             box.close()
         ScopeSession.set_ui_dispatcher(None)
+
+
+def test_a_box_the_person_closed_is_not_reopened_by_an_older_outcome_of_its_operation_arriving_late():
+    """A person who closed an operation's newest box does not see an older outcome of it come back
+    when that one is delivered late: the newer one still decides, as Kivy's record keeps it."""
+    from PySide6.QtWidgets import QMessageBox
+
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    install_ui_dispatcher()
+    center = NotificationCenter()
+    posted = []
+    center.add_listener(posted.append)
+    # A stand-in by design: no remedy is confirmed here, so no session is handed.
+    presenter = OutcomePresenter(lambda use: None)
+
+    def shown_words() -> set[str]:
+        return {box.informativeText() for box in presenter.open_boxes if box.isVisible()}
+
+    def pump_until(done) -> None:
+        deadline = time.monotonic() + 5
+        while not done() and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+
+    try:
+        center.warning(
+            'UI:PROTOCOL_PERIOD', 'Protocol Refused', 'the older', operation_key='k', solicited=True
+        )
+        center.warning(
+            'UI:PROTOCOL_PERIOD', 'Protocol Refused', 'the newer', operation_key='k', solicited=True
+        )
+        center.warning('UI:OTHER', 'Another', 'after both', solicited=True)
+        older, newer, marker = posted
+        assert older.monotonic_s < newer.monotonic_s
+
+        presenter.listener(newer)
+        pump_until(lambda: shown_words() == {'the newer'})
+        (box,) = presenter.open_boxes
+        box.button(QMessageBox.StandardButton.Ok).click()
+        pump_until(lambda: not shown_words())
+        assert not shown_words()
+
+        # The marker is delivered after the late one, so once it shows the late one has been heard.
+        presenter.listener(older)
+        presenter.listener(marker)
+        pump_until(lambda: 'after both' in shown_words())
+        assert shown_words() == {'after both'}
+    finally:
+        for box in presenter.open_boxes:
+            box.close()
+        ScopeSession.set_ui_dispatcher(None)

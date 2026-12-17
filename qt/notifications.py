@@ -8,7 +8,8 @@ center's ``shown``; its heading and words are the outcome's own
 draws none. A notification carrying a remedy is an offer, whose confirm
 asks the Session to apply it (``ScopeSession.apply_remedy``); a
 notification with an ``operation_key`` replaces the box still open for the
-same operation, the newer by the notifications' own timestamps.
+same operation, the newer by the notifications' own timestamps, and an
+older one arriving late opens nothing, even once the newer box is closed.
 
 Whether a box holds the window is the API's ``Notification.interrupts``.
 One that interrupts holds it until read, STOP alone live behind it
@@ -44,9 +45,13 @@ class OutcomePresenter:
     def __init__(self, with_the_session: Callable[[Callable[[ScopeSession], None]], None]) -> None:
         self._with_the_session = with_the_session
         self._parent: QWidget | None = None
-        # Boxes open on behalf of a named operation: key -> (box, monotonic_s).
-        # Touched only on the UI thread.
-        self._by_operation: dict[str, tuple[QMessageBox, float]] = {}
+        # Both touched only on the UI thread. When each named operation's
+        # newest shown outcome was posted (its monotonic_s), kept after its
+        # box is closed, so an older outcome arriving late does not reopen
+        # what a person closed:
+        self._newest_s: dict[str, float] = {}
+        # and the box still open for it.
+        self._open_by_operation: dict[str, QMessageBox] = {}
         # Every open box, so none is collected while it is on screen.
         self._open: set[QMessageBox] = set()
 
@@ -70,14 +75,14 @@ class OutcomePresenter:
         if not key:
             self._open_box(n)
             return
-        recorded = self._by_operation.get(key)
-        if recorded is not None:
-            box, recorded_s = recorded
-            if recorded_s > n.monotonic_s:
-                return
+        if self._newest_s.get(key, n.monotonic_s) > n.monotonic_s:
+            return
+        self._newest_s[key] = n.monotonic_s
+        open_box = self._open_by_operation.get(key)
+        if open_box is not None:
             # The close runs _closed, which drops the old box's entry.
-            box.close()
-        self._by_operation[key] = (self._open_box(n), n.monotonic_s)
+            open_box.close()
+        self._open_by_operation[key] = self._open_box(n)
 
     def _open_box(self, n: Notification) -> QMessageBox:
         heading = n.heading
@@ -120,8 +125,8 @@ class OutcomePresenter:
     def _closed(self, box: QMessageBox, n: Notification) -> None:
         self._open.discard(box)
         key = n.operation_key
-        if key and self._by_operation.get(key, (None, 0))[0] is box:
-            del self._by_operation[key]
+        if key and self._open_by_operation.get(key) is box:
+            del self._open_by_operation[key]
         if n.remedy is None:
             # An offer's close is recorded by the question routine.
             gui_logger.dialog_closed(n.heading)
