@@ -52,6 +52,9 @@ To run from source on any platform (Windows, macOS, or Linux), use the install s
 - Try running from the command line to see error messages: `venv/bin/python lumaviewpro.py` (`venv\Scripts\python lumaviewpro.py` on Windows)
 - Try simulate mode to rule out hardware issues: the same command with `--simulate`
 
+**`objc[...]: Class ... is implemented in both` lines on macOS**
+- Noise from two packages each carrying a copy of the same library; nothing fails because of them. Why they are there and why they stay: [Getting started](docs/guide/getting-started.md#2-check-the-install)
+
 **Permission denied on Linux (serial port)**
 ```bash
 sudo usermod -a -G dialout $USER

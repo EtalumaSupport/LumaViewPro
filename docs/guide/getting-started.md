@@ -90,14 +90,18 @@ not run there.
 On macOS, this and every later command may first print two lines beginning
 `objc[...]: Class AVFFrameReceiver` and `objc[...]: Class AVFAudioReceiver`,
 `is implemented in both`, ending `This may cause spurious casting failures and
-mysterious crashes`. They do no harm to LumaViewPro. Two of its packages each
-carry their own copy of FFmpeg: OpenCV (image processing) and PyAV (writing
-recordings as MP4). macOS warns when two loaded libraries define the same
-class, and these two classes are FFmpeg's capture of a camera or microphone
-on the Mac, which LumaViewPro never uses: its cameras are read through their
-own SDKs. The warning's failures can come only from code that uses those
-classes. Neither package can be dropped (OpenCV's FFmpeg cannot write the
-H.264 recordings PyAV does), so the two lines stay.
+mysterious crashes`; starting LumaViewPro's window prints about seventeen more,
+`Class SDLApplication`, `Class SDLWindow`, `Class METAL_RenderData` and the
+like. They are noise: no failure has been seen from them. macOS warns
+when two loaded libraries define the same class, and OpenCV (image
+processing) carries its own copy of FFmpeg, and with it SDL, beside PyAV's
+FFmpeg (writing recordings as MP4) and Kivy's SDL (the window). The first
+two classes are FFmpeg's capture of a camera or microphone on the Mac, which
+LumaViewPro never uses: its cameras are read through their own SDKs. The SDL
+ones are OpenCV's copy of what draws a window, which OpenCV never opens:
+Kivy draws LumaViewPro's window. No package can be dropped (OpenCV's FFmpeg
+cannot write the H.264 recordings PyAV does), and only rebuilding OpenCV
+would remove its copies, so the lines stay.
 
 ## 3. A simulated scope
 
