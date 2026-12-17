@@ -39,7 +39,7 @@ To run from source on any platform (Windows, macOS, or Linux), use the install s
 ## Troubleshooting
 
 **"No camera found" or camera not detected**
-- Make sure the camera's SDK is installed: Basler pylon for a Basler camera, IDS peak for an IDS camera (the Windows installer includes them; for source installs, download from [Basler](https://docs.baslerweb.com/pylon-software-suite) or [IDS](https://en.ids-imaging.com/ids-peak.html))
+- Make sure the camera's SDK is installed: Basler pylon for a Basler camera, IDS peak for an IDS camera (the Windows installer includes Basler pylon, not IDS peak; for IDS peak, and for source installs, download from [Basler](https://docs.baslerweb.com/pylon-software-suite) or [IDS](https://en.ids-imaging.com/ids-peak.html))
 - Verify the camera is connected via USB 3.0 (not USB 2.0)
 - On Linux, check that your user is in the `dialout` group: `groups $USER`
 
@@ -70,7 +70,7 @@ To report bugs or request features, please open an issue on [GitHub Issues](http
 ## Requirements (running from source)
 
 - **Python**: 3.12 or 3.13
-- **Camera SDK**: [Basler pylon](https://docs.baslerweb.com/pylon-software-suite) for a Basler camera, [IDS peak](https://en.ids-imaging.com/ids-peak.html) for an IDS camera (included in the Windows installer, must be installed separately when running from source)
+- **Camera SDK**: [Basler pylon](https://docs.baslerweb.com/pylon-software-suite) for a Basler camera, [IDS peak](https://en.ids-imaging.com/ids-peak.html) for an IDS camera (Basler pylon is included in the Windows installer; IDS peak is installed separately, as is either SDK when running from source)
 - **OS**: Windows 10/11, macOS, Linux (see note below)
 
 **macOS note:** the pypylon 26.10 wheels LumaViewPro pins need macOS 14 (Sonoma) or later, on Apple Silicon or Intel. IDS cameras are not supported on macOS: the IDS peak Python packages are pinned for Windows and Linux only. Check the [Basler pylon page](https://www.baslerweb.com/en-us/software/pylon/) for the latest compatibility information.
@@ -79,7 +79,7 @@ To report bugs or request features, please open an issue on [GitHub Issues](http
 
 ### Get the Source
 
-**Download the ZIP (the easy way).** On [the GitHub page](https://github.com/EtalumaSupport/LumaViewPro), pick the branch (or a release on the [Releases](https://github.com/EtalumaSupport/LumaViewPro/releases) page), then **Code > Download ZIP**, and unzip it. The folder it unpacks to is named for what you downloaded: `LumaViewPro-main`, `LumaViewPro-dev-4.0.0`, or the release's tag. On Windows, Extract All puts it inside a folder of the same name; the LumaViewPro folder is the inner one, the one holding `lumaviewpro.py`. To update, download the new ZIP and install it the same way ([Updating](#updating)).
+**Download the ZIP (the easy way).** On [the GitHub page](https://github.com/EtalumaSupport/LumaViewPro), pick the branch (or a release on the [Releases](https://github.com/EtalumaSupport/LumaViewPro/releases) page), then **Code > Download ZIP**, and unzip it. The folder it unpacks to is named for what you downloaded: `LumaViewPro-main`, `LumaViewPro-` and the branch's name, or the release's tag. On Windows, Extract All puts it inside a folder of the same name; the LumaViewPro folder is the inner one, the one holding `lumaviewpro.py`. To update, download the new ZIP and install it the same way ([Updating](#updating)).
 
 **Or clone it with Git**, which updates with `git pull`:
 ```bash
