@@ -32,9 +32,6 @@ class MainDisplay(CompositeCapture):  # i.e. global lumaview
     # The status line's height, along the bottom of the window: the live view,
     # the panels and the camera buttons all sit on top of it.
     status_line_height = NumericProperty(dp(22))
-    # Whether the scope has a motorised axis, which the red STOP is shown for:
-    # the capability the motion controls are shown by, set with them.
-    stage_has_motors = BooleanProperty(False)
     # Whether a press of STOP has anything to stop, as the Session answers
     # it (``something_to_stop``); the button is grayed while it is False.
     something_to_stop = BooleanProperty(False)

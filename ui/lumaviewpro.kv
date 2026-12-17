@@ -423,10 +423,12 @@
             background_color: 0, 0, 0, 0
             size_hint: None, None
             size: '40dp', '40dp'
-            opacity: 1 if root.stage_has_motors and (root.toolbar_shown or root.something_to_stop) else 0
+            # Shown on every scope, a scope with no motors too: a press ends
+            # a run or a recording wherever one can run.
+            opacity: 1 if root.toolbar_shown or root.something_to_stop else 0
             # Grayed while the Session says a press has nothing to stop;
             # never pressable where it is not shown.
-            disabled: not (root.stage_has_motors and root.something_to_stop)
+            disabled: not root.something_to_stop
             on_press: root.stop_the_stage()
             canvas.before:
                 Color:
