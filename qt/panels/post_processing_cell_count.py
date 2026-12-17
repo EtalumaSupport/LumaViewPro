@@ -1,11 +1,18 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The Object Analysis panel: count the cells in a folder's images by a method.
 
-The Kivy window's Object Analysis popup, in part: the method a count keeps
-(load it from a file, save it to one, set its fluorescent mode and its
-threshold), the channel to count, and the count of a folder asked for at
-the press, which writes ``results.csv`` and the method beside it. The count runs on the
+The Kivy window's Object Analysis popup: the method a count keeps (load it
+from a file, save it to one, type its pixels per um, set its fluorescent
+mode, its threshold and its filters), one image to preview the method on,
+the channel to count, and the count of a folder asked for at the press,
+which writes ``results.csv`` and the method beside it. The count runs on the
 post-processing lane under the builds' progress popup (``run_build``).
+
+The preview is the session's: the image read once with its depth, channel
+and scale (``read_cell_count_image``), shown as it is, then counted by the
+method and shown outlined (``preview_cell_count``), as Kivy's, on the
+window's thread, as the API counts it. It is counted again at Apply Method
+to Preview and at a loaded method, not at each control, as Kivy's.
 
 The method is the panel's form: a ``CellCountMethod`` replaced whole at each
 change, which refuses what a count cannot use, and handed to
@@ -17,10 +24,6 @@ its stop no bound; sphericity in hundredths; the intensities in percent.
 The threshold and the bounded filters span what a method takes
 (``cell_count_limits``).
 A filter is taken as the person lets go.
-
-Not here, for want of an API member: the preview of one image with its
-kept regions outlined, and the typed pixels-per-um override (both read
-through module functions below the API in the Kivy window).
 """
 
 from __future__ import annotations
@@ -40,15 +43,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from _lumascope.modules import gui_logger, gui_request
+from _lumascope.modules import gui_logger, gui_request, image_utils
 from _lumascope.modules.cell_count_method import CellCountMethod, FilterBounds
 from _lumascope.modules.exceptions import PostProcessingOperation
+from _lumascope.modules.post_processing import CellCountImage
 from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
+from qt.commit_box import CommitBox
+from qt.fitted_image import FittedImage, qimage_of
 from qt.panels.rows import narrow
 from qt.range_slider import RangeSlider
 from qt.panels import Panel, PanelContext
-from qt.panels.post_processing_work import ask_folder, button, run_build
+from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
 
 # The channel choice that counts every channel: no channel asked.
 ALL_CHANNELS = 'All channels'
@@ -126,6 +132,11 @@ def _range_text(low, high, unit: str) -> str:
     return f'{text} {unit}'.strip()
 
 
+def _scale_text(pixels_per_um) -> str:
+    """The scale box's text, as Kivy's: the method's override as the API holds it, or empty for the image's own."""
+    return '' if pixels_per_um is None else str(pixels_per_um)
+
+
 def _label(words: str, tooltip: str, width: int) -> QLabel:
     """A row's label, as Kivy's: ``width`` wide, or as wide as its words when 0."""
     label = QLabel(words)
@@ -154,14 +165,26 @@ class CellCountPanel(Panel):
         super().__init__(context)
         post = self.session.post_processing
         self._method: CellCountMethod = post.default_cell_count_method
+        # The image the method is previewed on, as the session read it, or None.
+        self._source: CellCountImage | None = None
 
         column = QVBoxLayout()
+        column.addWidget(
+            narrow(
+                button(
+                    'Load Image',
+                    'Select example image to configure analysis settings',
+                    self._load_image,
+                )
+            )
+        )
 
         # The scale the count measures at: the method's, else each image's own.
-        # Shown, not typed: typing it waits on an API member (the pixel ratio).
-        self._scale = QLabel()
+        self._scale = CommitBox()
+        self._scale.setPlaceholderText('image')
         scale_tip = "Pixels per micron.\nBlank uses each image's own scale"
         self._scale.setToolTip(scale_tip)
+        self._scale.committed.connect(self._scale_typed)
         column.addWidget(
             _row(
                 _label('Pixel Ratio', scale_tip, 100),
@@ -224,6 +247,15 @@ class CellCountPanel(Panel):
         column.addWidget(
             narrow(
                 button(
+                    'Apply Method to Preview',
+                    'Re-analyze image with new settings',
+                    self.apply_method_to_preview,
+                )
+            )
+        )
+        column.addWidget(
+            narrow(
+                button(
                     'Save Method As...',
                     'Store analysis settings in a Method file',
                     self._save_method,
@@ -259,15 +291,15 @@ class CellCountPanel(Panel):
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(self._controls)
-        # Kivy's preview of one image fills the right: empty until the API
-        # offers the read of an image to count.
-        preview = QLabel()
-        preview.setStyleSheet('background: black;')
+        # Kivy's preview of one image fills the right, drawn whole: empty until an image is loaded.
+        self.preview = FittedImage(grows=True)
+        self.preview.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.preview.setStyleSheet('background: black;')
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         # Kivy's split: the controls 0.45 of the width, the preview the rest.
         outer.addWidget(scroll, 45)
-        outer.addWidget(preview, 55)
+        outer.addWidget(self.preview, 55)
 
         self.session.add_status_listener(self._status_edge)
         self.redraw()
@@ -291,6 +323,65 @@ class CellCountPanel(Panel):
         gui_logger.slider('CELL_COUNT_THRESHOLD', value)
         self._method = dataclasses.replace(self._method, threshold_pct=value)
         self.redraw()
+
+    def _scale_typed(self, typed: str) -> None:
+        """Hand a typed pixels per um to the method's owner; a refused one is reported, the box put back."""
+        gui_logger.text_input('CELL_COUNT_PIXELS_PER_UM', typed)
+
+        def call() -> None:
+            self._method = self.session.post_processing.with_pixels_per_um(self._method, typed)
+
+        gui_request.run_reported(call, self._show_scale, 'CELL_COUNT_PIXELS_PER_UM')
+
+    def _show_scale(self) -> None:
+        held = _scale_text(self._method.pixels_per_um)
+        if self._scale.text() != held:
+            # The record pair says what was typed and what the method kept instead, as Kivy's.
+            gui_logger.text_input('CELL_COUNT_PIXELS_PER_UM_APPLIED', held)
+            self._scale.put_back(held)
+        self._take_size_scale()
+        self.redraw()
+
+    # -- the preview -------------------------------------------------------
+
+    def _load_image(self) -> None:
+        chosen = ask_image(
+            self,
+            self.session,
+            'Select example image to configure analysis settings',
+            'load_cell_count_input_image',
+        )
+        if chosen is not None:
+            self.load_image(chosen)
+
+    def load_image(self, path: pathlib.Path) -> None:
+        """Preview the method on the image at ``path``: shown as it is, then outlined by the method.
+
+        A file the session refuses leaves the preview as it was; a method
+        it cannot count the image by leaves the image shown, not outlined.
+        """
+
+        def call() -> None:
+            source = self.session.post_processing.read_cell_count_image(path)
+            # Shown at the image's own depth, as Kivy's, until the outlined image replaces it.
+            shown = qimage_of(image_utils.convert_to_8bit(source.pixels, source.significant_bits))
+            self._source = source
+            self.preview.show_image(shown)
+            self._take_size_scale()
+            self._show_preview()
+
+        gui_request.run_reported(call, self.redraw, 'LOAD_CELL_COUNT_INPUT_IMAGE')
+
+    def apply_method_to_preview(self) -> None:
+        """Count the preview image again by the method as it stands."""
+        gui_logger.button('APPLY_METHOD_TO_PREVIEW')
+        gui_request.run_reported(self._show_preview, None, 'APPLY_METHOD_TO_PREVIEW')
+
+    def _show_preview(self) -> None:
+        if self._source is None:
+            return
+        counted = self.session.post_processing.preview_cell_count(self._source, self._method)
+        self.preview.show_image(qimage_of(counted.image))
 
     # -- the filters ---------------------------------------------------------
 
@@ -352,8 +443,13 @@ class CellCountPanel(Panel):
         self.redraw()
 
     def _take_size_scale(self) -> None:
-        """Ask what the size sliders stand for at the method, and size them, as Kivy's."""
-        self._size_scale = self.session.post_processing.cell_count_size_scale(self._method)
+        """Ask what the size sliders stand for at the preview image and the method, and size them, as Kivy's."""
+        source = self._source
+        self._size_scale = self.session.post_processing.cell_count_size_scale(
+            self._method,
+            shape=None if source is None else source.pixels.shape,
+            pixel_size_um=None if source is None else source.pixel_size_um,
+        )
         for row in _FILTER_ROWS:
             if row.kind == 'size':
                 stops = self._size_stops(row)
@@ -386,6 +482,9 @@ class CellCountPanel(Panel):
                 # The loaded method may carry its own scale.
                 self._take_size_scale()
             self.redraw()
+            if 'method' in loaded:
+                # The preview is counted by the loaded method, as Kivy's.
+                gui_request.run_reported(self._show_preview, None, 'LOAD_CELL_COUNT_METHOD')
 
         gui_request.submit_reported(
             call, ended, 'LOAD_CELL_COUNT_METHOD', lane=self.session.executor_bundle.worker_pool
@@ -449,7 +548,7 @@ class CellCountPanel(Panel):
         self._fluorescent.setChecked(method.fluorescent_mode)
         self._threshold.setValue(round(method.threshold_pct))
         self._threshold_words.setText(f'{method.threshold_pct:g} %')
-        self._scale.setText('' if method.pixels_per_um is None else f'{method.pixels_per_um:g}')
+        self._scale.show_text(_scale_text(method.pixels_per_um))
         for row in _FILTER_ROWS:
             slider = self._sliders[row.name]
             if slider.dragging():

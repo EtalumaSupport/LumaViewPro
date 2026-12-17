@@ -17,6 +17,7 @@ import sys
 
 import pytest
 
+from _lumascope.modules.image_utils import IMAGE_SUFFIXES
 from qt.testing import make_installation
 
 pytestmark = pytest.mark.slow
@@ -61,6 +62,13 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
     - A method saved at 35 % and loaded back, each through its button and a
       dialog opened in the live folder, is the method the panel holds, and
       the count of the folder by it writes one results row per slice.
+    - Load Image shows a slice outlined by the method, the size sliders
+      sized on the image; a threshold change leaves the preview until Apply
+      Method to Preview counts it again by the method as it stands, as
+      Kivy's (PP42, PP44, PP45, PP59).
+    - The Pixel Ratio box takes a typed number as the method's scale;
+      words that spell none are the session's refusal, the box showing the
+      method's scale again; blank is each image's own scale (PP46).
     - Plot opens Object Plotting: the count's results loaded, an axis
       picked on each picker and a trendline, a title typed, and the graph
       saved as a PNG by the session, each dialog opened in the live folder.
@@ -137,15 +145,25 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
             'shown': True,
             'share': [0.85, 0.85],
         }
-        # Its controls in Kivy's order and words (PP43, PP47, PP48, PP53-PP56); the
-        # pixel ratio is shown, not typed, until the API offers it (PP46).
+        # Its controls in Kivy's order and words (PP43, PP46-PP48, PP53-PP56).
         rows = shown['analysis_rows']
+        assert rows[:4] == [
+            ['QPushButton', 'Load Image'],
+            ['QLabel', 'Pixel Ratio'],
+            ['CommitBox', ''],
+            ['QLabel', 'pixels/um'],
+        ]
         labels = [words for kind, words in rows if kind == 'QLabel' and words]
-        assert labels[:3] == ['Pixel Ratio', 'pixels/um', 'Fluorescent Image']
+        assert labels[2] == 'Fluorescent Image'
         assert 'Threshold' in labels
         buttons = [words for kind, words in rows if kind == 'QPushButton']
-        assert buttons[:2] == ['Save Method As...', 'Load Method']
-        assert buttons[-1] == 'Apply Method to Folder'
+        assert buttons == [
+            'Load Image',
+            'Apply Method to Preview',
+            'Save Method As...',
+            'Load Method',
+            'Apply Method to Folder',
+        ]
         # Quick Enhance grays while its build runs and comes back at the answer (PP8).
         assert shown['enhance_grayed'] and shown['enhance_back']
         assert len(shown['slices']) == 5
@@ -198,6 +216,15 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         assert 'Left out:' in count_popup['words'][-1]
         assert 4.8 <= count_popup['last_held_s'] < 7
         assert shown['last_save_folder'] == shown['run_dir']
+        # The slice previewed, outlined, at its own size; the area slider stands for the image's sizes.
+        assert shown['preview_size'] == [1900, 1900]
+        bound, on_image, with_no_image = shown['area_on_image']
+        assert bound == pytest.approx(on_image) and on_image != pytest.approx(with_no_image)
+        assert shown['unchanged_by_threshold']
+        assert shown['reapplied']
+        assert shown['typed_scale'] == 4
+        assert shown['refused_scale'] == [4, '4']
+        assert shown['blank_scale'] is None
         # Each build asks for its folder at the press, as Kivy's buttons do, titled
         # by Kivy's context and opened where the session says its captures are
         # (PP9, PP11, PP36, PP56); a cancel starts nothing. The stack is a
@@ -264,9 +291,11 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         assert shown['graph_saved']
         # The method's save and load dialogs open in the live folder, as Kivy's
         # file dialogs do, though a save has since landed in the stack's folder (PP12).
+        images = f'Images ({" ".join(f"*{suffix}" for suffix in sorted(IMAGE_SUFFIXES))})'
         assert shown['files_asked'] == [
             ['Save the cell-count method', live, 'Method (*.json)'],
             ['Load a cell-count method', live, 'Method (*.json)'],
+            ['Select example image to configure analysis settings', live, images],
             ['Load Object-Analysis Data', live, 'CSV (*.csv)'],
             ['Save Graph as PNG', live, 'PNG (*.png)'],
         ]
@@ -287,10 +316,15 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         assert interactions.count('SELECT TRENDLINE Linear') == 2
         assert interactions.count('TEXT_INPUT GRAPH_TITLE') == 1
         assert 'TEXT_INPUT GRAPH_TITLE Counts' in interactions
+        assert 'FILE_CHOOSE context=load_cell_count_input_image path=' in interactions
+        assert 'BUTTON APPLY_METHOD_TO_PREVIEW' in interactions
+        assert 'TEXT_INPUT CELL_COUNT_PIXELS_PER_UM four' in interactions
+        assert 'TEXT_INPUT CELL_COUNT_PIXELS_PER_UM_APPLIED 4' in interactions
         log = (installation.log_dir / 'lumaviewpro.log').read_text(errors='replace')
         assert '(path_not_found)' in log
         assert '[UI:TRENDLINE] Fit Not Possible (fit_impossible)' in log
         assert '[UI:GRAPHING_Y_AXIS]' in log and '(not_offered)' in log
+        assert '[UI:CELL_COUNT_PIXELS_PER_UM]' in log and '(method_invalid)' in log
         errors = [
             line
             for line in installation.errors_log().splitlines()

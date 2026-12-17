@@ -15,6 +15,7 @@ It prints one JSON line of what the panel showed and what landed on disk.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 import sys
@@ -341,6 +342,66 @@ def main() -> None:
         results = run_dir / 'results.csv'
         last_save_after_count = str(session.last_save_folder)
 
+        # The preview: a slice loaded through Load Image is shown outlined by
+        # the method, its size sliders sized on the image; Apply Method to
+        # Preview counts it again by the method as it stands.
+        from qt.commit_box import CommitBox
+        from qt.fitted_image import qimage_of
+
+        files.next.append(str(slices[0]))
+        _press(counting, 'Load Image')
+        loaded_preview = counting.preview.image
+        preview_size = (
+            None if loaded_preview is None else [loaded_preview.width(), loaded_preview.height()]
+        )
+        source = session.post_processing.read_cell_count_image(slices[0])
+        image_scale = session.post_processing.cell_count_size_scale(
+            counting.method, shape=source.pixels.shape, pixel_size_um=source.pixel_size_um
+        )
+        # The area's high handle dragged halfway bounds the area at the size the
+        # image's scale puts there, not the size with no image; then back to no bound.
+        half = area.maximum() // 2
+        drag(area, area.maximum(), half)
+        area_on_image = [
+            counting.method.filters.area_um2.max,
+            image_scale.area.size_at((0, half))[1],
+            session.post_processing.cell_count_size_scale(counting.method).area.size_at((0, half))[
+                1
+            ],
+        ]
+        drag(area, half, area.maximum())
+        expected_preview = session.post_processing.preview_cell_count(
+            source, dataclasses.replace(counting.method, threshold_pct=5)
+        ).image
+        counting._threshold.setValue(5)
+        counting._threshold.set_by_hand.emit()  # as a person lets go of it
+        unchanged_by_threshold = counting.preview.image == loaded_preview
+        _press(counting, 'Apply Method to Preview')
+        reapplied = counting.preview.image == qimage_of(expected_preview)
+        counting._threshold.setValue(35)
+        counting._threshold.set_by_hand.emit()
+
+        # The Pixel Ratio box: a typed number is the method's scale; words that
+        # spell none are refused and the box shows the method's again; blank is
+        # each image's own scale.
+        scale_box = counting.findChildren(CommitBox)[0]
+
+        def type_scale(text: str) -> None:
+            scale_box.setFocus()
+            scale_box.selectAll()
+            QTest.keyClicks(scale_box, text)
+            QTest.keyClick(scale_box, Qt.Key.Key_Return)
+
+        type_scale('4')
+        typed_scale = counting.method.pixels_per_um
+        type_scale('four')
+        refused_scale = [counting.method.pixels_per_um, scale_box.text()]
+        scale_box.setFocus()
+        scale_box.selectAll()
+        QTest.keyClick(scale_box, Qt.Key.Key_Delete)
+        QTest.keyClick(scale_box, Qt.Key.Key_Return)
+        blank_scale = counting.method.pixels_per_um
+
         # Object Plotting, opened by Plot: the count's results loaded through
         # its button, an axis picked on each picker, a trendline, a title
         # typed and committed, then the graph saved as a PNG.
@@ -466,6 +527,13 @@ def main() -> None:
                     if results.exists()
                     else None,
                     'last_save_folder': last_save_after_count,
+                    'preview_size': preview_size,
+                    'area_on_image': area_on_image,
+                    'unchanged_by_threshold': unchanged_by_threshold,
+                    'reapplied': reapplied,
+                    'typed_scale': typed_scale,
+                    'refused_scale': refused_scale,
+                    'blank_scale': blank_scale,
                     'live_folder': session.setting('live_folder'),
                     'cancelled_idle': cancelled_idle,
                     'folders_asked': folders.asked,
