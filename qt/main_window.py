@@ -76,7 +76,7 @@ CAMERA_FOLLOW_TICK_S = 1.0
 
 def work_title(work: tuple[WorkItem, ...], hold: tuple[str, float] | None) -> str:
     """What the session is doing, then the named hold with its seconds counting down; empty for nothing."""
-    pieces = [work_item_text(item) for item in work]
+    pieces = [item.text for item in work]
     if hold is not None:
         label, left_s = hold
         pieces.append(f'Showing {label} ({left_s:.1f}s)')
@@ -89,20 +89,6 @@ def work_stage(work: tuple[WorkItem, ...], hold: tuple[str, float] | None) -> st
     if hold is not None:
         names.append(f'Showing {hold[0]}')
     return ' | '.join(names) or None
-
-
-def work_item_text(item: WorkItem) -> str:
-    """One piece of the session's live work as the status line says it, figures unpadded."""
-    if item.elapsed_s is not None:
-        elapsed = f'{item.elapsed_s:.1f}'
-        if item.total_s is not None:
-            return f'{item.name} ({elapsed}s of {item.total_s:.0f}s)'
-        return f'{item.name} ({elapsed}s)'
-    if item.progress_pct is not None:
-        return f'{item.name} ({item.progress_pct:.0f}%)'
-    if item.left is not None:
-        return f'{item.name} ({item.left} left)'
-    return item.name
 
 
 # Bring-up's panel in the middle of the window, Kivy's: the splash, the bar and the step.

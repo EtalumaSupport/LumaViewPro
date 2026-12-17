@@ -49,7 +49,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.server import ServedBeside
 from qt.live_view import GL_VERSION_NEEDED
 from qt.dispatch import LoopExceptionHandler, UiHoldWatch, advance_input, install_ui_dispatcher
-from qt.main_window import MainWindow, work_item_text
+from qt.main_window import MainWindow
 from qt import questions
 from qt.notifications import OutcomePresenter
 from qt.progress_dialog import hold_the_window
@@ -400,7 +400,7 @@ class QtHost:
         if work:
             told.append(
                 'LumaViewPro is still doing:\n'
-                + '\n'.join(f'- {work_item_text(item)}' for item in work)
+                + '\n'.join(f'- {item.text}' for item in work)
                 + '\n\nExiting stops a running protocol or recording, keeping what it '
                 'captured, and lets the rest finish before LumaViewPro closes.'
             )
@@ -508,8 +508,7 @@ class QtHost:
             if not self._close_request.done():
                 work = session.live_work.work
                 words = (
-                    'Finishing before LumaViewPro closes:\n'
-                    + '\n'.join(work_item_text(item) for item in work)
+                    'Finishing before LumaViewPro closes:\n' + '\n'.join(item.text for item in work)
                     if work
                     else 'Closing LumaViewPro...'
                 )
