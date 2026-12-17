@@ -3449,9 +3449,9 @@ class VideoFramesDroppedError(Fault, CaptureError):
             left out.
         frames_skipped: Frames skipped because this PC could not save frames as
             fast as the camera sent them.
-        frames_lost_at_camera: Frames the camera sent that never reached the
-            recording; None for a camera that numbers no frames, whose
-            losses are not known.
+        frames_lost_at_camera: Frames the camera sent from the recording's
+            start on that never reached the recording; None for a camera
+            that numbers no frames, whose losses are not known.
         lost_in: A manual recording, one protocol video step, or every video
             step of a protocol run together.
 

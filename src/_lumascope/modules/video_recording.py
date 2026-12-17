@@ -385,8 +385,9 @@ class FrameLosses:
             left out.
         frames_skipped: Frames skipped because frames waited to be saved while the
             PC's memory ran short.
-        frames_lost_at_camera: Frames the camera numbered that never reached the
-            recording; None when no recording's camera numbers its frames.
+        frames_lost_at_camera: Frames the camera numbered from the recording's
+            start on that never reached the recording; None when no
+            recording's camera numbers its frames.
     """
 
     failed_writes: tuple[tuple[str, str], ...] = ()
@@ -446,9 +447,10 @@ class RecordingResult:
         frames_skipped: Frames the selector kept a slot for and the
             recording skipped, because frames waited beyond its writers while
             the PC's memory left was under the margin.
-        frames_lost_at_camera: Frames the camera numbered that never reached
-            the recording, from the gaps in its ``FrameID``; None for a
-            camera that numbers none, whose losses are not known.
+        frames_lost_at_camera: Frames the camera numbered from the
+            recording's start on that never reached the recording, from the
+            gaps in its ``FrameID``; None for a camera that numbers none,
+            whose losses are not known.
         writer_failure: What escaped the writer lane and killed it, or
             None; ``aborted`` is read from it, so the two cannot disagree.
         write_refused: The refusal of the second frame in a row whose write
@@ -892,7 +894,10 @@ class VideoRecordingEngine:
 
         A gap in the frames' ``FrameID`` is counted as frames the camera
         sent that never reached the recording, before the cadence
-        selects, so a frame it passes over is no loss.
+        selects, so a frame it passes over is no loss. Only frames taken
+        from the start on are counted: one taken before it and delivered
+        after is outside the recording, as the cadence keeps it, and so
+        is a frame lost among those.
 
         ``fact`` is required, with no default, so a caller that records
         frames cannot forget to say what was true when this one arrived;
@@ -919,7 +924,9 @@ class VideoRecordingEngine:
             if config.fps is None and timestamp_s - take.start_ts >= config.duration_s:
                 self._close_selection_locked(take, RecordingEndReason.DURATION_ELAPSED)
                 return
-            self._count_camera_frame_locked(take, chunks)
+            self._count_camera_frame_locked(
+                take, chunks, taken_from_start=timestamp_s >= take.start_ts
+            )
             if not take.selector.slot_open(timestamp_s):
                 return
             take.selector.reserve(timestamp_s)
@@ -963,7 +970,9 @@ class VideoRecordingEngine:
         never offered to the selector; it is counted, so the result and the
         manifest say how many the camera sent that way. Its ``chunks`` are
         the frame's camera chunk metadata (or None): it reached the
-        recording, so its ``FrameID`` is no gap.
+        recording, so its ``FrameID`` is no gap. Having no time, it cannot
+        be judged before or after the start, so its ``FrameID`` is counted
+        only once a frame taken from the start on has been.
         """
         take = self._take
         if take is None:
@@ -971,26 +980,39 @@ class VideoRecordingEngine:
         with self._lock:
             if not take.selection_closed.is_set():
                 take.frames_unstamped += 1
-                self._count_camera_frame_locked(take, chunks)
+                self._count_camera_frame_locked(
+                    take, chunks, taken_from_start=take.last_frame_id is not None
+                )
 
     def _count_camera_frame_locked(
-        self, take: _Take, chunks: Mapping[str, int | float] | None
+        self,
+        take: _Take,
+        chunks: Mapping[str, int | float] | None,
+        *,
+        taken_from_start: bool,
     ) -> None:
         """Count the camera's frames this delivered frame's ``FrameID`` skipped over.
 
-        A camera that states no ``FrameID`` leaves the count None. A number
-        that does not increase is the camera's numbering restarting: the
-        frames lost across it cannot be known, so the restart is logged and
+        A camera that states no ``FrameID`` leaves the count None. A
+        numbered frame taken before the start makes the count known (0)
+        and counts nothing: the gaps counted are among the frames taken
+        from the start on, the first of which anchors them. A number that
+        does not increase is the camera's numbering restarting: the frames
+        lost across it cannot be known, so the restart is logged and
         counting goes on from the new number.
         """
         frame_id = None if chunks is None else chunks.get('FrameID')
         if frame_id is None:
             return
+        if take.frames_lost_at_camera is None:
+            take.frames_lost_at_camera = 0
+        if not taken_from_start:
+            return
         frame_id = int(frame_id)
         last, take.last_frame_id = take.last_frame_id, frame_id
         if last is None:
-            take.frames_lost_at_camera = 0
-        elif frame_id > last:
+            return
+        if frame_id > last:
             take.frames_lost_at_camera += frame_id - last - 1
         else:
             logger.warning(
