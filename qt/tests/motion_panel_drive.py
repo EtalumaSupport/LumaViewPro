@@ -586,6 +586,25 @@ def main() -> None:
             settle()
             steps_at.append(tuple(editor.protocol.step_row(len(steps_at))[['X', 'Y']]))
         go_to_well(3, 2)
+
+        def ring_around(column: int, row: int) -> bool:
+            """The target ring's green on the well's edge, right of its center, a pixel either way."""
+            center = stage_map._fit(labware).to_pixel(*labware.well_position(column, row))
+            radius_px = labware.well_size_mm[0] / 2 * stage_map._fit(labware).scale_x
+            image = stage_map.grab().toImage()
+            ratio = image.devicePixelRatio()
+            pixels = (
+                image.pixelColor(
+                    round((center.x() + radius_px + d) * ratio), round(center.y() * ratio)
+                )
+                for d in (-1, 0, 1)
+            )
+            return any(p.green() > 200 and p.red() < 100 and p.blue() < 100 for p in pixels)
+
+        report['target_ring'] = {
+            'around_the_target': ring_around(3, 2),
+            'around_another_well': ring_around(1, 1),
+        }
         markers_off = [marker_at(*at) for at in steps_at]
         session.set_setting('show_step_locations', True)
         panel.redraw()

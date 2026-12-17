@@ -286,11 +286,13 @@ def test_find_focus_sweeps_from_the_floor_holds_autofocus_and_stops_on_a_second_
 
 
 def test_the_plate_map_is_kivys_marks_the_steps_and_a_right_click_goes_to_the_nearest():
-    """Kivy's map: two thirds as tall as wide; yellow crosses at the protocol's steps with
+    """Kivy's map: two thirds as tall as wide; the green ring around the well the stage is going
+    to (RuntimeState.target_well) and no other; yellow crosses at the protocol's steps with
     show_step_locations on; a right click goes to the nearest step, or nowhere with none placed."""
     report, _errors = _drive('LS850')
     width, height = report['map_size']
     assert height == pytest.approx(width * 2 / 3, abs=1)
+    assert report['target_ring'] == {'around_the_target': True, 'around_another_well': False}
     steps = report['map_steps']
     assert len(steps['no_step_records']) == 1
     assert steps['no_step_records'][0][2].endswith('step=none')

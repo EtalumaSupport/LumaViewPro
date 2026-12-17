@@ -7,8 +7,9 @@ answer for that plate (``MotionAPI.plate_reach``), so the map holds no copy
 of the plate's mounting, the stage frame or the travel (with no stage to
 answer, the default travel's outline, as Kivy's); the crosshair is where X
 and Y are (``axis_positions``) and the ring is the well under where they are
-going (``target_positions``). The crosshair and the ring are drawn only
-while X and Y both know their position.
+going, the API's answer for the plate drawn (``RuntimeState.target_well``).
+The crosshair and the ring are drawn only while X and Y both know their
+position.
 
 With ``show_step_locations`` on, each placed step of the open protocol is a
 yellow cross, while the protocol is on the map's plate: its positions are in
@@ -23,7 +24,6 @@ notch) at the top left, as a person looks down at it.
 
 from __future__ import annotations
 
-import functools
 import dataclasses
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -33,6 +33,7 @@ from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPainterPath, QPaintEve
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from _lumascope.modules.common_utils import DEFAULT_STAGE_TRAVEL_UM
+from _lumascope.modules.lumascope_api.runtime_state import PlateWell
 from _lumascope.modules.scope_parts import Board
 
 if TYPE_CHECKING:
@@ -207,33 +208,29 @@ class StageMap(QWidget):
         scope = self._session.scope
         if not scope.capabilities.has_xy_stage:
             return
-        # Each read answers for itself; a position not known is None in
-        # both, so the None check is the whole gate.
+        # A position not known (before homing) is None: nothing is drawn.
         positions = scope.motion.axis_positions
-        targets = scope.motion.target_positions
         at = (positions['X'].position_um, positions['Y'].position_um)
-        going = (targets.get('X'), targets.get('Y'))
-        if None in at or None in going:
+        if None in at:
             return
         # One frame of reference for both, so the ring and the crosshair
         # agree: the plate drawn and the offset read once.
-        to_plate = functools.partial(
-            scope.runtime_state.stage_to_plate,
-            labware_id=labware.id,
-            stage_offset=scope.runtime_state.stage_offset,
-        )
-        target = to_plate(*going)
-        well = labware.well_index(target.x_mm, target.y_mm)
-        if well is not None:
+        stage_offset = scope.runtime_state.stage_offset
+        well = scope.runtime_state.target_well(
+            labware_id=labware.id, stage_offset=stage_offset
+        ).well
+        if isinstance(well, PlateWell):
             well_w_mm, well_h_mm = labware.well_size_mm
             painter.setPen(QPen(_TARGET_RING, 1.5))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawEllipse(
-                fit.to_pixel(*labware.well_position(*well)),
+                fit.to_pixel(*labware.well_position(well.column, well.row)),
                 well_w_mm / 2 * fit.scale_x,
                 well_h_mm / 2 * fit.scale_y,
             )
-        current = to_plate(*at)
+        current = scope.runtime_state.stage_to_plate(
+            *at, labware_id=labware.id, stage_offset=stage_offset
+        )
         center = fit.to_pixel(current.x_mm, current.y_mm)
         painter.setPen(QPen(_CROSSHAIR, 1.5))
         painter.drawLine(
