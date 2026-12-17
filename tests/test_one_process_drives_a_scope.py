@@ -9,7 +9,9 @@ where its hardware opens (``take_scope_lock``, from ``_init_minimal``),
 however it is built: refused with ``ScopeInUseError`` while another process
 holds it or another real scope in this process is open, with nothing
 opened; given back at the scope's ``disconnect()``, whatever that raised,
-or when its constructor raises. A simulated scope takes none.
+or when its constructor raises. A simulated scope takes none. A refusal for
+another process's take names that process (``held_by``, and the hosts'
+words, ``already_running``), so the person can find it and close it.
 
 Each holder is an installation of its own on a free port; another process
 is a subprocess holding the port.
@@ -32,7 +34,6 @@ from _lumascope.modules.exceptions import (
     ScopeInUseError,
 )
 from _lumascope.modules.lvp_lock import take_instance_lock
-from _lumascope.modules.path_utils import get_source_root
 from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings, installation_of_its_own
@@ -44,6 +45,7 @@ pytestmark = pytest.mark.xdist_group('installation_lock')
 
 # Binds the port it is given and holds it until its stdin closes; says
 # 'held', or 'taken' when a process outside the test already holds it.
+# Yielded with the holder's process id.
 _HOLD = (
     'import socket, sys\n'
     's = socket.socket()\n'
@@ -76,14 +78,14 @@ def _held_by_another_process(port: int):
     try:
         said = holder.stdout.readline().decode().strip()
         assert said in ('held', 'taken'), said
-        yield said
+        yield said, holder.pid
     finally:
         holder.stdin.close()
         holder.wait(timeout=10)
 
 
 def _another_process_can_take(port: int) -> bool:
-    with _held_by_another_process(port) as said:
+    with _held_by_another_process(port) as (said, _pid):
         return said == 'held'
 
 
@@ -107,7 +109,7 @@ def test_a_host_take_is_answered_none_while_another_process_holds_the_lock():
     taken.close()
 
 
-def test_every_real_scope_is_refused_while_another_process_holds_the_lock(no_hardware):
+def test_every_real_scope_is_refused_naming_the_other_process_that_holds_the_lock(no_hardware):
     port = _free_port()
     root = _installation_on(port)
     builds = {
@@ -118,26 +120,33 @@ def test_every_real_scope_is_refused_while_another_process_holds_the_lock(no_har
     }
     before = _scope_threads()
     answered = {}
-    with _held_by_another_process(port):
+    with _held_by_another_process(port) as (said, holder):
+        assert said == 'held'
         for name, build in builds.items():
             try:
                 build()
             except ScopeInUseError as refused:
-                answered[name] = refused.reason
+                answered[name] = (
+                    refused.reason,
+                    refused.held_by and refused.held_by.pid,
+                    f'process {holder}, ' in str(refused),
+                )
             else:
                 answered[name] = 'opened'
 
-    assert answered == dict.fromkeys(builds, 'scope_in_use')
+    assert answered == dict.fromkeys(builds, ('scope_in_use', holder, True))
     assert _scope_threads() - before == set()
 
 
 def test_a_process_drives_one_real_scope(no_hardware):
     first = construct_scope(installation_path=installation_of_its_own())
     try:
-        with pytest.raises(ScopeInUseError):
+        with pytest.raises(ScopeInUseError) as refused:
             construct_scope(installation_path=installation_of_its_own())
     finally:
         first.disconnect()
+    # This process's own scope holds it: no other process to name.
+    assert refused.value.held_by is None
 
     second = construct_scope(installation_path=installation_of_its_own())
     second.disconnect()
@@ -292,13 +301,24 @@ def test_a_simulated_scope_takes_no_lock(no_hardware):
         scope.disconnect()
 
 
-def test_the_server_does_not_start_beside_a_holder(capsys, a_host_in_this_process):
-    from _lumascope.modules.app_config import get_lvp_lock_port
+def test_the_server_does_not_start_beside_a_holder_and_names_it(
+    monkeypatch, capsys, a_host_in_this_process
+):
+    import _lumascope.modules.path_utils
     from _lumascope.rest.headless import main
 
-    with _held_by_another_process(get_lvp_lock_port(get_source_root())):
+    port = _free_port()
+    root = _installation_on(port)
+    monkeypatch.setattr(_lumascope.modules.path_utils, 'get_source_root', lambda *_args: root)
+
+    with _held_by_another_process(port) as (said, holder):
+        assert said == 'held'
         assert main(['--simulate']) == 1
-    assert 'already running' in capsys.readouterr().err
+    # The holder's command line is its own, newlines and all.
+    assert capsys.readouterr().err.startswith(
+        'Another LumaViewPro or REST server is already running on this computer: '
+        f'process {holder}, '
+    )
 
 
 def test_the_server_prints_a_corrupt_current_json_exits_1_and_gives_the_lock_back(

@@ -372,11 +372,13 @@ print(session.objective_id, scope.runtime_state.pixel_size_um)
 A real scope is opened by one session at a time:
 while LumaViewPro, a REST server or another script drives the microscope, or
 another real scope is open in the same process, `create(..., simulate=False)`
-is refused `ScopeInUseError` (`'scope_in_use'`) with nothing opened. A
+is refused `ScopeInUseError` (`'scope_in_use'`) with nothing opened; its
+`held_by` names the other program holding the scope, its process id and
+command line, when one is found. A
 simulated scope takes no such lock. LumaViewPro and the REST server also run
 one at a time on a computer, simulated or not: a second one says another is
-already running and does not start ([Serving it](rest.md#serving-it) has
-the lock's port).
+already running, naming it the same way, and does not start
+([Serving it](rest.md#serving-it) has the lock's port).
 
 A computer drives one Lumascope: each board is the first of its kind the
 computer lists on USB, the camera too, and no member chooses among several.

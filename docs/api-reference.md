@@ -131,6 +131,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`GpuAdapter`](#GpuAdapter)
 - [`GraphOptions`](#GraphOptions)
 - [`GraphResult`](#GraphResult)
+- [`HoldingProcess`](#HoldingProcess)
 - [`HostReading`](#HostReading)
 - [`ImageStatistics`](#ImageStatistics)
 - [`InjectedFault`](#InjectedFault)
@@ -11740,6 +11741,19 @@ Whether this taking still holds the claim.
 False once it is released, and stays False: a later taking of the
 same claim is a different object.
 
+<a id="HoldingProcess"></a>
+## `lumascope.HoldingProcess`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`ScopeInUseError.held_by`](#ScopeInUseError.held_by).
+
+Another program on this computer holding the installation's instance lock.
+
+**Fields**
+
+- <a id="HoldingProcess.command"></a>`command`: `str` -- Its command line, its words joined by spaces; its program's name when the command line cannot be read.
+- <a id="HoldingProcess.pid"></a>`pid`: `int` -- Its process id.
+
 <a id="HostReading"></a>
 ## `lumascope.HostReading`
 
@@ -17331,6 +17345,10 @@ opened: the whole scope is refused.
 **Attributes**
 
 - `reason`: `'scope_in_use'`.
+
+**Fields**
+
+- <a id="ScopeInUseError.held_by"></a>`held_by`: `HoldingProcess | None` -- The other process holding the lock, named in the message too; None when it is this process's other real scope, or when no process could be found holding it.
 
 Reason `scope_in_use`: cause state, REST 409.
 

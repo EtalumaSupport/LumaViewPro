@@ -1340,6 +1340,25 @@ class InstallationFileError(Fault, Exception):
         self.file_path = file_path
 
 
+@api_fields('pid', 'command')
+@dataclass(frozen=True)
+class HoldingProcess:
+    """Another program on this computer holding the installation's instance lock.
+
+    Attributes:
+        pid: Its process id.
+        command: Its command line, its words joined by spaces; its program's
+            name when the command line cannot be read.
+    """
+
+    pid: int
+    command: str
+
+    def __str__(self) -> str:
+        return f'process {self.pid}, {self.command}'
+
+
+@api_fields('held_by')
 class ScopeInUseError(Refusal, Exception):
     """A real scope was asked for while another is driving the microscope.
 
@@ -1351,16 +1370,25 @@ class ScopeInUseError(Refusal, Exception):
 
     Attributes:
         reason: ``'scope_in_use'``.
+        held_by: The other process holding the lock, named in the message
+            too; None when it is this process's other real scope, or when no
+            process could be found holding it.
     """
+
+    held_by: HoldingProcess | None
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_in_use': RefusalCause.STATE}
     title = 'Microscope in Use'
 
-    def __init__(self):
+    def __init__(self, held_by: HoldingProcess | None = None):
+        driving = 'is driving it on this computer'
+        if held_by is not None:
+            driving += f': {held_by}'
         super().__init__(
             'The microscope was not opened, because another LumaViewPro, REST server '
-            'or script is driving it on this computer. Close that one and try again.'
+            f'or script {driving}. Close that one and try again.'
         )
+        self.held_by = held_by
 
 
 _LOGGING_CONFIGURATIONS = {

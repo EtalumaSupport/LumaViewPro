@@ -1,8 +1,15 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 
+import os
 import pathlib
 import socket
 import threading
+from typing import TYPE_CHECKING
+
+import psutil
+
+if TYPE_CHECKING:
+    from _lumascope.modules.exceptions import HoldingProcess
 
 
 class LvpLock:
@@ -159,8 +166,51 @@ def take_scope_lock(installation_path: str | pathlib.Path | None) -> InstanceLoc
 
     port = get_lvp_lock_port(installation_path)
     with _record_lock:
-        taken = None if _scope_take is not None else _take(port)
-        if taken is None:
+        if _scope_take is not None:
             raise ScopeInUseError()
-        _scope_take = taken
-        return taken
+        taken = _take(port)
+        if taken is not None:
+            _scope_take = taken
+            return taken
+    raise ScopeInUseError(_holding_process(port))
+
+
+def already_running(installation_path: str | pathlib.Path | None) -> str:
+    """The words a host says when its take is refused (``take_instance_lock`` answered None).
+
+    The GUI's and the REST server's one sentence, naming the other process
+    when it is found holding the lock: a person told only that something
+    runs had to find it themselves to close it.
+    """
+    from _lumascope.modules.app_config import get_lvp_lock_port
+
+    holder = _holding_process(get_lvp_lock_port(installation_path))
+    named = '' if holder is None else f': {holder}'
+    return f'Another LumaViewPro or REST server is already running on this computer{named}.'
+
+
+def _holding_process(port: int) -> 'HoldingProcess | None':
+    """The other process bound to ``port`` on 127.0.0.1, read from its own sockets; None when none is found.
+
+    Read process by process: macOS refuses the system-wide socket table
+    (``psutil.net_connections``) without root, and a process's own sockets
+    are readable when it is the same user's, as a second launch's holder is.
+    A process whose sockets or command line cannot be read is passed over;
+    one that has exited since the refusal finds none.
+    """
+    from _lumascope.modules.exceptions import HoldingProcess
+
+    for process in psutil.process_iter():
+        if process.pid == os.getpid():
+            continue
+        try:
+            bound = any(
+                c.laddr and c.laddr.ip == '127.0.0.1' and c.laddr.port == port
+                for c in process.net_connections('tcp')
+            )
+            if bound:
+                command = ' '.join(process.cmdline()) or process.name()
+                return HoldingProcess(process.pid, command)
+        except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess):
+            continue
+    return None

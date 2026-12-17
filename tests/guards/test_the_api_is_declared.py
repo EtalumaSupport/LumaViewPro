@@ -1077,6 +1077,7 @@ OPEN_STRINGS: dict[str, str] = {
     'ArgumentRefusedError.member field': _MEMBER,
     'ArgumentRefusedError.labware_id field': _LABWARE,
     'ArgumentRefusedError.takes field': _PROSE,
+    'HoldingProcess.command field': _OS,
     'CompositeFailedError.merge_failure field': _REASON,
     'CompositeFailedError.run_ending field': _REASON,
     'ArgumentRefusedError.offered field': _OFFERED,

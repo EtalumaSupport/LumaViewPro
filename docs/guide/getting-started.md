@@ -161,8 +161,9 @@ LumaViewPro REST server: http://127.0.0.1:8000/api/v1 (127.0.0.1:8000, HTTP, thi
 It serves until you press Ctrl-C in its terminal, so leave that terminal
 open and run your client in another; the two macOS `objc[...]` lines of
 step 2 may come first. `Another LumaViewPro or REST server is already running on this
-computer.` means a LumaViewPro window or another server is still open:
-close it and start again. While the server runs,
+computer` means a LumaViewPro window or another server is still open, and
+names its process id and command line when it finds it: close it and start
+again. While the server runs,
 `http://127.0.0.1:8000`, or the address it printed, in a browser opens the
 reference of every route (`/docs`), and its Try it out sends a request.
 

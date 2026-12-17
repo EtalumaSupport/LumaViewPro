@@ -7002,10 +7002,10 @@ class TestWindowsBuildIsWindowed_559:
         line the beta tester saw left behind in the orphan terminal."""
         src = self._main_src()
         # Locate the lock-loser block by its sentinel _msg assignment.
-        msg_idx = src.find("_msg = 'Another instance of LVP may already be running")
+        msg_idx = src.find('_msg = lvp_lock.already_running(')
         assert msg_idx >= 0, (
-            'Could not find the lock-loser _msg literal -- test needs '
-            'updating if the message was reworded.'
+            'Could not find the lock-loser _msg assignment -- test needs '
+            'updating if the message is composed elsewhere.'
         )
         # The block ends at the `os._exit(1)` call below it. Slice
         # the block and assert no stderr print.

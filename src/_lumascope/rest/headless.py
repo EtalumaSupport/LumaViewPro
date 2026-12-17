@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         print(e, file=sys.stderr)
         return 1
     if instance_lock is None:
-        message = 'Another LumaViewPro or REST server is already running on this computer.'
+        message = lvp_lock.already_running(installation_path)
         logger.error(f'[REST     ] {message}')
         print(message, file=sys.stderr)
         return 1

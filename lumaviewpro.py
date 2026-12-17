@@ -135,7 +135,7 @@ if __name__ == '__main__':
     # tkinter is alive (used above for the Python-version dialog).
     _lvp_lock_singleton = lvp_lock.take_instance_lock(installation_path)
     if _lvp_lock_singleton is None:
-        _msg = 'Another instance of LVP may already be running. Exiting.'
+        _msg = lvp_lock.already_running(installation_path)
         logger.error(f'[LVP Lock ] {_msg}')
         # Previously also printed to stderr; on a windowed PyInstaller
         # build (console=False) that print is dropped silently and the
@@ -145,7 +145,7 @@ if __name__ == '__main__':
 
         _popup_failure = show_refusal(
             'LumaViewPro: already running',
-            'Another copy of LumaViewPro is already running.\n\n'
+            f'{_msg}\n\n'
             'This copy will now close. Switch to the existing window,\n'
             'or close the other instance first before launching again.',
         )
