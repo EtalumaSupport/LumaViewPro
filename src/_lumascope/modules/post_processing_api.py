@@ -381,10 +381,10 @@ class Video:
 
     Attributes:
         frame_rate_fps: The playback rate, a finite number of at least 1 or its
-            text; None plays a recording as it was recorded: each frame at
-            the time it was taken, so a lost frame is a gap, or evenly at its
-            measured rate when its first frame states no time; a protocol's
-            stills then play at 5 frames a second.
+            text; None, or text that is blank, plays a recording as it was
+            recorded: each frame at the time it was taken, so a lost frame is
+            a gap, or evenly at its measured rate when its first frame states
+            no time; a protocol's stills then play at 5 frames a second.
         timestamp_overlay: Whether each frame shows its time; shown unless
             the caller says not to, from every client alike.
     """
@@ -903,10 +903,11 @@ class PostProcessingAPI:
 
         Args:
             frame_rate_fps: The playback rate, a finite number of at least 1 or its
-                text; None plays a recording as it was recorded: each frame
-                at the time it was taken, so a lost frame is a gap, or evenly
-                at its measured rate when its first frame states no time; a
-                protocol's stills then play at 5 frames a second. A recording
+                text; None, or text that is blank, plays a recording as it
+                was recorded: each frame at the time it was taken, so a lost
+                frame is a gap, or evenly at its measured rate when its first
+                frame states no time; a protocol's stills then play at 5
+                frames a second. A recording
                 is a manual one or a protocol's video step saved as frames.
 
         Raises:
@@ -2213,7 +2214,11 @@ class PostProcessingAPI:
 
     @staticmethod
     def _playback_rate(frame_rate_fps: float | str | None) -> float | None:
-        if frame_rate_fps is None:
+        # A blank is nothing typed, which the refusal's words offer as the
+        # recording's own rate.
+        if frame_rate_fps is None or (
+            isinstance(frame_rate_fps, str) and not frame_rate_fps.strip()
+        ):
             return None
         try:
             rate = float(frame_rate_fps)

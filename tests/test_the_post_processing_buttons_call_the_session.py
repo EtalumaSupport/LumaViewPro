@@ -92,7 +92,7 @@ def test_composite_asks_with_the_folder_alone(session):
     session.post_processing.composite.assert_called_once_with('/data/c', on_progress=ANY)
 
 
-@pytest.mark.parametrize(('typed', 'asked'), [(' 12 ', '12'), ('', None), ('Auto', None)])
+@pytest.mark.parametrize(('typed', 'asked'), [(' 12 ', ' 12 '), ('', ''), (' Auto', None)])
 def test_video_hands_the_typed_rate_to_the_build_to_judge(session, typed, asked):
     panel = SimpleNamespace(
         ids={

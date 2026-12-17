@@ -220,6 +220,35 @@ def test_no_playback_rate_leaves_the_recordings_own_rate_to_the_build(
     assert seen['enable_timestamp_overlay'] is True
 
 
+def test_a_blank_playback_rate_is_no_rate_in_python_and_over_rest(session, monkeypatch, tmp_path):
+    """A rate typed as nothing (``''``, or only spaces) is no rate: the build
+    plays the recording at its own rate, as None does, where it was refused
+    as not a playback rate."""
+    from fastapi.testclient import TestClient
+
+    from _lumascope.modules.video_builder import VideoBuilder
+    from _lumascope.rest.app import build_app
+
+    seen = _spy_build(monkeypatch, VideoBuilder, 'build_from_folder')
+    rates = []
+    for blank in ('', '  '):
+        session.post_processing.video(tmp_path, frame_rate_fps=blank)
+        rates.append(seen.pop('frame_rate_fps'))
+    (tmp_path / 'frames').mkdir()
+    with TestClient(build_app(session)) as client:
+        answer = client.post(
+            '/api/v1/post_processing/start_build',
+            json={'folder': 'frames', 'video': {'frame_rate_fps': ' ', 'timestamp_overlay': True}},
+        ).json()
+        while answer.get('ended', True) is None:
+            answer = client.get(
+                f'/api/v1/jobs/{answer["id"]}', headers={'Prefer': 'wait=60'}
+            ).json()
+    rates.append(seen.pop('frame_rate_fps', answer))
+
+    assert rates == [None, None, None]
+
+
 def test_a_cell_count_takes_the_callers_method_channel_and_progress(session, monkeypatch, tmp_path):
     from _lumascope.modules.cell_count_method import CellCountMethod
     from _lumascope.modules.post_processing import PostProcessing
