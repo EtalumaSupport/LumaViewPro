@@ -266,6 +266,16 @@ _DEFAULT_MAX_NUM_BUFFER = 10
 # window applied it.
 _DEFAULT_MAX_TRANSFER_SIZE = 1024 * 1024  # 1 MB
 
+# FirewallTraversalInterval, written at connect on a GigE camera's stream
+# grabber: how often the host sends the packets that keep a firewall from
+# blocking the incoming stream (Basler stream-grabber-parameters, "Firewall
+# Traversal Interval": a packet every 10 s by default, 0 turns them off).
+# pypylon 26.10 starts the grabber at 0, where 26.4.1 and pylon Viewer ran
+# 10000; on Windows on the socket driver (any PC without Basler's matching
+# GigE filter driver) a dart GigE at 0 was lost seconds into its grab, and at
+# 10000 it streamed. Written, not inherited, so the next pin cannot move it.
+_GIGE_FIREWALL_TRAVERSAL_MS = 10000
+
 # Production grab strategy is LatestImageOnly -- frame_validity,
 # capture_still, and the auto-discard skip_frames floor all depend
 # on this strategy (see DAILY_LOG 2026-05-04). OneByOne delivers every
@@ -1680,7 +1690,8 @@ class PylonCamera(Camera):
     def init_camera_config(self) -> None:
         """Apply Etaluma's canonical camera configuration once on connect.
 
-        Loads the `Default` user set, sets pixel format to Mono8, sets
+        Loads the `Default` user set, sets a GigE camera's stream grabber
+        to keep its stream open (``_keep_the_gige_stream_open``), sets pixel format to Mono8, sets
         explicit gain (0 dB), sets the image orientation (`ReverseY` and
         `ReverseX`, ``orientation_owed``), enables validity
         chunks (B28-guarded), runs the auto-gain init defaults, and sets
@@ -1755,6 +1766,7 @@ class PylonCamera(Camera):
         steps = [
             ('the Default user set', load_default_user_set),
             ('free-run acquisition', free_run),
+            ('the GigE firewall traversal interval', self._keep_the_gige_stream_open),
             # Enable per-frame chunks for gain/exposure/identity/timestamp.
             # Must happen here -- ChunkModeActive is locked while grabbing
             # (genicam.AccessException). Settings persist across
@@ -1795,6 +1807,27 @@ class PylonCamera(Camera):
                 self._write_reverse,
             )
             self.config_not_applied = not_applied + self._apply_config_steps(steps_after)
+
+    def _keep_the_gige_stream_open(self) -> None:
+        """Write ``FirewallTraversalInterval`` on a GigE camera's stream grabber.
+
+        The value is ``_GIGE_FIREWALL_TRAVERSAL_MS``. A camera whose stream
+        grabber lacks the node (every USB camera, Basler's emulator) writes
+        nothing. The value before and after is logged, so a field log shows
+        what the SDK started the grabber at.
+
+        Raises:
+            CameraReadFailedError: The node's value could not be read.
+            CameraWriteFailedError: The camera did not take the value.
+            CameraNoAnswerError: The camera did not answer the write in time.
+        """
+        before = self._read_first_offered(('FirewallTraversalInterval',), 'stream')
+        if not self.write_node(
+            'FirewallTraversalInterval', _GIGE_FIREWALL_TRAVERSAL_MS, 'stream', if_present=True
+        ):
+            return
+        after = self._read_first_offered(('FirewallTraversalInterval',), 'stream')
+        _cam_log.info(f'[CAM Class ] FirewallTraversalInterval {before!r} -> {after!r}')
 
     def _stop_after_the_exposure(self) -> None:
         """Have every later stop finish the exposure in flight (``BslAcquisitionStopMode``).
