@@ -31,7 +31,7 @@ _REFUSED = TYPE_PREFIX + 'client_not_allowed'
 
 # Every route kind a client reaches: the versions, a read, a write, the
 # event stream, the live view, a file download, the description, the
-# interactive reference and the bare address that redirects to it.
+# interactive reference and the two addresses that redirect to it.
 _ROUTES = [
     ('GET', '/api'),
     ('GET', f'{PREFIX}/status'),
@@ -42,6 +42,7 @@ _ROUTES = [
     ('GET', f'{PREFIX}/openapi.json'),
     ('GET', '/docs'),
     ('GET', '/'),
+    ('GET', PREFIX),
 ]
 
 

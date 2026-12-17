@@ -444,11 +444,12 @@ def _add_reference_page(app: fastapi.FastAPI) -> None:
 
     So it works on a computer with no internet. Swagger UI's online
     validator is turned off: its badge is an image from validator.swagger.io.
-    The bare address, ``/``, redirects to it: it is the address a person
-    opens to see whether the server runs.
+    The bare address, ``/``, and the API's, ``/api/v1``, redirect to it:
+    they are the addresses a person opens to see whether the server runs,
+    the second the one the server's startup line prints.
     """
 
-    async def bare_address() -> fastapi.Response:
+    async def to_the_reference() -> fastapi.Response:
         return RedirectResponse('/docs')
 
     async def reference() -> fastapi.Response:
@@ -461,7 +462,8 @@ def _add_reference_page(app: fastapi.FastAPI) -> None:
             swagger_ui_parameters={'validatorUrl': None},
         )
 
-    app.add_api_route('/', bare_address, methods=['GET'], include_in_schema=False)
+    for address in ('/', PREFIX):
+        app.add_api_route(address, to_the_reference, methods=['GET'], include_in_schema=False)
     app.add_api_route('/docs', reference, methods=['GET'], include_in_schema=False)
     for name, media_type in _SWAGGER_UI_TYPES.items():
         app.add_api_route(

@@ -13,7 +13,7 @@ meets it. So:
    capability it carries -- a marked member, or the subscribe and
    unsubscribe pair the live view holds open -- or as the server's own
    (its versions, its events, its handles, its jobs, its reference page,
-   the files that page loads and the bare address that redirects to it),
+   the files that page loads and the two addresses that redirect to it),
    and its code reaches
    each member it is named with. A new hand-written route fails until it is
    named here.
@@ -66,7 +66,7 @@ _FRAME_SUBSCRIPTION = (
 _TRANSPORTS = {
     'build_app.<locals>.versions': _SERVER,
     '_add_reference_page.<locals>.reference': _SERVER,
-    '_add_reference_page.<locals>.bare_address': _SERVER,
+    '_add_reference_page.<locals>.to_the_reference': _SERVER,
     '_served_file.<locals>.file': _SERVER,
     '_add_file_route.<locals>.download': ((ScopeSession, 'live_folder_path', None),),
     '_add_upload_route.<locals>.upload': ((ScopeSession, 'put_live_folder_file', None),),
