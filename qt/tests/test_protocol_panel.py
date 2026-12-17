@@ -50,7 +50,7 @@ def _drive(installation) -> dict:
 def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
     """Add is refused with no channel acquiring and adds with BF; a refused duration and z-stack step are
     reported and the boxes show what is stored; Save writes the file and remembers it; Run One Scan saves a
-    frame per step, holds them on the live view and shows its outcome; Apply Z-Stacking stacks each step;
+    frame per step, holds them on the live view and shows its outcome, and counts its own files still being written after it; Apply Z-Stacking stacks each step;
     Run Full Protocol says Abort while it runs, counts its scans down under it, and its Stop aborts it; Load and New replace the protocol;
     a Delete after the Session's protocol is replaced, before the panel draws it, names no step and is refused.
     """
@@ -188,6 +188,12 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         # With Disable image saving ticked, a scan runs to its end and writes nothing (P57).
         assert report['unsaved_scan_status'] == 'completed'
         assert report['files_after_unsaved_scan'] == 2
+        # A scan whose saves are held counts its own files left after it ends,
+        # read from its run's progress, then names the writer stalled once a
+        # write is stuck, and is idle when they land.
+        assert report['draining_text'].startswith('Writing Files... (')
+        assert report['stalled_text'] == 'File writer stalled'
+        assert report['drained_text'] == 'Run One Scan'
         assert report['held_frames'] and all(
             held['channel'] == 'BF' for held in report['held_frames']
         )

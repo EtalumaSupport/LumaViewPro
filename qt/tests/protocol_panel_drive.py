@@ -305,6 +305,41 @@ def main() -> None:
         report['files_after_unsaved_scan'] = len(list(INSTALLATION.live_folder.rglob('*.tif*')))
         panel.disable_saving.click()
 
+        # A scan whose saves are held: once it ends, its button counts its own
+        # files still being written, then names the writer stalled once a write
+        # is stuck, and is idle again when they land.
+        import threading
+
+        from _lumascope.modules import protocol_image_writer, sequenced_capture_runner
+
+        release = threading.Event()
+        real_save = protocol_image_writer.save_image
+
+        def held_save(scope, **kwargs):
+            release.wait(60)
+            return real_save(scope, **kwargs)
+
+        protocol_image_writer.save_image = held_save
+        # The stall threshold, bound in the writer and in the run's progress.
+        stall_homes = (protocol_image_writer, sequenced_capture_runner)
+        real_stall_s = protocol_image_writer.WRITE_STALL_FATAL_S
+        try:
+            panel.runs.press('scan')
+            pump_until(lambda: 'Writing Files' in panel.runs._buttons['scan'].text(), 60)
+            report['draining_text'] = panel.runs._buttons['scan'].text()
+            # Any write in flight is stuck past a zero threshold.
+            for home in stall_homes:
+                home.WRITE_STALL_FATAL_S = 0.0
+            pump_until(lambda: panel.runs._buttons['scan'].text() == 'File writer stalled', 10)
+            report['stalled_text'] = panel.runs._buttons['scan'].text()
+        finally:
+            for home in stall_homes:
+                home.WRITE_STALL_FATAL_S = real_stall_s
+            release.set()
+            protocol_image_writer.save_image = real_save
+        pump_until(lambda: panel.runs._buttons['scan'].text() == 'Run One Scan', 60)
+        report['drained_text'] = panel.runs._buttons['scan'].text()
+
         # The stored z-stack (Objective Control's), then Apply Z-Stacking: each step becomes a stack of 3.
         session.set_setting('zstack.step_size_um', 10.0)
         session.set_setting('zstack.range_um', 20.0)

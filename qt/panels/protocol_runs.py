@@ -34,7 +34,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from _lumascope.lib.build_files import build_file
-from _lumascope.modules import gui_logger, gui_request, live_work, wall_time
+from _lumascope.modules import gui_logger, gui_request, wall_time
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.timedelta_formatter import strfdelta
 from qt.panels.held_frames import hold_brief
@@ -282,24 +282,24 @@ class ProtocolRuns(QWidget):
         if self._closed:
             return
         session = self.session
-        files = next(
-            (item for item in session.live_work.work if item.kind == live_work.WorkKind.RUN_FILES),
-            None,
-        )
         any_live = False
+        draining = False
         for look in _BUTTONS:
             button = self._buttons[look.trigger]
             run = self._started.get(look.trigger)
             held = session.held_by_other(run)
             running = _running_text(run, look)
+            progress = None if run is None else run.progress()
             if running is not None:
                 any_live = True
                 text = running
-            elif files is not None and run is not None and run.progress().is_last_run:
+            elif progress is not None and progress.files_left is not None:
+                # A finished run's own writes still going, read at each tick.
+                draining = True
                 text = (
                     'File writer stalled'
-                    if files.stuck_write is not None
-                    else f'Writing Files... ({files.left})'
+                    if progress.files_stuck_write is not None
+                    else f'Writing Files... ({progress.files_left})'
                 )
             else:
                 text = look.idle_text
@@ -313,7 +313,7 @@ class ProtocolRuns(QWidget):
             self.protocol_status.setText(status)
             self.protocol_status.setVisible(bool(status))
             gui_logger.display('RUN_STATUS_PROTOCOL', status)
-        self._keep_ticking(any_live or files is not None)
+        self._keep_ticking(any_live or draining)
 
     def _keep_ticking(self, wanted: bool) -> None:
         scheduler = self._panel.context.scheduler
