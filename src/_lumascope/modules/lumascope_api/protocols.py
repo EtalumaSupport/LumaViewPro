@@ -118,26 +118,33 @@ class TurretSlotQuestion:
         ``step_indexes`` counts from 0. The sentence says the protocol records
         no slot for them, or, when any of them is in
         ``reassigned_step_indexes``, that the slot they were made at now holds
-        another objective; it ends ``Which slot do these steps use?``. Read,
-        never stored; it crosses the wire as a field of its own, so every
-        window, a REST client's too, asks in the same words.
+        another objective; it ends asking which slot they use. One step is
+        spoken of as one (``Step 2 uses``), as is one slot. Read, never
+        stored; it crosses the wire as a field of its own, so every window, a
+        REST client's too, asks in the same words.
 
         Raises:
             Nothing.
         """
         which = ', '.join(str(index + 1) for index in self.step_indexes)
-        slots = ' and '.join(str(slot) for slot in self.choices)
+        *rest, last = (str(slot) for slot in self.choices)
+        slots = f'slots {", ".join(rest)} and {last}' if rest else f'slot {last}'
+        if len(self.step_indexes) == 1:
+            steps, use, they_were, these = f'Step {which}', 'uses', 'it was', 'does this step'
+        else:
+            steps, use = f'Steps {which}', 'use'
+            they_were, these = 'some of them were', 'do these steps'
         if self.reassigned_step_indexes:
             first = (
-                f'Steps {which} use {self.objective_id}. The turret slot some of them were '
-                f'made at now holds another objective; {self.objective_id} is in slot {slots}.'
+                f'{steps} {use} {self.objective_id}. The turret slot {they_were} made at now '
+                f'holds another objective; {self.objective_id} is in {slots}.'
             )
         else:
             first = (
-                f'Steps {which} use {self.objective_id}, which is in turret slots {slots}, '
-                'and this protocol does not record which.'
+                f'{steps} {use} {self.objective_id}, which is in turret {slots}, and this '
+                'protocol does not record which.'
             )
-        return f'{first}\nWhich slot do these steps use?'
+        return f'{first}\nWhich slot {these} use?'
 
 
 def _plate_location_axes(position: PlateLocation, argument: str) -> dict[str, float | None]:

@@ -288,6 +288,24 @@ def test_a_questions_words_number_its_steps_from_one_and_say_why_it_is_asked():
     ]
 
 
+def test_a_question_about_one_step_or_three_slots_reads_as_a_person_says_it():
+    """One step is ``Step 2 uses`` and asked of as ``this step``; three slots
+    are ``slots 1, 2 and 4``."""
+    unrecorded = TurretSlotQuestion(
+        objective_id=DOUBLED, step_indexes=(1,), reassigned_step_indexes=(), choices=(1, 2, 4)
+    )
+    reassigned = TurretSlotQuestion(
+        objective_id=DOUBLED, step_indexes=(1,), reassigned_step_indexes=(1,), choices=(3,)
+    )
+
+    assert [unrecorded.message, reassigned.message] == [
+        'Step 2 uses 10x Oly, which is in turret slots 1, 2 and 4, and this protocol does not '
+        'record which.\nWhich slot does this step use?',
+        'Step 2 uses 10x Oly. The turret slot it was made at now holds another objective; '
+        '10x Oly is in slot 3.\nWhich slot does this step use?',
+    ]
+
+
 def test_pointing_steps_at_a_slot_is_refused_on_a_scope_with_no_turret(tmp_path):
     # Stored slots that hold the objective, kept from a turreted model: the
     # scope fact is said before the slot is judged against them.

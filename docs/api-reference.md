@@ -14078,9 +14078,10 @@ The steps are numbered from 1, as a person counts them, where
 `step_indexes` counts from 0. The sentence says the protocol records
 no slot for them, or, when any of them is in
 `reassigned_step_indexes`, that the slot they were made at now holds
-another objective; it ends `Which slot do these steps use?`. Read,
-never stored; it crosses the wire as a field of its own, so every
-window, a REST client's too, asks in the same words.
+another objective; it ends asking which slot they use. One step is
+spoken of as one (`Step 2 uses`), as is one slot. Read, never
+stored; it crosses the wire as a field of its own, so every window, a
+REST client's too, asks in the same words.
 
 <a id="TurretStatus"></a>
 ## `lumascope.TurretStatus`
