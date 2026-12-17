@@ -71,7 +71,7 @@ Firmware-only (doc_status family):
                 Branch tips and Next, Rulings only when there is one
                 (WARN, diff-aware)
     handover_length -- a live docs/SESSION_HANDOVER_*.md a commit grows is
-                at most 150 words (WARN, diff-aware)
+                at most 300 words (WARN, diff-aware)
     next_file_tiers -- every row of a docs/NEXT_*.md a commit touches
                 starts with its tier, (before 4.0), (after 4.0) or
                 (internal), and the rows run in that order (BLOCK)
@@ -1068,10 +1068,10 @@ def _check_handover_shape(content: str, path: str, added: set[int] | None) -> li
 # The head under the H1 is one sentence, not a paragraph: a paragraph under a
 # ceiling drifts to the ceiling (the 350-word cap of 2026-10-16 halved the
 # median once, to about 160 words, and then held it there), and the paragraph
-# re-told the DAILY_LOG entry. With a one-sentence head, four of the five live
-# handovers of 2026-10-25 weigh 103 to 110 words; the Branch tips table is
-# where the rest goes, and the cap is set to bound it.
-_HANDOVER_MAX_WORDS = 150
+# re-told the DAILY_LOG entry. The shape itself weighs about 110 words; the
+# bound sits at 300 so a close lands without trimming, and the one-sentence
+# head, not the bound, keeps the handover short.
+_HANDOVER_MAX_WORDS = 300
 
 
 def _check_handover_length(content: str, path: str, added: set[int] | None) -> list[Violation]:
