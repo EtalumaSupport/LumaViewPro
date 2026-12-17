@@ -189,7 +189,9 @@ A motor board on the 5.0 firmware drives the unit's fans: the on/off fan,
 `scope.capabilities.fans` names the ones fitted (`Fan.ON_OFF`, `Fan.PWM`);
 it is empty on every earlier firmware, and None when the board would not
 state its fans. `read_fans()` answers what each is doing now and the
-tachometer's count, during a run or a home as well. `set_on_off_fan(speed)`
+tachometer's count, during a run or a home as well. Both fans pulse one
+tachometer line: with both fitted (`capabilities.tachometer_shared`) the
+count is neither fan's speed, and says only whether pulses arrive. `set_on_off_fan(speed)`
 and `set_pwm_fan_pct(pct)` set a fan and store the choice, which every
 bring-up sets again; `on_off_fan` and `pwm_fan_pct` read the stored choice,
 None when the fan runs as the board started it. A fan the unit lacks is

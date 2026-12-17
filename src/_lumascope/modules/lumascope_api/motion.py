@@ -380,8 +380,9 @@ class FanState:
             none.
         pwm_fan_pct: The PWM fan's percent; None when the unit has none.
         tachometer_rpm: The speed counted on the tachometer line over the
-            board's last second. Both fans pulse the one line, so with both
-            fitted it is their pulses together; 0 for a fan with no
+            board's last second. Both fans pulse the one line, and with both
+            turning their pulses merge, so the count is neither fan's speed
+            (``capabilities.tachometer_shared``); 0 for a fan with no
             tachometer wire as for one stopped. None when no fan is fitted.
     """
 

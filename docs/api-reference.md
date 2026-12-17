@@ -11322,7 +11322,7 @@ The motor board's fans as the board states them when asked.
 
 - <a id="FanState.on_off_fan"></a>`on_off_fan`: `FanSpeed | None` -- What the on/off fan is set to; None when the unit has none.
 - <a id="FanState.pwm_fan_pct"></a>`pwm_fan_pct`: `int | None` -- The PWM fan's percent; None when the unit has none.
-- <a id="FanState.tachometer_rpm"></a>`tachometer_rpm`: `int | None` -- The speed counted on the tachometer line over the board's last second. Both fans pulse the one line, so with both fitted it is their pulses together; 0 for a fan with no tachometer wire as for one stopped. None when no fan is fitted.
+- <a id="FanState.tachometer_rpm"></a>`tachometer_rpm`: `int | None` -- The speed counted on the tachometer line over the board's last second. Both fans pulse the one line, and with both turning their pulses merge, so the count is neither fan's speed (`capabilities.tachometer_shared`); 0 for a fan with no tachometer wire as for one stopped. None when no fan is fitted.
 
 <a id="FieldOfView"></a>
 ## `lumascope.FieldOfView`
@@ -13146,6 +13146,10 @@ own answer, probed from its boards and camera at bring-up, or the
 declared model's where a board did not answer. A collection is a
 tuple.
 
+| Member | Summary |
+|---|---|
+| [`tachometer_shared`](#ScopeCapabilities.tachometer_shared) | True when both fans are fitted, so the tachometer's count is neither fan's speed. |
+
 **Fields**
 
 - <a id="ScopeCapabilities.axes"></a>`axes`: `tuple[Axis, ...]` -- The axes this scope has: `('Z',)` for an LS820, `('X', 'Y', 'Z')` for an LS850, `('X', 'Y', 'Z', 'T')` for an LS850T, `()` with no motor board (an LS460, LS560 or LS620).
@@ -13180,6 +13184,25 @@ tuple.
 - <a id="ScopeCapabilities.max_led_ma"></a>`max_led_ma`: `int | None` -- The most current, in mA, the connected LED board drives a channel at; None when the scope came up without its LED board.
 - <a id="ScopeCapabilities.max_led_total_ma"></a>`max_led_total_ma`: `int | None` -- The most current, in mA, the connected LED board drives across all its channels at once; None for a board with no such limit, and when the scope came up without its LED board. A light that would pass it is refused (`'led_total_exceeded'`).
 - <a id="ScopeCapabilities.sensor_pitch_um"></a>`sensor_pitch_um`: `float | None` -- The camera sensor's pixel pitch in um, from the motor board's optics configuration, else the installation's model entry (a Classic), else the camera's own pitch; None when none says, and then the scope measures nothing (field of view, scale bar, plate coordinates). Never a default: a guessed pixel size is written into every image and cannot be told from a measured one.
+
+<a id="ScopeCapabilities.tachometer_shared"></a>
+### `ScopeCapabilities.tachometer_shared`
+
+```python
+tachometer_shared: bool | None  # property
+```
+
+Marks: reads (changes nothing).  
+Raises nothing.
+
+True when both fans are fitted, so the tachometer's count is neither fan's speed.
+
+Both fan connectors pulse the board's one tachometer line. With both
+fans turning their pulses merge: on one unit the on/off fan read
+3240 rpm with the PWM fan at 0 %, and 2250 with it at 30 %, so the
+count is neither fan's speed nor their sum, and says only whether
+pulses arrive. False when one fan is fitted. None when none is, or
+the fans are not known (`fans`).
 
 <a id="ScopeModel"></a>
 ## `lumascope.ScopeModel`

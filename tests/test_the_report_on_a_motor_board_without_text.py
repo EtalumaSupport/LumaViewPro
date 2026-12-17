@@ -21,6 +21,7 @@ from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
 from _lumascope.lib.fans import FanSpeed
 from _lumascope.modules.exceptions import MissingPart
 from _lumascope.modules.lumascope_api.diagnostics import MotorCommandSet
+from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.tech_support_report import NO_MOTOR_TEXT, TechSupportReport
@@ -134,6 +135,30 @@ def test_a_5_0_boards_report_carries_every_section_its_firmware_answers(tmp_path
         assert row['actual_after'] == row['target_after'], (axis, row)
     latency = (out / 'hardware_checks' / 'serial_latency.txt').read_text()
     assert NO_MOTOR_TEXT in latency.split('--- Motor Controller')[1]
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_report_with_one_fan_does_not_say_the_tachometer_line_is_shared(tmp_path):
+    """With one fan fitted the count is the line's alone, so the report's
+    tachometer line carries no shared-line words."""
+    session = ScopeSession.create(
+        complete_settings(
+            live_folder=str(tmp_path / 'live'),
+            microscope='LS850',
+            simulator_tier='firmware',
+            simulator_firmware='5.0',
+        ),
+        simulate=True,
+        simulated_scope=SimulatedScope(motor_fan={'HiLo': 'fitted', 'PWM': 'none'}),
+    )
+    try:
+        out = _report(session, tmp_path)
+    finally:
+        session.shutdown()
+        session.scope.disconnect()
+
+    status = (out / 'firmware_info' / 'motor_status.txt').read_text()
+    assert '\n  PWM fan: not fitted\n  Tachometer: 0 rpm\n' in status, status
 
 
 @pytest.mark.slow

@@ -42,7 +42,7 @@ from _lumascope.drivers.null_motorboard import NullMotionBoard
 from _lumascope.drivers.protocols import DrivesFans
 from _lumascope.lib.fans import Fan
 from _lumascope.lvp_logger import logger
-from _lumascope.modules.api_surface import api_fields
+from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.frame_validity import FrameRule, FrameValidity, FrameValiditySource
 from _lumascope.modules.axes import Axis
 
@@ -528,6 +528,25 @@ class ScopeCapabilities:
     # the firmware's train keeps its edges to under a microsecond.
     # Unpublished, as stimulation is, until its re-add; the GUI reads it.
     has_firmware_stim: bool = False
+
+    @api
+    @property
+    def tachometer_shared(self) -> bool | None:
+        """True when both fans are fitted, so the tachometer's count is neither fan's speed.
+
+        Both fan connectors pulse the board's one tachometer line. With both
+        fans turning their pulses merge: on one unit the on/off fan read
+        3240 rpm with the PWM fan at 0 %, and 2250 with it at 30 %, so the
+        count is neither fan's speed nor their sum, and says only whether
+        pulses arrive. False when one fan is fitted. None when none is, or
+        the fans are not known (``fans``).
+
+        Raises:
+            Nothing.
+        """
+        if not self.fans:
+            return None
+        return len(self.fans) == len(Fan)
 
     @classmethod
     def from_drivers(

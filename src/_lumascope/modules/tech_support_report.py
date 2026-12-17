@@ -906,8 +906,12 @@ def _write_axis_section(f, heading: str, entries: dict, show=str) -> None:
         f.write(f'  {ax}: {show(value)}\n')
 
 
-def _write_fans(f, reading: object) -> None:
-    """Write the fans as the board stated them, or the one statement standing for them."""
+def _write_fans(f, reading: object, tachometer_shared: bool | None) -> None:
+    """Write the fans as the board stated them, or the one statement standing for them.
+
+    *tachometer_shared* is the scope's ``capabilities.tachometer_shared``:
+    the count is then neither fan's speed, and the line says so.
+    """
     f.write('\nFans:\n')
     if isinstance(reading, _NotOnThisBoard):
         f.write(f'  {_statement(reading.sentence)}\n')
@@ -919,7 +923,7 @@ def _write_fans(f, reading: object) -> None:
     f.write(f'  On/off fan: {"not fitted" if on_off is None else on_off}\n')
     f.write(f'  PWM fan: {"not fitted" if percent is None else f"{percent} %"}\n')
     if reading.tachometer_rpm is not None:
-        shared = ' (the fans share one tachometer line)' if None not in (on_off, percent) else ''
+        shared = ' (the fans share one tachometer line)' if tachometer_shared else ''
         f.write(f'  Tachometer: {reading.tachometer_rpm} rpm{shared}\n')
 
 
@@ -1739,7 +1743,7 @@ class TechSupportReport:
                     f, 'Motor Positions', positions, lambda v: json.dumps(v, default=str)
                 )
                 _write_axis_section(f, '\nMotor Driver Status', drvstat, _driver_status)
-                _write_fans(f, fans)
+                _write_fans(f, fans, self.scope.capabilities.tachometer_shared)
 
         i2c = self.diag.get_i2c_scan()
         led_readings = self.diag.get_led_readings()
@@ -1786,7 +1790,7 @@ class TechSupportReport:
                 f.write('Motor Positions: not read.\n')
                 f.write(skipped)
                 _write_axis_section(f, '\nMotor Driver Status', drvstat, _driver_status)
-                _write_fans(f, fans)
+                _write_fans(f, fans, self.scope.capabilities.tachometer_shared)
         with open(d / 'peripherals.txt', 'w', encoding='utf-8') as f:
             f.write('I2C Scan and LED Readings: not read.\n')
             f.write(skipped)

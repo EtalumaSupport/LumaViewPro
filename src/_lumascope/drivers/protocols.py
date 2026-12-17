@@ -198,8 +198,9 @@ class FansNow:
         on_off: What the on/off fan is set to; None when it is not fitted.
         pwm_pct: The PWM fan's percent; None when it is not fitted.
         tachometer_rpm: The speed the shared tachometer line counted over the board's
-            last second, both fans' pulses together; None when no fan is
-            fitted.
+            last second; None when no fan is fitted. With both fans turning
+            their pulses merge, and the count is neither fan's speed
+            (``ScopeCapabilities.tachometer_shared``).
     """
 
     on_off: FanSpeed | None

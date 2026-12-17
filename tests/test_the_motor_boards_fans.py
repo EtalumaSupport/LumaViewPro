@@ -10,6 +10,8 @@ firmware, whose unit file's ``Fan`` each test chooses. Nothing here has run
 on a board.
 """
 
+import dataclasses
+
 import pytest
 
 from _lumascope.lib.fans import Fan, FanSpeed
@@ -23,6 +25,7 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.wire_encoding import plain
 from tests.settings_fixtures import complete_settings
 from tests.test_a_run_needs_every_axis_position import COMPLETION_TIMEOUT
 
@@ -83,6 +86,33 @@ def test_each_fan_is_set_stored_and_read_back_and_answers_during_a_home(tmp_path
     during = motion.read_fans()
     homing.result(timeout=COMPLETION_TIMEOUT)
     assert (during.on_off_fan, during.pwm_fan_pct) == (FanSpeed.LOW, 40)
+
+
+@pytest.mark.firmware_tier
+def test_the_capabilities_say_the_tachometer_is_shared_only_when_both_fans_are_fitted(
+    tmp_path, closing
+):
+    """Both fans pulse one tachometer line, so with both fitted the count is
+    neither fan's speed; with one it is that line's count alone, and with
+    none, or the fans not known, there is no count to judge. A caller in
+    the process and one over the wire read the same answer."""
+    session = _session(tmp_path)
+    closing(session)
+    caps = session.scope.capabilities
+
+    assert caps.fans == (Fan.ON_OFF, Fan.PWM)
+    assert plain(caps)['tachometer_shared'] is True
+    shared = {
+        fans: dataclasses.replace(caps, fans=fans).tachometer_shared
+        for fans in ((Fan.ON_OFF, Fan.PWM), (Fan.ON_OFF,), (Fan.PWM,), (), None)
+    }
+    assert shared == {
+        (Fan.ON_OFF, Fan.PWM): True,
+        (Fan.ON_OFF,): False,
+        (Fan.PWM,): False,
+        (): None,
+        None: None,
+    }
 
 
 @pytest.mark.firmware_tier

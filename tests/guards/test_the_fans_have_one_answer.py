@@ -19,6 +19,8 @@ import ast
 from tests.ast_seams import Words, iter_package_modules, production_modules
 
 _CAPABILITIES = Words({'capabilities', 'caps'})
+# The owner itself, whose members derive from its own answer.
+_OWNER = 'src/_lumascope/modules/scope_capabilities.py'
 _RECORD_READERS = frozenset(
     {
         'src/_lumascope/modules/scope_capabilities.py',
@@ -46,7 +48,11 @@ def test_no_module_but_the_capabilities_answers_which_fans_the_unit_has():
         for node in ast.walk(tree)
         if isinstance(node, ast.Attribute)
         and (
-            (node.attr == 'fans' and _receiver(node) not in _CAPABILITIES)
+            (
+                node.attr == 'fans'
+                and _receiver(node) not in _CAPABILITIES
+                and not (rel_path == _OWNER and _receiver(node) == 'self')
+            )
             or (node.attr == 'fans_at_connect' and rel_path not in _RECORD_READERS)
         )
     ]

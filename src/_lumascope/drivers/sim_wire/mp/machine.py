@@ -115,7 +115,7 @@ class PWM:
 
 class Timer:
     # Timer callbacks never fire: the firmware uses them only for LEDs and the
-    # fan tachometer, which nothing reads back over the port.
+    # fan tachometer, so the simulated board's FAN always states rpm=0.
     PERIODIC = 1
     ONE_SHOT = 0
 
