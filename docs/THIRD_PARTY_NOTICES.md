@@ -121,16 +121,24 @@ These ship inside the application folder after PyInstaller builds the Windows in
 | IDS peak libraries (`ids_peak.dll`, `ids_peak_ipl.dll`, their GenICam libraries and TBB) | IDS license terms (proprietary); the open-source components' licenses as each wheel lists them | https://en.ids-imaging.com/ids-peak.html | Shipped inside the two ids-peak wheels, each collected whole. |
 | libusb-1.0 (`libusb-1.0.dll` / `.dylib` / `.so`) | LGPL-2.1-or-later | https://libusb.info/ | The USB library the Lumascope Classic (LS460, LS560, LS620, LS720) drivers run on, through pyusb and python-libusb1. libusb 1.0.30 modified by Etaluma, Inc. on 2026-11-25: libusb PR #1967 applied, which makes the Windows isochronous path report every transfer's end to its caller, and the build named `-etaluma.1`. Shipped in the application's `_lumascope/drivers/libusb_windows/` folder and loaded at run time, so it is user-replaceable per LGPL §6; its source is libusb's `v1.0.30` tag with the two patch files in the installation's `docs/licenses/` applied. |
 
+## Basler's USB camera driver, carried by the installer
+
+The Windows installer carries Basler's USB camera driver package, unmodified, as Basler ships it in its USB camera driver MSI, and adds it to Windows' driver store, redistributed with Basler's permission:
+
+| Component | License | Upstream |
+|---|---|---|
+| Basler USB camera driver (`plnu3v.inf`, `plnu3v.sys`, `plnu3v.cat`, `PylonUsbRes.dll`) | Proprietary (Basler EULA) | https://docs.baslerweb.com/pylon-software-suite |
+| Windows Driver Framework co-installer (`WdfCoInstaller01009.dll`), which the driver package installs with | Microsoft's, a redistributable of the Windows Driver Kit | https://learn.microsoft.com/windows-hardware/drivers/wdf/ |
+
 ## Installed by their own installers
 
-The camera vendors' USB drivers are installed by the vendors' own installers, each under its own EULA. The runtime libraries LumaViewPro calls are not installed this way: they ship inside the pypylon and ids-peak wheels, above.
+The IDS camera driver is installed by IDS's own installer, under its EULA. The runtime libraries LumaViewPro calls are not installed this way: they ship inside the pypylon and ids-peak wheels, above.
 
 | SDK | License | Upstream |
 |---|---|---|
-| Basler Pylon SDK | Proprietary (Basler EULA) | https://docs.baslerweb.com/pylon-software-suite |
 | IDS Peak SDK | Proprietary (IDS EULA) | https://en.ids-imaging.com/ids-peak.html |
 
-The Windows Bundle installer *chains* Basler's signed pylon USB camera driver MSI, and, when the build has it, the IDS peak runtime installer, run silently.
+The Windows Bundle installer *chains*, when the build has it, the IDS peak runtime installer, run silently.
 
 ---
 

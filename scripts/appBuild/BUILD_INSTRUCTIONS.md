@@ -14,12 +14,14 @@ one folder per build, named for the time it started.
 | Output | Purpose | Ship to customers? |
 |--------|---------|--------------------|
 | `LumaViewPro-<version>.msi` | Standalone LumaViewPro installer. It has minimal install UI and installs the LVP application folder, Start Menu shortcut, Desktop shortcut, the user manual (`docs\LumaViewPro-Manual.pdf`) with its Desktop shortcut, environment variables, and app files. | Usually no. Use for internal testing, debugging, or cases where prerequisites are already handled separately. |
-| `LumaViewPro-<version>-setup.exe` | Main customer installer. This is the WiX Bundle with the full installer UI. It runs the LVP MSI and also chains the Basler Pylon USB driver installer and (when present) the IDS Peak runtime installer in one install flow. | Yes. This is the primary file to ship when building a release package. |
+| `LumaViewPro-<version>-setup.exe` | Main customer installer. This is the WiX Bundle with the full installer UI. It runs the VC++ redistributable and the LVP MSI, which adds the Basler USB camera driver and the Lumascope Classic's, and (when present) the IDS Peak runtime installer in one install flow. | Yes. This is the primary file to ship when building a release package. |
 | The build record: `build.log` (the console transcript), `pyinstaller_<version>_<time>.log` (PyInstaller's full DEBUG output: where every collected binary came from), `pip_freeze_<version>_<time>.txt` (every package and version the bundle was packed from), `pyinstaller_warn_*.txt` and `pyinstaller_*.toc` (what PyInstaller flagged, and what shipped) | What this build did, readable after the build's temporary folder is gone. The console shows PyInstaller at INFO and above; the DEBUG lines are in its log. | No. Keep it with the installer it describes. |
 
-The `-setup.exe` bundle is only created when both **required** dependencies
-are present: the Basler Pylon USB Camera Driver MSI and the Microsoft VC++
-Redistributable (`vc_redist.x64.exe` -- the app deliberately ships no
+Every build needs exactly one Basler USB camera driver MSI in
+`dependencies\` (it refuses to start with none or two): the build lays
+Basler's driver package out of it and the MSI carries that package. The
+`-setup.exe` bundle is only created when the Microsoft VC++ Redistributable
+is present (`vc_redist.x64.exe` -- the app deliberately ships no
 `msvcp140.dll` of its own, so the bundle must chain the redistributable).
 The optional dependency (IDS Peak) is silently skipped when its files are
 absent. The FX2 driver package is carried by every build, from the repo.
@@ -110,7 +112,7 @@ Layout when fully populated:
 ```text
 dependencies\
 |-- README.md                            # ships with the build script
-|-- pylon_USB_Camera_Driver.msi          # required for the bundle
+|-- pylon_USB_Camera_Driver.msi          # required for every build
 |-- vc_redist.x64.exe                    # required for the bundle
 |-- ids_peak_<version>.exe               # optional — IDS cameras
 `-- setup.iss                            # optional — paired with ids_peak EXE
@@ -120,7 +122,7 @@ dependencies\
 
 | File | Source | Notes |
 |------|--------|-------|
-| `pylon_USB_Camera_Driver.msi` | [baslerweb.com/en/downloads/software-downloads](https://www.baslerweb.com/en/downloads/software-downloads/) | Free MyBasler account required. Pick the standalone USB driver MSI (not the full Pylon SDK installer). |
+| `pylon_USB_Camera_Driver.msi` | [baslerweb.com/en/downloads/software-downloads](https://www.baslerweb.com/en/downloads/software-downloads/) | Free MyBasler account required. Pick the standalone USB driver MSI (not the full Pylon SDK installer). Only one may be here; its driver must be 11.4.0.1020 or later (the build refuses the older driver's three-part version). See "Basler USB Camera Driver" below. |
 | `vc_redist.x64.exe` | [aka.ms/vs/17/release/vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe) | Microsoft's latest VC++ x64 redistributable, no account needed. The build fails if its version is older than the newest VC runtime any bundled wheel carries (build.ps1 prints both in the CRT census). |
 | `ids_peak_<version>.exe` | [en.ids-imaging.com/download-peak.html](https://en.ids-imaging.com/download-peak.html) → Runtime variant | Free MyIDS account required. **The download is a package; extract it and use the inner `ids_peak_<version>.exe` (underscores). The hyphenated outer file cannot be driven silently.** Chaining IDS is not currently supported — see the IDS Peak section below before using these two rows. |
 | `setup.iss` | Generated locally, once per IDS Peak runtime version | Run the **inner** `ids_peak_<version>.exe /r`; it records your interactive choices into `%WINDIR%\setup.iss`. The choices matter — the USB3 Vision Transport Layer must be selected. See the IDS Peak section below. |
@@ -129,17 +131,15 @@ Keep a local mirror of every account-gated download (Pylon, IDS Peak) in
 your build artefact store. Do not depend on being logged into MyBasler /
 MyIDS at build time.
 
-#### Required for the standalone MSI
+#### Required for every build
 
-The standalone MSI builds from the LumaViewPro source alone -- no files in
-`dependencies\` are required for it.
+- `pylon_USB_Camera_Driver.msi`, exactly one `*pylon*USB*.msi`
 
 #### Required for the `-setup.exe` bundle
 
-- `pylon_USB_Camera_Driver.msi`
 - `vc_redist.x64.exe`
 
-If either is missing, the build still creates the standalone MSI but skips
+If it is missing, the build still creates the standalone MSI but skips
 the customer `-setup.exe` bundle.
 
 ### Optional Dependencies
@@ -278,6 +278,35 @@ signature each, and copies them to
 path under `src\`, for commit. It builds nothing, needs the same
 certificate as a signed build, and refuses one issued to anyone else.
 
+#### Basler USB Camera Driver
+
+The MSI carries Basler's USB camera driver package (`plnu3v.inf`, its
+WHQL-signed catalog `plnu3v.cat`, `plnu3v.sys`, `PylonUsbRes.dll` and
+Microsoft's `WdfCoInstaller01009.dll`), installs it to
+`<InstallFolder>\drivers\basler_usb\`, and adds it at install, upgrade and
+repair with `pnputil /add-driver <it>\plnu3v.inf /install`, run deferred as
+SYSTEM, before the Classic's and in a command of its own. Windows ranks it
+against any Basler driver on the PC: a newer one (Basler's pylon Suite)
+stays bound, an older one is replaced, and Repair puts back one removed in
+Device Manager. Uninstall leaves it, since other Basler software uses it.
+
+Basler ships the package only inside its driver MSI, which the bundle used
+to chain; that MSI kept one identity (4.4.0) whatever driver it carried,
+so no PC with the driver got a newer one, and its Repair failed when the
+PC's copy had been installed under another file name. So every build
+decompiles the one `*pylon*USB*.msi` in `dependencies\` with WiX
+(`wix msi decompile -x`), copies the package's files out under their
+installed names (`scripts\appBuild\config\basler_usb_driver.py lay-out`,
+from the MSI's `P_ExtractFilesList_x64`; Basler's `dpinst.exe` is left
+behind), and checks it as the Classic's is
+(`scripts\appBuild\config\driver_package.py check`); the receipt says
+`BaslerUsbDriver=in the MSI (DriverVer <it>)`. The package is not
+committed to the repo.
+
+To carry a newer driver, replace the MSI in `dependencies\` with Basler's
+newer standalone USB driver MSI and build; the printed `DriverVer` is the
+driver the installer carries.
+
 #### FX2 WinUSB Driver (Lumascope Classic: LS460 / LS560 / LS620 / LS720)
 
 Nothing to drop in. The driver package is signed once and committed:
@@ -288,7 +317,7 @@ both of the FX2's identities, `0x04B4:0x8613` (the bootloader) and
 `0x04B4:0xEA17` (the running firmware), named "Lumascope Classic
 (Bootloader)" and "Lumascope Classic" in Device Manager. Every build,
 signed or not, first checks that the INF is the one the catalog was signed
-over (`scripts\appBuild\config\fx2_driver_package.py check`; the test suite
+over (`scripts\appBuild\config\driver_package.py check`; the test suite
 runs the same check, so an edited INF fails on any platform before a
 build), then the MSI installs both to `<InstallFolder>\drivers\fx2\`; the
 receipt says `ClassicDriver=bundled (DriverVer <it>)`. Any change to the

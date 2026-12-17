@@ -9,19 +9,24 @@ treated as absent.
 every run. Read that block before walking away from a build; a missing
 dependency silently changes what gets produced.
 
-## Required for the MSI
+## Required for every build
 
-Nothing. The standalone MSI builds from LumaViewPro source alone.
+| File | Pattern matched | Source |
+|---|---|---|
+| `pylon_USB_Camera_Driver.msi` | `*pylon*USB*.msi`, exactly one | [Basler Pylon SDK](https://docs.baslerweb.com/pylon-software-suite) -- USB Camera Driver MSI only, driver 11.4.0.1020 or later |
+
+The build lays Basler's USB camera driver package out of this MSI and the
+LumaViewPro MSI installs it; the MSI itself is not chained. With none, or
+two, the build refuses to start. To carry a newer driver, replace it.
 
 ## Required for the Bundle installer (`-setup.exe`)
 
-**If either of these is missing, no bundle is built.** The MSI still builds
+**If this is missing, no bundle is built.** The MSI still builds
 and the run still exits 0, so a bundle-less build is easy to miss if you
 are not reading the dependency block.
 
 | File | Pattern matched | Source |
 |---|---|---|
-| `pylon_USB_Camera_Driver.msi` | `*pylon*USB*.msi` | [Basler Pylon SDK](https://docs.baslerweb.com/pylon-software-suite) -- USB Camera Driver MSI only |
 | `vc_redist.x64.exe` | `vc_redist.x64.exe` (exact) | Microsoft VC++ Redistributable, x64 |
 
 The redistributable is chained rather than bundled: the app deliberately
