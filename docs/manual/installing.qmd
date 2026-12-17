@@ -57,6 +57,7 @@ which opens this manual.
 
 LumaViewPro keeps your settings, protocols and logs in a folder in
 Documents named for the version, for example `Documents\LumaViewPro 4.0.0`.
+Where Windows keeps Documents in OneDrive, it is OneDrive's Documents.
 Each new version starts with a new folder and carries nothing over from the
 old one. To keep your settings, start the new version once so it creates
 its folder, close it, and copy `data\current.json` from the old folder into
@@ -115,6 +116,14 @@ Check, then restart LumaViewPro:
    and its barrel connector into **POWER INPUT 24V DC**.
 2. The USB cable is plugged in at both ends.
 3. The USB cable is in a USB3 port (@sec-usb2).
+
+### LumaViewPro says it's already running {#sec-already-running}
+
+Only one LumaViewPro, or one REST server, runs on a computer at a time. A
+second start shows "LumaViewPro: already running" and closes. Switch to
+the LumaViewPro window that's open, which may be behind another window, or
+close the other program, such as a REST server started from the source,
+and start LumaViewPro again.
 
 ### LumaViewPro doesn't open on Windows 11 {#sec-smart-app-control}
 

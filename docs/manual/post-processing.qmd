@@ -211,7 +211,8 @@ light from the sample. Measure on the images as taken.
   aren't included.
 
 Each copy is saved beside its source, named after it, as TIFF (OME-TIFF for an
-OME-TIFF source): `ZStack_Ex405_Z0_0000_enhanced.tiff`.
+OME-TIFF source): `ZStack_Ex405_Z0_0000_enhanced.tiff`, with a small
+`_enhanced.recipe.json` file beside it recording the steps applied.
 
 ## Counting and measuring objects {#sec-pp-objects}
 

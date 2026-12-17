@@ -13,6 +13,10 @@ automatically, at many positions or over time, use a protocol
   labware in the universal labware holder (@sec-labware-holders).
 - Make sure LumaViewPro knows which objective is in the light path
   (@sec-objective). It won't capture until it does.
+- On a Lumascope with a motorized XY stage, select your plate or slide in
+  the labware list of the [Protocol]{.guilabel} drawer
+  (@sec-protocol-labware). The plate map, and the well in each image's
+  name, are that labware's; as shipped it's the 96 well microplate.
 - Choose a destination folder with the toolbar's Destination folder
   button. Every image and video you take is saved inside it
   (@sec-image-files).

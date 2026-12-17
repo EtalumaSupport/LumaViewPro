@@ -20,6 +20,20 @@ in a channel's drawer.
 - **Bioluminescence**: the [Luminescence]{.channel} channel, on the Lumi microscope. It has no
   LED: the camera images the light the sample emits.
 
+Image file names and protocol steps name each channel by a short name:
+
+| Drawer | In file and step names |
+|---|---|
+| Brightfield, BF-Phase | `BF` |
+| Phase Contrast | `PC` |
+| Darkfield | `DF` |
+| 405 nm Excitation | `Ex405` |
+| 488 nm Excitation | `Ex488` |
+| 589 nm Excitation | `Ex589` |
+| Luminescence | `Lumi` |
+
+: Channels' short names {#tbl-channel-names tbl-colwidths="[50,50]"}
+
 ## Showing a channel {#sec-showing-a-channel}
 
 Click a channel's title to open its drawer and show that channel: the live
@@ -64,6 +78,12 @@ adds noise.
 [Exp (ms)]{.guilabel} is the exposure time, in milliseconds. Drag the
 slider, or type a value in the box and press Enter. A gain or exposure
 typed beyond the camera's limit is applied at that limit.
+
+The LED and exposure sliders cover the usual range: the LED to 50 mA on a
+transmitted channel, and the exposure to 50 ms in
+[Brightfield]{.channel}, 200 ms in [Phase Contrast]{.channel} and
+[Darkfield]{.channel}, and 1000 ms on a fluorescence channel. To go
+beyond, type the value; it can go up to the hardware's limit.
 
 Defaults: [Brightfield]{.channel} [1 dB]{.default setting="BF.gain_db"} and [2 ms]{.default setting="BF.exposure_ms"}; [Phase Contrast]{.channel}
 [1 dB]{.default setting="PC.gain_db"} and [5 ms]{.default setting="PC.exposure_ms"}; [Darkfield]{.channel} [1 dB]{.default setting="DF.gain_db"} and [30 ms]{.default setting="DF.exposure_ms"}; each fluorescence

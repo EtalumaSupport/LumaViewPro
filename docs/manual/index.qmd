@@ -60,19 +60,25 @@ There are two ways in:
 - **REST**, over HTTP from any language, MATLAB among them. An installed
   LumaViewPro serves it beside its window. To turn it on, close
   LumaViewPro, set `"enabled": true` under `"rest_api"` in `current.json`,
-  in the `data` folder of LumaViewPro's folder in your Documents, and start
-  LumaViewPro again. As shipped, it serves only programs on this computer.
+  in the `data` folder of LumaViewPro's folder in your Documents (for
+  example `Documents\LumaViewPro 4.0.0\data\current.json`), and start
+  LumaViewPro again. The file is there once LumaViewPro has started with
+  the microscope connected and been closed. As shipped, it serves only
+  programs on this computer. This is the way to use your program and the
+  window together.
   The REST server line in Advanced Settings (@sec-advanced-general) shows
   its address, or why it didn't start.
 - **Python**, in your program's own process: a script, a notebook, MATLAB
   calling Python, or a plugin that adds a tool to LumaViewPro. This needs
   LumaViewPro's source from GitHub, set up with its install script; the
-  installed app doesn't include it.
+  installed app doesn't include it. Close LumaViewPro first: one program
+  at a time drives the microscope.
 
 Your program doesn't need to know which Lumascope it's on: it asks the
 microscope what it has, such as a stage, a turret, or which channels. A
 simulator stands in for the microscope, so you can write and test your
-program with none attached.
+program with none attached; it runs from LumaViewPro's source, as the
+guide's Getting started shows.
 
 While a program has control, a banner across the live image names it and
 the window's controls are greyed out (@sec-live-image).

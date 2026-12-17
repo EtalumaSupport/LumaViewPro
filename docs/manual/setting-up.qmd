@@ -29,7 +29,7 @@ stage comes with the universal labware holder on its manual stage.
 The optional four-slide holder takes four microscope slides side by side,
 held by magnetic clamps (@fig-four-slide-holders). On a Lumascope with a
 motorized XY stage, select the "Four-Slide Holder" labware in
-LumaViewPro so the stage can move to each slide.
+LumaViewPro (@sec-protocol-labware) so the stage can move to each slide.
 
 ![The optional four-slide holders](images/four-slide-holders.jpg){#fig-four-slide-holders width=70%}
 

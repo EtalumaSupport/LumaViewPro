@@ -15,6 +15,9 @@ to the middle of its travel, and the focus rises to just above its lowest
 point. While this happens, "System Homing..." appears in the middle of the
 window. Wait for it to clear before you use the microscope.
 
+The first time, LumaViewPro then asks which objective is installed:
+select it and click [Confirm]{.guilabel} (@sec-objective).
+
 If the microscope isn't found, see @sec-not-found.
 
 ## What you see when it opens {#sec-window}

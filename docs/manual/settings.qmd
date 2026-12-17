@@ -42,8 +42,8 @@ objective's field of view.
 
 : Largest frame size by model {#tbl-max-frame tbl-colwidths="[30,70]"}
 
-The tiles of a tiled protocol are calculated from the frame size and
-binning in use when the protocol is created. Run the protocol with the same
+The tiles of a tiled protocol (@sec-protocol-tiling) are calculated from
+the frame size and binning in use when the protocol is created. Run the protocol with the same
 frame size and binning.
 
 [Field of View]{.guilabel} shows the width and height of the sample area
@@ -236,8 +236,20 @@ computer. Recordings and captures aren't affected.
 #### How long a captured image stays on screen {#sec-capture-shown}
 
 [Capture shown (s)]{.guilabel} is how many seconds a still or a composite
-stays on screen after you take it, before the live image comes back.
-Default: [2]{.default setting="capture_shown_s"}.
+stays on screen after you take it, before the live image comes back:
+[1 to 10]{.range setting="capture_shown_s"} whole seconds. Default: [2]{.default setting="capture_shown_s"}.
+
+#### The camera's low-noise mode
+
+*Cameras that offer it only.* [High Conversion Gain]{.guilabel} switches
+the sensor to its low-noise mode: lower read noise for dim and
+fluorescence imaging, at the cost of dynamic range.
+
+#### Smoothing stripes in the image
+
+*Cameras that offer it only.* [Line Noise Reduction]{.guilabel} turns on
+the camera's filter that smooths horizontal stripes from the sensor's
+readout.
 
 #### Stamping the time on each video frame
 

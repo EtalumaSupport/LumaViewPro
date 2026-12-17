@@ -1,5 +1,9 @@
 # Quick start: LS850 and LS820 {#sec-quick-start}
 
+An LS850T follows the LS850 steps, with one objective at each turret
+position (@sec-turret). A Lumi follows the LS820 steps, and images
+luminescence as @sec-image-lumi describes.
+
 From the box to a first time-lapse. Each step names the section of this
 manual that tells the rest.
 
@@ -26,7 +30,9 @@ manual that tells the rest.
    flasks and slides in the universal labware holder. **LS820:** in the
    universal labware holder on the stage, over the objective
    (@sec-labware-holders).
-2. **LS850:** move to the sample by clicking its spot on the plate map in
+2. **LS850:** select your plate in the labware list of the
+   [Protocol]{.guilabel} drawer (@sec-protocol-labware), then move to the
+   sample by clicking its spot on the plate map in
    [XY Stage Control]{.guilabel}. **LS820:** move the stage by hand.
 3. Open a channel's drawer in the right panel, for example
    [Brightfield]{.channel}, and turn on [Enable LED]{.guilabel}.
