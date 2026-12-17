@@ -1,10 +1,15 @@
 # MATLAB
 
-The API from MATLAB, over REST: the request helper, JSON both ways, jobs, the control session, problems, a run's events and files, and why Octave does not run it.
+The API from MATLAB, over REST or by calling LumaViewPro's Python in MATLAB: the two ways and which to choose, the request helper, JSON both ways, jobs, the control session, problems, a run's events and files, the live view, and why Octave does not run it.
 
-MATLAB calls LumaViewPro over REST, with MATLAB's own HTTP classes,
-`matlab.net.http` (R2016b and later). Every route, header and answer is
-[rest.md](rest.md)'s: this page is what a MATLAB program does with them.
+MATLAB reaches LumaViewPro one of two ways
+([Two ways, and which to choose](#two-ways-and-which-to-choose)). Over REST,
+it calls a LumaViewPro that is running, its window or its server, with
+MATLAB's own HTTP classes, `matlab.net.http` (R2016b and later); every
+route, header and answer is [rest.md](rest.md)'s, and most of this page is
+what a MATLAB program does with them. Or it calls the API's Python itself,
+in MATLAB ([Python in MATLAB](#python-in-matlab)), and the program is the
+scope's one host.
 Four examples do a task each, as their Python and `curl` forms do:
 [`first_still.m`](../api_examples/first_still.m),
 [`scan.m`](../api_examples/scan.m),
@@ -14,6 +19,19 @@ Four examples do a task each, as their Python and `curl` forms do:
 figure ([The live view](#the-live-view)). Each sends
 its requests through [`lvp.m`](../api_examples/lvp.m) beside it. How to run
 them on a simulated server is [their README](../api_examples/README.md).
+
+### Two ways, and which to choose
+
+- **Python in MATLAB**: the fewest lines and the fastest frames, for a
+  program on the computer the scope is plugged into, with LumaViewPro's
+  window closed. The program holds the scope while it runs, as LumaViewPro's
+  window does. A real scope is opened by one program at a time: while
+  LumaViewPro's window or a REST server has it, `create` is refused
+  `ScopeInUseError`, and while the program has it, they cannot open it
+  ([One session per scope](concepts.md#one-session-per-scope)).
+- **REST**: for a program beside LumaViewPro's open window, where the person
+  at the window and the program share the scope, or on another computer;
+  and for a program in any language, since the routes are the same for all.
 
 ### The request helper
 
@@ -164,6 +182,51 @@ end
 A JPEG is for the eye. A frame to measure, saved nowhere, is
 `POST /api/v1/still`, its record and pixels in one body
 ([The live view and files](rest.md#the-live-view-and-files)).
+
+### Python in MATLAB
+
+Not yet tried in MATLAB: the Python below runs on the simulator; how MATLAB
+carries it is MATLAB's own. MATLAB calls Python with `py.`
+([MATLAB's Python interface](https://www.mathworks.com/help/matlab/call-python-libraries.html)),
+and LumaViewPro's API is the Python package `lumascope`
+([python.md](python.md)), in the Python the install script set up (`venv`
+in the LumaViewPro folder). LumaViewPro 3's `py.lumascope_api.Lumascope()`
+is gone; its calls are the scope's members below.
+
+```matlab
+% Once a MATLAB session, before any py. call: LumaViewPro's Python, run in a
+% process of its own (venv\Scripts\python.exe on Windows).
+folder = '/path/to/LumaViewPro';  % the folder holding lumaviewpro.py
+pyenv(Version=fullfile(folder, 'venv', 'bin', 'python'), ExecutionMode='OutOfProcess');
+
+lumascope = py.importlib.import_module('lumascope');
+session = lumascope.ScopeSession.create( ...
+    lumascope.ScopeSession.load_user_settings(folder), installation_path=folder);
+session.startup_motion();          % homes, as LumaViewPro does at its start
+scope = session.scope;
+
+scope.illumination.led_on('BF', 50);   % a channel, at 50 mA
+scope.camera.set_exposure_ms(100);
+still = session.capture_still();       % the camera and the LEDs as they are
+imagesc(double(still.image)); axis image; colormap gray;
+scope.motion.move_z_by(10);            % focus up 10 um, back once it is there
+scope.illumination.led_off('BF');
+
+session.shutdown();                    % before MATLAB lets go of the scope
+```
+
+`session.capture_still()`, called again and again, is the live view here: a
+frame a call, saved nowhere, at the camera's own depth
+(`still.significant_bits`), with its record (`still.record`). What the scope
+was when it was taken, and the other members, are
+[python.md](python.md)'s and [outside-engines.md](outside-engines.md)'s:
+`led_on`, `set_exposure_ms` and `capture_still` write and read the scope as
+the program sets it, never a channel's stored settings. A record becomes a
+MATLAB struct through its `to_dict()`. A call that is refused raises a
+Python error, which MATLAB raises as its own, its words the refusal's.
+`session.shutdown()` turns the LEDs off and lets go of the scope; a program
+that ends without it holds the scope until MATLAB's Python ends
+(`terminate(pyenv)`).
 
 ### Octave
 
