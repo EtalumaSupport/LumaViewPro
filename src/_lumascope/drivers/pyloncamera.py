@@ -5,6 +5,7 @@ import logging
 import math
 import os
 import queue
+import sys
 import threading
 import time
 from collections import deque
@@ -275,6 +276,11 @@ _DEFAULT_MAX_TRANSFER_SIZE = 1024 * 1024  # 1 MB
 # GigE filter driver) a dart GigE at 0 was lost seconds into its grab, and at
 # 10000 it streamed. Written, not inherited, so the next pin cannot move it.
 _GIGE_FIREWALL_TRAVERSAL_MS = 10000
+
+# Whether this host is Windows, where pylon carries a GigE stream on its
+# filter driver when the matching pylon Suite installed it, else on its
+# socket driver.
+_ON_WINDOWS = sys.platform == 'win32'
 
 # Production grab strategy is LatestImageOnly -- frame_validity,
 # capture_still, and the auto-discard skip_frames floor all depend
@@ -1054,8 +1060,9 @@ class PylonCamera(Camera):
         Idempotent: if grabbing already started (pypylon 26.4.x's
         ``AcquireContinuousConfiguration + Open()`` triggers an implicit
         StartGrabbing), this method returns early. Snapshots StreamGrabber
-        Status into the trace log per B23. Starts the optional stats
-        poller (no-op when profile_trace_enabled is false).
+        Status into the trace log per B23. A GigE camera's started grab
+        logs its stream (``_log_gige_stream_state``). Starts the optional
+        stats poller (no-op when profile_trace_enabled is false).
 
         A start that does not take raises: the grab-state read and
         ``StartGrabbing`` itself each fail the start with the library's
@@ -1137,9 +1144,62 @@ class PylonCamera(Camera):
                 _cam_log.info(
                     f'[CAM Class ] Grabbing: pixel_format={_fmt} delivers={_bits}-bit ({_dtype})'
                 )
+            self._log_gige_stream_state(camera)
             # Start the periodic Pylon stats + thread-count poller.
             # No-op when profile_trace_enabled is false.
             self._start_stats_poller()
+
+    def _log_gige_stream_state(self, camera) -> None:
+        """Log a GigE grab's stream as it starts; a USB camera's logs nothing.
+
+        Three lines: the stream grabber's settings (``_GIGE_STREAM_NODES``,
+        with the driver the grab runs on), the camera's link settings
+        (``_GIGE_LINK_NODES``) and the transport layer's nodes, so a field
+        log of a GigE stream that drops says which driver carried it and at
+        what settings; on Windows on the socket driver a fourth names the
+        pylon SDK whose Suite, installed, carries the stream on the filter
+        driver. Run at every grab start, a restart included, so the lines
+        show what a frame-size change kept. A node with no value reads as
+        ``_safe_node``'s sentinel and a nodemap that cannot be fetched is
+        named in its line: the grab has started, and a log line never stops it.
+        """
+        try:
+            device_class = camera.GetDeviceInfo().GetDeviceClass()
+        except genicam.GenericException as e:
+            _cam_log.warning(
+                f'[CAM Class ] The device class did not read at the grab start, '
+                f'so a GigE stream is not logged: {e}'
+            )
+            return
+        if 'GigE' not in device_class:
+            return
+        lines = {}
+        for label, map_name, table in (
+            ('stream grabber', 'stream', self._GIGE_STREAM_NODES),
+            ('camera link', 'device', self._GIGE_LINK_NODES),
+        ):
+            try:
+                nodemap = getattr(camera, self._NODE_MAPS[map_name])()
+            except genicam.GenericException as e:
+                lines[label] = {}
+                _cam_log.info(f'[GIGE STREAM] {label}: the node map did not read: {e}')
+                continue
+            lines[label] = {name: self._safe_node(nodemap, name) for name, _key in table}
+            _cam_log.info(
+                f'[GIGE STREAM] {label}: '
+                + ' '.join(f'{name}={value!r}' for name, value in lines[label].items())
+            )
+        errors = []
+        transport = self._transport_layer_nodes(camera, errors)
+        _cam_log.info(f'[GIGE STREAM] transport layer: {transport!r} errors={errors!r}')
+        if _ON_WINDOWS and lines['stream grabber'].get('Type') == 'SocketDriver':
+            versions = pylon_versions()
+            _cam_log.info(
+                f"[GIGE STREAM] The stream runs on pylon's socket driver: pypylon "
+                f'{versions["pypylon_version"]} runs pylon SDK {versions["version"]}, and '
+                f'the pylon Suite of that version, installed with its GigE filter driver, '
+                f'would carry the stream on the filter driver'
+            )
 
     def _is_grabbing(self) -> bool:
         """Return True if the camera is currently in a grab loop; False when not connected.
@@ -3371,6 +3431,67 @@ class PylonCamera(Camera):
         'Statistic_Failed_Packet_Count',
     )
 
+    # A GigE stream's settings, node name and the diagnostic snapshot's key:
+    # logged at every GigE grab start (``_log_gige_stream_state``) and read by
+    # ``read_diagnostic_snapshot`` on every camera, one list each so the log
+    # and the snapshot cannot drift. The stream grabber's, per Basler
+    # stream-grabber-parameters.html: the driver the grab runs on (``Type``)
+    # and which drivers the host offers, the buffers, and the GigE Vision
+    # Packet Resend Mechanism, socket and firewall settings (a USB camera's
+    # grabber has the buffers alone).
+    _GIGE_STREAM_NODES: ClassVar[tuple[tuple[str, str], ...]] = (
+        ('Type', 'tl_provider_type'),
+        ('TypeIsWindowsFilterDriverAvailable', 'filter_driver_available'),
+        ('TypeIsWindowsIntelPerformanceDriverAvailable', 'intel_performance_driver_available'),
+        ('TypeIsSocketDriverAvailable', 'socket_driver_available'),
+        ('TypeIsGigEAcceleratorAvailable', 'gige_accelerator_available'),
+        ('MaxNumBuffer', 'max_num_buffer'),
+        ('MaxBufferSize', 'max_buffer_size'),
+        ('PacketTimeout', 'packet_timeout_ms'),
+        ('FrameRetention', 'frame_retention_ms'),
+        ('EnableResend', 'enable_resend'),
+        ('ResendTimeout', 'resend_timeout_ms'),
+        ('ResendRequestThreshold', 'resend_request_threshold_pct'),
+        ('ResendRequestBatching', 'resend_request_batching_pct'),
+        ('MaximumNumberResendRequests', 'max_resend_requests'),
+        ('ReceiveWindowSize', 'receive_window_size'),
+        ('SocketBufferSize', 'socket_buffer_size_kb'),
+        ('AutoPacketSize', 'auto_packet_size'),
+        ('ReceiveThreadPriorityOverride', 'receive_thread_priority_override'),
+        ('ReceiveThreadPriority', 'receive_thread_priority'),
+        ('FirewallTraversalInterval', 'firewall_traversal_interval_ms'),
+        ('TransmissionType', 'transmission_type'),
+        ('DestinationAddr', 'destination_addr'),
+        ('DestinationPort', 'destination_port'),
+    )
+
+    # The camera's link settings, per Basler network-related-parameters.md.
+    # Read-only entries (assigned bandwidth, max throughput, frame jitter
+    # max, current throughput) characterise the network state; settable
+    # entries (heartbeat, packet size, inter-packet delay, bandwidth reserve,
+    # the throughput limit) are tunable knobs. The Gev entries return
+    # `<missing>` on USB3 cameras (a2A3536-31umBAS, daA3840-45um) per the
+    # doc's per-camera matrix; the throughput limit and current throughput
+    # are every transport's. The current throughput means something only
+    # while a grab runs, so the grab start's line reads it then.
+    _GIGE_LINK_NODES: ClassVar[tuple[tuple[str, str], ...]] = (
+        ('GevSCPSPacketSize', 'gev_packet_size_bytes'),
+        ('GevSCPD', 'gev_inter_packet_delay_ticks'),
+        ('GevHeartbeatTimeout', 'gev_heartbeat_timeout_ms'),
+        ('GevSCFTD', 'gev_frame_transmission_delay_ticks'),
+        ('GevSCBWR', 'gev_bandwidth_reserve_pct'),
+        ('GevSCBWRA', 'gev_bandwidth_reserve_accumulation'),
+        ('GevSCBWA', 'gev_bandwidth_assigned_bps'),
+        ('GevSCDMT', 'gev_device_max_throughput_bps'),
+        ('GevSCFJM', 'gev_frame_jitter_max_ticks'),
+        ('BandwidthReserveMode', 'bandwidth_reserve_mode'),
+        ('DeviceLinkThroughputLimitMode', 'dltl_mode'),
+        ('DeviceLinkThroughputLimit', 'dltl_value_bps'),
+        ('DeviceLinkCurrentThroughput', 'device_link_current_throughput_bps'),
+        ('BslDeviceLinkCurrentThroughput', 'current_throughput_bps'),
+        ('GevCCP', 'gev_control_channel_privilege'),
+    )
+
     # The instant camera's nodemaps, by the name a caller asks for: the
     # camera's own, the device transport layer's, the stream grabber's, the
     # SDK's view of the camera (its buffer counts), the event grabber's. A
@@ -3620,30 +3741,10 @@ class PylonCamera(Camera):
             (self._EFFECTIVE_EXPOSURE_NODES, 'exposure_us'),
             (('Gain',), 'gain_db'),
             (('BlackLevel',), 'black_level'),
-            (('DeviceLinkThroughputLimitMode',), 'dltl_mode'),
-            (('DeviceLinkThroughputLimit',), 'dltl_value_bps'),
-            (('BslDeviceLinkCurrentThroughput',), 'current_throughput_bps'),
             (('AcquisitionFrameRateEnable',), 'acquisition_frame_rate_enable'),
             (('AcquisitionFrameRate',), 'acquisition_frame_rate'),
             (self._RESULTING_FRAME_RATE_NODES, 'resulting_frame_rate'),
-            # GigE network-related parameters per Basler doc
-            # network-related-parameters.md. Read-only entries
-            # (assigned bandwidth, max throughput, frame jitter max,
-            # payload size) characterise the network state; settable
-            # entries (heartbeat, packet size, inter-packet delay,
-            # bandwidth reserve) are tunable knobs. All return
-            # `<missing>` on USB3 cameras (a2A3536-31umBAS,
-            # daA3840-45um) per the doc's per-camera matrix.
-            (('GevHeartbeatTimeout',), 'gev_heartbeat_timeout_ms'),
-            (('GevSCPSPacketSize',), 'gev_packet_size_bytes'),
-            (('GevSCPD',), 'gev_inter_packet_delay_ticks'),
-            (('GevSCBWR',), 'gev_bandwidth_reserve_pct'),
-            (('GevSCBWRA',), 'gev_bandwidth_reserve_accumulation'),
-            (('GevSCBWA',), 'gev_bandwidth_assigned_bps'),
-            (('GevSCDMT',), 'gev_device_max_throughput_bps'),
-            (('GevSCFJM',), 'gev_frame_jitter_max_ticks'),
-            (('GevSCFTD',), 'gev_frame_transmission_delay_ticks'),
-            (('BandwidthReserveMode',), 'bandwidth_reserve_mode'),
+            # The payload size, read-only: the bytes each frame carries.
             (('PayloadSize',), 'payload_size_bytes'),
             # Thermal state. TemperatureState is the enum that drives
             # the over-temperature acquisition halt described in
@@ -3659,26 +3760,17 @@ class PylonCamera(Camera):
             (('BslChunkTimestampSelector',), 'chunk_timestamp_selector'),
         ):
             result['config'][key] = self._safe_node(nm, *names)
+        for name, key in self._GIGE_LINK_NODES:
+            result['config'][key] = self._safe_node(nm, name)
 
-        # Stream-grabber-nodemap configuration. The first four are
-        # USB3-only per stream-grabber-parameters.html (URBs are USB
-        # request blocks). The remaining group covers the GigE Vision
-        # Packet Resend Mechanism per the same doc -- they apply on
-        # GigE only. All read defensively: USB3-only entries return
-        # `<missing>` on GigE and vice versa.
+        # Stream-grabber-nodemap configuration. These two are USB3-only per
+        # stream-grabber-parameters.html (URBs are USB request blocks); the
+        # rest are the GigE stream's table. All read defensively: USB3-only
+        # entries return `<missing>` on GigE and vice versa.
         for name, key in (
-            ('MaxNumBuffer', 'max_num_buffer'),
             ('MaxTransferSize', 'max_transfer_size'),
             ('NumMaxQueuedUrbs', 'num_max_queued_urbs'),
-            ('MaxBufferSize', 'max_buffer_size'),
-            ('EnableResend', 'enable_resend'),
-            ('PacketTimeout', 'packet_timeout_ms'),
-            ('FrameRetention', 'frame_retention_ms'),
-            ('MaximumNumberResendRequests', 'max_resend_requests'),
-            ('FirewallTraversalInterval', 'firewall_traversal_interval_ms'),
-            ('AutoPacketSize', 'auto_packet_size'),
-            ('Type', 'tl_provider_type'),
-            ('SocketBufferSize', 'socket_buffer_size_kb'),
+            *self._GIGE_STREAM_NODES,
         ):
             result['config'][key] = self._safe_node(sg, name)
 
