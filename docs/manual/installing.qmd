@@ -1,9 +1,8 @@
 # Installing LumaViewPro and connecting {#sec-installing}
 
 Install LumaViewPro before you connect the microscope to the computer for
-the first time. The installer adds the driver for a Basler camera, so the
-camera is recognized as soon as you plug it in; a Lumascope with an IDS
-camera needs IDS's driver installed too (@sec-download).
+the first time. The installer adds the camera's driver, so the camera is
+recognized as soon as you plug it in.
 
 ## What your computer needs {#sec-computer}
 
@@ -47,13 +46,8 @@ The download is a zip file holding the setup program,
 Lumascope model.
 
 1. Open the zip file and run the setup program.
-2. Follow its steps. It installs LumaViewPro and the driver for Basler
-   cameras, Basler pylon.
-3. If your Lumascope has an IDS camera, also install IDS peak, IDS's
-   driver, which the setup program doesn't include. Download the IDS peak
-   runtime from the
-   [IDS peak downloads page](https://en.ids-imaging.com/download-peak.html)
-   (it asks for a free IDS account) and run it.
+2. Follow its steps. It installs LumaViewPro and the drivers the Lumascope
+   cameras need.
 
 The installer puts LumaViewPro in `Program Files\LumaViewPro` and creates
 two shortcuts named LumaViewPro, with the orange Etaluma icon: one on the
