@@ -752,6 +752,38 @@ class TestTheImageModeSelectorRendersTheApi:
         assert shown == [True, False]
 
 
+def test_the_jpg_quality_row_follows_the_stored_formats(sim_session):
+    """The JPG quality row stands while either stored format, live or run, is
+    JPG, whatever the selectors show: a selector reading JPG over a stored
+    TIFF does not raise it."""
+    from types import SimpleNamespace
+
+    from _lumascope.modules.image_mode import OutputFormat
+
+    fn = _compile_ms_method(
+        '_show_jpg_quality_row',
+        {
+            '_app_ctx': SimpleNamespace(ctx=SimpleNamespace(session=sim_session)),
+            'OutputFormat': OutputFormat,
+        },
+    )
+    shown = {}
+    for live, run in (('TIFF', 'TIFF'), ('JPG', 'TIFF'), ('TIFF', 'JPG')):
+        sim_session.set_setting('image_output_format.live', live)
+        sim_session.set_setting('image_output_format.run', run)
+        panel = SimpleNamespace(
+            jpg_quality_shown=None,
+            ids={
+                'live_image_output_format_spinner': SimpleNamespace(text='JPG'),
+                'sequenced_image_output_format_spinner': SimpleNamespace(text='JPG'),
+            },
+        )
+        fn(panel)
+        shown[(live, run)] = panel.jpg_quality_shown
+
+    assert shown == {('TIFF', 'TIFF'): False, ('JPG', 'TIFF'): True, ('TIFF', 'JPG'): True}
+
+
 def test_a_stored_format_redraws_the_jpg_hint(monkeypatch):
     """The JPG hint follows the stored formats, whoever wrote them: a format's
     change routes to the capture redraw, which asks the API's predicate again."""
@@ -772,6 +804,9 @@ def test_a_stored_format_redraws_the_jpg_hint(monkeypatch):
             }
 
         def show_controls(self):
+            pass
+
+        def _show_jpg_quality_row(self):
             pass
 
         def _refresh_jpg_depth_hint(self):

@@ -13,7 +13,7 @@ from _lumascope.modules import gui_logger, path_utils
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.notification_center import notifications
 import _lumascope.modules.image_mode as image_mode
-from _lumascope.modules.image_mode import ImageMode
+from _lumascope.modules.image_mode import ImageMode, OutputFormat
 from ui.setting_controls import MICROSCOPE_SETTINGS
 from _lumascope.modules.gui_request import refused_in_this_input, run_reported, submit_reported
 from ui.ui_helpers import SettingControls, show_on_slider, typed_number
@@ -246,8 +246,7 @@ class MicroscopeSettings(BoxLayout, SettingControls):
         ctx = _app_ctx.ctx
         settings = ctx.settings
         self.show_controls()
-        # JPG quality slider reflects the saved preference; its row shows
-        # and enables with the live format declaratively in the kv.
+        self._show_jpg_quality_row()
         self._show_jpg_quality()
         # A toggle's state is not a press: it runs its handler on release only.
         self.ids['enable_scale_bar_btn'].state = (
@@ -354,6 +353,18 @@ class MicroscopeSettings(BoxLayout, SettingControls):
                 self.show_capture_settings,
                 'JPG_QUALITY',
             )
+
+    # Shows the JPG quality row: one quality serves both formats, so the row
+    # stands while either stored format is JPG.
+    jpg_quality_shown = BooleanProperty(False)
+
+    def _show_jpg_quality_row(self) -> None:
+        """Show the JPG quality row while the stored live or run format is JPG."""
+        session = _app_ctx.ctx.session
+        self.jpg_quality_shown = OutputFormat.JPG in (
+            session.setting('image_output_format.live'),
+            session.setting('image_output_format.run'),
+        )
 
     def _show_jpg_quality(self) -> None:
         """Show the stored JPG quality on its slider and label."""
