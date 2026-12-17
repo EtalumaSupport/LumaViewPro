@@ -375,10 +375,9 @@ class PostProcessingPanel(Panel):
         folder = self._ask('apply_video_gen_to_folder', PostProcessingOperation.VIDEO)
         if folder is None:
             return
-        # Blank, or 'auto' as the hint reads, is the recording's own timing;
-        # any other text is the person's playback rate, which the build judges.
-        typed = self._fps.text().strip()
-        fps = None if typed.lower() in ('', 'auto') else typed
+        # The box's text as typed: the build reads a blank as the recording's
+        # own timing and judges any other text as the playback rate.
+        fps = self._fps.text()
         overlay = self._overlay.isChecked()
         post = self.session.post_processing
         gui_logger.button('RUN_VIDEO_GEN', f'path={folder}')
