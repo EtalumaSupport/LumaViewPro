@@ -11,7 +11,8 @@ Each LS820, LS850, LS850T and Lumi ships with:
   to DC power supply; two USB communication cables, USB-A to USB-B and USB-C
   to USB-B, so either kind of computer port works; a foam plug
   for the incubator port; a slide holder; a black microplate lid for blocking
-  room light during fluorescence imaging; and two printed sheets from this
+  room light during fluorescence imaging; a USB stick holding the
+  LumaViewPro setup program; and two printed sheets from this
   manual, the quick start (@sec-quick-start) and live-cell imaging in an
   incubator (@sec-incubator).
 
@@ -42,7 +43,8 @@ The microscope's ports are on its rear panel (@fig-rear-ls850,
   don't connect the computer end until LumaViewPro is installed
   (@sec-installing).
 - **POWER INPUT 24V DC**: the barrel connector of the power supply. Plug the
-  power supply's cord into an AC outlet.
+  power supply's cord into an AC outlet. The microscope has no power
+  switch: it's on while its power supply is plugged in.
 - **PHASE ILLUMINATOR**: the AuraPhase accessory's cable
   (@sec-auraphase).
 - **XY STAGE** (a Lumascope with a motorized XY stage): the stage's cable.

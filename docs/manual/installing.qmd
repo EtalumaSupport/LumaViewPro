@@ -41,6 +41,10 @@ Download LumaViewPro from either place:
 - the [Etaluma downloads page](https://etaluma.com/products/downloads/);
 - the [LumaViewPro releases on GitHub](https://github.com/EtalumaSupport/LumaViewPro/releases).
 
+Download the latest version rather than installing from the USB stick in
+the box, which holds the version that was current when the microscope
+shipped; use the stick on a computer without internet.
+
 The download is a zip file holding the setup program,
 `LumaViewPro-<version>-setup.exe`. The same setup program works for every
 Lumascope model.
