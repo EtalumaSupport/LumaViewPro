@@ -2,11 +2,12 @@
 
 Two BF steps at the stage's present position, the first on an objective in
 another slot than the light path's and the second back on the one in the
-light path, so the run must turn the turret before each. The run's turret
-moves are observed at the motion API's public member, and each saved file's
-pixel size is read back and compared with its own objective's. On hardware
-the turret is the only axis that moves, and the operator can watch it turn
-twice.
+light path, so the run must turn the turret before each, in a time-lapse of
+two scans: the second scan starts with the turret where the first left it.
+The run's turret moves are observed at the motion API's public member, and
+each saved file's pixel size is read back and compared with its own
+objective's. On hardware the turret is the only axis that moves, and the
+operator can watch it turn four times.
 
     python tests/capability/motion_p10_run_turns_the_turret.py             # a simulated LS850T
     python tests/capability/motion_p10_run_turns_the_turret.py --hardware  # the connected scope
@@ -27,7 +28,12 @@ from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.lumascope_api.illumination import LedState
 from tests.protocol_fixtures import protocol_of
 
-RUN_TIMEOUT_S = 120.0
+# A run's scans are its duration over its period, whole
+# (`Protocol.num_scans`): two, the second a period after the first.
+SCANS = 2
+PERIOD = datetime.timedelta(seconds=30.0)
+DURATION = SCANS * PERIOD
+RUN_TIMEOUT_S = 180.0
 
 
 def _step(name, objective, slot, index, position, layer):
@@ -58,7 +64,7 @@ def _step(name, objective, slot, index, position, layer):
         'Video Config': {'duration': 1.0, 'fps': 5},
         'Step Index': index,
         'Auto_Named': False,
-        'Label': '',
+        'Label': name,
         'Channel Group ID': 0,
         'Turret Slot': slot,
         'Z-Stack Offset': 0.0,
@@ -136,8 +142,8 @@ def main():
                         _step('back', here, start_slot, 1, position, layer),
                     ]
                 ),
-                'period': datetime.timedelta(minutes=1.0),
-                'duration': datetime.timedelta(hours=1.0),
+                'period': PERIOD,
+                'duration': DURATION,
                 'labware_id': labware,
                 'file_name_prefix': '',
                 'tiling': '1x1',
@@ -160,11 +166,15 @@ def main():
         motion.move_turret = _observed_move_turret
         run_parent = SCRATCH / 'p10_runs'
         files_written = threading.Event()
+        scans_started = []
         try:
-            outcome = runner.start_single_scan(
-                protocol=protocol,
+            outcome = runner.start_protocol(
+                protocol,
                 parent_dir=str(run_parent),
-                events=RunEvents(files_written=lambda _written: files_written.set()),
+                events=RunEvents(
+                    scan_started=lambda started: scans_started.append(started.scan_index),
+                    files_written=lambda _written: files_written.set(),
+                ),
             )
             result = outcome.result(timeout=RUN_TIMEOUT_S)
         finally:
@@ -172,9 +182,10 @@ def main():
         figure('run result', None if result is None else (result.status, result.reason))
         check('the run completed', result is not None and result.status == 'completed')
         check("the run's files were written", files_written.wait(15.0))
+        check(f'the run made {SCANS} scans', len(scans_started) == SCANS, str(scans_started))
 
         figure('turret moves (asked, landed)', turned_to)
-        expected_slots = [away_slot, start_slot]
+        expected_slots = [away_slot, start_slot] * SCANS
         check(
             "the run turned the turret to each step's slot, in order",
             [asked for asked, _ in turned_to] == expected_slots,
@@ -190,17 +201,23 @@ def main():
 
         files = sorted(run_parent.rglob('*.tiff'))
         figure('files', [f.name for f in files])
-        for objective in (away, here):
-            token = objective.replace(' ', '')
-            named = [f for f in files if token in f.name]
+        # Each step's label begins its files' names; the objective's short
+        # name in them is the writer's, not the catalogue key.
+        for label, objective in (('away', away), ('back', here)):
+            named = [f for f in files if f.name.startswith(f'{label}_')]
             if not check(
-                f'one file names {objective}', len(named) == 1, str([f.name for f in named])
+                f'one file a scan names {objective}',
+                len(named) == SCANS,
+                str([f.name for f in named]),
             ):
                 continue
-            recorded = read_pixel_size_um(named[0])
+            recorded = [read_pixel_size_um(f) for f in named]
             expected = _expected_pixel_size(session, objective)
-            figure(f'{objective} pixel size (recorded, expected) um', (recorded, expected))
-            check(f'the {objective} file records its own scale', recorded == expected)
+            figure(f'{objective} pixel sizes (recorded, expected) um', (recorded, expected))
+            check(
+                f'each {objective} file records its own scale',
+                all(r == expected for r in recorded),
+            )
 
 
 if __name__ == '__main__':
