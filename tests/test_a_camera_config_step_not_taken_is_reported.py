@@ -36,6 +36,26 @@ def test_a_pylon_step_not_taken_is_named_and_the_rest_run():
     cam._mark_disconnected.assert_not_called()
 
 
+def test_a_pylon_stream_setting_not_taken_is_named_and_the_rest_run():
+    """The buffer cap, the chunk node-map pool and the USB transfer size are
+    steps too: a camera that refuses one used to come up with only a WARNING
+    in the log, so a USB camera left at its platform's transfer size, which
+    is unstable on the Mac, ran with nobody told."""
+    from pypylon import genicam
+
+    from tests.pypylon_stub import NodeMap
+
+    cam = init_configurable_pylon_camera()
+    refused = genicam.IInteger(genicam.AccessException('Node is not writable'))
+    cam.active.GetStreamGrabberNodeMap.return_value = NodeMap({'MaxTransferSize': refused})
+
+    cam.init_camera_config()
+
+    assert cam.config_not_applied == ('the USB transfer size',)
+    cam.exposure_t.assert_called_once_with(exposure_ms=10)
+    cam.set_frame_size.assert_called_once_with(w=1900, h=1900)
+
+
 def test_a_pylon_step_that_loses_comms_is_named_and_the_rest_run():
     """One RuntimeException is that step's failure, not the camera's removal.
 

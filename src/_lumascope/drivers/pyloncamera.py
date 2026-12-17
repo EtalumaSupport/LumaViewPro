@@ -245,25 +245,25 @@ _PYLON_ERR_PAYLOAD_DISCARDED = 0xE2000212
 _PYLON_ERR_DEVICE_NOT_FOUND = 433
 
 
-# MaxNumBuffer applied post-Open() in connect(). 10 is the pylon SDK /
+# MaxNumBuffer applied by connect()'s init_camera_config(). 10 is the pylon SDK /
 # Pylon Viewer default. A 3-buffer cap was tried to cut RAM, but on a slow
 # host the small pool let the grab worker fall behind under CPU load: the
 # camera discarded payloads ("bandwidth insufficient") and, once the
 # matching grab-result pool filled, dropped the connection entirely. More
 # buffers absorb the host stall for a few MB of RAM; revisit under a RAM /
 # buffer-reuse audit. connect() is the node's one writer: the InstantCamera
-# node goes read-only once grabbing has begun, so it is set before the
-# implicit AcquireContinuousConfiguration auto-start.
+# node goes read-only once grabbing has begun, so it is set with the grab
+# stopped, after the start gate stops the auto-start.
 _DEFAULT_MAX_NUM_BUFFER = 10
 
-# MaxTransferSize applied post-Open() in connect(), pinned regardless of
+# MaxTransferSize applied by connect()'s init_camera_config(), pinned regardless of
 # platform. It is the per-USB-transfer byte budget; bigger transfers mean
 # fewer kernel transitions and less CPU per frame. Per Basler's stream-
 # grabber doc the default "depends on the operating system" -- the OSX /
 # Pylon Viewer default is 256 KB, which is unstable here, whereas 1 MB
 # holds. That doc also requires this be set before grabbing starts, so the
-# connect-time requested-vs-actual readback is the tell that the post-Open
-# window applied it.
+# connect-time requested-vs-actual readback is the tell that it landed
+# with the grab stopped.
 _DEFAULT_MAX_TRANSFER_SIZE = 1024 * 1024  # 1 MB
 
 # FirewallTraversalInterval, written at connect on a GigE camera's stream
@@ -1294,82 +1294,16 @@ class PylonCamera(Camera):
             # Start gate, SDK-side enforcement: pypylon 26.4.x's
             # AcquireContinuousConfiguration can auto-StartGrabbing from
             # inside Open(). connect() must return NOT grabbing, so stop it
-            # immediately -- one rule, every SDK. Doing it here (before the
-            # MaxNumBuffer / MaxTransferSize block below) also means those
-            # StreamGrabber node writes land while stopped, which is where
-            # the SDK wants them. IsGrabbing/StopGrabbing are core
+            # immediately -- one rule, every SDK. Doing it here also means
+            # init_camera_config()'s buffer and transfer writes land while
+            # stopped, which is where the SDK wants them. IsGrabbing/StopGrabbing are core
             # InstantCamera methods present on every transport (unlike the
-            # optional nodes below), so no node-availability guard is needed;
+            # optional nodes), so no node-availability guard is needed;
             # a genuine SDK failure propagates to connect()'s own handler.
             step = 'its post-open configuration'
             if camera.IsGrabbing():
                 self._timed_stop_grabbing(camera, 'post-Open')
                 _log_cam('info', '[CAM Class ] post-Open: stopped SDK auto-start grab (start gate)')
-
-            # MaxNumBuffer cap. Applied post-Open() -- earliest window
-            # before pypylon 26.4.x's AcquireContinuousConfiguration
-            # auto-starts grabbing and locks the node. Bench-validated
-            # 2026-05-08 (Windows dart M, sensor-max Mono8): cap=3 and
-            # SDK-default both run at 0% fail rate / 0 resyncs/sec, so
-            # the cap restores the original Windows non-paged-pool bound
-            # at zero observed perf cost.
-            try:
-                self.write_node('MaxNumBuffer', _DEFAULT_MAX_NUM_BUFFER, 'instant_camera')
-                actual = self._read_first_offered(('MaxNumBuffer',), 'instant_camera')
-                _log_cam(
-                    'info',
-                    f'[CAM Class ] MaxNumBuffer cap applied post-Open: '
-                    f'requested={_DEFAULT_MAX_NUM_BUFFER} actual={actual}',
-                )
-            except HardwareError as e:
-                _log_cam(
-                    'warning',
-                    f'[CAM Class ] MaxNumBuffer cap post-Open failed: {e}',
-                )
-
-            # Pre-allocate chunk node-map pool to match the buffer pool.
-            # Per Basler grabchunkimage sample: node maps are otherwise
-            # created lazily on StartGrabbing(), stalling first-frame
-            # delivery while the SDK parses XML. Sized to MaxNumBuffer so
-            # every in-flight grab buffer has a paired pre-built node map.
-            try:
-                _mnb_actual = self._read_first_offered(('MaxNumBuffer',), 'instant_camera')
-                self.write_node('StaticChunkNodeMapPoolSize', _mnb_actual, 'instant_camera')
-                _log_cam('info', f'[CAM Class ] StaticChunkNodeMapPoolSize set to {_mnb_actual}')
-            except HardwareError as e:
-                _log_cam(
-                    'warning',
-                    f'[CAM Class ] StaticChunkNodeMapPoolSize set failed '
-                    f'(node may be unavailable on this transport): {e}',
-                )
-
-            # MaxTransferSize. Pin the per-USB-transfer byte budget so it does
-            # not fall back to a platform default that is unstable here (OSX /
-            # Pylon Viewer uses 256 KB). Set in the same post-Open window as
-            # MaxNumBuffer; the requested-vs-actual readback is the tell that
-            # the window was early enough, since the StreamGrabber doc requires
-            # this before grab. USB3-only -- the node is absent on GigE.
-            try:
-                if not self.write_node(
-                    'MaxTransferSize', _DEFAULT_MAX_TRANSFER_SIZE, 'stream', if_present=True
-                ):
-                    _log_cam(
-                        'debug',
-                        '[CAM Class ] MaxTransferSize node absent post-Open '
-                        '(non-USB transport or grabber not open); left at default',
-                    )
-                else:
-                    _mts_actual = self._read_first_offered(('MaxTransferSize',), 'stream')
-                    _log_cam(
-                        'info',
-                        f'[CAM Class ] MaxTransferSize applied post-Open: '
-                        f'requested={_DEFAULT_MAX_TRANSFER_SIZE} actual={_mts_actual}',
-                    )
-            except HardwareError as e:
-                _log_cam(
-                    'warning',
-                    f'[CAM Class ] MaxTransferSize set failed: {e}',
-                )
 
             # Store device identity if possible
             self._device_firmware = None
@@ -1764,6 +1698,11 @@ class PylonCamera(Camera):
             self._write_each('TriggerMode Off', self._entries('TriggerSelector'), trigger_off)
 
         steps = [
+            # The grab is stopped here (update_camera_config), as the stream
+            # grabber's buffer and transfer settings must be before a grab.
+            ('the buffer cap', self._cap_the_buffers),
+            ('the chunk node-map pool', self._size_the_chunk_node_map_pool),
+            ('the USB transfer size', self._pin_the_usb_transfer_size),
             ('the Default user set', load_default_user_set),
             ('free-run acquisition', free_run),
             ('the GigE firewall traversal interval', self._keep_the_gige_stream_open),
@@ -1807,6 +1746,69 @@ class PylonCamera(Camera):
                 self._write_reverse,
             )
             self.config_not_applied = not_applied + self._apply_config_steps(steps_after)
+
+    def _cap_the_buffers(self) -> None:
+        """Cap ``MaxNumBuffer`` at ``_DEFAULT_MAX_NUM_BUFFER``, before any grab.
+
+        Bench-validated 2026-05-08 (Windows dart M, sensor-max Mono8): cap=3
+        and the SDK default both run at 0% fail rate / 0 resyncs/sec, so the
+        cap restores the original Windows non-paged-pool bound at zero
+        observed perf cost.
+
+        Raises:
+            CameraWriteFailedError, CameraNoAnswerError: As ``write_node``.
+            CameraReadFailedError: The value could not be read back.
+        """
+        self.write_node('MaxNumBuffer', _DEFAULT_MAX_NUM_BUFFER, 'instant_camera')
+        actual = self._read_first_offered(('MaxNumBuffer',), 'instant_camera')
+        _log_cam(
+            'info',
+            f'[CAM Class ] MaxNumBuffer cap applied: '
+            f'requested={_DEFAULT_MAX_NUM_BUFFER} actual={actual}',
+        )
+
+    def _size_the_chunk_node_map_pool(self) -> None:
+        """Pre-allocate the chunk node-map pool to match the buffer pool.
+
+        Per Basler grabchunkimage sample: node maps are otherwise created
+        lazily on StartGrabbing(), stalling first-frame delivery while the
+        SDK parses XML. Sized to MaxNumBuffer so every in-flight grab buffer
+        has a paired pre-built node map. A camera without the node writes
+        nothing.
+
+        Raises:
+            CameraWriteFailedError, CameraNoAnswerError: As ``write_node``.
+            CameraReadFailedError: ``MaxNumBuffer`` could not be read.
+        """
+        buffers = self._read_first_offered(('MaxNumBuffer',), 'instant_camera')
+        if self.write_node(
+            'StaticChunkNodeMapPoolSize', buffers, 'instant_camera', if_present=True
+        ):
+            _log_cam('info', f'[CAM Class ] StaticChunkNodeMapPoolSize set to {buffers}')
+
+    def _pin_the_usb_transfer_size(self) -> None:
+        """Pin ``MaxTransferSize`` at ``_DEFAULT_MAX_TRANSFER_SIZE``, before any grab.
+
+        The per-USB-transfer byte budget, so it does not fall back to a
+        platform default that is unstable here (OSX / Pylon Viewer uses
+        256 KB). The StreamGrabber doc requires it before grab; the
+        requested-vs-actual readback is the tell that it landed. USB3-only:
+        a GigE camera, which lacks the node, writes nothing.
+
+        Raises:
+            CameraWriteFailedError, CameraNoAnswerError: As ``write_node``.
+            CameraReadFailedError: The value could not be read back.
+        """
+        if not self.write_node(
+            'MaxTransferSize', _DEFAULT_MAX_TRANSFER_SIZE, 'stream', if_present=True
+        ):
+            return
+        actual = self._read_first_offered(('MaxTransferSize',), 'stream')
+        _log_cam(
+            'info',
+            f'[CAM Class ] MaxTransferSize applied: '
+            f'requested={_DEFAULT_MAX_TRANSFER_SIZE} actual={actual}',
+        )
 
     def _keep_the_gige_stream_open(self) -> None:
         """Write ``FirewallTraversalInterval`` on a GigE camera's stream grabber.
