@@ -26,15 +26,21 @@ class LvpLock:
         # Do NOT set SO_REUSEADDR: on Windows this has SO_REUSEPORT semantics
         # (allows live double-bind), which defeats the single-instance guard.
         # Two LVPs would both succeed here, then trample each other's serial
-        # ports. See issue #559. Bind-only sockets release the port immediately
-        # on process exit (no TIME_WAIT concern since we never listen()).
+        # ports. See issue #559. The socket listens but never accepts, so it
+        # holds no connection and releases the port immediately on process
+        # exit, with no TIME_WAIT.
 
     def lock(self) -> bool:
         try:
             self._lock_socket.bind(('127.0.0.1', self._lock_port))
-            return True
         except OSError:
             return False
+        # Listening puts the socket in the socket table every system lists,
+        # which a refused second start reads to name the holder
+        # (_holding_process): Linux's table lists no socket that is only
+        # bound.
+        self._lock_socket.listen(1)
+        return True
 
     @property
     def port(self) -> int:
