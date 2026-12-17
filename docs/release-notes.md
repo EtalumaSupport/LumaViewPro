@@ -25,6 +25,35 @@ source with Python 3.12 or 3.13, as the README describes.
 - **Python scripts** written for 2.3's `lumascope_api` must move to the new
   `lumascope` package.
 
+## Upgrading from a 3.0 or 4.0 beta
+
+- **The setup program replaces the installed beta.** You do not need to
+  uninstall it first.
+- **Settings start fresh here too.** 4.0.0 keeps its settings, protocols and
+  logs in `Documents\LumaViewPro 4.0.0`. The beta's own folder, for example
+  `Documents\LumaViewPro 4.0.0-beta50`, is left as it was.
+- **To keep a 4.0 beta's settings**, copy its `data\current.json` into the
+  new folder, as "Downloading and installing" in the manual's
+  [installing page](manual/installing.qmd) describes. Settings 4.0.0 added
+  are filled in the next time it starts.
+
+## Known issues
+
+- **Windows 11's Smart App Control**, when it is on, can refuse to load the
+  Basler camera module and the Lumascope Classic's USB library, so
+  LumaViewPro does not open. "LumaViewPro doesn't open on Windows 11" in the
+  manual's [installing page](manual/installing.qmd) tells how to turn it
+  off.
+- **The IDS camera driver is not included in the setup program.** With an
+  IDS camera, install IDS peak from IDS yourself: see "Downloading and
+  installing" in the manual's [installing page](manual/installing.qmd).
+- **The Python API and your own plugins need LumaViewPro run from source**,
+  not the installed program ([Getting started](guide/getting-started.md),
+  [the plugin tutorial](plugin-tutorial.md)). The REST API works with
+  either.
+- **A post-processing build cannot be stopped once it has started.** Close
+  on its progress window hides the progress; the build runs to its end.
+
 ## Microscopes
 
 - **Lumascope Classic support:** the LS460, LS560, LS620 and LS720 (with its
