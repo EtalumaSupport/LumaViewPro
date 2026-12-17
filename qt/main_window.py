@@ -21,7 +21,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QSize, Qt
 from PySide6.QtGui import QCloseEvent, QIcon, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QFrame,
@@ -46,12 +46,19 @@ from qt.dialog_records import DialogRecords
 from qt.dispatch import QtScheduler
 from qt import modality
 from qt.live_view import LiveView
+from qt.notice_strip import NoticeStrip
 from qt.logged_sections import LoggedSections
 from qt.objective_question import ObjectiveAsker
 from qt.panels import Panel, PanelContext, Place, Section
 from qt.panels.motion_stage_map import StageMap
 from qt.panels.registry import PANELS
-from qt.style import ROUNDED_BUTTON_SHEET, SECTION_HEADERS, kivy_font, kivy_padded
+from qt.style import (
+    KIVY_LAYOUT_PX,
+    ROUNDED_BUTTON_SHEET,
+    SECTION_HEADERS,
+    kivy_font,
+    kivy_padded,
+)
 from qt.tooltips import TooltipGate
 from qt.window_records import WindowRecords
 
@@ -244,13 +251,22 @@ class SidePanel(QWidget):
         self.setGeometry(x, 0, SIDE_PANEL_WIDTH, height)
 
 
+# What moves a banner's bottom edge, which the notice strip starts under.
+_BANNER_PLACED = frozenset(
+    {QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.Resize, QEvent.Type.Move}
+)
+
+
 class Canvas(QWidget):
     """The window's client area: the image filling it, and what Kivy draws over the image.
 
-    The side panels over its edges, the camera row over its bottom center
+    The side panels over its edges, the camera row over its bottom center,
+    the notice strip across its top between the panels (``qt.notice_strip``)
     and the banners (control, homing), in that order, each drawn over the
     ones before it, as Kivy declares them; over them all, the layer the
-    boxes that hold the window are drawn in (``qt.box_layer``).
+    boxes that hold the window are drawn in (``qt.box_layer``). The strip
+    starts under a banner over the image's top edge, so neither hides the
+    other.
     """
 
     def __init__(self, stack: QStackedWidget) -> None:
@@ -260,13 +276,34 @@ class Canvas(QWidget):
         self.side_panels: list[SidePanel] = []
         self.camera_row: QWidget | None = None
         self.banners: list[QWidget] = []
+        self.notice_strip = NoticeStrip(self)
         self.box_layer = modality.box_layer(self)
+
+    def add_banners(self, *banners: QWidget) -> None:
+        """Put ``banners`` over the image, in the overlays' order, the strip kept under the one over its top."""
+        for banner in banners:
+            self.banners.append(banner)
+            banner.installEventFilter(self)
+        self.order_overlays()
 
     def order_overlays(self) -> None:
         """Stack the overlays in their one order, the box layer last; the one routine that orders them."""
-        for overlay in (*self.side_panels, self.camera_row, *self.banners, self.box_layer):
+        overlays = (
+            *self.side_panels,
+            self.camera_row,
+            self.notice_strip,
+            *self.banners,
+            self.box_layer,
+        )
+        for overlay in overlays:
             if overlay is not None:
                 overlay.raise_()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        # A banner shown, hidden or resized moves the strip's top.
+        if watched in self.banners and event.type() in _BANNER_PLACED:
+            self._place_strip()
+        return False
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -283,6 +320,20 @@ class Canvas(QWidget):
             self.camera_row.setGeometry(
                 (width - row_width) // 2, height - hint.height(), row_width, hint.height()
             )
+        self._place_strip()
+
+    def _place_strip(self) -> None:
+        left = max((p.x() + p.width() for p in self.side_panels if p.side == Place.LEFT), default=0)
+        right = min(
+            (p.x() for p in self.side_panels if p.side == Place.RIGHT), default=self.width()
+        )
+        top = max(
+            (b.y() + b.height() for b in self.banners if b.isVisible() and b.y() == 0),
+            default=0,
+        )
+        self.notice_strip.place(
+            left + KIVY_LAYOUT_PX, top + KIVY_LAYOUT_PX, right - left - 2 * KIVY_LAYOUT_PX
+        )
 
 
 class LeftSections(LoggedSections):
@@ -385,8 +436,7 @@ class MainWindow(QMainWindow):
         self.control_banner = ControlBanner(session, self._canvas)
         # Over the middle of the window while a home holds the scope, as Kivy's.
         self.homing_banner = HomingBanner(session, self._canvas)
-        self._canvas.banners.extend((self.control_banner, self.homing_banner))
-        self._canvas.order_overlays()
+        self._canvas.add_banners(self.control_banner, self.homing_banner)
 
         self._ticks.append(self.scheduler.schedule_interval(self._draw_status, STATUS_TICK_S))
         self._ticks.append(

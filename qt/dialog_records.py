@@ -13,7 +13,9 @@ main log, and ``gui_logger.dialog(title, body)``. A message box is titled
 by its heading and its body is its words, since the window's boxes carry the
 heading in the box (``qt.questions.headed``); any other dialog is titled by
 its window title, its body the first three of its words, as Kivy's
-``_describe_dialog_body`` reads a popup's labels.
+``_describe_dialog_body`` reads a popup's labels. A notice line, shown in
+the window's notice strip rather than as a dialog, is recorded in the same
+words by the strip (``record_shown``).
 """
 
 from __future__ import annotations
@@ -49,16 +51,20 @@ class DialogRecords(QObject):
             and not event.spontaneous()
             and isinstance(receiver, QDialog)
         ):
-            title, body = _described(receiver)
-            logger.info(
-                f'[Popup    ] show dialog -- {gui_logger.one_line(title)}: {gui_logger.one_line(body)}'
-            )
-            gui_logger.dialog(title, body)
+            record_shown(*_described(receiver))
         return False
 
     def release(self) -> None:
         """Stop recording; for an owner that outlives its window."""
         QApplication.instance().removeEventFilter(self)
+
+
+def record_shown(title: str, body: str) -> None:
+    """Record what was put on the screen, in Kivy's words, in the main log and the GUI log."""
+    logger.info(
+        f'[Popup    ] show dialog -- {gui_logger.one_line(title)}: {gui_logger.one_line(body)}'
+    )
+    gui_logger.dialog(title, body)
 
 
 def _described(dialog: QDialog) -> tuple[str, str]:

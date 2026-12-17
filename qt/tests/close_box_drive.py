@@ -8,7 +8,7 @@ PYTHONPATH:
 
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
 the start has finished and its notice of this PC's resources, when the
-host's reading owes one, is answered OK, holds the session's close open and
+host's reading owes one, is closed, holds the session's close open and
 closes the window as a person would. While the Closing box shows it reads
 the box's modality and whether it is a window of its own, sends it a
 close event as the window system's close would, presses Escape, closes every window as a platform
@@ -38,7 +38,7 @@ def _drive(host, arguments) -> None:
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QCloseEvent
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+    from PySide6.QtWidgets import QApplication, QPushButton
 
     from _lumascope.modules import host_resources
     from qt.host import ClosingBox
@@ -49,15 +49,20 @@ def _drive(host, arguments) -> None:
     release = threading.Event()
 
     def start_noticed(session) -> bool:
-        """True once the start's notice, when the host reading owes one, is on screen and answered OK."""
+        """True once the start's notice, when the host reading owes one, is on screen and closed.
+
+        A caution, it is a line in the window's notice strip, closed as a person closes it.
+        """
+        from qt.notice_strip import NoticeLine
+
         reading = session.host_reading
         if reading is None:
             return False
         if host_resources.judge(reading) is None:
             return True
-        shown = [box for box in host.window.findChildren(QMessageBox) if box.isVisible()]
-        for box in shown:
-            box.button(QMessageBox.StandardButton.Ok).click()
+        shown = [line for line in host.window.findChildren(NoticeLine) if line.isVisible()]
+        for line in shown:
+            line.close_button.click()
         return bool(shown)
 
     def closing_box() -> ClosingBox | None:

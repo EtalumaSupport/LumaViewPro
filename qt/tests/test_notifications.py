@@ -3,8 +3,8 @@
 
 Pins ``qt.notifications.OutcomePresenter`` as a listener of a real
 ``NotificationCenter``, its posts delivered through the Qt UI dispatcher.
-A plain window with a box layer holds the boxes, as the main window does,
-on the offscreen platform.
+A plain window with a box layer and a notice strip holds the boxes and the
+lines, as the main window does, on the offscreen platform.
 """
 
 import time
@@ -18,16 +18,18 @@ from _lumascope.modules.scope_session import ScopeSession
 from qt.dialog_records import DialogRecords
 from qt.dispatch import install_ui_dispatcher
 from qt import modality
+from qt.notice_strip import NoticeLine, NoticeStrip
 from qt.notifications import OutcomePresenter
 
 
 @pytest.fixture
 def window():
-    """A window the boxes are drawn in, as the main window draws them."""
+    """A window the boxes and notice lines are drawn in, as the main window draws them."""
     QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     shown = QWidget()
     shown.resize(1200, 800)
     modality.box_layer(shown)
+    NoticeStrip(shown).place(0, 0, 1200)
     shown.show()
     yield shown
     shown.close()
@@ -126,11 +128,12 @@ def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_on
 ):
     """``Notification.interrupts`` decides the hold, the box heads with ``Notification.heading``.
 
-    A CAUTION notice is shown and holds nothing: the window behind it takes
-    a press. A WARNING notice holds the window: only STOP is pressed behind
-    it, a press outside it leaves it open, and once read the window is free.
-    Each box shows, and its opening and close record, the heading with its
-    level, as Kivy's popup records its title.
+    A CAUTION notice is a line in the window's notice strip, inside the
+    window, and holds nothing: the window behind it takes a press, and its
+    Close takes it away. A WARNING notice holds the window: only STOP is
+    pressed behind it, a press outside it leaves it open, and once read the
+    window is free. Each line and box shows, and its opening and close
+    record, the heading with its level, as Kivy's popup records its title.
     """
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
@@ -162,6 +165,7 @@ def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_on
     row.addWidget(other)
     modality.keep_live(stop)
     modality.box_layer(window)
+    NoticeStrip(window).place(0, 0, 600)
     window.show()
     center = NotificationCenter()
     # A stand-in by design: no remedy is confirmed here, so no session is handed.
@@ -184,11 +188,13 @@ def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_on
         )
         pump_until(lambda: len(shown()) == 1)
         (caution,) = shown()
-        assert caution.text() == 'Caution: Exposure at the Maximum'
+        assert isinstance(caution, NoticeLine)
+        assert not caution.isWindow() and caution.window() is window
+        assert caution.heading() == 'Caution: Exposure at the Maximum'
         assert modality.held_by() is None
         QTest.mouseClick(other, Qt.MouseButton.LeftButton)
         assert pressed == ['Capture']
-        caution.close()
+        QTest.mouseClick(caution.close_button, Qt.MouseButton.LeftButton)
         pump_until(lambda: not shown())
 
         center.report_outcome(
@@ -321,4 +327,52 @@ def test_a_box_the_person_closed_is_not_reopened_by_an_older_outcome_of_its_oper
     finally:
         for box in presenter.open_boxes:
             box.close()
+        ScopeSession.set_ui_dispatcher(None)
+
+
+def test_a_caution_line_is_newest_on_top_and_replaced_by_a_newer_outcome_of_its_operation(window):
+    """Two cautions are two lines, the newer on top; a newer caution of the first's operation
+    replaces its line in place of adding one, as a newer outcome replaces a box."""
+    from _lumascope.modules.exceptions import ExposureAtMaximumNotice
+
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    install_ui_dispatcher()
+    center = NotificationCenter()
+    # A stand-in by design: no remedy is confirmed here, so no session is handed.
+    presenter = OutcomePresenter(window, lambda use: None)
+    center.add_listener(presenter.listener, min_severity=Severity.DEBUG)
+    strip = window.findChild(NoticeStrip)
+
+    def ceilings() -> list[str]:
+        """Each line's exposure ceiling, top first."""
+        return [line.words().split(' ms ')[0].rsplit(' ', 1)[1] for line in strip.lines()]
+
+    def pump_until(done) -> None:
+        deadline = time.monotonic() + 5
+        while not done() and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+
+    def caution(ceiling_ms: float, key: str) -> None:
+        center.report_outcome(
+            ExposureAtMaximumNotice(ceiling_ms, 20.0),
+            solicited=True,
+            category='UI:AUTO_GAIN',
+            operation_key=key,
+        )
+
+    try:
+        caution(100.0, 'gain')
+        pump_until(lambda: ceilings() == ['100'])
+        caution(200.0, 'other')
+        pump_until(lambda: ceilings() == ['200', '100'])
+        assert ceilings() == ['200', '100']
+
+        caution(300.0, 'gain')
+        pump_until(lambda: ceilings() == ['300', '200'])
+        assert ceilings() == ['300', '200']
+        assert modality.held_by() is None
+    finally:
+        for line in presenter.open_boxes:
+            line.close()
         ScopeSession.set_ui_dispatcher(None)

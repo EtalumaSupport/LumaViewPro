@@ -1,0 +1,116 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The strip of notices that hold nothing: a line across the top of the image for each.
+
+A notice at CAUTION or at no level (``Notification.interrupts`` False) asks
+nothing of the person, so it is not a box: it is a line here, its heading,
+its words and a Close, the newest at the top. It holds nothing, so the
+window behind it takes every press. It stays until the person closes it or
+a newer outcome of its operation replaces it (``qt.notifications``). A
+line answers ``close()`` and emits ``finished`` once, as a box does, so the
+presenter keeps one rule for a line and a box; its opening is recorded as a
+dialog's (``qt.dialog_records.record_shown``), its close by the presenter.
+
+The canvas places the strip across the image between the side panels and
+under a banner over the image's top (``qt.main_window.Canvas``); the strip
+is as tall as its lines, and hidden while it has none.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+from qt.dialog_records import record_shown
+from qt.style import KIVY_LAYOUT_PX
+
+# The control banner's dark box, so every message over the image reads alike.
+_LINE_SHEET = (
+    '#notice_line { background: rgba(20, 20, 20, 217); border-radius: 8px; }'
+    ' #notice_line QLabel { color: white; }'
+)
+
+
+class NoticeLine(QFrame):
+    """One notice in the strip: its heading, its words and a Close."""
+
+    # Emitted once, as the line leaves, with no result: a box's ``finished``.
+    finished = Signal(int)
+
+    def __init__(self, heading: str, words: str, strip: QWidget) -> None:
+        super().__init__(strip)
+        self._heading = heading
+        self._words = words
+        self._closed = False
+        self.setObjectName('notice_line')
+        self.setStyleSheet(_LINE_SHEET)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(16, 6, 8, 6)
+        row.setSpacing(16)
+        head = QLabel(heading)
+        font = head.font()
+        font.setBold(True)
+        head.setFont(font)
+        row.addWidget(head, 0, Qt.AlignmentFlag.AlignTop)
+        body = QLabel(words)
+        body.setWordWrap(True)
+        row.addWidget(body, 1)
+        self.close_button = QPushButton('Close')
+        self.close_button.clicked.connect(lambda checked=False: self.close())
+        row.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
+
+    def heading(self) -> str:
+        return self._heading
+
+    def words(self) -> str:
+        return self._words
+
+    def close(self) -> bool:
+        """Take the line out of the strip and say so once (``finished``); the person's Close and a replacement alike."""
+        if self._closed:
+            return True
+        self._closed = True
+        self.hide()
+        self.finished.emit(0)
+        self.deleteLater()
+        return True
+
+
+class NoticeStrip(QWidget):
+    """The window's strip of notice lines; its owner places it (``place``)."""
+
+    def __init__(self, over: QWidget) -> None:
+        super().__init__(over)
+        self._column = QVBoxLayout(self)
+        self._column.setContentsMargins(0, 0, 0, 0)
+        self._column.setSpacing(KIVY_LAYOUT_PX)
+        self.hide()
+
+    def lines(self) -> list[NoticeLine]:
+        """The lines on the screen, the newest first."""
+        found = (self._column.itemAt(i).widget() for i in range(self._column.count()))
+        return [line for line in found if isinstance(line, NoticeLine) and not line.isHidden()]
+
+    def add(self, heading: str, words: str) -> NoticeLine:
+        """Show a line for a notice, at the top, recorded as shown."""
+        line = NoticeLine(heading, words, self)
+        self._column.insertWidget(0, line)
+        line.finished.connect(lambda _result: self._fit())
+        record_shown(heading, words)
+        self._fit()
+        return line
+
+    def place(self, x: int, y: int, width: int) -> None:
+        """Across ``width`` from (``x``, ``y``), as tall as its lines."""
+        self.setGeometry(x, y, width, self._height(width))
+
+    def _fit(self) -> None:
+        if not self.lines():
+            self.hide()
+            return
+        self.resize(self.width(), self._height(self.width()))
+        self.show()
+
+    def _height(self, width: int) -> int:
+        if self._column.hasHeightForWidth():
+            return self._column.heightForWidth(width)
+        return self._column.sizeHint().height()

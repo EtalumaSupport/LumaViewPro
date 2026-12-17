@@ -8,8 +8,8 @@ PYTHONPATH:
 
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
 the start has finished and its notice of this PC's resources, when the
-host's reading owes one, is answered OK as a person does (an
-application-modal box left up holds the drive's every pump), closes three times as the title bar does
+host's reading owes one, is closed as a person closes it (a line in the
+window's notice strip), closes three times as the title bar does
 (``request_close``), each with the Protocol panel's interval typed and still
 focused: a valid interval, answered Cancel; a refused one; and, its
 refusal's notice read, a refused one followed by a press on the panel's
@@ -151,15 +151,20 @@ def _drive(host, arguments) -> None:
     steps = Steps(host, _report)
 
     def start_noticed(session) -> bool:
-        """True once the start's notice, when the host reading owes one, is on screen and answered OK."""
+        """True once the start's notice, when the host reading owes one, is on screen and closed.
+
+        A caution, it is a line in the window's notice strip, closed as a person closes it.
+        """
+        from qt.notice_strip import NoticeLine
+
         reading = session.host_reading
         if reading is None:
             return False
         if host_resources.judge(reading) is None:
             return True
-        shown = [box for box in host.window.findChildren(QMessageBox) if box.isVisible()]
-        for box in shown:
-            box.button(QMessageBox.StandardButton.Ok).click()
+        shown = [line for line in host.window.findChildren(NoticeLine) if line.isVisible()]
+        for line in shown:
+            line.close_button.click()
         return bool(shown)
 
     @steps.closing_on_raise
