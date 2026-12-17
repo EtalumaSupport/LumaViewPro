@@ -534,7 +534,7 @@ class ProtocolSettings(FloatLayout):
                 # default as a placeholder hint and leaves the field blank,
                 # so the user can type over it; blank means "keep".
                 new_text = ''
-                new_hint = self.get_default_name_for_curr_step()
+                new_hint = step['Name']
             else:
                 # A user-labeled step shows its label -- the user's own text,
                 # not the rendered name it decorates.
@@ -879,10 +879,6 @@ class ProtocolSettings(FloatLayout):
             )
 
         ask_next()
-
-    def get_default_name_for_curr_step(self):
-        step = self.get_curr_step()
-        return common_utils.build_step_name(common_utils.step_components(step))
 
     # Save Protocol to File
     def save_protocol(self) -> None:
