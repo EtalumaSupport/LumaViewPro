@@ -338,6 +338,9 @@ class Motor:
             if direction == 0:
                 return None, 0
             return goal, direction
+        if self.regs.get(VMAX, 0) == 0:
+            # Velocity mode at VMAX 0 heads nowhere: the motor slows to rest.
+            return None, 0
         direction = 1 if mode == MODE_VELOCITY_POS else -1
         return None, direction
 
@@ -407,9 +410,9 @@ class Motor:
             dmax = amax
         speed = abs(self.velocity)
         if self.velocity * direction < 0:
-            # Reversing: bleed the old direction's speed first.
-            speed = max(0.0, speed - dmax * dt)
-            self.velocity = -direction * speed if speed else 0.0
+            # Reversing: the old direction's speed is shed first, the motor
+            # running on that way until it is at rest.
+            self._run_on(dt)
             return
         edge = self.next_edge(direction)
         remaining = None if goal is None else abs(goal - self.pos)
@@ -418,6 +421,9 @@ class Motor:
             remaining = None
         if remaining is not None and speed * speed / (2.0 * dmax) >= remaining / _SUB:
             speed = max(0.0, speed - dmax * dt)
+        elif speed > vmax:
+            # VMAX lowered under a moving motor: it slows to it at AMAX.
+            speed = max(vmax, speed - amax * dt)
         else:
             speed = min(vmax, speed + amax * dt)
         travel = _sub(speed * dt)
@@ -437,10 +443,29 @@ class Motor:
     def _decelerate_to_rest(self, dt: float) -> None:
         if self.velocity == 0.0:
             return
-        dmax = self._accel(DMAX) or self._accel(AMAX)
-        speed = max(0.0, abs(self.velocity) - dmax * dt)
-        self._move_to(self.pos + _sign(self.velocity) * _sub(speed * dt))
-        self.velocity = _sign(self.velocity) * speed if speed else 0.0
+        self._run_on(dt)
+
+    def _run_on(self, dt: float) -> None:
+        """Shed speed while moving on the way the motor was going, as a real
+        motor does before it can stop or turn: at DMAX in position mode, at
+        AMAX in velocity mode, the only rate velocity mode uses (data sheet
+        11.2.3). A switch ahead stops it as on any move."""
+        direction = _sign(self.velocity)
+        if self.regs.get(RAMPMODE, 0) == MODE_POSITION:
+            rate = self._accel(DMAX) or self._accel(AMAX)
+        else:
+            rate = self._accel(AMAX)
+        speed = max(0.0, abs(self.velocity) - rate * dt)
+        travel = _sub(speed * dt)
+        edge = self.next_edge(direction)
+        if edge is not None and abs(edge - self.pos) <= travel:
+            travel -= abs(edge - self.pos)
+            self._move_to(edge)
+            if self.blocked(direction, edge + direction * _AHEAD):
+                self._switch_stop(direction, edge)
+                return
+        self._move_to(self.pos + direction * travel)
+        self.velocity = direction * speed if speed else 0.0
 
     def _switch_stop(self, direction: int, edge: int | None = None) -> None:
         """A hard stop at a switch. The motor comes to rest where the switch
