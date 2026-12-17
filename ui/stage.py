@@ -13,6 +13,7 @@ from _lumascope.modules import gui_logger
 from ui.step_navigation import go_to_step
 from _lumascope.modules.coord_transformations import PlateLocation, PlateReach
 from _lumascope.modules.gui_request import run_unasked
+from _lumascope.modules.lumascope_api.runtime_state import PlateWell
 from _lumascope.modules.scope_parts import Board
 from ui.ui_helpers import move_to_plate_nearest, xy_gestures_offered
 
@@ -555,22 +556,25 @@ class Stage(Widget):
 
         # Only draw crosshairs and selected well if position is available (after homing)
         if position_available:
-            # Bound once, so the target and the crosshair are drawn in one
+            # Read once, so the target and the crosshair are drawn in one
             # frame of reference: the plate drawn and the offset read once.
+            stage_offset = scope.runtime_state.stage_offset
             to_plate = partial(
                 scope.runtime_state.stage_to_plate,
                 labware_id=labware.id,
-                stage_offset=scope.runtime_state.stage_offset,
+                stage_offset=stage_offset,
             )
-            target = to_plate(x_target, y_target)
-            target_well = labware.well_index(target.x_mm, target.y_mm)
+            target_well = scope.runtime_state.target_well(
+                labware_id=labware.id, stage_offset=stage_offset
+            ).well
             gui_logger.display(
-                'TARGET_WELL', labware.get_well_label(target.x_mm, target.y_mm) or None
+                'TARGET_WELL', target_well.label if isinstance(target_well, PlateWell) else None
             )
-            if target_well is not None:
+            if isinstance(target_well, PlateWell):
                 # Draw selected well (updates when target changes)
-                target_i, target_j = target_well
-                target_well_plate_x, target_well_plate_y = labware.well_position(target_i, target_j)
+                target_well_plate_x, target_well_plate_y = labware.well_position(
+                    target_well.column, target_well.row
+                )
                 target_well_pixel_x, target_well_pixel_y = _plate_to_pixel(
                     labware, target_well_plate_x, target_well_plate_y, scale_x, scale_y
                 )

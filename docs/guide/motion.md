@@ -124,6 +124,18 @@ went = scope.motion.move_to_plate_nearest(PlateLocation(x_mm=0.0, y_mm=0.0, z_um
 print(went)                                                  # the nearest point reached, in plate mm
 ```
 
+The well the stage is going to, to mark on a picture of the plate, is
+`runtime_state.target_well()`: a `TargetWell` whose `well` is a `PlateWell`
+(its `column` and `row` from 0, and its `label`), or a `NoWell` whose `reason`
+says why there is none (`no_stage`, `target_unknown`, `no_wells`,
+`off_plate`). A display drawing one plate passes its `labware_id` and
+`stage_offset`, so the well is on the plate it draws.
+
+```python
+well = scope.runtime_state.target_well().well
+print(well)                     # PlateWell(column=1, row=1, label='B2') after move_to_well('B2')
+```
+
 ### Started moves
 
 Each X, Y and Z move has a `start_` form that returns at

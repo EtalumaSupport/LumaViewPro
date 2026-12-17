@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import enum
 import functools
 import threading
 from collections.abc import Callable
@@ -153,6 +154,71 @@ class FramePointPlate:
         | ObjectiveUnknownError
         | PixelSizeUnknownError
     )
+
+
+class NoWellReason(enum.StrEnum):
+    """Why no well is under where the stage is going (``NoWell.reason``).
+
+    ``NO_STAGE``: no motor controller answers for X and Y: the scope has
+    no X or Y, its motor board did not come up, or the scope has shut down.
+    ``TARGET_UNKNOWN``: X or Y does not know its position, homing or lost,
+    so it has no target. ``NO_WELLS``: the plate has no wells (the Blank
+    plate). ``OFF_PLATE``: the target is more than half a pitch beyond the
+    plate's outer well centers.
+    """
+
+    NO_STAGE = 'no_stage'
+    TARGET_UNKNOWN = 'target_unknown'
+    NO_WELLS = 'no_wells'
+    OFF_PLATE = 'off_plate'
+
+
+@api_fields('column', 'row', 'label')
+@dataclasses.dataclass(frozen=True)
+class PlateWell:
+    """One well of a plate.
+
+    Attributes:
+        column: The well's column, from 0 at the plate's left, as
+            ``Labware.well_index`` counts it.
+        row: The well's row, from 0 at the plate's top.
+        label: The well's name, as a saved file records it, such as
+            ``'A1'``.
+    """
+
+    column: int
+    row: int
+    label: str
+
+
+@api_fields('reason')
+@dataclasses.dataclass(frozen=True)
+class NoWell:
+    """No well under where the stage is going, and why.
+
+    Attributes:
+        reason: The first ``NoWellReason`` there is none, in this order:
+            ``NO_STAGE``, ``TARGET_UNKNOWN``, ``NO_WELLS``, ``OFF_PLATE``.
+    """
+
+    reason: NoWellReason
+
+
+@api_fields('well')
+@dataclasses.dataclass(frozen=True)
+class TargetWell:
+    """The well under where the stage is going, or why there is none (``RuntimeState.target_well``).
+
+    The state a display shows, read with no catch, as ``FramePointPlate``
+    is: no well is answered as the reason, never a bare None. One field,
+    so a well and a reason cannot both be held.
+
+    Attributes:
+        well: The ``PlateWell``, or ``NoWell`` with the reason there is
+            none.
+    """
+
+    well: PlateWell | NoWell
 
 
 def slots_holding(objective_id: object, turret_config: dict) -> tuple[int, ...]:
@@ -910,38 +976,66 @@ class RuntimeState:
 
         return to_plate
 
-    def well_label(self) -> str | None:
-        """Get the well label for the current stage XY position.
+    @api(reads=True)
+    def target_well(
+        self,
+        *,
+        labware_id: str | None = None,
+        stage_offset: coord_transformations.StageOffset | None = None,
+    ) -> TargetWell:
+        """The well under where the stage is going on a plate, or why there is none.
 
-        Maps the current target X/Y stage position to a plate-frame
-        coordinate using the selected labware and stage offset, then
-        looks up the matching well label.
+        Where X and Y are going (``MotionAPI.target_positions``), stated on
+        the plate as ``stage_to_plate`` states it, and the well whose center
+        is within half a pitch of it. The read for a display, such as the
+        ring a plate map draws: no well is answered as its reason, never
+        raised. A display drawing one plate and offset passes them, so the
+        well is on the plate it draws even when the selection changes
+        between its reads.
+
+        Args:
+            labware_id: The plate; None for the selected plate.
+            stage_offset: Where the plate is mounted on the stage, in um;
+                None for the live offset.
 
         Returns:
-            str | None: Well label (e.g. ``"A1"``); ``''`` when the selected
-            labware has no wells (the Blank plate) or the position is more
-            than half a pitch beyond its outer well centers; None when X or Y does not
-            know its position, or the scope has no X or Y at all. Consumers
-            omit the well from filenames and metadata for both rather than
-            stamping a fabricated one -- the last number an axis had before it
-            lost its reference names a real well the scope may no longer be
-            over. The two stay distinct so a caller can say which it was.
+            The well, or the first reason there is none
+            (``TargetWell.well``).
 
         Raises:
+            ArgumentRefusedError: ``'not_a_number'``, an offset axis is not a
+                finite number.
+            CatalogNameRefusedError: ``'labware_unknown'``, ``labware_id``,
+                or the selected plate, is not a plate the catalog has.
             ConfigurationDefectError: ``'scope_not_composed'``, no session has bound
-                this scope.
-            CatalogNameRefusedError: ``'labware_unknown'``, the selected
-                labware is not in the catalog.
+                this scope, and ``labware_id`` or ``stage_offset`` was left to the
+                settings.
         """
-        # One read: it leaves out an axis the scope lacks and answers None for
-        # one whose position is not known, from the same snapshot as the
-        # numbers, so a home starting between two reads cannot pass.
+        labware, offset = self._frame(labware_id, stage_offset)
+        coord_transformations.offset_axes(offset)
+        # One read: it leaves out an axis with no hardware behind it and
+        # answers None for one whose position is not known, from the same
+        # snapshot as the numbers, so a home starting between two reads
+        # cannot pass.
         targets = self._scope.motion.target_positions
-        x_um, y_um = targets.get('X'), targets.get('Y')
+        if 'X' not in targets or 'Y' not in targets:
+            return TargetWell(NoWell(NoWellReason.NO_STAGE))
+        x_um, y_um = targets['X'], targets['Y']
         if x_um is None or y_um is None:
-            return None
-
-        labware = self.get_labware()
-        target = self.stage_to_plate(x_um, y_um)
-
-        return labware.get_well_label(x=target.x_mm, y=target.y_mm)
+            return TargetWell(NoWell(NoWellReason.TARGET_UNKNOWN))
+        if labware.rows * labware.columns == 0:
+            return TargetWell(NoWell(NoWellReason.NO_WELLS))
+        target = self._coordinate_transformer.stage_to_plate(
+            labware=labware, stage_offset=offset, x_um=x_um, y_um=y_um
+        )
+        index = labware.well_index(x_mm=target.x_mm, y_mm=target.y_mm)
+        if index is None:
+            return TargetWell(NoWell(NoWellReason.OFF_PLATE))
+        column, row = index
+        return TargetWell(
+            PlateWell(
+                column=column,
+                row=row,
+                label=labware.get_well_label(x=target.x_mm, y=target.y_mm),
+            )
+        )

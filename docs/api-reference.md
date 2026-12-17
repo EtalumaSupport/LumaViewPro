@@ -145,6 +145,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`MissingPart`](#MissingPart)
 - [`MotorBoardInfo`](#MotorBoardInfo)
 - [`NamespaceHealth`](#NamespaceHealth)
+- [`NoWell`](#NoWell)
 - [`Notification`](#Notification)
 - [`Objective`](#Objective)
 - [`ObjectiveQuestion`](#ObjectiveQuestion)
@@ -155,6 +156,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`PartStatus`](#PartStatus)
 - [`PlateLocation`](#PlateLocation)
 - [`PlateReach`](#PlateReach)
+- [`PlateWell`](#PlateWell)
 - [`PluginHealth`](#PluginHealth)
 - [`PluginNotLoaded`](#PluginNotLoaded)
 - [`PluginRuntimeFailure`](#PluginRuntimeFailure)
@@ -199,6 +201,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Stitch`](#Stitch)
 - [`Substitution`](#Substitution)
 - [`SupportReportSaved`](#SupportReportSaved)
+- [`TargetWell`](#TargetWell)
 - [`TilingConfig`](#TilingConfig)
 - [`TurretChanged`](#TurretChanged)
 - [`TurretSlotQuestion`](#TurretSlotQuestion)
@@ -249,6 +252,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`MetBy`](#MetBy)
 - [`Modality`](#Modality)
 - [`MotorCommandSet`](#MotorCommandSet)
+- [`NoWellReason`](#NoWellReason)
 - [`NoticeLevel`](#NoticeLevel)
 - [`OutcomeKind`](#OutcomeKind)
 - [`OutputFormat`](#OutputFormat)
@@ -9945,6 +9949,7 @@ The answers for the user configuration a Lumascope acts on
 | [`remove_optics_listener`](#RuntimeState.remove_optics_listener) | Unregister an optics listener. |
 | [`stage_offset`](#RuntimeState.stage_offset) | The stage offset for coordinate transformations, from the settings. |
 | [`stage_to_plate`](#RuntimeState.stage_to_plate) | Convert a stage position (um) to a plate position (mm). |
+| [`target_well`](#RuntimeState.target_well) | The well under where the stage is going on a plate, or why there is none. |
 
 <a id="RuntimeState.add_optics_listener"></a>
 ### `RuntimeState.add_optics_listener`
@@ -10240,6 +10245,51 @@ as it is, moving X and Y and leaving Z where it is.
 
 - `ArgumentRefusedError`: `'not_a_number'`, a coordinate or an offset axis is not a finite number.
 - `CatalogNameRefusedError`: `'labware_unknown'`, `labware_id` is not a plate the catalog has.
+- `ConfigurationDefectError`: `'scope_not_composed'`, no session has bound this scope, and `labware_id` or `stage_offset` was left to the settings.
+
+**Outcomes by REST status**
+
+- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+
+<a id="RuntimeState.target_well"></a>
+### `RuntimeState.target_well`
+
+```python
+def target_well(
+    self,
+    *,
+    labware_id: str | None = None,
+    stage_offset: coord_transformations.StageOffset | None = None,
+) -> TargetWell
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/scope/runtime_state/target_well`.
+
+The well under where the stage is going on a plate, or why there is none.
+
+Where X and Y are going (`MotionAPI.target_positions`), stated on
+the plate as `stage_to_plate` states it, and the well whose center
+is within half a pitch of it. The read for a display, such as the
+ring a plate map draws: no well is answered as its reason, never
+raised. A display drawing one plate and offset passes them, so the
+well is on the plate it draws even when the selection changes
+between its reads.
+
+**Args**
+
+- `labware_id`: The plate; None for the selected plate.
+- `stage_offset`: Where the plate is mounted on the stage, in um; None for the live offset.
+
+**Returns**
+
+The well, or the first reason there is none (`TargetWell.well`).
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_a_number'`, an offset axis is not a finite number.
+- `CatalogNameRefusedError`: `'labware_unknown'`, `labware_id`, or the selected plate, is not a plate the catalog has.
 - `ConfigurationDefectError`: `'scope_not_composed'`, no session has bound this scope, and `labware_id` or `stage_offset` was left to the settings.
 
 **Outcomes by REST status**
@@ -12100,6 +12150,18 @@ One namespace's registered plugins and their failures, read once.
 - <a id="NamespaceHealth.namespace"></a>`namespace`: `str` -- The namespace this snapshot is of: `'ui'` (the window's widget mounts, not published), `post_processing`, `live_processing` or `rest`.
 - <a id="NamespaceHealth.runtime_failures"></a>`runtime_failures`: `tuple[PluginRuntimeFailure, ...]` -- Every failure of a plugin handler in this namespace since it was created, raised or returned, oldest first; never trimmed.
 
+<a id="NoWell"></a>
+## `lumascope.NoWell`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`TargetWell.well`](#TargetWell.well).
+
+No well under where the stage is going, and why.
+
+**Fields**
+
+- <a id="NoWell.reason"></a>`reason`: `NoWellReason` -- The first `NoWellReason` there is none, in this order: `NO_STAGE`, `TARGET_UNKNOWN`, `NO_WELLS`, `OFF_PLATE`.
+
 <a id="Notification"></a>
 ## `lumascope.Notification`
 
@@ -12502,6 +12564,20 @@ The band of plate coordinates on X or Y the stage reaches, in mm: a move outside
 
 - <a id="PlateReach.max_mm"></a>`max_mm`: `float` -- The highest plate coordinate a move takes, in mm.
 - <a id="PlateReach.min_mm"></a>`min_mm`: `float` -- The lowest plate coordinate a move takes, in mm.
+
+<a id="PlateWell"></a>
+## `lumascope.PlateWell`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`TargetWell.well`](#TargetWell.well).
+
+One well of a plate.
+
+**Fields**
+
+- <a id="PlateWell.column"></a>`column`: `int` -- The well's column, from 0 at the plate's left, as `Labware.well_index` counts it.
+- <a id="PlateWell.label"></a>`label`: `str` -- The well's name, as a saved file records it, such as `'A1'`.
+- <a id="PlateWell.row"></a>`row`: `int` -- The well's row, from 0 at the plate's top.
 
 <a id="PluginHealth"></a>
 ## `lumascope.PluginHealth`
@@ -13697,7 +13773,7 @@ A distance the stage moves on X and Y, in micrometers.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`RuntimeState.stage_offset`](#RuntimeState.stage_offset).  
-Taken by: [`MotionAPI.plate_reach`](#MotionAPI.plate_reach), [`RuntimeState.plate_to_stage`](#RuntimeState.plate_to_stage), [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate).
+Taken by: [`MotionAPI.plate_reach`](#MotionAPI.plate_reach), [`RuntimeState.plate_to_stage`](#RuntimeState.plate_to_stage), [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate), [`RuntimeState.target_well`](#RuntimeState.target_well).
 
 Where the plate is mounted on the stage, in um: the offset the two conversions apply.
 
@@ -13914,6 +13990,22 @@ Marks: reads (changes nothing).
 Raises nothing.
 
 The title the saved report's notice is shown under.
+
+<a id="TargetWell"></a>
+## `lumascope.TargetWell`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`RuntimeState.target_well`](#RuntimeState.target_well).
+
+The well under where the stage is going, or why there is none (`RuntimeState.target_well`).
+
+The state a display shows, read with no catch, as `FramePointPlate`
+is: no well is answered as the reason, never a bare None. One field,
+so a well and a reason cannot both be held.
+
+**Fields**
+
+- <a id="TargetWell.well"></a>`well`: `PlateWell | NoWell` -- The `PlateWell`, or `NoWell` with the reason there is none.
 
 <a id="TilingConfig"></a>
 ## `lumascope.TilingConfig`
@@ -14844,6 +14936,25 @@ with no text command channel (the TMCM-6110, which speaks binary
 datagrams), or no board connected, answers None.
 
 - `text`
+
+<a id="NoWellReason"></a>
+### `lumascope.NoWellReason`
+
+Held in: [`NoWell.reason`](#NoWell.reason).
+
+Why no well is under where the stage is going (`NoWell.reason`).
+
+`NO_STAGE`: no motor controller answers for X and Y: the scope has
+no X or Y, its motor board did not come up, or the scope has shut down.
+`TARGET_UNKNOWN`: X or Y does not know its position, homing or lost,
+so it has no target. `NO_WELLS`: the plate has no wells (the Blank
+plate). `OFF_PLATE`: the target is more than half a pitch beyond the
+plate's outer well centers.
+
+- `no_stage`
+- `target_unknown`
+- `no_wells`
+- `off_plate`
 
 <a id="NoticeLevel"></a>
 ### `lumascope.NoticeLevel`
@@ -17970,6 +18081,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/scope/runtime_state/plate_to_stage` | [`RuntimeState.plate_to_stage`](#RuntimeState.plate_to_stage) |
 | `GET` | `/api/v1/scope/runtime_state/stage_offset` | [`RuntimeState.stage_offset`](#RuntimeState.stage_offset) |
 | `GET` | `/api/v1/scope/runtime_state/stage_to_plate` | [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate) |
+| `GET` | `/api/v1/scope/runtime_state/target_well` | [`RuntimeState.target_well`](#RuntimeState.target_well) |
 | `POST` | `/api/v1/scope/simulation/clear` | [`SimulationAPI.clear`](#SimulationAPI.clear) |
 | `POST` | `/api/v1/scope/simulation/drop_replies` | [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies) |
 | `GET` | `/api/v1/scope/simulation/injected` | [`SimulationAPI.injected`](#SimulationAPI.injected) |

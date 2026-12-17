@@ -20,7 +20,7 @@ try:
     from _lumascope.modules import config_helpers
     from _lumascope.modules.lumascope_api.illumination import lit_other_than
 
-    step('runtime_state.well_label()', lambda: scope.runtime_state.well_label())
+    step('runtime_state.target_well()', lambda: scope.runtime_state.target_well())
     step(
         'config_helpers.get_image_capture_config_from_settings',
         lambda: config_helpers.get_image_capture_config_from_settings(s.settings_snapshot),

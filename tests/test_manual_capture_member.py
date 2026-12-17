@@ -33,6 +33,7 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.image_mode import OutputFormat
 from _lumascope.modules.image_utils import read_file_record, read_tiff_with_legacy_collapse
+from _lumascope.modules.lumascope_api.runtime_state import PlateWell
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.sequential_io_executor import IOTask
 from tests.scope_fakes import home_sim_scope
@@ -83,9 +84,9 @@ def over_the_first_well(session) -> str:
     stage = scope.runtime_state.plate_to_stage(x_mm, y_mm)
     scope.motion.move_xy(x_um=stage.x_um)
     scope.motion.move_xy(y_um=stage.y_um)
-    label = scope.runtime_state.well_label()
-    assert label, 'the stage was moved over a well'
-    return label
+    well = scope.runtime_state.target_well().well
+    assert isinstance(well, PlateWell), f'the stage was moved over a well, not {well!r}'
+    return well.label
 
 
 def _show_summing(session, frames_summed, **values):

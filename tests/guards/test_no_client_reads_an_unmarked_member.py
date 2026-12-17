@@ -66,7 +66,6 @@ _FORWARDERS = (app_context.AppContext,)
 # Stimulation's two are the Kivy controls', unpublished until its re-add.
 _PINNED: dict[str, int] = {
     'ImagingAPI.buffered_image': 1,
-    'Labware.get_well_label': 1,
     'PostProcessingAPI.composite': 1,
     'PostProcessingAPI.stitch': 1,
     'PostProcessingAPI.video': 1,
