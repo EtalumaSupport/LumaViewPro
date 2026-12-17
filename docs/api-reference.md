@@ -9806,16 +9806,17 @@ A press -- taken, failed or refused -- withholds every move asked
 before it that has not yet driven, from any client and any queue.
 It ends the live run and a manual recording, even when the STOP
 itself is refused or fails: its press listeners are told first.
+On a scope with no motors the press is taken once they are told:
+there is no board to send a STOP to, and nothing moves.
 
 **Raises**
 
-- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'` with no motor controller; `'home_not_stoppable'` while a home drives on a board that cannot stop one. Nothing was sent.
+- `HardwareCommandRefusedError`: `'not_connected'`, this scope's motor controller is out of reach, so a stage it drove may still be moving; `'home_not_stoppable'` while a home drives on a board that cannot stop one. Nothing was sent.
 - `MotorStopFailedError`: the board did not take the STOP, so the stage may still be moving. Chained from the driver's error. The moves asked before it are withheld regardless.
 
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_not_stoppable`](#reason-home_not_stoppable)
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
 - 500: [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
 
@@ -12454,7 +12455,7 @@ keeps the rule for itself.
 
 **Raises**
 
-- `HardwareCommandRefusedError`: a move's or a home's stop, which is `stop_motion`'s: `'not_connected'` or `'axis_absent'`, no motor controller; `'home_not_stoppable'`, a home drives on a board that cannot stop one. A run's and a recording's stop raise nothing.
+- `HardwareCommandRefusedError`: a move's or a home's stop: `'not_connected'` or `'axis_absent'`, no motor controller; `'home_not_stoppable'`, a home drives on a board that cannot stop one. A run's and a recording's stop raise nothing.
 - `MotorStopFailedError`: a move's or a home's STOP was not taken by the board, so the stage may still be moving.
 
 **Outcomes**

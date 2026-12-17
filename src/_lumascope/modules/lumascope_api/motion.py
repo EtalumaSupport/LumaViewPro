@@ -1183,12 +1183,14 @@ class MotionAPI:
         before it that has not yet driven, from any client and any queue.
         It ends the live run and a manual recording, even when the STOP
         itself is refused or fails: its press listeners are told first.
+        On a scope with no motors the press is taken once they are told:
+        there is no board to send a STOP to, and nothing moves.
 
         Raises:
-            HardwareCommandRefusedError: ``'not_connected'`` or
-                ``'axis_absent'`` with no motor controller;
-                ``'home_not_stoppable'`` while a home drives on a board that
-                cannot stop one.
+            HardwareCommandRefusedError: ``'not_connected'``, this scope's
+                motor controller is out of reach, so a stage it drove may
+                still be moving; ``'home_not_stoppable'`` while a home drives
+                on a board that cannot stop one.
                 Nothing was sent.
             MotorStopFailedError: the board did not take the STOP, so the
                 stage may still be moving. Chained from the driver's
@@ -1200,8 +1202,9 @@ class MotionAPI:
     def halt(self) -> None:
         """The scope's own stop of every motor move, for a run's end: ``stop_motion`` without its withholding.
 
-        Sends the STOP as ``stop_motion`` does and is refused as it is, but
-        it is no one's press: it withholds no move asked before it and tells
+        Sends the STOP as ``stop_motion`` does and is refused as it is, and
+        refused ``'axis_absent'`` on a scope with no motors, but it is no
+        one's press: it withholds no move asked before it and tells
         no press listener. A run that ended on its own Stop or a fault halts
         its move here and then puts the stage back, and those moves were
         asked at the run's start, before the halt.
@@ -1215,7 +1218,8 @@ class MotionAPI:
 
         Raises:
             HardwareCommandRefusedError: ``'not_the_activity'``, the caller
-                does not act under the activity holding the scope; else as
+                does not act under the activity holding the scope;
+                ``'axis_absent'``, the scope has no motors; else as
                 ``stop_motion``.
             MotorStopFailedError: as ``stop_motion``.
         """
@@ -1251,6 +1255,12 @@ class MotionAPI:
             with self._stop_press_listeners_lock:
                 listeners = list(self._stop_press_listeners)
             notifications.tell_listeners(listeners, category='Motion')
+            # A press on a scope with no motors is taken: what it stops is
+            # what its listeners end. A controller out of reach still
+            # refuses it, since a stage it drove may still be moving.
+            self.refuse_controller_not_connected('stop_motion')
+            if not self._scope.motor_connected:
+                return
         self.refuse_absent('stop_motion')
         with self._stop_lock:
             if not live():
