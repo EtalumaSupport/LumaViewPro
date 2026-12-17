@@ -193,7 +193,11 @@ carries it is MATLAB's own. MATLAB calls Python with `py.`
 and LumaViewPro's API is the Python package `lumascope`
 ([python.md](python.md)), in the Python the install script set up (`venv`
 in the LumaViewPro folder). LumaViewPro 3's `py.lumascope_api.Lumascope()`
-is gone; its calls are the scope's members below.
+is gone; its calls are the scope's members below. Its channel names for
+the fluorescence LEDs are refused (`'channel_unknown'`): a stock unit's
+`Blue`, `Green` and `Red` are `Ex405`, `Ex488` and `Ex589`
+([Light and camera](light-and-camera.md#illumination); `scope.channel_identity`
+lists the unit's own).
 
 ```matlab
 % Once a MATLAB session, before any py. call: LumaViewPro's Python, run in a
