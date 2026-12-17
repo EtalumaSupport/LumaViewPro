@@ -34,7 +34,7 @@ lvp.call('PUT', '/channel_settings', struct('channel', 'BF', 'acquire', 'image',
 protocol = lvp.call('POST', '/create_empty_protocol', struct());
 for well = {'B2', 'B3', 'B4'}
     move = lvp.call('POST', '/scope/motion/start_move_to_well', struct('well', well{1}));
-    lvp.ended_as(lvp.call('GET', ['/jobs/' move.id], [], 'Prefer', 'wait=60'), 'completed');
+    lvp.ended_as(lvp.wait(move), 'completed');
     lvp.call('POST', '/add_step', struct('protocol', protocol.handle, 'channels', {{'BF'}}));
 end
 lvp.call('POST', '/set_protocol_schedule', struct('protocol', protocol.handle, 'period_s', 60, 'duration_s', 3600));
@@ -71,8 +71,8 @@ end
 % stopped, its result the run aborted, reason stopped; the run's images keep
 % writing after it ends, so its files job is waited on too.
 lvp.call('POST', ['/jobs/' job.id '/stop']);
-job = lvp.ended_as(lvp.call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'), 'stopped');
-files = lvp.ended_as(lvp.call('GET', ['/jobs/' job.files.id], [], 'Prefer', 'wait=60'), 'completed');
+job = lvp.ended_as(lvp.wait(job), 'stopped');
+files = lvp.ended_as(lvp.wait(job.files), 'completed');
 
 outcome = job.result;
 fprintf('Ended: %s (%s) -- %s\n', outcome.status, outcome.reason, outcome.message);

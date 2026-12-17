@@ -21,12 +21,25 @@ Four examples do a task each, as their Python and `curl` forms do:
 figure ([The live view](#the-live-view)). Each sends
 its requests through [`lvp.m`](../api_examples/lvp.m) beside it. How to run
 them on a simulated server is [their README](../api_examples/README.md).
+An installed LumaViewPro carries them in its install folder's
+`docs\api_examples` (under Program Files): copy that folder to one of your
+own, such as Documents, and run them there, since they save files into the
+folder they run in. Over REST, MATLAB needs no Python of its own.
+
+The channels are named by LumaViewPro 4's names: LumaViewPro 3's `Blue`,
+`Green` and `Red` are refused (`'channel_unknown'`), and on a stock unit are
+`Ex405`, `Ex488` and `Ex589`; `BF`, `PC` and `DF` are unchanged
+([Light and camera](light-and-camera.md#illumination); `scope.channel_identity`,
+`GET /api/v1/scope/channel_identity`, lists the unit's own).
 
 ### Two ways, and which to choose
 
-- **Python in MATLAB**: the fewest lines and the fastest frames, for a
-  program on the computer the scope is plugged into, with LumaViewPro's
-  window closed. The program holds the scope while it runs, as LumaViewPro's
+- **Python in MATLAB**: not yet tried in MATLAB itself
+  ([Python in MATLAB](#python-in-matlab)); fewer lines and frames without
+  the HTTP between, for a program on the computer the scope is plugged into,
+  with LumaViewPro's window closed. It needs MATLAB R2024b or later for
+  LumaViewPro's Python 3.12, R2026a or later for 3.13
+  ([MathWorks' table](https://www.mathworks.com/support/requirements/python-compatibility.html)). The program holds the scope while it runs, as LumaViewPro's
   window does. A real scope is opened by one program at a time: while
   LumaViewPro's window or a REST server has it, `create` is refused
   `ScopeInUseError`, and while the program has it, they cannot open it
@@ -46,7 +59,8 @@ and a program of your own uses it by keeping a copy in its folder:
 from JSON; `lvp.call` answers the body, and ends the script, printing the
 problem, on any status from `300` up; `lvp.download` saves a file the server
 answers; `lvp.live_frame` reads the live view's newest frame
-([The live view](#the-live-view)); `lvp.ended_as` checks how a job ended. A
+([The live view](#the-live-view)); `lvp.wait` waits for a job to end, however
+long it runs ([Jobs](#jobs)); `lvp.ended_as` checks how it ended. A
 POST or PUT with nothing to send sends `{}`, since MATLAB warns at one with
 no body. A refusal met on purpose goes
 through `lvp.request`, which never ends the script:
@@ -64,8 +78,13 @@ decodes only `application/json` on its own, and a problem is
 and every answer reads as empty. A body is encoded with `jsonencode` and set
 as the message's `Payload` with a `ContentTypeField` of `application/json`,
 so it is sent as encoded. The server is this computer's on port 8000; a
-server on another port is named with `LVP_PORT`, set before the first
-request: `setenv('LVP_PORT', '8001')`.
+server on another port is named with `LVP_PORT`, and one on another computer
+with `LVP_HOST`, its address (a name such as `scope-pc` is refused, `421`),
+each set before the first request: `setenv('LVP_PORT', '8001')`,
+`setenv('LVP_HOST', '192.168.1.20')`. As shipped a server serves this
+computer alone: for another computer, the scope's computer sets
+`rest_api.address` to its own network address, and `LVP_HOST` names that
+address ([Serving another computer](rest.md#serving-another-computer)).
 
 ### JSON both ways
 
@@ -84,22 +103,29 @@ What `jsonencode` sends and `jsondecode` answers:
 - A number answered is a `double`. An id or handle is a string, put into a
   path as it is: `['/jobs/' job.id]`. The event cursor `next` is a number:
   `sprintf('/events/held?after=%d', after)`.
-- A key that is not a MATLAB name is renamed by `jsondecode`; no key of the
-  API's records is.
+- A key that is not a MATLAB name is renamed by `jsondecode`: a key that is
+  a number gains an `x`, so a turret's slots `"1"` to `"4"` are `x1` to `x4`,
+  and a still record's `illumination_by_address_ma` `{"3": 5.0}` is `x3`.
+  Read such a field by its new name, or with `fieldnames`.
+- An empty list answered is `[]`, not an empty cell: test it with `isempty`.
 
 ### Jobs
 
 A route that starts an operation -- a move, a still, a run -- answers its
-job, `202` while it runs, and `GET /api/v1/jobs/<id>` with `Prefer: wait=60`
-waits up to 60 s for it to end ([Jobs](rest.md#jobs)). The read answers `200`
-however the job ended, so a program checks its `status`: `completed`, its
-`result` the operation's record; `failed`, its `error` the problem; or
-`stopped`, a stop ended it, what it ended with kept. A run's job carries
-a second, `files`, which ends once the run's images are on disk:
+job, `202` while it runs; so does any call still running after 2 s. `GET
+/api/v1/jobs/<id>` with `Prefer: wait=60` waits up to 60 s for it to end, the
+most the server waits, and answers the job as it is then: `running` if it has
+not ended ([Jobs](rest.md#jobs)). `lvp.wait(job)` repeats that read until the
+job is no longer `running`, so a run of any length is waited for. The read
+answers `200` however the job ended, so a program checks its `status`
+(`lvp.ended_as`): `completed`, its `result` the operation's record; `failed`,
+its `error` the problem; or `stopped`, a stop ended it, what it ended with
+kept. A run's job carries a second, `files`, which ends once the run's images
+are on disk:
 
 ```matlab
-job = lvp.ended_as(lvp.call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'), 'completed');
-files = lvp.ended_as(lvp.call('GET', ['/jobs/' job.files.id], [], 'Prefer', 'wait=60'), 'completed');
+job = lvp.ended_as(lvp.wait(job), 'completed');
+files = lvp.ended_as(lvp.wait(job.files), 'completed');
 ```
 
 `POST /api/v1/jobs/<id>/stop` stops a running job: it only asks, and the
@@ -117,6 +143,7 @@ name and value after the body:
 taken = lvp.call('POST', '/take_control', struct('name', 'my experiment'));
 control = taken.control_session_id;   % the id, a string
 lvp.call('POST', '/show_channel', struct('channel', 'BF'), 'Control-Session', control);
+lvp.call('POST', '/end_control', struct('control_session_id', control));   % the scope open to all again
 ```
 
 ### Problems
@@ -188,16 +215,15 @@ A JPEG is for the eye. A frame to measure, saved nowhere, is
 ### Python in MATLAB
 
 Not yet tried in MATLAB: the Python below runs on the simulator; how MATLAB
-carries it is MATLAB's own. MATLAB calls Python with `py.`
+carries it is MATLAB's own. It needs MATLAB R2024b or later for Python 3.12,
+R2026a or later for 3.13. As written it opens the real scope;
+`simulate=true` in `create`'s arguments opens the simulated one. MATLAB calls Python with `py.`
 ([MATLAB's Python interface](https://www.mathworks.com/help/matlab/call-python-libraries.html)),
 and LumaViewPro's API is the Python package `lumascope`
 ([python.md](python.md)), in the Python the install script set up (`venv`
 in the LumaViewPro folder). LumaViewPro 3's `py.lumascope_api.Lumascope()`
-is gone; its calls are the scope's members below. Its channel names for
-the fluorescence LEDs are refused (`'channel_unknown'`): a stock unit's
-`Blue`, `Green` and `Red` are `Ex405`, `Ex488` and `Ex589`
-([Light and camera](light-and-camera.md#illumination); `scope.channel_identity`
-lists the unit's own).
+is gone; its calls are the scope's members below, and its channel names are
+4's ([above](#matlab)).
 
 ```matlab
 % Once a MATLAB session, before any py. call: LumaViewPro's Python, run in a

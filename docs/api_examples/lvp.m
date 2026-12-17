@@ -3,21 +3,25 @@ classdef lvp
 %
 %   answer = lvp.call('GET', '/scope/capabilities');
 %   job = lvp.call('POST', '/manual_capture/start_save_still', struct('bullseye', false, 'crosshairs', false));
-%   job = lvp.ended_as(lvp.call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'), 'completed');
+%   job = lvp.ended_as(lvp.wait(job), 'completed');
 %   [status, problem] = lvp.request('POST', '/scope/motion/start_move_z', struct('z_um', 1000000));
 %   lvp.download(['/files/' name], 'still.tiff');
 %   pixels = lvp.live_frame();
 %
 % Every example here calls it; a program of your own uses it by keeping a
-% copy of this file in its folder. The server is this computer's, on the
-% port LVP_PORT names (8000 as shipped): setenv('LVP_PORT', '8001') for
-% another. The guide's MATLAB page (docs/guide/matlab.md) says why it is
+% copy of this file in its folder. The server is the one at LVP_HOST, on
+% the port LVP_PORT names (this computer, 127.0.0.1, and 8000 as shipped):
+% setenv('LVP_PORT', '8001') for another port, and
+% setenv('LVP_HOST', '192.168.1.20') for a server on another computer, by
+% its address. The guide's MATLAB page (docs/guide/matlab.md) says why it is
 % written this way.
 
     methods (Static)
         function answer = call(method, path, body, varargin)
         % The answer to one request, decoded from JSON. An answer it did not
-        % expect, a problem among them, ends the script, printed.
+        % expect, a problem among them, ends the script, printed. A call that
+        % starts an operation, or any call still running after 2 s, answers
+        % its job (202), which lvp.wait waits for.
             if nargin < 3
                 body = [];
             end
@@ -48,7 +52,10 @@ classdef lvp
             if status ~= 200
                 error('GET %s answered %d:\n%s', path, status, native2unicode(bytes(:)', 'UTF-8'));
             end
-            fid = fopen(file, 'w');
+            [fid, why] = fopen(file, 'w');
+            if fid < 0
+                error('cannot write %s: %s', file, why);
+            end
             fwrite(fid, bytes);
             fclose(fid);
         end
@@ -61,24 +68,42 @@ classdef lvp
             pixels = webread(lvp.url('/live.jpg'), weboptions('Timeout', 10));
         end
 
+        function job = wait(job)
+        % JOB once it has ended, however long it runs: each read waits up to
+        % the server's 60 s, and is repeated while the job is still running.
+            job = lvp.call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60');
+            while strcmp(job.status, 'running')
+                job = lvp.call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60');
+            end
+        end
+
         function job = ended_as(job, status)
         % A job's read answers 200 however the job ended, so its end is
         % checked: this passes the job on if it ended STATUS ('completed',
-        % 'stopped'), or ends the script naming how it ended.
+        % 'stopped', 'failed'), or ends the script naming how it ended, with
+        % its problem when it has one.
             if ~strcmp(job.status, status)
-                error('the job ended %s: %s', job.status, jsonencode(job.error));
+                if isfield(job, 'error')
+                    error('the job ended %s, not %s: %s', job.status, status, jsonencode(job.error));
+                end
+                error('the job ended %s, not %s', job.status, status);
             end
         end
     end
 
     methods (Static, Access = private)
         function address = url(path)
-        % PATH's address on this computer's server, at LVP_PORT (8000 unset).
+        % PATH's address on the server at LVP_HOST (127.0.0.1 unset) and
+        % LVP_PORT (8000 unset).
+            host = getenv('LVP_HOST');
+            if isempty(host)
+                host = '127.0.0.1';
+            end
             port = getenv('LVP_PORT');
             if isempty(port)
                 port = '8000';
             end
-            address = ['http://127.0.0.1:' port '/api/v1' path];
+            address = ['http://' host ':' port '/api/v1' path];
         end
 
         function [status, bytes] = send(method, path, body, varargin)

@@ -36,7 +36,7 @@ lvp.call('PUT', '/channel_settings', struct('channel', 'BF', 'acquire', 'image',
 protocol = lvp.call('POST', '/create_empty_protocol', struct());
 for well = {'B2', 'B3'}
     move = lvp.call('POST', '/scope/motion/start_move_to_well', struct('well', well{1}));
-    lvp.ended_as(lvp.call('GET', ['/jobs/' move.id], [], 'Prefer', 'wait=60'), 'completed');
+    lvp.ended_as(lvp.wait(move), 'completed');
     lvp.call('POST', '/add_step', struct('protocol', protocol.handle, 'channels', {{'BF'}}));
 end
 
@@ -45,12 +45,16 @@ end
 % run's images are on disk.
 job = lvp.call('POST', '/protocol_runner/start_single_scan', ...
     struct('protocol', protocol.handle));
-job = lvp.ended_as(lvp.call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'), 'completed');
-files = lvp.ended_as(lvp.call('GET', ['/jobs/' job.files.id], [], 'Prefer', 'wait=60'), 'completed');
+job = lvp.ended_as(lvp.wait(job), 'completed');
+files = lvp.ended_as(lvp.wait(job.files), 'completed');
 
+% The job completes however the run ended: the run's own status says it.
 outcome = job.result;
-run_dir = files.result.run_dir.name;
 fprintf('Ended: %s (%s) -- %s\n', outcome.status, outcome.reason, outcome.message);
+if ~strcmp(outcome.status, 'completed')
+    error('the run ended %s: %s', outcome.status, outcome.message);
+end
+run_dir = files.result.run_dir.name;
 fprintf('Captured %d of %d\n', outcome.captures.captured, outcome.captures.asked);
 fprintf('Images written: %d, in %s\n', files.result.written, run_dir);
 % An image's name is the run's to choose (on a scope with a turret it

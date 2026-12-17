@@ -34,14 +34,14 @@ lvp.call('POST', '/confirm_objective', confirm);
 capabilities = lvp.call('GET', '/scope/capabilities');
 if capabilities.has_xy_stage
     move = lvp.call('POST', '/scope/motion/start_move_to_well', struct('well', 'B2'));
-    lvp.ended_as(lvp.call('GET', ['/jobs/' move.id], [], 'Prefer', 'wait=60'), 'completed');
+    lvp.ended_as(lvp.wait(move), 'completed');
 end
 lvp.call('POST', '/show_channel', struct('channel', 'BF'));
 lvp.call('POST', '/light_shown_channel', struct('lit', true));
 
 % A still is answered its job (202 while it runs, 200 once it has ended); the job's result is the saved files.
 job = lvp.call('POST', '/manual_capture/start_save_still', struct('bullseye', false, 'crosshairs', false));
-job = lvp.ended_as(lvp.call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'), 'completed');
+job = lvp.ended_as(lvp.wait(job), 'completed');
 lvp.call('POST', '/light_shown_channel', struct('lit', false));
 
 % The pixels come from the saved file, its record inside: a file's name

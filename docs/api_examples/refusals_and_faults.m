@@ -32,7 +32,7 @@ fprintf('Not connected: %s\n', strjoin(lvp.call('GET', '/scope/unconnected_parts
 lvp.call('POST', '/show_channel', struct('channel', 'BF'));
 lvp.call('POST', '/light_shown_channel', struct('lit', true));
 job = lvp.call('POST', '/manual_capture/start_save_still', struct('bullseye', false, 'crosshairs', false));
-job = lvp.ended_as(lvp.call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'), 'failed');
+job = lvp.ended_as(lvp.wait(job), 'failed');
 refused(job.error.status, job.error, 'not_connected');
 lvp.call('POST', '/light_shown_channel', struct('lit', false));
 

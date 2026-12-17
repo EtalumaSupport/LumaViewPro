@@ -214,8 +214,12 @@ closes.
 3. In its `"rest_api"` block, change `"enabled": false` to `"enabled": true`,
    and save it.
 4. Start LumaViewPro (`./run.sh` on macOS and Linux, `run.bat` on Windows,
-   from source) and let it home. Advanced Settings shows
-   `REST server: Serving 127.0.0.1:8000, HTTP, this computer only`.
+   from source; the desktop shortcut, installed) and let it home. Advanced
+   Settings shows `REST server: Serving 127.0.0.1:8000, HTTP, this computer
+   only`. `REST server: Off` means the file saved was not the one
+   LumaViewPro read, or `enabled` is still `false`; `REST server: Not
+   started (...)` names why it could not serve, a port in use among them
+   ([Serving it](rest.md#serving-it)).
 5. Check that the objective LumaViewPro shows is the one mounted: an example
    confirms the objective the scope proposes, and a still's scale is that
    objective's.
