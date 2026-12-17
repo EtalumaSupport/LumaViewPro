@@ -4,7 +4,9 @@ The API from MATLAB, over REST or by calling LumaViewPro's Python in MATLAB: the
 
 MATLAB reaches LumaViewPro one of two ways
 ([Two ways, and which to choose](#two-ways-and-which-to-choose)). Over REST,
-it calls a LumaViewPro that is running, its window or its server, with
+it calls a LumaViewPro that is running: its REST server, or its window once
+its settings turn REST on
+([Getting started](getting-started.md#4-your-client)); with
 MATLAB's own HTTP classes, `matlab.net.http` (R2016b and later); every
 route, header and answer is [rest.md](rest.md)'s, and most of this page is
 what a MATLAB program does with them. Or it calls the API's Python itself,

@@ -1,7 +1,8 @@
 % The live view in a MATLAB figure, over REST: the camera's newest frame,
 % shown again and again until the figure is closed, for framing and focusing
-% by eye. Against LumaViewPro's window (its server serves while it is open)
-% or a simulated server; how to start one and run this: README.md here.
+% by eye. Against LumaViewPro's window, once its settings turn REST on
+% (docs/guide/getting-started.md, "LumaViewPro's window"), or a simulated
+% server; how to start one and run this: README.md here.
 % Every request goes through lvp.m, beside this file.
 %
 % It changes nothing on the scope: no light, no channel, no setting, and it
