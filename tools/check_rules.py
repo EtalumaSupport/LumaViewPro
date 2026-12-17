@@ -541,11 +541,6 @@ _CV2_CHANNEL_IO_FILE_EXEMPT = frozenset(
         # The simulated specimen keeps only a picture's brightest plane,
         # which no channel order changes.
         'src/_lumascope/drivers/simulated_specimen.py',
-        # video_writer.py owns the cv2.VideoWriter XVID fallback for the
-        # canonical VideoWriter class -- the wrapper that surrounding
-        # callers consume; direct cv2.VideoWriter outside this class swaps
-        # BGR / RGB at the file boundary.
-        'src/_lumascope/modules/video_writer.py',
     }
 )
 _CV2_CHANNEL_IO_BANNED_ATTRS = frozenset({'imread', 'imdecode', 'imwrite', 'VideoWriter'})
@@ -631,8 +626,8 @@ def _check_cv2_channel_io(tree: ast.AST, path: str) -> list[Violation]:
     ``image_utils.imread_color`` / ``image_utils.imwrite_color`` /
     ``image_utils.videowriter_color`` capability-flag wrappers (which
     live in ``src/_lumascope/modules/image_utils.py``) and the
-    ``_lumascope.modules.video_writer.VideoWriter`` wrapper class
-    (which owns the cv2.VideoWriter XVID fallback).
+    ``_lumascope.modules.video_writer.VideoWriter`` class, which encodes
+    through PyAV and reaches no cv2.
 
     Path scope: only fires on ``src/_lumascope/`` and ``ui/`` sources. File-
     level exempt for the canonical owner files in

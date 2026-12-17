@@ -2,10 +2,10 @@
 
 cv2_channel_io blocks bare ``cv2.imread`` / ``cv2.imwrite`` / ``cv2.VideoWriter``
 in production ``src/_lumascope/modules/`` and ``ui/`` outside the canonical owner
-files. The canonical owners are ``src/_lumascope/modules/image_utils.py`` (which
-holds the L1 file loader plus the capability-flag wrappers) and
-``src/_lumascope/modules/video_writer.py`` (which holds the cv2 XVID fallback for the
-canonical VideoWriter class).
+files. The canonical owner is ``src/_lumascope/modules/image_utils.py`` (which
+holds the L1 file loader plus the capability-flag wrappers); the canonical
+VideoWriter class in ``src/_lumascope/modules/video_writer.py`` encodes through
+PyAV and is checked like any other file.
 
 The guard prevents regression on the mono-native pipeline: cv2 is
 BGR-native, so a bare cv2 read or write outside the canonical wrappers
@@ -70,6 +70,19 @@ def load(path):
         violations = _violations(src, 'ui/preview.py')
         assert len(violations) == 1
 
+    def test_video_writer_py_is_checked(self):
+        # video_writer.py encodes through PyAV, so a cv2.VideoWriter added
+        # there swaps channels as it would anywhere else.
+        src = """
+import cv2
+
+class VideoWriter:
+    def _init_cv2(self, width, height):
+        return cv2.VideoWriter('out.avi', 0, 30, (width, height))
+"""
+        found = _violations(src, 'src/_lumascope/modules/video_writer.py')
+        assert [(v.rule, v.line) for v in found] == [('cv2_channel_io', 6)]
+
 
 class TestRule31aExemptsCanonicalOwners:
     def test_image_utils_py_is_exempt(self):
@@ -83,17 +96,6 @@ def load_pixels(path):
     return cv2.imread(path, cv2.IMREAD_UNCHANGED)
 """
         assert _violations(src, 'src/_lumascope/modules/image_utils.py') == []
-
-    def test_video_writer_py_is_exempt(self):
-        # video_writer.py owns the cv2.VideoWriter XVID fallback.
-        src = """
-import cv2
-
-class VideoWriter:
-    def _init_cv2(self, width, height):
-        return cv2.VideoWriter('out.avi', 0, 30, (width, height))
-"""
-        assert _violations(src, 'src/_lumascope/modules/video_writer.py') == []
 
 
 class TestRule31aScopedToProductionPaths:
