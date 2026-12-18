@@ -56,9 +56,9 @@ source with Python 3.12 or 3.13, as the README describes.
 
 ## Microscopes
 
-- **Lumascope Classic support:** the LS460, LS560, LS620 and LS720 (with its
-  motorized stage). The Windows setup program installs the Classic's USB
-  driver.
+- **Lumascope Classic support (beta):** the LS460, LS560, LS620 and LS720
+  (with its motorized stage). The Windows setup program installs the
+  Classic's USB driver.
 - The LS850 and LS850T with transmitted light only are supported.
 - The window shows only what your microscope has: XY controls only with a
   motorized stage, and only the channels the unit has.
