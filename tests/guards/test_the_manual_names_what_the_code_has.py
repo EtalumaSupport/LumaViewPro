@@ -12,7 +12,8 @@ corrected: it follows the code, never the reverse.
 
 Also held: the model table in chapter 1 states what ``data/scopes.json``
 says each model has; the link to the integration guide names a file in the
-tree; every image is used and none is a full-resolution original; and the
+tree; every image is used and none is a full-resolution original; no
+cross-reference starts a line the way Pandoc starts an example list; and the
 manual is left out of the source archive (``export-ignore``), so its images
 do not weigh down GitHub's "Download ZIP".
 
@@ -397,6 +398,23 @@ def test_the_integration_guide_link_names_the_guide():
     assert 'docs/api-guide.md' in paths, f'no link to the integration guide; links: {urls}'
     missing = [path for path in paths if not (REPO_ROOT / path).is_file()]
     assert not missing, f'linked files not in the tree: {missing}'
+
+
+def test_no_cross_reference_starts_a_line_as_an_example_list_marker():
+    """A line that starts with ``(@label)`` and then a space or its end is
+    Pandoc's example-list marker: inside a list item it opens an example
+    list, and every ``(@label)`` in the book then prints as that example's
+    number, "(1)", instead of a link to the section. A cross-reference that
+    starts a line is followed by its punctuation, or the line is wrapped
+    before it."""
+    marker = re.compile(r'^\s*\(@[\w:-]+\)(\s|$)')
+    offenders = [
+        f'{page.name}:{number}: {line.strip()}'
+        for page in _pages()
+        for number, line in enumerate(page.read_text(encoding='utf-8').splitlines(), 1)
+        if marker.match(line)
+    ]
+    assert not offenders, 'a line starts with an example-list marker:\n' + '\n'.join(offenders)
 
 
 def test_every_image_is_used_and_print_sized():
