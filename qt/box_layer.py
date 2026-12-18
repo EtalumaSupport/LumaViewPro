@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -33,6 +33,8 @@ from PySide6.QtGui import (
     QResizeEvent,
 )
 from PySide6.QtWidgets import QMessageBox, QStyle, QWidget
+
+from qt.style import MESSAGE_GROUND, MESSAGE_OUTLINE, MESSAGE_RADIUS_PX
 
 # Kivy's popup dims the window behind it with its ``overlay_color`` default.
 _DIM = QColor(0, 0, 0, round(0.7 * 255))
@@ -132,6 +134,8 @@ class BoxLayer(QWidget):
         box.setAttribute(Qt.WidgetAttribute.WA_Moved)
         # Headed now, before the box sizes itself to what it holds.
         _head(box)
+        # Its ground is the layer's rounded one (``paintEvent``), so it fills none of its own.
+        box.setAutoFillBackground(False)
         box.installEventFilter(self)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
@@ -149,6 +153,14 @@ class BoxLayer(QWidget):
             watched, QWidget
         ):
             self._centre(watched)
+        if event.type() in (
+            QEvent.Type.Show,
+            QEvent.Type.Hide,
+            QEvent.Type.Move,
+            QEvent.Type.Resize,
+        ):
+            # Its outline is drawn by the layer, around where it now is.
+            self.update()
         return False
 
     def resizeEvent(self, event: QResizeEvent) -> None:
@@ -174,4 +186,15 @@ class BoxLayer(QWidget):
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.fillRect(self.rect(), _DIM)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(MESSAGE_OUTLINE)
+        painter.setBrush(MESSAGE_GROUND)
+        for box in self.boxes():
+            if box.isVisible():
+                # Under the box, its ground and outline rounded as a strip line's.
+                painter.drawRoundedRect(
+                    QRectF(box.geometry()).adjusted(0.5, 0.5, -0.5, -0.5),
+                    MESSAGE_RADIUS_PX,
+                    MESSAGE_RADIUS_PX,
+                )
         painter.end()

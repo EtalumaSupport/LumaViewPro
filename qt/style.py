@@ -56,6 +56,13 @@ KIVY_LAYOUT_PX = 5
 # A popup's share of its window's width: Kivy's popups' size_hint 0.6.
 POPUP_SHARE_OF_THE_WINDOW = 0.6
 
+# What a box and a notice line are drawn on over the image: a grey lighter
+# than a black image dimmed, a thin light outline and rounded corners, so
+# each is seen over any image.
+MESSAGE_GROUND = QColor(70, 70, 70)
+MESSAGE_OUTLINE = QColor(255, 255, 255, 110)
+MESSAGE_RADIUS_PX = 8
+
 # A scroll bar's width. Kivy's is 2 dp drawn over the page; this one stands
 # beside the page, so it covers no control, and is thin, so the page loses
 # little width (Fusion's 14 px cut a side panel's widest page), yet wide

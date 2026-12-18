@@ -35,6 +35,12 @@ _BOX_WINDOW_TITLE = 'LumaViewPro'
 # The box's heading and body, by the object names Qt gives them.
 _TEXT_LABELS = 'QLabel#qt_msgbox_label, QLabel#qt_msgbox_informativelabel'
 
+# The heading a title, bigger and bold over its words, which are not bold.
+_TEXT_SHEET = (
+    'QLabel#qt_msgbox_label { font-size: 18pt; font-weight: bold; }'
+    ' QLabel#qt_msgbox_informativelabel { font-weight: normal; }'
+)
+
 
 def headed(box: QMessageBox, title: str, body: str) -> QMessageBox:
     """``box`` headed with ``title`` once on every platform, ``body`` beneath it, and sized as it shows; returns ``box``.
@@ -84,6 +90,13 @@ class _SizedAtShow(QObject):
 
 
 def _size(box: QMessageBox) -> None:
+    if box.icon() == QMessageBox.Icon.NoIcon:
+        # Qt keeps the icon's column, a spacer, with no icon in it: the words start at the margin.
+        layout = box.layout()
+        for index in range(layout.count()):
+            spacer = layout.itemAt(index).spacerItem()
+            if spacer is not None and layout.getItemPosition(index)[1] == 0:
+                spacer.changeSize(0, 0)
     screen_width = box.screen().availableGeometry().width()
     parent = box.parentWidget()
     beneath = parent.window().width() if parent is not None else screen_width
@@ -96,7 +109,7 @@ def _size(box: QMessageBox) -> None:
 
 
 def _text_width(box: QMessageBox, width: int) -> None:
-    box.setStyleSheet(f'{_TEXT_LABELS} {{ min-width: {width}px; }}')
+    box.setStyleSheet(f'{_TEXT_SHEET} {_TEXT_LABELS} {{ min-width: {width}px; }}')
 
 
 def _box(

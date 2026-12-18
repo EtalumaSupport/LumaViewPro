@@ -17,15 +17,22 @@ is as tall as its lines, and hidden while it has none.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from qt.dialog_records import record_shown
-from qt.style import KIVY_LAYOUT_PX
+from qt.style import KIVY_LAYOUT_PX, MESSAGE_GROUND, MESSAGE_OUTLINE, MESSAGE_RADIUS_PX
 
-# The control banner's dark box, so every message over the image reads alike.
+
+def _rgba(color: QColor) -> str:
+    return f'rgba({color.red()}, {color.green()}, {color.blue()}, {color.alpha()})'
+
+
+# A box's ground, outline and corners (``qt.style``), so a line and a box read alike.
 _LINE_SHEET = (
-    '#notice_line { background: rgba(20, 20, 20, 217); border-radius: 8px; }'
+    f'#notice_line {{ background: {_rgba(MESSAGE_GROUND)};'
+    f' border-radius: {MESSAGE_RADIUS_PX}px; border: 1px solid {_rgba(MESSAGE_OUTLINE)}; }}'
     ' #notice_line QLabel { color: white; }'
 )
 
@@ -44,19 +51,19 @@ class NoticeLine(QFrame):
         self.setObjectName('notice_line')
         self.setStyleSheet(_LINE_SHEET)
         row = QHBoxLayout(self)
-        row.setContentsMargins(16, 6, 8, 6)
+        row.setContentsMargins(16, 12, 12, 12)
         row.setSpacing(16)
         head = QLabel(heading)
         font = head.font()
         font.setBold(True)
         head.setFont(font)
-        row.addWidget(head, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(head)
         body = QLabel(words)
         body.setWordWrap(True)
         row.addWidget(body, 1)
         self.close_button = QPushButton('Close')
         self.close_button.clicked.connect(lambda checked=False: self.close())
-        row.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(self.close_button)
 
     def heading(self) -> str:
         return self._heading
