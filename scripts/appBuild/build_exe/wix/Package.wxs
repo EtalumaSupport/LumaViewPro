@@ -98,14 +98,60 @@
 		  </Component>
 	  </StandardDirectory>
 
-	  <Component Id="GpuPref" Guid="b5b58055-9c6d-4b4b-af22-7bc48ba14702">
+	  <!--
+	    Windows' GPU preference (Settings > System > Display > Graphics,
+	    High performance) for lumaviewpro.exe. Windows keeps it per user, and
+	    an MSI writes HKCU for the account running it, so two writes carry
+	    it, spelled once here:
+
+	    - GpuPref, at install, for the installing account. Permanent: an
+	      uninstall leaves this account's preference as it leaves every
+	      other account's, and a reinstall by another account would not
+	      give it back. It also writes this account's Active Setup record,
+	      so the sign-in write below does not run for it again and
+	      overwrite a choice it makes after the install.
+	    - GpuPrefEveryAccount, Active Setup: at each other account's next
+	      sign-in, Windows runs StubPath once as that account and records
+	      GpuPrefActiveSetupVersion under its HKCU. The install folder's
+	      name is the same in every release, so once per account is
+	      enough; raise the version only if the value's name changes, so
+	      every account is written again.
+
+	    The value is written whole: Windows' Graphics page writes
+	    GpuPreference alone, so there is no other key in it to keep.
+	  -->
+	  <?define GpuPrefKey = "Software\Microsoft\DirectX\UserGpuPreferences" ?>
+	  <?define GpuPrefName = "[INSTALLFOLDER]lumaviewpro.exe" ?>
+	  <?define GpuPrefData = "GpuPreference=2;" ?>
+	  <?define GpuPrefActiveSetupKey = "Software\Microsoft\Active Setup\Installed Components\{6F30984B-0E65-4EB7-BE10-966E50855D55}" ?>
+	  <?define GpuPrefActiveSetupVersion = "1" ?>
+
+	  <Component Id="GpuPref" Guid="b5b58055-9c6d-4b4b-af22-7bc48ba14702" Permanent="yes">
 		  <RegistryValue
 			Root="HKCU"
-			Key="Software\Microsoft\DirectX\UserGpuPreferences"
-			Name="[INSTALLFOLDER]lumaviewpro.exe"
+			Key="$(var.GpuPrefKey)"
+			Name="$(var.GpuPrefName)"
 			Type="string"
-			Value="GpuPreference=2;"
-			Action="write" />
+			Value="$(var.GpuPrefData)"
+			KeyPath="yes" />
+		  <RegistryValue
+			Root="HKCU"
+			Key="$(var.GpuPrefActiveSetupKey)"
+			Name="Version"
+			Type="string"
+			Value="$(var.GpuPrefActiveSetupVersion)" />
+	  </Component>
+
+	  <Component Id="GpuPrefEveryAccount" Guid="6a1526d6-d182-4577-8dcf-18e8794006f7">
+		  <RegistryKey Root="HKLM" Key="$(var.GpuPrefActiveSetupKey)">
+			  <RegistryValue Type="string" Value="LumaViewPro high-performance GPU setting" />
+			  <RegistryValue Name="Version" Type="string" Value="$(var.GpuPrefActiveSetupVersion)" KeyPath="yes" />
+			  <RegistryValue Name="IsInstalled" Type="integer" Value="1" />
+			  <RegistryValue
+				Name="StubPath"
+				Type="string"
+				Value="&quot;[System64Folder]reg.exe&quot; add &quot;HKCU\$(var.GpuPrefKey)&quot; /v &quot;$(var.GpuPrefName)&quot; /t REG_SZ /d &quot;$(var.GpuPrefData)&quot; /f" />
+		  </RegistryKey>
 	  </Component>
 
 	  <!--
