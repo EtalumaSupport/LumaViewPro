@@ -14,8 +14,10 @@ pytest>=9.0.2
 # The suite's parallel runner (`pytest -n auto`). Required, not optional:
 # the pytest addopts carry `--dist loadgroup`, which is an xdist option, so
 # without it pytest refuses the command line. Without `-n` the option is
-# inert and the suite runs serially.
-pytest-xdist>=3.8.0
+# inert and the suite runs serially. 3.9.0 at least: 3.8.0 marks a group by
+# rewriting the test's id, which pytest 9.2 no longer reads, so every
+# `xdist_group` is scheduled alone (tests/test_a_group_runs_on_one_worker.py).
+pytest-xdist>=3.9.0
 
 # Linter + formatter. PINNED EXACTLY, and the pin is load-bearing: ruff
 # changes its rule set and its formatting between releases, so a floating
