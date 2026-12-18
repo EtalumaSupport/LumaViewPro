@@ -11,8 +11,8 @@ the start has finished, reads whether the window is maximized, the
 bring-up view's splash, the window's icon, the color scheme the
 application asks of the system, and each menu entry with its
 role (macOS's application menu takes Settings... and About by role), reads the
-status line with engineering mode off and on and while a named frame is
-held, takes a control session as a client would, reads the banner, takes control back and
+status line with engineering mode off and on, while a named frame is
+held and with the pointer over the image, takes a control session as a client would, reads the banner, takes control back and
 closes. It prints, on one line after the mark, what it read.
 """
 
@@ -132,6 +132,25 @@ def _drive(host, arguments) -> None:
 
         def named(shown: bool) -> None:
             _report['hold_named'] = shown
+            from PySide6.QtCore import QEvent, QPointF, Qt
+            from PySide6.QtGui import QMouseEvent
+
+            middle = QPointF(image.rect().center())
+            QApplication.sendEvent(
+                image,
+                QMouseEvent(
+                    QEvent.Type.MouseMove,
+                    middle,
+                    QPointF(image.mapToGlobal(middle)),
+                    Qt.MouseButton.NoButton,
+                    Qt.MouseButton.NoButton,
+                    Qt.KeyboardModifier.NoModifier,
+                ),
+            )
+            steps.wait(lambda: ' | Plate: (' in status.text(), pointed)
+
+        def pointed(shown: bool) -> None:
+            _report['plate_shown'] = shown
             steps.wait(taken, lambda met: steps.wait(banner.isVisible, held))
 
         session.set_engineering_mode(True)

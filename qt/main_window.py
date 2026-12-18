@@ -545,7 +545,7 @@ class MainWindow(QMainWindow):
         fraction = live_view.cursor_fraction
         if self._pixel is not None and fraction is not None:
             text += f' | Pixel: ({self._pixel[0]}, {self._pixel[1]})'
-            plate = session.scope.runtime_state.frame_point_plate(*fraction)
+            plate = session.scope.runtime_state.frame_point_plate(*fraction).location
             if isinstance(plate, PlateLocation):
                 sx, sy = (round(v, 2) + 0.0 for v in (plate.x_mm, plate.y_mm))
                 text += f' | Plate: ({sx:.2f}, {sy:.2f}) mm'
