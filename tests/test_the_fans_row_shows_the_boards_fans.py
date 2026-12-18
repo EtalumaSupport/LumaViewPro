@@ -99,7 +99,6 @@ def session(tmp_path, monkeypatch):
             motion={'fan': {'on_off': None, 'pwm_pct': None}},
         ),
         simulate=True,
-        warn_pre_release=False,
     )
     monkeypatch.setattr(
         _app_ctx,

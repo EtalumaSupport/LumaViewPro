@@ -50,7 +50,6 @@ def _session(root, **settings) -> ScopeSession:
         complete_settings(microscope='LS850', **settings),
         installation_path=str(root),
         simulate=True,
-        warn_pre_release=False,
     )
 
 

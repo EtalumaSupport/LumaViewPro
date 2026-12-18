@@ -16,7 +16,7 @@ import time
 import pytest
 from serial.serialutil import SerialException
 
-from _lumascope.drivers.exceptions import HardwareError
+from _lumascope.drivers.exceptions import BoardFirmwareStoppedError, HardwareError
 from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.sim_wire import port as sim_port
 from _lumascope.drivers.sim_wire.backend import (
@@ -243,7 +243,12 @@ class TestTheFirmwareMeetsTheFault:
         sim.inject('Z', tmc5072.ABSENT)
         board.driver.write(b'\x03\x04')
         deadline = time.monotonic() + 5
-        while not board.exchange_command('INFO', timeout=0.5):
+        while True:
+            try:
+                if board.exchange_command('INFO', timeout=0.5):
+                    break
+            except BoardFirmwareStoppedError:
+                pass  # the prompt the Ctrl-C left, until the Ctrl-D starts the firmware again
             assert time.monotonic() < deadline, 'the board did not come back from the soft reset'
         assert 'OPEN_A OPEN_B' in board.exchange_command('DRVSTAT_Z')
 

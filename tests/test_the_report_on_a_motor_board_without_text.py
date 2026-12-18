@@ -24,7 +24,11 @@ from _lumascope.modules.lumascope_api.diagnostics import MotorCommandSet
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.scope_session import ScopeSession
-from _lumascope.modules.tech_support_report import NO_MOTOR_TEXT, TechSupportReport
+from _lumascope.modules.tech_support_report import (
+    NO_MOTOR_TEXT,
+    TMC5072_DIAG_REGISTERS,
+    TechSupportReport,
+)
 from tests.settings_fixtures import complete_settings
 
 
@@ -126,7 +130,9 @@ def test_a_5_0_boards_report_carries_every_section_its_firmware_answers(tmp_path
     assert 'NOT_PRESENT' in words['T'], drvstat
 
     registers = (out / 'hardware_checks' / 'motor_driver_registers.txt').read_text()
-    assert len(re.findall(r'^  \w+\s*: 0x[0-9A-F]{8}$', registers, re.M)) == 14, registers
+    # Every register the report reads, on both chips, as its word.
+    words_read = re.findall(r'^  \w+\s*: 0x[0-9A-F]{8}$', registers, re.M)
+    assert len(words_read) == 2 * len(TMC5072_DIAG_REGISTERS), registers
 
     homing = json.loads((out / 'motion_tests' / 'homing_test.json').read_text())
     assert homing['passed'] is True

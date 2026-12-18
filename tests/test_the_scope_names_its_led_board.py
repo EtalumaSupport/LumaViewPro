@@ -26,7 +26,6 @@ def _identity(tmp_path, **settings) -> LedBoardIdentity | None:
     session = ScopeSession.create(
         complete_settings(microscope='LS850', live_folder=str(tmp_path), **settings),
         simulate=True,
-        warn_pre_release=False,
     )
     try:
         return session.scope.illumination.board_identity()

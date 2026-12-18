@@ -48,7 +48,6 @@ def _session(tmp_path, firmware: str) -> ScopeSession:
                 simulator_firmware=firmware,
             ),
             simulate=True,
-            warn_pre_release=False,
         )
 
 

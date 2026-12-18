@@ -60,7 +60,7 @@ _SUPERSEDED_MINOR = 11
 # recorded measurements (23.114 ms, 7500.666311 um) in test data.
 _PATTERNS = [
     rf'(^|[^0-9.])3\.{_SUPERSEDED_MINOR}($|[^0-9])',  # prose, YAML, requires-python, docs
-    rf'3, {_SUPERSEDED_MINOR}',  # sys.version_info tuple comparison
+    rf'\(3, {_SUPERSEDED_MINOR}[,)]',  # sys.version_info tuple comparison
     rf'py3{_SUPERSEDED_MINOR}',  # ruff target-version
     rf'MIN_MINOR={_SUPERSEDED_MINOR}',  # install_linux.sh
     rf'-ge {_SUPERSEDED_MINOR} ',  # install_mac.sh numeric bound
