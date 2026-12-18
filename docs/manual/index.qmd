@@ -64,8 +64,8 @@ There are two ways in:
   LumaViewPro serves it beside its window, so your program and the window
   work together. It's off as shipped; the guide's
   [Serving it](https://github.com/EtalumaSupport/LumaViewPro/blob/main/docs/guide/rest.md#serving-it)
-  says how to turn it on. The REST server line in Advanced Settings
-  (@sec-advanced-general) shows its address, or why it didn't start.
+  says how to turn it on. The REST server line in Advanced Settings (@sec-advanced-general)
+  shows its address, or why it didn't start.
 - **Python**, in your program's own process: a script, a notebook, or a
   plugin that adds a tool to LumaViewPro. This needs LumaViewPro's source
   from GitHub; the installed app doesn't include it. Close LumaViewPro
