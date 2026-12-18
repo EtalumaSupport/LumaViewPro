@@ -1,0 +1,116 @@
+"""Probe 04 -- edit a protocol, navigate to a step, tile it, pick a plate.
+
+All headless: Protocol / ScopeSession only, no ui. import.
+"""
+
+from harness import make_session, banner
+from _lumascope.modules.coord_transformations import PlateLocation
+
+session, live = make_session('edit', home=True)
+try:
+    import _lumascope.modules.config_helpers as config_helpers
+
+    settings = session.settings_snapshot
+    banner('base protocol')
+    cfg = config_helpers.get_sequenced_capture_config_from_settings(
+        settings,
+        objective_helper=session.scope.objective_helper,
+        wellplate_loader=session.scope.wellplate_loader,
+        current_z=session.plate_position.z_um,
+        tiling='1x1',
+        use_zstacking=False,
+    )
+    cfg['channel_configs'] = {'BF': cfg['channel_configs']['BF']}
+    cfg['channel_configs']['BF']['acquire'] = 'image'
+    cfg['labware_id'] = 'Center Plate'
+    p = session.scope.protocols.create_protocol(input_config=cfg)
+    print('steps:', p.num_steps)
+
+    banner('ADD a step (insert_step)')
+    pos = session.plate_position
+    obj_id, _ = session.scope.runtime_state.resolve_current_objective()
+    lc = config_helpers.get_channel_configs(settings, specific_channels=['BF'])['BF']
+    lc['acquire'] = 'image'
+    idx = p.insert_step(
+        channel_group_id=p.new_channel_group_id(),
+        turret_slot=-1,
+        step_name=None,
+        channel='BF',
+        channel_config=lc,
+        plate_position=pos,
+        objective_id=obj_id,
+        before_step_index=None,
+        after_step_index=0,
+    )
+    print('insert -> idx', idx, 'steps now', p.num_steps)
+
+    banner('EDIT a step (modify_step)')
+    lc2 = dict(lc)
+    lc2['gain_db'] = 7.5
+    lc2['exposure_ms'] = 42.0
+    p.modify_step(
+        turret_slot=-1,
+        step_index=1,
+        label='probe_renamed',
+        channel='BF',
+        channel_config=lc2,
+        plate_position=pos,
+        objective_id=obj_id,
+    )
+    s = p.step_row(step_index=1)
+    print('step1 Name/Gain/Exposure:', s['Name'], s['Gain'], s['Exposure'])
+    print('ASSERT edit landed:', 'PASS' if (s['Gain'] == 7.5 and s['Exposure'] == 42.0) else 'FAIL')
+
+    banner('DELETE a step')
+    before = p.num_steps
+    p.delete_step(step_index=1)
+    print(f'{before} -> {p.num_steps}', 'PASS' if p.num_steps == before - 1 else 'FAIL')
+
+    banner('NAVIGATE to a step -- is there an API for it?')
+    names = [n for n in dir(session) if 'step' in n.lower()]
+    print('session members containing "step":', names)
+    from _lumascope.modules.protocol_runner import ProtocolRunner
+
+    print(
+        'ProtocolRunner members containing "step":',
+        [n for n in dir(ProtocolRunner) if 'step' in n.lower()],
+    )
+    # What a script must do instead: read the step and drive motion itself.
+    st = p.step_row(step_index=0)
+    print('step0 X/Y/Z/Color/Objective:', st['X'], st['Y'], st['Z'], st['channel'], st['Objective'])
+    session.scope.motion.move_to_plate(PlateLocation(x_mm=st['X'], y_mm=st['Y'], z_um=None))
+    session.scope.motion.move_z(st['Z'])
+    now = session.plate_position
+    print('landed at:', now)
+    print(
+        'ASSERT stage at step:',
+        'PASS' if abs(now.x_mm - st['X']) < 0.05 and abs(now.y_mm - st['Y']) < 0.05 else 'FAIL',
+    )
+
+    banner('SET TILING')
+    tc = session.scope.protocols.tiling_grids()
+    print('tiling catalog:', session.tiling_config.available)
+    print('no-tiling label :', tc.no_tiling_label())
+    before = p.num_steps
+    session.apply_tiling(p, '2x2')
+    print(f'{before} -> {p.num_steps} steps')
+    print('ASSERT tiled 4x:', 'PASS' if p.num_steps == before * 4 else f'CHECK ({p.num_steps})')
+    print('Tile column:', p.steps()['Tile'].tolist()[:6])
+
+    banner('LABWARE / PLATE SELECTION')
+    plates = session.scope.wellplate_loader.get_plate_list()
+    print('plates offered:', len(plates), plates[:4])
+    before_plate = settings['protocol']['labware']
+    target = next(x for x in plates if x != before_plate)
+    answered = session.select_labware(target)
+    after_plate = settings['protocol']['labware']
+    print(f'{before_plate!r} -> select_labware({target!r}) = {answered!r} -> {after_plate!r}')
+    print('ASSERT plate changed:', 'PASS' if after_plate == target else 'FAIL')
+    try:
+        session.select_labware('No Such Plate')
+        print('bogus plate: NOT REFUSED (FAIL)')
+    except Exception as e:
+        print(f'bogus plate refused: {type(e).__name__}: {e}')
+finally:
+    session.shutdown()
+print('\nPROBE 04 DONE')

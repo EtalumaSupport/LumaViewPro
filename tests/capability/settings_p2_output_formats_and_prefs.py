@@ -1,0 +1,137 @@
+"""Probe 2 -- output formats, JPG quality, video format, display prefs.
+
+GUI entry points probed headlessly:
+  live image format      ui/lumaviewpro.kv:2306 -> ui/microscope_settings.py:642
+  run image format ui/lumaviewpro.kv:2328 -> ui/microscope_settings.py:659
+  jpg quality            ui/lumaviewpro.kv:2364 -> ui/microscope_settings.py:651
+  video recording format ui/lumaviewpro.kv:2391 -> ui/microscope_settings.py:665
+  scale bar              ui/lumaviewpro.kv:2499 -> ui/microscope_settings.py:673
+  crosshairs             ui/lumaviewpro.kv:2523 -> ui/microscope_settings.py:686
+  live histogram eq      ui/lumaviewpro.kv:2547 -> ui/microscope_settings.py:697
+  show tooltips          ui/lumaviewpro.kv:2571 -> ui/microscope_settings.py:704
+  bullseye               ui/lumaviewpro.kv:2600 -> ui/microscope_settings.py:508
+"""
+
+import sys
+
+import harness as _common
+
+from _lumascope.modules.exceptions import SettingRefusedError
+
+s, live = _common.make_session()
+try:
+    snap = s.settings_snapshot
+    print('image_output_format   :', snap['image_output_format'])
+    print('jpg_quality           :', snap.get('jpg_quality'))
+    print('video_recording_format:', snap.get('video_recording_format'))
+    print('scale_bar             :', snap.get('scale_bar'))
+    print('show_tooltips         :', snap.get('show_tooltips'))
+
+    # --- live / run output format -------------------------------------
+    # Each is one setting, written by its dotted path.
+    before = dict(snap['image_output_format'])
+    s.set_setting('image_output_format.live', 'JPG')
+    s.set_setting('image_output_format.run', 'OME-TIFF')
+    back = s.settings_snapshot['image_output_format']
+    _common.ok(
+        'live/run format took effect',
+        back['live'] == 'JPG' and back['run'] == 'OME-TIFF',
+        str(back),
+    )
+
+    # out-of-range at the store?
+    try:
+        s.set_setting('image_output_format.live', 'BMP-o-matic')
+        _common.ok(
+            'bogus live format refused at set_setting',
+            False,
+            f'stored as {s.settings_snapshot["image_output_format"]["live"]!r}',
+        )
+    except SettingRefusedError as e:
+        _common.ok('bogus live format refused at set_setting', True, f'{e.reason}: {e}')
+    # ... and at the run-config boundary?
+    from _lumascope.modules.image_mode import ImageCaptureConfig
+
+    try:
+        ImageCaptureConfig.from_image_mode(
+            s.settings['image_mode'],
+            output_format_live='BMP-o-matic',
+            output_format_run=s.settings['image_output_format']['run'],
+        )
+        _common.ok('bogus live format refused at ImageCaptureConfig', False)
+    except Exception as e:
+        _common.ok(
+            'bogus live format refused at ImageCaptureConfig', True, f'{type(e).__name__}: {e}'
+        )
+    s.set_setting('image_output_format.live', before['live'])
+    s.set_setting('image_output_format.run', before['run'])
+
+    # --- jpg quality ------------------------------------------------------
+    s.set_setting('jpg_quality', 55)
+    _common.ok('jpg_quality took effect', s.settings_snapshot['jpg_quality'] == 55)
+    try:
+        s.set_setting('jpg_quality', 500)
+        _common.ok('jpg_quality 500 refused', False, f'stored {s.settings_snapshot["jpg_quality"]}')
+    except SettingRefusedError as e:
+        _common.ok('jpg_quality 500 refused', True, f'{e.reason}: {e}')
+    from _lumascope.modules.image_mode import ImageCaptureConfig
+
+    try:
+        c = ImageCaptureConfig.from_image_mode(s.settings['image_mode'], jpg_quality=500)
+        _common.void(
+            'jpg_quality 500 refused at ImageCaptureConfig',
+            False,
+            f'built with jpg_quality={c.jpg_quality}',
+        )
+    except Exception as e:
+        _common.void(
+            'jpg_quality 500 refused at ImageCaptureConfig', True, f'{type(e).__name__}: {e}'
+        )
+    s.set_setting('jpg_quality', 90)
+
+    # --- video recording format ------------------------------------------
+    s.set_setting('video_recording_format', 'frames')
+    _common.ok(
+        'video_recording_format took effect',
+        s.settings_snapshot['video_recording_format'] == 'frames',
+    )
+    try:
+        s.set_setting('video_recording_format', 'banana')
+        _common.ok(
+            "video_recording_format 'banana' refused",
+            False,
+            f'stored {s.settings_snapshot["video_recording_format"]!r}',
+        )
+    except SettingRefusedError as e:
+        _common.ok("video_recording_format 'banana' refused", True, f'{e.reason}: {e}')
+    s.set_setting('video_recording_format', 'mp4')
+
+    # --- scale bar: the Session's setting, which the imaging API reads ----
+    s.set_scale_bar_enabled(True)
+    print('scale_bar_enabled     :', s.scale_bar_enabled)
+    _common.ok('scale bar on through API', s.scale_bar_enabled is True)
+    s.set_scale_bar_enabled(False)
+    _common.ok('scale bar off through API', s.scale_bar_enabled is False)
+
+    # --- crosshairs / bullseye / live histogram equalization --------------
+    for attr in ('use_crosshairs', 'use_bullseye', 'use_live_image_histogram_equalization'):
+        print(
+            f'API/session attr {attr!r} present?',
+            hasattr(s, attr),
+            '| on scope?',
+            hasattr(s.scope, attr),
+        )
+    print('session has scope_display?', getattr(s, 'scope_display', 'ABSENT'))
+
+    # --- show tooltips -----------------------------------------------------
+    s.set_setting('show_tooltips', False)
+    _common.ok(
+        'show_tooltips took effect (store only)',
+        s.settings_snapshot['show_tooltips'] is False,
+    )
+finally:
+    s.shutdown()
+
+# The recorded results are the probe's verdict, so they have to reach the
+# exit code -- without this the slice printed FAIL and exited 0.
+sys.exit(_common.report())

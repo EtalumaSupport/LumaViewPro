@@ -1,0 +1,62 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Every camera driver's image handler IS an ``ImageHandlerBase``.
+
+``Camera`` reads its handler through the base surface -- ``frames_delivered``,
+``get_last_chunks``, ``get_last_image``, ``NO_FRAME``. The Pylon handler once
+held a base by composition and re-exposed four of its names by hand; each time
+the base grew the copy did not, and the third such miss stopped LVP starting
+on every Pylon scope (``Lumascope.initialize`` extinguishes the LEDs, the LED
+write invalidates the frame, and the invalidation reads ``frames_delivered``
+off a handler that lacked it).
+
+These tests pin the contract at the class level, so a handler that stops
+inheriting the base fails the suite rather than the first bench launch.
+"""
+
+import importlib
+
+import numpy as np
+import pytest
+
+from _lumascope.drivers.camera import ImageHandlerBase
+from tests.camera_fakes import bare_image_handler
+
+
+def _store_one(handler, chunks=None):
+    handler._store_frame(
+        np.zeros((4, 4), dtype=np.uint16),
+        chunks=chunks,
+        handed_over=handler.hand_over(),
+        significant_bits=12,
+        wire_bytes=0,
+    )
+
+
+class TestEveryDriverHandlerIsAnImageHandlerBase:
+    @pytest.mark.parametrize(
+        'module_name, class_name',
+        [
+            ('_lumascope.drivers.pyloncamera', 'ImageHandler'),
+            ('_lumascope.drivers.idscamera', 'ImageHandler'),
+        ],
+    )
+    def test_handler_class_inherits_the_base(self, module_name, class_name):
+        cls = getattr(importlib.import_module(module_name), class_name)
+        assert issubclass(cls, ImageHandlerBase)
+
+
+class TestPylonHandlerBaseSurface:
+    def test_frames_delivered_counts_stored_frames(self):
+        handler, parent = bare_image_handler()
+        parent.cam_image_handler = handler
+        assert handler.frames_delivered == 0
+        assert parent.frames_delivered == 0
+        _store_one(handler)
+        assert handler.frames_delivered == 1
+        assert parent.frames_delivered == 1
+
+    def test_the_stored_frame_carries_its_chunks(self):
+        handler, _parent = bare_image_handler()
+        assert handler.get_last_image() is None
+        _store_one(handler, chunks={'ExposureTime': 10000.0, 'Gain': 0.0})
+        assert dict(handler.get_last_image().chunks) == {'ExposureTime': 10000.0, 'Gain': 0.0}

@@ -1,0 +1,282 @@
+﻿<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+	<!-- build.ps1 passes ProductName, Manufacturer and Version with -d, and
+	     none has a default here, so a value the build failed to pass fails
+	     the MSI rather than shipping one of these files' own. -->
+	<?ifndef InstallFolderDir ?>
+		<?define InstallFolderDir = "path" ?>
+	<?endif ?>
+	<?ifndef InstallerAssetsDir ?>
+		<?define InstallerAssetsDir = "$(var.InstallFolderDir)" ?>
+	<?endif ?>
+	
+  <Package Name="$(var.ProductName)" Manufacturer="$(var.Manufacturer)" Version="$(var.Version)" Compressed="yes" UpgradeCode="90907569-ca5a-4e20-b393-2e042e9f8b93" InstallerVersion="500" Scope="perMachine">
+    <!-- Embed cabinet files inside the MSI so it's a single file for distribution -->
+    <MediaTemplate EmbedCab="yes" />
+    <!-- Windows Installer compares only the first three fields of a product
+         version, and every beta and the release of one series is X.Y.Z.n
+         (build.ps1 Get-InstallerVersion), so without AllowSameVersionUpgrades
+         the new MSI finds no older product to remove and Burn removes the old
+         MSI as a plain uninstall, which runs UninstallFx2Driver and deletes the
+         Classic's driver package from the store. With it, the old MSI is
+         removed inside this install, with UPGRADINGPRODUCTCODE set. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed. Please uninstall the newer version before installing this version." />
+	  <DirectoryRef Id="INSTALLFOLDER">
+		  <!-- 
+		  INSTALLFOLDER goes to ProgramFiles LVP folder.
+		  Make sure that the directory to the desired base LVP folder is correct and has \** after in order to include all in folder
+	      -->
+		<Files Include="$(var.InstallFolderDir)\**" />
+		  <Component Id="MarkerFileComponent" Guid="f5103a8e-44d6-4214-aa02-73843c670f6d">
+			  <File Id="MarkerFile"
+					Name="marker.lvpinstalled"
+					Source="$(var.ProjectDir)\marker.lvpinstalled"
+					KeyPath="yes"
+					Vital="yes" />
+		  </Component>
+		  
+		  <Component Id="LVPINSTALLFOLDERComponent" Guid="7c20a30c-6247-43ea-bdf6-8bf1b915fdd3">
+			  <RemoveFolder Id="INSTALLFOLDER" On="uninstall" />
+		  </Component>
+	  </DirectoryRef>
+	  
+	  <!-- Make sure to update icon directory -->
+	  <Icon Id="icon.ico" SourceFile="$(var.InstallerAssetsDir)\data\icons\icon.ico"/>
+	  <Property Id="ARPPRODUCTICON" Value="icon.ico" />
+	  <DirectoryRef Id="ApplicationProgramsFolder">
+		  <!-- Rotated once when ProductName stopped carrying the version.
+		       The old GUID owns a Start Menu folder and shortcut named for
+		       whichever release installed them; a component GUID may only
+		       ever own one path, so the incoming build cannot adopt those
+		       and must let them go. Rotating releases the old component so
+		       its refcount reaches zero during the upgrade and Windows
+		       Installer removes the stale folder. Now that the paths are
+		       stable this GUID is permanent: rotating it again would
+		       strand whatever it owns, which is the bug it just fixed.
+		       It also used to duplicate the Package UpgradeCode above, and
+		       one GUID naming two things is how that went unnoticed. -->
+		  <Component Id="ApplicationShortcut" Guid="b07bc132-8c03-4178-8794-def33621ee92">
+			  <Shortcut Id="ApplicationStartMenuShortcut"
+						Name="$(var.ProductName)"
+						Description="$(var.ProductName)"
+						Target="[INSTALLFOLDER]lumaviewpro.exe"
+						WorkingDirectory="INSTALLFOLDER"/>
+			  <RemoveFolder Id="ApplicationProgramsFolder" On="uninstall"/>
+			  <RegistryValue Root="HKCU" Key="Software\Etaluma\LumaViewPro" Name="installed" Type="integer" Value="1" KeyPath="yes"/>
+		  </Component>
+	  </DirectoryRef>
+
+	  <!-- Desktop shortcut. KeyPath has to be the registry value (not the
+	       shortcut itself) because non-advertised shortcuts can't be
+	       KeyPaths. RemoveFolder is unnecessary — the desktop is a system
+	       folder, not one we created. -->
+	  <StandardDirectory Id="DesktopFolder">
+		  <!-- Rotated once alongside the Start Menu component above, and
+		       permanent for the same reason: it releases the desktop
+		       shortcut named for the previous release so the upgrade can
+		       delete it instead of stranding it beside the new one. -->
+		  <Component Id="ApplicationDesktopShortcut" Guid="c2a8bfcf-1afd-488a-b572-671e496efe26">
+			  <Shortcut Id="DesktopShortcut"
+						Name="$(var.ProductName)"
+						Description="$(var.ProductName)"
+						Target="[INSTALLFOLDER]lumaviewpro.exe"
+						WorkingDirectory="INSTALLFOLDER"
+						Icon="icon.ico"
+						IconIndex="0"/>
+			  <RegistryValue Root="HKCU" Key="Software\Etaluma\LumaViewPro" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes"/>
+		  </Component>
+		  <!-- The user manual, rendered into docs\ by the release spec
+		       (config\manual_bundle.py, INSTALLED_PATH) and harvested with
+		       the install folder. Its own component and registry KeyPath,
+		       for the reason above; this GUID is permanent. -->
+		  <Component Id="ManualDesktopShortcut" Guid="a4f48628-d874-408e-baca-7a488ffe01fb">
+			  <Shortcut Id="ManualDesktopShortcut"
+						Name="$(var.ProductName) Manual"
+						Description="The $(var.ProductName) user manual"
+						Target="[INSTALLFOLDER]docs\LumaViewPro-Manual.pdf"
+						WorkingDirectory="INSTALLFOLDER"/>
+			  <RegistryValue Root="HKCU" Key="Software\Etaluma\LumaViewPro" Name="ManualDesktopShortcut" Type="integer" Value="1" KeyPath="yes"/>
+		  </Component>
+	  </StandardDirectory>
+
+	  <!--
+	    Windows' GPU preference (Settings > System > Display > Graphics,
+	    High performance) for lumaviewpro.exe. Windows keeps it per user, and
+	    an MSI writes HKCU for the account running it, so two writes carry
+	    it, spelled once here:
+
+	    - GpuPref, at install, for the installing account. Permanent: an
+	      uninstall leaves this account's preference as it leaves every
+	      other account's, and a reinstall by another account would not
+	      give it back. It also writes this account's Active Setup record,
+	      so the sign-in write below does not run for it again and
+	      overwrite a choice it makes after the install.
+	    - GpuPrefEveryAccount, Active Setup: at each other account's next
+	      sign-in, Windows runs StubPath once as that account and records
+	      GpuPrefActiveSetupVersion under its HKCU. The install folder's
+	      name is the same in every release, so once per account is
+	      enough; raise the version only if the value's name changes, so
+	      every account is written again.
+
+	    The value is written whole: Windows' Graphics page writes
+	    GpuPreference alone, so there is no other key in it to keep.
+	  -->
+	  <?define GpuPrefKey = "Software\Microsoft\DirectX\UserGpuPreferences" ?>
+	  <?define GpuPrefName = "[INSTALLFOLDER]lumaviewpro.exe" ?>
+	  <?define GpuPrefData = "GpuPreference=2;" ?>
+	  <?define GpuPrefActiveSetupKey = "Software\Microsoft\Active Setup\Installed Components\{6F30984B-0E65-4EB7-BE10-966E50855D55}" ?>
+	  <?define GpuPrefActiveSetupVersion = "1" ?>
+
+	  <Component Id="GpuPref" Guid="b5b58055-9c6d-4b4b-af22-7bc48ba14702" Permanent="yes">
+		  <RegistryValue
+			Root="HKCU"
+			Key="$(var.GpuPrefKey)"
+			Name="$(var.GpuPrefName)"
+			Type="string"
+			Value="$(var.GpuPrefData)"
+			KeyPath="yes" />
+		  <RegistryValue
+			Root="HKCU"
+			Key="$(var.GpuPrefActiveSetupKey)"
+			Name="Version"
+			Type="string"
+			Value="$(var.GpuPrefActiveSetupVersion)" />
+	  </Component>
+
+	  <Component Id="GpuPrefEveryAccount" Guid="6a1526d6-d182-4577-8dcf-18e8794006f7">
+		  <RegistryKey Root="HKLM" Key="$(var.GpuPrefActiveSetupKey)">
+			  <RegistryValue Type="string" Value="LumaViewPro high-performance GPU setting" />
+			  <RegistryValue Name="Version" Type="string" Value="$(var.GpuPrefActiveSetupVersion)" KeyPath="yes" />
+			  <RegistryValue Name="IsInstalled" Type="integer" Value="1" />
+			  <RegistryValue
+				Name="StubPath"
+				Type="string"
+				Value="&quot;[System64Folder]reg.exe&quot; add &quot;HKCU\$(var.GpuPrefKey)&quot; /v &quot;$(var.GpuPrefName)&quot; /t REG_SZ /d &quot;$(var.GpuPrefData)&quot; /f" />
+		  </RegistryKey>
+	  </Component>
+
+	  <!--
+	    The FX2 WinUSB driver package for the Lumascope Classic (LS460/LS560/
+	    LS620/LS720), installed to drivers\fx2\, in every build: build.ps1
+	    defines Fx2InfPath and Fx2CatPath as the repo's signed pair
+	    (scripts\appBuild\build_exe\fx2_driver\), signed once and committed,
+	    after checking that the INF is the one its catalog was signed over
+	    (fx2_driver_package.py).
+
+	    Install, upgrade and repair add it to Windows' driver store with
+	    Windows' own pnputil, deferred and as SYSTEM, which adding a driver
+	    needs, on every PC: Windows binds it to both of the scope's USB
+	    identities, present and past, and it outranks LumaView's package by
+	    its newer date, so nothing else is removed. WiX has no driver install
+	    of its own (DifxApp is gone from WiX, and Microsoft's DIFx actions
+	    cannot install a package for Windows 8.1 or later); both point to
+	    pnputil. Return="ignore": pnputil exits 259 on every PC with no device
+	    to update, which an action cannot tell from a failure, and an
+	    installer action cannot tell the person anything. A package that did
+	    not go in is met at the scope's first connect, which names the driver
+	    it found and offers LumaViewPro's Repair (the installed
+	    lvp_fx2_driver_step.exe, src/_lumascope/modules/fx2_driver_step.py,
+	    run on the person's desktop), and Windows' record of the add is in
+	    the support report's setupapi excerpt.
+
+	    A rolled-back install leaves the package in the store: the oem<N>.inf
+	    name pnputil publishes it under is not known when the script is
+	    written, so no rollback action can name it; the package is ours,
+	    binds only the scope's identities, and the next uninstall removes it.
+
+	    Uninstall runs the step deferred and as SYSTEM: it removes our
+	    packages and restores nothing, so the scope falls back to any other
+	    package still in the store (LumaView's, on a PC that had it) or has
+	    no driver until LumaViewPro is installed again, logging to
+	    logs\driver_uninstall_<version>_<time>.log under the install folder.
+	    It is skipped when a newer version is removing this one
+	    (UPGRADINGPRODUCTCODE), one beta over another included, through the
+	    MajorUpgrade's AllowSameVersionUpgrades: an upgrade leaves our driver
+	    installed and working, and only a full uninstall removes it.
+
+	    Basler's USB camera driver package, installed to drivers\basler_usb\,
+	    in every build: build.ps1 lays it out of Basler's driver MSI and
+	    defines BaslerUsbDriverDir as its folder, after the same check
+	    (basler_usb_driver.py, driver_package.py). It is added the same way,
+	    by its own pnputil command: Windows ranks it against any Basler driver
+	    already on the PC, so a newer one (Basler's pylon) stays bound and an
+	    older one is replaced, which Basler's MSI, chained before, could do
+	    neither of (its identity never changed, and its dpinst /f forced its
+	    driver over a newer one). It is added before the Classic's and in a
+	    pnputil of its own, so Windows' trust prompt for Etaluma's catalog,
+	    which shows on PCs with no Classic, never holds it back or stands in
+	    for its result. No action removes it: other Basler software uses it,
+	    as before.
+	  -->
+	  <DirectoryRef Id="INSTALLFOLDER">
+	    <Directory Id="DriversDir" Name="drivers">
+	      <Directory Id="Fx2DriverSubDir" Name="fx2">
+	        <Component Id="Fx2WinUSBInfFile" Guid="3a7b5f48-9e2a-4d1c-bf67-2ca1d8fe9e10">
+	          <File Id="Fx2WinUSBInf"
+	                Source="$(var.Fx2InfPath)"
+	                KeyPath="yes" />
+	        </Component>
+	        <Component Id="Fx2WinUSBCatFile" Guid="8c1e2f6a-4b7d-4e0a-9f35-6d2a71c4b8e3">
+	          <File Id="Fx2WinUSBCat"
+	                Source="$(var.Fx2CatPath)"
+	                KeyPath="yes" />
+	        </Component>
+	      </Directory>
+	      <Directory Id="BaslerUsbDriverSubDir" Name="basler_usb">
+	        <Component Id="BaslerUsbInfFile" Guid="16eb4dd6-b4bd-474a-936d-1982f0e3074a">
+	          <File Id="BaslerUsbInf"
+	                Source="$(var.BaslerUsbDriverDir)\plnu3v.inf"
+	                KeyPath="yes" />
+	        </Component>
+	        <Component Id="BaslerUsbCatFile" Guid="632574a4-4153-42b9-9787-edbb6dc0a068">
+	          <File Id="BaslerUsbCat"
+	                Source="$(var.BaslerUsbDriverDir)\plnu3v.cat"
+	                KeyPath="yes" />
+	        </Component>
+	        <Component Id="BaslerUsbSysFile" Guid="c1c90e66-a631-4306-bda8-ce42ae79c3b3">
+	          <File Id="BaslerUsbSys"
+	                Source="$(var.BaslerUsbDriverDir)\plnu3v.sys"
+	                KeyPath="yes" />
+	        </Component>
+	        <Component Id="BaslerUsbResFile" Guid="cf4a4e03-30c1-49d3-a28e-c196a005f226">
+	          <File Id="BaslerUsbRes"
+	                Source="$(var.BaslerUsbDriverDir)\PylonUsbRes.dll"
+	                KeyPath="yes" />
+	        </Component>
+	        <Component Id="BaslerUsbWdfCoInstallerFile" Guid="90d2294a-3f68-46c7-9b72-cff17f73900e">
+	          <File Id="BaslerUsbWdfCoInstaller"
+	                Source="$(var.BaslerUsbDriverDir)\WdfCoInstaller01009.dll"
+	                KeyPath="yes" />
+	        </Component>
+	      </Directory>
+	    </Directory>
+	  </DirectoryRef>
+
+	  <CustomAction Id="InstallBaslerUsbDriver"
+	                Directory="INSTALLFOLDER"
+	                ExeCommand="&quot;[System64Folder]pnputil.exe&quot; /add-driver &quot;[#BaslerUsbInf]&quot; /install"
+	                Execute="deferred"
+	                Impersonate="no"
+	                Return="ignore" />
+
+	  <CustomAction Id="InstallFx2Driver"
+	                Directory="INSTALLFOLDER"
+	                ExeCommand="&quot;[System64Folder]pnputil.exe&quot; /add-driver &quot;[#Fx2WinUSBInf]&quot; /install"
+	                Execute="deferred"
+	                Impersonate="no"
+	                Return="ignore" />
+
+	  <CustomAction Id="UninstallFx2Driver"
+	                Directory="INSTALLFOLDER"
+	                ExeCommand="&quot;[INSTALLFOLDER]lvp_fx2_driver_step.exe&quot; uninstall"
+	                Execute="deferred"
+	                Impersonate="no"
+	                Return="ignore" />
+
+	  <InstallExecuteSequence>
+	    <Custom Action="InstallBaslerUsbDriver" After="InstallFiles" Condition="NOT REMOVE=&quot;ALL&quot;" />
+	    <Custom Action="InstallFx2Driver" After="InstallBaslerUsbDriver" Condition="NOT REMOVE=&quot;ALL&quot;" />
+	    <Custom Action="UninstallFx2Driver" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+	  </InstallExecuteSequence>
+
+  </Package>
+</Wix>

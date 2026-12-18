@@ -1,0 +1,222 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+
+"""El0940LedBoard -- an EL-0940 LED board running the 5.0 firmware.
+
+The board speaks the 5.0 language through `board_link`; the field firmware
+on the same hardware speaks another through `ledboard`. A board is this
+driver's when its ``INFO`` says ``board=led`` in a version of the language
+known here.
+
+The board states its own limits: how many channels it drives, the most one
+is driven at and the most it drives across all of them are read from
+``INFO`` at connect and written nowhere here.
+
+A light is one exchange. ``ON`` and ``OFF`` are answered when the DAC is
+written, so the reply is the acknowledgement and nothing is polled after
+it. The board refuses a light past a limit itself; the API judges both
+limits before it writes, so a refusal from the board means the two
+disagree.
+
+The driver holds no LED state: which address is lit is `IlluminationAPI`'s
+store.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from typing import ClassVar, NamedTuple
+
+from _lumascope.drivers.board_link import LinkedBoard
+from _lumascope.drivers.exceptions import BoardPortFailedError, BoardReplyUnreadableError
+from _lumascope.drivers.registry import led_registry
+from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, PYSERIAL, SerialBackend
+
+logger = logging.getLogger('LVP.drivers.el0940_ledboard')
+
+# The verb a board that runs a pulse train itself lists in ``INFO``.
+_STIM_VERB = 'STIM'
+
+
+def commanded_tenths(mA: float) -> int:
+    """The current the 5.0 LED firmware is commanded for a request, in
+    tenths of a milliamp, the step ``ON`` reads.
+
+    A request goes to the nearest tenth, a half going up. A request above
+    zero but under a tenth goes to one tenth: rounding it to 0 would leave
+    a channel dark that was asked to light. 0 stays 0.
+    """
+    if mA <= 0:
+        return 0
+    return max(1, math.floor(float(mA) * 10 + 0.5))
+
+
+def current_text(tenths: int) -> str:
+    """A current as ``ON`` is sent it: whole when it has no tenths."""
+    whole, tenth = divmod(tenths, 10)
+    return f'{whole}.{tenth}' if tenth else str(whole)
+
+
+class _Limits(NamedTuple):
+    """What ``INFO`` states of the board's lights.
+
+    Attributes:
+        channels: How many channels it drives.
+        max_ma: The most one channel is driven at, in mA.
+        max_total_ma: The most it drives across all its channels, in mA.
+    """
+
+    channels: int
+    max_ma: int
+    max_total_ma: int
+
+
+# Tried after the field driver, which meets every EL-0940 LED board first,
+# and before the Classic's.
+@led_registry.register('el0940', priority=90)
+class El0940LedBoard(LinkedBoard):
+    """The LED board of an EL-0940 running the 5.0 firmware.
+
+    Found, asked and closed as `LinkedBoard` says: it never raises for
+    finding none.
+
+    Raises:
+        HardwareError: a 5.0 LED board was found and its ``INFO`` did not
+            state its channels and limits (``BoardReplyUnreadableError``);
+            its port is closed first.
+    """
+
+    # The text-command door speaks the field firmware's verbs.
+    takes_text_commands: ClassVar[bool] = False
+
+    USB_ID = EL0940_LED_USB_ID
+    BOARD_WORD = 'led'
+    LABEL = '[LED 5.0   ]'
+
+    def __init__(self, backend: SerialBackend = PYSERIAL):
+        # ``INFO`` states the commit the board's files were built from, and
+        # no date.
+        self.firmware_date: str | None = None
+        self._limits: _Limits | None = None
+
+        super().__init__(backend)
+        if not self.found:
+            return
+        try:
+            self._limits = _Limits(
+                channels=int(self.info['channels']),
+                max_ma=int(self.info['max']),
+                max_total_ma=int(self.info['total']),
+            )
+        except (KeyError, ValueError) as ex:
+            self.disconnect()
+            raise BoardReplyUnreadableError(
+                f'INFO: the board stated no channels, max or total: {self.info}'
+            ) from ex
+        logger.info(
+            f'{self.LABEL} Connected on {self.port}: firmware {self.firmware_version}, '
+            f'{self._limits.channels} channels, {self._limits.max_ma} mA a channel, '
+            f'{self._limits.max_total_ma} mA a board'
+        )
+
+    def _stated(self) -> _Limits:
+        """The limits ``INFO`` stated at connect.
+
+        Raises:
+            BoardPortFailedError: no board was found, so none stated any.
+        """
+        if self._limits is None:
+            raise BoardPortFailedError('no 5.0 LED board was found to state its limits')
+        return self._limits
+
+    # ------------------------------------------------------------------
+    # What the board states
+    # ------------------------------------------------------------------
+
+    def available_channels(self) -> tuple[int, ...]:
+        """The LED addresses this board drives.
+
+        Addresses only: which layer an address lights is the unit's layer
+        identity's to say, never the board's.
+
+        Raises:
+            BoardPortFailedError: no board was found.
+        """
+        return tuple(range(self._stated().channels))
+
+    def max_ma(self) -> int:
+        """The most one channel is driven at, in mA.
+
+        Raises:
+            BoardPortFailedError: no board was found.
+        """
+        return self._stated().max_ma
+
+    def max_total_ma(self) -> int | None:
+        """The most the board drives across all its channels, in mA.
+
+        Raises:
+            BoardPortFailedError: no board was found.
+        """
+        return self._stated().max_total_ma
+
+    def commanded_ma(self, mA: float) -> float:
+        return commanded_tenths(mA) / 10
+
+    def supports_firmware_stim(self) -> bool:
+        """Whether the board lists the pulse train's verb in ``INFO``."""
+        return _STIM_VERB in self.verbs
+
+    # ------------------------------------------------------------------
+    # The light
+    # ------------------------------------------------------------------
+
+    def led_on(self, channel: int, mA: int, block: bool = False, timeout_s: float = 5.0) -> None:
+        """Drive a channel at a current; returns once the board has written
+        its DAC.
+
+        Args:
+            channel: LED address.
+            mA: Drive current in milliamps, sent on the board's step of
+                0.1 mA; 0 darkens the channel, the board taking no current
+                of zero.
+            block: Waits for nothing more: the reply is the acknowledgement.
+            timeout_s: Unused, for the same reason.
+
+        Raises:
+            BoardReportedError: the board refused the light: ``RANGE`` for
+                a channel it does not have or a current over the channel's
+                limit, ``SAFETY`` for one that would take the board past
+                its total. Nothing was written.
+            HardwareError: the board did not answer, or its port failed.
+        """
+        tenths = commanded_tenths(mA)
+        if tenths == 0:
+            self.led_off(channel)
+            return
+        self._ask('ON', str(int(channel)), current_text(tenths))
+
+    def led_off(self, channel: int) -> None:
+        """Darken a channel.
+
+        Raises:
+            BoardReportedError: ``RANGE``, a channel the board does not have.
+            HardwareError: the board did not answer, or its port failed.
+        """
+        self._ask('OFF', str(int(channel)))
+
+    def leds_off(self) -> None:
+        """Darken every channel.
+
+        Raises:
+            HardwareError: the board did not answer, or its port failed.
+        """
+        self._ask('OFF')
+
+    # ------------------------------------------------------------------
+    # What goes with a capability the board does not have here
+    # ------------------------------------------------------------------
+
+    def read_led_current(self, channel: int) -> None:
+        """None: the 5.0 firmware reads no current."""
+        return None

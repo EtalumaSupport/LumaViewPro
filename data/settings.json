@@ -1,16 +1,21 @@
 {
     "microscope": "LS850",
-    "use_full_pixel_depth": false,
+    "simulator_tier": "realistic",
+    "simulator_firmware": "field",
+    "simulator_led_firmware": "field",
+    "image_mode": "8bit",
     "image_output_format": {
         "live": "TIFF",
-        "sequenced": "TIFF"
+        "run": "TIFF"
     },
+    "jpg_quality": 90,
     "separate_folder_per_channel": false,
     "stage_offset": {
         "x": 5500.0,
         "y": 4000.0
     },
     "objective_id": "20x Oly",
+    "objective_confirmed": null,
     "turret_objectives": {
         "1": null,
         "2": null,
@@ -19,165 +24,166 @@
     },
     "frame": {
         "width": 1900,
-        "height": 1900
+        "height": 1900,
+        "native_width": 1900,
+        "native_height": 1900
     },
     "live_folder": "./capture",
     "bookmark": {
-        "x": 50000.0,
-        "y": 75000.0,
+        "x": 14.38,
+        "y": 11.24,
         "z": 4950.0
     },
     "BF": {
-        "file_root": "BF_",
-        "focus": 4950.0,
+        "focus_z_um": null,
         "autofocus": false,
-        "false_color": false,
-        "ill": 5.0,
-        "sum": 1,
-        "gain": 1.0,
+        "display_color": null,
+        "illumination_ma": 5.0,
+        "gain_db": 1.0,
         "auto_gain": false,
-        "exp": 2.0,
+        "exposure_ms": 2.0,
         "acquire": null,
-        "video_config": {
-            "duration": 5
-        }
+        "video_duration_s": 5
     },
     "PC": {
-        "file_root": "PC_",
-        "focus": 4950.0,
+        "focus_z_um": null,
         "autofocus": false,
-        "false_color": false,
-        "ill": 50.0,
-        "sum": 1,
-        "gain": 1.0,
+        "display_color": null,
+        "illumination_ma": 50.0,
+        "gain_db": 1.0,
         "auto_gain": false,
-        "exp": 5.0,
+        "exposure_ms": 5.0,
         "acquire": null,
-        "video_config": {
-            "duration": 5
-        }
+        "video_duration_s": 5
     },
     "DF": {
-        "file_root": "DF_",
-        "focus": 4950.0,
+        "focus_z_um": null,
         "autofocus": false,
-        "false_color": false,
-        "ill": 100.0,
-        "sum": 1,
-        "gain": 1.0,
+        "display_color": null,
+        "illumination_ma": 50.0,
+        "gain_db": 1.0,
         "auto_gain": false,
-        "exp": 30.0,
+        "exposure_ms": 30.0,
         "acquire": null,
-        "video_config": {
-            "duration": 5
+        "video_duration_s": 5
+    },
+    "channel_defaults": {
+        "fluorescence": {
+            "focus_z_um": null,
+            "autofocus": false,
+            "false_color": true,
+            "display_color": null,
+            "illumination_ma": 250.0,
+            "frames_summed": 1,
+            "gain_db": 10.0,
+            "auto_gain": false,
+            "exposure_ms": 100.0,
+            "acquire": null,
+            "video_duration_s": 5,
+            "stim_enabled": false,
+            "stim_illumination_ma": 100,
+            "stim_frequency_hz": 1,
+            "stim_pulse_width_ms": 10,
+            "stim_pulse_count": 100,
+            "composite_brightness_threshold_pct": 50
         }
-    },
-    "Blue": {
-        "file_root": "B_",
-        "focus": 4950.0,
-        "autofocus": false,
-        "false_color": true,
-        "ill": 250.0,
-        "sum": 1,
-        "gain": 10.0,
-        "auto_gain": false,
-        "exp": 100.0,
-        "acquire": null,
-        "video_config": {
-            "duration": 5
-        },
-        "composite_brightness_threshold": 50
-    },
-    "Green": {
-        "file_root": "G_",
-        "focus": 4950.0,
-        "autofocus": false,
-        "false_color": true,
-        "ill": 250.0,
-        "sum": 1,
-        "gain": 20.0,
-        "auto_gain": false,
-        "exp": 100.0,
-        "acquire": null,
-        "video_config": {
-            "duration": 5
-        },
-        "composite_brightness_threshold": 50
-    },
-    "Red": {
-        "file_root": "R_",
-        "focus": 4950.0,
-        "autofocus": false,
-        "false_color": true,
-        "ill": 350.0,
-        "sum": 1,
-        "gain": 30.0,
-        "auto_gain": false,
-        "exp": 100.0,
-        "acquire": null,
-        "video_config": {
-            "duration": 5
-        },
-        "composite_brightness_threshold": 50
     },
     "Lumi": {
-        "file_root": "LM_",
-        "focus": 4950.0,
+        "focus_z_um": null,
         "autofocus": false,
         "false_color": true,
-        "ill": 0.0,
-        "sum": 1,
-        "gain": 48.0,
-        "auto_gain": false,
-        "exp": 100.0,
+        "display_color": null,
+        "illumination_ma": 0.0,
+        "frames_summed": 1,
+        "gain_db": 10.0,
+        "exposure_ms": 100.0,
         "acquire": null,
-        "video_config": {
-            "duration": 5
-        },
-        "composite_brightness_threshold": 50
+        "video_duration_s": 5,
+        "composite_brightness_threshold_pct": 50
     },
     "zstack": {
-        "step_size": 0,
-        "range": 0,
-        "position": "Current Position at Center"
+        "step_size_um": 0,
+        "range_um": 0,
+        "position": "center"
     },
     "protocol": {
-        "period": 20,
-        "duration": 48,
+        "period_minutes": 20,
+        "duration_hours": 48,
         "labware": "96 well microplate",
-        "filepath": "./data/new_default_protocol.tsv",
-        "autogain": {
-            "target_brightness": 0.3,
-            "max_duration_seconds": 1.0,
-            "min_gain": 0.0,
-            "max_gain": 20.0
-        }
+        "filepath": "./data/new_default_protocol.tsv"
     },
     "binning": {
         "size": "1x1"
     },
+    "camera": {
+        "high_conversion_gain": false,
+        "line_noise_reduction": false
+    },
     "logging": {
         "default": {
             "level": "INFO"
-        }
+        },
+        "autofocus": false
     },
     "mode": "normal",
+    "debug_mode": false,
+    "focus_score_enabled": false,
+    "profile_trace_enabled": false,
+    "profile_trace_output_dir": null,
+    "memory_profile_enabled": false,
+    "memory_profile_interval_s": 5.0,
+    "preview_host_downscale": false,
     "profiling": {
-        "enabled": false
+        "handle_trace_enabled": false,
+        "open_files_enabled": false,
+        "metrics_interval_s": null
     },
     "scale_bar": {
         "enabled": false
     },
-    "video_as_frames": false,
-    "motion": {
-        "acceleration_max_pct": 100
+    "quick_enhance": {
+        "auto_levels_enabled": true,
+        "gamma_enabled": true,
+        "illumination_correction_enabled": true,
+        "denoise_enabled": false,
+        "sharpen_enabled": true
     },
-    "manual_video": {
-        "max_fps": 40,
-        "max_duration": 30
+    "video_recording_format": "mp4",
+    "motion": {
+        "acceleration_max_pct": 100,
+        "restore_after_home": false
+    },
+    "video": {
+        "max_fps": 0,
+        "max_duration_s": 300,
+        "timestamp_overlay": true
     },
 
     "show_tooltips": false,
     "live_view_fps": 30,
-    "show_fps_monitor": false
+    "capture_shown_s": 2,
+    "auto_gain": {
+        "target_fraction": {
+            "transmitted": 0.3,
+            "fluorescence": 0.1
+        },
+        "min_gain_db": 0.0,
+        "max_gain_db": 20.0,
+        "max_exposure_ms": {
+            "transmitted": 50.0,
+            "fluorescence": 200.0
+        }
+    },
+    "tiling_overlap_pct": 0.0,
+    "show_step_locations": false,
+    "protocol_led_on": false,
+    "keep_led_between_steps": false,
+    "stimulation_enabled": false,
+    "lvp_lock_port": 43101,
+    "rest_api": {
+        "enabled": false,
+        "port": 8000,
+        "address": "127.0.0.1",
+        "allowed_clients": []
+    }
 }

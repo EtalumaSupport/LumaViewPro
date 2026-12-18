@@ -1,0 +1,512 @@
+# LumaViewPro Build Instructions
+
+These instructions describe the Windows release package build driven by
+`build.ps1`. The script clones the selected branch from GitHub, creates or
+reuses a build virtual environment, packages LumaViewPro with PyInstaller, then
+builds WiX installer outputs.
+
+## Outputs
+
+All build outputs are written under
+`exe_artifacts\LumaViewPro-<version>_<yyyyMMdd_HHmmss>\` next to `build.ps1`,
+one folder per build, named for the time it started.
+
+| Output | Purpose | Ship to customers? |
+|--------|---------|--------------------|
+| `LumaViewPro-<version>.msi` | Standalone LumaViewPro installer. It has minimal install UI and installs the LVP application folder, Start Menu shortcut, Desktop shortcut, the user manual (`docs\LumaViewPro-Manual.pdf`) with its Desktop shortcut, environment variables, and app files. | Usually no. Use for internal testing, debugging, or cases where prerequisites are already handled separately. |
+| `LumaViewPro-<version>-setup.exe` | Main customer installer. This is the WiX Bundle with the full installer UI. It runs the VC++ redistributable and the LVP MSI, which adds the Basler USB camera driver and the Lumascope Classic's, and (when present) the IDS Peak runtime installer in one install flow. | Yes. This is the primary file to ship when building a release package. |
+| The build record: `build.log` (the console transcript), `pyinstaller_<version>_<time>.log` (PyInstaller's full DEBUG output: where every collected binary came from), `pip_freeze_<version>_<time>.txt` (every package and version the bundle was packed from), `pyinstaller_warn_*.txt` and `pyinstaller_*.toc` (what PyInstaller flagged, and what shipped) | What this build did, readable after the build's temporary folder is gone. The console shows PyInstaller at INFO and above; the DEBUG lines are in its log. | No. Keep it with the installer it describes. |
+
+Every build needs exactly one Basler USB camera driver MSI in
+`dependencies\` (it refuses to start with none or two): the build lays
+Basler's driver package out of it and the MSI carries that package. The
+`-setup.exe` bundle is only created when the Microsoft VC++ Redistributable
+is present (`vc_redist.x64.exe` -- the app deliberately ships no
+`msvcp140.dll` of its own, so the bundle must chain the redistributable).
+The optional dependency (IDS Peak) is silently skipped when its files are
+absent. The FX2 driver package is carried by every build, from the repo.
+
+## One-Time Setup
+
+### 1. Install Tools
+
+- Python 3.12 or 3.13: the installer is built on 3.13; 3.14 is not yet a build Python
+- Git, available in PATH
+- Quarto 1.11.9, available in PATH, which renders the user manual into the
+  installer; the build refuses any other version and stops when Quarto is
+  missing. On the build box:
+  1. From the [v1.11.9 release](https://github.com/quarto-dev/quarto-cli/releases/tag/v1.11.9),
+     download `quarto-1.11.9-win.msi` and `quarto-1.11.9-checksums.txt`.
+  2. Check the download: `certutil -hashfile quarto-1.11.9-win.msi SHA256`
+     must print the hash on the MSI's line of the checksums file.
+  3. Run the MSI; it puts `quarto` on PATH.
+  4. In a new PowerShell window (an open one does not see the new PATH),
+     `quarto --version` prints `1.11.9`.
+
+  Typst, which writes the PDF, comes with Quarto. Other platforms:
+  `docs/manual/README.md`, "Install Quarto 1.11.9".
+- .NET SDK, required by WiX
+- WiX Toolset v6 — pinned. **Do not use WiX v7.** This build's `Bundle.wxs`
+  is authored for the v4–v6 `WixToolset.Bal.wixext` API; v7 restructured
+  `WixStdBA` and the Burn ↔ BootstrapperApplication protocol added a
+  required `scope` field, so `-setup.exe` bundles built against v7 fail at
+  runtime with `0x80070057: Failed to read plan scope of BAEnginePlan args`
+  the moment the user clicks Install. Install the pinned version:
+
+```powershell
+dotnet tool install --global wix --version 6.0.0
+wix --version    # confirm 6.x — must NOT be 7.x
+```
+
+If you already have a newer version installed (for example v7 from
+`dotnet tool install --global wix` without a version pin), downgrade:
+
+```powershell
+dotnet tool uninstall --global wix
+dotnet tool install --global wix --version 6.0.0
+wix extension remove --global WixToolset.Bal.wixext   # clear v7 BAL cache
+wix --version
+```
+
+The build script auto-installs `WixToolset.Bal.wixext` to match whatever
+`wix` it finds, so once `wix` is back on v6 the bundle build picks up the
+matching v6 BAL automatically.
+
+Do not downgrade to WiX v5 either. In this build flow the standalone MSI
+intentionally has minimal UI, and the customer-facing install UI lives in
+the WiX Bundle `-setup.exe`. v6 is the only supported lane.
+
+`build.ps1` manages its own build virtual environment and installs
+`requirements-build.txt`: the app's requirements plus PyInstaller and its
+hooks, and nothing else, since anything installed there can be packed into
+the installer. Like every `requirements*.txt`, it is a lock generated by
+`tools/lock_requirements.py` from the hand-written `.in` beside it, and
+states the exact version of every package the venv holds, so two builds of
+one commit pack the same packages.
+Do not install PyInstaller globally for this build.
+
+### 2. Create A Build Folder
+
+Use **`C:\LVP\appbuild`**. Avoid placing the build folder under your user
+profile (`C:\Users\<user>\...`):
+
+- A username with spaces (e.g. `Etaluma Microscope`) breaks several build
+  steps that don't quote the path correctly — observed when this layout was
+  tried previously.
+- OneDrive-synced paths under the user profile cause Windows file-locking
+  errors during PyInstaller and WiX runs.
+- Long paths (`Documents\Projects\...`) trip `MAX_PATH` in some tools.
+
+Create the folder once:
+
+```powershell
+mkdir C:\LVP\appbuild
+mkdir C:\LVP\appbuild\dependencies
+```
+
+### 3. Add Build Dependencies
+
+All build inputs go in **`C:\LVP\appbuild\dependencies\`** next to `build.ps1`.
+Layout when fully populated:
+
+```text
+dependencies\
+|-- README.md                            # ships with the build script
+|-- pylon_USB_Camera_Driver.msi          # required for every build
+|-- vc_redist.x64.exe                    # required for the bundle
+|-- ids_peak_<version>.exe               # optional — IDS cameras
+`-- setup.iss                            # optional — paired with ids_peak EXE
+```
+
+#### Where each dependency comes from
+
+| File | Source | Notes |
+|------|--------|-------|
+| `pylon_USB_Camera_Driver.msi` | [baslerweb.com/en/downloads/software-downloads](https://www.baslerweb.com/en/downloads/software-downloads/) | Free MyBasler account required. Pick the standalone USB driver MSI (not the full Pylon SDK installer). Only one may be here; its driver must be 11.4.0.1020 or later (the build refuses the older driver's three-part version). See "Basler USB Camera Driver" below. |
+| `vc_redist.x64.exe` | [aka.ms/vs/17/release/vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe) | Microsoft's latest VC++ x64 redistributable, no account needed. The build fails if its version is older than the newest VC runtime any bundled wheel carries (build.ps1 prints both in the CRT census). |
+| `ids_peak_<version>.exe` | [en.ids-imaging.com/download-peak.html](https://en.ids-imaging.com/download-peak.html) → Runtime variant | Free MyIDS account required. **The download is a package; extract it and use the inner `ids_peak_<version>.exe` (underscores). The hyphenated outer file cannot be driven silently.** Chaining IDS is not currently supported — see the IDS Peak section below before using these two rows. |
+| `setup.iss` | Generated locally, once per IDS Peak runtime version | Run the **inner** `ids_peak_<version>.exe /r`; it records your interactive choices into `%WINDIR%\setup.iss`. The choices matter — the USB3 Vision Transport Layer must be selected. See the IDS Peak section below. |
+
+Keep a local mirror of every account-gated download (Pylon, IDS Peak) in
+your build artefact store. Do not depend on being logged into MyBasler /
+MyIDS at build time.
+
+#### Required for every build
+
+- `pylon_USB_Camera_Driver.msi`, exactly one `*pylon*USB*.msi`
+
+#### Required for the `-setup.exe` bundle
+
+- `vc_redist.x64.exe`
+
+If it is missing, the build still creates the standalone MSI but skips
+the customer `-setup.exe` bundle.
+
+### Optional Dependencies
+
+The build script auto-detects these. If absent, the build skips the
+relevant component silently — no failure. Drop them into `dependencies\` to
+enable.
+
+#### IDS Peak Runtime (USB3 driver for IDS cameras)
+
+```text
+dependencies\
+|-- ids_peak_<version>.exe          # InstallShield runtime installer (~26 MB)
+`-- setup.iss                        # Recorded silent-install response file
+```
+
+> **Status: chaining IDS is NOT currently supported, and not a shipping
+> requirement.** It was attempted on 2026-08-17 and failed; the unresolved
+> defects are listed at the end of this section. Ship without it — IDS
+> customers install the IDS peak runtime themselves, which works. Read the
+> rest of this section before attempting it again.
+
+##### The two executables — the trap that costs a bench trip
+
+IDS ships **a download package that contains the installer**, and only the
+inner one can be driven silently. From the IDS peak 26.06 readme:
+
+> Extract the IDS peak setup package to a local directory. **The required
+> silent setup command line parameters can only be processed by the
+> `ids_peak_<version>.exe`.**
+
+| File | Naming | Accepts `/s /f1`? |
+|---|---|---|
+| `ids-peak-win-<variant>-setup-64-<ver>.exe` — the download | **hyphens** | **No** |
+| `ids_peak_<version>.exe` — inside it | **underscores** | Yes |
+
+The underscore spelling in the selector is therefore load-bearing, not an
+accident to be "fixed" by widening. Putting the wrapper in `dependencies\`
+builds a bundle whose IDS package exits **`0x80042000`** at install time.
+The build script detects the wrapper by name and fails with instructions.
+
+Pick the **Runtime** variant (drivers + GenTL transport layers only — no
+Cockpit, no SDK headers), not Standard or Extended.
+
+##### Recording `setup.iss`
+
+Required by IDS, not by us: silent mode reads its choices from a recorded
+response file. Record once per runtime version, **from the extracted inner
+exe**, on a host with a clean install of that version:
+
+```powershell
+ids_peak_<version>.exe /r      # writes %WINDIR%\setup.iss
+```
+
+The interactive installer presents **many component choices** — transport
+layers (USB3 Vision / GigE Vision socket vs kernel / uEye), SDKs, examples,
+DirectShow, tools. Whatever you tick is what every silent install replays,
+so tick deliberately: **the USB3 Vision Transport Layer (U3VK) is the one
+that makes IDS cameras enumerate.** Without it, the app still fails with
+`GENICAM_GENTLN_PATH environment variable not found`.
+
+Copy the file next to the EXE. Re-record on any version bump.
+
+**No spaces in the `/f1` path** — the IDS readme states this twice, and it
+is why the documented invocation is the relative form
+`/s /f1".\setup.iss"` (the response file sits in the setup directory).
+
+##### Unresolved defects — fix these before chaining is viable
+
+1. **The `setup.iss` path is baked in from the build machine.**
+   `build.ps1` passes `$ids_iss_files[0].FullName` into `Bundle.wxs`'s
+   `InstallArguments`, so the installer looks for e.g.
+   `C:\LVP\appbuild\dependencies\setup.iss` on the *customer's* machine.
+   It resolves nowhere but the build host. The `.iss` must ship as a
+   `<Payload>` and be referenced relatively — and note Burn's package cache
+   lives under `C:\ProgramData\Package Cache\…`, which contains a space, so
+   an absolute path there would violate the no-spaces rule anyway.
+2. **The IDS `ExePackage` is vital.** `Vital` defaults to yes, so a failed
+   optional camera driver **rolls back the entire LumaViewPro install** —
+   observed twice on 2026-08-17, leaving the machine with no LVP and an
+   "unspecified error". An optional driver must never be able to do that.
+3. **Re-runs every time.** `DetectCondition="0"` means the IDS installer
+   runs on every install, including repairs and upgrades.
+4. **A reboot is required** after IDS peak installs, which the bundle does
+   not currently account for.
+
+Diagnosing a failure: the IDS installer writes its own `Setup.log` with the
+real error, and Burn names its per-package log in the bundle log
+(`WixBundleLog_IDSPeakRuntime`). Neither is in a support bundle.
+
+**Version pairing constraint:** IDS couples the Python bindings to the
+runtime. Check the runtime's own `readme.html` for the exact binding
+versions it ships and compare against `requirements.txt` before pairing —
+the readme lists them explicitly. IDS peak 26.06 also introduced a new
+`ids_peak_common` package that the readme puts **first** in the install
+order; `ids-peak` pulls it in, and `requirements.txt` states its version. IDS renumbered
+releases from `2.x` to `YY.MM` (2.21 → 26.06), so any "runtime ≥ 2.18"
+guidance predates the change and cannot be compared numerically.
+
+#### Code Signing (optional)
+
+An unsigned build is complete: it carries everything a signed one does,
+the Lumascope Classic driver included. Signing changes only the publisher
+Windows names for the app, the driver step, the MSI and the bundle, so an
+unsigned installer shows an unknown publisher at its prompt. Etaluma's
+release builds are signed.
+
+A build is signed only when asked: `.\build.ps1 -Sign`, or yes at the
+"Sign this build? [y/N]" question an interactive run asks when
+`dependencies\signing\thumbprint.txt` is present (default no; a run given
+`-BuildType` on the command line is signed only by `-Sign`). It needs the
+certificate, with its key, in `Cert:\CurrentUser\My` or
+`Cert:\LocalMachine\My`, its SHA-1 thumbprint on one line in that file,
+and the Windows SDK's Signing Tools (`signtool.exe`). The certificate
+must be issued to `Etaluma, Inc.`: a signed build stops on any other
+before it signs a file (`-SignClassicDriver` asks instead, so a test pair
+can be signed on purpose). A signed build signs
+`LumaViewPro.exe`, `lvp_fx2_driver_step.exe`, the MSI, and the bundle's
+engine and the bundle, each with a timestamp, reads each signature back as Windows does
+(a trusted chain, the configured certificate, the timestamp), logs each
+file as `Signed and verified:`, and stops if any file fails to sign or to
+verify. Its receipt says
+`Signed: yes, 5 files verified (Etaluma, Inc., <thumbprint>)`, or
+`Signed: NO`.
+
+A Windows binary the repository commits into the app (today the Classic's
+`src\_lumascope\drivers\libusb_windows\libusb-1.0.dll`, which Etaluma
+builds from libusb's source) is signed once and committed signed, since
+Smart App Control refuses to load an unsigned file only Etaluma ships.
+When one is committed or rebuilt, `.\build.ps1 -SignCommittedBinaries`
+clones the branch as a build does, finds every Windows binary under its
+`src\` by header (`scripts\appBuild\config\committed_binaries.py`), signs
+each one not already carrying Etaluma's timestamped signature, one
+signature each, and copies them to
+`exe_artifacts\committed_binaries_<yyyyMMdd_HHmmss>\src\`, each at its
+path under `src\`, for commit. It builds nothing, needs the same
+certificate as a signed build, and refuses one issued to anyone else.
+
+#### Basler USB Camera Driver
+
+The MSI carries Basler's USB camera driver package (`plnu3v.inf`, its
+WHQL-signed catalog `plnu3v.cat`, `plnu3v.sys`, `PylonUsbRes.dll` and
+Microsoft's `WdfCoInstaller01009.dll`), installs it to
+`<InstallFolder>\drivers\basler_usb\`, and adds it at install, upgrade and
+repair with `pnputil /add-driver <it>\plnu3v.inf /install`, run deferred as
+SYSTEM, before the Classic's and in a command of its own. Windows ranks it
+against any Basler driver on the PC: a newer one (Basler's pylon Suite)
+stays bound, an older one is replaced, and Repair puts back one removed in
+Device Manager. Uninstall leaves it, since other Basler software uses it.
+
+Basler ships the package only inside its driver MSI, which the bundle used
+to chain; that MSI kept one identity (4.4.0) whatever driver it carried,
+so no PC with the driver got a newer one, and its Repair failed when the
+PC's copy had been installed under another file name. So every build
+decompiles the one `*pylon*USB*.msi` in `dependencies\` with WiX
+(`wix msi decompile -x`), copies the package's files out under their
+installed names (`scripts\appBuild\config\basler_usb_driver.py lay-out`,
+from the MSI's `P_ExtractFilesList_x64`; Basler's `dpinst.exe` is left
+behind), and checks it as the Classic's is
+(`scripts\appBuild\config\driver_package.py check`); the receipt says
+`BaslerUsbDriver=in the MSI (DriverVer <it>)`. The package is not
+committed to the repo.
+
+To carry a newer driver, replace the MSI in `dependencies\` with Basler's
+newer standalone USB driver MSI and build; the printed `DriverVer` is the
+driver the installer carries.
+
+#### FX2 WinUSB Driver (Lumascope Classic: LS460 / LS560 / LS620 / LS720)
+
+Nothing to drop in. The driver package is signed once and committed:
+`scripts\appBuild\build_exe\fx2_driver\Lumascope_Classic.inf` and its signed
+catalog `Lumascope_Classic.cat`, committed byte for byte (`.gitattributes`
+keeps their line endings as signed). The INF binds inbox `WinUSB.sys` to
+both of the FX2's identities, `0x04B4:0x8613` (the bootloader) and
+`0x04B4:0xEA17` (the running firmware), named "Lumascope Classic
+(Bootloader)" and "Lumascope Classic" in Device Manager. Every build,
+signed or not, first checks that the INF is the one the catalog was signed
+over (`scripts\appBuild\config\driver_package.py check`; the test suite
+runs the same check, so an edited INF fails on any platform before a
+build), then the MSI installs both to `<InstallFolder>\drivers\fx2\`; the
+receipt says `ClassicDriver=bundled (DriverVer <it>)`. Any change to the
+INF, its comments included, needs a new signing by Etaluma, which only
+Etaluma's certificate can make.
+
+The MSI adds the driver at install, upgrade and repair, with Windows' own
+`pnputil /add-driver <InstallFolder>\drivers\fx2\Lumascope_Classic.inf
+/install`, run deferred as SYSTEM, on every PC; no Python runs at install.
+Windows binds it to both identities, present and past, and on a PC that
+has LumaView it outranks LumaView's libusbK by its newer date, so nothing
+is removed and LumaView keeps running. A PC with no Classic only stages the
+package. The action's exit is ignored (`pnputil` exits 259 wherever no
+device is updated); a package that did not go in is met at the scope's
+first connect, and Windows' record of the add is in the support report's
+`setupapi_excerpt.txt`.
+
+LumaViewPro accepts a Classic on our package alone. When it meets one on no
+driver or on any other package (the install's add failed or was declined,
+or a package installed since outranks ours) it offers to install the
+driver; that runs the installed `lvp_fx2_driver_step.exe install`, which
+adds our package and removes every other package that names either
+identity, whoever's (LumaView's libusbK, a Zadig binding, another
+vendor's), whole. Uninstall runs `lvp_fx2_driver_step.exe uninstall`, which
+removes our package and restores nothing, so the scope falls back to any
+package still in the store (LumaView's, where it was) or has no driver
+until LumaViewPro is installed again; an upgrade leaves the driver
+installed.
+
+The rest of what the FX2 needs is not a dependency to drop in either: the release
+spec ships the firmware hex from the clone's `firmware\` folder and the
+native libusb library from the clone's `src\_lumascope\drivers\libusb_windows\`
+(libusb 1.0.30 built with libusb PR #1967; that folder's README says why),
+inside the bundle's `_lumascope\drivers\libusb_windows\` folder where the
+driver looks for it, with its two patches in `docs\licenses\`.
+The build is refused, naming the file, when either is missing, before
+PyInstaller runs and again in the built tree. A `libusb*.dll` or an `.inf`
+left in `dependencies\` or `dependencies\fx2\` from the old route also refuses
+the build: nothing reads it any more.
+
+### 4. Copy The Build Script
+
+From your build folder, clone the branch that contains the build script
+version you want, then copy `build.ps1` and the dependency README out of
+the clone:
+
+```powershell
+cd C:\LVP\appbuild
+git clone --depth 1 --branch 4.0.0 https://github.com/EtalumaSupport/LumaViewPro.git _getscript
+copy _getscript\scripts\appBuild\build.ps1 .\build.ps1
+copy _getscript\scripts\appBuild\dependencies\README.md .\dependencies\README.md
+rmdir _getscript -Recurse -Force
+```
+
+Use the branch name that should supply the build script. The build script
+itself also clones a branch during packaging, so official builds must be
+made from committed and pushed code.
+
+**Important: build-system changes must be committed before testing the
+package flow.** There are two separate copies involved:
+
+- The `build.ps1` you run is the copy in the external build folder
+  (`C:\LVP\appbuild\build.ps1`).
+- During packaging, that script clones the selected branch and uses the
+  WiX files and PyInstaller spec from the cloned branch.
+
+If a fix to `build.ps1`, `build_exe\wix\*.wxs`, or
+`config\lumaviewpro_win_release.spec` only exists as an uncommitted IDE
+change, the package build will not see it. Commit the build-system change
+to the branch, refresh the external `build.ps1` copy if that file changed,
+then build that same branch.
+
+## Building A Package
+
+Run:
+
+```powershell
+cd C:\LVP\appbuild
+.\build.ps1
+```
+
+The script asks for:
+
+1. Build directory: normally keep the current folder.
+2. Package type:
+   - `Dev` reuses cached `buildvenv` for faster repeat builds, and rebuilds
+     it when the branch's `requirements*.txt` differ from the ones it was
+     built from (the log says why).
+   - `Release` deletes and recreates `buildvenv` for a clean package.
+   Then, when a certificate is configured, whether to sign the build
+   (default no; see Code Signing).
+3. Branch to build. The picker reads the branch list from GitHub and
+   offers the release lines first (every branch named like `4.0.0` or
+   `4.0.0-beta`), then the ten most recently updated branches, numbered
+   from `[1]`; `[0]`, or a name typed at the prompt, builds any other branch.
+
+The selected branch is cloned fresh from GitHub. Local uncommitted changes
+are not included in the package, including local edits to the WiX files
+or PyInstaller spec.
+
+The script then:
+
+1. Reads the version from `version.txt` and derives a 4-part installer
+   version (e.g. `4.0.0-beta6` → `4.0.0.6`) so beta-to-beta upgrades are
+   visible to Windows Installer / Burn.
+2. Installs build dependencies into `buildvenv`.
+3. Builds the app folder with PyInstaller, with the FX2's firmware hex and
+   the driver's Windows libusb.
+4. Checks the committed Lumascope Classic driver package and builds
+   `LumaViewPro-<version>.msi`, which carries it and runs the FX2 driver
+   step at uninstall.
+5. Builds `LumaViewPro-<version>-setup.exe` if the Pylon MSI is present,
+   with the FX2 driver step after the MSI. Chains the IDS Peak runtime EXE
+   if its files are present.
+6. Removes temporary clone/build files.
+
+Example output:
+
+```text
+C:\LVP\appbuild\exe_artifacts\LumaViewPro-4.0.0-beta6_20261115_143012\
+|-- LumaViewPro-4.0.0-beta6.msi
+`-- LumaViewPro-4.0.0-beta6-setup.exe
+```
+
+Every earlier build's folder is kept in `exe_artifacts\`; no build writes into
+another's.
+
+## Release Checklist
+
+Before a customer build:
+
+1. Confirm `version.txt` has the release version testers should see.
+2. Commit and push the branch to be packaged.
+3. Confirm `dependencies\` contains the Pylon MSI. Confirm any optional
+   dependency you intend to ship (IDS Peak) is also present.
+4. Run `.\build.ps1` and choose `Release`.
+5. Verify both output files exist.
+6. Ship `LumaViewPro-<version>-setup.exe`.
+7. Keep the `.msi` for internal testing or troubleshooting.
+8. The moment the build is made, bump the first line of `version.txt` to
+   the next beta (`4.0.0-beta44` to `4.0.0-beta45`) and push it to the
+   trunk, whether the build was for a customer or for the bench. No two
+   builds share a moniker: the moniker names the Documents data folder,
+   and a folder's `data` is copied only when it has none, so a second
+   build of the same moniker keeps the first one's catalogues.
+
+## Updating The Build Script
+
+If `build.ps1` changes in the repo, refresh the copy in your build folder:
+
+```powershell
+cd C:\LVP\appbuild
+git clone --depth 1 --branch 4.0.0 https://github.com/EtalumaSupport/LumaViewPro.git _getscript
+copy _getscript\scripts\appBuild\build.ps1 .\build.ps1 -Force
+copy _getscript\scripts\appBuild\dependencies\README.md .\dependencies\README.md -Force
+rmdir _getscript -Recurse -Force
+```
+
+Use the branch that contains the desired build script.
+
+A branch can also need a tool the build box does not have yet; the build
+stops naming it. From `4.0.0-beta50` on, the build needs Quarto 1.11.9
+(One-Time Setup, Install Tools), so a box set up for an earlier beta
+installs it once.
+
+## Troubleshooting
+
+| Error | Fix |
+|-------|-----|
+| `wix not found` | Install WiX v6 with `dotnet tool install --global wix --version 6.0.0`, then restart PowerShell. |
+| `wix --version` reports `7.x.x` (or build aborts with "WiX 7 is not supported") | Downgrade per the One-Time Setup section. v7 changed the BootstrapperApplication API and produces bundles that fail at runtime with `0x80070057`. |
+| Bundle `-setup.exe` fails at runtime with `0x80070057: Failed to read plan scope of BAEnginePlan args` | The bundle was built against WiX v7. Confirm `wix --version` shows 6.x, then rebuild. |
+| WiX `WixUI` or UI extension errors | This build should not require `WixToolset.UI.wixext` for the standalone MSI. Make sure the branch being packaged uses the restored minimal-UI `Package.wxs`; the full install UI belongs to the `-setup.exe` bundle. |
+| `Python 3.12 or 3.13 not found` | Install Python 3.13 (the installer is built on 3.13; 3.14 is not yet a build Python) and make sure `py`, `python`, or `python3` is available. |
+| `git clone failed` | Check network access and confirm the selected branch exists on GitHub. |
+| `pip install failed` | Check internet access and package pins. Try a `Release` build to recreate `buildvenv`. |
+| `PyInstaller failed` | Fix dependency install errors first, then rerun the build. |
+| `Bundle skipped` | Add the Pylon MSI to `dependencies\`. The MSI will still build, but the customer `-setup.exe` will not. |
+| Beta-to-beta upgrade leaves the older beta installed alongside the newer one | Both betas were built before the 4-part version derivation landed (commit `2c8805f`). One-shot fix: uninstall the old beta manually via Settings → Apps. From that build forward, the bundle's related-bundle Detect handles the swap automatically. |
+| New build doesn't replace the old beta install — installer says "already installed" | The MSI's `MajorUpgrade` only compares the first 3 parts of `ProductVersion`. Always install via the `-setup.exe` bundle (which compares all 4 parts), not the standalone MSI. |
+| `Permission denied` during PyInstaller or MSI build | Close any running LumaViewPro instance (including the previous `-setup.exe`'s installer-modify dialog). Use `C:\LVP\appbuild\` instead of OneDrive-synced paths. |
+| Path-with-spaces errors in the build log (e.g. `C:\Users\Etaluma Microscope\...`) | You're building from your user profile. Move the build to `C:\LVP\appbuild\` per One-Time Setup §2. |
+
+## Notes
+
+- The build script uses paths relative to the folder containing `build.ps1`.
+- The selected build root is remembered in `.build_config` next to `build.ps1`.
+- The build script accepts parameters, for example:
+
+```powershell
+.\build.ps1 -Branch 4.1.0-dev -BuildType Release
+```

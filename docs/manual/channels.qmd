@@ -1,0 +1,223 @@
+# Channels {#sec-channels}
+
+A channel is one way of lighting and imaging the sample: a transmitted
+light, a fluorescence excitation, or, on a Lumi, the sample's own light.
+The right panel has one drawer for each channel your microscope has
+(@sec-right-panel). This chapter describes the channels and each setting
+in a channel's drawer.
+
+## Which channels your microscope has {#sec-channel-kinds}
+
+@tbl-models lists the channels of each model.
+
+- **Transmitted light**: [Brightfield]{.channel}, [Phase Contrast]{.channel}
+  and [Darkfield]{.channel}, lit from above through the AuraPhase
+  (@sec-auraphase). On the LS460, LS560, LS620 and LS720 the one transmitted
+  channel, used for both brightfield and phase contrast, is
+  [BF-Phase]{.channel}.
+- **Fluorescence**: each drawer is named for its excitation wavelength, for
+  example [488 nm Excitation]{.channel}, and lit by that LED.
+- **Bioluminescence**: the [Luminescence]{.channel} channel, on the Lumi microscope. It has no
+  LED: the camera images the light the sample emits.
+
+Image file names and protocol steps name each channel by a short name:
+
+| Drawer | In file and step names |
+|---|---|
+| Brightfield, BF-Phase | `BF` |
+| Phase Contrast | `PC` |
+| Darkfield | `DF` |
+| 405 nm Excitation | `Ex405` |
+| 488 nm Excitation | `Ex488` |
+| 589 nm Excitation | `Ex589` |
+| Luminescence | `Lumi` |
+
+: Channels' short names {#tbl-channel-names tbl-colwidths="[50,50]"}
+
+## Showing a channel {#sec-showing-a-channel}
+
+Click a channel's title to open its drawer and show that channel: the live
+image and the camera switch to that channel's settings. Only one drawer is
+open at a time. The toolbar's Capture button puts the shown channel's name
+in the image's file name.
+
+Only one LED is lit at a time. If the shown channel's LED is on when you
+open another drawer, the new channel's LED comes on in its place; if it's
+off, the new channel stays dark.
+
+While a protocol is running, the drawers can't be changed; the run shows
+each step's channel in turn.
+
+![The 488 nm Excitation drawer on an LS850, with its LED lit](images/channels-ex488-ls850.png){#fig-channels-ex488 width=35%}
+
+## Turning the light on and setting its brightness {#sec-channel-illumination}
+
+*Channels with an LED only.* The [Luminescence]{.channel} channel has no
+Illumination section. If LumaViewPro doesn't find the microscope's LED
+board when it starts, the section is hidden: check the microscope's cables
+and power, and restart LumaViewPro.
+
+[Enable LED]{.guilabel} turns the shown channel's LED on and off.
+
+[LED (mA)]{.guilabel} sets the LED's current, in milliamperes. Drag the
+slider, or type a value in the box and press Enter.
+
+Defaults: [Brightfield]{.channel} [5 mA]{.default setting="BF.illumination_ma"}; [Phase Contrast]{.channel} and
+[Darkfield]{.channel} [50 mA]{.default setting="PC.illumination_ma DF.illumination_ma"}; each fluorescence channel [250 mA]{.default setting="channel_defaults.fluorescence.illumination_ma"}.
+
+## Gain and exposure {#sec-channel-camera}
+
+Under [Camera]{.guilabel}, each channel keeps its own gain and exposure, and the camera
+switches to them when the channel is shown. These controls are disabled
+when no camera is connected.
+
+[Gain (dB)]{.guilabel} amplifies the camera's signal, in decibels: 0 to
+the camera's maximum, in steps of 0.1. Higher gain brightens the image and
+adds noise.
+
+[Exp (ms)]{.guilabel} is the exposure time, in milliseconds. Drag the
+slider, or type a value in the box and press Enter. A gain or exposure
+typed beyond the camera's limit is applied at that limit.
+
+The LED and exposure sliders cover the usual range: the LED to 50 mA on a
+transmitted channel, and the exposure to 50 ms in
+[Brightfield]{.channel}, 200 ms in [Phase Contrast]{.channel} and
+[Darkfield]{.channel}, and 1000 ms on a fluorescence channel. To go
+beyond, type the value; it can go up to the hardware's limit.
+
+Defaults: [Brightfield]{.channel} [1 dB]{.default setting="BF.gain_db"} and [2 ms]{.default setting="BF.exposure_ms"}; [Phase Contrast]{.channel}
+[1 dB]{.default setting="PC.gain_db"} and [5 ms]{.default setting="PC.exposure_ms"}; [Darkfield]{.channel} [1 dB]{.default setting="DF.gain_db"} and [30 ms]{.default setting="DF.exposure_ms"}; each fluorescence
+channel and the [Luminescence]{.channel} channel [10 dB]{.default setting="channel_defaults.fluorescence.gain_db Lumi.gain_db"} and [100 ms]{.default setting="channel_defaults.fluorescence.exposure_ms Lumi.exposure_ms"}.
+
+### Letting the camera set gain and exposure {#sec-auto-gain}
+
+*Cameras with automatic gain and exposure only.* The control isn't
+shown on the LS460, LS560, LS620 and LS720, nor on the [Luminescence]{.channel} channel.
+
+[Auto Gain/Exp]{.guilabel} lets the camera adjust the gain and exposure
+itself, continuously, to bring the image's average brightness to a target:
+30% of full scale on a transmitted channel, 10% on a fluorescence channel.
+The lower fluorescence target keeps bright objects on a mostly dark field,
+such as beads, from saturating. While it's on, the
+[Gain (dB)]{.guilabel} and [Exp (ms)]{.guilabel} controls are disabled.
+When you turn it off on the shown channel, the gain and exposure stay
+where the camera left them, replacing the values set before.
+The camera keeps the gain between [0]{.default setting="auto_gain.min_gain_db"} and [20 dB]{.default setting="auto_gain.max_gain_db"} and the exposure at or below
+[50 ms]{.default setting="auto_gain.max_exposure_ms.transmitted"} on a transmitted channel, [200 ms]{.default setting="auto_gain.max_exposure_ms.fluorescence"} on a fluorescence channel.
+On a fluorescence channel it raises the gain before it lengthens the
+exposure, to keep the LED on as briefly as possible; on a transmitted
+channel it keeps the gain low and lengthens the exposure first.
+With Auto Gain/Exp on, set the LED to 10 to 30 mA on a transmitted channel
+and 50 to 400 mA on a fluorescence channel.
+
+The setting belongs to the channel, and each protocol step you add in that
+channel copies it.
+
+::: {.callout-warning}
+## Very dark and very light areas in one image
+
+Auto Gain/Exp sets one brightness for the whole measured area. When that
+area contains both very dark and very light parts, such as the black wall at
+the edge of a well and the bright well beside it, the light part is
+overexposed. Set the gain and exposure by hand for such images.
+:::
+
+### Adding frames together for a dim sample {#sec-sum}
+
+*Fluorescence channels and the [Luminescence]{.channel} channel only.* Not shown on a
+transmitted-light channel.
+
+[Sum]{.guilabel} adds several frames, each at the set exposure, into one
+image to collect more of a faint signal, 1 to 100 frames. Default: [1]{.default setting="channel_defaults.fluorescence.frames_summed Lumi.frames_summed"}, one frame.
+
+In the [8-bit]{.guilabel} image mode, a summed image is saved in 8 bits and
+the added range is lost; a note in the drawer warns you of this. Select a
+full-depth [Image Mode]{.guilabel} to keep it (@sec-image-mode).
+
+![The Luminescence drawer on a Lumi: Sum, and no Illumination
+section](images/channels-lumi.png){#fig-channels-lumi width=35%}
+
+## Saving the channel's focus {#sec-channel-focus}
+
+*Motorized focus only.*
+
+Under [Focus]{.guilabel}, each channel has its own saved focus, a Z position.
+[New]{.guilabel} in the [Protocol]{.guilabel} drawer makes each channel's
+steps at that channel's saved focus; [Add]{.guilabel} uses the current
+focus (@sec-protocol-add).
+
+- [Save Focus]{.guilabel} saves the current Z as the channel's focus; no
+  step in the protocol changes. To change one step's focus, select it in
+  the [Protocol]{.guilabel} drawer, focus, and click [Change]{.guilabel}.
+- [Go to Focus]{.guilabel} moves the focus to the channel's saved focus.
+- [To All Steps]{.guilabel} saves the current Z as the channel's focus and
+  sets every step of this channel in the current protocol to it. The
+  slices of a Z-stack keep their spacing around the new Z.
+
+## Autofocus before each capture {#sec-channel-protocol-settings}
+
+*Motorized focus only.*
+
+Under [Protocol Settings]{.guilabel}, [Auto Focus]{.guilabel} runs a contrast-based autofocus before each of
+this channel's steps in a protocol, and before this channel is captured in
+a composite made with the toolbar's Composite button. Default: [off]{.default setting="channel_defaults.fluorescence.autofocus"}.
+
+## How long a protocol's video runs {#sec-channel-video}
+
+Under [Video Settings]{.guilabel}, [Duration (s)]{.guilabel} is the length of the video a protocol records in
+this channel at each step, when the channel's acquire setting is
+[Video]{.guilabel}: 1 to 60 seconds on the slider, or type up to 3600
+seconds. Default: [5]{.default setting="channel_defaults.fluorescence.video_duration_s"} seconds. A recording made with the
+toolbar's Record button is limited by [Video Time Limit (s)]{.guilabel}
+instead (@sec-advanced-camera).
+
+## What a protocol captures in this channel {#sec-channel-acquire}
+
+[Acquire Settings]{.guilabel} sets what a protocol and the toolbar's Composite
+button capture in this channel:
+
+- [None]{.guilabel}: nothing. Default.
+- [Image]{.guilabel}: an image.
+- [Video]{.guilabel}: a video, as long as [Duration (s)]{.guilabel}.
+
+The Composite button combines the channels set to [Image]{.guilabel},
+with at most one transmitted-light channel. If a channel is set to
+[Video]{.guilabel}, or more than one of [Brightfield]{.channel},
+[Phase Contrast]{.channel} and [Darkfield]{.channel} is set to capture,
+LumaViewPro won't start the composite, and the message tells you which
+channels to change.
+
+### Which pixels go into a composite {#sec-cbt}
+
+*Fluorescence and [Luminescence]{.channel} channels only.*
+
+[CBT (%)]{.guilabel}, the composite brightness threshold, sets which pixels
+of this channel are laid over the transmitted-light image in a composite: a
+pixel is used when its brightness is at least this percentage of full
+scale. A higher percentage keeps only the brightest parts. [0 to 100]{.range setting="Lumi.composite_brightness_threshold_pct"};
+default [50]{.default setting="channel_defaults.fluorescence.composite_brightness_threshold_pct Lumi.composite_brightness_threshold_pct"}. The threshold applies only to a composite that includes a
+transmitted channel; in a composite of fluorescence channels alone, every
+pixel is used.
+
+The thresholds also apply to composites you make later in
+[Post Processing]{.guilabel}, which uses each channel's threshold as it is
+when the composite is made. Making a composite again with a different
+threshold creates a new one beside the earlier one.
+
+## The histogram {#sec-histogram}
+
+Below the acquire settings, a histogram shows how many pixels of the live
+image have each brightness, dark on the left and bright on the right.
+
+## How the channel is shown {#sec-display-properties}
+
+Under [Display Properties]{.guilabel}:
+
+- [False Color]{.guilabel}: shows the channel in its swatch's color
+  instead of gray. Available on the fluorescence channels and
+  the [Luminescence]{.channel} channel; default: [on]{.default setting="channel_defaults.fluorescence.false_color"}. Images saved in the
+  [RGB (full depth)]{.guilabel} image mode are saved in this color
+  (@sec-image-mode).
+- [Log]{.guilabel}: draws the histogram's counts on a logarithmic scale,
+  so small counts stay visible next to large ones. Only the
+  histogram is affected. Default: off.

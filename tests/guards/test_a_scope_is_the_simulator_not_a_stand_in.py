@@ -1,0 +1,340 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""A scope, camera, board, session or sub-API in a test is the simulator, not a stand-in.
+
+A ``MagicMock`` scope answers every question with a truthy MagicMock, so a
+production branch that probes a name the real scope lacks stays green until
+the bench (``led_on_fast`` and ``camera`` were found that way); a scope
+built through ``__new__`` has no constructor-set state, so the member under
+test runs over attributes the test chose rather than the ones bring-up
+sets; a ``SimpleNamespace`` of sub-APIs answers only the calls the author
+foresaw. The simulated scope is the cheap owner of every scope-level claim
+(about 110 ms a session on the fast tier, measured 2026-10-09), and Eric's
+word is *"i'd like to be using as much of our code as possible"*.
+
+This walk over every test module refuses four forms:
+
+* a ``MagicMock(...)``/``Mock(...)`` literal assigned to, or passed as a
+  keyword under, a scope-shaped name (``scope``, ``camera``, ``session``,
+  ``board``, ``driver``, as the name's last word, or a sub-API's name);
+* ``spec_scope(...)`` and ``create_autospec(...)``;
+* a ``SimpleNamespace(...)`` with a sub-API or ``camera_connected`` or
+  ``objective_helper`` keyword;
+* ``<class>.__new__(...)`` on a scope, session, board, camera, driver or
+  API class.
+
+The allowlist below was seeded from the census at the trunk tip the day
+the guard landed and only shrinks: a site not listed is refused, an entry
+with no site left is deleted, and the entry count is pinned, lowered by
+the commit that removes entries. A stand-in that is right by design is
+marked where it is built, on its statement's line or the line above::
+
+    # a stand-in by design: <why>
+
+The two reasons such a mark can give (``/writing-tests`` question 4): the
+subject is a catcher and the stand-in is its interchangeable collaborator,
+or the stand-in produces a fault the simulator cannot yet. A marked site is
+exempt and counted; the count is announced at the end of every run.
+"""
+
+from __future__ import annotations
+
+import ast
+
+from tests import ratchets
+from tests.ast_seams import REPO_ROOT, MemberNames, Words, iter_package_modules
+
+MARK = '# a stand-in by design:'
+SELF = 'tests/guards/test_a_scope_is_the_simulator_not_a_stand_in.py'
+
+NOUNS = Words({'scope', 'camera', 'session', 'board', 'driver'})
+SUB_APIS = MemberNames(
+    'src/_lumascope/modules/lumascope_api/_lumascope.py',
+    {'imaging', 'motion', 'illumination', 'diagnostics', 'protocols'},
+)
+CLASS_TAILS = Words({'scope', 'session', 'board', 'camera', 'driver', 'api'})
+NAMESPACE_KEYWORDS = MemberNames(
+    'src/_lumascope/modules/lumascope_api/_lumascope.py',
+    {'imaging', 'motion', 'illumination', 'camera_connected', 'objective_helper'},
+)
+
+
+def _is_scope_shaped(name: str) -> bool:
+    words = [word for word in name.lower().split('_') if word]
+    return bool(words) and (words[-1] in NOUNS or name.strip('_') in SUB_APIS)
+
+
+def _is_scope_shaped_class(dotted: str) -> bool:
+    return dotted.rsplit('.', 1)[-1].lower().endswith(tuple(CLASS_TAILS))
+
+
+def _call_name(node: ast.AST) -> str:
+    if not isinstance(node, ast.Call):
+        return ''
+    func = node.func
+    return func.attr if isinstance(func, ast.Attribute) else getattr(func, 'id', '')
+
+
+def _is_mock_literal(node: ast.AST) -> bool:
+    return _call_name(node) in ('MagicMock', 'Mock')
+
+
+def _bound_name(target: ast.AST) -> str:
+    return target.attr if isinstance(target, ast.Attribute) else getattr(target, 'id', '')
+
+
+class _Finder(ast.NodeVisitor):
+    """Every site of the four forms, each with its enclosing def and statement line."""
+
+    def __init__(self):
+        self.scope: list[str] = []
+        self.statement_line = 0
+        self.found: list[tuple[str, int, str]] = []
+
+    def _scoped(self, node):
+        self.scope.append(node.name)
+        self.generic_visit(node)
+        self.scope.pop()
+
+    visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = _scoped
+
+    def visit(self, node):
+        if isinstance(node, ast.stmt):
+            outer, self.statement_line = self.statement_line, node.lineno
+            super().visit(node)
+            self.statement_line = outer
+        else:
+            super().visit(node)
+
+    def _record(self, what: str):
+        self.found.append(('.'.join(self.scope) or '<module>', self.statement_line, what))
+
+    def visit_Assign(self, node):
+        if _is_mock_literal(node.value):
+            for target in node.targets:
+                name = _bound_name(target)
+                if _is_scope_shaped(name):
+                    self._record(f'{name} = {_call_name(node.value)}()')
+        self.generic_visit(node)
+
+    def visit_AnnAssign(self, node):
+        if node.value is not None and _is_mock_literal(node.value):
+            name = _bound_name(node.target)
+            if _is_scope_shaped(name):
+                self._record(f'{name} = {_call_name(node.value)}()')
+        self.generic_visit(node)
+
+    def visit_Call(self, node):
+        name = _call_name(node)
+        for keyword in node.keywords:
+            if keyword.arg and _is_scope_shaped(keyword.arg) and _is_mock_literal(keyword.value):
+                self._record(f'{keyword.arg}={_call_name(keyword.value)}()')
+        if name in ('spec_scope', 'create_autospec'):
+            self._record(f'{name}(...)')
+        elif name == 'SimpleNamespace':
+            keys = sorted({kw.arg for kw in node.keywords if kw.arg in NAMESPACE_KEYWORDS})
+            if keys:
+                self._record(f'SimpleNamespace({", ".join(keys)}=...)')
+        elif name == '__new__' and isinstance(node.func, ast.Attribute):
+            cls = ast.unparse(node.func.value)
+            if _is_scope_shaped_class(cls):
+                self._record(f'{cls}.__new__(...)')
+        self.generic_visit(node)
+
+
+def _is_marked(lines: list[str], statement_line: int) -> bool:
+    here = lines[statement_line - 1] if statement_line >= 1 else ''
+    above = lines[statement_line - 2] if statement_line >= 2 else ''
+    return MARK in here or MARK in above
+
+
+def sites(source: str):
+    """Yield ``(qualname, line, what, marked)`` for every site in ``source``."""
+    finder = _Finder()
+    finder.visit(ast.parse(source))
+    lines = source.splitlines()
+    for qualname, line, what in finder.found:
+        yield qualname, line, what, _is_marked(lines, line)
+
+
+def _found_in_tests():
+    for rel_path, _tree in iter_package_modules(('tests',)):
+        if rel_path == SELF:
+            continue
+        source = (REPO_ROOT / rel_path).read_text(encoding='utf-8')
+        for qualname, line, what, marked in sites(source):
+            yield f'{rel_path}::{qualname}', line, what, marked
+
+
+def _entries_with_a_site() -> set[str]:
+    return {entry for entry, _line, _what, marked in _found_in_tests() if not marked}
+
+
+# Seeded at LVP dev/4.0.0 b17419cc (2026-10-09) with 237 entries. Only shrinks: a
+# commit that takes a stand-in to the simulator deletes its entry and lowers this.
+ALLOWED_ENTRIES = 77
+ALLOWED = frozenset(
+    {
+        'tests/camera_fakes.py::bare_ids_camera',
+        'tests/camera_fakes.py::bare_pylon_camera',
+        'tests/guards/test_live_display_hold_is_a_callback.py::_writer',
+        'tests/plugin_test_harness.py::_make_ctx',
+        'tests/test_a_failed_save_is_reported_once.py::test_an_sdk_setter_raises_the_driver_error_once_and_posts_nothing',
+        'tests/test_a_recorded_frame_says_where_it_was_taken.py::_fake_scope',
+        'tests/test_a_refusal_names_the_run_holding_the_scope.py::TestWhoStartedTheRunNeverReachesTheSentence.test_a_diagnostic_refused_by_a_run_names_the_run',
+        'tests/test_a_refused_frame_listener_is_raised.py::TestAFailingHandlerIsBounded.test_a_handler_raising_k_frames_running_is_removed_with_one_traceback',
+        'tests/test_a_refused_frame_listener_is_raised.py::TestAFailingHandlerIsBounded.test_a_handler_that_recovers_before_k_is_kept',
+        'tests/test_a_refused_frame_listener_is_raised.py::TestARemovalIsReportedAndStopsCalls.test_an_over_budget_removal_is_one_notice_and_no_traceback',
+        'tests/test_a_run_reads_its_settings_once.py::_runner_over_a_store_edited_after_the_first_read',
+        'tests/test_a_stalled_writer_is_reported_by_the_api.py::session',
+        'tests/test_a_stalled_writer_refusal_names_its_remedy.py::session',
+        'tests/test_a_timelapse_keeps_its_period.py::_make_parent',
+        'tests/test_audit_fixes.py::TestDeviceLinkThroughputLimitSetter._make_scope_with_fake_camera',
+        'tests/test_audit_fixes.py::TestDeviceLinkThroughputLimitSetter.test_no_camera_is_refused_not_connected',
+        'tests/test_audit_fixes.py::TestGigeSetters._make_scope_with_fake_camera',
+        'tests/test_audit_fixes.py::TestGigeSetters.test_no_camera_is_refused_not_connected_for_all',
+        'tests/test_audit_fixes.py::TestPIW3_FalseColor16bitCachedAtRunStart.test_save_image_threads_param_to_write_tiff',
+        'tests/test_audit_fixes.py::TestProtocolCleanupLedRestoreKey.test_restore_uses_illumination_ma_key',
+        'tests/test_audit_fixes.py::TestPylonAcquisitionIdleWait.test_idle_wait_returns_true_when_already_idle',
+        'tests/test_audit_fixes.py::TestPylonAcquisitionIdleWait.test_idle_wait_returns_true_when_inactive',
+        'tests/test_audit_fixes.py::TestPylonAcquisitionIdleWait.test_idle_wait_times_out_when_stuck_active',
+        'tests/test_audit_fixes.py::TestPylonDiagnosticProbe._make_scope_with_fake_camera',
+        'tests/test_audit_fixes.py::TestPylonStreamGrabberStatusLog.test_log_helper_handles_runtime_exception',
+        'tests/test_audit_fixes.py::TestPylonStreamGrabberStatusLog.test_log_helper_no_op_when_active_none',
+        'tests/test_audit_fixes.py::TestSequencedCaptureRunnerRunDirCollision._make_executor',
+        'tests/test_audit_fixes.py::TestStreamGrabberSetters._make_scope_with_fake_camera',
+        'tests/test_audit_fixes.py::TestStreamGrabberSetters.test_no_camera_is_refused_not_connected',
+        'tests/test_audit_fixes.py::_sim_backed_imaging',
+        'tests/test_auto_gain_lock.py::_build',
+        'tests/test_auto_gain_lock.py::_build_inert',
+        'tests/test_camera_getter_sentinel_containment.py::_build_camera',
+        'tests/test_capture_diag_debug_gate.py::_drive_capture',
+        'tests/test_composite_run_outcome.py::_runner',
+        'tests/test_fatal_abort_led_safety.py::_run_cleanup_capture_led_ctx',
+        'tests/test_firmware_updater.py::TestSendFwupdateCommand.test_led_sends_fwupdate',
+        'tests/test_firmware_updater.py::TestSendFwupdateCommand.test_a_defect_in_the_exchange_leaves_as_itself',
+        'tests/test_fresh_process_reads_homed_state.py::TestAxisStateSeeding.test_seeding_requires_the_hardware_answer',
+        'tests/test_issue_653_skip_guard.py::handler_and_log',
+        'tests/test_jpg_export.py::_scope_with_depth',
+        'tests/test_led_ack_and_tsr_filename.py::TestLedDriverRejectsNonAckResponses._make_led',
+        'tests/test_led_ack_and_tsr_filename.py::TestLedExitEngineeringRecoversFromWedge._make_led',
+        'tests/test_led_ack_and_tsr_filename.py::TestLedOnBlockAckShape._make_led',
+        'tests/test_led_ack_and_tsr_filename.py::TestTechSupportReportPassesTimeoutS.test_cmd_and_read_multiline_pass_timeout_s_to_diagnostics',
+        'tests/test_led_ack_and_tsr_filename.py::TestTsrLedEngineeringRoutesThroughDriver.test_enter_engineering_answers_the_refusals_words_when_led_absent',
+        'tests/test_led_ack_and_tsr_filename.py::TestTsrLedEngineeringRoutesThroughDriver.test_enter_engineering_calls_sub_api',
+        'tests/test_led_ack_and_tsr_filename.py::TestTsrLedEngineeringRoutesThroughDriver.test_exit_engineering_calls_sub_api',
+        'tests/test_led_supports_firmware_stim.py::TestSupportsFirmwareStimProbe._make_led',
+        'tests/test_manual_capture_overlay_save.py::capture_ctx',
+        'tests/test_motorboard_fullinfo_legacy_firmware.py::_make_board',
+        'tests/test_motorconfig_provenance.py::TestLoaderRecordsProvenance._board_with_config',
+        'tests/test_motorconfig_provenance.py::bare_board',
+        'tests/test_protocol_engine_keeps_backlash_compensation.py::_runner_capturing_moves',
+        'tests/test_protocol_modules.py::TestProtocolImageWriterWriteCapture._make_writer',
+        'tests/test_protocol_modules.py::TestRunCleanup.test_the_camera_restore_is_the_public_member',
+        'tests/test_protocol_move_io_ordering.py::_step_runner',
+        'tests/test_protocol_overwrite_guard.py::test_protocol_image_writer_uses_if_collision',
+        'tests/test_protocol_run_loop_iterate_scan_count.py::_make_two_scan_parent',
+        'tests/test_pylon_gain_reports_its_rejection.py::pylon_camera',
+        'tests/test_pylon_setter_short_circuit.py::_mock_camera',
+        'tests/test_start_autofocus_entry_point.py::_runner',
+        'tests/test_run_encoding_ssot.py::TestOneRunOneEncoding._writer',
+        'tests/test_run_outcome_reports_autofocus_data.py::TestTheSweepDoesNotReturnBeforeItsWriteLands._bare_runner',
+        'tests/test_start_zstack_entry_point.py::_runner',
+        'tests/test_scope_api.py::TestGetCurrentPlatePosition.test_an_expected_motor_board_that_is_absent_is_refused',
+        'tests/test_serial_safety.py::TestLEDFirmwareVersion._make_board',
+        'tests/test_still_pending_writes.py::_writer',
+        'tests/test_the_camera_holds_a_layer_from_the_session.py::TestBringUp.test_a_scope_whose_layers_are_unresolved_still_comes_up',
+        'tests/test_the_claim_names_the_holding_run.py::TestTheRunnerReadsTheClaim.test_a_runner_cannot_be_built_without_a_claim',
+        'tests/test_the_run_turns_the_turret_itself.py::test_a_refused_move_raises_instead_of_being_skipped',
+        'tests/test_tsr_cluster_fix.py::TestMotorAndLedConnectionProbes.test_a_connected_motor_board_via_live_property',
+        'tests/test_tsr_cluster_fix.py::TestMotorAndLedConnectionProbes.test_a_missing_motor_board_via_live_property',
+        'tests/test_tsr_cluster_fix.py::TestMotorAndLedConnectionProbes.test_led_ok_uses_post_wave7_illumination_or_live',
+        'tests/test_tsr_cluster_fix.py::TestMotorAndLedConnectionProbes.test_no_motor_board_on_a_model_built_without_one',
+        'tests/test_tsr_cluster_fix.py::TestMotorAndLedConnectionProbes.test_target_str_resolves_illumination_not_legacy_led',
+        'tests/test_two_diagnostics_runs_never_share_a_file.py::_scope_with',
+    }
+)
+
+
+def test_every_scope_shaped_stand_in_is_allowlisted_or_by_design():
+    found = list(_found_in_tests())
+    ratchets.observe(
+        'tests: stand-ins by design',
+        sum(1 for _entry, _line, _what, marked in found if marked),
+        rule='announce',
+    )
+    unlisted = sorted(
+        f'{entry}:{line} {what}'
+        for entry, line, what, marked in found
+        if not marked and entry not in ALLOWED
+    )
+    assert unlisted == [], (
+        'a scope, camera, board, session or sub-API in a test is the simulator '
+        '(sim_scope, ScopeSession.create(simulate=True)); a stand-in that is right '
+        f'by design is marked at its site, "{MARK} <why>": {unlisted}'
+    )
+
+
+def test_every_allowlist_entry_still_names_a_site():
+    stale = sorted(ALLOWED - _entries_with_a_site())
+    assert stale == [], f'delete these allowlist entries; their sites are gone: {stale}'
+
+
+def test_the_allowlist_only_shrinks():
+    ratchets.observe(
+        'tests: scope-shaped stand-in sites allowlisted', len(ALLOWED), ALLOWED_ENTRIES, 'equal'
+    )
+    assert len(ALLOWED) == ALLOWED_ENTRIES, (
+        f'{len(ALLOWED)} entries against the pinned {ALLOWED_ENTRIES}: a commit that removes '
+        'entries lowers the pin with them; a new test uses the simulator or marks its '
+        'stand-in by design'
+    )
+
+
+def _forms(source: str) -> list[str]:
+    return [what for _q, _l, what, marked in sites(source) if not marked]
+
+
+def test_the_guard_sees_every_form_it_refuses():
+    refused = [
+        'scope = MagicMock()',
+        'self.scope = Mock()',
+        'fake_scope: Lumascope = MagicMock(spec=Lumascope)',
+        'motor_board = MagicMock()',
+        'runner = Runner(session=MagicMock())',
+        'ctx = Ctx(imaging=MagicMock(), led_connected=True)',
+        'scope = spec_scope(camera_connected=True)',
+        'double = create_autospec(real, instance=True)',
+        'scope = SimpleNamespace(motion=motion, capabilities=SimpleNamespace(has_xy_stage=True))',
+        'scope = types.SimpleNamespace(objective_helper=ObjectiveLoader())',
+        'scope = Lumascope.__new__(Lumascope)',
+        'imaging = ImagingAPI.__new__(ImagingAPI)',
+        'board = motorboard_mod.MotorBoard.__new__(motorboard_mod.MotorBoard)',
+        'parent = PylonCamera.__new__(PylonCamera)',
+    ]
+    assert [len(_forms(source)) for source in refused] == [1] * len(refused)
+
+
+def test_a_mark_on_the_statement_or_the_line_above_exempts_every_site_in_it():
+    marked = [
+        'scope = MagicMock()  # a stand-in by design: the subject is the double',
+        '# a stand-in by design: the lane is the subject\n'
+        'scope = SimpleNamespace(\n    illumination=MagicMock(),\n    imaging=MagicMock(),\n)',
+    ]
+    assert [_forms(source) for source in marked] == [[], []]
+    assert [sum(m for *_rest, m in sites(source)) for source in marked] == [1, 3]
+
+
+def test_what_is_not_a_stand_in_for_a_scope_passes():
+    allowed = [
+        'log = MagicMock()',
+        'microscope_settings = MagicMock()',
+        'stop_motion = MagicMock()',
+        'update_camera_config = MagicMock()',
+        "box = SimpleNamespace(text='12')",
+        'report = TechSupportReport.__new__(TechSupportReport)',
+        'panel = MicroscopeSettings.__new__(MicroscopeSettings)',
+        'widget = ScopeDisplay.__new__(ScopeDisplay)',
+        'scope = sim_scope',
+        'motion = sim_scope.motion',
+    ]
+    assert [_forms(source) for source in allowed] == [[]] * len(allowed)

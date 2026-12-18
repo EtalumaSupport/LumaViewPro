@@ -1,0 +1,303 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Headless protocol execution test.
+
+Verifies that the full protocol execution chain runs without Kivy.
+This test ensures Rule 15 (executors must be GUI-agnostic) holds at
+the import and runtime level:
+  1. No module under src/_lumascope/modules/ imports Kivy directly (image_utils_kivy
+     used to live there as an exception; it now lives at
+     ui/image_utils_kivy.py per Rule 15).
+  2. A full protocol can be executed through SequencedCaptureRunner
+     without any Kivy module loaded in sys.modules.
+  3. ui_queue.schedule_ui() falls back to direct invocation when no
+     GUI dispatcher has been set.
+
+This complements test_integration.py, which mocks Kivy out -- here we
+assert the modules NEVER LOAD Kivy at all.
+"""
+
+from tests.protocol_drives import no_post_run_builds
+import contextlib
+import datetime
+import sys
+import threading
+from unittest.mock import MagicMock
+from tests.protocol_fixtures import protocol_of
+
+
+# Heavy non-GUI deps (pypylon, ids_peak, ...) are mocked by
+# tests/conftest.py at module-import time. The kivy mock from conftest
+# gets purged below -- this test deliberately verifies the protocol chain
+# loads without any kivy module present.
+
+
+# ---------------------------------------------------------------------------
+# CRITICAL: remove any Kivy modules that might have been loaded by a previous
+# test in the same session. We want to verify the protocol chain can import
+# cleanly without Kivy.
+# ---------------------------------------------------------------------------
+def _purge_kivy_from_sys_modules():
+    """Drop all kivy.* and kivy modules from sys.modules (including mocks)."""
+    to_drop = [name for name in list(sys.modules) if name == 'kivy' or name.startswith('kivy.')]
+    for name in to_drop:
+        del sys.modules[name]
+
+
+# Purge at import time so our imports below are clean
+_purge_kivy_from_sys_modules()
+
+
+# Now import the protocol execution chain -- these MUST not require Kivy
+from tests.protocol_drives import a_claim_its_scope_asks
+from _lumascope.modules.image_mode import ImageCaptureConfig
+from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
+from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
+from _lumascope.modules.sequenced_capture_runner import (
+    SequencedCaptureRunner,
+    SequencedCaptureRunMode,
+)
+from _lumascope.modules.protocol import Protocol
+from _lumascope.modules.run_events import RunEvents
+from _lumascope.modules.ui_queue import schedule_ui
+from _lumascope.modules.scope_session import ScopeSession
+
+# The purge above poisons the rest of the session: conftest installed the
+# kivy stubs once, before any file was collected, and every later-collected
+# test file that imports a ui/ module relies on them still being present.
+# Re-install (idempotent) now that the kivy-free imports are proven.
+from tests.conftest import install_mock_deps
+from tests.scope_fakes import build_scope, configure_turret_like_bringup, swap_lanes
+from _lumascope.modules.channel_record import release_colors
+
+install_mock_deps()
+
+
+@contextlib.contextmanager
+def _kivy_purged():
+    """Purge kivy for the body, then hand the stubs back.
+
+    ``sys.modules`` is process-global. conftest installs the kivy stubs once
+    before collection, and six sibling test files install their own at import
+    time, so a purge that does not restore disarms all of them for the rest of
+    the session -- the failure lands in whichever file happens to run next,
+    nowhere near here. The restore is bound to the purge here rather than left
+    to each site to remember, because a site already forgot.
+    """
+    _purge_kivy_from_sys_modules()
+    try:
+        yield
+    finally:
+        install_mock_deps()
+
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+
+
+class TestHeadlessImports:
+    """Verify src/_lumascope/modules/ imports don't load Kivy."""
+
+    def test_protocol_imports_do_not_load_kivy(self):
+        """After importing the protocol execution chain, Kivy must not be loaded."""
+        with _kivy_purged():
+            # Re-import the protocol chain (modules already in sys.modules will
+            # be a no-op, so reload their state by dropping them first if needed)
+            import _lumascope.modules.lumascope_api  # noqa: F401 -- loaded for the no-kivy assertion below
+            import _lumascope.modules.sequenced_capture_runner  # noqa: F401 -- loaded for the no-kivy assertion below
+            import _lumascope.modules.protocol  # noqa: F401 -- loaded for the no-kivy assertion below
+            import _lumascope.modules.ui_queue  # noqa: F401  -- imported to load the protocol chain so the no-kivy assertion below covers it
+
+            # Verify no kivy module is in sys.modules
+            kivy_loaded = [
+                name for name in sys.modules if name == 'kivy' or name.startswith('kivy.')
+            ]
+            assert not kivy_loaded, (
+                f'Kivy modules unexpectedly loaded by protocol chain: {kivy_loaded}. '
+                'This violates Rule 15 (executors must be GUI-agnostic).'
+            )
+
+    def test_a_purge_does_not_outlive_its_own_scope(self):
+        """The stubs a purge removes must be back when the body exits.
+
+        This pins the invariant, not the symptom: whichever sibling file runs
+        next is the one that fails, so nothing in this file would have caught
+        a purge that forgot to restore.
+        """
+        assert 'kivy.app' in sys.modules, 'conftest should have stubbed kivy.app'
+
+        with _kivy_purged():
+            assert not [
+                name for name in sys.modules if name == 'kivy' or name.startswith('kivy.')
+            ], 'the body of a purge must see no kivy at all'
+
+        assert 'kivy.app' in sys.modules, 'the purge did not hand the stubs back'
+
+    def test_schedule_ui_falls_back_to_direct_invocation(self):
+        """Without a UI dispatcher, schedule_ui calls the function directly."""
+        ScopeSession.set_ui_dispatcher(None)
+
+        called = []
+
+        def my_func(dt):
+            called.append(dt)
+
+        schedule_ui(my_func)
+        assert called == [0], 'schedule_ui should have invoked func directly with dt=0'
+
+
+class TestHeadlessProtocolExecution:
+    """Verify a full protocol runs end-to-end without Kivy loaded."""
+
+    def _make_executors(self):
+        from _lumascope.modules.protocol_thread import ProtocolThread
+
+        names = ['io', 'file_io', 'camera', 'autofocus']
+        execs = {
+            n: SequentialIOExecutor(closed_answer=scope_lane_closed, name=f'HEADLESS_{n.upper()}')
+            for n in names
+        }
+        for e in execs.values():
+            e.start()
+        pt = ProtocolThread()
+        pt.start()
+        execs['protocol'] = pt
+        return execs
+
+    def _shutdown_executors(self, execs):
+        for name, e in execs.items():
+            try:
+                if name == 'protocol':
+                    e.stop(timeout=2.0)
+                else:
+                    e.shutdown()
+            except Exception:
+                pass
+
+    def _make_protocol(self):
+        """Build a minimal single-step protocol."""
+        import pandas as pd
+
+        rows = [
+            {
+                'Name': 'A1_BF',
+                'X': 10.0,
+                'Y': 20.0,
+                'Z': 5000.0,
+                'Auto_Focus': False,
+                'channel': 'BF',
+                'False_Color': False,
+                'Illumination': 100.0,
+                'Gain': 1.0,
+                'Auto_Gain': False,
+                'Exposure': 10.0,
+                'Sum': 1,
+                'Objective': '10x Oly',
+                'Well': 'A1',
+                'Tile': '',
+                'Z-Slice': 0,
+                'Custom Step': True,
+                'Tile Group ID': 0,
+                'Z-Stack Group ID': 0,
+                'Acquire': 'image',
+                'Video Config': {'duration': 1},
+                'Step Index': 0,
+                'Label': 'A1_BF',
+                'Channel Group ID': 0,
+                'Turret Slot': -1,
+                'Z-Stack Offset': 0.0,
+                'Auto_Named': False,
+            }
+        ]
+        df = pd.DataFrame(rows)
+        config = {
+            'version': Protocol.CURRENT_VERSION,
+            'steps': df,
+            'period': datetime.timedelta(minutes=1),
+            'duration': datetime.timedelta(hours=1),
+            'labware_id': '6 well microplate',
+            'file_name_prefix': '',
+            'tiling': '1x1',
+        }
+        return protocol_of(config=config)
+
+    def test_kivy_stays_unloaded_during_protocol_run(self, tmp_path):
+        """Full protocol run must not cause Kivy to be loaded at any point."""
+        with _kivy_purged():
+            # Ensure no dispatcher leaked from previous test
+            ScopeSession.set_ui_dispatcher(None)
+
+            # The data root is the scope's, given at construction; a runner
+            # over a bare scope reads its catalogues and tiling config from it.
+            scope = build_scope(simulate=True, installation_path='.')
+            # A bare scope skipped bring-up, which fills the turret from the
+            # persisted slots; an empty turret addresses no glass at all.
+            configure_turret_like_bringup(scope)
+            # Speed up the simulator for test runtime
+            scope._led_driver.set_timing_mode('fast')
+            scope._motion_driver.set_timing_mode('fast')
+            scope._camera_driver.set_timing_mode('fast')
+            # Bring-up starts the grab; a bare scope skipped it, and a run
+            # on a camera that is not grabbing is refused.
+            scope._camera_driver.start_grabbing()
+
+            execs = self._make_executors()
+            try:
+                mock_af = MagicMock()
+                mock_af.reset = MagicMock()
+                mock_af.in_progress = MagicMock(return_value=False)
+                mock_af.complete = MagicMock(return_value=False)
+                mock_af.is_running = MagicMock(return_value=False)
+                mock_af.result = MagicMock(return_value=None)
+                mock_af.best_focus_position = MagicMock(return_value=5000.0)
+                mock_af.run_in_progress = MagicMock(return_value=False)
+
+                swap_lanes(scope, io=execs['io'], camera=execs['camera'])
+                executor = SequencedCaptureRunner(
+                    on_saved=lambda folder: None,
+                    set_channel_settings=lambda channel, **fields: None,
+                    scope=scope,
+                    protocol_thread=execs['protocol'],
+                    file_io_executor=execs['file_io'],
+                    autofocus_thread=MagicMock(in_flight_sweep=None),
+                    activity_claim=a_claim_its_scope_asks(scope),
+                    autofocus_runner=mock_af,
+                    channel_colors=release_colors,
+                    post_processing=no_post_run_builds(),
+                )
+                protocol = self._make_protocol()
+
+                done = threading.Event()
+
+                def on_ended(_ended):
+                    done.set()
+
+                image_capture_config = ImageCaptureConfig.from_image_mode('8bit')
+
+                plan = executor.prepare(
+                    protocol=protocol,
+                    run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
+                    image_capture_config=image_capture_config,
+                    parent_dir=tmp_path / 'output',
+                    max_scans=1,
+                    events=RunEvents(run_ended=on_ended),
+                    enable_image_saving=False,
+                )
+                executor.start(plan)
+
+                assert done.wait(timeout=30), 'Protocol did not complete within timeout'
+
+                # Check Kivy was never loaded during the protocol run
+                kivy_loaded = [
+                    name for name in sys.modules if name == 'kivy' or name.startswith('kivy.')
+                ]
+                assert not kivy_loaded, (
+                    f'Kivy modules loaded during protocol run: {kivy_loaded}. '
+                    'Rule 15 violation: executors must be GUI-agnostic.'
+                )
+            finally:
+                try:
+                    scope.disconnect()
+                except Exception:
+                    pass
+                self._shutdown_executors(execs)

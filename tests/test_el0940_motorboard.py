@@ -1,0 +1,401 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The driver of a motor board on the 5.0 firmware (`drivers/el0940_motorboard.py`).
+
+Pinned against the motor build's own image running in the simulator's
+MicroPython 1.29.0, behind an emulated port and in front of the model of
+its two TMC5072s: what the driver reads is what the firmware wrote, and a
+move or a home is the firmware's. Nothing here has run on a board.
+"""
+
+import logging
+import threading
+import time
+
+import pytest
+from serial.tools.list_ports_common import ListPortInfo
+
+from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
+from _lumascope.drivers.exceptions import (
+    BoardPortFailedError,
+    BoardReportedError,
+    MotionNotCompletedError,
+)
+from _lumascope.drivers.registry import DriverNotLiveError, motor_registry
+from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID
+from _lumascope.drivers.sim_wire.backend import (
+    MOTOR_DEVICE,
+    LedBoardSpec,
+    MotorBoardSpec,
+    SimWireBackend,
+)
+from _lumascope.drivers.sim_wire.port import EmulatedBoard, RegisterWrite
+from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
+from tests.wire_boards import motor_5_0_on_the_wire, motor_by_auto_on_the_wire
+
+# How long a move or a home may take before a test fails: a bound on a
+# failure, never a wait a pass depends on.
+_PATIENCE_S = 30.0
+
+# The TMC5072's AMAX, DMAX and VSTOP, as offsets within one motor's registers.
+_AMAX, _DMAX, _VSTOP = 6, 8, 11
+
+
+def _arrived(board, axis):
+    """Wait for ``axis`` to say it is at rest at its target."""
+    ends = time.monotonic() + _PATIENCE_S
+    while not board.target_status(axis):
+        assert time.monotonic() < ends, f'{axis} had not arrived'
+        time.sleep(0.01)
+
+
+def _ramp_writes(simulated):
+    """The AMAX, DMAX and VSTOP writes since the last read of the oracle."""
+    return [write for write in simulated.take_writes() if write.reg in (_AMAX, _DMAX, _VSTOP)]
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_motor_board_is_found_with_the_unit_its_config_states():
+    """The driver is the board's: its firmware version is ``INFO``'s, its
+    axes ``CONFIG``'s, and each limit the part's travel less LVP's margin.
+    The board states no model, serial number or homed axis at power-on."""
+    board, backend = motor_5_0_on_the_wire(axes='XYZ')
+    unit = MotorBoardSpec('LS850T', frozenset('XYZ'), dialect='5.0').motorconfig()
+
+    assert (board.found, board.is_connected(), board.firmware_responding) == (True, True, True)
+    assert board.firmware_version == '5.0.0'
+    assert board.detect_present_axes() == ['X', 'Y', 'Z']
+    assert board.detect_homed_axes() == []
+    assert (board.get_microscope_model(), board.get_serial_number()) == (None, None)
+    assert {axis: dict(board.axis_limits(axis)) for axis in 'XYZ'} == {
+        axis: {
+            'min': 0.0,
+            'max': (
+                unit['Axis Travel Limit'][axis] - SHIPPED_MOTOR_DEFAULTS['Axis Travel Margin'][axis]
+            )
+            * 1000.0,
+        }
+        for axis in 'XYZ'
+    }
+    assert (
+        board.motorconfig.position_after_home_usteps('Y')
+        == unit['Initial Position after home']['Y']
+    )
+    assert len(backend.opened) == 1
+
+
+@pytest.mark.firmware_tier
+def test_a_field_board_is_closed_and_not_found():
+    """The field firmware answers ``INFO`` in another language: the port is
+    closed and the driver says it found no board of its own."""
+    backend = SimWireBackend(MotorBoardSpec('LS850T', frozenset('XYZT')))
+
+    board = El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
+
+    assert (board.found, board.is_connected()) == (False, False)
+    assert board.detect_present_axes() == []
+    # The board takes one port at a time: this open is refused if the
+    # driver left its own open.
+    backend.open(port=MOTOR_DEVICE).close()
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_board_that_is_not_a_motor_board_is_closed_and_named_as_another_drivers():
+    """A board that speaks the language and says ``board=led`` is another
+    driver's: the port is closed and the driver says what it met."""
+    backend = SimWireBackend(None)
+    backend.motor_board = EmulatedBoard(
+        LedBoardSpec('LS850T', firmware='5.0', build='led-factory').image()
+    )
+
+    board = El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
+
+    assert (board.found, board.is_connected()) == (False, False)
+    assert board.another_drivers_board == 'a 5.0 board stating board=led proto=1'
+    backend.open(port=MOTOR_DEVICE).close()
+
+
+@pytest.mark.firmware_tier
+def test_auto_hands_a_5_0_motor_board_from_the_field_driver_to_this_one(caplog):
+    """The field driver meets every motor board first. A 5.0 board answers
+    its ``INFO`` and none of its other commands, so it sends no more, and
+    the board comes up on this driver with nothing logged as a failure."""
+    spec = MotorBoardSpec('LS850T', frozenset('XYZT'), dialect='5.0')
+
+    with caplog.at_level(logging.WARNING):
+        board, fallback, backend = motor_by_auto_on_the_wire(spec)
+
+    assert isinstance(board, El0940MotorBoard)
+    assert fallback is None
+    assert board.detect_present_axes() == ['X', 'Y', 'Z', 'T']
+    field_port = backend.opened[0]
+    assert field_port.written == [b'\n', b'INFO\n']
+    assert [record.getMessage() for record in caplog.records] == []
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_motor_board_asked_for_by_the_field_drivers_name_is_refused_as_another_drivers():
+    backend = SimWireBackend(MotorBoardSpec('LS850T', frozenset('XYZT'), dialect='5.0'))
+
+    with pytest.raises(DriverNotLiveError, match=r"5\.0 firmware, which is another driver's"):
+        motor_registry.create(
+            'rp2040', backend=backend, motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS
+        )
+
+    # The refused driver left the port closed.
+    backend.open(port=MOTOR_DEVICE).close()
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_board_no_driver_takes_is_the_fallbacks_detail():
+    """A working board on the motor port that is no motor board: each driver
+    that met it passed it on, and the fallback says so, never that nothing
+    was found."""
+    led_build = EmulatedBoard(LedBoardSpec('LS850T', firmware='5.0', build='led-factory').image())
+
+    _null, fallback, _backend = motor_by_auto_on_the_wire(led_build)
+
+    assert fallback.cause == 'connect_failed'
+    assert fallback.detail == (
+        'a working board no driver here takes: '
+        "MotorBoard met a motor board on the 5.0 firmware, which is another driver's; "
+        "El0940MotorBoard met a 5.0 board stating board=led proto=1, which is another driver's"
+    )
+
+
+def test_auto_tries_it_after_the_field_driver_and_before_the_tmcm_6110s():
+    """On a host with no board each driver finds nothing, in the order tried."""
+    _null, fallback = motor_registry.create_with_fallback(
+        'auto', backend=SimWireBackend(None), motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS
+    )
+
+    assert fallback.cause == 'not_detected'
+    assert fallback.tried == ('MotorBoard', 'El0940MotorBoard', 'Tmcm6110Board')
+
+
+@pytest.mark.firmware_tier
+def test_a_board_with_no_unit_file_fails_the_connect_with_the_boards_words():
+    """The board answers and will not move: the connect raises its ``SAFETY``
+    refusal, words and all, and leaves the port closed."""
+    image = MotorBoardSpec('LS850T', frozenset('XYZT'), dialect='5.0').image()
+    del image.files['motorconfig2.json']
+    backend = SimWireBackend(None)
+    backend.motor_board = EmulatedBoard(image)
+
+    with pytest.raises(BoardReportedError, match=r'motorconfig2\.json') as refused:
+        El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
+
+    assert refused.value.code == 'SAFETY'
+    # A second open succeeds only when the first port was closed.
+    with pytest.raises(BoardReportedError):
+        El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
+
+
+@pytest.mark.firmware_tier
+def test_a_full_home_leaves_every_axis_homed_at_its_position_after_home():
+    board, _backend = motor_5_0_on_the_wire()
+    after_home = SHIPPED_MOTOR_DEFAULTS['Initial Position after home']
+
+    board.home()
+
+    assert board.detect_homed_axes() == ['X', 'Y', 'Z', 'T']
+    assert {axis: board.current_pos_steps(axis) for axis in 'XYZ'} == {
+        axis: after_home[axis] for axis in 'XYZ'
+    }
+    assert board.current_pos('T') == 1
+    assert all(board.target_status(axis) for axis in 'XYZT')
+
+
+@pytest.mark.firmware_tier
+def test_a_z_home_homes_z_alone_and_leaves_it_at_its_zero():
+    board, _backend = motor_5_0_on_the_wire()
+
+    board.zhome()
+
+    assert board.detect_homed_axes() == ['Z']
+    assert board.current_pos('Z') == 0
+
+
+@pytest.mark.firmware_tier
+def test_a_stop_from_another_thread_ends_the_home():
+    """The home holds no lock between its exchanges, so the stop reaches the
+    board, and the home raises that it was stopped."""
+    board, backend = motor_5_0_on_the_wire()
+    port = backend.opened[-1]
+    raised = []
+
+    def home():
+        try:
+            board.home()
+        except MotionNotCompletedError as ex:
+            raised.append(ex)
+
+    lines_before = port.lines_landed()
+    homing = threading.Thread(target=home)
+    homing.start()
+    # The home's own answer and its first POS: the board is homing.
+    assert port.wait_for_lines(lines_before + 2, _PATIENCE_S)
+    assert board.motor_stop() is True
+    homing.join(_PATIENCE_S)
+
+    assert not homing.is_alive()
+    assert [str(ex) for ex in raised] == ['HOME: the home was stopped']
+    assert board.supports_stopping_a_home() is True
+
+
+@pytest.mark.slow
+@pytest.mark.firmware_tier
+def test_a_home_that_fails_raises_naming_the_axis_and_the_move_the_board_states():
+    """Z's switch never trips, so its approach runs out its part's 15 s."""
+    board, backend = motor_5_0_on_the_wire()
+    backend.motor_board.inject('Z', 'switch_never_trips')
+
+    with pytest.raises(MotionNotCompletedError, match=r'Z timeout:approach.*not homed: Z'):
+        board.zhome()
+
+    assert board.detect_homed_axes() == []
+
+
+class _AnsweringPort:
+    """A port whose board answers each verb with the lines it was given."""
+
+    def __init__(self, answers):
+        self._answers = answers
+        self._unread = bytearray()
+        self.timeout = None
+        self.asked = []
+
+    @property
+    def in_waiting(self):
+        return len(self._unread)
+
+    def write(self, data):
+        request, _, request_id = data[1:-1].decode().partition('#')
+        verb = request.split()[0]
+        self.asked.append(verb)
+        *lines, status = self._answers[verb]
+        self._unread += ''.join(
+            f'{line}\n' for line in (*lines, f'{status} #{request_id}')
+        ).encode()
+
+    def read(self, size=1):
+        taken = bytes(self._unread[:size])
+        del self._unread[:size]
+        return taken
+
+    def close(self):
+        pass
+
+
+class _OnePortBackend:
+    def __init__(self, port):
+        self._port = port
+
+    def comports(self):
+        info = ListPortInfo('scripted:motor')
+        info.vid, info.pid = EL0940_MOTOR_USB_ID
+        return [info]
+
+    def open(self, **kwargs):
+        return self._port
+
+
+def test_a_home_still_running_past_the_boards_bound_is_stopped_and_fails():
+    # a stand-in by design: the firmware ends every home inside the bound it
+    # states, so its simulated board cannot run one past it (a simulator gap:
+    # no fault makes a home's job outlive its bound).
+    port = _AnsweringPort(
+        {
+            'INFO': ['OK board=motor fw=5.0.0 proto=1'],
+            'CONFIG': [
+                '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
+                'amax=30000 dmax=30000 vmax=800000 vstop=10',
+                'OK',
+            ],
+            'HOME': ['OK bound_ms=100'],
+            'POS': ['OK X=5,9,20'],
+            'STOP': ['OK'],
+        }
+    )
+    board = El0940MotorBoard(
+        motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=_OnePortBackend(port)
+    )
+
+    with pytest.raises(MotionNotCompletedError, match=r'0\.1 s after it started.*stopped'):
+        board.home()
+
+    assert port.asked[-1] == 'STOP'
+
+
+@pytest.mark.firmware_tier
+def test_a_move_arrives_at_the_position_asked_and_one_into_a_switch_stops_short():
+    board, _backend = motor_5_0_on_the_wire()
+    board.home()
+
+    board.move_abs_pos('X', 60000.0)
+    _arrived(board, 'X')
+    assert (board.current_pos('X'), board.target_pos('X')) == (60000.0, 60000.0)
+    assert board.limit_switch_status('X') == (0, 0)
+
+    # Past the far switch, which the driver's ramp stops at: the motion
+    # API's limits are what keep a move off it.
+    board.move_abs_pos('X', 125000.0)
+    ends = time.monotonic() + _PATIENCE_S
+    while board.limit_switch_status('X') != (0, 1):
+        assert time.monotonic() < ends, 'X had not reached its far switch'
+        time.sleep(0.01)
+    assert board.target_status('X') is False
+    assert board.target_pos('X') == 125000.0
+
+
+@pytest.mark.firmware_tier
+def test_the_board_refuses_a_move_of_an_axis_the_unit_lacks():
+    board, _backend = motor_5_0_on_the_wire(axes='Z')
+
+    with pytest.raises(BoardReportedError) as refused:
+        board.move_abs_pos('X', 1000.0)
+
+    assert refused.value.code == 'NOT_PRESENT'
+
+
+@pytest.mark.firmware_tier
+def test_an_acceleration_is_the_same_figure_from_two_driver_starts():
+    """The base is the part's value, which the board states, never what the
+    board was last told: half is 15000 of X's and Y's 30000 both times."""
+    half = [RegisterWrite('XY', axis, reg, 15000) for axis in 'XY' for reg in (_AMAX, _DMAX)]
+    first, backend = motor_5_0_on_the_wire(oracle=True)
+    backend.motor_board.take_writes()
+
+    first.set_acceleration_limits(50)
+    assert _ramp_writes(backend.motor_board) == half
+    first.disconnect()
+    second, _ = motor_5_0_on_the_wire(backend=backend)
+    second.set_acceleration_limits(50)
+
+    assert _ramp_writes(backend.motor_board) == half
+
+
+@pytest.mark.firmware_tier
+def test_precision_mode_writes_the_coarse_stop_velocity_and_then_the_parts():
+    board, backend = motor_5_0_on_the_wire(oracle=True)
+    backend.motor_board.take_writes()
+
+    board.set_precision_mode('Z', False)
+    board.set_precision_mode('Z', True)
+
+    assert _ramp_writes(backend.motor_board) == [
+        RegisterWrite('ZT', 'Z', _VSTOP, 1000),
+        RegisterWrite('ZT', 'Z', _VSTOP, 100),
+    ]
+
+
+@pytest.mark.firmware_tier
+def test_a_board_that_goes_away_is_a_failed_port_and_no_longer_connected():
+    board, backend = motor_5_0_on_the_wire()
+    backend.motor_board.unplug()
+
+    with pytest.raises(BoardPortFailedError):
+        board.current_pos('Z')
+
+    assert board.is_connected() is False
+    with pytest.raises(BoardPortFailedError, match='not connected'):
+        board.motor_stop()

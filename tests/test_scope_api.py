@@ -1,0 +1,419 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""
+Tests for the GUI-independent scope API modules:
+- src/_lumascope/modules/config_helpers.py
+- src/_lumascope/modules/lumascope_api.py executor-backed command API
+  (scope.illumination.led_on, scope.motion.move_xy, etc.)
+- src/_lumascope/modules/scope_session.py
+
+Uses mock objects + Lumascope(simulate=True) -- no hardware or Kivy needed.
+"""
+
+from unittest.mock import MagicMock, PropertyMock
+
+import pytest
+
+from tests.settings_fixtures import complete_settings
+
+# Heavy deps are mocked by tests/conftest.py at module-import time.
+
+import _lumascope.modules.config_helpers as config_helpers
+from _lumascope.modules.lumascope_api.illumination import LedState
+from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
+from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
+from tests.scope_fakes import (
+    build_scope,
+    construct_session,
+    led_reading,
+    real_executor_bundle,
+    swap_lanes,
+)
+from tests.stock_channels import LED2
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+
+
+def _make_layer_settings(**overrides):
+    """Build a minimal layer settings dict."""
+    defaults = {
+        'acquire': True,
+        'video_duration_s': 5,
+        'autofocus': False,
+        'false_color': [1, 1, 1, 1],
+        'illumination_ma': 50.123456,
+        'gain_db': 1.23456,
+        'auto_gain': False,
+        'exposure_ms': 10.56789,
+        'frames_summed': 1,
+        'focus_z_um': 0.0,
+    }
+    defaults.update(overrides)
+    return defaults
+
+
+def _make_settings(layers=None):
+    """Build a minimal settings dict with the standard layers."""
+    from _lumascope.modules.common_utils import get_channels
+
+    if layers is None:
+        layers = get_channels()
+
+    settings = {}
+    for layer in layers:
+        settings[layer] = _make_layer_settings()
+
+    settings['protocol'] = {'labware': '96 well microplate'}
+    settings['auto_gain'] = {
+        'target_brightness': 0.3,
+        'min_gain_db': 0.0,
+        'max_gain_db': 20.0,
+    }
+    settings['objective_id'] = '4x Oly'
+    settings['stage_offset'] = {'x': 0, 'y': 0}
+    settings['live_folder'] = '/tmp'
+    return settings
+
+
+class _RecordingExecutor(SequentialIOExecutor):
+    """A real executor that also records what was submitted to it.
+
+    The dispatch tests below assert two things, and only a real executor
+    can answer both: that the right callable was bound, and that the work
+    actually ran. The binding half matters because the async tiers must
+    bind the private ``_impl`` and never the public name -- a task bound to
+    the public member would re-enter dispatch from the worker it already
+    occupies. A mock executor answers the binding half and silently passes
+    the other, since nothing it is handed ever executes.
+    """
+
+    def __init__(self, **kwargs):
+        # It stands for a scope lane, whose closer states scope_disconnected.
+        super().__init__(closed_answer=scope_lane_closed, **kwargs)
+        self.submitted = []
+
+    def put(self, task, return_future=False, *, override=None, waiter=None):
+        self.submitted.append(task)
+        return super().put(task, return_future=return_future, override=override, waiter=waiter)
+
+
+def _make_real_scope_with_recording_executors(led=True, motor=True):
+    """Build a real `Lumascope(simulate=True)` with real executors running.
+
+    Set led=False or motor=False to install Null* boards (mimics
+    "controller not present"); the API methods early-return in that case.
+
+    The caller owns shutdown: `scope.disconnect()` plus `shutdown()` on
+    each executor, or the worker threads outlive the test.
+    """
+
+    scope = build_scope(simulate=True)
+    if not led:
+        from _lumascope.drivers.null_ledboard import NullLEDBoard
+
+        scope._led_driver = NullLEDBoard()
+    if not motor:
+        from _lumascope.drivers.null_motorboard import NullMotionBoard
+
+        scope._motion_driver = NullMotionBoard()
+    io_ex = _RecordingExecutor(name='TEST_IO')
+    cam_ex = _RecordingExecutor(name='TEST_CAMERA')
+    io_ex.start()
+    cam_ex.start()
+    swap_lanes(scope, io=io_ex, camera=cam_ex)
+    _LIVE_RIGS.append((scope, io_ex, cam_ex))
+    return scope, io_ex, cam_ex
+
+
+# Real executors run real worker threads, so every rig built above has to
+# be torn down or the threads outlive the test that made them.
+_LIVE_RIGS = []
+
+
+@pytest.fixture(autouse=True)
+def _shutdown_recording_rigs():
+    yield
+    while _LIVE_RIGS:
+        scope, io_ex, cam_ex = _LIVE_RIGS.pop()
+        io_ex.shutdown()
+        cam_ex.shutdown()
+        scope.disconnect()
+
+
+# ===========================================================================
+# config_helpers tests
+# ===========================================================================
+
+
+class TestGetLayerConfigs:
+    def test_returns_all_layers(self):
+        settings = _make_settings()
+        configs = config_helpers.get_channel_configs(settings)
+        from _lumascope.modules.common_utils import get_channels
+
+        assert set(configs.keys()) == set(get_channels())
+
+    def test_specific_layers_filter(self):
+        settings = _make_settings()
+        configs = config_helpers.get_channel_configs(settings, specific_channels=['BF', LED2])
+        assert set(configs.keys()) == {'BF', LED2}
+
+    def test_illumination_rounded(self):
+        settings = _make_settings()
+        configs = config_helpers.get_channel_configs(settings)
+        from _lumascope.modules.common_utils import max_decimal_precision
+
+        precision = max_decimal_precision('illumination')
+        for cfg in configs.values():
+            # Value should be rounded to the expected precision
+            assert cfg['illumination_ma'] == round(50.123456, precision)
+
+    def test_gain_rounded(self):
+        settings = _make_settings()
+        configs = config_helpers.get_channel_configs(settings)
+        from _lumascope.modules.common_utils import max_decimal_precision
+
+        precision = max_decimal_precision('gain')
+        for cfg in configs.values():
+            assert cfg['gain_db'] == round(1.23456, precision)
+
+    def test_exposure_rounded(self):
+        settings = _make_settings()
+        configs = config_helpers.get_channel_configs(settings)
+        from _lumascope.modules.common_utils import max_decimal_precision
+
+        precision = max_decimal_precision('exposure')
+        for cfg in configs.values():
+            assert cfg['exposure_ms'] == round(10.56789, precision)
+
+    def test_auto_gain_bool_conversion(self):
+        settings = _make_settings()
+        settings['BF']['auto_gain'] = 'True'
+        configs = config_helpers.get_channel_configs(settings, specific_channels=['BF'])
+        assert configs['BF']['auto_gain'] is True
+
+    def test_empty_specific_layers(self):
+        settings = _make_settings()
+        configs = config_helpers.get_channel_configs(settings, specific_channels=[])
+        assert configs == {}
+
+    def test_config_keys(self):
+        settings = _make_settings()
+        configs = config_helpers.get_channel_configs(settings, specific_channels=['BF'])
+        expected_keys = {
+            'acquire',
+            'video_duration_s',
+            'autofocus',
+            'false_color',
+            'illumination_ma',
+            'gain_db',
+            'auto_gain',
+            'exposure_ms',
+            'frames_summed',
+            'focus_z_um',
+        }
+        assert set(configs['BF'].keys()) == expected_keys
+
+
+class TestGetCurrentPlatePosition:
+    def test_an_expected_motor_board_that_is_absent_is_refused(self):
+        # The model has a motor controller and none answers: there is no
+        # position, and the origin would be recorded as if it were one.
+        from _lumascope.modules.exceptions import HardwareCommandRefusedError
+
+        scope = MagicMock()
+        type(scope).motor_connected = PropertyMock(return_value=False)
+        type(scope).has_motor_board = PropertyMock(return_value=True)
+        # The real presence question, asked of this scope.
+        from _lumascope.modules.lumascope_api.motion import MotionAPI
+
+        scope.motion = MotionAPI.__new__(MotionAPI)
+        scope.motion._scope = scope
+        # Not disconnected: the lanes are open.
+        scope._lane_for.return_value.pending_shutdown = False
+        with pytest.raises(HardwareCommandRefusedError) as refused:
+            config_helpers.get_current_plate_position(scope, '96 well microplate')
+        assert refused.value.reason == 'not_connected'
+
+    def test_an_unknown_plate_is_refused_not_answered_in_stage_coordinates(self, tmp_path):
+        from _lumascope.modules.exceptions import CatalogNameRefusedError
+        from tests.test_manual_capture_member import _open_session, _settings
+
+        with (
+            _open_session(_settings(tmp_path)) as session,
+            pytest.raises(CatalogNameRefusedError) as refused,
+        ):
+            session.plate_position_on('nonexistent')
+        assert refused.value.reason == 'labware_unknown'
+
+    def test_zonly_scope_missing_xy_does_not_raise(self, tmp_path):
+        # A scope with no XY stage reports position without X/Y keys; the
+        # plate position must tolerate that instead of raising KeyError when
+        # authoring/modifying a step or a z-stack.
+        from tests.test_manual_capture_member import _open_session, _settings
+
+        settings = _settings(tmp_path)
+        settings['microscope'] = 'LS820'
+        with _open_session(settings) as session:
+            session.scope.motion.move_z(500.0)
+            result = session.plate_position
+            z = session.scope.motion.get_current_position('Z')
+        assert result.z_um == pytest.approx(z, abs=0.01)
+
+
+# ===========================================================================
+# Lumascope executor-backed command API tests (LAYER-A')
+# ===========================================================================
+
+
+class TestLumascopeLedAPI:
+    def test_led_on_blocks_until_the_write_lands(self):
+        # led_on absorbed the blocking tier: it submits and does not return
+        # until the worker has run the body, so the state is readable the
+        # moment it returns rather than eventually. Reading it here is the
+        # assertion -- a dispatcher that submitted without waiting would
+        # find the channel still dark.
+        scope, io_ex, _ = _make_real_scope_with_recording_executors()
+        scope.illumination.led_on_by_address(1, 75)
+        assert len(io_ex.submitted) == 1
+        assert led_reading(scope, 1).illumination_ma == 75.0
+
+    def test_led_on_without_a_board_is_refused(self):
+        # Refused on the lane, AND nothing is recorded as lit: a Null board
+        # is truthy, so a body that only asked the driver's truthiness would
+        # no-op at the driver while the state cache went on claiming the
+        # channel was on.
+        from _lumascope.modules.exceptions import HardwareCommandRefusedError, MissingPart
+        from _lumascope.modules.scope_parts import Part
+
+        scope, io_ex, _ = _make_real_scope_with_recording_executors(led=False)
+        with pytest.raises(HardwareCommandRefusedError) as refused:
+            scope.illumination.led_on_by_address(0, 50)
+        assert (refused.value.reason, refused.value.missing) == (
+            'not_connected',
+            MissingPart(Part.LED),
+        )
+        assert len(io_ex.submitted) == 1
+        assert scope.illumination._led_state == {}
+
+    def test_led_off_blocks_until_the_write_lands(self):
+        scope, io_ex, _ = _make_real_scope_with_recording_executors()
+        scope.illumination.led_on_by_address(1, 75)
+        scope.illumination.led_off_by_address(1)
+        assert len(io_ex.submitted) == 2
+        assert led_reading(scope, 1).state is LedState.DARK
+
+    @pytest.mark.parametrize(
+        'turn_off',
+        [lambda ill: ill.led_off('BF'), lambda ill: ill.leds_off()],
+        ids=['led_off', 'leds_off'],
+    )
+    def test_led_off_and_leds_off_are_satisfied_when_no_led(self, turn_off):
+        # No LED controller and nothing believed lit: the off is satisfied
+        # on the lane, with nothing raised and nothing written.
+        scope, io_ex, _ = _make_real_scope_with_recording_executors(led=False)
+        writes = []
+        scope._led_driver.led_off = lambda *a: writes.append(('led_off', *a))
+        scope._led_driver.leds_off = lambda: writes.append(('leds_off',))
+        turn_off(scope.illumination)
+        assert len(io_ex.submitted) == 1
+        assert writes == []
+
+    def test_unregistered_io_executor_runs_the_body_directly(self):
+        """With no executor registered there is nothing to submit to, so the
+        body runs on the calling thread instead of raising. A bare
+        Lumascope() in a script or an example has no executors and must
+        still drive hardware."""
+        scope = build_scope(simulate=True)
+        try:
+            scope.illumination.led_on_by_address(0, 30)
+            assert led_reading(scope, 0).illumination_ma == 30.0
+            scope.illumination.leds_off()
+            assert led_reading(scope, 0).state is LedState.DARK
+        finally:
+            scope.disconnect()
+
+
+# ===========================================================================
+# ScopeSession tests
+# ===========================================================================
+
+
+class TestScopeSession:
+    def _make_session(self, **kwargs):
+        """Build a ScopeSession bound to a real Lumascope(simulate=True) +
+        mock executors. The session's command-method tests assert on
+        `scope`'s registered mock executor (same instance as session.io_executor)
+        so call-count assertions work end-to-end through the new API.
+        """
+        scope, _io_ex, _cam_ex = _make_real_scope_with_recording_executors()
+        defaults = {
+            'settings': _make_settings(),
+            'scope': scope,
+            'executor_bundle': real_executor_bundle(),
+        }
+        defaults.update(kwargs)
+        return construct_session(**defaults)
+
+    def test_a_simulated_create_releases_camera_start_gate(self):
+        # connect() leaves the camera configured but NOT grabbing (the
+        # start gate); the headless factory is the whole bring-up for the
+        # sessions it builds, so it must release the gate itself -- without
+        # this, every headless capture times out with no error naming the
+        # closed gate.
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        try:
+            assert session.scope._camera_driver.is_grabbing()
+        finally:
+            session.shutdown()
+
+    def test_init_stores_all_fields(self):
+        settings = _make_settings()
+        scope, io, cam = _make_real_scope_with_recording_executors()
+        session = construct_session(
+            settings=settings,
+            scope=scope,
+            executor_bundle=real_executor_bundle(),
+        )
+        assert session.settings == settings
+        assert session.scope is scope
+        assert session.io_executor is io
+        assert session.camera_executor is cam
+        assert session.installation_path == scope.installation_path
+
+    def test_get_layer_configs_delegates(self):
+        session = self._make_session()
+        configs = session.get_channel_configs()
+        from _lumascope.modules.common_utils import get_channels
+
+        assert set(configs.keys()) == set(get_channels())
+
+    def test_get_layer_configs_with_filter(self):
+        session = self._make_session()
+        configs = session.get_channel_configs(specific_channels=[LED2])
+        assert set(configs.keys()) == {LED2}
+
+    def test_the_current_objective_is_the_runtime_states(self):
+        # The answer is the runtime state's, not the settings dict's: on
+        # this turret scope, the assignment of the slot in the light path.
+        from tests.scope_fakes import home_sim_scope
+
+        settings = _make_settings()
+        settings['turret_objectives'] = {1: None, 2: None, 3: None, 4: None}
+        session = self._make_session(settings=settings)
+        session.assign_turret_objective(1, '10x Oly')
+        home_sim_scope(session.scope)
+        session.scope.motion.move_turret(1)
+        obj_id, obj = session.scope.runtime_state.resolve_current_objective()
+        assert obj_id == '10x Oly'
+        assert obj is session.scope.objectives['10x Oly']
+
+    def test_the_current_objective_raises_when_nothing_is_known(self):
+        from _lumascope.modules.exceptions import ObjectiveUnknownError
+
+        session = self._make_session()
+        with pytest.raises(ObjectiveUnknownError):
+            session.scope.runtime_state.resolve_current_objective()

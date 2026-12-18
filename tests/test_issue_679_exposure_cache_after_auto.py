@@ -1,0 +1,147 @@
+"""Regression: exposure / gain cache refreshes after an auto cycle (#679).
+
+Bug shape: the beta tester's 2026-05-26 BF Protocol ran twice; Run 1 captures
+came out anomalously dim while Run 2 captured at the protocol's
+configured exposure. Root cause: a pre-scan live-mode AG/AE Continuous
+cycle drove hardware exposure to ~0.014 ms while LVP's API-layer
+``_camera_cache['exposure_ms']`` still held the pre-AG 0.1 ms. Every
+per-step ``set_exposure_ms(0.1)`` in Run 1 hit the cache-equality
+short-circuit and silently no-op'd; hardware stayed at 0.014 ms for
+the entire run. End-of-Run-1 cleanup invalidated the cache (cache !=
+hardware via the restore-from-snapshot path), so Run 2 actually
+wrote the requested 0.1 ms.
+
+Fix: ``set_auto_gain(state=False)``, ``set_auto_exposure(state=
+False)``, and ``auto_gain_once`` resync the cache from hardware
+before returning. The off-transition is the only moment when the
+auto SDK path's hardware drives can desync from the cache; refreshing
+then closes the window.
+
+Tests below exercise both the AST-source contract (each call site
+includes the refresh helper, locking the fix against revert drift)
+AND the behavioral path (drift the simulator's hardware-truth
+attribute mid-cycle, then verify the API-layer cache catches up at
+auto-off).
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
+
+_AUTO_GAIN = AutoGainSettings(target_brightness=0.5, min_gain_db=0.0, max_gain_db=24.0)
+
+
+class TestSetAutoExposureRefreshesCacheAtAutoOff:
+    """The headline bug path: live-mode AE-Continuous cycle drove
+    hardware exposure away from the cached value; AE-off must resync
+    the cache so the next ``set_exposure_ms`` call actually writes
+    hardware."""
+
+    def test_auto_exposure_off_refreshes_cache_after_hardware_drift(self, sim_camera):
+        camera, cam = sim_camera
+        camera.set_exposure_ms(0.1)
+        assert camera.exposure_ms == pytest.approx(0.1)
+        camera.set_auto_exposure(CameraAutoMode.CONTINUOUS)
+        # Mimic the AE-Continuous-drove-hardware-away path: poke the
+        # simulator's hardware-truth attribute directly. Real Pylon does
+        # this internally during a Continuous AE cycle.
+        with cam._lock:
+            cam._exposure_us = 14.0
+        camera.set_auto_exposure(CameraAutoMode.OFF)
+        assert camera.exposure_ms == pytest.approx(0.014, abs=0.001), (
+            f'cache must reflect hardware truth after AE-off; got {camera.exposure_ms}'
+        )
+
+    def test_set_exposure_after_ae_off_actually_writes_hardware(self, sim_camera):
+        # End-to-end repro of the bug shape.
+        camera, cam = sim_camera
+        camera.set_exposure_ms(0.1)  # cache = 0.1, hw = 0.1
+        camera.set_auto_exposure(CameraAutoMode.CONTINUOUS)
+        with cam._lock:
+            cam._exposure_us = 14.0  # AE drove hw to 0.014 ms
+        camera.set_auto_exposure(CameraAutoMode.OFF)
+        # Pre-fix: cache still 0.1, so the next set_exposure_ms(0.1)
+        # short-circuited and hardware stayed at 0.014 ms.
+        camera.set_exposure_ms(0.1)
+        assert cam.get_exposure_t() == pytest.approx(0.1, abs=0.001), (
+            'hardware must reach the requested 0.1 ms after AE-off + '
+            f'set_exposure_ms(0.1); got {cam.get_exposure_t()}'
+        )
+
+
+class TestSetAutoGainRefreshesCacheAtAutoOff:
+    """Symmetric gain-side: AG-off resyncs both gain and exposure
+    (auto cycles couple them in the Pylon driver)."""
+
+    def test_auto_gain_off_refreshes_cache_after_hardware_drift(self, sim_camera):
+        camera, cam = sim_camera
+        camera.set_gain_db(5.0)
+        assert camera.gain_db == pytest.approx(5.0)
+        camera.set_auto_gain(
+            CameraAutoMode.CONTINUOUS,
+            settings=_AUTO_GAIN,
+        )
+        # AG drove hw gain to a different value mid-cycle.
+        with cam._lock:
+            cam._gain = 17.2
+            cam._exposure_us = 14.0
+        camera.set_auto_gain(CameraAutoMode.OFF)
+        assert camera.gain_db == pytest.approx(17.2), (
+            f'cache must reflect hardware gain after AG-off; got {camera.gain_db}'
+        )
+        assert camera.exposure_ms == pytest.approx(0.014, abs=0.001), (
+            f'cache must reflect hardware exposure after AG-off; got {camera.exposure_ms}'
+        )
+
+    def test_set_auto_gain_state_true_does_not_refresh_cache(self, sim_camera):
+        # AG-on transition: cache stays at pre-AG truth (auto cycle is
+        # still running; refresh would race with the SDK adjustments).
+        camera, cam = sim_camera
+        camera.set_gain_db(5.0)
+        camera.set_exposure_ms(0.1)
+        # Drift hardware after caching but before AG-on -- if AG-on
+        # were to refresh, cache would jump to the drifted values.
+        with cam._lock:
+            cam._gain = 17.2
+            cam._exposure_us = 14.0
+        camera.set_auto_gain(
+            CameraAutoMode.CONTINUOUS,
+            settings=_AUTO_GAIN,
+        )
+        assert camera.gain_db == pytest.approx(5.0), (
+            'cache must NOT refresh on AG-on (auto cycle still active)'
+        )
+        assert camera.exposure_ms == pytest.approx(0.1)
+
+
+class TestAutoGainOnceRefreshesCache:
+    """One-shot AG always ends with the auto cycle complete; the
+    refresh must fire."""
+
+    def test_auto_gain_once_refreshes_cache(self, sim_camera):
+        # The simulator's auto_gain_once moves the gain to its lower
+        # bound (the exposure is under any ceiling); that's the hardware
+        # value the cache must catch up to.
+        camera, cam = sim_camera
+        camera.set_gain_db(5.0)
+        camera.set_exposure_ms(0.1)
+        # Drift hardware exposure independently of the simulator's
+        # one-shot (the sim's auto_gain_once only touches gain, so an
+        # exposure drift survives across the call -- exercises the
+        # symmetric exposure-side refresh.)
+        with cam._lock:
+            cam._exposure_us = 14.0
+        camera.auto_gain_once(
+            AutoGainSettings(target_brightness=0.5, min_gain_db=0.0, max_gain_db=24.0)
+        )
+        # Cache should match whatever hardware ended up at, not the
+        # pre-call cached value (which would still read 5.0 / 0.1).
+        assert camera.gain_db == pytest.approx(cam.get_gain(), abs=0.001), (
+            f'cache gain {camera.gain_db} must match hardware {cam.get_gain()} after auto_gain_once'
+        )
+        assert camera.exposure_ms == pytest.approx(0.014, abs=0.001), (
+            f'cache exposure {camera.exposure_ms} must match '
+            f'drifted hardware 0.014 ms after auto_gain_once refresh'
+        )

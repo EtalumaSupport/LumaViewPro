@@ -1,0 +1,359 @@
+{
+  "schema": 3,
+  "camera_model": "U3-34LxXLS-M",
+  "date": "2026-12-17",
+  "validity": {
+    "exposure": {
+      "short_to_long": [
+        {
+          "delivered_frames": {
+            "p50": 2.0,
+            "p95": 2.0,
+            "max": 2.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ],
+      "long_to_short": [
+        {
+          "delivered_frames": {
+            "p50": 1.0,
+            "p95": 2.0,
+            "max": 2.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ]
+    },
+    "gain": {
+      "up": [
+        {
+          "delivered_frames": {
+            "p50": 2.0,
+            "p95": 2.05,
+            "max": 3.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ],
+      "down": [
+        {
+          "delivered_frames": {
+            "p50": 2.0,
+            "p95": 2.0,
+            "max": 2.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ]
+    },
+    "black_level": {
+      "up": [
+        {
+          "delivered_frames": {
+            "p50": 0.0,
+            "p95": 1.0,
+            "max": 1.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ],
+      "down": [
+        {
+          "delivered_frames": {
+            "p50": 0.0,
+            "p95": 1.0,
+            "max": 1.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ]
+    },
+    "led": {
+      "off_to_on": [
+        {
+          "delivered_frames": {
+            "p50": 1.0,
+            "p95": 1.05,
+            "max": 2.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ],
+      "on_to_off": [
+        {
+          "delivered_frames": {
+            "p50": 1.0,
+            "p95": 2.0,
+            "max": 2.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ]
+    },
+    "pixel_format": {
+      "down": [
+        {
+          "delivered_frames": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ],
+      "up": [
+        {
+          "delivered_frames": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ]
+    },
+    "binning": {
+      "up": [
+        {
+          "delivered_frames": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ],
+      "down": [
+        {
+          "delivered_frames": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ]
+    },
+    "frame_size": {
+      "narrow": [
+        {
+          "delivered_frames": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ],
+      "wide": [
+        {
+          "delivered_frames": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ]
+    },
+    "high_conversion_gain": {
+      "on": [
+        {
+          "delivered_frames": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ],
+      "off": [
+        {
+          "delivered_frames": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "max": 0.0
+          },
+          "trials": 20,
+          "provenance": {
+            "run_id": "2026-12-17_180608_unspecified_camera_only",
+            "host": "WINDOWS-ASVR0F3",
+            "os": "Windows-10-10.0.19045-SP0",
+            "lvp_version": "4.0.0",
+            "plugin_version": "1.0.261",
+            "camera_serial": "4110096252",
+            "camera_firmware": "4.0.29291",
+            "measured_date": "2026-12-17",
+            "microscope": "LS820"
+          }
+        }
+      ]
+    }
+  }
+}

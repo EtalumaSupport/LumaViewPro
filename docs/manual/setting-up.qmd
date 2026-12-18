@@ -1,0 +1,114 @@
+# Setting up the microscope {#sec-setting-up}
+
+## What's in the box {#sec-in-the-box}
+
+Each LS820, LS850, LS850T and Lumi ships with:
+
+- the AuraPhase transmitted illumination accessory: the LED fixture with its
+  cable, the fixture mounting knob and an optional ambient light guard
+  (@fig-auraphase-parts);
+- the accessories (@fig-accessories): a power cord for your country; the AC
+  to DC power supply; two USB communication cables, USB-A to USB-B and USB-C
+  to USB-B, so either kind of computer port works; a foam plug
+  for the incubator port; a slide holder; a black microplate lid for blocking
+  room light during fluorescence imaging; a USB stick holding the
+  LumaViewPro setup program; and two printed sheets from this
+  manual, the quick start (@sec-quick-start) and live-cell imaging in an
+  incubator (@sec-incubator).
+
+![The AuraPhase accessory's parts](images/auraphase-parts.jpg){#fig-auraphase-parts width=70%}
+
+![The accessories](images/accessories.jpg){#fig-accessories width=60%}
+
+## Holding plates, flasks and slides {#sec-labware-holders}
+
+A microplate sits directly in the stage's nest. The universal labware
+holder, which comes with the microscope, holds dishes, flasks and single
+microscope slides. A Lumascope without a motorized XY
+stage comes with the universal labware holder on its manual stage.
+
+The optional four-slide holder takes four microscope slides side by side,
+held by magnetic clamps (@fig-four-slide-holders). On a Lumascope with a
+motorized XY stage, select the "Four-Slide Holder" labware in
+LumaViewPro (@sec-protocol-labware) so the stage can move to each slide.
+
+![The optional four-slide holders](images/four-slide-holders.jpg){#fig-four-slide-holders width=70%}
+
+## Connecting the cables {#sec-cables}
+
+The microscope's ports are on its rear panel (@fig-rear-ls850,
+@fig-rear-ls820):
+
+- **COMPUTER**: the USB cable to the PC. Connect the microscope end now, but
+  don't connect the computer end until LumaViewPro is installed
+  (@sec-installing).
+- **POWER INPUT 24V DC**: the barrel connector of the power supply. Plug the
+  power supply's cord into an AC outlet. The microscope has no power
+  switch: it's on while its power supply is plugged in.
+- **PHASE ILLUMINATOR**: the AuraPhase accessory's cable
+  (@sec-auraphase).
+- **XY STAGE** (a Lumascope with a motorized XY stage): the stage's cable.
+
+![The LS850's rear panel](images/rear-panel-ls850.jpg){#fig-rear-ls850 width=75%}
+
+![The LS820's rear panel](images/rear-panel-ls820.jpg){#fig-rear-ls820 width=60%}
+
+## Attaching the AuraPhase accessory {#sec-auraphase}
+
+*LS820, LS850, LS850T and Lumi only.* The LS460, LS560, LS620 and LS720
+have a combined brightfield and phase contrast light instead,
+[BF-Phase]{.channel} (@tbl-models).
+
+The AuraPhase accessory provides the transmitted-light channels:
+brightfield, phase contrast and darkfield. LumaViewPro switches its LEDs,
+so it must be connected for those channels to light.
+
+To attach it:
+
+1. Insert the base of the AuraPhase into the cup at the back of the
+   microscope (@fig-auraphase-mount).
+2. Insert the fixture mounting knob into the cup from below, and tighten
+   it.
+3. Connect the fixture's cable to the **PHASE ILLUMINATOR** port
+   (@fig-auraphase-connected).
+
+![The cup at the back of the microscope that the AuraPhase fits into](images/auraphase-mount.jpg){#fig-auraphase-mount width=60%}
+
+![The AuraPhase accessory attached, its knob tightened and its cable in the PHASE ILLUMINATOR port](images/auraphase-connected.jpg){#fig-auraphase-connected width=70%}
+
+::: {.callout-warning title="Phase contrast and darkfield need the right objective"}
+Phase contrast works only with a phase contrast objective (the 10x, 20x and
+40x Phase objectives Etaluma supplies), and darkfield only with an objective
+of 2x or lower. LumaViewPro doesn't check: it lets you light either
+channel with any objective.
+:::
+
+## Installing objectives {#sec-objectives}
+
+Your Lumascope comes with a plastic cap screwed in where the objective goes.
+Unscrew the cap and screw in the objective of your choice. On a Lumascope with a
+turret, each turret position takes one objective.
+
+When you remove the cap or install an objective, be careful not to push
+the focus axis or the turret out of position. If you might have moved
+either, home the microscope: on a Lumascope with a stage, click
+[Home Stage]{.guilabel}, which homes every axis (@sec-xy-stage); on one
+without a stage, click
+[Home]{.guilabel} in the focus controls (@sec-focus-adjust).
+
+The objectives come in threaded bottles; keep each one in its bottle when
+it isn't on the microscope. Always keep a cap or an objective in place so
+dust can't get into the optics, and leave a microplate or lid in the nest
+when the microscope isn't in use so dust doesn't settle on the objective.
+
+### Putting objectives in a turret {#sec-turret-objectives}
+
+*Turret only.*
+
+If you install only two objectives, put them in opposite positions to keep
+the turret balanced.
+
+::: {.callout-warning title="Tall objectives"}
+Tall objectives (100x, and some 60x) can collide with the stage assembly.
+Leave the turret positions on either side of a tall objective empty.
+:::

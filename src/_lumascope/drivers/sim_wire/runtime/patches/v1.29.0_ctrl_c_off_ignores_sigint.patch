@@ -1,0 +1,20 @@
+diff --git a/ports/unix/unix_mphal.c b/ports/unix/unix_mphal.c
+index d04e0b9..d4518ed 100644
+--- a/ports/unix/unix_mphal.c
++++ b/ports/unix/unix_mphal.c
+@@ -85,10 +85,13 @@ void mp_hal_set_interrupt_char(char c) {
+         #endif
+     } else {
+         #ifndef _WIN32
+-        // disable signal handler
++        // Ctrl-C is off: ignore SIGINT. On a board, Ctrl-C turned off makes
++        // 0x03 an ordinary input byte and the program runs on; the default
++        // action here would end the process instead. The simulated port
++        // delivers a 0x03 as SIGINT, so an ignored one is a dropped byte.
+         struct sigaction sa;
+         sa.sa_flags = 0;
+-        sa.sa_handler = SIG_DFL;
++        sa.sa_handler = SIG_IGN;
+         sigemptyset(&sa.sa_mask);
+         sigaction(SIGINT, &sa, NULL);
+         #endif

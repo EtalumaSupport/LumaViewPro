@@ -1,0 +1,781 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Regression tests for Lumascope API behavior.
+
+Issue #616 / #618 follow-up -- the rename of `xyhome` to `home`:
+
+  Original report (#616): "Homing Failed" notification popup on every
+  startup on an LS820 bench board that has only Z wired (no XY stage).
+  Root cause: the host-side method was named `xyhome()` even though the
+  firmware command it sends (HOME) homes Z, T, and X/Y in the same
+  routine. The misleading name led to a session-12 fix that added a
+  host-side precondition check skipping `motion.xyhome()` entirely when
+  X/Y were missing -- which silenced the popup but broke Z homing on
+  LS820 boards (#618 follow-up). Discovered in office testing
+  2026-04-14: backlash characterization ran against an unhomed Z and
+  produced nonsense.
+
+  Structural fix (this commit): rename `xyhome` -> `home` everywhere
+  (driver, API, callers, tests) and push the partial-home recognition
+  into the driver layer where the firmware response is already known.
+  - src/_lumascope/drivers/motorboard.py::home() homes the axes the board has (a board
+    with no XY is sent ZHOME, and THOME if it has a turret) and returns.
+  - Lumascope.motion.home() trusts the driver's verdict -- no host-side
+    presence check, no False interpretation.
+  - The misnamed method was the conceptual trap that allowed both #616
+    and #618 to land. The rename retires the trap.
+"""
+
+import threading
+
+# Heavy deps are mocked by tests/conftest.py at module-import time.
+
+import pytest
+
+from _lumascope.drivers.exceptions import BoardNoReplyError
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    HardwareCommandRefusedError,
+    HomingFaultError,
+)
+from _lumascope.modules.lumascope_api import Lumascope
+from _lumascope.modules.axes import AxisState
+from _lumascope.modules.notification_center import Severity
+from _lumascope.modules.scope_capabilities import CameraShutter
+from _lumascope.drivers.null_motorboard import NullMotionBoard
+from _lumascope.drivers.null_ledboard import NullLEDBoard
+from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
+from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
+from _lumascope.drivers.protocols import MotorBoardProtocol, LEDBoardProtocol
+from tests.scope_fakes import bind_settings_like_a_session, build_scope, home_sim_scope
+from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
+from tests.stock_channels import LED0, LED1, LED2
+
+
+class TestNullMotionBoardCapabilities:
+    """NullMotionBoard must be a faithful drop-in for the motor driver interface."""
+
+    def test_detect_present_axes_returns_empty(self):
+        """Null board has no physically present axes."""
+        null = NullMotionBoard()
+        assert null.detect_present_axes() == []
+
+    def test_detect_present_axes_callable_without_args(self):
+        """Callers must not need to pass any arguments."""
+        null = NullMotionBoard()
+        result = null.detect_present_axes()
+        assert isinstance(result, list)
+
+    def test_home_returns_once_homed(self):
+        """Null home() is a no-op success."""
+        null = NullMotionBoard()
+        assert null.home() is None
+
+    def test_has_homed_returns_true(self):
+        """Null reports homed = True so callers depending on the flag
+        don't get stuck waiting."""
+        null = NullMotionBoard()
+        assert null.has_homed() is True
+
+
+class TestLumascopeHome:
+    """#616 / #618 follow-up: Lumascope.motion.home() must reach the firmware so
+    the firmware can home every axis the board has, and must not emit a
+    Homing Failed popup when the only failure is X/Y missing on a Z-only
+    board (the driver layer recognizes this case and returns True)."""
+
+    def test_home_with_null_motion_board_refuses_as_not_connected(self):
+        """home() on a scope with NullMotionBoard must tell its caller the
+        motor controller is not connected.
+
+        Contract change 2026-04-25: the prior contract was "silent no-op
+        when motor is null." That left the user in the dark when Thonny
+        held the motor port -- they'd click Home and either nothing
+        visible happened or, worse, they got "Homing Failed" implying a
+        homing-mechanics issue rather than the actual cause (motor
+        disconnected). The API short-circuits with the right cause, now
+        raised as the not-connected refusal.
+        """
+        scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
+        scope._motion_driver = NullMotionBoard()
+
+        with pytest.raises(HardwareCommandRefusedError) as refused:
+            scope.motion.home()
+
+        assert refused.value.reason == 'not_connected'
+        assert refused.value.title == 'Not Connected'
+
+    @pytest.mark.parametrize('axis', ['ALL', 'T', 'Z'])
+    def test_home_short_circuits_on_disconnected_motor(self, axis):
+        """home() must return immediately when motor is not connected --
+        no 30-second exchange_command timeout
+        burning the IO_WORKER (the 'spinning beachball': the user had to
+        force-quit the app while home() was blocked). Every selector: the
+        Z body historically lacked this short-circuit."""
+        import time
+
+        scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
+        scope._motion_driver = NullMotionBoard()
+
+        t0 = time.monotonic()
+        with pytest.raises(HardwareCommandRefusedError) as refused:
+            scope.motion.home(target=axis)
+        elapsed = time.monotonic() - t0
+
+        assert elapsed < 0.5, (
+            f'home({axis!r}) on disconnected motor took {elapsed:.2f}s -- must be '
+            f'< 0.5s. Beachball regression.'
+        )
+        assert refused.value.reason == 'not_connected'
+
+    def test_home_unknown_axis_raises_valueerror(self):
+        """A blocking bool member must not turn a typo'd axis into a
+        falsy return indistinguishable from a homing failure. The legacy
+        'XY' alias of the async form is deliberately not accepted: a new
+        parameter has no legacy callers to serve."""
+        scope = build_scope(simulate=True)
+        with pytest.raises(ValueError):
+            scope.motion.home(target='Q')
+        with pytest.raises(ValueError):
+            scope.motion.home(target='XY')
+
+    def test_home_axis_vocabulary_selects_the_right_body(self):
+        """'Z' | 'T' | 'ALL' route to the Z / turret / full-home bodies
+        (the legacy 'XY' alias is not accepted)."""
+        scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
+        ran = []
+        scope.motion._zhome_impl = lambda restore: ran.append('Z') or True
+        scope.motion._home_turret_impl = lambda restore: ran.append('T') or True
+        scope.motion._home_impl = lambda restore: ran.append('ALL') or True
+
+        scope.motion.home(target='Z')
+        scope.motion.home(target='T')
+        scope.motion.home()
+        assert ran == ['Z', 'T', 'ALL']
+
+    def test_home_on_z_only_board_marks_z_idle(self, centre_posts):
+        """LS820 (Z-only): the API trusts a driver home that returns and
+        marks the present axes IDLE."""
+        scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
+
+        # Simulate LS820: only Z physically present.
+        scope._motion_driver.detect_present_axes = lambda: ['Z']
+
+        # The driver returns (the partial-home case is its responsibility).
+        home_calls = []
+
+        def fake_home(*args, **kwargs):
+            home_calls.append((args, kwargs))
+
+        scope._motion_driver.home = fake_home
+
+        scope.motion.home()
+
+        assert home_calls, (
+            'Lumascope.motion.home() must call motion.home() so firmware can '
+            'home the axes the board has (#618 follow-up)'
+        )
+        errors = [n for n in centre_posts if n.severity in (Severity.ERROR, Severity.CRITICAL)]
+        assert errors == [], (
+            f'home() on Z-only board whose driver home returned must not notify: {errors}'
+        )
+        assert scope.motion.get_axis_state('Z') == AxisState.IDLE, (
+            f'Z must be marked IDLE on success, got {scope.motion.get_axis_state("Z")}'
+        )
+
+    def test_home_real_failure_DOES_raise(self):
+        """Negative test: a driver home that raises is a REAL failure (no
+        response, hardware error, partial home aborted by Z/T error). The
+        API must raise the homing fault."""
+        scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
+
+        def fails(*args, **kwargs):
+            raise BoardNoReplyError('no response from motor board')
+
+        scope._motion_driver.home = fails
+
+        with pytest.raises(HomingFaultError) as failed:
+            scope.motion.home()
+
+        assert failed.value.title == 'Motor Command Failed'
+        for ax in scope.capabilities.axes:
+            assert scope.motion.get_axis_state(ax) == AxisState.UNKNOWN, (
+                f'{ax} must be UNKNOWN after real homing failure'
+            )
+
+    def test_home_full_xyz_success(self):
+        """Sanity: home() on a simulated LS850-style scope (X+Y+Z) must
+        execute and mark all present axes IDLE on the success path."""
+        scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
+        scope._motion_driver.set_timing_mode('instant')
+        present = scope._motion_driver.detect_present_axes()
+        assert 'X' in present and 'Y' in present
+
+        home_called = []
+        original_home = scope._motion_driver.home
+
+        def spy_home():
+            home_called.append(True)
+            return original_home()
+
+        scope._motion_driver.home = spy_home
+
+        scope.motion.home()
+
+        assert home_called, 'home() on full XYZ hardware must call motion.home'
+        for ax in ('X', 'Y', 'Z'):
+            assert scope.motion.get_axis_state(ax) == AxisState.IDLE
+
+
+def _grew(before, during, source) -> bool:
+    """Whether ``source`` was invalidated between the ``invalidation_counts``
+    snapshot ``before`` and the one ``during``."""
+    return during.get(source, 0) > before.get(source, 0)
+
+
+class TestFrameValidityDuringHoming:
+    """Issue #609: the frame valid marker was showing green during homing
+    because the homing bodies never called frame_validity.invalidate().
+
+    Each test reads, at the moment the motion driver's home is executing
+    (axis state HOMING), which sources the home recorded a change for
+    (``invalidation_counts`` against a snapshot before it) and whether a
+    frame would count (``changes_in_force``). The record is what the
+    contract asks: another change still owed reads not in force too, so the
+    answer alone could pass with the invalidate gone.
+    """
+
+    def test_zhome_marks_frame_invalid_during_motion(self):
+        scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
+        validity = scope.imaging._frame_validity
+        captured = {}
+
+        def fake_zhome():
+            captured['in_force'] = scope.imaging.changes_in_force()
+            captured['z_state'] = scope.motion.get_axis_state('Z')
+            captured['counts'] = validity.invalidation_counts
+
+        scope._motion_driver.zhome = fake_zhome
+        before = validity.invalidation_counts
+
+        scope.motion.home(target='Z')
+
+        assert captured['z_state'] == AxisState.HOMING
+        assert _grew(before, captured['counts'], 'z_move'), (
+            "home(target='Z') must invalidate 'z_move' so a capture waits for the home (#609)"
+        )
+        assert captured['in_force'] is False, (
+            'a frame must not count while Z is homing -- '
+            'the frame valid marker should not be green during homing'
+        )
+
+    def test_home_marks_frame_invalid_during_motion_full_xyz(self):
+        scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
+        validity = scope.imaging._frame_validity
+        present = scope._motion_driver.detect_present_axes()
+        assert 'X' in present and 'Y' in present and 'Z' in present
+        captured = {}
+
+        original_home = scope._motion_driver.home
+
+        def spy_home():
+            captured['in_force'] = scope.imaging.changes_in_force()
+            captured['counts'] = validity.invalidation_counts
+            captured['x_state'] = scope.motion.get_axis_state('X')
+            captured['z_state'] = scope.motion.get_axis_state('Z')
+            return original_home()
+
+        scope._motion_driver.home = spy_home
+        before = validity.invalidation_counts
+
+        scope.motion.home()
+
+        assert captured['x_state'] == AxisState.HOMING
+        assert captured['z_state'] == AxisState.HOMING
+        assert _grew(before, captured['counts'], 'xy_move')
+        assert _grew(before, captured['counts'], 'z_move')
+        assert captured['in_force'] is False, 'a frame must not count while XYZ are homing'
+
+    def test_home_marks_frame_invalid_z_only_board(self):
+        """LS820: only Z present. home() must invalidate z_move only,
+        not xy_move or turret (those sources aren't in motion)."""
+        from _lumascope.modules.scope_capabilities import ScopeCapabilities
+
+        scope = build_scope(simulate=True)
+        bind_settings_like_a_session(scope)
+        validity = scope.imaging._frame_validity
+        scope._motion_driver.detect_present_axes = lambda: ['Z']
+        # Rebuild the capability snapshot after patching the driver --
+        # post-B7, `axes_present()` reads from `capabilities.axes` (a
+        # frozen snapshot built at init), so the test needs to
+        # re-snapshot to reflect the patched motion.
+        scope.capabilities = ScopeCapabilities.from_drivers(
+            motion=scope._motion_driver,
+            led=scope._led_driver,
+            camera=scope._camera_driver,
+            channel_identity=scope.channel_identity,
+            scope_models=scope.scope_models,
+            timing_record=None,
+        )
+        captured = {}
+
+        def fake_home(*args, **kwargs):
+            captured['counts'] = validity.invalidation_counts
+            captured['in_force'] = scope.imaging.changes_in_force()
+
+        scope._motion_driver.home = fake_home
+        before = validity.invalidation_counts
+
+        scope.motion.home()
+
+        assert _grew(before, captured['counts'], 'z_move')
+        assert not _grew(before, captured['counts'], 'xy_move')
+        assert not _grew(before, captured['counts'], 'turret')
+        assert captured['in_force'] is False
+
+    def test_thome_marks_frame_invalid_during_motion(self):
+        # A turret-equipped sim (LS850T): an LS850 has no T axis, and
+        # `home(target='T')` correctly no-ops there.
+        scope = build_scope(simulate=True, sim_model='LS850T')
+        bind_settings_like_a_session(scope)
+        validity = scope.imaging._frame_validity
+        assert 'T' in scope._motion_driver.detect_present_axes()
+        # Homed first: a turret home is refused while any axis is unhomed.
+        home_sim_scope(scope)
+
+        captured = {}
+        original_thome = scope._motion_driver.thome
+
+        def spy_thome():
+            captured['in_force'] = scope.imaging.changes_in_force()
+            captured['t_state'] = scope.motion.get_axis_state('T')
+            captured['counts'] = validity.invalidation_counts
+            return original_thome()
+
+        scope._motion_driver.thome = spy_thome
+        before = validity.invalidation_counts
+
+        scope.motion.home(target='T')
+
+        assert captured['t_state'] == AxisState.HOMING
+        assert _grew(before, captured['counts'], 'turret'), (
+            "home(target='T') must invalidate 'turret' so the frame valid marker "
+            'goes red while the turret is rotating (#609)'
+        )
+        assert captured['in_force'] is False
+        assert scope.motion.get_axis_state('T') == AxisState.IDLE
+
+
+class TestProtocolConformance:
+    """Audit B1: every motor and LED driver implementation must satisfy
+    the runtime-checkable Protocol in `src/_lumascope/drivers/protocols.py`. This guards
+    against silent drift -- if anyone deletes a method from a driver, or
+    adds a new method to the Protocol without updating all implementations,
+    these tests fail at construction time instead of at the call site.
+
+    The Protocols use `@runtime_checkable`, so `isinstance(impl, Protocol)`
+    checks structural conformance (method names + arity match). It does
+    NOT check signature types, which is fine -- that's mypy's job.
+
+    These tests also document which classes are part of the Protocol
+    contract. New driver implementations (e.g. the upcoming FX2 driver
+    for Lumaview Classic) get added here.
+    """
+
+    def test_motorboard_satisfies_protocol(self):
+        from _lumascope.drivers.motorboard import MotorBoard
+        from _lumascope.drivers.sim_wire.backend import SimWireBackend
+
+        # Built by its own constructor on a bus with no board: nothing is
+        # opened, and the instance is the one a scope without one holds.
+        instance = MotorBoard(
+            motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=SimWireBackend(None)
+        )
+        assert isinstance(instance, MotorBoardProtocol)
+
+    def test_simulated_motorboard_satisfies_protocol(self):
+        instance = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, model='LS850')
+        assert isinstance(instance, MotorBoardProtocol)
+
+    def test_null_motorboard_satisfies_protocol(self):
+        instance = NullMotionBoard()
+        assert isinstance(instance, MotorBoardProtocol)
+
+    def test_ledboard_satisfies_protocol(self):
+        from _lumascope.drivers.ledboard import LEDBoard
+        from _lumascope.drivers.sim_wire.backend import SimWireBackend
+
+        instance = LEDBoard(backend=SimWireBackend(None))
+        assert isinstance(instance, LEDBoardProtocol)
+
+    def test_simulated_ledboard_satisfies_protocol(self):
+        instance = SimulatedLEDBoard()
+        assert isinstance(instance, LEDBoardProtocol)
+
+    def test_null_ledboard_satisfies_protocol(self):
+        instance = NullLEDBoard()
+        assert isinstance(instance, LEDBoardProtocol)
+
+    def test_lumascope_attributes_satisfy_protocols(self):
+        """End-to-end: a constructed Lumascope's `motion` and `led`
+        attributes must satisfy the Protocols regardless of which concrete
+        implementation got selected (Sim / Null / real)."""
+        scope = build_scope(simulate=True)
+        assert isinstance(scope._motion_driver, MotorBoardProtocol)
+        assert isinstance(scope._led_driver, LEDBoardProtocol)
+
+
+class TestLEDChannelDiscovery:
+    """Audit B3: LED channel set comes from the driver, not from a
+    hardcoded `range(6)` constant in the API. This is the gate for adding
+    the FX2 driver for Lumaview Classic, which has 4 channels not 6.
+
+    These tests verify:
+    1. Each LED implementation's available_channels() answers the
+       board's addresses (the EL-0940 board and its stand-ins: 0-7).
+    2. The API uses the driver's value at validation time, not a class
+       constant -- so swapping a 4-channel driver in works without
+       touching the API.
+    3. The error message reflects the actual valid range, not a stale
+       hardcoded "0-5" string.
+    """
+
+    def test_ledboard_available_channels_are_its_eight_addresses(self):
+        from _lumascope.drivers.ledboard import LEDBoard
+        from _lumascope.drivers.sim_wire.backend import SimWireBackend
+
+        instance = LEDBoard(backend=SimWireBackend(None))
+        assert instance.available_channels() == (0, 1, 2, 3, 4, 5, 6, 7)
+
+    def test_simulated_ledboard_available_channels_are_its_eight_addresses(self):
+        sim = SimulatedLEDBoard()
+        assert sim.available_channels() == (0, 1, 2, 3, 4, 5, 6, 7)
+
+    def test_null_ledboard_returns_the_boards_eight_addresses_for_compat(self):
+        """NullLEDBoard returns the EL-0940 board's 8 addresses so callers on
+        a no-LED-hardware system get silent no-ops, not ValueErrors."""
+        null = NullLEDBoard()
+        assert null.available_channels() == (0, 1, 2, 3, 4, 5, 6, 7)
+
+    def test_api_validation_uses_driver_channel_set_not_hardcoded(self):
+        """The API must read the valid channel set from the driver. This
+        test injects a driver that reports a SHORTER channel set and
+        confirms the API rejects what would have been valid under the
+        old hardcoded `range(6)` rule."""
+        scope = build_scope(simulate=True)
+
+        class FourChannelLED(SimulatedLEDBoard):
+            def available_channels(self):
+                return (0, 1, 2, 3)
+
+        scope._led_driver = FourChannelLED()
+
+        scope.illumination.led_on_by_address(0, 100)  # LED 0 -- valid on 4-channel driver
+        for channel in (5, 4):  # DF, PC -- off the 4-channel driver's table
+            with pytest.raises(ArgumentRefusedError) as refused:
+                scope.illumination.led_on_by_address(channel, 100)
+            assert refused.value.reason == 'led_address_unknown'
+
+    def test_api_validation_error_message_reflects_actual_channels(self):
+        """Error messages must describe the actual valid range (the
+        audit's hardcoded 'must be 0-5' string was the symptom of the
+        underlying problem)."""
+        scope = build_scope(simulate=True)
+
+        class TwoChannelLED(SimulatedLEDBoard):
+            def available_channels(self):
+                return (0, 1)
+
+        scope._led_driver = TwoChannelLED()
+
+        with pytest.raises(ArgumentRefusedError) as refused:
+            scope.illumination.led_on_by_address(3, 100)
+        assert refused.value.offered == (0, 1)
+
+    def test_no_hardcoded_LED_VALID_CHANNELS_constant(self):
+        """The class-level `LED_VALID_CHANNELS = range(6)` constant has
+        been deleted in favor of `self.led.available_channels()`."""
+        assert not hasattr(Lumascope, 'LED_VALID_CHANNELS'), (
+            'Lumascope.LED_VALID_CHANNELS must be removed -- call sites '
+            'now read from self.led.available_channels() per audit B3'
+        )
+
+
+class TestPerAxisDictsFromDriver:
+    """Audit B4: per-axis state dicts (_pos_cache, _axis_state,
+    _arrival_events) are sized at __init__ from
+    `motion.detect_present_axes()`, not from a hardcoded 4-axis tuple.
+
+    Tests cover:
+    1. Full XYZ scope (LS850 default sim) gets 3 keys per dict
+    2. Z-only scope (LS820-style) gets 1 key per dict
+    3. Null motor (no hardware at all) gets empty dicts
+    4. Rule 8 silent no-op: move_*_position on absent axes does NOT raise,
+       it returns silently -- the API behaves the same on Null hardware
+       and on partial-hardware scopes
+    5. Input sanity validation rejects non-axis names like 'Q'
+    """
+
+    def test_xyzt_scope_dicts_have_xyzt_keys(self):
+        scope = build_scope(simulate=True)
+        present = set(scope._motion_driver.detect_present_axes())
+        assert present == {'X', 'Y', 'Z', 'T'}, (
+            f'Default sim should be LS850T (XYZT with turret), got {present}'
+        )
+        assert set(scope.motion._pos_cache.keys()) == present
+        assert set(scope.motion._axis_state.keys()) == present
+        assert set(scope.motion._arrival_events.keys()) == present
+
+    def test_z_only_scope_dicts_have_only_z(self):
+        """Simulate an LS820, a Z-only scope."""
+        scope = build_scope(simulate=True)
+        scope._motion_driver.detect_present_axes = lambda: ['Z']
+        # Re-init the per-axis dicts to reflect the patched motion.
+        present = scope._motion_driver.detect_present_axes()
+        scope.motion._pos_cache = dict.fromkeys(present, 0.0)
+        scope.motion._axis_state = dict.fromkeys(present, AxisState.UNKNOWN)
+        scope.motion._arrival_events = {ax: threading.Event() for ax in present}
+        for ev in scope.motion._arrival_events.values():
+            ev.set()
+
+        assert set(scope.motion._pos_cache.keys()) == {'Z'}
+        assert set(scope.motion._axis_state.keys()) == {'Z'}
+        assert set(scope.motion._arrival_events.keys()) == {'Z'}
+
+    def test_null_motor_yields_empty_dicts(self):
+        """A scope with no motor hardware (NullMotionBoard) should have
+        empty per-axis dicts -- there's nothing to track."""
+        scope = build_scope(simulate=True)
+        scope._motion_driver = NullMotionBoard()
+        present = scope._motion_driver.detect_present_axes()
+        scope.motion._pos_cache = dict.fromkeys(present, 0.0)
+        scope.motion._axis_state = dict.fromkeys(present, AxisState.UNKNOWN)
+        scope.motion._arrival_events = {ax: threading.Event() for ax in present}
+
+        assert scope.motion._pos_cache == {}
+        assert scope.motion._axis_state == {}
+        assert scope.motion._arrival_events == {}
+
+
+class TestScopeCapabilities:
+    """Audit B7: ScopeCapabilities is the single source of truth for
+    "what does this scope have" -- a frozen snapshot built at init from
+    the three drivers. Pre-B7, capability questions were answered
+    piecemeal by `axes_present()`, `has_turret()`, ad-hoc isinstance
+    checks, and direct reads of `led.available_channels()` /
+    `camera.profile.*`. This is Rule 9 enforcement.
+
+    Runtime connection state (`motor_connected`, `led_connected`) stays
+    live on Lumascope -- it deliberately isn't on the frozen dataclass
+    because disconnects need to reflect immediately.
+    """
+
+    def test_capabilities_built_at_init(self):
+        scope = build_scope(simulate=True)
+        from _lumascope.modules.scope_capabilities import ScopeCapabilities
+
+        assert isinstance(scope.capabilities, ScopeCapabilities)
+
+    def test_ls850t_default_sim_capabilities(self):
+        """Default sim is LS850T: X/Y/Z/T (turret present), 8-address LED board."""
+        scope = build_scope(simulate=True)
+        caps = scope.capabilities
+        assert caps.axes == ('X', 'Y', 'Z', 'T')
+        assert caps.has_focus is True
+        assert caps.has_xy_stage is True
+        assert caps.has_turret is True
+        assert caps.led_addresses == (0, 1, 2, 3, 4, 5, 6, 7)
+        assert caps.max_led_ma == scope._led_driver.max_ma()
+
+    def test_the_cameras_datasheet_facts_are_capabilities(self):
+        """The sensor and its shutter, a ``CameraShutter``, from the camera's
+        datasheet entry, and the SDK's version, read at connect; the
+        simulated camera is driven without a vendor SDK."""
+        caps = build_scope(simulate=True).capabilities
+        assert (caps.camera_sensor, caps.camera_shutter) == ('Simulated', CameraShutter.ROLLING)
+        assert type(caps.camera_shutter) is CameraShutter
+        assert caps.camera_sdk_version is None
+
+    def test_a_camera_no_datasheet_entry_describes_has_no_sensor_or_shutter(self):
+        """An unrecognised camera's profile was given an empty sensor, or
+        'IDS (unrecognized model)', and a 'rolling' shutter nobody knew."""
+        from _lumascope.drivers.camera_profiles import ids_default_profile, lookup_profile
+        from _lumascope.modules.scope_capabilities import ScopeCapabilities
+
+        for profile in (lookup_profile('NoSuchCamera'), ids_default_profile('U3-NoSuch')):
+            assert (profile.sensor, profile.shutter) == (None, None), profile.model_name
+
+        scope = build_scope(simulate=True)
+        scope._camera_driver.profile = lookup_profile('NoSuchCamera')
+        caps = ScopeCapabilities.from_drivers(
+            motion=scope._motion_driver,
+            led=scope._led_driver,
+            camera=scope._camera_driver,
+            channel_identity=scope.channel_identity,
+            scope_models=scope.scope_models,
+            timing_record=None,
+        )
+        assert (caps.camera_sensor, caps.camera_shutter) == (None, None)
+
+    def test_with_no_camera_the_datasheet_facts_are_unknown(self):
+        from _lumascope.modules.channel_record import UNRESOLVED
+        from _lumascope.modules.scope_capabilities import ScopeCapabilities
+
+        caps = ScopeCapabilities.from_drivers(
+            motion=NullMotionBoard(),
+            led=NullLEDBoard(),
+            camera=None,
+            channel_identity=UNRESOLVED,
+            scope_models={},
+            timing_record=None,
+        )
+        assert (caps.camera_sensor, caps.camera_shutter, caps.camera_sdk_version) == (
+            None,
+            None,
+            None,
+        )
+
+    def test_ls850t_capabilities_has_turret(self):
+        from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
+        from _lumascope.modules.scope_capabilities import ScopeCapabilities
+
+        scope = build_scope(simulate=True)
+        scope._motion_driver = SimulatedMotorBoard(
+            motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, model='LS850T'
+        )
+        scope.capabilities = ScopeCapabilities.from_drivers(
+            motion=scope._motion_driver,
+            led=scope._led_driver,
+            camera=scope._camera_driver,
+            channel_identity=scope.channel_identity,
+            scope_models=scope.scope_models,
+            timing_record=None,
+        )
+        assert scope.capabilities.axes == ('X', 'Y', 'Z', 'T')
+        assert scope.capabilities.has_turret is True
+        assert scope.capabilities.has_xy_stage is True
+
+    def test_z_only_sim_capabilities(self):
+        """LS820 / LVC LS620-style Z-only scope."""
+        from _lumascope.modules.scope_capabilities import ScopeCapabilities
+
+        scope = build_scope(simulate=True)
+        scope._motion_driver.detect_present_axes = lambda: ['Z']
+        scope.capabilities = ScopeCapabilities.from_drivers(
+            motion=scope._motion_driver,
+            led=scope._led_driver,
+            camera=scope._camera_driver,
+            channel_identity=scope.channel_identity,
+            scope_models=scope.scope_models,
+            timing_record=None,
+        )
+        assert scope.capabilities.axes == ('Z',)
+        assert scope.capabilities.has_focus is True
+        assert scope.capabilities.has_xy_stage is False
+        assert scope.capabilities.has_turret is False
+
+    def test_null_motor_capabilities_empty_axes(self):
+        from _lumascope.modules.channel_record import UNRESOLVED
+        from _lumascope.modules.scope_capabilities import ScopeCapabilities
+
+        caps = ScopeCapabilities.from_drivers(
+            motion=NullMotionBoard(),
+            led=NullLEDBoard(),
+            camera=None,
+            channel_identity=UNRESOLVED,
+            scope_models={},
+            timing_record=None,
+        )
+        assert caps.axes == ()
+        assert caps.has_focus is False
+        assert caps.has_xy_stage is False
+        assert caps.has_turret is False
+
+    def test_a_scope_without_its_led_board_reports_no_channels_or_cap(self):
+        """The null board's stand-in table is not the scope's: a scope that
+        came up without its LED board reports no channels and no cap."""
+        from _lumascope.modules.channel_record import UNRESOLVED
+        from _lumascope.modules.scope_capabilities import ScopeCapabilities
+
+        caps = ScopeCapabilities.from_drivers(
+            motion=NullMotionBoard(),
+            led=NullLEDBoard(),
+            camera=None,
+            channel_identity=UNRESOLVED,
+            scope_models={},
+            timing_record=None,
+        )
+        assert caps.led_addresses is None
+        assert caps.max_led_ma is None
+
+    def test_four_channel_led_capabilities(self):
+        """An FX2-style 4-channel LED driver propagates through."""
+        from _lumascope.modules.channel_record import (
+            load_scope_models,
+            release_channels,
+            resolve_channel_identity,
+        )
+        from _lumascope.modules.scope_capabilities import ScopeCapabilities
+        from tests.scope_fakes import refuse_a_report
+
+        class FourChannelLED(SimulatedLEDBoard):
+            def available_channels(self):
+                return (0, 1, 2, 3)
+
+        caps = ScopeCapabilities.from_drivers(
+            motion=NullMotionBoard(),
+            led=FourChannelLED(),
+            camera=None,
+            channel_identity=resolve_channel_identity(
+                board_block=None,
+                board_config_read_ok=True,
+                motor_model=None,
+                configured_model='LS620',
+                models=load_scope_models(),
+                catalog=release_channels(),
+                report=refuse_a_report,
+            ),
+            scope_models=load_scope_models(),
+            timing_record=None,
+        )
+        assert caps.led_addresses == (0, 1, 2, 3)
+        assert set(caps.led_channels) == {LED0, LED1, LED2, 'BF'}
+
+    def test_capabilities_is_frozen(self):
+        """The dataclass is frozen -- any attempt to mutate a field
+        raises FrozenInstanceError. This enforces the "snapshot" contract."""
+        import dataclasses
+
+        scope = build_scope(simulate=True)
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            scope.capabilities.axes = ('X',)  # type: ignore[misc]
+
+    def test_motor_connected_stays_live_not_in_capabilities(self):
+        """Runtime connection state must NOT be a field on capabilities --
+        it needs to reflect disconnects at runtime, which a frozen
+        snapshot can't do. Lumascope.motor_connected / led_connected
+        remain live properties."""
+        scope = build_scope(simulate=True)
+        from _lumascope.modules.scope_capabilities import ScopeCapabilities
+
+        cap_fields = {f.name for f in dataclasses_fields(ScopeCapabilities)}
+        assert 'motor_connected' not in cap_fields
+        assert 'led_connected' not in cap_fields
+        assert 'camera_connected' not in cap_fields
+        # Runtime properties still work as they did
+        assert isinstance(scope.motor_connected, bool)
+        assert isinstance(scope.led_connected, bool)
+
+
+def dataclasses_fields(cls):
+    """Helper -- imported late to keep the imports tidy."""
+    import dataclasses as _dc
+
+    return _dc.fields(cls)

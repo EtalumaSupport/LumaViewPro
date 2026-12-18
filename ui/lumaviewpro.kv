@@ -1,0 +1,4558 @@
+#:kivy 2.1.0
+#:import live_work _lumascope.modules.live_work
+#:import build_file _lumascope.lib.build_files.build_file
+#:import Video _lumascope.modules.post_processing_api.Video
+#:import JPG_QUALITY_RANGE _lumascope.modules.settings_paths.JPG_QUALITY_RANGE
+#:import STIM_FREQUENCY_HZ_RANGE _lumascope.modules.settings_paths.STIM_FREQUENCY_HZ_RANGE
+#:import STIM_PULSE_WIDTH_MS_RANGE _lumascope.modules.settings_paths.STIM_PULSE_WIDTH_MS_RANGE
+#:import STIM_PULSE_COUNT_RANGE _lumascope.modules.settings_paths.STIM_PULSE_COUNT_RANGE
+#:import COMPOSITE_THRESHOLD_RANGE _lumascope.modules.settings_paths.COMPOSITE_THRESHOLD_RANGE
+#:import SUM_COUNT_RANGE _lumascope.modules.finite_number.SUM_COUNT_RANGE
+# The share of its row that a button or box alone in that row takes, centred.
+#:set NARROW_WIDTH 0.6
+# The label column of a channel slider row (illumination, stimulation, camera, video).
+#:set SLIDER_LABEL_WIDTH '70dp'
+
+#-------------------------------------------------------------------------------
+# MIT License
+#
+# Copyright (c) 2024 Etaluma, Inc.
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+#-------------------------------------------------------------------------------
+
+#-------------------------------------------------------------------------------
+# This open source software was developed for use with Etaluma microscopes.
+#
+# AUTHORS:
+# Kevin Peter Hickerson, The Earthineering Company
+# Anna Iwaniec Hickerson, Keck Graduate Institute
+# Gerard Decker, The Earthineering Company
+#-------------------------------------------------------------------------------
+
+# -----------------------
+# GLOBAL WIDGET STYLES
+# -----------------------
+# Rounded button -- use in place of Button for text buttons. Kivy draws a
+# label's texture at its full width, centred, with no clipping, so a text
+# wider than its button runs over the edges; text_size wraps it inside the
+# button instead, and halign must be stated because a given text_size
+# otherwise renders flush left. The same for the toggle below.
+<RoundedButton>:
+    text_size: self.width - dp(12), None
+    halign: 'center'
+    valign: 'middle'
+    background_normal: ''
+    background_down: ''
+    background_color: 0, 0, 0, 0
+    canvas.before:
+        Color:
+            rgba: (0.45, 0.48, 0.52, 1) if self.hovered and self.state == 'normal' else (0.35, 0.38, 0.42, 1) if self.state == 'normal' else (0.25, 0.28, 0.32, 1)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(6)]
+
+# Rounded toggle button -- use in place of ToggleButton for text toggle buttons
+<RoundedToggleButton>:
+    text_size: self.width - dp(12), None
+    halign: 'center'
+    valign: 'middle'
+    background_normal: ''
+    background_down: ''
+    background_color: 0, 0, 0, 0
+    canvas.before:
+        Color:
+            rgba: (0.45, 0.48, 0.52, 1) if self.hovered and self.state == 'normal' else (0.35, 0.38, 0.42, 1) if self.state == 'normal' else (0.2, 0.55, 0.82, 1)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(6)]
+
+# Icon buttons -- use in place of Button / ToggleButton for a button drawn as
+# an image. A disabled Kivy button draws background_disabled_*, whose default
+# is a plain grey square, so a locked icon would vanish; these keep the icon
+# and dim it instead. icon_tint colours the image (the LED toggle lights in
+# its channel's colour); the dim is applied on top of it.
+<IconButton@Button>:
+    icon_tint: 1, 1, 1, 1
+    background_disabled_normal: self.background_normal
+    background_disabled_down: self.background_down
+    background_color: self.icon_tint[0], self.icon_tint[1], self.icon_tint[2], (0.3 if self.disabled else 1)
+
+<IconToggleButton@ToggleButton>:
+    icon_tint: 1, 1, 1, 1
+    background_disabled_normal: self.background_normal
+    background_disabled_down: self.background_down
+    background_color: self.icon_tint[0], self.icon_tint[1], self.icon_tint[2], (0.3 if self.disabled else 1)
+
+# Fix checkbox visibility on macOS Metal backend (#466). A disabled checkbox
+# draws background_*_disabled_*, Kivy's own atlas images, which show as
+# nothing on the panels, so a locked checkbox or radio vanished; it keeps
+# these images instead, dimmed as a locked icon button is.
+<CheckBox>:
+    background_checkbox_normal: build_file('data/icons/checkbox_off.png')
+    background_checkbox_down: build_file('data/icons/checkbox_on.png')
+    background_radio_normal: build_file('data/icons/radio_off.png')
+    background_radio_down: build_file('data/icons/radio_on.png')
+    background_checkbox_disabled_normal: build_file('data/icons/checkbox_off.png')
+    background_checkbox_disabled_down: build_file('data/icons/checkbox_on.png')
+    background_radio_disabled_normal: build_file('data/icons/radio_off.png')
+    background_radio_disabled_down: build_file('data/icons/radio_on.png')
+    color: (1, 1, 1, 0.3) if self.disabled else (1, 1, 1, 1)
+
+# Rounded style for file/folder chooser buttons (extend Button in Python)
+<FileChooseBTN>:
+    background_normal: ''
+    background_down: ''
+    background_color: 0, 0, 0, 0
+    canvas.before:
+        Color:
+            rgba: (0.45, 0.48, 0.52, 1) if self.hovered and self.state == 'normal' else (0.35, 0.38, 0.42, 1) if self.state == 'normal' else (0.25, 0.28, 0.32, 1)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(6)]
+
+<FileSaveBTN>:
+    background_normal: ''
+    background_down: ''
+    background_color: 0, 0, 0, 0
+    canvas.before:
+        Color:
+            rgba: (0.45, 0.48, 0.52, 1) if self.hovered and self.state == 'normal' else (0.35, 0.38, 0.42, 1) if self.state == 'normal' else (0.25, 0.28, 0.32, 1)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(6)]
+
+<FolderChooseBTN>:
+    background_normal: ''
+    background_down: ''
+    background_color: 0, 0, 0, 0
+    canvas.before:
+        Color:
+            rgba: (0.20, 0.22, 0.25, 1) if self.disabled else (0.45, 0.48, 0.52, 1) if self.hovered and self.state == 'normal' else (0.35, 0.38, 0.42, 1) if self.state == 'normal' else (0.25, 0.28, 0.32, 1)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(6)]
+
+# Rounded Spinner (dropdown) -- darker than buttons with a separator line
+<Spinner>:
+    background_normal: ''
+    background_down: ''
+    background_color: 0, 0, 0, 0
+    # The arrow below is painted into the widget's own right edge, so the text
+    # has to be kept out of that gutter -- Kivy draws a Label's texture at full
+    # texture_size centred on the widget, with no clipping, so an over-wide
+    # selection otherwise spills past both edges and straight over the arrow.
+    # All four properties are load-bearing together: text_size alone wraps onto
+    # a second line in a single-line-high box; shorten does nothing unless
+    # text_size[0] is set; and halign must be stated because once text_size is
+    # given the texture is that wide and the default 'auto' renders flush left,
+    # which would shift every short selection ('TIFF', 'mp4', '1x1') sideways.
+    # The reserve is twice the dp(20) gutter because the texture is centred.
+    text_size: self.width - dp(44), None
+    shorten: True
+    shorten_from: 'right'
+    halign: 'center'
+    valign: 'middle'
+    canvas.before:
+        Color:
+            rgba: (0.22, 0.24, 0.28, 1) if self.state == 'normal' else (0.18, 0.20, 0.24, 1)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(6)]
+        # Down arrow indicator on right edge
+        Color:
+            rgba: 0.6, 0.63, 0.67, 1
+        Triangle:
+            points: [self.right - dp(20), self.center_y + dp(3), self.right - dp(10), self.center_y + dp(3), self.right - dp(15), self.center_y - dp(3)]
+
+# -----------------------
+# HOMING BANNER
+# -----------------------
+# A turning arc beside the words, on a dark rounded backing. Neither a
+# Label nor a BoxLayout takes touches, so the banner blocks nothing.
+<HomingBanner>:
+    orientation: 'horizontal'
+    size_hint: None, None
+    size: self.minimum_width, dp(84)
+    padding: dp(28), dp(18)
+    spacing: dp(18)
+    canvas.before:
+        Color:
+            rgba: 0.08, 0.08, 0.08, 0.85
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(12)]
+    Widget:
+        size_hint: None, None
+        size: dp(36), dp(36)
+        pos_hint: {'center_y': 0.5}
+        canvas:
+            Color:
+                rgba: 0.18, 0.66, 0.85, 1
+            Line:
+                width: dp(3)
+                circle: (self.center_x, self.center_y, dp(15), root.angle, root.angle + 270)
+    Label:
+        text: 'System Homing...'
+        font_size: '28sp'
+        bold: True
+        size_hint: None, None
+        size: self.texture_size
+        pos_hint: {'center_y': 0.5}
+
+# -----------------------
+# MAIN DISPLAY
+# -----------------------
+<MainDisplay>:
+    id: maindisplay_id
+
+    # Primary Display of Camera Results
+    ShaderViewer:
+        id: viewer_id
+        pos: 0, root.status_line_height
+        size_hint: None, None
+        size: root.width, root.height - root.status_line_height
+        auto_bring_to_front: False
+        do_rotation: False
+        do_translation: True
+
+    # The status line: the live readouts, along the bottom below the live
+    # view and the panels, so it covers no image. Roboto, the default font, draws
+    # every digit at one width, so a readout's changing digits move nothing.
+    # Left-aligned, so a change in the length of what follows moves nothing
+    # before it.
+    Label:
+        id: status_line_id
+        text: viewer_id.status_text
+        size_hint: None, None
+        size: root.width, root.status_line_height
+        pos: 0, 0
+        font_size: '13sp'
+        padding: dp(8), 0
+        halign: 'left'
+        valign: 'middle'
+        text_size: self.size
+        canvas.before:
+            Color:
+                rgba: 0.13, 0.13, 0.13, 1
+            Rectangle:
+                pos: self.pos
+                size: self.size
+
+    # Says a home holds the scope, over the middle of the window; hidden
+    # otherwise. pos_hint, not center: the layout re-centres it whenever its
+    # size changes, where a bound center is applied once, before the label
+    # has measured its text, and the box then grows from that left edge.
+    HomingBanner:
+        id: homing_banner_id
+        active: app.live_work.has(live_work.WorkKind.HOME)
+        opacity: 1 if self.active else 0
+        pos_hint: {'center_x': 0.5, 'center_y': 0.5}
+
+	MotionSettings:
+        id: motionsettings_id
+        size_hint: None, None
+        size: self.settings_width, root.height - root.status_line_height
+        # Open by default -- per Eric 2026-04-17. Toggle button state
+        # starts 'down' to match (kept in sync via motion_settings.py).
+        pos: 0, root.status_line_height
+
+    ImageSettings:
+        id: imagesettings_id
+        size_hint: None, None
+        size: self.settings_width, root.height - root.status_line_height
+        # Open by default -- see MotionSettings note above.
+        pos: root.width-self.settings_width, root.status_line_height
+
+
+    # Camera Controls
+    # ------------------------------
+    # Shown while the mouse moves, hidden once it rests (MainDisplay.toolbar_shown).
+    BoxLayout:
+        id: toolbar_id
+        orientation: 'horizontal'
+        padding: '5dp'
+        spacing: '5dp'
+        size_hint: None, None
+        size: self.minimum_width, self.minimum_height
+        pos: (root.width - self.width)/2, root.status_line_height
+
+		IconButton:
+			id: open_last_save_folder
+			# Read-only folder open: intentionally stays live during a protocol
+			# so the operator can reach saved files mid-run.
+			tooltip_text: 'Open Last Save Folder'
+            border: 0, 0, 0, 0
+            background_normal: build_file('data/icons/photos.png')
+            background_down: build_file('data/icons/photos_down.png')
+            size_hint: None, None
+            size: '40dp', '40dp'
+            on_release: root.open_save_folder_button()
+
+        FolderChooseBTN:
+            id: live_folder_btn
+            disabled: app.lock.controls_locked
+			tooltip_text: 'Set destination folder for image & video files'
+            border: 0, 0, 0, 0
+            size_hint: None, None
+            size: '40dp', '40dp'
+            on_release: self.choose('live_folder')
+            # FolderChooseBTN's rounded-rect canvas.before replaces the Button
+            # background, so a background_normal icon never renders -- draw the
+            # folder icon here, and dim it while the button is disabled
+            # mid-protocol so it reads as greyed-out (the rounded rect dims too).
+            canvas.after:
+                Color:
+                    rgba: (1, 1, 1, 0.3) if self.disabled else (1, 1, 1, 1)
+                Rectangle:
+                    source: build_file('data/icons/folder.png')
+                    pos: self.pos
+                    size: self.size
+
+        IconToggleButton:
+            id: live_btn
+			# A freeze is the display's alone, so it stays live during a run.
+			tooltip_text: 'Freeze live image'
+            border: 0, 0, 0, 0
+            background_normal: build_file('data/icons/pause.png') # Press to Pause Live Stream
+            background_down: build_file('data/icons/play.png') # Press to Play Live Stream
+            size_hint: None, None
+            size: '40dp', '40dp'
+            state: 'normal'
+            on_press: root.cam_toggle()
+
+        IconButton:
+            id: capture_btn
+            disabled: app.lock.controls_locked
+			tooltip_text: 'Snap live image'
+            border: 0, 0, 0, 0
+            background_normal: build_file('data/icons/capture.png') # Press to Capture Image
+            background_down: build_file('data/icons/capture_down.png')
+            size_hint: None, None
+            size: '40dp', '40dp'
+            on_release: root.live_capture()
+
+        IconToggleButton:
+            id: composite_btn
+            disabled: root.composite_held or root.composite_pending
+			tooltip_text: 'Acquire composite fluorescence image for channels set to acquire\nincluding either bright field or phase contrast'
+            border: 0, 0, 0, 0
+            background_normal: build_file('data/icons/composite.png') # Press to Capture Composite Image
+            background_down: build_file('data/icons/composite_down.png')
+            size_hint: None, None
+            size: '40dp', '40dp'
+            on_release: root.composite_capture()
+
+        IconToggleButton:
+            id: record_btn
+            disabled: app.lock.run_lockout
+			tooltip_text: 'Record live image stream as an mp4 video or as individual frames\n(time limit set in Advanced Settings)'
+            border: 0, 0, 0, 0
+            background_normal: build_file('data/icons/record.png') # Press to Record Live Stream
+            background_down: build_file('data/icons/stop.png') # Press to Stop Recording
+            size_hint: None, None
+            size: '40dp', '40dp'
+            on_release: root.record_button()
+
+        IconButton:
+            id: fit_btn
+			tooltip_text: 'Fit live image to window'
+            border: 0, 0, 0, 0
+            background_normal: build_file('data/icons/fit.png') # Press to Fit Image to Window
+            background_down: build_file('data/icons/fit_down.png')
+            size_hint: None, None
+            size: '40dp', '40dp'
+            on_release: root.fit_image()
+
+        IconButton:
+            id: one2one_btn
+			tooltip_text: 'Show live image as\n1 camera pixel to 1 screen pixel'
+            border: 0, 0, 0, 0
+            background_normal: build_file('data/icons/one2one.png') # Press to Scale Image Pixels 1:1 with Screen
+            background_down: build_file('data/icons/one2one_down.png')
+            size_hint: None, None
+            size: '40dp', '40dp'
+            on_release: root.one2one_image()
+
+        # The red STOP: halts the stage and ends whatever is driving it,
+        # through the API's one stop. The last of the camera row, an icon's
+        # width (40 dp) past the others, so it reads apart from them and a
+        # press meant for 1:1 lands on nothing. The row is centred and sized
+        # to its buttons (445 dp); in a window too narrow for that between
+        # the two side panels, its ends draw over the panels' edges, since it
+        # is declared after them. Declared after the homing banner too, so
+        # nothing draws over it. Never locked: it is the control a run, a
+        # home or a recording leaves live. Shown only on a scope with a
+        # motorised axis: with the row, and on its own while lit, when the
+        # rest of the row hides. A stop-sign octagon, flat side up.
+        Widget:
+            size_hint: None, None
+            size: '30dp', '40dp'
+
+        Button:
+            id: stop_button_id
+            text: 'STOP'
+            bold: True
+            font_size: '11sp'
+            color: 1, 1, 1, 1
+            background_normal: ''
+            background_down: ''
+            background_color: 0, 0, 0, 0
+            size_hint: None, None
+            size: '40dp', '40dp'
+            # Shown on every scope, a scope with no motors too: a press ends
+            # a run or a recording wherever one can run.
+            opacity: 1 if root.toolbar_shown or root.something_to_stop else 0
+            # Grayed while the Session says a press has nothing to stop;
+            # never pressable where it is not shown.
+            disabled: not root.something_to_stop
+            on_press: root.stop_the_stage()
+            canvas.before:
+                Color:
+                    rgba: (0.45, 0.45, 0.45, 1) if self.disabled else ((0.85, 0.1, 0.1, 1) if self.state == 'normal' else (0.6, 0.05, 0.05, 1))
+                Ellipse:
+                    pos: self.pos
+                    size: self.size
+                    segments: 8
+                    angle_start: 22.5
+                    angle_end: 382.5
+                Color:
+                    rgba: 1, 1, 1, 1
+                Line:
+                    width: dp(1.2)
+                    ellipse: (self.x + dp(2), self.y + dp(2), self.width - dp(4), self.height - dp(4), 22.5, 382.5, 8)
+
+    # Says a client has control of the scope, at the top of the live view,
+    # with the way to take it back. Declared after the side panels, as the
+    # STOP is, so nothing draws over it; hidden by disabled as well as
+    # opacity, since a transparent button still takes touches.
+    BoxLayout:
+        id: remote_control_banner_id
+        orientation: 'horizontal'
+        size_hint: None, None
+        size: self.minimum_width, dp(48)
+        padding: dp(16), dp(6)
+        spacing: dp(16)
+        pos_hint: {'center_x': 0.5, 'top': 1}
+        opacity: 1 if app.control is not None else 0
+        disabled: app.control is None
+        canvas.before:
+            Color:
+                rgba: 0.08, 0.08, 0.08, 0.85
+            RoundedRectangle:
+                pos: self.pos
+                size: self.size
+                radius: [dp(8)]
+        Label:
+            text: ('Under remote control: ' + app.control.name) if app.control is not None else ''
+            color: 1, 1, 1, 1
+            size_hint: None, 1
+            width: self.texture_size[0]
+        Button:
+            id: take_back_control_btn
+            text: 'Take back control'
+            size_hint: None, 1
+            width: self.texture_size[0] + dp(24)
+            on_release: root.take_back_control()
+
+
+
+# ShaderViewer - Shaded Live Camera view
+# ------------------------------------------
+<ShaderViewer>:
+    ScopeDisplay:
+        id: scope_display_id
+        size_hint: None, None
+        size: root.width, root.height
+		fit_mode: 'contain'
+		on_touch_down: self.touch(args[0], args[1]) # 0 is Widget, 1 is MotionEvent
+        canvas.before:
+            Color:
+                rgba: 0.15, 0.15, 0.15, 1
+            Rectangle:
+                pos: self.pos
+                size: self.size
+
+<AccordionItemXyStageControl>:
+	title: 'XY Stage Control'
+	log_group: 'SETTINGS_SECTION'
+	log_item: 'XY_STAGE'
+	XYStageControl:
+		id: xy_stagecontrol_id
+
+
+
+# MotionSettings - view and control motion control Board
+# ------------------------------------------
+<MotionSettings>:
+    orientation: 'horizontal'
+
+	Accordion:
+		orientation: 'vertical'
+		id: motionsettings_accordion_id
+		# No lock here: a disabled ancestor swallows touches before its
+		# children see them, which strands every run/stop toggle mid-run.
+		# The lock lives on the interior containers; the stop toggles
+		# (run buttons, autofocus, z-stack acquire) deliberately escape it.
+
+        # MICROSCOPE SETTINGS
+        LoggedAccordionItem:
+            id: motionsettings_microscope_accordion_id
+            log_group: 'SETTINGS_SECTION'
+            log_item: 'MICROSCOPE'
+            title: 'Microscope Settings'
+            collapse: False
+			on_collapse: root.accordion_collapse()
+            MicroscopeSettings:
+                id: microscope_settings_id
+
+        # FOCUS SETTINGS
+		LoggedAccordionItem:
+			id: objective_control_accordion_id
+			log_group: 'SETTINGS_SECTION'
+			log_item: 'OBJECTIVE'
+			title: 'Objective Control'
+			on_collapse: root.accordion_collapse()
+			VerticalControl:
+				id: verticalcontrol_id
+
+        # PROTOCOL SETTINGS
+		LoggedAccordionItem:
+			title: 'Protocol'
+			id: motionsettings_protocol_accordion_id
+			log_group: 'SETTINGS_SECTION'
+			log_item: 'PROTOCOL'
+			on_collapse: root.accordion_collapse()
+			ProtocolSettings:
+                id: protocol_settings_id
+
+		# POST PROCESSING
+		LoggedAccordionItem:
+			id: motionsettings_postprocessing_accordion_id
+			log_group: 'SETTINGS_SECTION'
+			log_item: 'POST_PROCESSING'
+			title: 'Post Processing'
+			on_collapse: root.accordion_collapse()
+			PostProcessingAccordion:
+                id: post_processing_id
+
+    RelativeLayout:
+        size_hint: None, None
+        width: dp(30)
+        height: dp(120)
+        pos_hint: {'center_y': 0.5}
+        ToggleButton:
+            id: toggle_motionsettings
+            size_hint: 1, 1
+            # Start 'down' so the sidebar opens by default and the
+            # arrow icon points inward (closed-state direction).
+            state: 'down'
+            background_normal: ''
+            background_down: ''
+            background_color: 0, 0, 0, 0
+            on_press: root.toggle_settings()
+            Image:
+                source: build_file('data/icons/right_arrow_right_arc.png') if toggle_motionsettings.state == 'normal' else build_file('data/icons/left_arrow_right_arc.png')
+                size_hint: None, None
+                size: dp(30), dp(60)
+                center_y: toggle_motionsettings.center_y
+                right: toggle_motionsettings.right
+
+<VerticalControl>:
+	orientation: 'vertical'
+	padding: '5dp'
+    spacing: '5dp'
+
+    canvas:
+        Color:
+            rgba: 0.1, 0.1, 0.1, 0.7
+		Rectangle:
+			size: self.size
+			pos: self.pos
+	# The panel scrolls when its controls are taller than the open drawer,
+	# as the other drawers do; every child declares its own height.
+	ModSliderAwareScrollView:
+		scroll_type: ['bars']
+		do_scroll_x: False
+		pos_hint: {'top': 1.0}
+		BoxLayout:
+			orientation: 'vertical'
+			size_hint_y: None
+			height: self.minimum_height
+			spacing: '5dp'
+			Label:
+				id: adjust_focus_label
+				text:'Adjust Focus'
+				font_size: '16sp'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: not self.visible
+				visible: True
+				spacing: '5dp'
+				color: [51/255, 181/255, 229/255, 1]
+
+			BoxLayout:
+				id: focus_block
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '170dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: (not self.visible) or app.lock.controls_locked
+				visible: True
+
+				BoxLayout:
+				    orientation: 'vertical'
+				    size_hint_x: None
+				    width: '40dp'
+				    spacing: '5dp'
+
+				    Label:
+				    IconButton:
+				        id: fast_up
+						tooltip_text: 'Coarse Up'
+						border: 0, 0, 0, 0
+				        size_hint: None, None
+				        size: '30dp', '40dp'
+						background_normal: build_file('data/icons/UU_normal.png')
+						background_down: build_file('data/icons/UU_down.png')
+						on_release: root.coarse_up()
+				    IconButton:
+				        id: slow_up
+						tooltip_text: 'Fine Up'
+						border: 0, 0, 0, 0
+				        size_hint: None, None
+				        size: '30dp', '30dp'
+						background_normal: build_file('data/icons/U_normal.png')
+						background_down: build_file('data/icons/U_down.png')
+						on_release: root.fine_up()
+				    IconButton:
+				        id: slow_down
+						tooltip_text: 'Fine Down'
+						border: 0, 0, 0, 0
+				        size_hint: None, None
+				        size: '30dp', '30dp'
+						background_normal: build_file('data/icons/D_normal.png')
+						background_down: build_file('data/icons/D_down.png')
+						on_release: root.fine_down()
+				    IconButton:
+				        id: fast_down
+						tooltip_text: 'Coarse Down'
+						border: 0, 0, 0, 0
+				        size_hint: None, None
+				        size: '30dp', '40dp'
+						background_normal: build_file('data/icons/DD_normal.png')
+						background_down: build_file('data/icons/DD_down.png')
+						on_release: root.coarse_down()
+				    Label:
+
+				BoxLayout:
+					orientation: 'vertical'
+					size_hint_x: None
+					width: '40dp'
+					Label:
+						size_hint_y: None
+						height: '15dp'
+				    ModSlider:
+				        id: obj_position
+				        orientation: 'vertical'
+				        # A placeholder: show_z_travel spans the scope's Z travel at bring-up.
+				        min: 0.
+				        max: 14000.
+				        value: 0.
+						step: 0.1
+				        cursor_size: '30dp','40dp'
+				        cursor_image: build_file('data/icons/objective.png')
+				        cursor_disabled_image: build_file('data/icons/objective.png')
+				        value_track: True
+				        value_track_color: 51/255, 181/255, 229/255, 1
+				        value_track_width: '5dp'
+						on_release: root.set_position(self.value)
+					Label:
+						size_hint_y: None
+						height: '15dp'
+
+				BoxLayout:
+				    orientation: 'vertical'
+				    padding: '5dp'
+					spacing: '5dp'
+
+				    Label:
+				        size_hint_y: None
+				        height: '20dp'
+						halign: 'center'
+				        font_size: '12sp'
+				        text: 'Z-Position (um)'
+
+				    CommitInput:
+						id: z_position_id
+						size_hint_x: NARROW_WIDTH
+						pos_hint: {'center_x': 0.5}
+		            	multiline: False
+				        size_hint_y: None
+				        height: '30dp'
+				        font_size: '12sp'
+						halign: 'center'
+		            	input_filter: 'float'
+				        text: ''
+						on_commit: root.set_position_text(self.text)
+
+					BoxLayout:
+						orientation:'horizontal'
+						padding: '0dp'
+						spacing: '5dp'
+
+						RoundedButton:
+							id: home_id
+							tooltip_text: 'Lower focus completely'
+							size_hint_y: None
+							height: '30dp'
+							font_size: '12sp'
+							text: 'Home'
+							on_release: root.home()
+						RoundedButton:
+							text: 'Set Z'
+							tooltip_text: 'Store this Z;\none stored Z is shared\nby every channel'
+							size_hint_y: None
+							height: '30dp'
+							font_size: '12sp'
+							on_release: root.set_bookmark()
+						RoundedButton:
+							text: 'Set All Z'
+							tooltip_text: 'Store Z-value\nfor all channels'
+							size_hint_y: None
+							height: '30dp'
+							font_size: '12sp'
+							on_release: root.set_all_bookmarks()
+					RoundedButton:
+						text: 'Go to Set Z'
+						tooltip_text: 'Go to stored Z-value'
+						size_hint_y: None
+						height: '30dp'
+						font_size: '12sp'
+						on_release: root.goto_bookmark()
+
+			# Outside the locked focus box: each toggle is also its own run's
+			# ABORT (second click) and must stay clickable during that run. It
+			# locks only while something else holds the scope, the other
+			# focus button's run among them.
+			BoxLayout:
+				id: focus_runs_box
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: not self.visible
+				visible: True
+				spacing: '5dp'
+
+				RoundedToggleButton:
+					id: autofocus_id
+					tooltip_text: 'Autofocus live image, make sure objective is set correctly and the starting focus is within a reasonable range of the true focus'
+					font_size: '12sp'
+					text: 'Autofocus'
+					disabled: (not self.visible) or root.autofocus_held or root.autofocus_pending
+					visible: True
+					on_release: root.run_autofocus_from_ui()
+				RoundedToggleButton:
+					id: find_focus_id
+					tooltip_text: "Find focus from the stage floor up\nto the objective's safe height,\nthen autofocus there"
+					font_size: '12sp'
+					text: 'Find Focus'
+					disabled: (not self.visible) or root.find_focus_held or root.find_focus_pending
+					visible: True
+					on_release: root.find_focus_from_ui()
+
+			Label:
+				text:'Turret Selection'
+				id: turret_selection_label
+				font_size: '16sp'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: not self.visible
+				spacing: '5dp'
+				color: [51/255, 181/255, 229/255, 1]
+				visible: True
+
+			# Each slot button names the objective assigned to it, wrapping a
+			# catalogue name to two lines at 12 sp ('40x' over 'w/collar').
+			BoxLayout:
+				orientation: 'horizontal'
+				id: turret_btn_box
+				size_hint_y: None
+				height: '44dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: (not self.visible) or app.lock.controls_locked
+				visible: True
+				spacing: '5dp'
+
+				RoundedToggleButton:
+					id: turret_pos_1_btn
+					text: '< 1 >'
+					font_size: '12sp'
+					tooltip_text: 'Select turret position 1'
+		            on_release: root.turret_gesture(1)
+				RoundedToggleButton:
+					id: turret_pos_2_btn
+					text: '< 2 >'
+					font_size: '12sp'
+					tooltip_text: 'Select turret position 2'
+		            on_release: root.turret_gesture(2)
+				RoundedToggleButton:
+					id: turret_pos_3_btn
+					text: '< 3 >'
+					font_size: '12sp'
+					tooltip_text: 'Select turret position 3'
+		            on_release: root.turret_gesture(3)
+				RoundedToggleButton:
+					id: turret_pos_4_btn
+					text: '< 4 >'
+					font_size: '12sp'
+					tooltip_text: 'Select turret position 4'
+		            on_release: root.turret_gesture(4)
+
+			BoxLayout:
+				orientation: 'horizontal'
+				id: turret_objective_btn_box
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: (not self.visible) or app.lock.controls_locked
+				visible: True
+				spacing: '5dp'
+				# A horizontal row ignores center_x, so its padding centres the button.
+				padding: [self.width * (1 - NARROW_WIDTH) / 2, 0]
+				RoundedButton:
+					id: reset_turret_objective_btn
+					text: 'Reset Turret Objective'
+					font_size: '12sp'
+					on_release: root.reset_turret_objective()
+
+			# Every model: a person asks which objective is in the light path,
+			# on a turret scope about the slot there, assigned or not.
+			BoxLayout:
+				orientation: 'horizontal'
+				id: assign_objective_box
+				size_hint_y: None
+				height: '30dp'
+				disabled: app.lock.controls_locked
+				padding: [self.width * (1 - NARROW_WIDTH) / 2, 0]
+				RoundedButton:
+					id: assign_objective_btn
+					text: 'Assign Objective'
+					font_size: '12sp'
+					on_release: root.assign_objective()
+            
+			ZStack:
+				id: zstack_id
+				opacity: 1 if self.visible else 0
+				disabled: not self.visible
+				visible: True
+
+
+# Z-Stack Settings
+<ZStack>:
+	# As tall as its controls, so the Objective Control panel can scroll it
+	# rather than squeeze it; none when the scope has no focus axis.
+	size_hint_y: None
+	height: zstack_box.height if self.visible else 0
+	BoxLayout:
+		id: zstack_box
+		orientation: 'vertical'
+		size_hint_y: None
+		height: self.minimum_height
+		padding: '5dp'
+	    spacing: '5dp'
+		# Hung from the top, so on a scope with no focus axis, where the
+		# panel is none tall, the hidden (disabled, touch-taking) controls
+		# fall below the panel rather than over Assign Objective above it.
+		pos_hint: {'x': 0.0, 'top': 1.0}
+
+		Label:
+			text:'Acquire Z Stack'
+			tooltip_text: 'Acquire and save Z-stack images'
+			font_size: '16sp'
+	        size_hint_y: None
+	        height: '30dp'
+			spacing: '5dp'
+			color: [51/255, 181/255, 229/255, 1]
+		BoxLayout:
+		    orientation: 'horizontal'
+		    size_hint_y: None
+		    height: '30dp'
+			spacing: '5dp'
+			Label:
+				font_size: '12sp'
+				text: 'Step size (um)'
+			Label:
+				font_size: '12sp'
+				text: 'Range (um)'
+			Label:
+				font_size: '12sp'
+				text: '# of Steps'
+		BoxLayout:
+		    orientation: 'horizontal'
+		    size_hint_y: None
+		    height: '30dp'
+			spacing: '5dp'
+			disabled: app.lock.controls_locked
+
+			CommitInput:
+				id: zstack_stepsize_id
+				on_commit: root.log_step_field('ZSTACK_STEP_SIZE', 'zstack_stepsize_id')
+				tooltip_text: 'Z-stack slice spacing'
+	        	multiline: False
+		        size_hint_y: None
+		        height: '30dp'
+		        font_size: '12sp'
+				halign: 'center'
+	        	input_filter: 'float'
+				text: '0'
+	            on_commit: root.set_steps()
+
+			CommitInput:
+				id: zstack_range_id
+				on_commit: root.log_step_field('ZSTACK_RANGE', 'zstack_range_id')
+				tooltip_text: 'Total stack depth'
+	        	multiline: False
+		        size_hint_y: None
+		        height: '30dp'
+		        font_size: '12sp'
+				halign: 'center'
+	        	input_filter: 'float'
+				text: '0'
+	            on_commit: root.set_steps()
+
+			TextInput:
+				id: zstack_steps_id
+				tooltip_text: 'Resulting number of slices in the stack'
+	        	multiline: False
+		        size_hint_y: None
+		        height: '30dp'
+		        font_size: '12sp'
+				halign: 'center'
+	        	input_filter: 'int'
+				text: '0'
+		        disabled: True
+
+	    PickSpinner:
+			id: zstack_spinner
+			tooltip_text: 'Position to start Z-Stack'
+			sync_height: True
+			size_hint_y: None
+			height: '30dp'
+	        text: 'Z Stack'
+			font_size: '12sp'
+			option_cls: "SpinnerOption0"
+			disabled: app.lock.controls_locked
+			log_name: 'ZSTACK_REFERENCE_POSITION'
+			text_follows_pick: True
+			on_text: root.pick_control('zstack_spinner')
+
+		RoundedToggleButton:
+			id: zstack_aqr_btn
+			size_hint_x: NARROW_WIDTH
+			pos_hint: {'center_x': 0.5}
+			size_hint_y: None
+			height: '30dp'
+			text: 'Acquire'
+			tooltip_text: 'Acquire Z-stack'
+			font_size: '12sp'
+			disabled: root.zstack_held or root.zstack_pending
+			on_release: root.run_zstack_acquire_from_ui()
+
+<XYStageControl>:
+	orientation: 'vertical'
+	padding: '5dp'
+	spacing: '5dp'
+	disabled: app.lock.controls_locked
+
+    canvas:
+        Color:
+            rgba: 0.1, 0.1, 0.1, 0.7
+        Rectangle:
+            size: self.size
+            pos: self.pos
+
+	# The panel scrolls when its controls are taller than the open drawer,
+	# as the other drawers do; every child declares its own height.
+	ModSliderAwareScrollView:
+		scroll_type: ['bars']
+		do_scroll_x: False
+		pos_hint: {'top': 1.0}
+		BoxLayout:
+			orientation: 'vertical'
+			size_hint_y: None
+			height: self.minimum_height
+			spacing: '5dp'
+			# HOME and CALIBRATE STAGE
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp'
+				spacing: '5dp'
+				# A horizontal row ignores center_x, so its padding centres the button.
+				padding: [self.width * (1 - NARROW_WIDTH) / 2, 0]
+
+				# HOME STAGE
+				RoundedButton: 
+					id: home_id
+					tooltip_text: 'Home every axis,\nthen center the stage'
+					font_size: '12sp'
+					text: 'Home Stage'
+					on_release: root.home()
+				# Button: 
+				# 	id: center_id
+				# 	font_size: '12sp'
+				# 	text: 'Center Stage'
+				# 	on_release: root.center()
+				# Button:
+				# 	text: 'Calibrate'
+				# 	font_size: '12sp'
+				# 	on_release: root.calibrate()
+
+			# Two Columns for X and Y Directions
+			BoxLayout:
+				orientation: 'horizontal'
+				spacing: '5dp'
+				size_hint_y: None
+				height: '170dp'
+
+				# X Direction Controls
+				BoxLayout:
+					orientation: 'vertical'
+					spacing: '5dp'
+	
+					Label:
+						size_hint_y: None
+						height: '30dp'
+						font_size: '12sp'
+						text: 'X: (mm)'
+						tooltip_text: 'Current X value'
+
+					# Set and Display X Position	
+					CommitInput:
+						id: x_pos_id
+						multiline: False
+						size_hint_y: None
+						height: '30dp'
+						font_size: '12sp'
+						halign: 'center'
+						input_filter: 'float'
+						text: ''
+						on_commit: root.set_xposition(self.text)
+			
+					# Set X Bookmark
+					RoundedButton:
+						size_hint_y: None
+						height: '30dp'
+						font_size: '12sp'
+						text: 'Set X'
+						tooltip_text: 'Save current X position'
+						on_release: root.set_xbookmark()
+
+					# Goto X Bookmark
+					RoundedButton:
+						size_hint_y: None
+						height: '30dp'
+						font_size: '12sp'
+						text: 'Go to X'
+						tooltip_text: 'Return to saved X position'
+						on_release: root.goto_xbookmark()
+
+					# X-Dir Controls
+					BoxLayout:
+						orientation: 'horizontal'
+						spacing: '5dp'
+						size_hint_y: None
+						height: '30dp'
+
+						IconButton: # COARSE LEFT
+							border: 0, 0, 0, 0
+							size_hint: None, None
+							tooltip_text: 'Coarse Left'
+							size: '30dp', '30dp'
+							background_normal: build_file('data/icons/LL_normal.png')
+							background_down: build_file('data/icons/LL_down.png')
+							on_release: root.coarse_left()
+
+						IconButton: # FINE LEFT
+							id: slow_up
+							tooltip_text: 'Fine Left'
+							border: 0, 0, 0, 0
+							size_hint: None, None
+							size: '25dp', '30dp'
+							background_normal: build_file('data/icons/L_normal.png')
+							background_down: build_file('data/icons/L_down.png')
+							on_release: root.fine_left()
+
+						IconButton: # FINE RIGHT
+							id: slow_down
+							tooltip_text: 'Fine Right'
+							border: 0, 0, 0, 0
+							size_hint: None, None
+							size: '25dp', '30dp'
+							background_normal: build_file('data/icons/R_normal.png')
+							background_down: build_file('data/icons/R_down.png')
+							on_release: root.fine_right()
+			
+						IconButton: # COARSE RIGHT
+							id: fast_down
+							tooltip_text: 'Coarse Right'
+							border: 0, 0, 0, 0
+							size_hint: None, None
+							size: '30dp', '30dp'
+							background_normal: build_file('data/icons/RR_normal.png')
+							background_down: build_file('data/icons/RR_down.png')
+							on_release: root.coarse_right()
+
+				# Y Direction Controls
+				BoxLayout:
+					orientation: 'vertical'
+					spacing: '5dp'
+
+					Label:
+						size_hint_y: None
+						height: '30dp'
+						font_size: '12sp'
+						text: 'Y: (mm)'
+
+					# Set and Display Y Position	
+					CommitInput:
+						id: y_pos_id
+						multiline: False
+						size_hint_y: None
+						height: '30dp'
+						font_size: '12sp'
+						halign: 'center'
+						input_filter: 'float'
+						text: ''
+						on_commit: root.set_yposition(self.text)
+
+					# Set Y Bookmark
+					RoundedButton:
+						size_hint_y: None
+						height: '30dp'
+						font_size: '12sp'
+						text: 'Set Y'
+						tooltip_text: 'Save current Y position'
+						on_release: root.set_ybookmark()
+
+					# Goto Y Bookmark
+					RoundedButton:
+						size_hint_y: None
+						height: '30dp'
+						font_size: '12sp'
+						text: 'Go to Y'
+						tooltip_text: 'Return to saved Y position'
+						on_release: root.goto_ybookmark()
+
+					# Y-Dir Controls
+					BoxLayout:
+						orientation: 'horizontal'
+						spacing: '5dp'
+						size_hint_y: None
+						height: '30dp'
+
+						IconButton: # COARSE FORWARD
+							id: fast_down
+							tooltip_text: 'Coarse upward'
+							border: 0, 0, 0, 0
+							size_hint: None, None
+							size: '30dp', ' 30dp'
+							background_normal: build_file('data/icons/DD_normal.png')
+							background_down: build_file('data/icons/DD_down.png')
+							on_release: root.coarse_back()
+						IconButton: # FINE FORWARD
+							border: 0, 0, 0, 0
+							tooltip_text: 'Fine upward'
+							size_hint: None, None
+							size: '25dp', '30dp'
+							background_normal: build_file('data/icons/D_normal.png')
+							background_down: build_file('data/icons/D_down.png')
+							on_release: root.fine_back()
+						IconButton: # FINE BACK
+							border: 0, 0, 0, 0
+							tooltip_text: 'Fine downward'
+							size_hint: None, None
+							size: '25dp', '30dp'
+							background_normal: build_file('data/icons/U_normal.png')
+							background_down: build_file('data/icons/U_down.png')
+							on_release: root.fine_fwd()
+						IconButton: # COARSE BACK
+							border: 0, 0, 0, 0
+							tooltip_text: 'Coarse downward'
+							size_hint: None, None
+							size: '30dp', '30dp'
+							background_normal: build_file('data/icons/UU_normal.png')
+							background_down: build_file('data/icons/UU_down.png')
+							on_release: root.coarse_fwd()
+
+			# Stage Display
+			FloatLayout:
+				padding: '5dp'
+				size_hint_y: None
+				height: self.width * 2 / 3
+				id: xy_stage_holder_id
+
+
+
+# ProtocolSettings - Settings for Labware within ImageSettings
+# ------------------------------------------
+<ProtocolSettings>:
+    orientation: 'vertical'
+	padding: '5dp'
+	spacing: '5dp'
+
+    canvas:
+        Color:
+            rgba: 0.1, 0.1, 0.1, 0.7
+        Rectangle:
+            size: self.size
+            pos: self.pos
+
+	ModSliderAwareScrollView:
+		scroll_type: ['bars']
+		do_scroll_x: False
+		pos_hint: {'top': 1.0}
+		# ProtocolSettings' root is a FloatLayout: the scroll area must
+		# reserve the footer's height explicitly or the two overlap.
+		size_hint_y: None
+		height: root.height - run_footer_id.height
+		# The whole editing surface locks during any exclusive activity;
+		# the run/stop toggles live OUTSIDE this subtree (footer below)
+		# so their abort clicks survive the lock.
+		disabled: app.lock.controls_locked
+
+		BoxLayout:
+			pos_hint: {'top': 1.0}
+			orientation: 'vertical'
+			size_hint_y: None
+			height: self.minimum_height
+			padding: 0, 0, dp(8), 0
+			spacing: dp(5)
+
+			# Time Settings
+			Label:
+				text: 'Time Settings'
+				tooltip_text: 'Set Interval and Duration for time lapse'
+				font_size: '16sp'
+				size_hint_y: None
+				height: '30dp'
+				spacing: '5dp'
+				color: [51/255, 181/255, 229/255, 1]
+
+			# Capture Period
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp'
+				Label:
+					text: 'Interval'
+					tooltip_text: 'Interval between acquisitions'
+					size_hint_x: None
+					width: '95dp'
+					font_size: '12sp'
+				CommitInput:
+					id: capture_period
+					disabled: app.lock.run_lockout
+					multiline: False
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					padding: ['4dp', (self.height-self.line_height)/2]
+					halign: 'right'
+					input_filter: 'float'
+					text: format(5, '.3g')
+					on_commit: root.update_period()
+				Label:
+					text: 'minutes'
+					size_hint_x: None
+					width: '95dp'
+					font_size: '12sp'
+
+			# Capture Duration
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp'
+				Label:
+					text: 'Duration'
+					tooltip_text: 'Total length of Protocol'
+					size_hint_x: None
+					width: '95dp'
+					font_size: '12sp'
+				CommitInput:
+					id: capture_dur
+					disabled: app.lock.run_lockout
+					multiline: False
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					padding: ['4dp', (self.height-self.line_height)/2]
+					halign: 'right'
+					input_filter: 'float'
+					text: format(48, '.3g')
+					on_commit: root.update_duration()
+				Label:
+					text: 'hours'
+					size_hint_x: None
+					width: '95dp'
+					font_size: '12sp'
+
+			# Select Labware
+			PickSpinner:
+				id: labware_spinner
+				disabled: app.lock.run_lockout
+				tooltip_text: 'Select Labware to be used in the Protocol'
+				sync_height: True
+				visible: True
+				text: ''
+				font_size: '12sp'
+				option_cls: "SpinnerOption0"
+				size_hint_y: None
+				height: '30dp'
+				# #631 cluster: text_autoupdate caused select_labware to double-fire
+				# (logs showed "SELECT LABWARE 96 well microplate" twice). Text is
+				# driven by settings['protocol']['labware']; #634 fix removed the
+				# 'New' KV default that bypassed the empty-text -> settings fallback
+				# in the labware read and crashed first-run before
+				# select_labware() could populate the spinner.
+				log_name: 'LABWARE'
+				text_follows_pick: True
+				on_text: root.select_labware()
+
+
+			# Load and Save Protocol
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp'
+				spacing: '5dp'
+
+				RoundedButton:
+					text: 'New'
+					tooltip_text: 'Create a New Protocol with the existing current Labware, Objective, and Channels set to acquire'
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					disabled: app.lock.run_lockout
+					on_release: root.new_protocol()
+		
+				FileChooseBTN:
+					text: 'Load'
+					tooltip_text: 'Load saved Protocol'
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					disabled: app.lock.run_lockout
+					on_release: self.choose('load_protocol')
+
+				RoundedButton:
+					text: 'Save'
+					tooltip_text: 'Save Protocol'
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					disabled: app.lock.run_lockout
+					on_release: root.save_protocol()
+
+				FileSaveBTN:
+					text: 'Save As'
+					tooltip_text: 'Save Protocol with a new filename'
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					disabled: app.lock.run_lockout
+					on_release: self.choose('saveas_protocol')
+
+			# Protocol size advisory -- shown when the session reports a protocol
+			# large enough to be worth mentioning before it is run. Advisory only:
+			# nothing here refuses or blocks, and the row collapses to zero height
+			# with nothing to say. The height follows the wrapped texture so a long
+			# sentence is not clipped in a narrow panel.
+			BoxLayout:
+				id: protocol_size_advisory_row
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: protocol_size_advisory_label.texture_size[1] + dp(6) if root.protocol_size_advisory_active else 0
+				opacity: 1 if root.protocol_size_advisory_active else 0
+				Label:
+					id: protocol_size_advisory_label
+					text: ''
+					color: 1, 0.6, 0, 1
+					font_size: '11sp'
+					halign: 'left'
+					valign: 'middle'
+					size_hint_y: None
+					text_size: self.width, None
+					height: self.texture_size[1]
+
+			# Stage Display
+			FloatLayout:
+				padding: '5dp'
+				size_hint_y: None
+				height: '128dp'
+				height: self.width * 2 / 3
+				id: protocol_stage_holder_id
+
+			# Protocol Name
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp'
+				spacing: '5dp'
+
+				Label:
+					text: 'Protocol'
+					tooltip_text: 'Current Protocol loaded'
+					size_hint_x: None
+					width: '75dp'
+					font_size: '12sp'
+
+				TextInput:
+					id: protocol_filename
+					text: ''
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					halign: 'center'
+					multiline: False
+					disabled: True
+					hint_text: 'Protocol Filename'
+
+			# Caputre Name Root
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp'
+				spacing: '5dp'
+
+				Label:
+					text: 'Root'
+					tooltip_text: 'Prefix of saved files'
+					size_hint_x: None
+					width: '75dp'
+					font_size: '12sp'
+
+				CommitInput:
+					id: capture_root
+					disabled: app.lock.run_lockout
+					text: ''
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					halign: 'center'
+					multiline: False
+					hint_text: 'Filename prefix'
+					on_commit: root.update_capture_root(self.text)
+				
+
+			# Step Name
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp'
+				spacing: '5dp'
+
+				Label:
+					text: 'Step Name'
+					tooltip_text: 'Label and Image filename for current Step'
+					size_hint_x: None
+					width: '75dp'
+					font_size: '12sp'
+
+				CommitInput:
+					id: step_name_input
+					disabled: app.lock.run_lockout
+					text: ''
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					halign: 'center'
+					multiline: False
+					hint_text: 'Step Name'
+					on_commit: root.step_name_validation(self.text)
+
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp'
+				spacing: '3dp'
+				Label:
+					text: 'Step'
+					tooltip_text: 'Step ID number in Protocol'
+					size_hint_x: None
+					width: '75dp'
+					font_size: '12sp'
+
+				IconButton:
+					id: prev_step_btn
+					disabled: app.lock.run_lockout
+					tooltip_text: 'Move to previous Step'
+					border: 0, 0, 0, 0
+					size_hint: None, None
+					size: '30dp', '30dp'
+					pos_hint: {'center_x': 0.35, 'center_y': 0.5}
+					background_normal: build_file('data/icons/L_normal.png')
+					background_down: build_file('data/icons/L_down.png')
+					on_release: root.prev_step()
+				CommitInput:
+					id: step_number_input
+					disabled: app.lock.run_lockout
+					text: '0'
+					tooltip_text: 'Enter desired Step ID number'
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					halign: 'center'
+					multiline: False
+					input_filter: 'int'
+					on_commit: root.handle_step_ui_input_change()
+					valign: 'center'
+				Label:
+					text: 'of'
+					size_hint_x: None
+					width: '10dp'
+					size_hint_y: None
+					height: '30dp'
+					font_size: '10sp'
+					valign: 'center'
+				TextInput:
+					id: step_total_input
+					text: '1'
+					tooltip_text: 'Total number of Steps'
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					halign: 'center'
+					disabled: True
+					multiline: False
+					valign: 'center'
+				IconButton:
+					id: next_step_btn
+					disabled: app.lock.run_lockout
+					tooltip_text: 'Move to next Step'
+					border: 0, 0, 0, 0
+					size_hint: None, None
+					size: '30dp', '30dp'
+					pos_hint: {'center_x': 0.65, 'center_y': 0.5}
+					background_normal: build_file('data/icons/R_normal.png')
+					background_down: build_file('data/icons/R_down.png')
+					on_release: root.next_step()
+			
+			BoxLayout:
+				id: step_focus_row_id
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '20dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: not self.visible
+				visible: True
+				spacing: '3dp'
+				Label:
+					text: 'Focus'
+					tooltip_text: 'Z position for this step. To set it, select the step, focus, and click Change; Save Focus changes no step.'
+					size_hint_x: None
+					width: '75dp'
+					font_size: '12sp'
+				Label:
+					id: step_focus_z_label
+					text: ''
+					font_size: '12sp'
+					halign: 'center'
+					valign: 'center'
+
+			# Modify individual Steps in Protocol
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp'
+				spacing: '5dp'
+				RoundedButton:
+					id: delete_step_btn
+					disabled: app.lock.run_lockout
+					tooltip_text: 'Delete current Step'
+					text: 'Delete'
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					on_release: root.delete_step()
+				RoundedButton:
+					id: change_step_btn
+					disabled: app.lock.run_lockout
+					tooltip_text: 'Update settings for current Step including XYZ location,AF,AG/AE,Channel,turret position, and Step label'
+					text: 'Change'
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					on_release: root.modify_step()
+				RoundedButton:
+					id: add_step_btn
+					disabled: app.lock.run_lockout
+					tooltip_text: 'Add Step after current Step'
+					text: 'Add'
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					#on_release: root.append_step()
+					on_release: root.insert_step(after_current_step=True)
+					
+			# Tiling
+			BoxLayout:
+				orientation: 'horizontal'
+				id: tiling_box_layout_id
+				size_hint_y: None
+				# Kept at its height when hidden: a row of no height leaves its
+				# 30dp children over the row above, where they take its touches.
+				height: '30dp'
+				opacity: 1 if self.visible else 0
+				disabled: not self.visible
+				visible: True
+				spacing: '5dp'
+			
+				Label:
+					id: tiling_box_label_id
+					text: 'Tiling'
+					tooltip_text: 'The tile grid New and Apply use'
+					size_hint_y: None
+					height: '30dp'
+					size_hint_x: None
+					width: '75dp'
+					font_size: '12sp'
+					
+				# Select tiling size
+				PickSpinner:
+					id: tiling_size_spinner
+					disabled: app.lock.run_lockout
+					sync_height: True
+					text: ''
+					tooltip_text: 'The tile grid New and Apply use'
+					font_size: '12sp'
+					size_hint_y: None
+					height: '30dp'
+					option_cls: "SpinnerOption0"
+					values: ''
+					log_name: 'TILING'
+					text_follows_pick: True
+
+				RoundedButton:
+					id: tiling_size_apply_id
+					disabled: app.lock.run_lockout
+					text: 'Apply'
+					tooltip_text: 'Tile the steps not yet tiled'
+					size_hint_y: None
+					size_hint_x: None
+					width: '50dp'
+					height: '30dp'
+					font_size: '12sp'
+					on_release: root.apply_tiling()
+
+			# Post-protocol creation Z-Stacking
+			BoxLayout:
+				orientation: 'horizontal'
+				id: protocol_zstacking_box_layout_id
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: not self.visible
+				visible: True
+				spacing: '5dp'
+			
+				Label:
+					id: protocol_zstacking_box_label_id
+					text: 'Z-Stacking'
+					tooltip_text: 'Use the Z-stack settings in Objective Control'
+					size_hint_y: None
+					height: '30dp'
+					size_hint_x: None
+					width: '75dp'
+					font_size: '12sp'
+
+				Label:
+
+				RoundedButton:
+					id: protocol_zstacking_apply_id
+					disabled: app.lock.run_lockout
+					text: 'Apply'
+					tooltip_text: 'Create Z-stack around unstacked Steps'
+					size_hint_y: None
+					size_hint_x: None
+					width: '50dp'
+					height: '30dp'
+					font_size: '12sp'
+					on_release: root.apply_zstacking()
+								
+			# Z-stack
+			BoxLayout:
+				id: protocol_acquire_zstack_box_id
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: not self.visible
+				visible: True
+				spacing: '5dp'
+							
+				CheckBox:
+					id: acquire_zstack_id
+					disabled: app.lock.run_lockout
+					size_hint_x: None
+					tooltip_text: 'Use the Z-stack settings in Objective Control\nwhen New or Add makes steps'
+					width: '30dp'
+					active: False
+					on_release: root.update_acquire_zstack()
+
+				Label:
+					text: 'Enable Z-Stack'
+					tooltip_text: 'Use the Z-stack settings in Objective Control\nwhen New or Add makes steps'
+					font_size: '12sp'
+					halign: 'left'
+					valign: 'middle'
+					text_size: self.size
+			
+			# # Multiple exposure
+			# BoxLayout:
+			#     orientation: 'horizontal'
+			#     size_hint_y: None
+			#     height: '30dp'
+			#     spacing: '5dp'
+			
+			#     Label:
+			#         text: 'Exposures'
+			#         size_hint_x: None
+			#         width: '75dp'
+			#         font_size: '12sp'
+				
+			#     Button:
+			#         id: exposures_down_btn
+			#         border: 0, 0, 0, 0
+			#         size_hint: None, None
+			#         size: '30dp', '30dp'
+			#         pos_hint: {'center_x': 0.35, 'center_y': 0.5}
+			#         background_normal: './data/icons/L_normal.png'
+			#         background_down: './data/icons/L_down.png'
+			#         on_release: root.exposures_down_button()
+					
+			#     TextInput:
+			#         id: exposures_number_input
+			#         text: '1'
+			#         size_hint_y: None
+			#         height: '30dp'
+			#         font_size: '12sp'
+			#         halign: 'center'
+			#         multiline: False
+			#         input_filter: 'int'
+			#         #on_text_validate: root.set_exposures()
+				
+			#     Button:
+			#         id: exposures_up_btn
+			#         border: 0, 0, 0, 0
+			#         size_hint: None, None
+			#         size: '30dp', '30dp'
+			#         pos_hint: {'center_x': 0.65, 'center_y': 0.5}
+			#         background_normal: './data/icons/R_normal.png'
+			#         background_down: './data/icons/R_down.png'
+			#         on_release: root.exposures_up_button()
+					
+			# Engineering mode option
+			BoxLayout:
+				id: protocol_disable_image_saving_box_id
+				height: '0dp'
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '0dp'
+				spacing: '5dp'
+				opacity: 0
+							
+				CheckBox:
+					id: protocol_disable_image_saving_id
+					on_release: root.log_disable_image_saving()
+					disabled: app.lock.run_lockout
+					height: '0dp'
+					size_hint_x: None
+					width: '30dp'
+					active: False
+
+				Label:
+					id: protocol_disable_image_saving_label_id
+					height: '0dp'
+					text: 'Disable image saving'
+					font_size: '12sp'
+					halign: 'left'
+					valign: 'middle'
+					text_size: self.size
+
+			Label:
+				height: '50dp'
+				size_hint_y: None
+
+			# Button:
+			# 	id: protocol_debug_btn
+			# 	text: 'DEBUG'
+			# 	tooltip_text: 'DEBUG'
+			# 	size_hint_y: None
+			# 	size_hint_x: None
+			# 	width: '50dp'
+			# 	height: '30dp'
+			# 	font_size: '12sp'
+			# 	on_release: root.debug_func()
+	
+	# Run/stop footer: OUTSIDE the locked scroll subtree so each toggle
+	# stays clickable during its own run (second click = abort) and is
+	# always visible regardless of scroll. Locks only for recordings.
+	# Anchored at the FloatLayout root's bottom; the ScrollView above
+	# reserves this container's height.
+	BoxLayout:
+		id: run_footer_id
+		orientation: 'vertical'
+		size_hint: 1, None
+		height: self.minimum_height
+		pos_hint: {'x': 0, 'y': 0}
+		padding: '5dp'
+		spacing: '5dp'
+
+		RoundedToggleButton:
+			id: run_autofocus_btn
+			size_hint_x: NARROW_WIDTH
+			pos_hint: {'center_x': 0.5}
+			text: 'Autofocus All Steps'
+			tooltip_text: 'Perform autofocus on all Steps\nand save focus for each Step\nno images are saved '
+			size_hint_y: None
+			height: '30dp' if self.visible else 0
+			opacity: 1 if self.visible else 0
+			font_size: '12sp'
+			disabled: (not self.visible) or root.autofocus_scan_held or root.autofocus_scan_pending
+			visible: True
+			on_release: root.run_autofocus_scan_from_ui()
+
+		Label:
+			text: 'Execute Protocol'
+			font_size: '16sp'
+			size_hint_y: None
+			height: '30dp'
+			spacing: '5dp'
+			color: [51/255, 181/255, 229/255, 1]
+
+		RoundedToggleButton:
+			id: run_scan_btn
+			size_hint_x: NARROW_WIDTH
+			pos_hint: {'center_x': 0.5}
+			text: 'Run One Scan'
+			tooltip_text: 'Acquire one Interval of data'
+			size_hint_y: None
+			height: '30dp'
+			font_size: '12sp'
+			disabled: root.scan_held or root.scan_pending
+			on_release: root.run_scan_from_ui()
+
+		RoundedToggleButton:
+			id: run_protocol_btn
+			size_hint_x: NARROW_WIDTH
+			pos_hint: {'center_x': 0.5}
+			text: 'Run Full Protocol'
+			tooltip_text: 'Initiate complete Protocol for the full Duration'
+			size_hint_y: None
+			height: '60dp'
+			halign: 'center'
+			font_size: '12sp'
+			disabled: root.protocol_held or root.protocol_pending
+			on_release: root.run_protocol_from_ui()
+			background_down: 'atlas://data/images/defaulttheme/button_pressed'
+
+	Widget:
+
+
+<VideoCreationControls>:
+	orientation: 'vertical'
+	size_hint_y: None
+	height: self.minimum_height
+	disabled: app.lock.run_lockout
+
+	# Pad
+	Widget:
+		size_hint_y: None
+		height: '30dp'
+
+	FolderChooseBTN:
+		text: 'Create Video...'
+		size_hint_x: NARROW_WIDTH
+		pos_hint: {'center_x': 0.5}
+		tooltip_text: 'Combines sequential images into a video file'
+		size_hint_y: None
+		height: '30dp'
+		font_size: '12sp'
+		on_release: self.choose('apply_video_gen_to_folder')
+
+	# Pad
+	Widget:
+		size_hint_y: None
+		height: '5dp'
+	
+	# FPS
+	BoxLayout:
+        orientation: 'horizontal'
+        size_hint_y: None
+        height: '30dp'
+		padding: '0dp'
+		spacing: '5dp'
+        Label:
+            text: 'Frames/Second'
+			halign: 'left'
+			valign: 'middle'
+			font_size: '12sp'
+            size_hint_x: None
+            width: '120dp'
+			tooltip_text: "Playback FPS for video creation\n(blank = as recorded: each frame at its own time)"
+			
+        CommitInput:
+            id: video_gen_fps_id
+            on_commit: root.log_video_gen_fps()
+			multiline: False
+			padding: ['2dp', (self.height-self.line_height)/2]
+			halign: 'center'
+			input_filter: 'int'
+			text: ''
+			hint_text: 'auto'
+			font_size: '12sp'
+
+	# Timestamp Overlay
+	BoxLayout:
+        orientation: 'horizontal'
+        size_hint_y: None
+        height: '35dp'
+		padding: '0dp'
+		spacing: '5dp'
+		Label:
+			text: 'Overlay Timestamp'
+			tooltip_text: 'Add real time values to lower left corner of video'
+			halign: 'left'
+			valign: 'middle'
+			font_size: '12sp'
+			text_size: self.size
+
+		IconToggleButton:
+			id: enable_timestamp_overlay_btn
+			on_release: root.log_timestamp_overlay()
+			tooltip_text: 'Add real time values to lower left corner of video'
+			size_hint: None, None
+			size: '45dp', '30dp'
+			padding: ['2dp', (self.height-self.line_height)/2]
+			border: 0, 0, 0, 0
+			valign: 'middle'
+			halign: 'right'
+			background_normal: build_file('data/icons/ToggleL.png')
+			background_down: build_file('data/icons/ToggleRW.png')
+			state: 'down' if Video.timestamp_overlay else 'normal'
+
+	# Empty widget to consume space at bottom of controls panel
+	Widget:
+
+
+<StitchControls>:
+	orientation: 'vertical'
+	size_hint_y: None
+	height: self.minimum_height
+
+	# Pad
+	Widget:
+		size_hint_y: None
+		height: '12dp'
+
+	FolderChooseBTN:
+
+		id: quality_stitch_btn
+		size_hint_x: NARROW_WIDTH
+		pos_hint: {'center_x': 0.5}
+		text: 'Quality Stitch'
+		tooltip_text: 'Quality uses bounded local registration only when stage data shows real overlap. At 0% overlap, both modes fall back to stage placement. Source pixels and colors are preserved either way.'
+		size_hint_y: None
+		height: '30dp'
+		font_size: '12sp'
+		on_release:
+			root.stitching_mode = 'Quality'
+			self.choose('apply_stitching_to_folder')
+		disabled: app.lock.run_lockout
+
+	FolderChooseBTN:
+
+		id: fast_preview_stitch_btn
+		size_hint_x: NARROW_WIDTH
+		pos_hint: {'center_x': 0.5}
+		text: 'Fast Preview Stitch'
+		tooltip_text: 'Fast Preview uses bounded FFT registration for rapid visual review. At 0% overlap, both modes fall back to stage placement. Source pixels and colors are preserved either way.'
+		size_hint_y: None
+		height: '30dp'
+		font_size: '12sp'
+		on_release:
+			root.stitching_mode = 'Fast Preview'
+			self.choose('apply_stitching_to_folder')
+		disabled: app.lock.run_lockout
+	
+	# Empty widget to consume space at bottom of controls panel
+	Widget:
+
+
+<ZProjectionControls>:
+	orientation: 'vertical'
+	size_hint_y: None
+	height: self.minimum_height
+	disabled: app.lock.run_lockout
+
+	# Pad
+	Widget:
+		size_hint_y: None
+		height: '30dp'
+
+	FolderChooseBTN:
+		text: 'Z-Project Folder...'
+		size_hint_x: NARROW_WIDTH
+		pos_hint: {'center_x': 0.5}
+		tooltip_text: 'Creates single image from Z-stacks'
+		size_hint_y: None
+		height: '30dp'
+		font_size: '12sp'
+		on_release: self.choose('apply_zprojection_to_folder')
+	
+	Widget:
+		size_hint_y: None
+		height: '5dp'
+
+	# Projection Method
+	BoxLayout:
+        orientation: 'horizontal'
+        size_hint_y: None
+        height: '30dp'
+		padding: '0dp'
+		spacing: '5dp'
+        Label:
+            text: 'Method'
+			halign: 'left'
+			valign: 'middle'
+			font_size: '12sp'
+			tooltip_text: 'Select projection type'
+            size_hint_x: None
+            width: '120dp'
+			
+		PickSpinner:
+			id: zprojection_method_spinner
+			log_name: 'ZPROJECTION_METHOD'
+			text_follows_pick: True
+			sync_height: True
+	        text: 'Select'
+			font_size:'12sp'
+			option_cls: "SpinnerOption0"
+			values: '',
+			text: ''
+
+	# Empty widget to consume space at bottom of controls panel
+	Widget:
+
+
+<CompositeGenControls>:
+	orientation: 'vertical'
+	size_hint_y: None
+	height: self.minimum_height
+	disabled: app.lock.run_lockout
+
+	# Pad
+	Widget:
+		size_hint_y: None
+		height: '30dp'
+
+	FolderChooseBTN:
+		text: 'Create Composites...'
+		size_hint_x: NARROW_WIDTH
+		pos_hint: {'center_x': 0.5}
+		tooltip_text: 'Combine fluorescence images and one transmitted image in Protocol data folder'
+		size_hint_y: None
+		height: '30dp'
+		font_size: '12sp'
+		on_release: self.choose('apply_composite_gen_to_folder')
+	
+	# Empty widget to consume space at bottom of controls panel
+	Widget:
+
+<QuickEnhanceControls>:
+	orientation: 'vertical'
+	size_hint_y: None
+	height: self.minimum_height
+	padding: '8dp'
+	spacing: '6dp'
+	disabled: app.lock.run_lockout or root.busy
+	canvas.before:
+		Color:
+			rgba: 0.08, 0.11, 0.14, 1
+		RoundedRectangle:
+			pos: self.x + dp(2), self.y + dp(2)
+			size: self.width - dp(4), self.height - dp(4)
+			radius: [dp(8)]
+
+	FileChooseBTN:
+		text: 'Enhance image...'
+		size_hint_x: NARROW_WIDTH
+		pos_hint: {'center_x': 0.5}
+		size_hint_y: None
+		height: '38dp'
+		on_release: self.choose('load_quick_enhance_input_image')
+
+	FolderChooseBTN:
+		text: 'Enhance folder...'
+		size_hint_x: NARROW_WIDTH
+		pos_hint: {'center_x': 0.5}
+		size_hint_y: None
+		height: '38dp'
+		on_release: self.choose('apply_quick_enhance_to_folder')
+
+	BoxLayout:
+		orientation: 'horizontal'
+		size_hint_x: NARROW_WIDTH
+		pos_hint: {'center_x': 0.5}
+		size_hint_y: None
+		height: '26dp'
+		Label:
+			text: 'Auto-levels'
+			tooltip_text: 'Stretch the brightness: the dimmest 1% black, the brightest 1% white.'
+			halign: 'left'
+			valign: 'middle'
+			text_size: self.size
+			font_size: '12sp'
+		CheckBox:
+			id: auto_levels_enabled
+			size_hint_x: None
+			width: '25dp'
+			on_release: root.toggle_control('auto_levels_enabled')
+
+	BoxLayout:
+		orientation: 'horizontal'
+		size_hint_x: NARROW_WIDTH
+		pos_hint: {'center_x': 0.5}
+		size_hint_y: None
+		height: '26dp'
+		Label:
+			text: 'Gamma'
+			tooltip_text: 'Brighten the midtones a little.'
+			halign: 'left'
+			valign: 'middle'
+			text_size: self.size
+			font_size: '12sp'
+		CheckBox:
+			id: gamma_enabled
+			size_hint_x: None
+			width: '25dp'
+			on_release: root.toggle_control('gamma_enabled')
+
+	BoxLayout:
+		orientation: 'horizontal'
+		size_hint_x: NARROW_WIDTH
+		pos_hint: {'center_x': 0.5}
+		size_hint_y: None
+		height: '26dp'
+		Label:
+			text: 'Even illumination'
+			tooltip_text: 'Even out light brighter in one part of the field than another.'
+			halign: 'left'
+			valign: 'middle'
+			text_size: self.size
+			font_size: '12sp'
+		CheckBox:
+			id: illumination_correction_enabled
+			size_hint_x: None
+			width: '25dp'
+			on_release: root.toggle_control('illumination_correction_enabled')
+
+	BoxLayout:
+		orientation: 'horizontal'
+		size_hint_x: NARROW_WIDTH
+		pos_hint: {'center_x': 0.5}
+		size_hint_y: None
+		height: '26dp'
+		Label:
+			text: 'Denoise'
+			tooltip_text: 'Smooth pixel noise with a 3-pixel median.'
+			halign: 'left'
+			valign: 'middle'
+			text_size: self.size
+			font_size: '12sp'
+		CheckBox:
+			id: denoise_enabled
+			size_hint_x: None
+			width: '25dp'
+			on_release: root.toggle_control('denoise_enabled')
+
+	BoxLayout:
+		orientation: 'horizontal'
+		size_hint_x: NARROW_WIDTH
+		pos_hint: {'center_x': 0.5}
+		size_hint_y: None
+		height: '26dp'
+		Label:
+			text: 'Sharpen'
+			tooltip_text: 'Sharpen fine detail where the image has signal.'
+			halign: 'left'
+			valign: 'middle'
+			text_size: self.size
+			font_size: '12sp'
+		CheckBox:
+			id: sharpen_enabled
+			size_hint_x: None
+			width: '25dp'
+			on_release: root.toggle_control('sharpen_enabled')
+
+<QuickEnhanceUtilityButton@RoundedButton>:
+	font_size: '12sp'
+	color: 0.96, 0.98, 1, 1
+	canvas.before:
+		Color:
+			rgba: (0.22, 0.30, 0.37, 1) if not self.disabled else (0.13, 0.16, 0.19, 1)
+		RoundedRectangle:
+			pos: self.pos
+			size: self.size
+			radius: [dp(6)]
+
+<QuickEnhanceFileChooseButton@FileChooseBTN>:
+	font_size: '12sp'
+	color: 0.96, 0.98, 1, 1
+	canvas.before:
+		Color:
+			rgba: (0.22, 0.30, 0.37, 1) if not self.disabled else (0.13, 0.16, 0.19, 1)
+		RoundedRectangle:
+			pos: self.pos
+			size: self.size
+			radius: [dp(6)]
+
+<QuickEnhanceFolderChooseButton@FolderChooseBTN>:
+	font_size: '12sp'
+	color: 0.96, 0.98, 1, 1
+	canvas.before:
+		Color:
+			rgba: (0.22, 0.30, 0.37, 1) if not self.disabled else (0.13, 0.16, 0.19, 1)
+		RoundedRectangle:
+			pos: self.pos
+			size: self.size
+			radius: [dp(6)]
+
+<QuickEnhancePrimaryButton@RoundedButton>:
+	font_size: '12sp'
+	bold: True
+	color: (1, 1, 1, 1) if not self.disabled else (0.52, 0.59, 0.64, 1)
+	canvas.before:
+		Color:
+			rgba: (0.10, 0.52, 0.78, 1) if self.state == 'normal' and not self.disabled else (0.10, 0.13, 0.16, 1)
+		RoundedRectangle:
+			pos: self.pos
+			size: self.size
+			radius: [dp(6)]
+
+
+# Shared scroll wrapper for every post-processing panel: the accordion
+# viewport is shorter than several panels at the 1024x600 minimum window,
+# and an unwrapped panel silently clips its lower controls. Same idiom as
+# the ProtocolSettings / MicroscopeSettings / ChannelControl wrappers; each
+# panel rule declares its own minimum height so any instantiation scrolls.
+<PostProcessingPanelScroll@ModSliderAwareScrollView>:
+	scroll_type: ['bars']
+	do_scroll_x: False
+	pos_hint: {'top': 1.0}
+
+
+# PostProcessingAccordion - Settings for PostProcessingAccordion
+# ------------------------------------------
+<PostProcessingAccordion>:
+    padding: '5dp'
+    spacing: '5dp'
+    orientation: 'vertical'
+    disabled: app.lock.controls_locked
+    canvas:
+        Color:
+            rgba: 0.1, 0.1, 0.1, 0.7
+        Rectangle:
+            size: self.size
+    		pos: self.pos
+
+	Accordion:
+		orientation: 'vertical'
+		id: post_processing_accordion_id
+
+		LoggedAccordionItem:
+			id: create_avi_accordion_id
+			log_group: 'POST_PROCESSING_TOOL'
+			log_item: 'VIDEO'
+			title: 'Create Video'
+			on_collapse: root.accordion_collapse()
+			background_normal: build_file('data/icons/post_processing_background.png')
+			collapse: False
+
+			PostProcessingPanelScroll:
+				VideoCreationControls:
+					id: video_creation_controls_id
+			
+		LoggedAccordionItem:
+			id: stitch_accordion_id
+			log_group: 'POST_PROCESSING_TOOL'
+			log_item: 'STITCH'
+			title: 'Stitch'
+			on_collapse: root.accordion_collapse()
+			background_normal: build_file('data/icons/post_processing_background.png')
+
+			PostProcessingPanelScroll:
+				StitchControls:
+					id: stitch_controls_id
+
+		LoggedAccordionItem:
+			id: composite_gen_accordion_id
+			log_group: 'POST_PROCESSING_TOOL'
+			log_item: 'COMPOSITE'
+			title: 'Composite Generation'
+			on_collapse: root.accordion_collapse()
+			background_normal: build_file('data/icons/post_processing_background.png')
+
+			PostProcessingPanelScroll:
+				CompositeGenControls:
+					id: composite_gen_controls_id
+
+		LoggedAccordionItem:
+			id: zprojection_accordion_id
+			log_group: 'POST_PROCESSING_TOOL'
+			log_item: 'Z_PROJECTION'
+			title: 'Z-Projection'
+			on_collapse: root.accordion_collapse()
+			background_normal: build_file('data/icons/post_processing_background.png')
+
+			PostProcessingPanelScroll:
+				ZProjectionControls:
+					id: zprojection_controls_id
+
+		LoggedAccordionItem:
+			id: quick_enhance_accordion_id
+			log_group: 'POST_PROCESSING_TOOL'
+			log_item: 'QUICK_ENHANCE'
+			title: 'Quick Enhance'
+			on_collapse: root.accordion_collapse()
+			background_normal: build_file('data/icons/post_processing_background.png')
+
+			PostProcessingPanelScroll:
+				QuickEnhanceControls:
+					id: quick_enhance_controls_id
+
+		# AccordionItem:
+		# 	id: open_last_save_folder_accordion_id
+		# 	title: 'Open Last Save Folder'
+		# 	on_collapse: root.accordion_collapse()
+		# 	background_normal: './data/icons/post_processing_background.png'
+
+		# 	BoxLayout:
+		# 		orientation: 'vertical'
+
+		# 		# Pad
+		# 		Widget:
+		# 			size_hint_y: None
+		# 			height: '30dp'
+
+		# 		Button:
+		# 			text:'Open Folder'
+		# 			size_hint_y: None
+		# 			height: '30dp'
+		# 			font_size: '12sp'
+		# 			on_release:root.open_folder()
+
+		# 		Widget:
+
+		LoggedAccordionItem:
+			id: cell_count_accordion_id
+			log_group: 'POST_PROCESSING_TOOL'
+			log_item: 'OBJECT_ANALYSIS'
+			title: 'Object Analysis'
+			on_collapse: root.accordion_collapse()
+			background_normal: build_file('data/icons/post_processing_background.png')
+
+			PostProcessingPanelScroll:
+				BoxLayout:
+					orientation: 'vertical'
+					size_hint_y: None
+					height: self.minimum_height
+
+					# Pad
+					Widget:
+						size_hint_y: None
+						height: '30dp'
+
+					RoundedButton:
+						text:'Analyze'
+						size_hint_x: NARROW_WIDTH
+						pos_hint: {'center_x': 0.5}
+						size_hint_y: None
+						height: '30dp'
+						font_size: '12sp'
+						tooltip_text: 'Count and measure objects in images'
+						on_release: root.open_cell_count()
+
+					# Pad
+					Widget:
+						size_hint_y: None
+						height: '5dp'
+
+					RoundedButton:
+						text: 'Plot'
+						size_hint_x: NARROW_WIDTH
+						pos_hint: {'center_x': 0.5}
+						size_hint_y: None
+						height: '30dp'
+						font_size: '12sp'
+						on_release: root.open_graphing()
+
+					Widget:
+
+
+<Stage>:
+	canvas:
+		Line:
+			width: dp(1)
+			rectangle: (self.x, self.y, self.width, self.height)
+
+
+# ChannelDrawer - one channel's drawer, the same for every catalogue key;
+# ImageSettings.show_drawers fills in its record.
+# ------------------------------------------
+<ChannelDrawer>:
+	log_group: 'CHANNEL'
+	# A run moves the shown channel; a person opens a drawer between runs.
+	disabled: app.lock.run_lockout
+	log_item: root.channel
+	# A swatch of the channel's colour before its label, drawn over the title bar:
+	# a rounded rectangle with the buttons' corner radius.
+	canvas.after:
+		Color:
+			rgba: self.color_rgba
+		RoundedRectangle:
+			pos: (self.container_title.x + dp(10), self.container_title.center_y - dp(8)) if self.container_title else (0, 0)
+			size: (dp(28), dp(16)) if self.container_title else (0, 0)
+			radius: [dp(6)]
+	ChannelControl:
+		id: control
+		channel: root.channel
+		bg_color: root.chrome_rgba
+
+
+# ImageSettings - view and edit control accordion
+# ------------------------------------------
+<ImageSettings>:
+    orientation: 'horizontal'
+    RelativeLayout:
+        size_hint: None, None
+        width: dp(30)
+        height: dp(120)
+        pos_hint: {'center_y': 0.5}
+        ToggleButton:
+            id: toggle_imagesettings
+            size_hint: 1, 1
+            # Start 'down' so the sidebar opens by default.
+            state: 'down'
+            background_normal: ''
+            background_down: ''
+            background_color: 0, 0, 0, 0
+            on_press: root.toggle_settings()
+            Image:
+                source: build_file('data/icons/left_arrow_left_arc.png') if toggle_imagesettings.state == 'normal' else build_file('data/icons/right_arrow_left_arc.png')
+                size_hint: None, None
+                size: dp(30), dp(60)
+                center_y: toggle_imagesettings.center_y
+                x: toggle_imagesettings.x
+
+    Accordion:
+        orientation: 'vertical'
+        id: accordion_id
+        disabled: app.lock.controls_locked
+
+
+# MicroscopeSettings - Settings for  Microscope within ImageSettings
+# ------------------------------------------
+<SpinnerOption0@SpinnerOption>:
+    font_size: '12sp'
+
+<MicroscopeSettings>:
+    padding: '5dp'
+    spacing: '5dp'
+    orientation: 'vertical'
+    canvas:
+        Color:
+            rgba: 0.1, 0.1, 0.1, 0.7
+        Rectangle:
+            size: self.size
+            pos: self.pos
+
+	ModSliderAwareScrollView:
+		scroll_type: ['bars']
+		do_scroll_x: False
+		pos_hint: {'top': 1.0}
+		BoxLayout:
+			orientation: 'vertical'
+			size_hint_y: None
+			height: self.minimum_height
+			padding: 0, 0, dp(8), 0
+			spacing: dp(5)
+			# Every row but the action buttons locks while a run, a recording or
+			# a held control session holds the scope. Kivy disables every child
+			# of a disabled widget, so the lock sits here, not on the rule root,
+			# to leave Zip Logs and the support report live; the API makes both
+			# at any time.
+			BoxLayout:
+				orientation: 'vertical'
+				size_hint_y: None
+				height: self.minimum_height
+				spacing: dp(5)
+				disabled: app.lock.controls_locked
+				BoxLayout:
+					orientation: 'horizontal'
+					size_hint_y: None
+					height: '30dp'
+					Label:
+						text: 'Lumascope Model: ' + root.current_scope_model + (' (' + root.next_start_model + ' at next start)' if root.next_start_model else '')
+						tooltip_text: 'The model LumaViewPro runs as. A microscope that does not report its own model is set in Advanced Settings.'
+						halign: 'left'
+						valign: 'middle'
+						text_size: self.size
+						font_size: '12sp'
+
+				# Frame Size
+				BoxLayout:
+					orientation: 'horizontal'
+					size_hint_y: None
+					height: '30dp'
+					padding: '0dp'
+					spacing: '5dp'
+
+					Label:
+						text: 'Frame Size'
+						tooltip_text: 'Camera sensor frame size in pixels'
+						halign: 'left'
+						valign: 'middle'
+						font_size: '12sp'
+						size_hint_x: None
+						width: '80dp'
+						text_size: self.size
+
+					CommitInput:
+						id: frame_width_id
+						disabled: app.lock.run_lockout or not root.camera_connected
+						multiline: False
+						padding: ['2dp', (self.height-self.line_height)/2]
+						halign: 'center'
+						input_filter: 'int'
+						text: '1900'
+						on_commit: root.frame_size('frame_width_id')
+						font_size: '12sp'
+					Label:
+						text: 'x'
+						tooltip_text: "Camera frame size in pixels;\nthe camera's sensor is the largest"
+						size_hint_x: None
+						width: '15dp'
+						font_size: '12sp'
+						halign: 'center'
+					CommitInput:
+						id: frame_height_id
+						disabled: app.lock.run_lockout or not root.camera_connected
+						multiline: False
+						padding: ['5dp', (self.height-self.line_height)/2]
+						halign: 'center'
+						input_filter: 'int'
+						text: '1900'
+						on_commit: root.frame_size('frame_height_id')
+						font_size: '12sp'
+			
+				# Field of View
+				BoxLayout:
+					orientation: 'horizontal'
+					size_hint_y: None
+					height: '30dp'
+					Label:
+						text: 'Field of View'
+						tooltip_text: 'FOV calculated from magnification and frame size'
+						size_hint_x: None
+						width: '120dp'
+						font_size: '12sp'
+
+					TextInput:
+						id: field_of_view_width_id
+						multiline: False
+						padding: ['2dp', (self.height-self.line_height)/2]
+						halign: 'center'
+						input_filter: 'int'
+						text: ''
+						font_size: '12sp'
+						disabled: True
+					Label:
+						text: 'x'
+						size_hint_x: None
+						width: '15dp'
+						font_size: '12sp'
+						halign: 'center'
+					TextInput:
+						id: field_of_view_height_id
+						multiline: False
+						padding: ['5dp', (self.height-self.line_height)/2]
+						halign: 'center'
+						input_filter: 'int'
+						text: ''
+						font_size: '12sp'
+						disabled: True
+					Label:
+						text: ' um'
+						size_hint_x: None
+						width: '15dp'
+						font_size: '12sp'
+						halign: 'center'
+
+
+				BoxLayout:
+					orientation: 'horizontal'
+					size_hint_y: None
+					height: '30dp'
+					Label:
+						text: 'Live Image Format'
+						tooltip_text: 'TIFF / OME-TIFF (scientific, full depth) or\nJPG (8-bit, lossy, displayed color baked in)\nfor live image capture'
+						halign: 'left'
+						valign: 'middle'
+						text_size: self.size
+						font_size: '12sp'
+					PickSpinner:
+						id: live_image_output_format_spinner
+						sync_height: True
+						text: 'Select'
+						font_size:'12sp'
+						option_cls: "SpinnerOption0"
+						log_name: 'LIVE_IMAGE_OUTPUT_FORMAT'
+						text_follows_pick: True
+						on_text: root.pick_control('live_image_output_format_spinner')
+
+				BoxLayout:
+					orientation: 'horizontal'
+					size_hint_y: None
+					height: '30dp'
+					Label:
+						text: 'Sequenced Image Format'
+						tooltip_text: 'Choose between TIFF, OME-TIFF,\nHyperstack, or JPG\nfor Protocol image capture.\nHyperstack saves each well as one\nOME-TIFF stack after the run.\nJPG is 8-bit lossy with no embedded metadata\nand cannot be used for composite / stitch.'
+						halign: 'left'
+						valign: 'middle'
+						text_size: self.size
+						font_size: '12sp'
+					PickSpinner:
+						id: sequenced_image_output_format_spinner
+						sync_height: True
+						text: 'Select'
+						font_size:'12sp'
+						option_cls: "SpinnerOption0"
+						log_name: 'SEQUENCED_IMAGE_OUTPUT_FORMAT'
+						text_follows_pick: True
+						on_text: root.pick_control('sequenced_image_output_format_spinner')
+
+				BoxLayout:
+					id: jpg_quality_row
+					orientation: 'horizontal'
+					size_hint_y: None
+					# One shared JPG-quality control for both Live and Sequenced
+					# capture (single jpg_quality setting). Shown only while either
+					# stored format is JPG. The settings panel is crowded, so collapse
+					# the row's height and hide it rather than leave an inert
+					# greyed-out row taking up space.
+					height: '30dp' if root.jpg_quality_shown else 0
+					opacity: 1 if root.jpg_quality_shown else 0
+					disabled: not root.jpg_quality_shown
+					Label:
+						text: 'JPG Quality'
+						tooltip_text: 'JPEG quality 1-100. Higher = better image, larger file. Applies to both Live and Sequenced capture when their format is JPG.'
+						halign: 'left'
+						valign: 'middle'
+						text_size: self.size
+						font_size: '12sp'
+						size_hint_x: 0.5
+					ModSlider:
+						id: jpg_quality_slider
+						min: JPG_QUALITY_RANGE[0]
+						max: JPG_QUALITY_RANGE[1]
+						step: 1
+						value: 90
+						size_hint_x: 0.4
+						cursor_size: '20dp','20dp'
+						cursor_image: build_file('data/icons/slider_cursor.png')
+						value_track: True
+						value_track_width: dp(5)
+						on_value: root.update_jpg_quality(self.value)
+						on_release: root.record_jpg_quality(self.value)
+					Label:
+						id: jpg_quality_value_label
+						text: '90'
+						halign: 'center'
+						valign: 'middle'
+						font_size: '12sp'
+						size_hint_x: 0.1
+
+				BoxLayout:
+					orientation: 'horizontal'
+					size_hint_y: None
+					height: '30dp'
+					Label:
+						text: 'Video Recording\nFormat'
+						halign: 'left'
+						valign: 'middle'
+						text_size: self.size
+						font_size: '12sp'
+					PickSpinner:
+						id: video_recording_format_spinner
+						sync_height: True
+						text: 'Select'
+						font_size:'12sp'
+						option_cls: "SpinnerOption0"
+						log_name: 'VIDEO_RECORDING_FORMAT'
+						text_follows_pick: True
+						on_text: root.pick_control('video_recording_format_spinner')
+
+				BoxLayout:
+					orientation: 'horizontal'
+					size_hint_y: None
+					height: '30dp'
+					Label:
+						font_size: '12sp'
+						text: 'Image Mode'
+						tooltip_text: 'How images are saved: 8-bit; or at full depth,\nkeeping the pixel depth the camera delivers (and a\nsum\'s added range): scientific (right-aligned, dark\nin Windows), scaled (bright everywhere) or RGB\n(false color).'
+						halign: 'left'
+						valign: 'middle'
+						text_size: self.size
+					PickSpinner:
+						id: image_mode_spinner
+						disabled: app.lock.run_lockout
+						sync_height: True
+						text: 'Select'
+						font_size: '12sp'
+						option_cls: "SpinnerOption0"
+						on_release: root.load_image_modes()
+						log_name: 'IMAGE_MODE'
+						text_follows_pick: True
+						on_text: root.select_image_mode()
+
+				BoxLayout:
+					id: image_mode_jpg_hint_row
+					orientation: 'horizontal'
+					size_hint_y: None
+					# Shown (toggled via jpg_depth_hint_active, the API's predicate)
+					# only when a full-depth mode is paired with a JPG output format:
+					# JPG is 8-bit, so it cannot carry the payload at full depth.
+					# Collapse height + hide rather than grey out.
+					height: '30dp' if root.jpg_depth_hint_active else 0
+					opacity: 1 if root.jpg_depth_hint_active else 0
+					Label:
+						text: 'JPG saves 8-bit; the full-depth payload is kept only in TIFF.'
+						color: 1, 0.6, 0, 1
+						font_size: '11sp'
+						halign: 'left'
+						valign: 'middle'
+						text_size: self.size
+
+				BoxLayout:
+					orientation: 'horizontal'
+					size_hint_y: None
+					height: '30dp'
+					Label:
+						text: 'Binning'
+						tooltip_text: 'Add adjacent pixels together for increased sensitivity\nsacrificing resolution'
+						halign: 'left'
+						valign: 'middle'
+						text_size: self.size
+						font_size: '12sp'
+					PickSpinner:
+						id: binning_spinner
+						disabled: app.lock.run_lockout or not root.camera_connected
+						sync_height: True
+						text: 'Select'
+						font_size:'12sp'
+						option_cls: "SpinnerOption0"
+						# Text is driven by the stored value, not text_autoupdate
+						# (kept False): reassigning .values would otherwise reset
+						# .text to the alphabetically-first entry and fire on_text
+						# with the wrong selection.
+						on_release: root.load_binning_sizes()
+						log_name: 'BINNING'
+						text_follows_pick: True
+						on_text: root.select_binning_size()
+
+				BoxLayout:
+					id: binning_depth_hint_row
+					orientation: 'horizontal'
+					size_hint_y: None
+					# Shown (toggled via binning_depth_hint_active from select_binning_size
+					# / select_image_mode) only when binning is active in an 8-bit mode: the
+					# binned range is downconverted to 8 bits on save. The row height follows
+					# the label's wrapped texture so the multi-line warning is not clipped.
+					height: binning_depth_hint_label.texture_size[1] + dp(6) if root.binning_depth_hint_active else 0
+					opacity: 1 if root.binning_depth_hint_active else 0
+					Label:
+						id: binning_depth_hint_label
+						text: '8-bit mode saves at 8-bit -- the added range from summing/binning is not kept. Switch to a full-depth mode to preserve it.'
+						color: 1, 0.6, 0, 1
+						font_size: '11sp'
+						halign: 'left'
+						valign: 'middle'
+						size_hint_y: None
+						text_size: self.width, None
+						height: self.texture_size[1]
+
+				BoxLayout:
+					orientation: 'horizontal'
+					size_hint_y: None
+					height: '30dp'
+					Label:
+						font_size: '12sp'
+						text: 'Enable Scale Bar'
+						tooltip_text: 'Show scale bar in lower right corner of image'
+						halign: 'left'
+						valign: 'middle'
+						text_size: self.size
+					IconToggleButton:
+						id: enable_scale_bar_btn
+						tooltip_text: 'Show scale bar in lower right corner of image'
+						size_hint: None, None
+						size: '45dp', '30dp'
+						border: 0, 0, 0, 0
+						valign: 'middle'
+						background_normal: build_file('data/icons/ToggleL.png')
+						background_down: build_file('data/icons/ToggleRW.png')
+						on_release: root.update_scale_bar_state()
+						state: 'normal'
+					
+				BoxLayout:
+					orientation: 'horizontal'
+					size_hint_y: None
+					height: '30dp'
+					Label:
+						font_size: '12sp'
+						text: 'Enable Crosshairs'
+						tooltip_text: 'Display crosshairs over the live image \n(A capture also saves a second copy with the overlay)'
+						halign: 'left'
+						valign: 'middle'
+						text_size: self.size
+					IconToggleButton:
+						id: enable_crosshairs_btn
+						disabled: app.lock.run_lockout
+						tooltip_text: 'Display crosshairs over the live image \n(A capture also saves a second copy with the overlay)'
+						size_hint: None, None
+						size: '45dp', '30dp'
+						border: 0, 0, 0, 0
+						valign: 'middle'
+						background_normal: build_file('data/icons/ToggleL.png')
+						background_down: build_file('data/icons/ToggleRW.png')
+						on_release: root.update_crosshairs_state()
+						state: 'normal'
+
+				BoxLayout:
+					orientation: 'horizontal'
+					size_hint_y: None
+					height: '30dp'
+					Label:
+						font_size: '12sp'
+						text: 'Live Image Contrast Stretching'
+						tooltip_text: 'Expand pixel brightness histogram to full dynamic range,\ndoes not effect saved image'
+						halign: 'left'
+						valign: 'middle'
+						text_size: self.size
+					IconToggleButton:
+						id: enable_live_image_histogram_equalization_btn
+						disabled: app.lock.run_lockout
+						tooltip_text: 'Show image with full dynamic range pixel brightness histogram\nsaved image may appear black but this shows what information is in the image\nif expanded post acquisition'
+						size_hint: None, None
+						size: '45dp', '30dp'
+						border: 0, 0, 0, 0
+						valign: 'middle'
+						background_normal: build_file('data/icons/ToggleL.png')
+						background_down: build_file('data/icons/ToggleRW.png')
+						on_release: root.update_live_image_histogram_equalization()
+						state: 'normal'
+
+
+				BoxLayout:
+					orientation: 'horizontal'
+					size_hint_y: None
+					height: '30dp'
+					Label:
+						font_size: '12sp'
+						text: 'Show Tooltips'
+						tooltip_text: 'Display hint while hovering over controls'
+						halign: 'left'
+						valign: 'middle'
+						text_size: self.size
+					IconToggleButton:
+						id: show_tooltips_btn
+						size_hint: None, None
+						tooltip_text: 'Display hint while hovering over controls'
+						size: '45dp', '30dp'
+						border: 0, 0, 0, 0
+						valign: 'middle'
+						background_normal: build_file('data/icons/ToggleL.png')
+						background_down: build_file('data/icons/ToggleRW.png')
+						on_release: root.toggle_control('show_tooltips_btn')
+						state: 'normal'
+			
+				BoxLayout:
+					height: '30dp'
+					size_hint_y: None
+					orientation: 'horizontal'
+					opacity: 0
+
+				BoxLayout:
+					id: enable_bullseye_box_id
+					opacity: 0
+					orientation: 'horizontal'
+					size_hint_y: None
+					height: '0dp'
+					Label:
+						font_size: '12sp'
+						text: 'Enable Bullseye Mode'
+						halign: 'left'
+						valign: 'middle'
+						text_size: self.size
+					IconToggleButton:
+						id: enable_bullseye_btn_id
+						size_hint: None, None
+						size: '45dp', '30dp'
+						border: 0, 0, 0, 0
+						valign: 'middle'
+						background_normal: build_file('data/icons/ToggleL.png')
+						background_down: build_file('data/icons/ToggleRW.png')
+						on_release: root.update_bullseye_state()
+
+			# Panel action buttons, stacked vertically, each alone in its row
+			# and so at NARROW_WIDTH.
+			BoxLayout:
+				orientation: 'vertical'
+				size_hint_y: None
+				height: dp(116)
+				padding: dp(8)
+				spacing: dp(4)
+				RoundedButton:
+					id: btn_advanced_settings
+					disabled: app.lock.controls_locked
+					text: 'Advanced Settings'
+					font_size: '12sp'
+					size_hint_x: NARROW_WIDTH
+					pos_hint: {'center_x': 0.5}
+					on_release: root.open_advanced_settings()
+				RoundedButton:
+					id: btn_support_report
+					text: 'Generate Support Report'
+					font_size: '12sp'
+					size_hint_x: NARROW_WIDTH
+					pos_hint: {'center_x': 0.5}
+					on_release: root.generate_support_report()
+				RoundedButton:
+					id: btn_zip_logs
+					text: 'Zip Logs Only'
+					font_size: '12sp'
+					size_hint_x: NARROW_WIDTH
+					pos_hint: {'center_x': 0.5}
+					on_release: root.zip_logs_only()
+
+# ChannelControl - Settings for Channels within ImageSettings
+# ------------------------------------------
+<ChannelControl>:
+    padding: '10dp'
+    spacing: '5dp'
+    orientation: 'vertical'
+    canvas:
+        Color:
+            rgba: 0.1, 0.1, 0.1, 0.7
+        Rectangle:
+            size: self.size
+            pos: self.pos
+  
+
+	ModSliderAwareScrollView:
+		scroll_type: ['bars']
+		do_scroll_x: False
+		BoxLayout:
+			orientation: 'vertical'
+			size_hint_y: None
+			height: self.minimum_height
+			padding: 0, 0, dp(8), 0
+			spacing: dp(5)
+			
+			# Illumination
+			Label:
+				canvas:
+					Color:
+						rgba: root.bg_color
+					Rectangle:
+						size: self.width, 1
+						pos: self.x, self.y+self.height
+
+				text:'Illumination'
+				font_size: '16sp'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				disabled: False if self.visible else True
+				# spacing: '5dp'
+				color: root.bg_color
+				opacity: 1 if self.visible else 0
+				visible: True if root.illumination_support and root.led_controller_support else False
+
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp'
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.illumination_support and root.led_controller_support else False
+
+				Label:
+					id: LED_label
+					font_size: '12sp'
+					text: 'Enable LED'
+					tooltip_text: 'Turn on channel LED'
+					halign: 'left'
+					valign: 'middle'
+					text_size: self.size
+				IconToggleButton:
+					id: enable_led_btn
+					disabled: app.lock.run_lockout
+					size_hint: None, None
+					tooltip_text: 'Turn on channel LED'
+					size: '45dp', '30dp'
+					border: 0, 0, 0, 0
+					valign: 'middle'
+					background_normal: build_file('data/icons/ToggleL.png')
+					# One white image, lit in the channel's colour while on.
+					background_down: build_file('data/icons/ToggleRW.png')
+					icon_tint: root.bg_color if self.state == 'down' else (1, 1, 1, 1)
+					on_release: root.led_toggle()
+
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp'
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.illumination_support and root.led_controller_support else False
+
+				Label:
+					text: 'LED (mA)'
+					halign: 'left'
+					tooltip_text: 'Adjust LED brightness'
+					valign: 'middle'
+					font_size: '12sp'
+					size_hint_x: None
+					width: SLIDER_LABEL_WIDTH
+					text_size: self.size
+				ModSlider:
+					id: ill_slider
+					disabled: app.lock.run_lockout
+					max: 500.
+					value: 100.
+					cursor_size: '20dp','20dp'
+					cursor_image: build_file('data/icons/slider_cursor.png')
+					value_track: True
+					value_track_color: root.bg_color
+					value_track_width: dp(5)
+					on_value: root.ill_slider() # on_touch_move # on_release
+				CommitInput:
+					id: ill_text
+					disabled: app.lock.run_lockout
+					size_hint_x: None
+					width: '45dp'
+					multiline: False
+					font_size: '12sp'
+					padding: ['4dp', (self.height-self.line_height)/2]
+					halign: 'right'
+					input_filter: 'float'
+					on_commit: root.ill_text()
+
+			# Stimulation
+			Label:
+				canvas:
+					Color:
+						rgba: root.bg_color
+					Rectangle:
+						size: self.width, 1
+						pos: self.x, self.y+self.height
+					
+				color: root.bg_color
+				opacity: 1 if self.visible else 0
+				visible: True if root.stimulation_support else False
+
+				text:'Stimulation'
+				font_size: '16sp'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				disabled: False if self.visible else True
+				# spacing: '5dp'
+				
+
+
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.stimulation_support else False
+				
+				CheckBox:
+					id: stim_enable_btn
+					disabled: app.lock.run_lockout
+					group: f'{root.channel}_stim_group'
+					size_hint_x: None
+					width: '30dp'
+					active: False
+					on_release: root.update_stim_enable()
+					allow_no_selection: False
+				Label:
+					text: 'Enable'
+					font_size: '12sp'
+					halign: 'left'
+					valign: 'middle'
+					text_size: self.size
+
+				CheckBox:
+					id: stim_disable_btn
+					disabled: app.lock.run_lockout
+					group: f'{root.channel}_stim_group'
+					size_hint_x: None
+					width: '30dp'
+					active: True
+					on_release: root.update_stim_enable()
+					allow_no_selection: False
+				Label:
+					text: 'Disable'
+					font_size: '12sp'
+					halign: 'left'
+					valign: 'middle'
+					text_size: self.size
+			
+			BoxLayout:
+				id: stim_ill_box
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.show_stim_controls else False
+
+				Label:
+					text: 'Stim (mA)'
+					tooltip_text: 'Stimulation brightness (mA)'
+					halign: 'left'
+					valign: 'middle'
+					font_size: '12sp'
+					size_hint_x: None
+					width: SLIDER_LABEL_WIDTH
+					text_size: self.size
+				ModSlider:
+					id: stim_ill_slider
+					disabled: app.lock.run_lockout
+					min: 0
+					max: 500
+					value: 100
+					step: 1
+					cursor_size: '20dp','20dp'
+					cursor_image: build_file('data/icons/slider_cursor.png')
+					value_track: True
+					value_track_color: root.bg_color
+					value_track_width: dp(5)
+					on_release: root.stim_ill_slider()
+				CommitInput:
+					id: stim_ill_text
+					disabled: app.lock.run_lockout
+					size_hint_x: None
+					width: '45dp'
+					multiline: False
+					font_size: '12sp'
+					padding: ['4dp', (self.height-self.line_height)/2]
+					halign: 'right'
+					input_filter: 'int'
+					text: str(int(stim_ill_slider.value))
+					on_commit: root.stim_ill_text()
+
+			BoxLayout:
+				id: stim_freq_box
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.show_stim_controls else False
+
+				Label:
+					text: 'Freq (Hz)'
+					tooltip_text: 'Frequency (Hz)'
+					halign: 'left'
+					valign: 'middle'
+					font_size: '12sp'
+					size_hint_x: None
+					width: SLIDER_LABEL_WIDTH
+					text_size: self.size
+				ModSlider:
+					id: stim_freq_slider
+					disabled: app.lock.run_lockout
+					min: STIM_FREQUENCY_HZ_RANGE[0]
+					max: STIM_FREQUENCY_HZ_RANGE[1]
+					value: 1.
+					step: 0.25
+					cursor_size: '20dp','20dp'
+					cursor_image: build_file('data/icons/slider_cursor.png')
+					value_track: True
+					value_track_color: root.bg_color
+					value_track_width: dp(5)
+					on_release: root.stim_freq_slider() # on_touch_move # on_release
+				CommitInput:
+					id: stim_freq_text
+					disabled: app.lock.run_lockout
+					size_hint_x: None
+					width: '45dp'
+					multiline: False
+					font_size: '12sp'
+					padding: ['4dp', (self.height-self.line_height)/2]
+					halign: 'right'
+					input_filter: 'float'
+					text: format(stim_freq_slider.value, '.4g')
+					on_commit: root.stim_freq_text()
+
+			BoxLayout:
+				id: stim_pulse_width_box
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.show_stim_controls else False
+
+				Label:
+					text: 'Width (ms)'
+					tooltip_text: 'Pulse width (ms)'
+					halign: 'left'
+					valign: 'middle'
+					font_size: '12sp'
+					size_hint_x: None
+					width: SLIDER_LABEL_WIDTH
+					text_size: self.size
+				ModSlider:
+					id: stim_pulse_width_slider
+					disabled: app.lock.run_lockout
+					min: STIM_PULSE_WIDTH_MS_RANGE[0]
+					max: STIM_PULSE_WIDTH_MS_RANGE[1]
+					value: 10.
+					step: 1.
+					cursor_size: '20dp','20dp'
+					cursor_image: build_file('data/icons/slider_cursor.png')
+					value_track: True
+					value_track_color: root.bg_color
+					value_track_width: dp(5)
+					on_release: root.stim_pulse_width_slider() # on_touch_move # on_release
+				CommitInput:
+					id: stim_pulse_width_text
+					disabled: app.lock.run_lockout
+					size_hint_x: None
+					width: '45dp'
+					multiline: False
+					font_size: '12sp'
+					padding: ['4dp', (self.height-self.line_height)/2]
+					halign: 'right'
+					input_filter: 'float'
+					text: format(stim_pulse_width_slider.value, '.4g')
+					on_commit: root.stim_pulse_width_text()
+
+			
+			BoxLayout:
+				id: stim_pulse_count_box
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.show_stim_controls else False
+
+				Label:
+					text: 'Pulses'
+					tooltip_text: 'Pulse count'
+					halign: 'left'
+					valign: 'middle'
+					font_size: '12sp'
+					size_hint_x: None
+					width: SLIDER_LABEL_WIDTH
+					text_size: self.size
+				ModSlider:
+					id: stim_pulse_count_slider
+					disabled: app.lock.run_lockout
+					min: STIM_PULSE_COUNT_RANGE[0]
+					max: STIM_PULSE_COUNT_RANGE[1]
+					value: 1
+					step: 1
+					cursor_size: '20dp','20dp'
+					cursor_image: build_file('data/icons/slider_cursor.png')
+					value_track: True
+					value_track_color: root.bg_color
+					value_track_width: dp(5)
+					on_release: root.stim_pulse_count_slider() # on_touch_move # on_release
+				CommitInput:
+					id: stim_pulse_count_text
+					disabled: app.lock.run_lockout
+					size_hint_x: None
+					width: '45dp'
+					multiline: False
+					font_size: '12sp'
+					padding: ['4dp', (self.height-self.line_height)/2]
+					halign: 'right'
+					input_filter: 'float'
+					text: format(stim_pulse_count_slider.value, '.4g')
+					on_commit: root.stim_pulse_count_text()
+
+			# Camera
+			Label:
+				visible: True if root.show_camera_controls else False
+				canvas:
+					Color:
+						rgba: root.bg_color
+					Rectangle:
+						size: self.width, 1 if root.illumination_support and root.led_controller_support else 0
+						pos: self.x, self.y+self.height
+				text:'Camera'
+				font_size: '16sp'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				# spacing: '5dp'
+				color: root.bg_color
+
+			# Auto Gain/Exp
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp'
+				disabled: False if self.visible else True
+				opacity: 1 if self.visible else 0
+				visible: True if root.autogain_support and root.camera_autogain_support and root.show_camera_controls else False
+
+				CheckBox:
+					id: auto_gain
+					disabled: app.lock.run_lockout or not root.camera_connected
+					size_hint_x: None
+					width: '25dp'
+					tooltip_text: 'Turn on autogain/exposure for this channel\nillumination should be between 10-30 for transmitted channels\nand 50-400 for fluorescence channels'
+					active: False
+					on_release: root.update_auto_gain()
+
+				Label:
+					text: 'Auto Gain/Exp'
+					tooltip_text: 'Turn on autogain/exposure for this channel\nillumination should be between 10-30 for transmitted channels\nand 50-400 for fluorescence channels\nexposure will be minimzed with gain compensation'
+					halign: 'left'
+					valign: 'middle'
+					font_size: '12sp'
+					size_hint_x: None
+					width: '100dp'
+					text_size: self.size
+				
+
+			# Gain
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.show_camera_controls else False
+
+				Label:
+					text: 'Gain (dB)'
+					tooltip_text: 'Adjust camera gain setting'
+					halign: 'left'
+					valign: 'middle'
+					font_size: '12sp'
+					size_hint_x: None
+					width: SLIDER_LABEL_WIDTH
+					text_size: self.size
+				ModSlider:
+					id: gain_slider # span from ScopeSession.channel_sliders, set in image_settings
+					disabled: app.lock.run_lockout or auto_gain.active or not root.camera_connected
+					max: 48.
+					value: 0.
+					cursor_size: '20dp','20dp'
+					cursor_image: build_file('data/icons/slider_cursor.png')
+					value_track: True
+					value_track_color: root.bg_color
+					value_track_width: dp(5)
+					on_value: root.gain_slider()
+				CommitInput:
+					id: gain_text
+					disabled: app.lock.run_lockout or auto_gain.active or not root.camera_connected
+					size_hint_x: None
+					width: '45dp'
+					multiline: False
+					font_size: '12sp'
+					padding: ['4dp', (self.height-self.line_height)/2]
+					halign: 'right'
+					input_filter: 'float'
+					on_commit: root.gain_text()
+
+			# Exposure
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.show_camera_controls else False
+
+				Label:
+					text: 'Exp (ms)'
+					tooltip_text: 'Adjust camera exposure setting'
+					halign: 'left'
+					valign: 'middle'
+					font_size: '12sp'
+					size_hint_x: None
+					width: SLIDER_LABEL_WIDTH
+					text_size: self.size
+				ModSlider:
+					id: exp_slider
+					disabled: app.lock.run_lockout or auto_gain.active or not root.camera_connected
+					max: 1000. # values are in ms
+					value: 100.
+					# # This was to create a log scale
+					# min: -2. # minimum allowable by camera 10.0 us = 0.01 ms -> 10^-2 log-10 scale
+					# max: 3. # maximum, allowable by camera 1000000.0 us = 1000.0 ms -> 10^3 -> 10^-2 log-10 scale
+					# value: 2. # 10^2 -> 100 ms exposure
+					# step: 0.01
+					cursor_size: '20dp','20dp'
+					cursor_image: build_file('data/icons/slider_cursor.png')
+					value_track: True
+					value_track_color: root.bg_color
+					value_track_width: dp(5)
+					on_value: root.exp_slider()
+				CommitInput:
+					id: exp_text
+					disabled: app.lock.run_lockout or auto_gain.active or not root.camera_connected
+					size_hint_x: None
+					width: '45dp'
+					multiline: False
+					font_size: '12sp'
+					padding: ['4dp', (self.height-self.line_height)/2]
+					halign: 'right'
+					input_filter: 'float'
+					# text: format(10 ** exp_slider.value, '.3g')
+					on_commit: root.exp_text()
+				
+			# Exposure Summing
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp'
+				opacity: 1 if self.visible else 0
+				disabled: not self.visible
+				visible: True if root.exposure_summing_support and root.show_camera_controls else False
+
+				Label:
+					text: 'Sum'
+					halign: 'left'
+					valign: 'middle'
+					font_size: '12sp'
+					size_hint_x: None
+					width: SLIDER_LABEL_WIDTH
+					text_size: self.size
+				ModSlider:
+					id: sum_slider
+					disabled: app.lock.run_lockout
+					min: SUM_COUNT_RANGE[0]
+					max: SUM_COUNT_RANGE[1]
+					value: 1
+					step: 1
+					cursor_size: '20dp','20dp'
+					cursor_image: build_file('data/icons/slider_cursor.png')
+					value_track: True
+					value_track_color: root.bg_color
+					value_track_width: dp(5)
+					on_release: root.sum_slider()
+				CommitInput:
+					id: sum_text
+					disabled: app.lock.run_lockout
+					size_hint_x: None
+					width: '45dp'
+					multiline: False
+					font_size: '12sp'
+					padding: ['4dp', (self.height-self.line_height)/2]
+					halign: 'right'
+					input_filter: "int"
+					text: "{:d}".format(int(sum_slider.value))
+					on_commit: root.sum_text()
+
+			BoxLayout:
+				id: sum_depth_hint_row
+				orientation: 'horizontal'
+				size_hint_y: None
+				# Shown (toggled via sum_depth_hint_active from _refresh_sum_depth_hint)
+				# only when this channel sums in an 8-bit mode: the summed range is
+				# downconverted to 8 bits on save. The row height follows the label's
+				# wrapped texture so the multi-line warning is not clipped.
+				height: sum_depth_hint_label.texture_size[1] + dp(6) if root.sum_depth_hint_active else 0
+				opacity: 1 if root.sum_depth_hint_active else 0
+				Label:
+					id: sum_depth_hint_label
+					text: '8-bit mode saves at 8-bit -- the added range from summing/binning is not kept. Switch to a full-depth mode to preserve it.'
+					color: 1, 0.6, 0, 1
+					font_size: '11sp'
+					halign: 'left'
+					valign: 'middle'
+					size_hint_y: None
+					text_size: self.width, None
+					height: self.texture_size[1]
+
+
+			# Focus
+			Label:
+				visible: True if root.show_camera_controls and root.focus_support else False
+				canvas:
+					Color:
+						rgba: root.bg_color
+					Rectangle:
+						size: self.width, 1
+						pos: self.x, self.y+self.height
+				text:'Focus'
+				font_size: '16sp'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				color: root.bg_color
+			
+			# Focus Settings
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.show_camera_controls and root.focus_support else False
+
+				RoundedButton:
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					text: 'Save Focus'
+					tooltip_text: 'Save the current focus for this channel; no protocol step changes'
+					disabled: app.lock.run_lockout
+					on_release: root.save_focus()
+				RoundedButton:
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					text: 'Go to Focus'
+					tooltip_text: 'Go to the previously saved focus'
+					disabled: app.lock.run_lockout
+					on_release: root.goto_focus()
+				RoundedButton:
+					size_hint_y: None
+					height: '30dp'
+					font_size: '12sp'
+					text: 'To All Steps'
+					tooltip_text: 'Set every protocol step in this channel to the current focus'
+					disabled: app.lock.run_lockout
+					on_release: root.apply_focus_to_channel_steps()
+			
+			# Protocol Settings
+			Label:
+				visible: True if root.show_camera_controls and root.focus_support else False
+				canvas:
+					Color:
+						rgba: root.bg_color
+					Rectangle:
+						size: self.width, 1
+						pos: self.x, self.y+self.height
+				text:'Protocol Settings'
+				font_size: '16sp'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				color: root.bg_color
+
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.show_camera_controls and root.focus_support else False
+
+				CheckBox:
+					id: autofocus
+					disabled: app.lock.run_lockout
+					size_hint_x: None
+					width: '30dp'
+					active: True
+					tooltip_text: 'Enable image contrast-based autofocus in Protocol for this channel and manual Composite acquisition'
+					on_release: root.update_autofocus()
+				Label:
+					text: 'Auto Focus'
+					tooltip_text: 'Enable image contrast-based autofocus in Protocol for this channel and manual Composite acquisition'
+					font_size: '12sp'
+					halign: 'left'
+					valign: 'middle'
+					text_size: self.size
+			
+			# Video Settings
+			Label:
+				visible: True if root.show_camera_controls else False
+				canvas:
+					Color:
+						rgba: root.bg_color
+					Rectangle:
+						size: self.width, 1
+						pos: self.x, self.y+self.height
+				text:'Video Settings'
+				tooltip_text: 'Define length of Protocol video at each Interval'
+				font_size: '16sp'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				color: root.bg_color
+
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.show_camera_controls else False
+
+				Label:
+					text: 'Duration (s)'
+					tooltip_text: 'Recording time for Protocol videos'
+					halign: 'left'
+					valign: 'middle'
+					font_size: '12sp'
+					size_hint_x: None
+					width: SLIDER_LABEL_WIDTH
+					text_size: self.size
+				ModSlider:
+					id: video_duration_slider
+					disabled: app.lock.run_lockout
+					max: 60
+					value: 5
+					cursor_size: '20dp','20dp'
+					cursor_image: build_file('data/icons/slider_cursor.png')
+					value_track: True
+					value_track_color: root.bg_color
+					value_track_width: dp(5)
+					on_release: root.video_duration_slider()
+				CommitInput:
+					id: video_duration_text
+					disabled: app.lock.run_lockout
+					size_hint_x: None
+					width: '45dp'
+					multiline: False
+					font_size: '12sp'
+					padding: ['4dp', (self.height-self.line_height)/2]
+					halign: 'right'
+					input_filter: 'float'
+					text: format(video_duration_slider.value, '.4g')
+					on_commit: root.video_duration_text()
+
+			# Acquire Settings
+			Label:
+				visible: True if root.show_camera_controls else False
+				canvas:
+					Color:
+						rgba: root.bg_color
+					Rectangle:
+						size: self.width, 1
+						pos: self.x, self.y+self.height
+				text:'Acquire Settings'
+				tooltip_text: 'Choose channel activity for Protocol'
+				font_size: '16sp'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				color: root.bg_color
+
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.show_camera_controls else False
+				
+				CheckBox:
+					id: acquire_none
+					disabled: app.lock.run_lockout
+					group: f'{root.channel}_acquire_group'
+					size_hint_x: None
+					width: '30dp'
+					active: True
+					tooltip_text: 'Channel not used in Protocol or Manual Composite Acquisition'
+					on_release: root.update_acquire()
+					allow_no_selection: False
+				Label:
+					text: 'None'
+					tooltip_text: 'Channel not used in Protocol or Manual Composite Acquisition'
+					font_size: '12sp'
+					halign: 'left'
+					valign: 'middle'
+					text_size: self.size
+
+				CheckBox:
+					id: acquire_image
+					disabled: app.lock.run_lockout
+					group: f'{root.channel}_acquire_group'
+					size_hint_x: None
+					width: '30dp'
+					active: True
+					tooltip_text: 'Acquire image in Protocol'
+					on_release: root.update_acquire()
+					allow_no_selection: False
+				Label:
+					text: 'Image'
+					tooltip_text: 'Acquire image in Protocol'
+					font_size: '12sp'
+					halign: 'left'
+					valign: 'middle'
+					text_size: self.size
+				
+				CheckBox:
+					id: acquire_video
+					disabled: app.lock.run_lockout
+					group: f'{root.channel}_acquire_group'
+					size_hint_x: None
+					width: '30dp'
+					active: True
+					tooltip_text: 'Acquire video in Protocol'
+					on_release: root.update_acquire()
+					allow_no_selection: False
+				Label:
+					text: 'Video'
+					tooltip_text: 'Acquire video in Protocol'
+					font_size: '12sp'
+					halign: 'left'
+					valign: 'middle'
+					text_size: self.size
+
+		    # Composite Brightness Threshold
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp' if self.visible else 0
+				padding: '0dp'
+				spacing: '5dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.show_camera_controls and root.show_cbt else False
+
+				Label:
+					id: composite_threshold_label
+					text: 'CBT (%)'
+					halign: 'left'
+					valign: 'middle'
+					font_size: '12sp'
+					size_hint_x: None
+					width: SLIDER_LABEL_WIDTH
+					text_size: self.size
+					tooltip_text: 'Minimum Composite Brightness Threshold for Composite acquisition'
+				ModSlider:
+					id: composite_threshold_slider # 0 to 100
+					disabled: app.lock.run_lockout
+					min: COMPOSITE_THRESHOLD_RANGE[0]
+					max: COMPOSITE_THRESHOLD_RANGE[1]
+					value: 0.
+					step: 1
+					cursor_size: '20dp','20dp'
+					cursor_image: build_file('data/icons/slider_cursor.png')
+					value_track: True
+					value_track_color: root.bg_color
+					value_track_width: dp(5)
+					on_release: root.composite_threshold_slider()
+				CommitInput:
+					id: composite_threshold_text
+					disabled: app.lock.run_lockout
+					size_hint_x: None
+					width: '45dp'
+					multiline: False
+					font_size: '12sp'
+					padding: ['4dp', (self.height-self.line_height)/2]
+					halign: 'right'
+					input_filter: 'float'
+					text: format(composite_threshold_slider.value, '.3g')
+					on_commit: root.composite_threshold_text()
+				
+			FloatLayout:
+				padding: '0dp'
+				spacing: '5dp'
+				size_hint_y: None
+				height: '128dp' if self.visible else 0
+				opacity: 1 if self.visible else 0
+				disabled: False if self.visible else True
+				visible: True if root.show_camera_controls else False
+
+				Histogram:
+					id: histo_id
+					pos_hint:{'center_x':0.5, 'center_y':0.5}
+					bg_color: root.bg_color
+					channel: root.channel
+
+			Label:
+			    id: image_stats_mean_id
+				size_hint_y: None
+				height: '0dp'
+				halign: 'left'
+				valign: 'middle'
+				text_size: self.size
+				text: ''
+				
+
+			Label:
+			    id: image_stats_stddev_id
+				size_hint_y: None
+				height: '0dp'
+				halign: 'left'
+				valign: 'middle'
+				text_size: self.size
+				text: ''
+
+			Label:
+			    id: image_af_score_id
+				size_hint_y: None
+				height: '0dp'
+				halign: 'left'
+				valign: 'middle'
+				text_size: self.size
+				text: ''
+
+            # Display Properties
+			Label:
+				canvas:
+					Color:
+						rgba: root.bg_color
+					Rectangle:
+						size: self.width, 1
+						pos: self.x, self.y+self.height
+				text:'Display Properties'
+				tooltip_text: 'Histogram log display and false color channel images'
+				font_size: '16sp'
+				size_hint_y: None
+				height: '30dp'
+				color: root.bg_color
+				disabled: False if self.visible else True
+				opacity: 1 if self.visible else 0
+				visible: True if root.show_camera_controls else False
+
+			BoxLayout:
+				orientation: 'horizontal'
+				size_hint_y: None
+				height: '30dp'
+				padding: '0dp'
+				spacing: '5dp'
+				disabled: False if self.visible else True
+				opacity: 1 if self.visible else 0
+				visible: True if root.show_camera_controls else False
+
+				CheckBox:
+					id: false_color
+					disabled: app.lock.run_lockout or not self.visible
+					opacity: 1 if self.visible else 0
+					visible: True if root.show_camera_controls and root.false_color_support else False
+					size_hint_x: None
+					width: '30dp'
+					active: True
+					tooltip_text: 'Apply false emission color to image'
+					on_release: root.false_color()
+				Label:
+					id: false_color_label
+					font_size: '12sp'
+					text: 'False Color'
+					tooltip_text: 'Apply false emission color to image'
+					halign: 'left'
+					valign: 'middle'
+					text_size: self.size
+					disabled: False if self.visible else True
+					opacity: 1 if self.visible else 0
+					visible: True if root.show_camera_controls and root.false_color_support else False
+				CheckBox:
+					id: logHistogram_id
+					on_release: root.log_histogram_scale()
+					size_hint_x: None
+					width: '30dp'
+					active: False
+					tooltip_text: "Show the histogram's counts on a log scale"
+					disabled: False if self.visible else True
+					opacity: 1 if self.visible else 0
+					visible: True if root.show_camera_controls else False
+				Label:
+					text: 'Log'
+					tooltip_text: "Show the histogram's counts on a log scale"
+					font_size: '12sp'
+					halign: 'left'
+					valign: 'middle'
+					text_size: self.size
+					disabled: False if self.visible else True
+					opacity: 1 if self.visible else 0
+					visible: True if root.show_camera_controls else False
+
+			Label:
+
+<Histogram>:
+	canvas:
+		Color:
+			rgba: root.bg_color
+		Line:
+			width: dp(1)
+			rectangle: (self.x, self.y, self.width, self.height)
+
+<GraphingControls>:
+	orientation: 'horizontal'
+	disabled: app.lock.run_lockout
+
+	# Controls
+	BoxLayout:
+		orientation: 'vertical'
+		size_hint_x: 0.35
+
+		# Pad
+		Widget:
+			size_hint_y: None
+			height: '10dp'
+		
+		# Select TSV to graph
+		FileChooseBTN:
+			markup: True
+			text: '[b]Load Object-Analysis Data[/b]'
+			size_hint_x: 0.97
+			size_hint_y: None
+			height: '40dp'
+			font_size: '16sp'
+			on_release: self.choose('load_graphing_data')
+		
+		# Pad
+		Widget:
+			size_hint_y: None
+			height: '20dp'
+
+		# Graph Title
+		BoxLayout:
+			orientation: 'horizontal'
+			size_hint_y: None
+			height: '40dp'
+			size_hint_x: 0.97
+
+			Label:
+				markup: True
+				text: '[b]Graph Title[/b] '
+				size_hint_x: None
+				width: '70dp'
+				font_size: '12sp'
+				halign: 'left'
+
+			CommitInput:
+				id: graph_title_input
+				on_commit: root.log_text_commit('GRAPH_TITLE', 'graph_title_input')
+				valign: 'center'
+				text: root.graph_title
+				width: '80dp'
+				font_size: '12sp'
+				multiline: False
+				padding: ['7dp', (self.height-self.line_height)/2]
+				on_text: root.update_graph_title()
+
+		# Pad
+		Widget:
+			size_hint_y: None
+			height: '25dp'
+
+		# X-Axis Labeling
+		BoxLayout:
+			orientation: 'horizontal'
+			size_hint_y: None
+			height: '40dp'
+			size_hint_x: 0.97
+
+			Label:
+				markup: True
+				text: '[b]X-Axis Label[/b] '
+				size_hint_x: None
+				width: '70dp'
+				font_size: '12sp'
+				halign: 'left'
+
+			CommitInput:
+				id: x_axis_label_input
+				on_commit: root.log_text_commit('GRAPH_X_AXIS_LABEL', 'x_axis_label_input')
+				valign: 'center'
+				text: root.x_axis_label
+				width: '80dp'
+				font_size: '12sp'
+				multiline: False
+				padding: ['7dp', (self.height-self.line_height)/2]
+				on_text: root.update_x_axis_label()
+
+		# Pad
+		Widget:
+			size_hint_y: None
+			height: '0dp'
+
+		BoxLayout:
+			orientation: 'horizontal'
+			size_hint_y: None
+			height: '40dp'
+			size_hint_x: 0.97
+
+			Label:
+				markup: True
+				text: '[b]X-Axis Data[/b]'
+				size_hint_x: None
+				width: '70dp'
+				font_size: '12sp'
+				halign: 'left'
+
+			PickSpinner:
+				id: graphing_x_axis_spinner
+				sync_height: True
+				size_hint_y: None
+				font_size: '12sp'
+				height: '30dp'
+				text: 'X-Axis'
+				log_name: 'GRAPHING_X_AXIS'
+				text_follows_pick: True
+				on_text: root.set_x_axis()
+
+		# Pad
+		Widget:
+			size_hint_y: None
+			height: '25dp'
+
+		# Y-Axis Labeling
+		BoxLayout:
+			orientation: 'horizontal'
+			size_hint_y: None
+			height: '40dp'
+			size_hint_x: 0.97
+
+			Label:
+				markup: True
+				text: '[b]Y-Axis Label[/b] '
+				size_hint_x: None
+				width: '70dp'
+				font_size: '12sp'
+				halign: 'left'
+
+			CommitInput:
+				id: y_axis_label_input
+				on_commit: root.log_text_commit('GRAPH_Y_AXIS_LABEL', 'y_axis_label_input')
+				valign: 'center'
+				text: root.y_axis_label
+				width: '80dp'
+				font_size: '12sp'
+				multiline: False
+				padding: ['7dp', (self.height-self.line_height)/2]
+				on_text: root.update_y_axis_label()
+
+		# Pad
+		Widget:
+			size_hint_y: None
+			height: '0dp'
+
+		BoxLayout:
+			orientation: 'horizontal'
+			size_hint_y: None
+			height: '40dp'
+			size_hint_x: 0.97
+
+			Label:
+				markup: True
+				text: '[b]Y-Axis Data[/b]'
+				size_hint_x: None
+				width: '70dp'
+				font_size: '12sp'
+				halign: 'left'
+
+			PickSpinner:
+				id: graphing_y_axis_spinner
+				sync_height: True
+				size_hint_y: None
+				height: '30dp'
+				font_size: '12sp'
+				text: 'Y-Axis'
+				log_name: 'GRAPHING_Y_AXIS'
+				text_follows_pick: True
+				on_text: root.set_y_axis()
+
+		# Pad
+		Widget:
+			size_hint_y: None
+			height: '10dp'
+
+		# Trendline
+		BoxLayout:
+			orientation: 'horizontal'
+			size_hint_y: None
+			height: '40dp'
+			size_hint_x: 0.97
+
+			Label:
+				markup: True
+				text: '[b]Trendline[/b]'
+				size_hint_x: None
+				width: '70dp'
+				font_size: '12sp'
+				halign: 'left'
+			
+			PickSpinner:
+				id: trendline_spinner
+				sync_height: True
+				size_hint_y: None
+				height: '30dp'
+				font_size: '12sp'
+				text: ''
+				log_name: 'TRENDLINE'
+				text_follows_pick: True
+				on_text: root.update_trendline()
+
+		# Pad
+		Widget:
+			size_hint_y: None
+			height: '25dp'
+
+		# Save graph as png
+		FileSaveBTN:
+			markup: True
+			text: '[b]Save Graph as PNG[/b]'
+			size_hint_y: None
+			height: '40dp'
+			font_size: '16sp'
+			size_hint_x: 0.97
+			on_release: self.choose('save_graph')
+
+
+		# Empty Widget to consume space at bottom of controls panel
+		Widget:
+
+	# Graphing Area
+	BoxLayout:
+		id: graphing_area
+		orientation: 'vertical'
+		size_hint_x: 0.65
+		size_hint_y: 0.99
+		canvas:
+			Color:
+				rgba: 0,0,0,0
+
+		
+
+<CellCountControls>:
+	orientation: 'horizontal'
+	disabled: app.lock.run_lockout
+
+	# Controls
+	BoxLayout:
+		orientation: 'vertical'
+		size_hint_x: 0.45
+
+		# Pad
+		Widget:
+			size_hint_y: None
+			height: '30dp'
+
+		# Select image to load
+		FileChooseBTN:
+			text: 'Load Image'
+			size_hint_x: NARROW_WIDTH
+			pos_hint: {"center_x": 0.5}
+			tooltip_text: 'Select example image to configure analysis settings'
+			size_hint_y: None
+			height: '30dp'
+			font_size: '12sp'
+			on_release: self.choose('load_cell_count_input_image')
+
+		# Pad
+		Widget:
+			size_hint_y: None
+			height: '30dp'
+
+		# Pixel size
+		BoxLayout:
+			orientation: 'horizontal'
+			size_hint_y: None
+			height: '40dp'
+			size_hint_x: 1
+
+			Label:
+				text: 'Pixel Ratio'
+				tooltip_text: "Pixels per micron.\nBlank uses each image's own scale"
+				size_hint_x: None
+				width: '70dp'
+				font_size: '12sp'
+				halign: 'left'
+
+			CommitInput:
+				id: text_cell_count_pixels_per_um_id
+				on_commit: root.commit_pixels_per_um()
+				valign: 'center'
+				text: ''
+				hint_text: 'image'
+				size_hint_x: None
+				size_hint_y: None
+				height: '35dp'
+				width: '60dp'
+				multiline: False
+			
+			Label:
+				text: 'pixels/um'
+				tooltip_text: 'Camera pixels per micron of sample'
+				size_hint_x: None
+				width: '100dp'
+				font_size: '12sp'
+				halign: 'left'
+
+		# Enable fluorescence mode
+		BoxLayout:
+			orientation: 'horizontal'
+			size_hint_y: None
+			height: '40dp'
+			size_hint_x: 1
+			CheckBox:
+				id: cell_count_fluorescent_mode_id
+				size_hint_x: None
+				width: '40dp'
+				active: True
+				on_release: root.flourescent_mode_toggle()
+
+			Label:
+				text: 'Fluorescent Image'
+				tooltip_text: 'Is the image fluorescence or transmitted\nbright objects or bright background'
+				size_hint_x: None
+				width: '100dp'
+				font_size: '12sp'
+	
+		# Slider Controls
+		BoxLayout:
+			orientation: 'vertical'
+			size_hint_y: None
+			height: '225dp'
+
+			# Threshold slider
+			BoxLayout:
+				orientation: 'horizontal'
+
+				Label:
+					text: 'Threshold'
+					tooltip_text: 'Object threshold against background'
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+				
+				ModSlider:
+					id: slider_cell_count_threshold_id
+					step: 1
+					orientation: 'horizontal'
+					cursor_size: '20dp','20dp'
+					cursor_image: build_file('data/icons/slider_cursor.png')
+					value_track: True
+					value_track_width: dp(5)
+					on_release: root.slider_adjustment_threshold()
+				Label:
+					text: f"{str(int(slider_cell_count_threshold_id.value))} %"
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+			
+			# Area slider
+			BoxLayout:
+				orientation: 'horizontal'
+
+				Label:
+					text: 'Area'
+					tooltip_text: 'Area limits for objects'
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+
+				RangeSlider:
+					id: slider_cell_count_area_id
+					min: 0
+					max: 100
+					step: 1
+					orientation: 'horizontal'
+					value1: 0
+					value2: 100
+					on_release: root.slider_adjustment_area()
+					on_touch_move: if args[1].grab_current is self: root.show_area_range_dragged()
+				Label:
+					id: label_cell_count_area_id
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+
+			# Perimeter slider
+			BoxLayout:
+				orientation: 'horizontal'
+
+				Label:
+					text: 'Perimeter'
+					tooltip_text: 'Perimeter limits for objects'
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+				
+				RangeSlider:
+					id: slider_cell_count_perimeter_id
+					min: 0
+					max: 100
+					step: 1
+					orientation: 'horizontal'
+					value1: 0
+					value2: 100
+					on_release: root.slider_adjustment_perimeter()
+					on_touch_move: if args[1].grab_current is self: root.show_perimeter_range_dragged()
+				Label:
+					id: label_cell_count_perimeter_id
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+
+			# Sphericity slider
+			BoxLayout:
+				orientation: 'horizontal'
+
+				Label:
+					text: 'Sphericity'
+					tooltip_text: 'Roundness limits for objects'
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+				
+				RangeSlider:
+					id: slider_cell_count_sphericity_id
+					step: 0.01
+					orientation: 'horizontal'
+					value1: 0
+					value2: 1.0
+					on_release: root.slider_adjustment_sphericity()
+				Label:
+					id: label_cell_count_sphericity_id
+					text: f"{round(slider_cell_count_sphericity_id.value[0],2)}-{round(slider_cell_count_sphericity_id.value[1],2)}"
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+
+			# Min Intensity slider
+			BoxLayout:
+				orientation: 'horizontal'
+
+				Label:
+					text: 'Min Intensity'
+					tooltip_text: 'Minimum intensity for objects'
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+				
+				RangeSlider:
+					id: slider_cell_count_min_intensity_id
+					step: 1
+					orientation: 'horizontal'
+					value1: 0
+					value2: 100
+					on_release: root.slider_adjustment_min_intensity()
+				Label:
+					id: label_cell_count_min_intensity_id
+					text: f"{int(slider_cell_count_min_intensity_id.value[0])}-{int(slider_cell_count_min_intensity_id.value[1])} %"
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+
+			# Mean Intensity slider
+			BoxLayout:
+				orientation: 'horizontal'
+
+				Label:
+					text: 'Mean Intensity'
+					tooltip_text: 'Mean intensity for objects'
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+				
+				RangeSlider:
+					id: slider_cell_count_mean_intensity_id
+					step: 1
+					orientation: 'horizontal'
+					value1: 0
+					value2: 100
+					on_release: root.slider_adjustment_mean_intensity()
+				Label:
+					id: label_cell_count_mean_intensity_id
+					text: f"{int(slider_cell_count_mean_intensity_id.value[0])}-{int(slider_cell_count_mean_intensity_id.value[1])} %"
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+
+			# Max Intensity slider
+			BoxLayout:
+				orientation: 'horizontal'
+
+				Label:
+					text: 'Max Intensity'
+					tooltip_text: 'Maximum intensity for objects'
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+				
+				RangeSlider:
+					id: slider_cell_count_max_intensity_id
+					step: 1
+					orientation: 'horizontal'
+					value1: 0
+					value2: 100
+					on_release: root.slider_adjustment_max_intensity()
+				Label:
+					id: label_cell_count_max_intensity_id
+					text: f"{int(slider_cell_count_max_intensity_id.value[0])}-{int(slider_cell_count_max_intensity_id.value[1])} %"
+					size_hint_x: None
+					width: '110dp'
+					font_size: '12sp'
+
+
+		# Pad
+		Widget:
+			size_hint_y: None
+			height: '30dp'
+			
+		RoundedButton:
+			text: 'Apply Method to Preview'
+			size_hint_x: NARROW_WIDTH
+			pos_hint: {"center_x": 0.5}
+			tooltip_text: 'Re-analyze image with new settings'
+			size_hint_y: None
+			height: '30dp'
+			font_size: '12sp'
+			on_release: root.apply_method_to_preview_image()
+
+		# Save method
+		FileSaveBTN:
+			text: 'Save Method As...'
+			size_hint_x: NARROW_WIDTH
+			pos_hint: {"center_x": 0.5}
+			tooltip_text: 'Store analysis settings in a Method file'
+			size_hint_y: None
+			height: '30dp'
+			font_size: '12sp'
+			on_release: self.choose('saveas_cell_count_method')
+
+		
+		# Select method to load
+		FileChooseBTN:
+			text: 'Load Method'
+			size_hint_x: NARROW_WIDTH
+			pos_hint: {"center_x": 0.5}
+			tooltip_text: 'Retrieve a saved analysis Method'
+			size_hint_y: None
+			height: '30dp'
+			font_size: '12sp'
+			on_release: self.choose('load_cell_count_method')
+
+		# The channel a folder's count takes: all, or one
+		PickSpinner:
+			id: cell_count_channel_spinner
+			log_name: 'CELL_COUNT_CHANNEL'
+			text_follows_pick: True
+			sync_height: True
+			tooltip_text: 'Count the images of every channel, or of one'
+			size_hint_x: NARROW_WIDTH
+			pos_hint: {"center_x": 0.5}
+			size_hint_y: None
+			height: '30dp'
+			font_size: '12sp'
+			option_cls: "SpinnerOption0"
+			values: '',
+			text: ''
+
+		# Apply method
+		FolderChooseBTN:
+			text: 'Apply Method to Folder'
+			size_hint_x: NARROW_WIDTH
+			pos_hint: {"center_x": 0.5}
+			tooltip_text: 'Analyze all images in a folder according to the current Method'
+			size_hint_y: None
+			height: '30dp'
+			font_size: '12sp'
+			on_release: self.choose('apply_cell_count_method_to_folder')
+
+		# Empty widget to consume space at bottom of controls panel
+		Widget:
+
+	# Image area
+	BoxLayout: 
+		orientation: 'vertical'
+		size_hint_y: 1
+		canvas:
+			Color:
+				rgba: 0,0,0,0
+		Image:
+			id: cell_count_image_id
+			# 'contain' = scale to fit while preserving aspect ratio; the
+			# replacement for the deprecated allow_stretch + keep_ratio pair,
+			# which warned on every startup.
+			fit_mode: 'contain'
+			# Hide the empty widget until a preview is actually loaded; an
+			# untextured Image otherwise renders a stray white box.
+			opacity: 1 if self.texture else 0
+			source: ""
+			canvas:
+				Color:
+					rgba: 0,0,0,0

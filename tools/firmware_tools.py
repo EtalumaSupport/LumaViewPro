@@ -1,0 +1,475 @@
+#!/usr/bin/env python3
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Firmware management tools -- config backup, INI push, homing validation.
+
+All tools use the production driver stack (SerialBoard/MotorBoard/LEDBoard,
+and BoardFiles for a board's files).
+For firmware flashing (UF2), use src/_lumascope/drivers/firmware_updater.py directly.
+
+Usage:
+    python -m tools.firmware_tools backup              # backup all config files
+    python -m tools.firmware_tools push-ini             # push latest INI files to board
+    python -m tools.firmware_tools homing-test          # 50-cycle homing endurance
+    python -m tools.firmware_tools homing-test --cycles 100 --axes Z T
+    python -m tools.firmware_tools info                 # show board info
+"""
+
+import argparse
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+# This checkout's own API, whatever lumascope.pth the interpreter holds.
+_LVP_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_LVP_ROOT / 'src'))
+
+from _lumascope.drivers.board_files import BoardFiles
+from _lumascope.drivers.exceptions import HardwareError
+from _lumascope.drivers.motorboard import MotorBoard
+from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL
+from _lumascope.drivers.serialboard import SerialBoard
+from _lumascope.modules.motor_defaults import read_motor_defaults
+from _lumascope.modules.path_utils import resolve_data_file
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _connect_motor_board():
+    """Connect to motor board using production MotorBoard driver."""
+    board = MotorBoard(
+        motorconfig_defaults=read_motor_defaults(resolve_data_file('motorconfig_defaults.json'))
+    )
+    if not board.found:
+        vid, pid = EL0940_MOTOR_USB_ID
+        print(f'ERROR: Motor board not found (VID=0x{vid:04X}, PID=0x{pid:04X})')
+        sys.exit(1)
+    board.connect()
+    if not board.is_connected():
+        print('ERROR: Failed to connect to motor board')
+        sys.exit(1)
+    return board
+
+
+def _motor_board_port(label):
+    """The motor board's port, found by its USB identity and not opened: a
+    file session opens the port itself."""
+    vid, pid = EL0940_MOTOR_USB_ID
+    board = SerialBoard(vid, pid, label)
+    if not board.found:
+        print(f'ERROR: Board not found (VID=0x{vid:04X}, PID=0x{pid:04X})')
+        sys.exit(1)
+    return board.port
+
+
+# ---------------------------------------------------------------------------
+# info
+# ---------------------------------------------------------------------------
+
+
+def cmd_info(args):
+    """Show board info via FULLINFO."""
+    board = _connect_motor_board()
+    try:
+        try:
+            print(board.exchange_command('FULLINFO', response_numlines=1))
+        except HardwareError as e:
+            print(f'ERROR: No response from FULLINFO: {e}')
+    finally:
+        board.disconnect()
+
+
+# ---------------------------------------------------------------------------
+# backup
+# ---------------------------------------------------------------------------
+
+
+def cmd_backup(args):
+    """Backup all config files from motor board through a file session.
+
+    Exits 1, saying what failed, when the session or a read fails."""
+    port = _motor_board_port('[Backup]')
+
+    # Create backup directory
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    backup_dir = Path(args.output) if args.output else Path(f'build/config_backup_{timestamp}')
+    backup_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        print('Opening a file session...')
+        with BoardFiles(PYSERIAL, port, '[Backup]') as files:
+            on_board = files.names()
+            print(f'Files on board: {on_board}')
+
+            # Backup each file
+            config_files = [
+                'motorconfig.json',
+                'xymotorconfig.ini',
+                'ztmotorconfig.ini',
+                'ztmotorconfig2.ini',
+                'main.py',
+            ]
+            backed_up = []
+            for filename in config_files:
+                if filename not in on_board:
+                    print(f'  {filename}: not present, skipping')
+                    continue
+                data = files.read(filename)
+                out_path = backup_dir / filename
+                out_path.write_bytes(data)
+                print(f'  {filename}: {len(data)} bytes -> {out_path}')
+                backed_up.append(filename)
+    except HardwareError as e:
+        print(f'ERROR: Backup failed: {e}')
+        sys.exit(1)
+
+    if files.answered:
+        print(f'Firmware running: {" ".join(files.answered)[:60]}')
+    else:
+        print('No firmware answered, before the session or after it: the board is as it was.')
+    print(f'\nBackup complete: {len(backed_up)} files -> {backup_dir}')
+
+
+# ---------------------------------------------------------------------------
+# push-ini
+# ---------------------------------------------------------------------------
+
+
+def cmd_push_ini(args):
+    """Push latest INI files from data/firmware/ to motor board.
+
+    Exits 1, saying what failed, when the session or a write fails; a file
+    the board's hash does not confirm is a failed write."""
+    ini_dir = _LVP_ROOT / 'data' / 'firmware'
+    ini_files = ['xymotorconfig.ini', 'ztmotorconfig.ini', 'ztmotorconfig2.ini']
+
+    if args.files:
+        ini_files = args.files
+
+    # Verify source files exist
+    for name in ini_files:
+        src = ini_dir / name
+        if not src.exists():
+            print(f'ERROR: Source file not found: {src}')
+            sys.exit(1)
+
+    port = _motor_board_port('[INI Push]')
+
+    try:
+        print('Opening a file session...')
+        with BoardFiles(PYSERIAL, port, '[INI Push]') as files:
+            for name in ini_files:
+                data = (ini_dir / name).read_bytes()
+                print(f'Writing {name} ({len(data)} bytes)...')
+                files.write(name, data)
+                print(f'  {name}: OK (hashed on the board)')
+    except HardwareError as e:
+        print(f'ERROR: Push failed: {e}')
+        sys.exit(1)
+
+    print(f'Firmware running: {" ".join(files.answered)[:60]}')
+
+
+# ---------------------------------------------------------------------------
+# homing-test
+# ---------------------------------------------------------------------------
+
+
+def _get_position_steps(board, axis):
+    """Read raw step position for an axis."""
+    return board.current_pos_steps(axis)
+
+
+def _move_to_step(board, axis, position, timeout=30):
+    """Move an axis to an absolute step position through the driver and wait.
+
+    Returns:
+        str | None: What went wrong, or None when the axis arrived.
+    """
+    try:
+        board.move(axis, position)
+        arrived = board.wait_for_position(axis, timeout=timeout)
+    except HardwareError as e:
+        return str(e)
+    if not arrived:
+        return f'{axis} move-away timeout'
+    return None
+
+
+def _home(board, axes):
+    """Home the axes under test through the driver's own home calls, so
+    the tool waits as long as LumaViewPro does and believes the same
+    replies. Z and T home alone; anything else is a full HOME.
+
+    Returns:
+        tuple: (success, response, duration_ms).
+    """
+    t0 = time.monotonic()
+    try:
+        if axes == ['Z']:
+            board.zhome()
+        elif axes == ['T']:
+            board.thome()
+        else:
+            board.home()
+    except HardwareError as e:
+        return False, str(e), (time.monotonic() - t0) * 1000
+    return True, 'home complete', (time.monotonic() - t0) * 1000
+
+
+def cmd_homing_test(args):
+    """Run homing endurance test -- N cycles, check position repeatability."""
+    # Per-axis tolerances (steps). XY Hall effect sensors have inherent
+    # hysteresis; Z/T optical interrupters are very repeatable.
+    TOLERANCE = {
+        'X': 10000,  # ~0.5mm -- XY Hall sensor hysteresis
+        'Y': 10000,
+        'Z': 50,  # very repeatable (optical, slow double-pass)
+        'T': 200,  # turret detent repeatability
+    }
+
+    board = _connect_motor_board()
+
+    try:
+        # Detect axes
+        present = board.detect_present_axes()
+        print(f'Present axes: {present}')
+
+        if args.axes:
+            axes = [a.upper() for a in args.axes]
+            missing = [a for a in axes if a not in present]
+            if missing:
+                print(f'WARNING: Requested axes {missing} not present, skipping')
+                axes = [a for a in axes if a in present]
+        else:
+            axes = present
+
+        if not axes:
+            print('ERROR: No axes to test.')
+            sys.exit(1)
+
+        if axes in (['X'], ['Y']):
+            # Neither motor firmware has a single-axis X or Y home; XY
+            # homes only as part of HOME.
+            print('ERROR: X and Y home only together, through HOME. Use --axes X Y.')
+            sys.exit(1)
+
+        n_cycles = args.cycles
+        move_between = args.move_between
+
+        # Initial home to establish reference
+        print('\n--- Initial home (establishing reference) ---')
+        ok, resp, dt = _home(board, axes)
+
+        if not ok:
+            print(f'FAIL: Initial home failed: {resp}')
+            sys.exit(1)
+
+        ref_positions = {}
+        for axis in axes:
+            try:
+                ref_positions[axis] = _get_position_steps(board, axis)
+            except HardwareError as e:
+                print(f'ERROR: Cannot read {axis} position: {e}')
+                sys.exit(1)
+
+        print(f'Reference positions: {ref_positions}')
+        print(f'Initial home took {dt:.0f}ms')
+
+        # Move-away targets
+        move_targets = {}
+        for axis in axes:
+            if axis == 'Z':
+                move_targets[axis] = ref_positions[axis] + 3000
+            elif axis == 'T':
+                move_targets[axis] = ref_positions[axis] + 2000
+            else:  # X, Y
+                move_targets[axis] = ref_positions[axis] + 5000
+
+        print(f'\nStarting {n_cycles} homing cycles on axes {axes}')
+        print(f'Move between cycles: {move_between}')
+        if move_between:
+            print(f'Move-away targets: {move_targets}')
+        print(f'{"=" * 70}')
+
+        results = []
+        for cycle in range(1, n_cycles + 1):
+            cycle_result = {
+                'cycle': cycle,
+                'success': True,
+                'errors': [],
+                'positions': {},
+                'position_deltas': {},
+                'home_time_ms': 0,
+            }
+
+            # Move away from home if requested
+            if move_between:
+                for axis in axes:
+                    error = _move_to_step(board, axis, move_targets[axis], timeout=20)
+                    if error:
+                        cycle_result['errors'].append(error)
+                time.sleep(0.2)
+
+            # Home
+            ok, resp, dt = _home(board, axes)
+
+            cycle_result['home_time_ms'] = dt
+
+            if not ok:
+                cycle_result['success'] = False
+                cycle_result['errors'].append(f'Home failed: {resp}')
+            else:
+                for axis in axes:
+                    try:
+                        pos = _get_position_steps(board, axis)
+                    except HardwareError as e:
+                        cycle_result['success'] = False
+                        cycle_result['errors'].append(f'{axis} position read failed: {e}')
+                        continue
+                    cycle_result['positions'][axis] = pos
+                    delta = pos - ref_positions[axis]
+                    cycle_result['position_deltas'][axis] = delta
+                    tol = TOLERANCE.get(axis, 200)
+                    if abs(delta) > tol:
+                        cycle_result['success'] = False
+                        cycle_result['errors'].append(
+                            f'{axis} position drift: {delta} steps '
+                            f'(ref={ref_positions[axis]}, actual={pos})'
+                        )
+
+            results.append(cycle_result)
+
+            # Print status
+            status = 'OK' if cycle_result['success'] else 'FAIL'
+            deltas = ' '.join(f'{a}={cycle_result["position_deltas"].get(a, "?")}' for a in axes)
+            errors = '; '.join(cycle_result['errors']) if cycle_result['errors'] else ''
+            extra = f'  ** {errors}' if errors else ''
+            print(f'[{cycle:3d}/{n_cycles}] {status}  {dt:6.0f}ms  deltas: {deltas}{extra}')
+
+        # Print summary
+        _print_homing_summary(results, axes)
+
+    finally:
+        board.disconnect()
+
+
+def _print_homing_summary(results, axes):
+    """Print homing endurance test summary."""
+    n = len(results)
+    if n == 0:
+        print('No results.')
+        return
+
+    passed = sum(1 for r in results if r['success'])
+    failed = n - passed
+    times = [r['home_time_ms'] for r in results]
+
+    print(f'\n{"=" * 70}')
+    print('HOMING ENDURANCE TEST SUMMARY')
+    print(f'{"=" * 70}')
+    print(f'Cycles: {n}')
+    print(f'Passed: {passed}')
+    print(f'Failed: {failed}')
+    print(f'Pass rate: {100 * passed / n:.1f}%')
+    print()
+    print('Homing time (ms):')
+    print(f'  Min:  {min(times):.0f}')
+    print(f'  Max:  {max(times):.0f}')
+    print(f'  Mean: {sum(times) / len(times):.0f}')
+    print()
+
+    for axis in axes:
+        deltas = [r['position_deltas'].get(axis, 0) for r in results if r['success']]
+        if deltas:
+            print(f'{axis} position delta (steps from reference):')
+            print(f'  Min:  {min(deltas)}')
+            print(f'  Max:  {max(deltas)}')
+            print(f'  Mean: {sum(deltas) / len(deltas):.1f}')
+        else:
+            print(f'{axis}: no successful cycles')
+
+    if failed:
+        print('\nFAILURES:')
+        for r in results:
+            if not r['success']:
+                print(f'  Cycle {r["cycle"]}: {"; ".join(r["errors"])}')
+
+    print(f'{"=" * 70}')
+    return failed == 0
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+
+def main():
+    # The tool owns its process and drives the board with no session, so it
+    # starts the logging itself: the board traffic lands in the log folder.
+    from _lumascope.lvp_logger import start_program_logging
+
+    start_program_logging()
+    parser = argparse.ArgumentParser(
+        description='Firmware management tools (uses production drivers)'
+    )
+    sub = parser.add_subparsers(dest='command', help='Available commands')
+
+    # info
+    sub.add_parser('info', help='Show motor board info')
+
+    # backup
+    p_backup = sub.add_parser('backup', help='Backup config files from board')
+    p_backup.add_argument(
+        '--output',
+        '-o',
+        default=None,
+        help='Output directory (default: build/config_backup_<timestamp>)',
+    )
+
+    # push-ini
+    p_ini = sub.add_parser('push-ini', help='Push INI files to motor board')
+    p_ini.add_argument(
+        '--files', nargs='+', default=None, help='Specific INI files to push (default: all 3)'
+    )
+
+    # homing-test
+    p_home = sub.add_parser('homing-test', help='Homing endurance test')
+    p_home.add_argument(
+        '--cycles', type=int, default=50, help='Number of homing cycles (default: 50)'
+    )
+    p_home.add_argument(
+        '--axes', nargs='+', default=None, help='Axes to test (default: all present)'
+    )
+    p_home.add_argument(
+        '--move-between',
+        action='store_true',
+        default=True,
+        help='Move away from home between cycles (default: True)',
+    )
+    p_home.add_argument(
+        '--no-move-between',
+        action='store_false',
+        dest='move_between',
+        help='Skip intermediate moves',
+    )
+
+    args = parser.parse_args()
+    if args.command is None:
+        parser.print_help()
+        sys.exit(1)
+
+    commands = {
+        'info': cmd_info,
+        'backup': cmd_backup,
+        'push-ini': cmd_push_ini,
+        'homing-test': cmd_homing_test,
+    }
+    commands[args.command](args)
+
+
+if __name__ == '__main__':
+    main()

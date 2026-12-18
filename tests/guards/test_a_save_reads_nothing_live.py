@@ -1,0 +1,120 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The metadata builder records the frame it is handed, and reads nothing live.
+
+A file is written after its frame is taken, sometimes long after. Anything
+the builder reads from the scope at that moment describes the scope at the
+write: the next step's gain, the LED after the run turned it off, the well
+the stage moved on to, the write's own clock. Every such fact now travels
+with the frame. This guard makes a new live read fail here rather than in a
+bench file months later: the camera, the LED, the stage and the plate
+selection are unreachable while the builder runs, and the clock is not
+consulted.
+"""
+
+import datetime
+import inspect
+
+import pytest
+
+import _lumascope.modules.image_save as image_save
+from _lumascope.modules.labware_loader import WellPlateLoader
+from tests.frame_records import frame_record
+
+
+class _Unreachable:
+    """Stands in for a part of the scope the builder must not touch."""
+
+    def __init__(self, name):
+        self._name = name
+
+    def __getattr__(self, attr):
+        raise AssertionError(
+            f'the metadata builder read scope.{self._name}.{attr} at write time; '
+            'that fact must travel with the frame'
+        )
+
+
+def _record(illumination_ma=None):
+    """A frame's record; ``illumination_ma`` maps LED address to mA."""
+    return frame_record(
+        captured_at=datetime.datetime(2026, 9, 29, 12, 0, 0, 123456).astimezone(),
+        exposure_ms=12.5,
+        gain_db=3.0,
+        black_level=4.0,
+        illumination_by_address_ma={3: 40.0} if illumination_ma is None else illumination_ma,
+        frames_summed=2,
+        frame_significant_bits=12,
+        camera_timestamp_ticks=1000,
+        camera_timestamp_tick_hz=1_000_000_000,
+        frame_id=7,
+        camera_model='simulated',
+    )
+
+
+def test_the_builder_records_its_frame_with_the_live_scope_unreachable(sim_scope, monkeypatch):
+    objective_id = '10x Oly'
+    # The frame's current is keyed by the address that lit it; the builder
+    # names it through the unit's layer identity, which is not live state.
+    bf_address = sim_scope.channel_identity.find('BF').led_addresses[0]
+    for part in ('runtime_state', 'imaging', 'illumination', 'motion', '_camera_driver'):
+        monkeypatch.setattr(sim_scope, part, _Unreachable(part))
+
+    metadata = image_save.generate_image_metadata(
+        sim_scope,
+        channel='BF',
+        plate_x_mm=12.0,
+        plate_y_mm=8.0,
+        stage_z_um=4321.0,
+        objective_id=objective_id,
+        frame_record=_record({bf_address: 40.0}),
+        labware=WellPlateLoader().get_plate('6 well microplate'),
+        well_label='A1',
+        fallback_focus=None,
+    )
+
+    assert metadata['exposure_ms'] == 12.5
+    assert metadata['gain_db'] == 3.0
+    assert metadata['black_level'] == 4.0
+    assert metadata['illumination_ma'] == 40.0
+    assert metadata['frames_summed'] == 2
+    assert metadata['labware']['well_label'] == 'A1'
+    assert metadata['timestamp_iso'] == (
+        datetime.datetime(2026, 9, 29, 12, 0, 0, 123456).astimezone().isoformat()
+    )
+    assert metadata['frame_id'] == 7
+    assert metadata['instrument']['camera_model'] == 'simulated'
+
+
+def test_the_builder_does_not_consult_the_clock():
+    source = inspect.getsource(image_save.generate_image_metadata)
+    clocks = ('.now(', '.utcnow(', 'time.time(', 'time.monotonic(', 'perf_counter(')
+    assert not [c for c in clocks if c in source], (
+        'the metadata builder reads a clock; a file is stamped with the time its '
+        'frame was grabbed, which the frame record carries'
+    )
+
+
+def test_a_frame_whose_led_was_off_records_no_current(sim_scope):
+    record = _record({})
+
+    metadata = image_save.generate_image_metadata(
+        sim_scope,
+        channel='BF',
+        plate_x_mm=None,
+        plate_y_mm=None,
+        stage_z_um=None,
+        objective_id='10x Oly',
+        frame_record=record,
+        labware=WellPlateLoader().get_plate('6 well microplate'),
+        well_label=None,
+        fallback_focus=None,
+    )
+
+    assert 'illumination_ma' not in metadata
+    assert 'well_label' not in metadata['labware']
+
+
+def test_a_record_cannot_be_changed_after_the_capture():
+    record = _record()
+    with pytest.raises(TypeError):
+        record.illumination_by_address_ma[3] = 0.0

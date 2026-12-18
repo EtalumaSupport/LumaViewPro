@@ -1,0 +1,178 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Regression (#790): an engineering-mode standalone AF must deliver
+its characterization data to disk.
+
+The AF runner queues _save_autofocus_data via
+file_io_executor.protocol_put on every exit.  protocol_put accepts
+only while the executor is in protocol mode; outside it the task is
+DROPPED (return None) by design.  The old standalone-AF wrapper drove
+the AF thread directly with the executors live, so the save was
+silently dropped: the timestamped results folder appeared on disk and
+stayed empty -- "queued" is not "delivered"
+(tests/test_af_char_save_on_all_exits.py pins queued-on-a-mock, which
+is exactly the blind spot the drop lived in).
+
+The standalone button now starts a one-position SINGLE_AUTOFOCUS
+run, so the file executor is in protocol mode for the AF's whole
+window and the save rides the run's file queue.  This pin drives that
+engine path end to end -- real simulated scope, real executors, real
+AutofocusRunner on a real AutofocusThread -- and asserts the data
+lands on disk.
+"""
+
+from __future__ import annotations
+from tests.protocol_drives import no_post_run_builds
+
+import datetime
+import threading
+
+
+from tests.protocol_drives import a_claim_its_scope_asks
+from _lumascope.modules.image_mode import ImageCaptureConfig
+from tests.scope_fakes import build_scope, home_sim_scope, swap_lanes
+from _lumascope.modules.protocol import Protocol
+from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunner
+from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
+from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
+from _lumascope.modules.executor_registry import session_lane_closed
+from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
+from tests.scope_fakes import configure_turret_like_bringup
+from _lumascope.modules.run_events import RunEvents
+from _lumascope.modules.channel_record import release_colors
+from tests.protocol_fixtures import protocol_of
+
+COMPLETION_TIMEOUT = 60  # seconds -- a real AF sweep runs in sim time
+
+
+def _make_af_step_protocol():
+    import pandas as pd
+
+    step = {
+        'Name': 'AF_test',
+        'X': 10.0,
+        'Y': 20.0,
+        'Z': 5000.0,
+        'Auto_Focus': True,
+        'channel': 'BF',
+        'False_Color': False,
+        'Illumination': 50.0,
+        'Gain': 1.0,
+        'Auto_Gain': False,
+        'Exposure': 10.0,
+        'Sum': 1,
+        'Objective': '10x Oly',
+        'Well': 'A1',
+        'Tile': '',
+        'Z-Slice': 0,
+        'Custom Step': True,
+        'Tile Group ID': 0,
+        'Z-Stack Group ID': 0,
+        'Acquire': 'image',
+        'Video Config': {'duration': 1},
+        'Step Index': 0,
+        'Label': 'AF_test',
+        'Channel Group ID': 0,
+        'Turret Slot': -1,
+        'Z-Stack Offset': 0.0,
+        'Auto_Named': False,
+    }
+    config = {
+        'version': Protocol.CURRENT_VERSION,
+        'steps': pd.DataFrame([step]),
+        'period': datetime.timedelta(minutes=1.0),
+        'duration': datetime.timedelta(hours=1.0),
+        'labware_id': '6 well microplate',
+        'file_name_prefix': '',
+        'tiling': '1x1',
+    }
+    return protocol_of(config=config)
+
+
+class TestStandaloneAfDeliversCharacterizationData:
+    def test_af_run_delivers_characterization_data_to_disk(self, tmp_path):
+        from _lumascope.modules.autofocus_runner import AutofocusRunner
+        from _lumascope.modules.autofocus_thread import AutofocusThread
+        from _lumascope.modules.protocol_thread import ProtocolThread
+
+        # The data root is the scope's, given at construction; a runner over a
+        # bare scope reads its catalogues and tiling config from it.
+        scope = home_sim_scope(build_scope(simulate=True, installation_path='.'))
+        # A bare scope skipped bring-up, which fills the turret from the
+        # persisted slots; an empty turret addresses no glass at all.
+        configure_turret_like_bringup(scope)
+        scope._led_driver.set_timing_mode('fast')
+        scope._motion_driver.set_timing_mode('fast')
+        scope._camera_driver.set_timing_mode('fast')
+        scope.imaging.enable_streaming()
+
+        io_executor = SequentialIOExecutor(closed_answer=scope_lane_closed, name='AF790_IO')
+        file_io_executor = SequentialIOExecutor(
+            closed_answer=session_lane_closed, name='AF790_FILE'
+        )
+        camera_executor = SequentialIOExecutor(closed_answer=scope_lane_closed, name='AF790_CAMERA')
+        for e in (io_executor, file_io_executor, camera_executor):
+            e.start()
+        protocol_thread = ProtocolThread()
+        protocol_thread.start()
+
+        af_runner = AutofocusRunner(
+            scope=scope,
+        )
+        af_thread = AutofocusThread(afe=af_runner)
+        af_thread.start()
+
+        swap_lanes(scope, io=io_executor, camera=camera_executor)
+        runner = SequencedCaptureRunner(
+            on_saved=lambda folder: None,
+            set_channel_settings=lambda channel, **fields: None,
+            scope=scope,
+            protocol_thread=protocol_thread,
+            file_io_executor=file_io_executor,
+            autofocus_thread=af_thread,
+            activity_claim=a_claim_its_scope_asks(scope),
+            autofocus_runner=af_runner,
+            channel_colors=release_colors,
+            post_processing=no_post_run_builds(),
+        )
+
+        char_dir = tmp_path / 'Autofocus Characterization'
+        done = threading.Event()
+        files_done = threading.Event()
+        try:
+            plan = runner.prepare(
+                protocol=_make_af_step_protocol(),
+                run_mode=SequencedCaptureRunMode.SINGLE_AUTOFOCUS,
+                image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
+                parent_dir=char_dir,
+                enable_image_saving=False,
+                disable_saving_artifacts=True,
+                save_autofocus_data=True,
+                max_scans=1,
+                events=RunEvents(
+                    run_ended=lambda *_: done.set(),
+                    files_written=lambda *_: files_done.set(),
+                ),
+            )
+            runner.start(plan)
+            assert done.wait(timeout=COMPLETION_TIMEOUT), 'AF run did not complete'
+            assert files_done.wait(timeout=COMPLETION_TIMEOUT), 'AF run files_written did not fire'
+
+            # files_written comes after the run's last write lands, and the
+            # data rides the run's writes: it is on disk now or never.
+            files = [p for p in char_dir.rglob('*') if p.is_file()]
+            assert files, (
+                'an AF run with save_autofocus_data=True must leave its '
+                'characterization data on disk; an empty folder means the '
+                'save was dropped instead of riding the run file queue'
+            )
+        finally:
+            af_thread.stop()
+            protocol_thread.stop(timeout=2.0)
+            for e in (io_executor, file_io_executor, camera_executor):
+                try:
+                    e.shutdown()
+                except Exception:
+                    pass
+            # disconnect() stops the stream itself; a stop sent through the
+            # camera lane would be refused, the lane being shut just above.
+            scope.disconnect()

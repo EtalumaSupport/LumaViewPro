@@ -1,0 +1,110 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""An outcome reaches the notification centre only through its reporter, from the GUI as from below it.
+
+``report_outcome`` reads what an outcome is -- refusal, fault, notice -- and
+its words, title, reason code and fatality from the exception's type, so
+every client subscribed to the Session hears the same record. A direct
+``notifications.warning(...)`` from a module carries none of that: its kind
+is unclassified, its reason empty, and whether it is fatal is the poster's
+choice; a window showing it heads it by no level. So nothing but the
+centre itself posts directly, a window's own notice included.
+
+The posts still made directly are listed below by function and count, each
+with the open work that will move it; an entry goes when that work lands, and
+the guard fails on an entry whose posts are gone, so the list cannot outlive
+its reasons.
+"""
+
+from __future__ import annotations
+
+import ast
+
+from tests.ast_seams import MemberNames, iter_package_modules, production_modules
+
+_POSTS = MemberNames(
+    'src/_lumascope/modules/notification_center.py',
+    {'notify', 'debug', 'info', 'notice', 'warning', 'error', 'critical'},
+)
+_EXEMPT_FILES = frozenset({'src/_lumascope/modules/notification_center.py'})
+
+# (file, enclosing function) -> (direct posts in it, the open work that moves
+# them). The count, so a new post in a listed function is not waved through
+# with the one already there.
+_NOT_YET_TYPED: dict[tuple[str, str], tuple[int, str]] = {}
+
+
+def _production():
+    yield from production_modules()
+    yield from iter_package_modules(
+        ('src/_lumascope/drivers', 'src/_lumascope/lib', 'src/_lumascope/rest')
+    )
+
+
+def _is_centre(node: ast.expr) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id == 'notifications'
+    return isinstance(node, ast.Attribute) and node.attr == 'notifications'
+
+
+def _direct_posts(tree: ast.Module):
+    """Yield (enclosing qualname, lineno) for each direct post to the centre."""
+
+    def visit(node, scope):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                yield from visit(child, [*scope, child.name])
+                continue
+            if (
+                isinstance(child, ast.Call)
+                and isinstance(child.func, ast.Attribute)
+                and child.func.attr in _POSTS
+                and _is_centre(child.func.value)
+            ):
+                yield '.'.join(scope), child.lineno
+            yield from visit(child, scope)
+
+    yield from visit(tree, [])
+
+
+def _all_direct_posts():
+    found = {}
+    for rel_path, tree in _production():
+        if rel_path in _EXEMPT_FILES:
+            continue
+        for qualname, lineno in _direct_posts(tree):
+            found.setdefault((rel_path, qualname), []).append(lineno)
+    return found
+
+
+def test_nothing_posts_to_the_centre_directly():
+    found = _all_direct_posts()
+    unlisted = [
+        f'{path}:{lines} in {qualname}'
+        for (path, qualname), lines in sorted(found.items())
+        if len(lines) > _NOT_YET_TYPED.get((path, qualname), (0, ''))[0]
+    ]
+    assert unlisted == [], (
+        'report the outcome through notifications.report_outcome with a typed '
+        f'exception (Refusal, Notice, or a fault) instead of posting it: {unlisted}'
+    )
+
+
+def test_every_listed_post_is_still_there():
+    found = _all_direct_posts()
+    gone = [
+        f'{path} {qualname} ({row})'
+        for (path, qualname), (count, row) in _NOT_YET_TYPED.items()
+        if len(found.get((path, qualname), [])) < count
+    ]
+    assert gone == [], f'these posts were moved; delete their entries: {gone}'
+
+
+def test_the_guard_sees_a_direct_post():
+    tree = ast.parse(
+        'class A:\n'
+        '    def f(self):\n'
+        "        notifications.warning('C', 'T', 'm')\n"
+        "        notification_center.notifications.notice('C', 'T', 'm')\n"
+        "        notifications.report_outcome(ex, solicited=False, category='C')\n"
+    )
+    assert list(_direct_posts(tree)) == [('A.f', 3), ('A.f', 4)]

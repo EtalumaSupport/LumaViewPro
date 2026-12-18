@@ -1,0 +1,79 @@
+# Your Lumascope {#sec-your-lumascope}
+
+This manual covers every Lumascope model LumaViewPro supports. A section
+that needs particular hardware starts with a note naming it, for example
+*Motorized XY stage only.* @tbl-models shows what each model has.
+
+```{=typst}
+// The model table only: gridlines, and the two short unruled rows (6 and 8)
+// that set the LS800s, the Lumi and the FX2 models apart.
+#[
+#set table(
+  stroke: (x, y) => if y == 6 or y == 8 {
+    (top: 0.5pt + luma(150), bottom: 0.5pt + luma(150))
+  } else { 0.5pt + luma(150) },
+  rows: (auto,) * 6 + (4pt, auto, 4pt) + (auto,) * 4,
+)
+```
+
+| Model | Focus motor | XY stage | Turret | Channels |
+|:---|:---:|:---:|:---:|:---|
+| LS820 | yes | no | no | Brightfield, Phase Contrast, Darkfield, 405 nm, 488 nm, 589 nm |
+| LS850 | yes | yes | no | Brightfield, Phase Contrast, Darkfield, 405 nm, 488 nm, 589 nm |
+| LS850-0 | yes | yes | no | Brightfield, Phase Contrast, Darkfield |
+| LS850T | yes | yes | yes | Brightfield, Phase Contrast, Darkfield, 405 nm, 488 nm, 589 nm |
+| LS850T-0 | yes | yes | yes | Brightfield, Phase Contrast, Darkfield |
+| | | | | |
+| Lumi | yes | no | no | Brightfield, Phase Contrast, Darkfield, Luminescence |
+| | | | | |
+| LS460 | no | no | no | BF-Phase |
+| LS560 | no | no | no | BF-Phase, 488 nm |
+| LS620 | no | no | no | BF-Phase, 405 nm, 488 nm, 589 nm |
+| LS720 | yes | yes | no | BF-Phase, 405 nm, 488 nm, 589 nm |
+
+: The Lumascope models and what each has {#tbl-models tbl-colwidths="[13,13,10,9,55]"}
+
+```{=typst}
+]
+```
+
+## Controlling the microscope from your own software {#sec-integrators}
+
+Anything you can do in LumaViewPro's window, your own software can do too:
+the window is one client of the Lumascope API, and your program can be
+another. The [Lumascope API guide](https://github.com/EtalumaSupport/LumaViewPro/blob/main/docs/api-guide.md),
+`docs/api-guide.md` in the LumaViewPro repository on GitHub, shows how,
+with an example for each task in Python and the same over REST. With the
+API your program can:
+
+- light a channel, set its gain and exposure, and take a still or a
+  recording, saved with the same record as one taken from the window;
+- move the stage, focus and turret, to a stage position or a well on a plate;
+- build a protocol, run it, follow its progress and stop it, then make
+  stacks, stitched images, composites and videos from its folder, as the
+  post-processing tools do;
+- watch the live image, and hear each outcome as it happens: a run
+  finished, a move stopped, a part disconnected;
+- drive the Lumascope from an acquisition program of your own, such as
+  Micro-Manager or a lab's own sequencer, which sets the light, exposure
+  and position itself.
+
+There are two ways in:
+
+- **REST**, over HTTP from any language, MATLAB among them. An installed
+  LumaViewPro serves it beside its window, so your program and the window
+  work together. It's off as shipped; the guide's
+  [Serving it](https://github.com/EtalumaSupport/LumaViewPro/blob/main/docs/guide/rest.md#serving-it)
+  says how to turn it on. The REST server line in Advanced Settings (@sec-advanced-general)
+  shows its address, or why it didn't start.
+- **Python**, in your program's own process: a script, a notebook, or a
+  plugin that adds a tool to LumaViewPro. This needs LumaViewPro's source
+  from GitHub; the installed app doesn't include it. Close LumaViewPro
+  first: one program at a time drives the microscope.
+
+A simulator stands in for the microscope, so you can write and test your
+program with none attached.
+
+While a program has control, a banner across the live image names it and
+the window's controls are greyed out (@sec-live-image).
+[Take back control]{.guilabel} ends its control.

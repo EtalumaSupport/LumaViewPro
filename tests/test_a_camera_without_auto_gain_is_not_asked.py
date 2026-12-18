@@ -1,0 +1,256 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""A camera without hardware auto-gain is never asked to change it.
+
+On a bench IDS U3-34LxXLS-M every BF LED toggle showed "Camera Setting Not
+Applied: The camera did not take the auto-gain change", and every run start
+showed it again for the target brightness. The IDS driver's auto-mode
+members write nothing; they answered whether the camera has the node, which
+this body does not, so even turning auto-gain OFF read as a refusal once
+refusals were raised.
+
+The API now reads the camera's capability before any auto-mode write.
+Turning a mode off, or applying a layer whose stored preference is on, asks
+nothing of such a camera and refuses nothing; asking it to turn a mode on,
+or to set that mode's target, is refused and says the camera has no such
+mode.
+"""
+
+import logging
+
+import pytest
+
+import _lumascope.drivers.camera_profiles as camera_profiles
+from _lumascope.drivers.simulated_camera import SimulatedCamera
+from _lumascope.lib.log_helpers import VERBOSE
+from _lumascope.modules.exceptions import CameraSettingUnsupportedError
+from tests.test_composite_run_e2e import headless_settings, open_composite_session
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
+
+AG_SETTINGS = AutoGainSettings(
+    target_brightness=0.3,
+    min_gain_db=0.0,
+    max_gain_db=20.0,
+)
+_AUTO_MODE_MEMBERS = (
+    'auto_gain',
+    'auto_gain_once',
+    'auto_exposure_t',
+    'get_auto_gain_mode',
+    'get_auto_exposure_mode',
+)
+
+
+@pytest.fixture
+def ag_less_profile(monkeypatch):
+    """The simulator's profile, declaring no hardware auto-gain or auto-exposure.
+
+    Patched in the registry, so every camera connected under it -- and the
+    scope capabilities built from that camera -- agree, as they do for an
+    IDS body.
+    """
+    monkeypatch.setattr(camera_profiles._simulated, 'has_auto_gain', False)
+    monkeypatch.setattr(camera_profiles._simulated, 'has_auto_exposure', False)
+
+
+@pytest.fixture
+def asked(monkeypatch):
+    """Every driver auto-mode call, recorded; each answers as the IDS stub did."""
+    calls = []
+    for name in _AUTO_MODE_MEMBERS:
+
+        def _record(self, *args, _name=name, **kwargs):
+            calls.append(_name)
+            return False
+
+        monkeypatch.setattr(SimulatedCamera, name, _record)
+    return calls
+
+
+@pytest.fixture
+def reported(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        '_lumascope.modules.notification_center.notifications.report_outcome',
+        lambda exc, **kw: calls.append((exc, kw)),
+    )
+    return calls
+
+
+@pytest.fixture
+def ag_less_camera(ag_less_profile, sim_scope, asked):
+    """The camera of a simulated scope brought up under the profile; every
+    auto-mode call is recorded from then on."""
+    assert sim_scope.capabilities.camera_supports_auto_gain is False
+    return sim_scope.camera
+
+
+class TestTheLayerApply:
+    def test_auto_gain_off_asks_nothing_and_refuses_nothing(self, ag_less_camera, asked):
+        applied = ag_less_camera.apply(
+            gain_db=5.0,
+            exposure_ms=10.0,
+            auto_gain=CameraAutoMode.OFF,
+            channel='BF',
+        )
+
+        assert applied is not None
+        assert asked == []
+
+    def test_a_stored_auto_gain_on_is_applied_as_manual(self, ag_less_camera, asked):
+        applied = ag_less_camera.apply(
+            gain_db=5.0,
+            exposure_ms=10.0,
+            auto_gain=CameraAutoMode.CONTINUOUS,
+            auto_gain_settings=AG_SETTINGS,
+            channel='BF',
+        )
+
+        assert applied is not None
+        assert asked == []
+        assert ag_less_camera._auto_gain_arm is None
+
+
+class TestTheAnswerTheGuiDisplays:
+    def test_a_stored_preference_is_off_on_a_camera_without_auto_gain(self, ag_less_camera):
+        held = ag_less_camera.applied_auto_gain_for(True)
+        assert (held.stored, held.applied, held.clamped) == (True, False, True)
+        off = ag_less_camera.applied_auto_gain_for(False)
+        assert (off.stored, off.applied, off.clamped) == (False, False, False)
+
+    def test_a_stored_preference_stands_on_a_camera_with_auto_gain(self, sim_scope):
+        camera = sim_scope.camera
+        on = camera.applied_auto_gain_for(True)
+        assert (on.stored, on.applied, on.clamped) == (True, True, False)
+        assert camera.applied_auto_gain_for(False).applied is False
+
+
+class TestThePublicSetters:
+    def test_turning_auto_gain_off_is_not_a_refusal(self, ag_less_camera, asked, monkeypatch):
+        writes = []
+        monkeypatch.setattr(ag_less_camera, '_camera_write', lambda *a, **kw: writes.append(kw))
+
+        ag_less_camera.set_auto_gain(CameraAutoMode.OFF)
+
+        assert asked == []
+        # Off is such a camera's state, not a write: no validity invalidation,
+        # no target clear, no cache resync.
+        assert writes == []
+
+    def test_its_auto_modes_read_off_without_asking_it(self, ag_less_camera, asked):
+        modes = (ag_less_camera.read_auto_gain(), ag_less_camera.read_auto_exposure())
+
+        assert modes == (CameraAutoMode.OFF, CameraAutoMode.OFF)
+        assert (ag_less_camera.auto_gain, ag_less_camera.auto_exposure) == modes
+        assert asked == []
+
+    def test_turning_auto_exposure_off_is_not_a_refusal(self, ag_less_camera, asked):
+        ag_less_camera.set_auto_exposure(CameraAutoMode.OFF)
+
+        assert asked == []
+
+    @pytest.mark.parametrize(
+        ('member', 'call', 'setting'),
+        [
+            (
+                'set_auto_gain',
+                lambda camera: camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AG_SETTINGS),
+                'auto_gain',
+            ),
+            (
+                'set_auto_exposure',
+                lambda camera: camera.set_auto_exposure(CameraAutoMode.CONTINUOUS),
+                'auto_exposure',
+            ),
+            (
+                'auto_gain_once',
+                lambda camera: camera.auto_gain_once(
+                    AutoGainSettings(target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0)
+                ),
+                'auto_gain',
+            ),
+        ],
+    )
+    def test_asking_for_a_mode_the_camera_lacks_is_refused(
+        self, ag_less_camera, asked, member, call, setting
+    ):
+        with pytest.raises(CameraSettingUnsupportedError) as excinfo:
+            call(ag_less_camera)
+
+        assert excinfo.value.setting == setting, member
+        assert asked == [], f'{member} asked the camera for a mode it does not have'
+
+
+class TestARun:
+    def test_a_run_on_a_camera_without_auto_gain_reports_no_auto_gain_refusal(
+        self, tmp_path, ag_less_profile, asked, reported
+    ):
+        with open_composite_session(headless_settings(tmp_path)) as (session, runner):
+            assert session.scope.capabilities.camera_supports_auto_gain is False
+
+            outcome = runner.start_composite(parent_dir=str(tmp_path))
+            result = outcome.result(timeout=30.0)
+
+        assert result is not None and result.status == 'completed', result
+        assert asked == []
+        assert reported == [], [str(exc) for exc, _ in reported]
+
+
+class _ApiLog(logging.Handler):
+    """The api.log records ('LVP.api' is a plain stdlib logger)."""
+
+    def __init__(self):
+        super().__init__()
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
+def test_the_layer_apply_says_when_the_camera_held_auto_gain_down(ag_less_camera):
+    collector = _ApiLog()
+    api_log = logging.getLogger('LVP.api')
+    # It inherits root's WARNING, which drops the INFO line before any handler.
+    previous_level = api_log.level
+    api_log.setLevel(VERBOSE)
+    api_log.addHandler(collector)
+    try:
+        ag_less_camera.apply(
+            gain_db=5.0,
+            exposure_ms=10.0,
+            auto_gain=CameraAutoMode.CONTINUOUS,
+            auto_gain_settings=AG_SETTINGS,
+            channel='BF',
+        )
+    finally:
+        api_log.removeHandler(collector)
+        api_log.setLevel(previous_level)
+
+    (line,) = [m for m in collector.messages if m.startswith('camera.apply ')]
+    assert 'auto_gain=False' in line, line
+    assert 'clamped(stored auto_gain=True: no hardware auto-gain)' in line, line
+
+
+def test_a_video_step_marked_auto_gain_records_manual_on_such_a_camera(
+    ag_less_camera, asked, sim_scope, tmp_path
+):
+    from tests.video_step_drives import video_step_on
+
+    recorder = video_step_on(sim_scope, tmp_path, autogain_settings=AG_SETTINGS)
+
+    assert recorder._prologue({'Exposure': 10.0, 'Auto_Gain': True}) is None
+    assert asked == []
+
+
+@pytest.mark.parametrize(
+    'call',
+    [
+        lambda cam: cam.auto_exposure_t(True),
+        lambda cam: cam.auto_gain(False),
+        lambda cam: cam.auto_gain_once(True),
+    ],
+)
+def test_the_ids_driver_raises_rather_than_answer_for_a_write_it_never_made(call):
+    from tests.camera_fakes import bare_ids_camera
+
+    with pytest.raises(NotImplementedError, match='no hardware auto-'):
+        call(bare_ids_camera())

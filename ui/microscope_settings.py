@@ -1,0 +1,747 @@
+# Copyright Etaluma, Inc.
+import logging
+from typing import TYPE_CHECKING
+
+from kivy.properties import BooleanProperty, StringProperty
+from kivy.uix.boxlayout import BoxLayout
+
+import _lumascope.modules.app_context as _app_ctx
+import _lumascope.modules.binning as binning
+import _lumascope.modules.common_utils as common_utils
+from _lumascope.modules import gui_logger, path_utils
+from _lumascope.modules.scope_session import ScopeSession
+import _lumascope.modules.image_mode as image_mode
+from _lumascope.modules.image_mode import ImageMode, OutputFormat
+from ui.setting_controls import MICROSCOPE_SETTINGS
+from _lumascope.modules.gui_request import refused_in_this_input, run_reported, submit_reported
+from ui.ui_helpers import SettingControls, show_on_slider, typed_number
+
+if TYPE_CHECKING:
+    from ui.advanced_settings import AdvancedSettings
+
+logger = logging.getLogger('LVP.ui.microscope_settings')
+
+
+# Which frame box committed -> the record it owns and the stored dimension
+# that corrects it. Both boxes bind one handler, so the handler is told which
+# one the user left; the record name and the axis travel together because a
+# correction has to report the dimension the record is about.
+_FRAME_BOXES = {
+    'frame_width_id': ('FRAME_WIDTH', 'width'),
+    'frame_height_id': ('FRAME_HEIGHT', 'height'),
+}
+
+# The Image mode selector's labels. A label is display: storage, the API and
+# the resolver use the ImageMode values, so a label is renamed with no
+# migration. The strings must stay distinct, because LABEL_TO_IMAGE_MODE
+# inverts this map and a collision would silently drop a mode, and must
+# differ in their first words: a spinner shortens text too wide for it from
+# the right, so two labels that share a long opening read the same in the
+# closed selector. The values keep their 12bit_ names: a full-depth mode
+# keeps the payload at the depth the frame has, 12 bits where the camera
+# delivers 12, and a sum at the bits it can reach.
+IMAGE_MODE_LABELS = {
+    ImageMode.EIGHT_BIT: '8-bit',
+    ImageMode.SCIENTIFIC: 'Scientific (full depth)',
+    ImageMode.SCALED: 'Scaled (full depth)',
+    ImageMode.FALSE_COLOR_RGB: 'RGB (full depth)',
+}
+
+LABEL_TO_IMAGE_MODE = {label: mode for mode, label in IMAGE_MODE_LABELS.items()}
+
+
+class _FrameEdits:
+    """The sides a person typed, sent to the camera one apply at a time, those typed meanwhile kept while one runs.
+
+    A frame apply restarts the camera's grab, which takes seconds on a
+    large sensor (about 11 s a cycle on a Basler at full frame); a width and
+    then a height committed while the first apply runs fold into one more
+    apply with both, rather than queueing one per edit. Each apply carries
+    the sides typed since the last and reads every other side from the
+    camera's frame as it is sent, after the previous apply was answered: the
+    side that apply set, or clamped, never a box's text. Lives on the UI
+    thread only: the typed sides are set by a box's commit and read by the
+    apply's answer, both posted there.
+    """
+
+    def __init__(self, applied) -> None:
+        self._applied = applied
+        self._typed: dict[str, int] = {}
+        self._in_flight = False
+
+    def ask(self, axis: str, value: int) -> None:
+        """Ask for ``axis`` (``'width'`` or ``'height'``) at ``value``, the other side as the camera has it."""
+        self._typed[axis] = value
+        if not self._in_flight:
+            self._send()
+
+    def _send(self) -> None:
+        typed, self._typed = self._typed, {}
+        ctx = _app_ctx.ctx
+        camera = ctx.scope.camera
+        if len(typed) < 2:
+            frame = camera.frame_size
+            if frame is None:
+                # The camera's frame became unknown (the camera went) with one
+                # side typed: there is no size to ask for, as with an empty box.
+                self._applied()
+                return
+            typed = {'width': frame.width, 'height': frame.height, **typed}
+        width, height = typed['width'], typed['height']
+        self._in_flight = True
+        submit_reported(
+            lambda: camera.set_frame_size(width, height),
+            self._answered,
+            'FRAME_SIZE',
+            lane=ctx.camera_executor,
+        )
+
+    def _answered(self) -> None:
+        self._in_flight = False
+        if self._typed:
+            self._send()
+            return
+        self._applied()
+
+
+class MicroscopeSettings(BoxLayout, SettingControls):
+    # The model the scope runs as, and a model saved for the next start,
+    # shown read-only in the panel. The selector lives in Advanced Settings;
+    # both are the API's answers, set in show_scope_model.
+    current_scope_model = StringProperty('')
+    next_start_model = StringProperty('')
+
+    setting_controls = MICROSCOPE_SETTINGS
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        logger.debug('[LVP Main  ] MicroscopeSettings.__init__()')
+        self._frame_edits = _FrameEdits(self._framing_applied)
+
+        # try:
+        #     os.chdir(source_path)
+        #     with open('./data/objectives.json', "r") as read_file:
+        #         self.objectives = json.load(read_file)
+        # except Exception:
+        #     logger.exception('[LVP Main  ] Unable to open objectives.json.')
+        #     raise
+
+    # def get_objective_info(self, objective_id: str) -> dict:
+    #     return self.objectives[objective_id]
+
+    # Fill the panel from the settings store
+    def load_settings(self):
+        logger.info('[LVP Main  ] MicroscopeSettings.load_settings()')
+        ctx = _app_ctx.ctx
+
+        settings = ctx.settings
+
+        # Settings are imported at the very beginning of file
+
+        # update GUI values from JSON data:
+
+        # The Session adopted the model the hardware reports at
+        # bring-up; render it (control visibility + read-only model
+        # label + stage redraw, in that order).
+        self.reconfigure_for_scope()
+
+        # Image mode selector: every mode on every camera, showing the stored
+        # one, which bring-up ran as saved.
+        # Setting the spinner text fires select_image_mode (on_text), which
+        # caches the mode and applies the pixel format.
+        self.load_image_modes()
+        mode = settings['image_mode']
+        self.ids['image_mode_spinner'].text = IMAGE_MODE_LABELS[mode]
+
+        self.show_capture_settings()
+
+        ctx.live_view_fps = settings['live_view_fps']
+
+        fps_label = 'Max (uncapped)' if ctx.live_view_fps == 0 else str(ctx.live_view_fps)
+        logger.info(f'[LVP Main  ] Live view FPS set to {fps_label}')
+
+        # Set Frame Size UI
+        binning_size_str = settings['binning']['size']
+
+        # settings['frame'] holds the DISPLAYED (post-binning) size, and the
+        # box shows that size unscaled -- the unbinned ROI is carried
+        # separately as frame['native_width'/'native_height']. The framing
+        # redraw agrees: it writes the box from the same stored number, which
+        # the Session stores from what the camera delivered. Multiplying by the binning
+        # factor here contradicted all of that and would show a 2x2 user twice
+        # the size the camera delivers.
+        self._write_frame_text(settings['frame']['width'], settings['frame']['height'])
+
+        # Pixel Binning -- UI recalculation only, scope.camera.set_binning()
+        # was applied by the Session's bring-up. Writing the spinner runs its
+        # handler, once; the kv starts it on 'Select', so the write always does.
+        self.ids['binning_spinner'].text = binning_size_str
+
+        # The settings-to-scope bring-up ran in the Session before this
+        # widget existed: the labware selected, scope.initialize()
+        # applied. The turret, its assignments and the objective shown
+        # are the API's answers -- on a turreted scope the objective is
+        # unknown until the turret is in a known slot. The objective
+        # question is the Session's event, so this display asks nothing.
+        ctx.motion_settings.ids['verticalcontrol_id'].show_turret_state()
+
+        protocol_settings = ctx.motion_settings.ids['protocol_settings_id']
+        protocol_settings.ids['labware_spinner'].text = settings['protocol']['labware']
+        # Apply the persisted step-location view at startup; the toggle
+        # that edits this now lives in Advanced Settings.
+        ctx.stage.show_protocol_steps(enable=settings['show_step_locations'])
+
+        ctx.motion_settings.ids['verticalcontrol_id'].ids['zstack_id'].show_settings()
+
+        ctx.quick_enhance_controls.show_controls()
+
+        # Stimulation is firmware-gated. The enable toggle lives in
+        # Advanced Settings now; startup just establishes the setting and
+        # pushes the persisted state down to every channel via the single
+        # owner (which forces it off on unsupported firmware).
+        self.apply_stimulation_support()
+
+        # Set every channel's camera controls BEFORE the values land: the
+        # sliders sized to the session's maxima (the Kivy slider clamps the
+        # displayed value to its max), the camera, LED and auto-gain gates,
+        # and each channel the camera cannot fully reach rendered, so the
+        # pinned slider and the stored value agree the first time they are
+        # drawn. A stored value above the cap stays in the store and is
+        # pinned on the slider; the box keeps the real number. Nothing goes
+        # to the camera here: the startup push is bring-up's
+        # (ScopeSession.create's bring-up applies BF).
+        ctx.image_settings.sync_camera_capability_ranges()
+
+        for channel in common_utils.get_channels():
+            ctx.image_settings.channel_control_lookup(channel=channel).sync_widgets_from_settings()
+
+        self.set_ui_features_for_scope()
+
+    def show_capture_settings(self) -> None:
+        """Show the stored capture formats, JPG quality, video format, scale bar and tooltips.
+
+        Set from the store, each control's handler takes the stored value as
+        no pick and writes nothing.
+        """
+        ctx = _app_ctx.ctx
+        settings = ctx.settings
+        self.show_controls()
+        self._show_jpg_quality_row()
+        self._show_jpg_quality()
+        # A toggle's state is not a press: it runs its handler on release only.
+        self.ids['enable_scale_bar_btn'].state = (
+            'down' if settings['scale_bar']['enabled'] else 'normal'
+        )
+        ctx.show_tooltips = settings['show_tooltips']
+        self._refresh_jpg_depth_hint()
+
+    def advanced_settings_shown(self) -> 'AdvancedSettings | None':
+        """The Advanced Settings popup while it is open, else None: closed, it fills on open."""
+        popup = getattr(self, '_advanced_settings_popup', None)
+        return popup if popup is not None and popup.shown else None
+
+    def update_bullseye_state(self):
+        gui_logger.toggle('BULLSEYE', self.ids['enable_bullseye_btn_id'].state == 'down')
+        # The bullseye's frames are RGB, which the view draws untinted
+        # (ShaderViewer.show_drawn); the next live frame after it is drawn
+        # in the live colour again.
+        _app_ctx.ctx.scope_display.use_bullseye = self.ids['enable_bullseye_btn_id'].state == 'down'
+
+    def load_image_modes(self):
+        """Populate the image-mode spinner: every mode, on every camera."""
+        self.ids['image_mode_spinner'].values = [
+            IMAGE_MODE_LABELS[mode] for mode in image_mode.available_modes()
+        ]
+
+    # Drives the 8-bit binning depth-loss hint row; the row height follows the
+    # label's wrapped texture so the multi-line warning is not clipped.
+    binning_depth_hint_active = BooleanProperty(False)
+    # Disables the frame size and binning controls on a scope with no camera
+    # connected; set from scope.camera_connected when the camera's
+    # capabilities are synced.
+    camera_connected = BooleanProperty(True)
+
+    def _refresh_binning_depth_hint(self):
+        """Show the depth-loss hint below the binning control only when binning
+        is active in an 8-bit mode (the binned range is truncated on save).
+        """
+        if 'binning_depth_hint_row' not in self.ids:
+            return
+        session = _app_ctx.ctx.session
+        self.binning_depth_hint_active = session.depth_advisories(
+            session.shown_channel.channel
+        ).binning
+        gui_logger.display('BINNING_DEPTH_HINT', self.binning_depth_hint_active)
+
+    # Drives the JPG depth hint row: the API's predicate, rendered.
+    jpg_depth_hint_active = BooleanProperty(False)
+
+    def _refresh_jpg_depth_hint(self):
+        """Show the JPG depth hint when a full-depth mode is paired with a JPG output."""
+        session = _app_ctx.ctx.session
+        self.jpg_depth_hint_active = session.depth_advisories(session.shown_channel.channel).jpg
+        gui_logger.display('JPG_DEPTH_HINT', self.jpg_depth_hint_active)
+
+    def select_image_mode(self):
+        ctx = _app_ctx.ctx
+
+        label = self.ids['image_mode_spinner'].text
+        mode = LABEL_TO_IMAGE_MODE.get(label)
+        if mode is None:
+            return  # 'Select' placeholder or an unknown label -- ignore
+
+        # During app init, bring-up applies the stored format while the
+        # camera start gate is still closed, and the spinner is only being
+        # set from the store; a second apply from here would race it.
+        if ctx.initializing:
+            self._redraw_image_mode()
+            return
+        # Set from the store by a redraw: not a pick, and the camera is
+        # already in that mode.
+        if mode == ctx.settings['image_mode']:
+            return
+
+        camera = ctx.scope.camera
+        submit_reported(
+            lambda: camera.set_image_mode(mode),
+            self._redraw_image_mode,
+            'IMAGE_MODE',
+            lane=ctx.camera_executor,
+        )
+
+    def _redraw_image_mode(self):
+        """Show the stored image mode: the display mode, the selector, the depth hint."""
+        ctx = _app_ctx.ctx
+        mode = ctx.settings['image_mode']
+        ctx.scope_display.image_mode = mode
+        label = IMAGE_MODE_LABELS[mode]
+        if self.ids['image_mode_spinner'].text != label:
+            self.ids['image_mode_spinner'].text = label
+        self._refresh_binning_depth_hint()
+        self._refresh_jpg_depth_hint()
+
+    def update_jpg_quality(self, value):
+        quality = int(value)
+        # The label follows the slider first, so a refused value's redraw
+        # puts both back to the stored quality.
+        if 'jpg_quality_value_label' in self.ids:
+            self.ids['jpg_quality_value_label'].text = str(quality)
+        # The slider set from the store fires this too; that is not a pick.
+        if quality != _app_ctx.ctx.settings['jpg_quality']:
+            run_reported(
+                lambda: _app_ctx.ctx.set_setting('jpg_quality', quality),
+                self.show_capture_settings,
+                'JPG_QUALITY',
+            )
+
+    # Shows the JPG quality row: one quality serves both formats, so the row
+    # stands while either stored format is JPG.
+    jpg_quality_shown = BooleanProperty(False)
+
+    def _show_jpg_quality_row(self) -> None:
+        """Show the JPG quality row while the stored live or run format is JPG."""
+        session = _app_ctx.ctx.session
+        self.jpg_quality_shown = OutputFormat.JPG in (
+            session.setting('image_output_format.live'),
+            session.setting('image_output_format.run'),
+        )
+
+    def _show_jpg_quality(self) -> None:
+        """Show the stored JPG quality on its slider and label."""
+        jpg_quality = int(_app_ctx.ctx.settings['jpg_quality'])
+        show_on_slider(self.ids['jpg_quality_slider'], jpg_quality)
+        self.ids['jpg_quality_value_label'].text = str(jpg_quality)
+
+    def record_jpg_quality(self, value):
+        """Record the quality a person set, on the slider's release, and show the stored one.
+
+        The value change also fires when the settings load sets the slider,
+        so the record is written from the release, which only a person makes.
+        The quality drives no hardware, so recording it once the value has
+        landed loses nothing. Its write answers inside the value change, but
+        a redraw then is skipped while the slider is held, so a refused
+        value would stay under the handle: the release draws the store.
+        """
+        gui_logger.slider('JPG_QUALITY', int(value))
+        self._show_jpg_quality()
+
+    def update_scale_bar_state(self):
+        enabled = self.ids['enable_scale_bar_btn'].state == 'down'
+        gui_logger.toggle('SCALE_BAR', enabled)
+        session = _app_ctx.ctx.session
+        run_reported(
+            lambda: session.set_scale_bar_enabled(enabled), self.show_capture_settings, 'SCALE_BAR'
+        )
+
+    def update_crosshairs_state(self):
+        enabled = self.ids['enable_crosshairs_btn'].state == 'down'
+        gui_logger.toggle('CROSSHAIRS', enabled)
+        scope_display = _app_ctx.ctx.scope_display
+        if self.ids['enable_crosshairs_btn'].state == 'down':
+            scope_display.use_crosshairs = True
+            scope_display.show_crosshairs(True)
+        else:
+            scope_display.use_crosshairs = False
+            scope_display.show_crosshairs(False)
+
+    def update_live_image_histogram_equalization(self):
+        ctx = _app_ctx.ctx
+        enabled = self.ids['enable_live_image_histogram_equalization_btn'].state == 'down'
+        gui_logger.toggle('LIVE_HISTOGRAM_EQUALIZATION', enabled)
+        ctx.scope_display.use_live_image_histogram_equalization = enabled
+        ctx.live_histo_setting = enabled
+
+    def apply_stimulation_support(self):
+        """Show or hide every channel's stimulation controls.
+
+        Single owner of the per-channel stimulation display. Reads
+        ``settings['stimulation_enabled']`` (populated by the settings load)
+        rather than a widget, so the startup load and the Advanced Settings
+        toggle both drive the same path. Firmware without stim support never
+        shows them, whatever the setting says; the stored settings are
+        display input here and are never written.
+        """
+        settings = _app_ctx.ctx.settings
+        stimulation_enabled = (
+            _app_ctx.ctx.scope.capabilities.has_firmware_stim and settings['stimulation_enabled']
+        )
+
+        # Update all channel controls
+        for channel in common_utils.get_channels():
+            if channel in common_utils.get_fluorescence_channels():
+                channel_control = _app_ctx.ctx.image_settings.channel_control_lookup(
+                    channel=channel
+                )
+                if channel_control:
+                    if stimulation_enabled:
+                        # Enable stimulation features
+                        channel_control.stimulation_support = True
+                        # Don't automatically show stim controls, just enable support
+                    else:
+                        # Disable stimulation features
+                        channel_control.stimulation_support = False
+                        channel_control.show_stim_controls = False
+                        channel_control.show_camera_controls = True
+                        # Set stim to disabled
+                        if 'stim_disable_btn' in channel_control.ids:
+                            channel_control.ids['stim_disable_btn'].active = True
+
+    def load_binning_sizes(self):
+        sizes = _app_ctx.ctx.lumaview.scope.capabilities.camera_binning_sizes
+        self.ids['binning_spinner'].values = [f'{s}x{s}' for s in sizes]
+
+    def _ui_binning_size(self) -> int:
+        """The binning factor the store holds, which the panel shows."""
+        settings = _app_ctx.ctx.settings
+        return binning.binning_size_str_to_int(settings['binning']['size'])
+
+    def select_binning_size(self):
+        ctx = _app_ctx.ctx
+        label = self.ids['binning_spinner'].text
+
+        # During app init, bring-up applies the stored binning and frame;
+        # the spinner is only being set from the store.
+        if ctx.initializing:
+            self._redraw_framing()
+            return
+        # Set from the store by a redraw: not a pick, and the camera is
+        # already at that binning.
+        if label == ctx.settings['binning']['size']:
+            return
+
+        size = binning.binning_size_str_to_int(label)
+        camera = ctx.scope.camera
+
+        # The boxes show the frame the new binning will give while the apply
+        # runs, so an edit typed meanwhile is read against the binning the
+        # spinner shows; the redraw then shows what the camera delivered.
+        def show_the_frame_at_the_new_binning() -> None:
+            frame = camera.frame_at_binning(size)
+            self._write_frame_text(frame.width, frame.height)
+
+        run_reported(
+            show_the_frame_at_the_new_binning,
+            None,
+            'BINNING',
+        )
+        # A binning this camera does not offer is refused by the preview as
+        # the apply would refuse it; the apply is not sent to be refused
+        # again, and the panel goes back to the stored binning and frame.
+        if refused_in_this_input():
+            self._redraw_framing()
+            return
+        submit_reported(
+            lambda: camera.set_binning(size),
+            self._framing_applied,
+            'BINNING',
+            lane=ctx.camera_executor,
+        )
+
+    def _framing_applied(self) -> None:
+        """Record the framing a person's binning pick or frame edit left, then show it."""
+        settings = _app_ctx.ctx.settings
+        gui_logger.frame_size(
+            settings['frame']['width'], settings['frame']['height'], self._ui_binning_size()
+        )
+        self._redraw_framing()
+
+    def _redraw_framing(self) -> None:
+        """Show the stored binning and frame: the selector, the boxes, the hint.
+
+        The field of view follows the optics event (``ui/listener_bridge.py``).
+        """
+        settings = _app_ctx.ctx.settings
+        label = settings['binning']['size']
+        if self.ids['binning_spinner'].text != label:
+            self.ids['binning_spinner'].text = label
+        self._write_frame_text(settings['frame']['width'], settings['frame']['height'])
+        self._refresh_binning_depth_hint()
+
+    def reconfigure_for_scope(self) -> None:
+        """Apply the current scope to the UI in the canonical order.
+
+        set_ui_features_for_scope first (control visibility + the read-only
+        model label), then a stage redraw for the scope's geometry. Runs at
+        startup, once the scope is up; a model selected later is saved for
+        the next start and changes nothing here.
+        """
+        ctx = _app_ctx.ctx
+        self.set_ui_features_for_scope()
+        ctx.stage.full_redraw()
+
+    def show_scope_model(self) -> None:
+        """Show the model the scope runs as, and one saved for the next start."""
+        ctx = _app_ctx.ctx
+        self.current_scope_model = ctx.lumaview.scope.channel_identity.model or ''
+        self.next_start_model = ctx.session.model_at_next_start or ''
+
+    def set_ui_features_for_scope(self) -> None:
+        ctx = _app_ctx.ctx
+
+        microscope_settings = ctx.motion_settings.ids['microscope_settings_id']
+
+        microscope_settings.show_scope_model()
+
+        # Which motion hardware exists is asked of the drivers, never of the
+        # selected model. scopes.json describes the model picked in Advanced
+        # Settings, and that selection is editable while the app runs -- gate
+        # the controls on it and the UI offers an XY stage on a scope that has
+        # none, after which a protocol images a single position while
+        # labelling every file with a different well.
+        caps = ctx.lumaview.scope.capabilities
+
+        motion_settings = ctx.motion_settings
+        motion_settings.set_turret_control_visibility(visible=caps.has_turret)
+        motion_settings.set_xystage_control_visibility(visible=caps.has_xy_stage)
+        motion_settings.set_tiling_control_visibility(visible=caps.has_xy_stage)
+        motion_settings.set_focus_control_visibility(visible=caps.has_focus)
+        motion_settings.ids['verticalcontrol_id'].show_z_travel()
+
+        image_settings = ctx.image_settings
+        # Which channels exist comes from the scope's resolved identity --
+        # the one path that also serves headless callers -- refreshed by
+        # reconfigure_for_scope before this runs.
+        identity = ctx.lumaview.scope.channel_identity
+        image_settings.show_drawers(identity)
+        image_settings.set_channel_focus_visibility(visible=caps.has_focus)
+
+        protocol_settings = ctx.motion_settings.ids['protocol_settings_id']
+        protocol_settings.set_labware_selection_visibility(visible=caps.has_xy_stage)
+        protocol_settings.set_focus_control_visibility(visible=caps.has_focus)
+
+        gui_logger.display(
+            'SCOPE_FEATURES',
+            f'model={microscope_settings.current_scope_model} '
+            f'next_start={microscope_settings.next_start_model or None} '
+            f'turret={caps.has_turret} xy_stage={caps.has_xy_stage} focus={caps.has_focus} '
+            f'channels={",".join(channel.key_name for channel in identity.channels)}',
+        )
+
+        # Stage-less scopes (Lumi, LS820) keep a single-plate
+        # ("Center Plate") graphic in the protocol tab so the crosshair
+        # position is visible; bring-up has already put the scope on it.
+        # Only XY motion is withheld, read from the capability at each
+        # gesture. Stitch is offered on every scope: it stitches tiles
+        # another scope took.
+
+        # Size the protocol-tab stage holder to its width-based aspect for
+        # every scope. The plate graphic now renders on XYStage=False scopes
+        # too (single Center Plate), so the holder is no longer collapsed.
+        # The kv-defined ``protocol_stage_holder_id`` FloatLayout has
+        # ``height: self.width * 2 / 3``; set it explicitly and bind to width
+        # so the holder follows resize (bind once, tracked on the widget so
+        # repeated scope toggles don't stack handlers).
+        protocol_stage_holder = protocol_settings.ids.get('protocol_stage_holder_id')
+        if protocol_stage_holder is not None:
+            protocol_stage_holder.size_hint_y = None
+            protocol_stage_holder.height = max(1, int(protocol_stage_holder.width * 2 / 3))
+            if not getattr(protocol_stage_holder, '_lvp_height_bound', False):
+                protocol_stage_holder.bind(
+                    width=lambda inst, w: setattr(inst, 'height', max(1, int(w * 2 / 3)))
+                )
+                protocol_stage_holder._lvp_height_bound = True
+
+    def _typed_frame_dimensions(self) -> dict:
+        """The text currently TYPED into the frame fields, unparsed.
+
+        Only the handler applying the edit wants this. Every other
+        consumer wants the size the camera delivered, which lives in
+        settings['frame'] -- the fields are an editor, and until the
+        apply lands they can hold a size no camera is at.
+        """
+        return {
+            'width': self.ids['frame_width_id'].text,
+            'height': self.ids['frame_height_id'].text,
+        }
+
+    def _write_frame_text(self, width, height) -> None:
+        """Write a frame read-back into the boxes.
+
+        A box the user is typing in holds the write until it is left
+        (``CommitInput``), each box on its own: they are edited one at a
+        time, and the other box still shows the size the camera is at.
+        """
+        for widget_id, value in (
+            ('frame_width_id', width),
+            ('frame_height_id', height),
+        ):
+            self.ids[widget_id].text = str(value)
+
+    def frame_size(self, committed_id: str):
+        """Apply a user edit of the frame width/height fields.
+
+        ``committed_id`` names the box whose commit invoked this. Both boxes
+        bind this one handler, and a record that cannot say which box the user
+        left is not a record of what they did; it is required rather than
+        defaulted because a caller that cannot answer cannot log the edit
+        either.
+
+        The typed value is a displayed (post-binning) size; the Session works
+        out the region it implies at the stored binning, applies it, and the
+        boxes then show what the camera delivered.
+        """
+        logger.info('[LVP Main  ] MicroscopeSettings.frame_size()')
+        ctx = _app_ctx.ctx
+
+        record, axis = _FRAME_BOXES[committed_id]
+        # First act: the user typed it whether or not a camera is there to
+        # hear about it.
+        gui_logger.text_input(record, self.ids[committed_id].text)
+
+        def put_back():
+            frame = ctx.settings['frame']
+            self._write_frame_text(frame['width'], frame['height'])
+
+        # The other box is not read: a side not retyped is the camera's, read
+        # when the apply is sent.
+        value = typed_number(self._typed_frame_dimensions()[axis], int, put_back)
+        if value is None:
+            # An entry that is not an integer is a CORRECTION, not a request.
+            # Substituting the stored size and applying it reported a framing
+            # the user never asked for -- emptying a box logged the size
+            # already in force, so the bundle claimed an edit that never
+            # happened while the box sat blank. Both boxes are back; stop.
+            gui_logger.text_input(f'{record}_APPLIED', ctx.settings['frame'][axis])
+            return
+        self._frame_edits.ask(axis, value)
+
+    def refresh_fov_labels(self) -> None:
+        """Show the scope's field of view; 'unknown' when it cannot say one."""
+        fov = _app_ctx.ctx.scope.runtime_state.optics_status.field_of_view
+        fov_w_text, fov_h_text = common_utils.format_field_of_view(fov)
+        self.ids['field_of_view_width_id'].text = fov_w_text
+        self.ids['field_of_view_height_id'].text = fov_h_text
+
+    def open_advanced_settings(self):
+        """Open the Advanced Settings modal (power-user / rarely-touched rows)."""
+        gui_logger.button('OPEN_ADVANCED_SETTINGS')
+        from ui.advanced_settings import AdvancedSettings
+
+        self._advanced_settings_popup = AdvancedSettings()
+        self._advanced_settings_popup.open()
+
+    def generate_support_report(self):
+        """Show confirmation dialog, then generate a tech support report."""
+        gui_logger.button('GENERATE_SUPPORT_REPORT')
+        from ui.notification_popup import show_confirmation_popup
+
+        # The report homes only the axes the scope has, so a scope with
+        # none is not told its stage will move.
+        moves = (
+            'The stage will be homed and moved during testing.\n'
+            'Please remove any samples from the stage.\n\n'
+            if _app_ctx.ctx.scope.capabilities.axes
+            else ''
+        )
+        show_confirmation_popup(
+            title='Tech Support Report',
+            message=(
+                'This will create a diagnostic report to send to\n'
+                'Etaluma Tech Support.\n\n'
+                f'{moves}'
+                'This may take a few minutes.'
+            ),
+            confirm_text='Generate',
+            cancel_text='Cancel',
+            on_confirm=self._start_support_report,
+        )
+
+    def _start_support_report(self):
+        session = _app_ctx.ctx.session
+        self._make_zip(
+            'Generating Support Report...',
+            'GENERATE_SUPPORT_REPORT',
+            lambda progress: session.make_support_report(
+                output_dir=path_utils.desktop_folder(), on_progress=progress
+            ),
+            budget_of=session.make_support_report,
+        )
+
+    def zip_logs_only(self):
+        """Quick zip of logs + data + recent protocols. No hardware tests."""
+        gui_logger.button('ZIP_LOGS')
+        self._make_zip(
+            'Zipping Logs...',
+            'ZIP_LOGS',
+            lambda progress: _app_ctx.ctx.session.make_logs_zip(
+                output_dir=path_utils.desktop_folder(), on_progress=progress
+            ),
+        )
+
+    def _make_zip(self, title, label, make, budget_of=None):
+        """Run one of the Session's support zips under a progress popup, then show where it went.
+
+        The zip runs on the diagnostics executor, so a Stop never waits
+        behind it. A zip that was not saved is reported by the GUI boundary
+        in the report's own words; the popup then just closes.
+        """
+        from ui.notification_popup import show_notification_popup
+        from ui.progress_popup import CustomPopup
+
+        popup = CustomPopup(title=title, auto_dismiss=False)
+        popup.open()
+        produced = {}
+
+        def _progress(pct, msg):
+            def _show_progress():
+                popup.progress = pct
+                popup.text = msg
+
+            ScopeSession.post_state_to_ui((popup, 'progress'), _show_progress)
+
+        def _make():
+            produced['saved'] = make(_progress)
+
+        def _show():
+            popup.dismiss()
+            saved = produced.get('saved')
+            if saved is not None:
+                show_notification_popup(title=saved.title, message=saved.message)
+
+        submit_reported(
+            _make,
+            _show,
+            label,
+            lane=_app_ctx.ctx.session.executor_bundle.diagnostics_executor,
+            budget_of=budget_of,
+        )

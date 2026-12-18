@@ -1,0 +1,94 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Regression tests for the idempotent LED ownership handoff.
+
+Autofocus and protocol stepping both need to make a single channel the only
+lit LED. Doing that with a nuclear leds_off followed by led_on blinks a channel
+that is already lit at the target current off->on -- a visible flicker at every
+autofocus scan boundary and on every same-color protocol step (Z-stack slice).
+
+The diff-based restore_led_state and the apply_transition manual-nav path leave
+an already-correct channel untouched, so re-asserting it does not flicker. LED
+listeners fire only when a command actually reaches the driver (a self-skipped
+no-op does not fire), so counting listener events is a direct measure of "did
+the LED blink".
+"""
+
+import pytest
+
+from _lumascope.modules.lumascope_api.illumination import LedState
+
+from tests.protocol_drives import held_run_claim
+from _lumascope.modules.lumascope_api.illumination import LedTransition, LedTransitionCtx
+from tests.scope_fakes import build_scope, led_reading
+
+
+@pytest.fixture
+def scope():
+    s = build_scope(simulate=True)
+    s._led_driver.set_timing_mode('fast')
+    yield s
+
+
+def test_restore_does_not_blink_channel_already_at_target(scope):
+    """restore_led_state leaves a channel already at its snapshot target lit,
+    without an off->on blink -- the autofocus scan-end case."""
+    scope.illumination.led_on_by_address(0, 100)
+    snapshot = scope.illumination.led_states
+
+    events = []
+    scope.illumination.add_led_listener(lambda r: events.append((r.address, r.state)))
+    scope.illumination.restore_led_state(snapshot)
+
+    assert events == [], f'restore blinked a channel already at target: {events}'
+    assert led_reading(scope, 0).state is LedState.LIT
+
+
+def test_restore_still_relights_a_channel_that_was_turned_off(scope):
+    """The graceful path stays correct: a snapshot channel that is currently
+    off is turned back on by restore."""
+    lease = scope.illumination.acquire_led_lease('autofocus', claim=held_run_claim())
+    scope.illumination._led_on_impl(0, 100, member='led_on', _lease=lease)
+    snapshot = scope.illumination.led_states
+    lease.release()  # turns off the channels this lease lit
+    assert led_reading(scope, 0).state is LedState.DARK
+
+    scope.illumination.restore_led_state(snapshot)
+    assert led_reading(scope, 0).state is LedState.LIT
+
+
+@pytest.fixture
+def scope_io(scope):
+    """Simulated scope whose own io lane runs the LED members end to end.
+    Manual step navigation reaches the LED through apply_transition."""
+    return scope
+
+
+def _preview(scope_io, ch, illumination_ma):
+    """Drive the production manual-nav preview path; returns once the io lane ran it."""
+    scope_io.illumination.apply_transition(
+        LedTransition.MANUAL_STEP,
+        LedTransitionCtx(led_address=ch, illumination_ma=illumination_ma, preview_on=True),
+    )
+
+
+def test_manual_preview_skips_already_lit_channel(scope_io):
+    """Manual-nav preview on a channel already at the target current emits
+    no driver command -- the manual same-color step no longer blinks."""
+    scope_io.illumination.led_on_by_address(3, 200)
+
+    events = []
+    scope_io.illumination.add_led_listener(lambda r: events.append((r.address, r.state)))
+    _preview(scope_io, 3, 200)
+
+    assert events == [], f'already-lit channel was re-commanded (flicker): {events}'
+    assert led_reading(scope_io, 3).state is LedState.LIT
+
+
+def test_manual_preview_turns_off_other_channels(scope_io):
+    """Manual-nav preview offs other lit channels and lights the target --
+    the manual switch-to-a-new-color step."""
+    scope_io.illumination.led_on_by_address(0, 100)
+    _preview(scope_io, 3, 200)
+
+    assert led_reading(scope_io, 0).state is LedState.DARK
+    assert led_reading(scope_io, 3).state is LedState.LIT

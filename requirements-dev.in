@@ -1,0 +1,78 @@
+# Development and testing dependencies (not needed in production)
+# Edited by hand; requirements-dev.txt is generated from it by
+# tools/lock_requirements.py, constrained to requirements-build.txt, so the
+# suite runs exactly the versions a user gets.
+# Install with: pip install -r requirements-dev.txt
+
+# The build file includes requirements.in and names PyInstaller.
+-r requirements-build.in
+
+# The lock makes CI run what local verification ran; the development
+# environment is installed from requirements-dev.txt like CI's.
+pytest>=9.0.2
+
+# The suite's parallel runner (`pytest -n auto`). Required, not optional:
+# the pytest addopts carry `--dist loadgroup`, which is an xdist option, so
+# without it pytest refuses the command line. Without `-n` the option is
+# inert and the suite runs serially.
+pytest-xdist>=3.8.0
+
+# Linter + formatter. PINNED EXACTLY, and the pin is load-bearing: ruff
+# changes its rule set and its formatting between releases, so a floating
+# version turns CI red on a commit that touched nothing. Verified clean
+# repo-wide at this version -- `ruff check .` passes and all 456 files are
+# already formatted -- so a CI failure here means the change, not the tool.
+# Bumping it is a deliberate step: bump, run `ruff format .`, and land the
+# reformat as its own commit.
+ruff==0.15.12
+
+# Static analysis used by tests/test_lumaviewpro_app_smoke.py to catch
+# undefined-name regressions in lumaviewpro.py — pre-2026-05-04 a
+# mechanical refactor (LVP-A-3 partial) deleted module-level globals
+# referenced inside App.build(). All 1713 tests passed but production
+# startup NameError'd. pyflakes catches this class of bug at static-
+# analysis speed (<100ms) without needing a Kivy headless harness.
+pyflakes>=3.4.0
+
+# Property-based testing for the video cadence selector and frame-budget
+# arithmetic (tests/test_video_cadence.py). Dev/CI only; the test module
+# loads a derandomized profile when CI is set so CI runs are reproducible.
+hypothesis>=6.165.2
+
+# The HTTP client the event-stream tests read a real uvicorn server through.
+httpx>=0.28.1
+
+# The HTTP client FastAPI's TestClient is built on. starlette 1.x prefers it
+# and, finding only httpx, warns on every import that httpx is deprecated.
+httpx2>=2.13.1
+
+# Validates each REST answer against the schema the OpenAPI declares for it
+# (tests/test_every_answer_matches_its_description.py). jsonschema checks a
+# `date-time` format only when rfc3339-validator is installed; without it any
+# string passes, so the two are declared together.
+jsonschema>=4.26.0
+rfc3339-validator>=0.1.4
+
+# Profiling — see Firmware/docs/PROFILING_PRACTICE.md
+# py-spy: sampling profiler, attaches to live LVP process without restart,
+# low overhead so it can run for hours without warping timing data.
+py-spy>=0.4
+# austin: the profiler's sampler on macOS, where py-spy counts a sleeping thread
+# as CPU (tools/profiling/profile_session.py); austin-python carries its
+# mojo2austin converter. Both GPL-3.0: run as separate programs, never imported.
+austin-dist>=4.0.0; sys_platform == "darwin"
+austin-python>=2.3.0; sys_platform == "darwin"
+ome-types>=0.6.3
+
+# The OME 2016-06 schema gate (tests/ome_schema.py): validates every OME
+# description the tests write against the XSD ome-types bundles. ome-types'
+# own from_xml checks no element order and no ID reference, so a misordered
+# Instrument or a dangling ObjectiveSettings passes it.
+xmlschema>=4.3.2
+
+# The lock's resolver (tools/lock_requirements.py). A user never needs it:
+# the install scripts read the generated requirements.txt with pip.
+uv>=0.13.13
+
+# The audit of the locks against the published advisories (CI's audit job).
+pip-audit>=2.10.1

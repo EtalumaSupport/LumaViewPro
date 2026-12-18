@@ -1,0 +1,980 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""
+Integration tests using Lumascope(simulate=True) with real SequencedCaptureRunner.
+
+Unlike test_protocol_execution.py which mocks the scope, camera, and autofocus,
+these tests use real simulated hardware and verify end-to-end behavior by
+inspecting simulator state after protocol runs.
+
+Test tiers:
+  - Tier 1: Single-step protocols -- verify LED, motor, camera state
+  - Tier 2: Multi-step protocols -- multi-channel, Z-stack, tiling
+  - Tier 3: Autofocus -- real AutofocusRunner with SimulatedCamera focus simulation
+"""
+
+from tests.protocol_drives import no_post_run_builds
+import dataclasses
+import datetime
+import json
+import os
+import threading
+from unittest.mock import MagicMock
+
+import numpy as np
+import pytest
+from tests.protocol_drives import run_identity
+from tests.stock_channels import LED0, LED1, LED2
+
+# Heavy deps (kivy, pypylon, ids_peak, ...) are mocked by
+# tests/conftest.py at module-import time.
+
+
+from tests.protocol_drives import a_claim_its_scope_asks
+from _lumascope.modules.run_outcome import EndingLatch
+from _lumascope.modules.image_mode import ImageCaptureConfig
+from _lumascope.modules.lumascope_api.illumination import LedState
+from tests.af_drives import park_z
+from tests.scope_fakes import build_scope, channel_reading, home_sim_scope, swap_lanes
+from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
+from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
+from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunner
+from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
+from _lumascope.modules.autofocus_runner import AutofocusRunner
+from _lumascope.modules.protocol import Protocol
+from _lumascope.modules.run_events import RunEvents
+from tests.protocol_drives import (
+    StepHeartbeat,
+    held_run_claim,
+    wait_for_run_end,
+)
+from tests.protocol_fixtures import protocol_of
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+COMPLETION_TIMEOUT = 30  # generous for CI
+# A bound only on a stuck file lane: a loaded host can take seconds to write.
+FILES_WAIT_S = 60
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _make_executors():
+    """Create and start all SequentialIOExecutors + protocol_thread."""
+    from _lumascope.modules.protocol_thread import ProtocolThread
+
+    names = ['io', 'file_io', 'camera', 'autofocus']
+    execs = {
+        n: SequentialIOExecutor(closed_answer=scope_lane_closed, name=f'INTEG_{n.upper()}')
+        for n in names
+    }
+    for e in execs.values():
+        e.start()
+    pt = ProtocolThread()
+    pt.start()
+    execs['protocol'] = pt
+    return execs
+
+
+def _shutdown_executors(execs):
+    for name, e in execs.items():
+        try:
+            if name == 'protocol':
+                e.stop(timeout=2.0)
+            else:
+                e.shutdown()
+        except Exception:
+            pass
+
+
+def _make_image_capture_config():
+    return ImageCaptureConfig.from_image_mode('8bit')
+
+
+def _make_protocol(steps_config):
+    """Create a real Protocol object with the given steps.
+
+    steps_config: list of dicts with keys: color, illumination, gain, exposure,
+        auto_gain, auto_focus, acquire, x, y, z, well, tile, z_slice,
+        tile_group_id, zstack_group_id, objective, sum_count, video_config.
+    Missing keys get defaults.
+    """
+    import pandas as pd
+
+    defaults = {
+        'color': 'BF',
+        'illumination_ma': 5.0,
+        'gain_db': 1.0,
+        'exposure_ms': 2.0,
+        'auto_gain': False,
+        'auto_focus': False,
+        'acquire': 'image',
+        'false_color': False,
+        'sum_count': 1,
+        'video_config': {'duration': 1},
+        'x': 10.0,
+        'y': 20.0,
+        'z': 5000.0,
+        'well': 'A1',
+        'name': None,
+        'tile': '',
+        'z_slice': 0,
+        'tile_group_id': 0,
+        'zstack_group_id': 0,
+        'objective': '10x Oly',
+    }
+
+    rows = []
+    for i, cfg in enumerate(steps_config):
+        merged = {**defaults, **cfg}
+        name = merged['name'] or f'step_{i}_{merged["color"]}'
+        rows.append(
+            {
+                'Name': name,
+                'X': merged['x'],
+                'Y': merged['y'],
+                'Z': merged['z'],
+                'Auto_Focus': merged['auto_focus'],
+                'channel': merged['color'],
+                'False_Color': merged['false_color'],
+                'Illumination': merged['illumination_ma'],
+                'Gain': merged['gain_db'],
+                'Auto_Gain': merged['auto_gain'],
+                'Exposure': merged['exposure_ms'],
+                'Sum': merged['sum_count'],
+                'Objective': merged['objective'],
+                'Well': merged['well'],
+                'Tile': merged['tile'],
+                'Z-Slice': merged['z_slice'],
+                'Custom Step': True,
+                'Tile Group ID': merged['tile_group_id'],
+                'Z-Stack Group ID': merged['zstack_group_id'],
+                'Acquire': merged['acquire'],
+                'Video Config': merged['video_config'],
+                'Step Index': i,
+                # Unique per-step label: steps that differ only in exposure /
+                # gain / position must still derive distinct capture
+                # filenames or validate_for_run refuses the run.
+                'Label': name,
+                'Channel Group ID': 0,
+                'Turret Slot': -1,
+                'Z-Stack Offset': 0.0,
+                'Auto_Named': False,
+            }
+        )
+
+    df = pd.DataFrame(rows)
+    config = {
+        'version': Protocol.CURRENT_VERSION,
+        'steps': df,
+        'period': datetime.timedelta(minutes=1),
+        'duration': datetime.timedelta(hours=1),
+        'labware_id': '6 well microplate',
+        'file_name_prefix': '',
+        'tiling': '1x1',
+    }
+    return protocol_of(config=config)
+
+
+def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
+    """Run a protocol and wait for completion. Returns (completed, result_kwargs)."""
+    done = threading.Event()
+    result_holder = {}
+
+    events = run_kwargs.pop('events', RunEvents())
+
+    def on_ended(ended):
+        result_holder.update(outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol)
+        if events.run_ended is not None:
+            events.run_ended(ended)
+        done.set()
+
+    heartbeat = StepHeartbeat(events.step_started)
+
+    plan = executor.prepare(
+        protocol=protocol,
+        run_mode=run_kwargs.pop('run_mode', SequencedCaptureRunMode.SINGLE_SCAN),
+        image_capture_config=run_kwargs.pop('image_capture_config', _make_image_capture_config()),
+        parent_dir=tmp_path / 'output',
+        max_scans=run_kwargs.pop('max_scans', 1),
+        events=dataclasses.replace(events, run_ended=on_ended, step_started=heartbeat),
+        enable_image_saving=run_kwargs.pop('enable_image_saving', False),
+        **run_kwargs,
+    )
+    handle = executor.start(plan)
+
+    completed = wait_for_run_end(done, heartbeat)
+    # The images and the record are on the file lane; they are there once
+    # the run says its files are done, not when it lets go of the scope.
+    if completed:
+        assert handle.files.result(timeout=FILES_WAIT_S) is not None, (
+            'the run never finished its files'
+        )
+    return completed, result_holder
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def scope():
+    """Create a real Lumascope with simulated hardware."""
+    # The data root is the scope's, given at construction; a runner over a
+    # bare scope reads its catalogues and tiling config from it.
+    s = build_scope(simulate=True, installation_path='.')
+    # A bare scope skipped bring-up, which fills the turret from the
+    # persisted slots; an empty turret addresses no glass at all.
+    configure_turret_like_bringup(s)
+    # Set timing to fast for test speed
+    s._led_driver.set_timing_mode('fast')
+    s._motion_driver.set_timing_mode('fast')
+    s._camera_driver.set_timing_mode('fast')
+    # Camera must be grabbing for capture_image to work
+    s.imaging.enable_streaming()
+    home_sim_scope(s)
+    yield s
+    # disconnect() stops the stream itself; a stop sent through the camera
+    # lane would be refused once the test's own lanes are shut.
+    s.disconnect()
+
+
+@pytest.fixture
+def executors():
+    execs = _make_executors()
+    yield execs
+    _shutdown_executors(execs)
+
+
+@pytest.fixture
+def executor(scope, executors):
+    """Create a SequencedCaptureRunner with real simulated scope,
+    real WellPlateLoader, and real CoordinateTransformer."""
+
+    # Use a mock autofocus executor for non-AF tests.
+    # AF executor is the one mock we keep -- real AF needs real camera focus
+    # simulation which is only set up in the af_executor fixture.
+    mock_af = MagicMock()
+    mock_af.reset = MagicMock()
+    mock_af.in_progress = MagicMock(return_value=False)
+    mock_af.complete = MagicMock(return_value=False)
+    mock_af.is_running = MagicMock(return_value=False)
+    mock_af.result = MagicMock(return_value=None)
+    mock_af.best_focus_position = MagicMock(return_value=5000.0)
+    mock_af.run_in_progress = MagicMock(return_value=False)
+
+    swap_lanes(scope, io=executors['io'], camera=executors['camera'])
+    exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
+        scope=scope,
+        protocol_thread=executors['protocol'],
+        file_io_executor=executors['file_io'],
+        autofocus_thread=MagicMock(in_flight_sweep=None),
+        activity_claim=a_claim_its_scope_asks(scope),
+        autofocus_runner=mock_af,
+        channel_colors=release_colors,
+        post_processing=no_post_run_builds(),
+    )
+    return exc
+
+
+@pytest.fixture
+def af_executor(scope, executors):
+    """Create a SequencedCaptureRunner with real AutofocusRunner for AF tests."""
+    af = AutofocusRunner(
+        scope=scope,
+    )
+
+    swap_lanes(scope, io=executors['io'], camera=executors['camera'])
+    exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
+        scope=scope,
+        protocol_thread=executors['protocol'],
+        file_io_executor=executors['file_io'],
+        autofocus_thread=MagicMock(in_flight_sweep=None),
+        activity_claim=a_claim_its_scope_asks(scope),
+        autofocus_runner=af,
+        channel_colors=release_colors,
+        post_processing=no_post_run_builds(),
+    )
+    return exc
+
+
+# ===========================================================================
+# Tier 1: Single-step protocols with real simulated hardware
+# ===========================================================================
+
+
+class TestIntegrationSingleStep:
+    """Verify that single-step protocols drive real simulator state correctly."""
+
+    def test_completes_with_simulated_scope(self, executor, scope, tmp_path):
+        """Most basic integration test -- protocol runs to completion on simulated hardware."""
+        protocol = _make_protocol([{'color': 'BF', 'illumination_ma': 100.0}])
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed, 'Protocol did not complete within timeout'
+
+    def test_camera_settings_applied(self, executor, scope, tmp_path):
+        """Verify gain and exposure are set on the real camera simulator."""
+        protocol = _make_protocol(
+            [
+                {
+                    'color': 'BF',
+                    'gain_db': 5.0,
+                    'exposure_ms': 25.0,
+                    'illumination_ma': 50.0,
+                }
+            ]
+        )
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+        # The camera should have had gain and exposure set during the protocol.
+        # After completion, values may be restored -- but the simulator should have
+        # received the calls. We verify the camera is still functional.
+        assert scope._camera_driver.is_connected()
+
+    def test_motor_position_set(self, executor, scope, tmp_path):
+        """Verify the motor moves to the protocol step position."""
+        z_target = 7000.0  # um
+        protocol = _make_protocol(
+            [
+                {
+                    'color': 'BF',
+                    'z': z_target,
+                    'illumination_ma': 50.0,
+                }
+            ]
+        )
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+        # Z position should be near the target (simulator moves instantly in fast mode)
+        z_pos = scope._motion_driver.current_pos('Z')
+        assert abs(z_pos - z_target) < 100.0, f'Z position {z_pos} not near target {z_target}'
+
+
+class TestIntegrationAutoGain:
+    """Test auto-gain with real simulated camera."""
+
+    def test_auto_gain_completes(self, executor, scope, tmp_path):
+        """Auto-gain protocol step completes without error."""
+        protocol = _make_protocol(
+            [
+                {
+                    'color': 'BF',
+                    'auto_gain': True,
+                    'illumination_ma': 50.0,
+                }
+            ]
+        )
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+    def test_auto_gain_adjusts_camera(self, executor, scope, tmp_path):
+        """After auto-gain, camera gain should have been modified."""
+        # Set initial gain to something we can detect changed
+        scope._camera_driver.gain(1.0)
+        initial_gain = scope._camera_driver.get_gain()  # noqa: F841 -- deferred
+
+        protocol = _make_protocol(
+            [
+                {
+                    'color': 'BF',
+                    'auto_gain': True,
+                    'illumination_ma': 50.0,
+                }
+            ]
+        )
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+        # We can't assert the exact gain value since it depends on auto-gain logic,
+        # but the protocol should have completed without error
+
+
+# ===========================================================================
+# Tier 2: Multi-step protocols
+# ===========================================================================
+
+
+class TestIntegrationMultiChannel:
+    """Multi-channel protocols with real simulated hardware."""
+
+    def test_two_channel_completes(self, executor, scope, tmp_path):
+        """BF + LED 1 two-channel protocol completes."""
+        protocol = _make_protocol(
+            [
+                {'color': 'BF', 'illumination_ma': 100.0},
+                {'color': LED1, 'illumination_ma': 75.0},
+            ]
+        )
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+    def test_three_channel_completes(self, executor, scope, tmp_path):
+        """BF + LED 1 + LED 2 three-channel protocol completes."""
+        protocol = _make_protocol(
+            [
+                {'color': 'BF', 'illumination_ma': 100.0},
+                {'color': LED1, 'illumination_ma': 75.0},
+                {'color': LED2, 'illumination_ma': 50.0},
+            ]
+        )
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+    def test_all_leds_off_after_multi_channel(self, executor, scope, tmp_path):
+        """After multi-channel protocol, all LEDs should be off."""
+        protocol = _make_protocol(
+            [
+                {'color': 'BF', 'illumination_ma': 100.0},
+                {'color': LED1, 'illumination_ma': 75.0},
+                {'color': LED2, 'illumination_ma': 50.0},
+            ]
+        )
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+        lit = [r for r in scope.illumination.led_states if r.state is not LedState.DARK]
+        assert lit == [], f'LEDs still on: {lit}'
+
+
+class TestIntegrationZStack:
+    """Z-stack protocols with real motor movement."""
+
+    def test_z_stack_three_slices(self, executor, scope, tmp_path):
+        """3-slice Z-stack completes and motor visits all Z positions."""
+        z_positions = [4000.0, 5000.0, 6000.0]
+        steps = [
+            {'color': 'BF', 'z': z, 'z_slice': i, 'zstack_group_id': 1, 'illumination_ma': 50.0}
+            for i, z in enumerate(z_positions)
+        ]
+        protocol = _make_protocol(steps)
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+    def test_z_stack_motor_moved(self, executor, scope, tmp_path):
+        """After Z-stack, motor should have moved from its initial position."""
+        initial_z = scope._motion_driver.current_pos('Z')
+        z_positions = [4000.0, 5000.0, 6000.0]
+        steps = [
+            {'color': 'BF', 'z': z, 'z_slice': i, 'zstack_group_id': 1, 'illumination_ma': 50.0}
+            for i, z in enumerate(z_positions)
+        ]
+        protocol = _make_protocol(steps)
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+        z_final = scope._motion_driver.current_pos('Z')
+        # Motor should have moved to one of the Z-stack positions
+        assert z_final in z_positions or abs(z_final - initial_z) > 100.0, (
+            f"Z={z_final} didn't move from initial {initial_z}"
+        )
+
+
+class TestIntegrationMultiWell:
+    """Multi-well protocols with XY movement."""
+
+    def test_two_wells_completes(self, executor, scope, tmp_path):
+        """Two-well protocol completes (different XY positions)."""
+        protocol = _make_protocol(
+            [
+                {'color': 'BF', 'x': 10.0, 'y': 20.0, 'well': 'A1', 'illumination_ma': 50.0},
+                {'color': 'BF', 'x': 30.0, 'y': 40.0, 'well': 'A2', 'illumination_ma': 50.0},
+            ]
+        )
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+
+class TestIntegrationTiling:
+    """Tiling protocols with multiple tile positions."""
+
+    def test_1x3_tiling_completes(self, executor, scope, tmp_path):
+        """1x3 tile pattern completes."""
+        steps = [
+            {
+                'color': 'BF',
+                'x': 10.0 + i * 1.0,
+                'y': 20.0,
+                'tile': f'T{i}',
+                'tile_group_id': 1,
+                'illumination_ma': 50.0,
+            }
+            for i in range(3)
+        ]
+        protocol = _make_protocol(steps)
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+
+# ===========================================================================
+# Tier 3: Autofocus with real focus simulation
+# ===========================================================================
+
+
+class TestIntegrationAutofocus:
+    """Autofocus tests using real AutofocusRunner + SimulatedCamera focus sim."""
+
+    def test_autofocus_step_completes(self, af_executor, scope, tmp_path):
+        """Single step with auto_focus=True completes using real AF executor."""
+        # Set up focus simulation
+        scope._camera_driver.set_test_pattern(True, 'focus_target')
+        scope._camera_driver.set_focal_z(5000.0)
+
+        protocol = _make_protocol(
+            [
+                {
+                    'color': 'BF',
+                    'auto_focus': True,
+                    'z': 5000.0,
+                    'illumination_ma': 100.0,
+                }
+            ]
+        )
+        completed, _ = _run_and_wait(af_executor, protocol, tmp_path, write_focus_to=protocol)
+        assert completed, 'Autofocus protocol did not complete'
+
+
+# ===========================================================================
+# Tier 4: State assertion tests
+# ===========================================================================
+
+
+class TestIntegrationStateAssertions:
+    """Verify simulator state matches expectations after protocol runs."""
+
+    def test_scope_connected_throughout(self, executor, scope, tmp_path):
+        """Scope remains connected after protocol run."""
+        protocol = _make_protocol([{'color': 'BF', 'illumination_ma': 50.0}])
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+        assert scope._led_driver.is_connected()
+        assert scope._motion_driver.is_connected()
+        assert scope._camera_driver.is_connected()
+
+    def test_camera_still_grabbing(self, executor, scope, tmp_path):
+        """Camera should still be in grabbing state after protocol."""
+        protocol = _make_protocol([{'color': 'BF', 'illumination_ma': 50.0}])
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+        # Camera grabbing state is managed externally, should still be active
+        assert scope.imaging.read_streaming()
+
+    def test_second_run_after_first(self, executor, scope, tmp_path):
+        """A second protocol run completes after the first finishes."""
+        protocol = _make_protocol([{'color': 'BF', 'illumination_ma': 50.0}])
+
+        # First run
+        completed_1, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed_1, 'First protocol run did not complete'
+
+        # Second run -- should start without being blocked
+        completed_2, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed_2, 'Second protocol run did not complete (back-to-back blocked)'
+
+    def test_different_exposure_per_step(self, executor, scope, tmp_path):
+        """Protocol with varying exposure times completes."""
+        steps = [
+            {'color': 'BF', 'exposure_ms': exp, 'illumination_ma': 50.0}
+            for exp in [5.0, 10.0, 50.0, 100.0]
+        ]
+        protocol = _make_protocol(steps)
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+    def test_different_gain_per_step(self, executor, scope, tmp_path):
+        """Protocol with varying gain values completes."""
+        steps = [
+            {'color': 'BF', 'gain_db': g, 'illumination_ma': 50.0} for g in [1.0, 2.0, 5.0, 10.0]
+        ]
+        protocol = _make_protocol(steps)
+        completed, _ = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+
+
+# ===========================================================================
+# Headless / REST API Path Tests
+# ===========================================================================
+
+from _lumascope.modules.scope_session import ScopeSession
+from tests.settings_fixtures import complete_settings
+from tests.scope_fakes import configure_turret_like_bringup
+from _lumascope.modules.protocol_runner import ProtocolRunner
+from _lumascope.modules.channel_record import release_colors
+
+
+class TestHeadlessSession:
+    """Verify ScopeSession.create(simulate=True) and ProtocolRunner work end-to-end."""
+
+    def test_simulated_create_with_custom_settings(self):
+        """create(simulate=True) should accept custom settings."""
+        custom = {'BF': {'autofocus': False}, 'custom_key': 42}
+        session = ScopeSession.create(complete_settings(**custom), simulate=True)
+        assert session.settings['custom_key'] == 42
+
+    def test_headless_led_commands(self):
+        """Headless session should support LED on/off via scope."""
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        try:
+            scope = session.scope
+            scope.illumination.led_on_by_address(0, 100)
+            assert channel_reading(scope.illumination, LED0).illumination_ma == 100
+            scope.illumination.led_off_by_address(0)
+            assert channel_reading(scope.illumination, LED0).state is LedState.DARK
+        finally:
+            session.shutdown()
+
+    def test_headless_motor_position(self):
+        """Headless session should support motor position queries."""
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        scope = session.scope
+        pos = scope.motion.get_current_position('Z')
+        assert isinstance(pos, (int, float))
+
+    def test_protocol_runner(self):
+        """ScopeSession.protocol_runner should return a ProtocolRunner."""
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        runner = session.protocol_runner
+        assert isinstance(runner, ProtocolRunner)
+        assert runner.session is session
+
+    def test_protocol_runner_holds_no_file_executor_of_its_own(self):
+        """ProtocolRunner holds no FILE executor of its own: the session's one
+        shared executor is the only one -- two executors on one disk target
+        compete. The fallback previously constructed a second FILE executor on
+        this path.
+        """
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        assert session.file_io_executor is not None
+        assert session.file_io_executor is session.executor_bundle.file_io_executor
+        runner = session.protocol_runner
+        assert not any(isinstance(v, SequentialIOExecutor) for v in vars(runner).values())
+
+    def test_protocol_runner_runs_protocol(self, tmp_path):
+        """ProtocolRunner should execute a protocol to completion on headless session."""
+        settings = {
+            'stage_offset': {'x': 5500.0, 'y': 4000.0},
+            'live_folder': str(tmp_path),
+            # The objective this file's protocols name: a scope with no turret
+            # refuses a protocol for any glass other than the selected one.
+            'objective_id': '10x Oly',
+            'protocol': {
+                'autogain': {
+                    'target_brightness': 0.3,
+                    'min_gain_db': 0.0,
+                    'max_gain_db': 20.0,
+                },
+            },
+        }
+        session = ScopeSession.create(complete_settings(**settings), simulate=True)
+        # A headless session does not home, and a run is refused while any
+        # axis position is unknown.
+        home_sim_scope(session.scope)
+        try:
+            runner = session.protocol_runner
+            protocol = _make_protocol([{'color': 'BF', 'illumination_ma': 100.0}])
+
+            done = threading.Event()
+
+            def on_complete(_ended):
+                done.set()
+
+            runner.start_single_scan(
+                protocol=protocol,
+                parent_dir=str(tmp_path),
+                events=RunEvents(run_ended=on_complete),
+            )
+
+            completed = done.wait(timeout=COMPLETION_TIMEOUT)
+            assert completed, 'Headless protocol did not complete within timeout'
+        finally:
+            session.shutdown()
+
+    def test_protocol_runner_afe_no_kivy_dependency(self):
+        """AFE has no Kivy Clock dependency (Rule 15). Under the
+        thread-driven model the AF thread drives iterations directly;
+        there are no Clock-schedule attributes to misconfigure."""
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        runner = session.protocol_runner
+        af = runner.session._sequenced_capture_runner._autofocus_runner
+        assert not hasattr(af, '_clock_unschedule_fn')
+        assert not hasattr(af, '_clock_schedule_interval_fn')
+
+
+class TestRestAPIPrep:
+    """Verify REST API prep methods (P-1 through P-8)."""
+
+    def test_get_pixel_format(self):
+        """_get_pixel_format() should return format string from simulated camera."""
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        fmt = session.scope.camera.read_pixel_format()
+        assert isinstance(fmt, str)
+        assert fmt in ('Mono8', 'Mono10', 'Mono12')
+
+    def test_set_pixel_format(self):
+        """The image mode sets the camera format: a pixel format is set only
+        through it, and 12-bit scientific selects Mono12 on the simulated camera."""
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        session.scope.camera.set_image_mode('12bit_scientific')
+        assert session.scope.camera.read_pixel_format() == 'Mono12'
+
+    def test_set_pixel_format_invalid(self):
+        """The pixel-format write with an unsupported format raises the typed
+        rejection (the apply contract: an L2 caller cannot mistake a
+        rejected format for an applied one by dropping the return). No public
+        member names a format, so the body runs on the camera lane."""
+        from _lumascope.modules.exceptions import CameraSettingFailedError
+
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        camera = session.scope.camera
+        with pytest.raises(CameraSettingFailedError):
+            camera._dispatch_camera(
+                camera._set_pixel_format_impl,
+                'set_pixel_format',
+                args=('InvalidFormat',),
+                timeout_s=camera._CAMERA_GEOMETRY_TIMEOUT_S,
+            )
+
+    def test_the_capabilities_list_the_pixel_formats(self):
+        """capabilities.camera_pixel_formats is a tuple of format strings."""
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        formats = session.scope.capabilities.camera_pixel_formats
+        assert isinstance(formats, tuple)
+        assert len(formats) > 0
+        assert 'Mono8' in formats
+
+    def test_encode_image_png(self):
+        """encode_image() should encode numpy array to PNG bytes."""
+        from _lumascope.modules.image_utils import encode_image
+
+        img = np.zeros((100, 100), dtype=np.uint8)
+        data = encode_image(img, 'png')
+        assert isinstance(data, bytes)
+        assert len(data) > 0
+        # PNG magic bytes
+        assert data[:4] == b'\x89PNG'
+
+    def test_encode_image_jpeg(self):
+        """encode_image() should encode numpy array to JPEG bytes."""
+        from _lumascope.modules.image_utils import encode_image
+
+        img = np.zeros((100, 100), dtype=np.uint8)
+        data = encode_image(img, 'jpeg')
+        assert isinstance(data, bytes)
+        # JPEG magic bytes
+        assert data[:2] == b'\xff\xd8'
+
+    def test_encode_image_invalid_format(self):
+        """encode_image() should raise ValueError for unsupported format."""
+        from _lumascope.modules.image_utils import encode_image
+
+        img = np.zeros((100, 100), dtype=np.uint8)
+        with pytest.raises(ValueError, match='Unsupported'):
+            encode_image(img, 'bmp')
+
+    def test_get_current_objective_none_by_default(self):
+        """get_current_objective() should return None before setting one.
+
+        A factory-built session is configured, so the unset state lives on
+        a bare scope now, not on a session.
+        """
+        scope = build_scope(simulate=True, register_atexit=False)
+        try:
+            assert scope.runtime_state.get_current_objective() is None
+        finally:
+            scope.disconnect()
+
+    def test_get_current_objective_after_set(self):
+        """get_current_objective() should return info after select_objective()."""
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        objectives = list(session.scope.objectives)
+        session.select_objective(objectives[0])
+        current = session.scope.runtime_state.get_current_objective()
+        assert current is session.scope.objectives[objectives[0]]
+
+    def test_autofocus_runner_get_status_idle(self):
+        """AutofocusRunner.get_status() should return idle state initially."""
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        try:
+            runner = session.protocol_runner
+            af = runner.session._sequenced_capture_runner._autofocus_runner
+            status = af.get_status()
+            assert status['state'] == 'idle'
+            assert status['in_progress'] is False
+            assert status['best_position'] is None
+        finally:
+            session.shutdown()
+
+    def test_autofocus_thread_abort_noop_when_idle(self):
+        """AutofocusThread.abort() should be safe when no run is in flight."""
+        from _lumascope.modules.autofocus_thread import AutofocusThread
+
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        try:
+            runner = session.protocol_runner
+            af = runner.session._sequenced_capture_runner._autofocus_runner
+            thread = AutofocusThread(afe=af)
+            thread.start()
+            try:
+                thread.abort()  # idle -> no-op
+                assert thread.is_running is False
+            finally:
+                thread.stop(timeout=2.0)
+        finally:
+            session.shutdown()
+
+    def test_autofocus_thread_run_and_complete(self):
+        """AutofocusThread.run_autofocus() resolves Future with the
+        best focus position when AF completes."""
+        from _lumascope.modules.autofocus_thread import AutofocusThread
+
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        session.scope.imaging.enable_streaming()
+        # Autofocus drives Z; a headless session has not homed.
+        home_sim_scope(session.scope)
+        # A target that blurs with defocus, in focus inside the sweep (Z 0 to
+        # 6000 um from a start at 3000, the objective's range above the
+        # travel floor), so the sweep finds one peak whichever frame it
+        # reads. The default specimen field does not blur with Z, so its
+        # scores follow which cycle image is current and the peak lands
+        # anywhere, the travel floor included.
+        camera = session.scope._camera_driver
+        camera.set_test_pattern(enabled=True, pattern='focus_target')
+        camera.set_focal_z(2000.0)
+        park_z(session.scope, 3000.0)
+        try:
+            runner = session.protocol_runner
+            af = runner.session._sequenced_capture_runner._autofocus_runner
+            thread = AutofocusThread(afe=af)
+            thread.start()
+            try:
+                objectives = list(session.scope.objectives)
+                future = thread.run_autofocus(
+                    run=run_identity(),
+                    objective_id=objectives[0],
+                    center_um=session.scope.motion.get_current_position('Z'),
+                    from_the_floor=False,
+                    # Lit, because a sweep in the dark has no focus to find.
+                    # The production caller supplies the step's channel and
+                    # current; driving the engine directly skips that, and
+                    # the engine's own default is no light at all. The
+                    # simulator used to render a lit field whatever the LEDs
+                    # were doing, so this read as a working sweep.
+                    led_color='BF',
+                    led_illumination=5.0,
+                    run_ending=EndingLatch(),
+                    led_lease=session.scope.illumination.acquire_led_lease(
+                        'protocol', claim=held_run_claim()
+                    ),
+                )
+                result = future.result(timeout=30)
+                assert result is not None
+                assert af.complete() is True
+            finally:
+                thread.stop(timeout=2.0)
+        finally:
+            session.shutdown()
+
+    def test_autofocus_thread_abort_during_run(self):
+        """AutofocusThread.abort() unwinds an in-flight run; the Future
+        surfaces AutofocusAborted."""
+        from _lumascope.modules.autofocus_thread import AutofocusThread
+        from _lumascope.modules.exceptions import AutofocusAborted
+
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        session.scope.imaging.enable_streaming()
+        # Autofocus drives Z; a headless session has not homed.
+        home_sim_scope(session.scope)
+        park_z(session.scope, 7000.0)
+        try:
+            runner = session.protocol_runner
+            af = runner.session._sequenced_capture_runner._autofocus_runner
+            thread = AutofocusThread(afe=af)
+            thread.start()
+            try:
+                objectives = list(session.scope.objectives)
+                future = thread.run_autofocus(
+                    run=run_identity(),
+                    objective_id=objectives[0],
+                    center_um=session.scope.motion.get_current_position('Z'),
+                    from_the_floor=False,
+                    led_color='BF',
+                    led_illumination=100.0,
+                    run_ending=EndingLatch(),
+                    led_lease=session.scope.illumination.acquire_led_lease(
+                        'protocol', claim=held_run_claim()
+                    ),
+                )
+
+                # Running from the moment run_autofocus returns.
+                assert thread.is_running is True
+
+                thread.abort()
+
+                with pytest.raises(AutofocusAborted):
+                    future.result(timeout=5)
+                assert thread.is_running is False
+            finally:
+                thread.stop(timeout=2.0)
+        finally:
+            session.shutdown()
+
+    def test_settings_has_rest_api_section(self):
+        """Default settings template should include rest_api configuration."""
+        settings_path = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)), 'data', 'settings.json'
+        )
+        with open(settings_path, encoding='utf-8') as f:
+            settings = json.load(f)
+        assert 'rest_api' in settings
+        assert settings['rest_api']['enabled'] is False
+        assert settings['rest_api']['port'] == 8000
+
+
+class TestAbortedAutofocusRestoresLeds:
+    """An aborted AF run must never leave its LED lit, even when the
+    caller requested keep_led_on. keep_led_on exists so the capture
+    that follows AF in the same protocol step inherits the LED state;
+    on abort that capture never runs, so honoring keep_led_on would
+    leave the LED on with no owner to ever turn it off (overnight
+    sample damage). The LED skip applies on success only."""
+
+    def test_aborted_af_turns_led_off_despite_keep_led_on(self, scope, executors):
+        from _lumascope.modules.exceptions import AutofocusAborted
+
+        park_z(scope, 5000.0)
+        af = AutofocusRunner(
+            scope=scope,
+        )
+        abort = threading.Event()
+        abort.set()  # abort lands before the first AF iteration
+
+        with pytest.raises(AutofocusAborted):
+            af.run(
+                objective_id='10x Oly',
+                center_um=scope.motion.get_current_position('Z'),
+                from_the_floor=False,
+                led_color='BF',
+                led_illumination=20.0,
+                abort_event=abort,
+                keep_led_on=True,
+                run_ending=EndingLatch(),
+                led_lease=scope.illumination.acquire_led_lease('protocol', claim=held_run_claim()),
+            )
+
+        # AF setup lit the BF channel before the abort was observed; the
+        # aborted exit must have turned it off.
+        state = channel_reading(scope.illumination, 'BF')
+        assert state.state is LedState.DARK, (
+            'Aborted AF left its LED lit: keep_led_on must skip the LED '
+            'restore only when AF completes successfully.'
+        )

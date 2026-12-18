@@ -1,0 +1,138 @@
+classdef lvp
+% LumaViewPro's REST server from MATLAB: one request and its answer.
+%
+%   answer = lvp.call('GET', '/scope/capabilities');
+%   job = lvp.call('POST', '/manual_capture/start_save_still', struct('bullseye', false, 'crosshairs', false));
+%   job = lvp.ended_as(lvp.wait(job), 'completed');
+%   [status, problem] = lvp.request('POST', '/scope/motion/start_move_z', struct('z_um', 1000000));
+%   lvp.download(['/files/' name], 'still.tiff');
+%   pixels = lvp.live_frame();
+%
+% Every example here calls it; a program of your own uses it by keeping a
+% copy of this file in its folder. The server is the one at LVP_HOST, on
+% the port LVP_PORT names (this computer, 127.0.0.1, and 8000 as shipped):
+% setenv('LVP_PORT', '8001') for another port, and
+% setenv('LVP_HOST', '192.168.1.20') for a server on another computer, by
+% its address. The guide's MATLAB page (docs/guide/matlab.md) says why it is
+% written this way.
+
+    methods (Static)
+        function answer = call(method, path, body, varargin)
+        % The answer to one request, decoded from JSON. An answer it did not
+        % expect, a problem among them, ends the script, printed. A call that
+        % starts an operation, or any call still running after 2 s, answers
+        % its job (202), which lvp.wait waits for.
+            if nargin < 3
+                body = [];
+            end
+            [status, answer] = lvp.request(method, path, body, varargin{:});
+            if status >= 300
+                error('%s %s answered %d:\n%s', method, path, status, jsonencode(answer));
+            end
+        end
+
+        function [status, answer] = request(method, path, body, varargin)
+        % One request: its status, and its answer decoded from JSON (empty for
+        % none), a refusal's problem among them. BODY is a struct sent as
+        % JSON, or [] for none; VARARGIN is header names and values.
+            if nargin < 3
+                body = [];
+            end
+            [status, bytes] = lvp.send(method, path, body, varargin{:});
+            answer = [];
+            if ~isempty(bytes)
+                answer = jsondecode(native2unicode(bytes(:)', 'UTF-8'));
+            end
+        end
+
+        function download(path, file)
+        % Saves the file the server answers PATH with to FILE, or ends the
+        % script with the problem it was answered.
+            [status, bytes] = lvp.send('GET', path, []);
+            if status ~= 200
+                error('GET %s answered %d:\n%s', path, status, native2unicode(bytes(:)', 'UTF-8'));
+            end
+            [fid, why] = fopen(file, 'w');
+            if fid < 0
+                error('cannot write %s: %s', file, why);
+            end
+            fwrite(fid, bytes);
+            fclose(fid);
+        end
+
+        function pixels = live_frame()
+        % The newest frame of the live view, as an image array: what the
+        % camera sees now, saved nowhere and changing no setting
+        % (GET /live.jpg, half the camera's width). It ends the script if
+        % the camera sends no frame in time.
+            pixels = webread(lvp.url('/live.jpg'), weboptions('Timeout', 10));
+        end
+
+        function job = wait(job)
+        % JOB once it has ended, however long it runs: each read waits up to
+        % the server's 60 s, and is repeated while the job is still running.
+            job = lvp.call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60');
+            while strcmp(job.status, 'running')
+                job = lvp.call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60');
+            end
+        end
+
+        function job = ended_as(job, status)
+        % A job's read answers 200 however the job ended, so its end is
+        % checked: this passes the job on if it ended STATUS ('completed',
+        % 'stopped', 'failed'), or ends the script naming how it ended, with
+        % its problem when it has one.
+            if ~strcmp(job.status, status)
+                if isfield(job, 'error')
+                    error('the job ended %s, not %s: %s', job.status, status, jsonencode(job.error));
+                end
+                error('the job ended %s, not %s', job.status, status);
+            end
+        end
+    end
+
+    methods (Static, Access = private)
+        function address = url(path)
+        % PATH's address on the server at LVP_HOST (127.0.0.1 unset) and
+        % LVP_PORT (8000 unset).
+            host = getenv('LVP_HOST');
+            if isempty(host)
+                host = '127.0.0.1';
+            end
+            port = getenv('LVP_PORT');
+            if isempty(port)
+                port = '8000';
+            end
+            address = ['http://' host ':' port '/api/v1' path];
+        end
+
+        function [status, bytes] = send(method, path, body, varargin)
+        % The status and the raw bytes of the answer to one request.
+            header = matlab.net.http.HeaderField.empty;
+            for k = 1:2:numel(varargin)
+                header(end + 1) = matlab.net.http.HeaderField(varargin{k}, varargin{k + 1}); %#ok<AGROW>
+            end
+            message = matlab.net.http.RequestMessage(method, header);
+            if isempty(body) && any(strcmp(method, {'POST', 'PUT'}))
+                % MATLAB warns at a POST or PUT with no body, so one with
+                % nothing to send sends {}, which the server reads as none.
+                body = struct();
+            end
+            if isstruct(body)
+                % Encoded here and sent as its Payload, so MATLAB sends the
+                % text as it is.
+                message.Header = [message.Header, matlab.net.http.field.ContentTypeField('application/json')];
+                message.Body = matlab.net.http.MessageBody();
+                message.Body.Payload = jsonencode(body);
+            end
+            % A 4xx or 5xx is answered, not raised: the caller reads its
+            % problem. ConvertResponse off leaves every answer unconverted, a
+            % problem's application/problem+json among them; SavePayload
+            % keeps its bytes in Payload, which MATLAB otherwise empties.
+            options = matlab.net.http.HTTPOptions('ConvertResponse', false, 'SavePayload', true);
+            response = message.send(lvp.url(path), options);
+            status = double(response.StatusCode);
+            bytes = response.Body.Payload;
+        end
+    end
+end

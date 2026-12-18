@@ -1,0 +1,122 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Scope bring-up is session-owned: construction services the scope.
+
+A scope builds its own IO and CAMERA lanes, so it dispatches on them
+whoever holds it; the session registers the rest of its services (the
+camera override key, the protocol source path) in __init__, so a scope
+the session drives can never be left service-less.
+
+The INVARIANT pins (real sim scope + recording lanes) assert that a
+session composed around a scope leaves its dispatch on the scope's lane.
+
+Also pinned: shutdown() stops everything the session holds, the scope
+included.
+"""
+
+import pytest
+
+from tests.settings_fixtures import complete_settings
+
+from _lumascope.modules.scope_session import ScopeSession
+from tests.scope_fakes import (
+    build_scope,
+    construct_session,
+    real_executor_bundle,
+    swap_lanes,
+)
+from tests.test_scope_api import _RecordingExecutor
+
+
+# Real executors run real worker threads and real sim scopes hold
+# simulated drivers; every rig built below is torn down here or the
+# threads/drivers outlive the test that made them.
+_LIVE = []
+
+
+@pytest.fixture(autouse=True)
+def _teardown_live_rigs():
+    yield
+    while _LIVE:
+        kind, obj = _LIVE.pop()
+        try:
+            if kind == 'executor':
+                obj.shutdown()
+            else:
+                obj.disconnect()
+        except Exception:
+            pass
+
+
+def _real_scope():
+    """A simulated scope no session has composed yet: the session binds it."""
+    scope = build_scope(simulate=True)
+    _LIVE.append(('scope', scope))
+    return scope
+
+
+def _real_executor(name):
+    ex = _RecordingExecutor(name=name)
+    ex.start()
+    _LIVE.append(('executor', ex))
+    return ex
+
+
+# ===========================================================================
+# Invariant pins: dispatch lands on the executor, never inline
+# ===========================================================================
+
+
+class TestDispatchInvariant:
+    def test_construction_services_the_scope_for_dispatch(self):
+        motion_ex = _real_executor('BRINGUP_MOTION2')
+        scope = swap_lanes(_real_scope(), motion=motion_ex)
+        construct_session(settings={}, scope=scope, executor_bundle=real_executor_bundle())
+
+        # The plain home: the session here holds no settings to read the
+        # restore from, and the lane it runs on is all this test asks.
+        scope.motion.home('Z', restore=False)
+        assert motion_ex.submitted, (
+            "a session-composed scope must dispatch through the scope's own "
+            'lane; the session composing around it must not reroute it'
+        )
+
+
+# ===========================================================================
+# shutdown(): a session stops everything it holds, its scope included
+# ===========================================================================
+
+
+class TestShutdownStopsWhatTheSessionHolds:
+    def test_factory_session_shutdown_still_tears_down_its_bundle(self):
+        # A factory-built session stops everything it built: the bundle's
+        # threads and, through the scope's disconnect, the scope's lanes.
+        # Nothing else in the suite asserts this teardown.
+        session = ScopeSession.create(complete_settings(), simulate=True)
+        bundle = session.executor_bundle
+        session.shutdown()
+
+        # The scope is the factory's too: the same call disconnects it.
+        assert session.scope.imaging.read_streaming() is False
+        assert session.scope.motor_connected is False
+        for wrapper in (
+            bundle.protocol_thread,
+            bundle.scope_display_thread,
+            session.autofocus_thread,
+        ):
+            thread = wrapper._thread
+            assert thread is None or not thread.is_alive(), (
+                f'{type(wrapper).__name__} still running after shutdown()'
+            )
+        for executor in (
+            bundle.io_executor,
+            bundle.motion_executor,
+            bundle.camera_executor,
+            bundle.file_io_executor,
+        ):
+            worker = executor._worker_thread
+            if worker is not None:
+                worker.join(timeout=5.0)
+                assert not worker.is_alive(), (
+                    f'{executor.executor_name} worker still running after shutdown()'
+                )
+        session.scope.disconnect()

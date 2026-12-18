@@ -1,0 +1,54 @@
+"""CAPABILITY: Stitch a tiled scan folder into one mosaic per group.
+
+GUI equivalent: Post-Processing > Stitch > Quality / Fast Preview, i.e.
+ui/post_processing.py:191 StitchControls.run_stitcher.
+
+Headless route under test: ScopeSession assembles a 2x2 tiled capture
+config, the runner captures it, then session.post_processing.stitch
+stitches it. No Kivy, no ui.* import.
+"""
+
+import sys
+
+from harness import headless_session, probe_dir
+from runfolder import run_protocol_folder
+
+
+def main() -> int:
+    live = probe_dir('stitch')
+    with headless_session(live, acquiring=('BF',)) as (session, runner):
+        session.scope.motion.move_xy(x_um=40000.0)
+        session.scope.motion.move_xy(y_um=30000.0)
+        session.scope.motion.move_z(1000.0)
+        session.scope.motion.wait_until_finished_moving(timeout_s=60)
+        here = session.plate_position
+        outcome, folder = run_protocol_folder(
+            live,
+            session,
+            runner,
+            tiling='2x2',
+            positions=[{'x': here.x_mm, 'y': here.y_mm, 'z': here.z_um, 'name': 'A1'}],
+        )
+        print('run outcome:', outcome)
+        print('folder:', folder)
+        if folder is None:
+            print('PROBE RESULT: no run folder produced')
+            return 2
+        print('tiffs:', sorted(p.name for p in folder.rglob('*.tif*')))
+
+        from _lumascope.modules.exceptions import CaptureError
+
+        try:
+            result = session.post_processing.stitch(folder, mode='quality')
+        except CaptureError as e:
+            print('stitch outcome:', type(e).__name__, e)
+            print('PROBE RESULT: FAIL')
+            return 1
+        print('stitch result:', result)
+        print('folder after:', sorted(str(p.relative_to(folder)) for p in folder.rglob('*.tif*')))
+        print('PROBE RESULT: SUCCESS')
+        return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

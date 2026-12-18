@@ -1,0 +1,218 @@
+# Repo identity for the unified tools/check_rules.py gate (byte-identical
+# in both repos); the key decides which check families run here.
+[tool.etaluma]
+repo = "lumaviewpro"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The checkout's own API first, before any conftest imports it, whatever
+# lumascope.pth the interpreter holds; tests/conftest.py exports the same
+# folder in PYTHONPATH for the processes the suite starts.
+pythonpath = ["src"]
+addopts = "--tb=short -q --durations=50 --dist loadgroup --max-worker-restart 0 -p no:platformdirs"
+# platformdirs (4.14 on) registers a pytest plugin of its own; loaded, it imports
+# the real platformdirs before tests/conftest.py installs its stand-in, and the
+# tests then resolve real user folders. No package's own plugin is loaded here.
+# A dead xdist worker ends the run red. A replacement worker deadlocks the
+# loadgroup scheduler (pytest-xdist 3.8.0): the dead worker's whole workload
+# goes back on the queue, its completed units with it, and the replacement is
+# handed a unit with nothing left to run while the scheduler waits for a
+# completion that never comes; the run sat at 99% until CI's 90-minute bound.
+# Restarted, a worker was also handed the test that had killed its predecessor.
+# A test still running after this many seconds dumps every thread's Python stack
+# into the run's output ("Timeout (0:03:00)!"), naming a hung test and its frames
+# without a rerun, a profiler or sudo; the test itself goes on. The longest
+# recorded test takes about 105 s (a slow-marked wire conformance case).
+faulthandler_timeout = 180
+# Every log line production writes during a test is captured, DEBUG up, so a
+# failed test's report holds what the code did, not only what it warned of;
+# the report is also written whole to build/test_failures/ (tests/conftest.py).
+# Measured free: two files' 9 tests 37.24 s at the default, 37.03 s at DEBUG.
+log_level = "DEBUG"
+markers = [
+    "requires_led_v2: requires LED firmware v2.0+",
+    "requires_motor_v2: requires motor firmware v2.0+",
+    "slow: a test that takes 5 s or more, a fact about the test; the push suite runs every test, and CI's trunk-push fast check leaves these out (tests.yml)",
+]
+
+[tool.coverage.run]
+source = ["src/_lumascope/modules", "src/_lumascope/drivers", "ui"]
+omit = [
+    "*/test_*",
+    "*/__pycache__/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.",
+    "raise NotImplementedError",
+    "pass",
+]
+
+# Ruff -- Python lint + format. CLAUDE.md Rule 36.
+# Source of truth for mechanical conventions; CLAUDE.md wins on disagreement.
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = [
+    "build",
+    "dist",
+    "logs",
+    "capture",
+    "data",
+    ".venv",
+    "*.spec",
+]
+
+[tool.ruff.lint]
+# Default ruff is conservative (E + F). We pick a broader set per Rule 36.
+# E   = pycodestyle errors        F   = pyflakes
+# W   = pycodestyle warnings      N   = pep8-naming
+# UP  = pyupgrade (modern syntax) B   = flake8-bugbear
+# A   = flake8-builtins (no shadowing)  C4  = flake8-comprehensions
+# PTH = flake8-use-pathlib        RUF = ruff-specific rules
+# SIM = flake8-simplify
+#
+# isort (I / I001) is deliberately NOT selected. Import order can carry
+# side-effect dependencies -- Kivy Config/env setup before the kivy import,
+# matplotlib backend selection, registration-on-import -- so an alphabetical
+# auto-sort risks a test-invisible runtime regression for purely cosmetic
+# gain. Rule 26's stdlib / third-party / first-party grouping stays a
+# human-review norm; it does not mandate alphabetical order within a group.
+select = ["E", "F", "W", "N", "UP", "B", "A", "C4", "PTH", "RUF", "SIM", "PLW1514"]
+
+# PLW1514 (a text open with no encoding) fails the build: without one, a
+# file's bytes are the platform's (cp1252 on Windows, UTF-8 elsewhere), and
+# every text file LVP reads or writes is UTF-8. It is a preview rule, so
+# preview is on; explicit-preview-rules enables only preview rules named by
+# their full code, but the stable rules take their preview behaviour too
+# (F401 reads a dotted import), which is why a ruff bump is a lint pass.
+preview = true
+explicit-preview-rules = true
+
+# Unused-import handling: F401 stays in `select` so ruff still flags genuinely
+# dead imports for human review, but it is REMOVED from autofix. ruff cannot
+# see Kivy `.kv` Factory references, pytest fixture re-exports, conftest
+# side-effect imports, or the public `__all__` re-export pattern, so an
+# automatic F401 strip is not safe. Verified 2026-05-05: a `ruff check --fix`
+# stripped `from ui.shader import ShaderViewer` -- LVP crashed at startup with
+# `kivy.factory.FactoryException: Unknown class <ShaderViewer>`. Manual review
+# is the only safe pruning path; `unfixable` makes that the only path.
+#
+# RUF100 (unused noqa) + RUF102 (invalid noqa code) are also unfixable.
+# noqa directives are COMMENTS; ruff's job is to improve code, not to
+# strip comments automatically. The autofix removes the whole trailing
+# comment (any human explanation after the noqa goes with it), so noqa
+# cleanup is human-review-only. ruff still REPORTS these for review.
+unfixable = ["F401", "RUF100", "RUF102"]
+
+ignore = [
+    # E501 (line too long) -- ruff format handles wrapping; raw E501 is noisy.
+    "E501",
+    # E731 (lambda assignment) -- common Kivy pattern (Clock.schedule_once).
+    "E731",
+    # B008 (function call in default arg) -- common Kivy idiom.
+    "B008",
+    # SIM108 (use ternary) -- often hurts readability for non-trivial branches.
+    "SIM108",
+    # SIM105 (use contextlib.suppress) -- every flagged site is an intentional
+    # suppress-and-continue (teardown/atexit paths, listener deregistration,
+    # best-effort probes, may-already-be-done USB ops), and roughly a third
+    # carry load-bearing trailing comments that a contextlib.suppress rewrite
+    # would relocate or orphan. Comments are preserve-by-default; the
+    # try/except form keeps them attached to the statement they explain.
+    "SIM105",
+    # N802 (function lowercase) -- Kivy on_X / on_release / on_value handlers and on_*
+    # event names follow Kivy convention; SDK names (Pylon/IDS) use PascalCase too.
+    "N802",
+    # N803 (argument lowercase) -- some hardware register names are UPPER (HW spec).
+    "N803",
+    # N806 (variable lowercase) -- same; HW register names + Kivy conventions.
+    "N806",
+    # N815 (mixedCase classvar) -- Kivy property names follow Kivy convention.
+    "N815",
+    # A001 / A002 / A003 (builtin shadowing) -- A003 min/max are Kivy
+    # NumericProperty names that cannot be renamed; A001/A002 local sum /
+    # range / input / format / dir shadows are low-harm. Same class of
+    # convention exemption as N802 / N803 / N806 above.
+    "A001",
+    "A002",
+    "A003",
+    # PTH (pathlib migration) -- enabled but non-blocking during audit waves; the
+    # codebase has substantial os.path usage that migrates incrementally.
+    # Specific PTH codes can be re-enabled per directory once migrated.
+    "PTH",
+]
+
+# Per-file ignores -- carve out legitimate exceptions to specific rules.
+[tool.ruff.lint.per-file-ignores]
+"lumaviewpro.py" = [
+    # Kivy Config.set() must run before kivy import; the entire module
+    # body lives inside `if __name__ == "__main__":` so imports follow
+    # Config calls by design (Rule 36 config-must-run-first exception).
+    "E402",
+    # The Factory-import block exists solely so Kivy's Builder can resolve
+    # class names referenced from .kv files; ruff cannot see .kv consumers,
+    # so every one of those imports reads as unused. The in-file comment at
+    # the import block documents the grep-the-.kv-first removal rule.
+    "F401",
+]
+"src/_lumascope/drivers/sim_wire/mp/*.py" = [
+    # These files run inside the simulator's MicroPython, whose oldest
+    # runtime (1.19, the field firmware's) has no f-string conversion flags:
+    # `{x!r}` is a SyntaxError there, so they write `{repr(x)}`.
+    "RUF010",
+]
+"src/_lumascope/drivers/camera_profiles.py" = [
+    # Profile globals are named after the exact camera model strings
+    # (e.g. _daA3840_45um for the Basler daA3840-45um) so a profile is
+    # greppable by the model name the camera reports.
+    "N816",
+]
+"tests/*.py" = [
+    # Tests use sys.modules monkeypatching at module level by design.
+    "E402",
+    # Tests use bare assert; B-rules around asserts don't apply.
+    "B011",
+    # Tests redefine fixtures by name; F811 false-positives.
+    "F811",
+    # Test classes use the TestIssueNNN_Description underscore convention
+    # for readability (which issue / finding the class covers).
+    "N801",
+]
+"src/_lumascope/drivers/*.py" = [
+    # Drivers have hardware register reads/writes with magic numbers; ruff
+    # PLR2004 would flag every byte. (Re-evaluate per-driver if PLR is enabled.)
+    # Win32 ctypes Structure subclasses (windows_usb.py) must match the API
+    # struct names exactly -- same justification as the N803/N806 HW names.
+    "N801",
+]
+"src/_lumascope/modules/common_utils.py" = [
+    # _PDH_FMT_COUNTERVALUE is a ctypes Structure mirroring the Win32 PDH
+    # struct name exactly; cannot be renamed to CapWords.
+    "N801",
+]
+"src/_lumascope/lvp_logger.py" = [
+    # Logging-bootstrap module: appdata-path resolution and logger setup
+    # must run before the subsequent imports by design.
+    "E402",
+]
+"src/_lumascope/modules/lumascope_api/motion.py" = [
+    # AxisState import placement is documented in-file as module-top-safe
+    # (circular-import ordering); the import follows that explanatory code.
+    "E402",
+]
+"tools/*.py" = [
+    # Dev utility scripts insert the repo root on sys.path before importing
+    # first-party modules; those imports legitimately follow the setup.
+    "E402",
+]
+
+[tool.ruff.format]
+quote-style = "single"
+indent-style = "space"
+line-ending = "lf"
+

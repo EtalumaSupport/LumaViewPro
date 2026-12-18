@@ -1,0 +1,53 @@
+diff --git a/extmod/vfs_posix_file.c b/extmod/vfs_posix_file.c
+index eeece62..b5f9d53 100644
+--- a/extmod/vfs_posix_file.c
++++ b/extmod/vfs_posix_file.c
+@@ -327,6 +327,40 @@ STATIC const mp_stream_p_t vfs_posix_textio_stream_p = {
+     .is_text = true,
+ };
+ 
++// sys.stdin.buffer, sys.stdout.buffer and sys.stderr.buffer: the same file
++// descriptors as byte streams, as the rp2 port has them. This version's unix
++// port has none; upstream's later one has this shape.
++STATIC const mp_obj_vfs_posix_file_t mp_sys_stdin_buffer_obj = {{&mp_type_vfs_posix_fileio}, STDIN_FILENO};
++STATIC const mp_obj_vfs_posix_file_t mp_sys_stdout_buffer_obj = {{&mp_type_vfs_posix_fileio}, STDOUT_FILENO};
++STATIC const mp_obj_vfs_posix_file_t mp_sys_stderr_buffer_obj = {{&mp_type_vfs_posix_fileio}, STDERR_FILENO};
++
++extern const mp_obj_vfs_posix_file_t mp_sys_stdin_obj;
++extern const mp_obj_vfs_posix_file_t mp_sys_stdout_obj;
++extern const mp_obj_vfs_posix_file_t mp_sys_stderr_obj;
++
++STATIC void vfs_posix_textio_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
++    if (dest[0] != MP_OBJ_NULL) {
++        // These objects are read-only.
++        return;
++    }
++    if (attr == MP_QSTR_buffer) {
++        if (MP_OBJ_TO_PTR(self_in) == &mp_sys_stdin_obj) {
++            dest[0] = MP_OBJ_FROM_PTR(&mp_sys_stdin_buffer_obj);
++            return;
++        }
++        if (MP_OBJ_TO_PTR(self_in) == &mp_sys_stdout_obj) {
++            dest[0] = MP_OBJ_FROM_PTR(&mp_sys_stdout_buffer_obj);
++            return;
++        }
++        if (MP_OBJ_TO_PTR(self_in) == &mp_sys_stderr_obj) {
++            dest[0] = MP_OBJ_FROM_PTR(&mp_sys_stderr_buffer_obj);
++            return;
++        }
++    }
++    // Any other attribute is looked up in the locals dict.
++    dest[1] = MP_OBJ_SENTINEL;
++}
++
+ const mp_obj_type_t mp_type_vfs_posix_textio = {
+     { &mp_type_type },
+     .name = MP_QSTR_TextIOWrapper,
+@@ -335,6 +369,7 @@ const mp_obj_type_t mp_type_vfs_posix_textio = {
+     .getiter = mp_identity_getiter,
+     .iternext = mp_stream_unbuffered_iter,
+     .protocol = &vfs_posix_textio_stream_p,
++    .attr = vfs_posix_textio_attr,
+     .locals_dict = (mp_obj_dict_t *)&vfs_posix_rawfile_locals_dict,
+ };
+ 

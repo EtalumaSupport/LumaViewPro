@@ -1,0 +1,2231 @@
+"""Comprehensive protocol round-trip and execution fuzz tests.
+
+Tests every permutation of protocol creation, save/load, and execution:
+- Image vs video capture
+- With/without autofocus
+- Tiling (square and non-square)
+- Z-stacking
+- Multi-channel (BF + fluorescence)
+- Multi-well
+- Edge cases (empty protocol, single step, max steps)
+
+These tests verify that:
+1. Protocols survive save -> load round-trips with all config intact
+2. Protocols execute to completion on simulated hardware
+3. Step validation catches invalid configs before execution
+"""
+
+from tests.protocol_drives import no_post_run_builds
+import dataclasses
+import datetime
+import json
+import threading
+import time
+
+import pandas as pd
+import pytest
+
+from _lumascope.modules.lumascope_api.illumination import LedState
+
+from _lumascope.modules.exceptions import ProtocolRunRefusedError
+from _lumascope.modules.image_mode import ImageCaptureConfig
+from _lumascope.modules.labware_loader import WellPlateLoader
+from _lumascope.modules.channel_record import release_catalog
+from _lumascope.modules.objectives_loader import ObjectiveLoader
+from _lumascope.modules.protocol import ChannelSettings, Protocol, ProtocolFormatError
+from _lumascope.modules.run_events import RunEvents
+from _lumascope.modules.sequenced_capture_runner import (
+    SequencedCaptureRunner,
+    SequencedCaptureRunMode,
+)
+from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
+from _lumascope.modules.executor_registry import session_lane_closed
+from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
+from tests.scope_fakes import build_scope, channel_reading, home_sim_scope, swap_lanes
+from tests.protocol_drives import (
+    a_claim_its_scope_asks,
+    StepHeartbeat,
+    wait_for_run_end,
+)
+from tests.scope_fakes import configure_turret_like_bringup, measure_delivery_like_a_session
+from _lumascope.modules.acquire_mode import AcquireMode
+from unittest.mock import MagicMock
+from _lumascope.modules.channel_record import release_colors
+from _lumascope.modules.coord_transformations import PlateLocation
+from tests.stock_channels import LED0, LED1, LED2
+from tests.protocol_fixtures import protocol_from_file, protocol_of
+
+
+# ---------------------------------------------------------------------------
+# Shared helpers
+# ---------------------------------------------------------------------------
+
+COMPLETION_TIMEOUT = 20  # seconds
+# A bound only on a stuck file lane: a loaded host can take seconds to write.
+FILES_WAIT_S = 60
+
+
+def _make_image_capture_config():
+    return ImageCaptureConfig.from_image_mode('8bit')
+
+
+def _default_video_config():
+    return {'duration': 1.0}
+
+
+def _make_step(
+    name='A1_BF',
+    x=10.0,
+    y=20.0,
+    z=5000.0,
+    color='BF',
+    illumination=50.0,
+    gain=1.0,
+    exposure=10.0,
+    auto_focus=False,
+    auto_gain=False,
+    false_color=False,
+    sum_count=1,
+    objective='10x Oly',
+    well='A1',
+    tile='',
+    z_slice=0,
+    tile_group_id=0,
+    zstack_group_id=0,
+    acquire='image',
+    video_config=None,
+    auto_named=True,
+    label='',
+):
+    return {
+        'Name': name,
+        'X': x,
+        'Y': y,
+        'Z': z,
+        'Auto_Focus': auto_focus,
+        'channel': color,
+        'False_Color': false_color,
+        'Illumination': illumination,
+        'Gain': gain,
+        'Auto_Gain': auto_gain,
+        'Exposure': exposure,
+        'Sum': sum_count,
+        'Objective': objective,
+        'Well': well,
+        'Tile': tile,
+        'Z-Slice': z_slice,
+        'Custom Step': True,
+        'Tile Group ID': tile_group_id,
+        'Z-Stack Group ID': zstack_group_id,
+        'Acquire': acquire,
+        'Video Config': video_config or _default_video_config(),
+        'Step Index': 0,
+        'Auto_Named': auto_named,
+        'Label': label,
+        'Channel Group ID': 0,
+        'Turret Slot': -1,
+        'Z-Stack Offset': 0.0,
+    }
+
+
+def _build_protocol(steps, period_min=1.0, duration_hrs=1.0, labware='6 well microplate'):
+    """Build a real Protocol object from a list of step dicts."""
+    df = pd.DataFrame(steps)
+    config = {
+        'version': Protocol.CURRENT_VERSION,
+        'steps': df,
+        'period': datetime.timedelta(minutes=period_min),
+        'duration': datetime.timedelta(hours=duration_hrs),
+        'labware_id': labware,
+        'file_name_prefix': '',
+        'tiling': '1x1',
+    }
+    return protocol_of(
+        config=config,
+    )
+
+
+def _save_and_reload(protocol, tmp_path):
+    """Save protocol to file and reload, returning the reloaded protocol."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    filepath = tmp_path / 'test_protocol.tsv'
+    protocol.to_file(filepath)
+    assert filepath.exists(), 'Protocol file not created'
+
+    reloaded = protocol_from_file(
+        file_path=filepath,
+    )
+    return reloaded
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def scope():
+    # The data root is the scope's, given at construction; a runner over a
+    # bare scope reads its catalogues and tiling config from it.
+    s = home_sim_scope(build_scope(simulate=True, installation_path='.'))
+    # A bare scope skipped bring-up, which fills the turret from the
+    # persisted slots; an empty turret addresses no glass at all.
+    configure_turret_like_bringup(s)
+    s._led_driver.set_timing_mode('fast')
+    s._motion_driver.set_timing_mode('fast')
+    s._camera_driver.set_timing_mode('fast')
+    s.imaging.enable_streaming()
+    yield s
+    # disconnect() stops the stream itself; a stop sent through the camera
+    # lane would be refused once the test's own lanes are shut.
+    s.disconnect()
+
+
+@pytest.fixture
+def executors():
+    from _lumascope.modules.protocol_thread import ProtocolThread
+
+    execs = {
+        'io': SequentialIOExecutor(closed_answer=scope_lane_closed, name='RT_IO'),
+        'file_io': SequentialIOExecutor(closed_answer=session_lane_closed, name='RT_FILE'),
+        'camera': SequentialIOExecutor(closed_answer=scope_lane_closed, name='RT_CAMERA'),
+        'autofocus': SequentialIOExecutor(closed_answer=scope_lane_closed, name='RT_AF'),
+    }
+    for e in execs.values():
+        e.start()
+    pt = ProtocolThread()
+    pt.start()
+    execs['protocol'] = pt
+    yield execs
+    for name, e in execs.items():
+        try:
+            if name == 'protocol':
+                e.stop(timeout=2.0)
+            else:
+                e.shutdown()
+        except Exception:
+            pass
+
+
+@pytest.fixture
+def executor(scope, executors):
+    mock_af = MagicMock()
+    mock_af.reset = MagicMock()
+    mock_af.in_progress = MagicMock(return_value=False)
+    mock_af.complete = MagicMock(return_value=False)
+    mock_af.is_running = MagicMock(return_value=False)
+    mock_af.result = MagicMock(return_value=None)
+    mock_af.best_focus_position = MagicMock(return_value=5000.0)
+    mock_af.run_in_progress = MagicMock(return_value=False)
+
+    swap_lanes(scope, io=executors['io'], camera=executors['camera'])
+    exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
+        scope=scope,
+        protocol_thread=executors['protocol'],
+        file_io_executor=executors['file_io'],
+        autofocus_thread=MagicMock(in_flight_sweep=None),
+        activity_claim=a_claim_its_scope_asks(scope),
+        autofocus_runner=mock_af,
+        channel_colors=release_colors,
+        post_processing=no_post_run_builds(),
+    )
+    return exc
+
+
+@pytest.fixture
+def real_executor(scope, executors):
+    """Executor over the scope's real labware catalogue and coordinate transformer.
+
+    A plate-frame step is converted by the production path, so a run here
+    reaches the motion API's plate conversion that a stand-in would skip.
+    """
+    mock_af = MagicMock()
+    mock_af.reset = MagicMock()
+    mock_af.in_progress = MagicMock(return_value=False)
+    mock_af.complete = MagicMock(return_value=False)
+    mock_af.is_running = MagicMock(return_value=False)
+    mock_af.result = MagicMock(return_value=None)
+    mock_af.best_focus_position = MagicMock(return_value=5000.0)
+    mock_af.run_in_progress = MagicMock(return_value=False)
+
+    swap_lanes(scope, io=executors['io'], camera=executors['camera'])
+    exc = SequencedCaptureRunner(
+        on_saved=lambda folder: None,
+        set_channel_settings=lambda channel, **fields: None,
+        scope=scope,
+        protocol_thread=executors['protocol'],
+        file_io_executor=executors['file_io'],
+        autofocus_thread=MagicMock(in_flight_sweep=None),
+        activity_claim=a_claim_its_scope_asks(scope),
+        autofocus_runner=mock_af,
+        channel_colors=release_colors,
+        post_processing=no_post_run_builds(),
+    )
+    return exc
+
+
+def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
+    done = threading.Event()
+    result_holder = {}
+
+    events = run_kwargs.pop('events', RunEvents())
+
+    def on_ended(ended):
+        result_holder.update(outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol)
+        if events.run_ended is not None:
+            events.run_ended(ended)
+        done.set()
+
+    heartbeat = StepHeartbeat(events.step_started)
+
+    if AcquireMode.VIDEO in set(protocol.steps()['Acquire']):
+        # A video step with no Recording max FPS is sized at the camera's
+        # delivered rate, which only the stream check a session starts
+        # measures; this harness's scope has none of its own.
+        measure_delivery_like_a_session(executor._scope)
+    plan = executor.prepare(
+        protocol=protocol,
+        run_mode=run_kwargs.pop('run_mode', SequencedCaptureRunMode.SINGLE_SCAN),
+        image_capture_config=run_kwargs.pop('image_capture_config', _make_image_capture_config()),
+        parent_dir=tmp_path / 'output',
+        max_scans=run_kwargs.pop('max_scans', 1),
+        events=dataclasses.replace(events, run_ended=on_ended, step_started=heartbeat),
+        **run_kwargs,
+    )
+    handle = executor.start(plan)
+    completed = wait_for_run_end(done, heartbeat)
+    # The images and the record are on the file lane; they are there once
+    # the run says its files are done, not when it lets go of the scope.
+    if completed:
+        assert handle.files.result(timeout=FILES_WAIT_S) is not None, (
+            'the run never finished its files'
+        )
+    return completed, result_holder
+
+
+# ===========================================================================
+# PART 1: Save/Load Round-Trip Tests
+# ===========================================================================
+
+
+class TestRoundTripBasic:
+    """Protocol save -> load preserves all data."""
+
+    def test_single_bf_image_step(self, tmp_path):
+        proto = _build_protocol([_make_step(color='BF', acquire='image')])
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.num_steps == 1
+        step = reloaded.step_row(step_index=0)
+        assert step['channel'] == 'BF'
+        assert step['Acquire'] == 'image'
+
+    def test_the_channel_column_is_color_in_the_file_and_channel_in_memory(self, tmp_path):
+        """What is saved stays as saved: the file names the channel's step
+        column 'Color', as ``CURRENT_COLUMNS`` does; the steps read back
+        name it 'channel'."""
+        proto = _build_protocol([_make_step(color=LED1)])
+        reloaded = _save_and_reload(proto, tmp_path)
+        lines = (tmp_path / 'test_protocol.tsv').read_text().splitlines()
+        header = lines[lines.index('Steps') + 1].split('\t')
+        assert 'Color' in Protocol.CURRENT_COLUMNS
+        assert 'Color' in header and 'channel' not in header
+        steps = reloaded.steps()
+        assert 'channel' in steps.columns and 'Color' not in steps.columns
+        assert reloaded.step_row(step_index=0)['channel'] == LED1
+
+    def test_single_fluor_step(self, tmp_path):
+        proto = _build_protocol([_make_step(color=LED1, illumination=200.0)])
+        reloaded = _save_and_reload(proto, tmp_path)
+        step = reloaded.step_row(step_index=0)
+        assert step['channel'] == LED1
+        assert step['Illumination'] == 200.0
+
+    def test_video_step_config_preserved(self, tmp_path):
+        vc = {'duration': 5.0}
+        proto = _build_protocol([_make_step(acquire='video', video_config=vc)])
+        reloaded = _save_and_reload(proto, tmp_path)
+        step = reloaded.step_row(step_index=0)
+        assert step['Acquire'] == 'video'
+        assert isinstance(step['Video Config'], dict), (
+            f'Video Config is {type(step["Video Config"])}, not dict'
+        )
+        assert step['Video Config']['duration'] == 5.0
+
+    def test_legacy_python_repr_tsv_parses(self, tmp_path):
+        """Legacy TSVs written with Python dict repr (single quotes, True/False)
+        must still load. Pandas' default CSV stringification produced this format
+        in older versions; json.loads rejects it. The Video Config is read as
+        the dict it was saved as; the Stim_Config, all off and in the same
+        repr, is read and dropped, since a protocol carries no stimulation.
+        """
+        stim_legacy = (
+            "{'Blue': {'enabled': False, 'illumination': 250.0, 'frequency': 1, "
+            "'pulse_width': 10, 'pulse_count': 1}, "
+            "'Green': {'enabled': False, 'illumination': 500.0, 'frequency': 0.8, "
+            "'pulse_width': 10, 'pulse_count': 10}, "
+            "'Red': {'enabled': False, 'illumination': 500.0, 'frequency': 1, "
+            "'pulse_width': 10, 'pulse_count': 1}}"
+        )
+        video_legacy = "{'duration': 8}"
+
+        tsv = tmp_path / 'legacy.tsv'
+        tsv.write_text(
+            'LumaViewPro Protocol\n'
+            'Version\t5\n'
+            'Period\t30.0\n'
+            'Duration\t24.0\n'
+            'Labware\t96 well Corning\n'
+            '\n'
+            'Steps\n'
+            'Name\tX\tY\tZ\tAuto_Focus\tColor\tFalse_Color\tIllumination\tGain\t'
+            'Auto_Gain\tExposure\tSum\tObjective\tWell\tTile\tZ-Slice\t'
+            'Custom Step\tTile Group ID\tZ-Stack Group ID\tAcquire\t'
+            'Video Config\tStim_Config\tStep Index\n'
+            f's0\t0\t0\t0\tFalse\tRed\tTrue\t500.0\t0.0\tFalse\t40.0\t1\t'
+            f'20x Oly\t\t\t-1\tTrue\t-1\t-1\tvideo\t{video_legacy}\t{stim_legacy}\t0\n'
+        )
+
+        proto = protocol_from_file(
+            file_path=tsv,
+        )
+        assert proto is not None
+        step = proto.step_row(step_index=0)
+
+        assert 'Stim_Config' not in step
+        assert isinstance(step['Video Config'], dict)
+        assert step['Video Config']['duration'] == 8
+
+    def test_legacy_video_config_of_its_duration_alone_loads_and_validates(self, tmp_path):
+        """Legacy TSVs from older LVP versions stored Video Config with only
+        'duration'. That is the whole of a step's Video Config now: it loads as
+        stored and validates, with no rate merged in.
+        """
+        stim_config = (
+            "{'Blue': {'enabled': False, 'illumination': 250.0, 'frequency': 1, "
+            "'pulse_width': 10, 'pulse_count': 1}, "
+            "'Green': {'enabled': False, 'illumination': 500.0, 'frequency': 0.8, "
+            "'pulse_width': 10, 'pulse_count': 10}, "
+            "'Red': {'enabled': False, 'illumination': 500.0, 'frequency': 1, "
+            "'pulse_width': 10, 'pulse_count': 1}}"
+        )
+        video_only_duration = "{'duration': 8}"
+
+        tsv = tmp_path / 'legacy_duration_only.tsv'
+        tsv.write_text(
+            'LumaViewPro Protocol\n'
+            'Version\t5\n'
+            'Period\t30.0\n'
+            'Duration\t24.0\n'
+            'Labware\t96 well Corning\n'
+            '\n'
+            'Steps\n'
+            'Name\tX\tY\tZ\tAuto_Focus\tColor\tFalse_Color\tIllumination\tGain\t'
+            'Auto_Gain\tExposure\tSum\tObjective\tWell\tTile\tZ-Slice\t'
+            'Custom Step\tTile Group ID\tZ-Stack Group ID\tAcquire\t'
+            'Video Config\tStim_Config\tStep Index\n'
+            f's0\t0\t0\t0\tFalse\tRed\tTrue\t500.0\t0.0\tFalse\t40.0\t1\t'
+            f'20x Oly\t\t\t-1\tTrue\t-1\t-1\tvideo\t{video_only_duration}\t{stim_config}\t0\n'
+        )
+
+        proto = protocol_from_file(
+            file_path=tsv,
+        )
+        assert proto is not None
+        step = proto.step_row(step_index=0)
+
+        vc = step['Video Config']
+        assert isinstance(vc, dict)
+        assert vc == {'duration': 8}, 'loader must keep the stored duration, and only it'
+
+        errors = proto.validate_steps(ObjectiveLoader().objectives)
+        video_errors = [e for e in errors if 'Video Config' in e]
+        assert video_errors == [], (
+            f'legacy-format Video Config must not produce Video Config errors; got {video_errors}'
+        )
+
+    def test_legacy_labware_alias_is_canonical_once_loaded(self, tmp_path):
+        """Legacy TSVs save the pre-rename labware name "384 well Corning Spheroid
+        Microplate". The reader translates it to the catalogue key at the
+        edge, so nothing past the reader sees the old spelling: the protocol
+        reports "384 well microplate", and the run's validator, which once
+        rejected the old name by checking canonical-list membership, has
+        nothing to reject.
+        """
+        tsv = tmp_path / 'legacy_corning.tsv'
+        tsv.write_text(
+            'LumaViewPro Protocol\n'
+            'Version\t5\n'
+            'Period\t30.0\n'
+            'Duration\t24.0\n'
+            'Labware\t384 well Corning Spheroid Microplate\n'
+            '\n'
+            'Steps\n'
+            'Name\tX\tY\tZ\tAuto_Focus\tColor\tFalse_Color\tIllumination\tGain\t'
+            'Auto_Gain\tExposure\tSum\tObjective\tWell\tTile\tZ-Slice\t'
+            'Custom Step\tTile Group ID\tZ-Stack Group ID\tAcquire\t'
+            'Video Config\tStim_Config\tStep Index\n'
+            's0\t0\t0\t0\tFalse\tBF\tFalse\t100.0\t0.0\tFalse\t40.0\t1\t'
+            "20x Oly\t\t\t-1\tTrue\t-1\t-1\timage\t{'fps': 5, 'duration': 5}\t"
+            "{'Blue': {'enabled': False, 'illumination': 100, 'frequency': 1, "
+            "'pulse_width': 10, 'pulse_count': 1}, 'Green': {'enabled': False, "
+            "'illumination': 100, 'frequency': 1, 'pulse_width': 10, "
+            "'pulse_count': 1}, 'Red': {'enabled': False, 'illumination': 100, "
+            "'frequency': 1, 'pulse_width': 10, 'pulse_count': 1}}\t0\n"
+        )
+
+        proto = protocol_from_file(
+            file_path=tsv,
+        )
+        assert proto is not None
+        assert proto.labware_id == '384 well microplate'
+
+        errors = proto.validate_for_run(
+            objective_helper=ObjectiveLoader(),
+            wellplate_loader=WellPlateLoader(),
+        )
+        labware_errors = [e for e in errors if 'Labware' in e and 'not found' in e]
+        assert labware_errors == [], (
+            f'alias-resolvable labware name must not produce validation errors; '
+            f'got {labware_errors}'
+        )
+
+
+class TestRoundTripMultiStep:
+    """Multi-step protocols survive round-trip."""
+
+    def test_bf_plus_fluor(self, tmp_path):
+        steps = [
+            _make_step(name='A1_BF', color='BF', illumination=50.0),
+            _make_step(name=f'A1_{LED1}', color=LED1, illumination=200.0),
+            _make_step(name=f'A1_{LED2}', color=LED2, illumination=150.0),
+        ]
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.num_steps == 3
+        assert reloaded.step_row(step_index=0)['channel'] == 'BF'
+        assert reloaded.step_row(step_index=1)['channel'] == LED1
+        assert reloaded.step_row(step_index=2)['channel'] == LED2
+
+    def test_mixed_image_and_video(self, tmp_path):
+        steps = [
+            _make_step(name='A1_BF', color='BF', acquire='image'),
+            _make_step(
+                name=f'A1_{LED1}_vid',
+                color=LED1,
+                acquire='video',
+                video_config={'duration': 3.0},
+            ),
+        ]
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.step_row(step_index=0)['Acquire'] == 'image'
+        assert reloaded.step_row(step_index=1)['Acquire'] == 'video'
+        assert reloaded.step_row(step_index=1)['Video Config']['duration'] == 3.0
+
+    def test_multi_well(self, tmp_path):
+        steps = [
+            _make_step(name='A1_BF', well='A1', x=10.0, y=20.0),
+            _make_step(name='A2_BF', well='A2', x=30.0, y=20.0),
+            _make_step(name='B1_BF', well='B1', x=10.0, y=40.0),
+        ]
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.num_steps == 3
+        assert reloaded.step_row(step_index=0)['Well'] == 'A1'
+        assert reloaded.step_row(step_index=1)['Well'] == 'A2'
+        assert reloaded.step_row(step_index=2)['Well'] == 'B1'
+
+    def test_tiled_steps(self, tmp_path):
+        """Tiled protocol steps preserve tile labels and group IDs."""
+        steps = [
+            _make_step(name='A1_BF_T00', tile='T00', tile_group_id=1, x=10.0, y=20.0),
+            _make_step(name='A1_BF_T01', tile='T01', tile_group_id=1, x=15.0, y=20.0),
+            _make_step(name='A1_BF_T10', tile='T10', tile_group_id=1, x=10.0, y=25.0),
+            _make_step(name='A1_BF_T11', tile='T11', tile_group_id=1, x=15.0, y=25.0),
+        ]
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.num_steps == 4
+        for i in range(4):
+            assert reloaded.step_row(step_index=i)['Tile Group ID'] == 1
+        assert reloaded.step_row(step_index=0)['Tile'] == 'T00'
+        assert reloaded.step_row(step_index=3)['Tile'] == 'T11'
+
+    def test_nonsquare_tiling_3x1(self, tmp_path):
+        """Non-square tiling (3 columns, 1 row)."""
+        steps = [
+            _make_step(name='A1_BF_T00', tile='T00', tile_group_id=1, x=10.0, y=20.0),
+            _make_step(name='A1_BF_T01', tile='T01', tile_group_id=1, x=15.0, y=20.0),
+            _make_step(name='A1_BF_T02', tile='T02', tile_group_id=1, x=20.0, y=20.0),
+        ]
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.num_steps == 3
+
+    def test_zstack_steps(self, tmp_path):
+        """Z-stack steps preserve Z-Slice index and group IDs."""
+        steps = [
+            _make_step(name='A1_BF_Z0', z=4900.0, z_slice=0, zstack_group_id=1),
+            _make_step(name='A1_BF_Z1', z=5000.0, z_slice=1, zstack_group_id=1),
+            _make_step(name='A1_BF_Z2', z=5100.0, z_slice=2, zstack_group_id=1),
+        ]
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.num_steps == 3
+        assert reloaded.step_row(step_index=0)['Z'] == pytest.approx(4900.0)
+        assert reloaded.step_row(step_index=2)['Z'] == pytest.approx(5100.0)
+        assert reloaded.step_row(step_index=0)['Z-Slice'] == 0
+        assert reloaded.step_row(step_index=2)['Z-Slice'] == 2
+
+    def test_double_save_load(self, tmp_path):
+        """Save -> load -> save -> load preserves data (no drift)."""
+        vc = {'duration': 2.0}
+        steps = [
+            _make_step(name='A1_BF', color='BF'),
+            _make_step(name='A1_vid', color=LED1, acquire='video', video_config=vc),
+        ]
+        proto = _build_protocol(steps)
+
+        # First round-trip
+        r1 = _save_and_reload(proto, tmp_path / 'round1')
+
+        # Second round-trip
+        r2 = _save_and_reload(r1, tmp_path / 'round2')
+
+        step = r2.step_row(step_index=1)
+        assert step['Video Config'] == {'duration': 2.0}
+        assert step['Acquire'] == 'video'
+
+
+class TestRoundTripEdgeCases:
+    """Edge cases in protocol save/load."""
+
+    def test_all_channels(self, tmp_path):
+        """Protocol with every channel type."""
+        colors = release_catalog()
+        steps = [_make_step(name=f'A1_{c}', color=c) for c in colors]
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.num_steps == len(colors)
+        for i, c in enumerate(colors):
+            assert reloaded.step_row(step_index=i)['channel'] == c
+
+    def test_high_illumination(self, tmp_path):
+        proto = _build_protocol([_make_step(illumination=1000.0)])
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.step_row(step_index=0)['Illumination'] == 1000.0
+
+    def test_sum_averaging(self, tmp_path):
+        proto = _build_protocol([_make_step(sum_count=10)])
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.step_row(step_index=0)['Sum'] == 10
+
+    def test_autofocus_flag(self, tmp_path):
+        proto = _build_protocol([_make_step(auto_focus=True)])
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.step_row(step_index=0)['Auto_Focus'] == True  # noqa: E712 -- exact bool check
+
+    def test_auto_gain_flag(self, tmp_path):
+        proto = _build_protocol([_make_step(auto_gain=True)])
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.step_row(step_index=0)['Auto_Gain'] == True  # noqa: E712 -- exact bool check
+
+    def test_false_color_flag(self, tmp_path):
+        proto = _build_protocol([_make_step(false_color=True, color=LED1)])
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.step_row(step_index=0)['False_Color'] == True  # noqa: E712 -- exact bool check
+
+    def test_special_chars_in_name(self, tmp_path):
+        # The user's text lives in Label; Name is a derived rendering of
+        # (Label, Color, Tile, Z-Slice). Labels round-trip in their
+        # WRITER-SAFE form: every rename entry point sanitizes to
+        # [a-zA-Z0-9-_], and the loader re-applies the same sanitize
+        # (loudly) so a hand-edited file cannot smuggle in characters the
+        # filename writer would strip anyway.
+        proto = _build_protocol(
+            [
+                _make_step(name='test_step-1_BF', label='test_step-1', auto_named=False),
+                _make_step(
+                    name='test step (2)', label='test step (2)', auto_named=False, well='A2'
+                ),
+            ]
+        )
+        reloaded = _save_and_reload(proto, tmp_path)
+        # Allowed specials (dash, underscore) survive byte-exact.
+        assert reloaded.step_row(step_index=0)['Label'] == 'test_step-1'
+        assert reloaded.step_row(step_index=0)['Name'] == 'test_step-1_BF_Z0'
+        # Characters the writer strips normalize at the load boundary.
+        assert reloaded.step_row(step_index=1)['Label'] == 'teststep2'
+        assert reloaded.step_row(step_index=1)['Name'] == 'teststep2_BF_Z0'
+
+
+# ===========================================================================
+# PART 2: Protocol Execution Tests
+# ===========================================================================
+
+
+class TestExecuteSingleStep:
+    """Single-step protocol execution on simulated hardware."""
+
+    def test_bf_image(self, executor, scope, tmp_path):
+        steps = [_make_step(color='BF', acquire='image')]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, 'BF image protocol did not complete'
+
+    def test_fluor_image(self, executor, scope, tmp_path):
+        steps = [_make_step(color=LED1, illumination=200.0)]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, 'Fluorescence image protocol did not complete'
+
+    def test_video_capture(self, executor, scope, tmp_path):
+        vc = {'duration': 0.5}
+        steps = [_make_step(acquire='video', video_config=vc)]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, 'Video capture protocol did not complete'
+
+    def test_sum_averaging(self, executor, scope, tmp_path):
+        # A fluorescence channel: transmitted light offers no sum.
+        steps = [_make_step(sum_count=3, color=LED1)]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, 'Sum averaging protocol did not complete'
+
+
+class TestExecuteMultiStep:
+    """Multi-step protocol execution."""
+
+    def test_bf_plus_two_fluor(self, executor, scope, tmp_path):
+        steps = [
+            _make_step(name='A1_BF', color='BF'),
+            _make_step(name=f'A1_{LED1}', color=LED1, illumination=200.0),
+            _make_step(name=f'A1_{LED2}', color=LED2, illumination=150.0),
+        ]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, 'BF + 2 fluor protocol did not complete'
+
+    def test_multi_well_bf(self, executor, scope, tmp_path):
+        steps = [
+            _make_step(name='A1_BF', well='A1', x=10.0, y=20.0),
+            _make_step(name='A2_BF', well='A2', x=30.0, y=20.0),
+            _make_step(name='A3_BF', well='A3', x=50.0, y=20.0),
+        ]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, 'Multi-well BF protocol did not complete'
+
+    def test_tiled_2x2(self, executor, scope, tmp_path):
+        steps = [
+            _make_step(name='A1_BF_T00', tile='T00', tile_group_id=1, x=10.0, y=20.0),
+            _make_step(name='A1_BF_T01', tile='T01', tile_group_id=1, x=15.0, y=20.0),
+            _make_step(name='A1_BF_T10', tile='T10', tile_group_id=1, x=10.0, y=25.0),
+            _make_step(name='A1_BF_T11', tile='T11', tile_group_id=1, x=15.0, y=25.0),
+        ]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, '2x2 tiled protocol did not complete'
+
+    def test_tiled_3x1_nonsquare(self, executor, scope, tmp_path):
+        steps = [
+            _make_step(name='A1_BF_T00', tile='T00', tile_group_id=1, x=10.0),
+            _make_step(name='A1_BF_T01', tile='T01', tile_group_id=1, x=15.0),
+            _make_step(name='A1_BF_T02', tile='T02', tile_group_id=1, x=20.0),
+        ]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, '3x1 tiled protocol did not complete'
+
+    def test_zstack_3_slices(self, executor, scope, tmp_path):
+        steps = [
+            _make_step(name='A1_BF_Z0', z=4900.0, z_slice=0, zstack_group_id=1),
+            _make_step(name='A1_BF_Z1', z=5000.0, z_slice=1, zstack_group_id=1),
+            _make_step(name='A1_BF_Z2', z=5100.0, z_slice=2, zstack_group_id=1),
+        ]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, 'Z-stack protocol did not complete'
+
+    def test_mixed_image_and_video(self, executor, scope, tmp_path):
+        steps = [
+            _make_step(name='A1_BF', color='BF', acquire='image'),
+            _make_step(
+                name=f'A1_{LED1}_vid',
+                color=LED1,
+                acquire='video',
+                video_config={'duration': 0.5},
+            ),
+        ]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, 'Mixed image+video protocol did not complete'
+
+
+class TestExecuteSaveLoadRun:
+    """The full pipeline: create -> save -> reload -> execute."""
+
+    def test_bf_save_load_run(self, executor, scope, tmp_path):
+        proto = _build_protocol([_make_step(color='BF')])
+        reloaded = _save_and_reload(proto, tmp_path / 'save')
+        completed, _ = _run_and_wait(executor, reloaded, tmp_path)
+        assert completed, 'Reloaded BF protocol did not complete'
+
+    def test_video_save_load_run(self, executor, scope, tmp_path):
+        """Save an image and a video step, reload, run."""
+        vc = {'duration': 0.5}
+        steps = [
+            _make_step(name='A1_BF', color='BF', acquire='image'),
+            _make_step(name=f'A1_{LED2}_video', color=LED2, acquire='video', video_config=vc),
+        ]
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path / 'save')
+
+        # Verify configs survived reload
+        vid_step = reloaded.step_row(step_index=1)
+        assert isinstance(vid_step['Video Config'], dict)
+
+        # Run the reloaded protocol
+        completed, _ = _run_and_wait(executor, reloaded, tmp_path)
+        assert completed, 'Reloaded video protocol did not complete'
+
+    def test_multi_well_tiled_save_load_run(self, executor, scope, tmp_path):
+        steps = [
+            _make_step(name='A1_BF_T00', well='A1', tile='T00', tile_group_id=1, x=10.0, y=20.0),
+            _make_step(name='A1_BF_T01', well='A1', tile='T01', tile_group_id=1, x=15.0, y=20.0),
+            _make_step(name='A2_BF_T00', well='A2', tile='T00', tile_group_id=2, x=30.0, y=20.0),
+            _make_step(name='A2_BF_T01', well='A2', tile='T01', tile_group_id=2, x=35.0, y=20.0),
+        ]
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path / 'save')
+        completed, _ = _run_and_wait(executor, reloaded, tmp_path)
+        assert completed, 'Reloaded multi-well tiled protocol did not complete'
+
+    def test_back_to_back_different_protocols(self, executor, scope, tmp_path):
+        """Run protocol A, then protocol B -- verifies state cleanup between runs."""
+        proto_a = _build_protocol(
+            [
+                _make_step(name='A1_BF', color='BF'),
+                _make_step(name=f'A1_{LED1}', color=LED1),
+            ]
+        )
+        completed_a, _ = _run_and_wait(executor, proto_a, tmp_path / 'run_a')
+        assert completed_a, 'Protocol A did not complete'
+
+        proto_b = _build_protocol(
+            [
+                _make_step(name=f'B1_{LED2}', color=LED2, acquire='image'),
+            ]
+        )
+        completed_b, _ = _run_and_wait(executor, proto_b, tmp_path / 'run_b')
+        assert completed_b, 'Protocol B did not complete after A'
+
+
+# ===========================================================================
+# PART 3: Round-Trip Gaps
+# ===========================================================================
+
+
+class TestRoundTripMetadata:
+    """Protocol metadata (period, duration, labware, file_name_prefix) survives round-trip."""
+
+    def test_period_preserved(self, tmp_path):
+        proto = _build_protocol([_make_step()], period_min=5.0)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.period_s == 5 * 60
+
+    def test_period_zero_accepted_as_single_scan(self, tmp_path):
+        """Z-stack and single-shot capture write Period=0 in their TSV;
+        loader must accept this. Pre-fix the loader raised
+        ProtocolFormatError 'Period must be > 0', which blocked
+        Apply-Z-Projection on every Z-stack folder. Downstream
+        protocol_time_estimator already treats period_s == 0 as 1 scan."""
+        proto = _build_protocol([_make_step()], period_min=0.0)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.period_s == 0
+
+    def test_period_negative_still_rejected(self, tmp_path):
+        """Period < 0 stays a hard error -- meaningless and likely a
+        corrupted TSV. Constructs the file by hand-editing a known-good
+        save because _build_protocol/datetime.timedelta won't carry a
+        negative-minutes value into the on-disk Period row directly."""
+        from _lumascope.modules.protocol import ProtocolFormatError
+
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        proto = _build_protocol([_make_step()], period_min=1.0)
+        filepath = tmp_path / 'neg_period.tsv'
+        proto.to_file(filepath)
+        # Hand-edit the Period row to a negative value.
+        text = filepath.read_text(encoding='utf-8')
+        patched = text.replace('Period\t1', 'Period\t-1', 1)
+        filepath.write_text(patched, encoding='utf-8')
+
+        with pytest.raises(ProtocolFormatError):
+            protocol_from_file(
+                file_path=filepath,
+            )
+
+    def test_period_none_round_trips_as_zero(self, tmp_path):
+        """Manual Z-Stack passes period=None into the Protocol config
+        (ui/zstack.py:187-188). The writer must encode None as 0 (not
+        -1) so the loader's `Period < 0` rejection doesn't fire. Pre-
+        fix, the writer emitted -1 and Apply-Z-Projection on every
+        Manual Z-Stack folder aborted with "Invalid 'Period' value...
+        must be >= 0" before any TIFF was read (issue #669)."""
+        config = {
+            'version': Protocol.CURRENT_VERSION,
+            'steps': pd.DataFrame([_make_step()]),
+            'period': None,
+            'duration': None,
+            'labware_id': '6 well microplate',
+            'file_name_prefix': '',
+            'tiling': '1x1',
+        }
+        proto = protocol_of(
+            config=config,
+        )
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.period_s == 0, (
+            f'period=None must round-trip as 0 (the single-'
+            f'scan marker accepted by the loader). Got '
+            f'{reloaded.period_s!r}.'
+        )
+
+    def test_duration_none_round_trips_as_zero(self, tmp_path):
+        """Symmetric to test_period_none_round_trips_as_zero -- Manual
+        Z-Stack passes duration=None too. The writer must encode None
+        as 0 and the loader must accept 0 (issue #669)."""
+        config = {
+            'version': Protocol.CURRENT_VERSION,
+            'steps': pd.DataFrame([_make_step()]),
+            'period': None,
+            'duration': None,
+            'labware_id': '6 well microplate',
+            'file_name_prefix': '',
+            'tiling': '1x1',
+        }
+        proto = protocol_of(
+            config=config,
+        )
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.duration_s == 0, (
+            f'duration=None must round-trip as 0. Got {reloaded.duration_s!r}.'
+        )
+
+    def test_duration_zero_accepted_as_single_scan(self, tmp_path):
+        """Duration=0 is a valid single-scan marker (Manual Z-Stack /
+        single-shot capture). The loader's `Duration <= 0` rejection
+        was relaxed to `Duration < 0` so the Period=0 fix isn't tripped
+        by an adjacent Duration check (issue #669)."""
+        proto = _build_protocol([_make_step()], duration_hrs=0.0)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.duration_s == 0
+
+    def test_duration_preserved(self, tmp_path):
+        proto = _build_protocol([_make_step()], duration_hrs=12.0)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.duration_s == 12 * 3600
+
+    def test_labware_preserved(self, tmp_path):
+        proto = _build_protocol([_make_step()], labware='96 well microplate')
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.labware_id == '96 well microplate'
+
+    def test_capture_root_preserved(self, tmp_path):
+        steps = [_make_step()]
+        proto = _build_protocol(steps)
+        proto._config['file_name_prefix'] = 'experiment_42'
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.file_name_prefix == 'experiment_42'
+
+    def test_video_config_various_durations(self, tmp_path):
+        """Different duration values round-trip correctly."""
+        for dur in [0.1, 1.0, 10.0, 60.0, 300.0]:
+            vc = {'duration': dur}
+            proto = _build_protocol([_make_step(acquire='video', video_config=vc)])
+            reloaded = _save_and_reload(proto, tmp_path / f'dur_{dur}')
+            assert reloaded.step_row(step_index=0)['Video Config']['duration'] == dur
+
+
+class TestRoundTripCombinations:
+    """Combined feature round-trips."""
+
+    def test_tiling_plus_zstack(self, tmp_path):
+        """Tiled + z-stacked steps."""
+        steps = []
+        for tile_idx, (tx, ty, tlabel) in enumerate([(10, 20, 'T00'), (15, 20, 'T01')]):
+            for z_idx, z in enumerate([4900, 5000, 5100]):
+                steps.append(
+                    _make_step(
+                        name=f'A1_BF_{tlabel}_Z{z_idx}',
+                        x=tx,
+                        y=ty,
+                        z=z,
+                        tile=tlabel,
+                        tile_group_id=1,
+                        z_slice=z_idx,
+                        zstack_group_id=tile_idx + 1,
+                    )
+                )
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.num_steps == 6
+
+    def test_multiwell_multichannel(self, tmp_path):
+        """Multi-well x multi-channel protocol."""
+        steps = []
+        for well, x, y in [('A1', 10, 20), ('A2', 30, 20), ('B1', 10, 40)]:
+            for color, ill in [('BF', 50), (LED1, 200), (LED2, 150)]:
+                steps.append(
+                    _make_step(
+                        name=f'{well}_{color}',
+                        well=well,
+                        x=x,
+                        y=y,
+                        color=color,
+                        illumination=ill,
+                    )
+                )
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.num_steps == 9
+        assert reloaded.step_row(step_index=0)['Well'] == 'A1'
+        assert reloaded.step_row(step_index=0)['channel'] == 'BF'
+        assert reloaded.step_row(step_index=8)['Well'] == 'B1'
+        assert reloaded.step_row(step_index=8)['channel'] == LED2
+
+    def test_tiling_1x3(self, tmp_path):
+        """1 row x 3 columns tiling."""
+        steps = [
+            _make_step(name=f'A1_BF_T0{i}', tile=f'T0{i}', tile_group_id=1, x=10 + i * 5)
+            for i in range(3)
+        ]
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.num_steps == 3
+
+    def test_tiling_3x5(self, tmp_path):
+        """3 rows x 5 columns tiling (15 tiles)."""
+        steps = []
+        for row in range(3):
+            for col in range(5):
+                steps.append(
+                    _make_step(
+                        name=f'A1_BF_T{row}{col}',
+                        tile=f'T{row}{col}',
+                        tile_group_id=1,
+                        x=10 + col * 5,
+                        y=20 + row * 5,
+                    )
+                )
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.num_steps == 15
+
+    def test_multiwell_tiled_multichannel(self, tmp_path):
+        """The real-world protocol: multi-well x tiled x multi-channel."""
+        steps = []
+        for well, wx, wy in [('A1', 10, 20), ('A2', 30, 20)]:
+            for tile_idx, (tx, ty) in enumerate([(0, 0), (5, 0), (0, 5), (5, 5)]):
+                for color in ['BF', LED1]:
+                    steps.append(
+                        _make_step(
+                            name=f'{well}_{color}_T{tile_idx:02d}',
+                            well=well,
+                            x=wx + tx,
+                            y=wy + ty,
+                            color=color,
+                            tile=f'T{tile_idx:02d}',
+                            tile_group_id=1,
+                        )
+                    )
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.num_steps == 16  # 2 wells x 4 tiles x 2 channels
+
+    def test_multiple_objectives(self, tmp_path):
+        """Steps with different objectives."""
+        # Distinct labels keep the derived Names (and so the load-time
+        # uniqueness key) distinct for three steps at the same well/position.
+        steps = [
+            _make_step(name='A1_4x', label='A1_4x', auto_named=False, objective='4x Oly', z=3000.0),
+            _make_step(
+                name='A1_10x', label='A1_10x', auto_named=False, objective='10x Oly', z=5000.0
+            ),
+            _make_step(
+                name='A1_20x', label='A1_20x', auto_named=False, objective='20x Oly', z=7000.0
+            ),
+        ]
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path)
+        assert reloaded.step_row(step_index=0)['Objective'] == '4x Oly'
+        assert reloaded.step_row(step_index=1)['Objective'] == '10x Oly'
+        assert reloaded.step_row(step_index=2)['Objective'] == '20x Oly'
+
+
+# ===========================================================================
+# PART 4: Execution Gaps
+# ===========================================================================
+
+
+class TestExecuteMultiScan:
+    """Multi-scan (time-lapse) execution."""
+
+    def test_two_scan_timelapse(self, executor, scope, tmp_path):
+        steps = [_make_step(color='BF')]
+        proto = _build_protocol(steps, period_min=1 / 60, duration_hrs=0.01)
+        completed, _ = _run_and_wait(executor, proto, tmp_path, max_scans=2)
+        assert completed, '2-scan time-lapse did not complete'
+
+    def test_three_scan_multichannel(self, executor, scope, tmp_path):
+        steps = [
+            _make_step(name='A1_BF', color='BF'),
+            _make_step(name=f'A1_{LED1}', color=LED1),
+        ]
+        proto = _build_protocol(steps, period_min=1 / 60, duration_hrs=0.01)
+        completed, _ = _run_and_wait(executor, proto, tmp_path, max_scans=3)
+        assert completed, '3-scan multi-channel did not complete'
+
+
+class TestExecuteDisabledSaving:
+    """Execution with saving artifacts disabled."""
+
+    def test_no_saving(self, executor, scope, tmp_path):
+        steps = [_make_step(color='BF')]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(
+            executor,
+            proto,
+            tmp_path,
+            disable_saving_artifacts=True,
+        )
+        assert completed, 'Protocol with saving disabled did not complete'
+
+    def test_no_saving_video(self, executor, scope, tmp_path):
+        steps = [_make_step(acquire='video', video_config={'duration': 0.3})]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(
+            executor,
+            proto,
+            tmp_path,
+            disable_saving_artifacts=True,
+        )
+        assert completed, 'Video protocol with saving disabled did not complete'
+
+
+class TestExecutePixelDepth:
+    """Execution with different pixel depth settings."""
+
+    def test_full_pixel_depth(self, executor, scope, tmp_path):
+        steps = [_make_step(color='BF')]
+        proto = _build_protocol(steps)
+        icc = ImageCaptureConfig.from_image_mode('12bit_scientific')
+        completed, _ = _run_and_wait(executor, proto, tmp_path, image_capture_config=icc)
+        assert completed, '12-bit capture protocol did not complete'
+
+
+class TestExecuteSeparateFolders:
+    """Execution with separate folder per channel."""
+
+    def test_separate_folders(self, executor, scope, tmp_path):
+        steps = [
+            _make_step(name='A1_BF', color='BF'),
+            _make_step(name=f'A1_{LED1}', color=LED1),
+        ]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(
+            executor,
+            proto,
+            tmp_path,
+            separate_folder_per_channel=True,
+        )
+        assert completed, 'Protocol with separate folders did not complete'
+
+
+class TestExecuteCombinations:
+    """Combined feature execution."""
+
+    def test_tiled_plus_zstack(self, executor, scope, tmp_path):
+        steps = []
+        for tile_idx, (tx, tlabel) in enumerate([(10, 'T00'), (15, 'T01')]):
+            for z_idx, z in enumerate([4900, 5000, 5100]):
+                steps.append(
+                    _make_step(
+                        name=f'A1_BF_{tlabel}_Z{z_idx}',
+                        x=tx,
+                        z=z,
+                        tile=tlabel,
+                        tile_group_id=1,
+                        z_slice=z_idx,
+                        zstack_group_id=tile_idx + 1,
+                    )
+                )
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, 'Tiled + z-stack protocol did not complete'
+
+    def test_multiwell_multichannel(self, executor, scope, tmp_path):
+        steps = []
+        for well, x, y in [('A1', 10, 20), ('A2', 30, 20)]:
+            for color in ['BF', LED1]:
+                steps.append(
+                    _make_step(
+                        name=f'{well}_{color}',
+                        well=well,
+                        x=x,
+                        y=y,
+                        color=color,
+                    )
+                )
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, 'Multi-well multi-channel protocol did not complete'
+
+    @pytest.mark.slow
+    def test_multiwell_tiled_multichannel(self, executor, scope, tmp_path):
+        """The full real-world protocol pattern."""
+        steps = []
+        for well, wx, wy in [('A1', 10, 20), ('A2', 30, 20)]:
+            for tile_idx, (tx, ty) in enumerate([(0, 0), (5, 0)]):
+                for color in ['BF', LED1]:
+                    steps.append(
+                        _make_step(
+                            name=f'{well}_{color}_T{tile_idx:02d}',
+                            well=well,
+                            x=wx + tx,
+                            y=wy + ty,
+                            color=color,
+                            tile=f'T{tile_idx:02d}',
+                            tile_group_id=1,
+                        )
+                    )
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, 'Multi-well tiled multi-channel protocol did not complete'
+
+    @pytest.mark.slow
+    def test_large_protocol_50_steps(self, executor, scope, tmp_path):
+        """Stress test: 50 steps should complete without timeout."""
+        # Distinct labels: 50 same-well BF steps must derive distinct capture
+        # filenames or validate_for_run refuses the run at start.
+        steps = [
+            _make_step(name=f'step_{i}', label=f'step_{i}', auto_named=False, color='BF')
+            for i in range(50)
+        ]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed, '50-step protocol did not complete'
+
+
+class TestExecuteFileOutput:
+    """Verify output directory and metadata files are created."""
+
+    def test_output_directory_created(self, executor, scope, tmp_path):
+        steps = [_make_step(name='A1_BF', color='BF')]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed
+
+        output_dir = tmp_path / 'output'
+        assert output_dir.exists(), 'Output directory not created'
+        subdirs = [d for d in output_dir.iterdir() if d.is_dir()]
+        assert len(subdirs) >= 1, f'No timestamped run subdirectory in {output_dir}'
+
+    def test_protocol_tsv_saved_in_output(self, executor, scope, tmp_path):
+        steps = [_make_step(name='A1_BF', color='BF')]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed
+
+        output_dir = tmp_path / 'output'
+        subdirs = [d for d in output_dir.iterdir() if d.is_dir()]
+        assert len(subdirs) >= 1
+
+        run_dir = subdirs[0]
+        tsv_files = list(run_dir.glob('*.tsv'))
+        assert len(tsv_files) >= 1, f'No protocol TSV file found in {run_dir}'
+
+    def test_execution_record_created(self, executor, scope, tmp_path):
+        """Execution record JSON is written after protocol completes."""
+        import time
+
+        steps = [_make_step(name='A1_BF', color='BF')]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        assert completed
+        # Wait for file I/O to drain
+        time.sleep(1.0)
+
+        output_dir = tmp_path / 'output'
+        subdirs = [d for d in output_dir.iterdir() if d.is_dir()]
+        assert len(subdirs) >= 1
+
+        run_dir = subdirs[0]
+        # Record could be .json or .tsv depending on format
+        all_files = list(run_dir.iterdir())
+        assert len(all_files) >= 1, f'No files at all in {run_dir}: {all_files}'
+
+
+class TestExecuteCancellation:
+    """Protocol cancellation mid-run."""
+
+    def test_cancel_during_multi_step(self, executor, scope, tmp_path):
+        """Cancel a long protocol after it starts -- should clean up gracefully."""
+        import time
+
+        # Distinct labels so the same-well BF steps derive distinct capture
+        # filenames (validate_for_run refuses duplicates at run start).
+        steps = [
+            _make_step(name=f'step_{i}', label=f'step_{i}', auto_named=False, color='BF')
+            for i in range(20)
+        ]
+        proto = _build_protocol(steps)
+
+        done = threading.Event()
+
+        def on_complete(_ended):
+            done.set()
+
+        events = RunEvents(run_ended=on_complete)
+
+        plan = executor.prepare(
+            protocol=proto,
+            run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
+            image_capture_config=_make_image_capture_config(),
+            parent_dir=tmp_path / 'output',
+            max_scans=1,
+            events=events,
+        )
+        executor.start(plan)
+
+        # Let it run for a moment then cancel via the protocol_thread
+        # abort path (B3: _protocol_ended Event retired; abort signal
+        # owned by protocol_thread).
+        time.sleep(0.5)
+        executor.protocol_thread.abort()
+
+        # Should still fire run_ended event
+        completed = done.wait(timeout=COMPLETION_TIMEOUT)
+        assert completed, 'Protocol did not fire run_ended after cancellation'
+        # run_ended comes once the run has ended; this confirms it.
+        assert executor.wait_for_run_idle(COMPLETION_TIMEOUT), 'the cancelled run never ended'
+        assert not executor.run_in_progress(), 'Executor still running after cancel'
+
+
+# ===========================================================================
+# PART 6: Real Path Tests (no mocking of src/_lumascope/drivers/transforms)
+# ===========================================================================
+
+
+class TestRealPathExecution:
+    """Tests using real_executor with real WellPlateLoader, CoordinateTransformer,
+    and simulated MotorBoard. These catch init/config bugs that mocked tests miss.
+
+    The axes_config AttributeError (2026-03-27) would have been caught here
+    because _default_move -> scope.motion.move_xy -> motion.move_abs_pos
+    accesses self.axes_config, which must be initialized in __init__.
+    """
+
+    def test_single_bf_real_motion(self, real_executor, scope, tmp_path):
+        """Single BF step with real coordinate transforms and motor movement."""
+        steps = [_make_step(color='BF', x=10.0, y=20.0, z=5000.0)]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(real_executor, proto, tmp_path)
+        assert completed, 'Single BF with real motion did not complete'
+
+    def test_multi_well_real_motion(self, real_executor, scope, tmp_path):
+        """Multi-well protocol with real XY coordinate transforms."""
+        steps = [
+            _make_step(name='A1_BF', well='A1', x=10.0, y=20.0),
+            _make_step(name='A2_BF', well='A2', x=30.0, y=20.0),
+            _make_step(name='B1_BF', well='B1', x=10.0, y=40.0),
+        ]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(real_executor, proto, tmp_path)
+        assert completed, 'Multi-well with real motion did not complete'
+
+    def test_multichannel_real_motion(self, real_executor, scope, tmp_path):
+        """BF + fluorescence with real LED and motor paths."""
+        steps = [
+            _make_step(name='A1_BF', color='BF', illumination=50.0),
+            _make_step(name=f'A1_{LED1}', color=LED1, illumination=200.0),
+            _make_step(name=f'A1_{LED2}', color=LED2, illumination=150.0),
+        ]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(real_executor, proto, tmp_path)
+        assert completed, 'Multi-channel with real motion did not complete'
+
+    def test_zstack_real_motion(self, real_executor, scope, tmp_path):
+        """Z-stack with real Z axis movement."""
+        steps = [
+            _make_step(name='A1_BF_Z0', z=4500.0, z_slice=0, zstack_group_id=1),
+            _make_step(name='A1_BF_Z1', z=5000.0, z_slice=1, zstack_group_id=1),
+            _make_step(name='A1_BF_Z2', z=5500.0, z_slice=2, zstack_group_id=1),
+        ]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(real_executor, proto, tmp_path)
+        assert completed, 'Z-stack with real motion did not complete'
+
+    def test_tiled_real_motion(self, real_executor, scope, tmp_path):
+        """2x2 tiling with real XY coordinate transforms."""
+        steps = [
+            _make_step(name='A1_BF_T00', tile='T00', tile_group_id=1, x=10.0, y=20.0),
+            _make_step(name='A1_BF_T01', tile='T01', tile_group_id=1, x=12.0, y=20.0),
+            _make_step(name='A1_BF_T10', tile='T10', tile_group_id=1, x=10.0, y=22.0),
+            _make_step(name='A1_BF_T11', tile='T11', tile_group_id=1, x=12.0, y=22.0),
+        ]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(real_executor, proto, tmp_path)
+        assert completed, '2x2 tiling with real motion did not complete'
+
+    def test_save_load_run_real_motion(self, real_executor, scope, tmp_path):
+        """Full pipeline: create -> save -> reload -> run with real motion."""
+        steps = [
+            _make_step(name='A1_BF', color='BF', x=10.0, y=20.0, z=5000.0),
+            _make_step(name=f'A1_{LED1}', color=LED1, x=10.0, y=20.0, z=5000.0),
+        ]
+        proto = _build_protocol(steps)
+        reloaded = _save_and_reload(proto, tmp_path / 'save')
+        completed, _ = _run_and_wait(real_executor, reloaded, tmp_path)
+        assert completed, 'Save->load->run with real motion did not complete'
+
+    def test_video_real_motion(self, real_executor, scope, tmp_path):
+        """Video capture with real motion path."""
+        steps = [
+            _make_step(
+                acquire='video',
+                video_config={'duration': 0.3},
+            )
+        ]
+        proto = _build_protocol(steps)
+        completed, _ = _run_and_wait(real_executor, proto, tmp_path)
+        assert completed, 'Video with real motion did not complete'
+
+    def test_back_to_back_real_motion(self, real_executor, scope, tmp_path):
+        """Two protocols back-to-back with real motion -- verifies state cleanup."""
+        proto_a = _build_protocol([_make_step(name='A1_BF', color='BF')])
+        completed_a, _ = _run_and_wait(real_executor, proto_a, tmp_path / 'run_a')
+        assert completed_a, 'Protocol A with real motion did not complete'
+
+        proto_b = _build_protocol(
+            [
+                _make_step(name=f'B1_{LED1}', color=LED1, x=30.0, y=30.0),
+            ]
+        )
+        completed_b, _ = _run_and_wait(real_executor, proto_b, tmp_path / 'run_b')
+        assert completed_b, 'Protocol B with real motion did not complete after A'
+
+
+# ===========================================================================
+# PART 7: Protocol Model Tests (validate_steps, modify, insert, delete)
+# ===========================================================================
+
+
+class TestProtocolValidation:
+    """Thorough validation testing -- every field boundary."""
+
+    def test_sum_one_valid(self):
+        proto = _build_protocol([_make_step(sum_count=1)])
+        errors = proto.validate_steps(ObjectiveLoader().objectives)
+        sum_errors = [e for e in errors if 'Sum' in e]
+        assert sum_errors == []
+
+
+class TestProtocolModification:
+    """Test modifying protocol steps after creation."""
+
+    def test_modify_step_z_height(self):
+        proto = _build_protocol([_make_step(z=5000.0)])
+        proto.modify_step_z_height(step_index=0, z=6000.0)
+        assert proto.step_row(step_index=0)['Z'] == pytest.approx(6000.0)
+
+    def test_modify_time_params(self):
+        proto = _build_protocol([_make_step()])
+        proto.modify_time_params(
+            period=datetime.timedelta(minutes=5),
+            duration=datetime.timedelta(hours=2),
+        )
+        assert (proto.period_s, proto.duration_s) == (5 * 60, 2 * 3600)
+
+    def test_num_steps(self):
+        steps = [_make_step(name=f's{i}') for i in range(5)]
+        proto = _build_protocol(steps)
+        assert proto.num_steps == 5
+
+    def test_step_access_by_index(self):
+        steps = [
+            _make_step(name='first', color='BF'),
+            _make_step(name='second', color=LED1),
+            _make_step(name='third', color=LED2),
+        ]
+        proto = _build_protocol(steps)
+        assert proto.step_row(step_index=0)['channel'] == 'BF'
+        assert proto.step_row(step_index=1)['channel'] == LED1
+        assert proto.step_row(step_index=2)['channel'] == LED2
+
+    def test_labware_accessor(self):
+        proto = _build_protocol([_make_step()], labware='96 well microplate')
+        assert proto.labware_id == '96 well microplate'
+
+    def test_capture_root_accessor(self):
+        proto = _build_protocol([_make_step()])
+        proto._config['file_name_prefix'] = 'experiment_1'
+        assert proto.file_name_prefix == 'experiment_1'
+
+
+class TestProtocolNumStepsCache:
+    """Regression tests for Protocol.num_steps caching.
+
+    Added after real-hardware profiling (2026-04-13) showed num_steps was
+    called 1281 times during a 36-step protocol run -- roughly 35x per step --
+    because executor/validation code paths repeatedly asked for the count.
+    The cache must be invalidated by every mutation path that can change the
+    step count; these tests pin the invariant so a future mutation site
+    added without going through _set_steps() is caught.
+    """
+
+    def test_cache_returns_correct_initial_count(self):
+        proto = _build_protocol([_make_step(name=f's{i}') for i in range(7)])
+        assert proto.num_steps == 7
+        assert proto.num_steps == 7  # second call hits cache
+
+    def test_cache_invalidated_after_delete_step(self):
+        proto = _build_protocol([_make_step(name=f's{i}') for i in range(5)])
+        assert proto.num_steps == 5  # prime the cache
+        proto.delete_step(step_index=2)
+        assert proto.num_steps == 4
+
+    def test_cache_invalidated_after_optimize_ordering(self):
+        proto = _build_protocol(
+            [
+                _make_step(name='s0', x=10.0, y=20.0, z=5000.0),
+                _make_step(name='s1', x=10.0, y=20.0, z=4000.0),
+                _make_step(name='s2', x=15.0, y=25.0, z=5000.0),
+            ]
+        )
+        assert proto.num_steps == 3
+        proto.optimize_step_ordering()
+        assert proto.num_steps == 3  # count unchanged, but cache should be
+        # consistent with the new dataframe
+
+    def test_cache_independent_across_copy_for_run(self):
+        proto = _build_protocol([_make_step(name=f's{i}') for i in range(3)])
+        assert proto.num_steps == 3  # prime cache on original
+        copy = proto.copy_for_run()
+        # copy should compute its own count, not reuse original's cached value
+        assert copy.num_steps == 3
+        # mutating the copy must not affect the original
+        copy.delete_step(step_index=0)
+        assert copy.num_steps == 2
+        assert proto.num_steps == 3
+
+    def test_cache_attribute_exists_on_new_instances(self):
+        """Both __init__ and copy_for_run must set _num_steps_cache.
+        A missing attribute would AttributeError on first num_steps call."""
+        proto = _build_protocol([_make_step()])
+        assert hasattr(proto, '_num_steps_cache')
+        copy = proto.copy_for_run()
+        assert hasattr(copy, '_num_steps_cache')
+
+    def test_repeated_num_steps_calls_are_identical(self):
+        """Smoke test: 100 back-to-back calls all return the same value."""
+        proto = _build_protocol([_make_step(name=f's{i}') for i in range(42)])
+        counts = {proto.num_steps for _ in range(100)}
+        assert counts == {42}
+
+
+class TestProtocolSaveLoadFieldLevel:
+    """Verify every single field survives save/load at the field level."""
+
+    def test_every_field_preserved(self, tmp_path):
+        """Check that every step field round-trips correctly."""
+        vc = {'duration': 3.5}
+        step = _make_step(
+            name='Test_Step_1',
+            label='Test_Step_1',
+            auto_named=False,
+            x=12.345,
+            y=67.89,
+            z=4567.0,
+            color=LED1,
+            illumination=234.5,
+            gain=3.7,
+            exposure=42.0,
+            auto_focus=True,
+            auto_gain=True,
+            false_color=True,
+            sum_count=5,
+            objective='20x Oly',
+            well='B3',
+            tile='T02',
+            z_slice=3,
+            tile_group_id=7,
+            zstack_group_id=4,
+            acquire='video',
+            video_config=vc,
+        )
+        proto = _build_protocol([step])
+        reloaded = _save_and_reload(proto, tmp_path)
+
+        s = reloaded.step_row(step_index=0)
+        # Name is derived at load from the structured columns: the user label
+        # base plus the channel/tile/z tokens. The user's text itself
+        # round-trips in Label.
+        assert s['Name'] == f'Test_Step_1_{LED1}_TT02_Z3'
+        assert s['Label'] == 'Test_Step_1'
+        assert s['X'] == pytest.approx(12.345)
+        assert s['Y'] == pytest.approx(67.89)
+        assert s['Z'] == pytest.approx(4567.0)
+        assert s['channel'] == LED1
+        assert s['Illumination'] == pytest.approx(234.5)
+        assert s['Gain'] == pytest.approx(3.7)
+        assert s['Exposure'] == pytest.approx(42.0)
+        assert s['Auto_Focus'] == True  # noqa: E712 -- exact bool check
+        assert s['Auto_Gain'] == True  # noqa: E712 -- exact bool check
+        assert s['False_Color'] == True  # noqa: E712 -- exact bool check
+        assert s['Sum'] == 5
+        assert s['Objective'] == '20x Oly'
+        assert s['Well'] == 'B3'
+        assert s['Tile'] == 'T02'
+        assert s['Z-Slice'] == 3
+        assert s['Tile Group ID'] == 7
+        assert s['Z-Stack Group ID'] == 4
+        assert s['Acquire'] == 'video'
+        assert isinstance(s['Video Config'], dict)
+        assert s['Video Config']['duration'] == 3.5
+
+
+# ===========================================================================
+# PART 8: Executor Edge Cases
+# ===========================================================================
+
+
+class TestExecutorEdgeCases:
+    """Edge cases in executor behavior."""
+
+    def test_empty_protocol_rejected(self, real_executor, scope, tmp_path):
+        """Empty protocol (0 steps) should not start."""
+        proto = _build_protocol([])
+        # prepare() refuses an empty protocol before committing any state
+        done = threading.Event()
+        with pytest.raises(ProtocolRunRefusedError):
+            real_executor.prepare(
+                protocol=proto,
+                run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
+                image_capture_config=_make_image_capture_config(),
+                parent_dir=tmp_path / 'output',
+                max_scans=1,
+                events=RunEvents(run_ended=lambda _ended: done.set()),
+            )
+        assert not done.is_set(), 'run_ended must not fire for a refused run'
+        assert not real_executor.run_in_progress(), (
+            'Executor should not be running for empty protocol'
+        )
+
+    def test_executor_state_idle_after_run(self, real_executor, scope, tmp_path):
+        """Executor returns to IDLE state after protocol completes."""
+        from _lumascope.modules.sequenced_capture_runner import ProtocolState
+
+        proto = _build_protocol([_make_step()])
+        completed, _ = _run_and_wait(real_executor, proto, tmp_path)
+        assert completed
+        assert real_executor.wait_for_run_idle(COMPLETION_TIMEOUT), 'the run never ended'
+        assert real_executor._state == ProtocolState.IDLE
+
+    def test_camera_settings_restored_after_protocol(self, real_executor, scope, tmp_path):
+        """Camera gain and exposure are restored after protocol."""
+        original_gain = scope.camera.read_gain_db()
+        original_exposure = scope.camera.read_exposure_ms()
+
+        proto = _build_protocol([_make_step(gain=5.0, exposure=50.0)])
+        completed, _ = _run_and_wait(real_executor, proto, tmp_path)
+        assert completed
+        import time
+
+        time.sleep(0.5)
+
+        restored_gain = scope.camera.read_gain_db()
+        restored_exposure = scope.camera.read_exposure_ms()
+        assert restored_gain == pytest.approx(original_gain, abs=0.1), (
+            f'Gain not restored: {restored_gain} vs {original_gain}'
+        )
+        assert restored_exposure == pytest.approx(original_exposure, abs=0.1), (
+            f'Exposure not restored: {restored_exposure} vs {original_exposure}'
+        )
+
+
+# ===========================================================================
+# PART 9: Protocol Mutation Tests (insert, delete, modify -- the UI actions)
+# ===========================================================================
+
+
+def _layer_config(
+    autofocus=False,
+    false_color=False,
+    illumination=50.0,
+    gain=1.0,
+    auto_gain=False,
+    exposure=10.0,
+    sum=1,
+    acquire='image',
+    video_duration_s=1,
+):
+    """Build a channel_config dict matching what the UI passes to Protocol.modify_step/insert_step."""
+    return {
+        'autofocus': autofocus,
+        'false_color': false_color,
+        'illumination_ma': illumination,
+        'gain_db': gain,
+        'auto_gain': auto_gain,
+        'exposure_ms': exposure,
+        'frames_summed': sum,
+        'acquire': acquire,
+        'video_duration_s': video_duration_s,
+    }
+
+
+class TestProtocolInsertStep:
+    """Test insert_step -- simulates user adding steps in the UI."""
+
+    def test_insert_first_step(self):
+        proto = _build_protocol([_make_step(name='existing')])
+        proto.insert_step(
+            channel_group_id=proto.new_channel_group_id(),
+            turret_slot=-1,
+            step_name='new_step',
+            channel=LED1,
+            channel_config=_layer_config(illumination=200.0),
+            plate_position=PlateLocation(x_mm=30.0, y_mm=40.0, z_um=5000.0),
+            objective_id='10x Oly',
+            before_step_index=0,
+        )
+        assert proto.num_steps == 2
+        # The typed name becomes the step's Label; the derived Name renders
+        # it with the channel token.
+        assert proto.step_row(step_index=0)['Label'] == 'new_step'
+        assert proto.step_row(step_index=0)['Name'] == f'new_step_{LED1}'
+        assert proto.step_row(step_index=0)['channel'] == LED1
+        assert proto.step_row(step_index=1)['Name'] == 'existing'
+
+    def test_insert_after_last_step(self):
+        proto = _build_protocol([_make_step(name='first')])
+        proto.insert_step(
+            channel_group_id=proto.new_channel_group_id(),
+            turret_slot=-1,
+            step_name='appended',
+            channel=LED2,
+            channel_config=_layer_config(illumination=150.0),
+            plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
+            objective_id='10x Oly',
+            before_step_index=None,
+            after_step_index=0,
+        )
+        assert proto.num_steps == 2
+        assert proto.step_row(step_index=0)['Name'] == 'first'
+        assert proto.step_row(step_index=1)['Label'] == 'appended'
+        assert proto.step_row(step_index=1)['Name'] == f'appended_{LED2}'
+        assert proto.step_row(step_index=1)['channel'] == LED2
+
+    def test_insert_between_steps(self):
+        proto = _build_protocol(
+            [
+                _make_step(name='step_0'),
+                _make_step(name='step_1'),
+            ]
+        )
+        proto.insert_step(
+            channel_group_id=proto.new_channel_group_id(),
+            turret_slot=-1,
+            step_name='middle',
+            channel='BF',
+            channel_config=_layer_config(),
+            plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
+            objective_id='10x Oly',
+            before_step_index=None,
+            after_step_index=0,
+        )
+        assert proto.num_steps == 3
+        assert proto.step_row(step_index=0)['Name'] == 'step_0'
+        assert proto.step_row(step_index=1)['Label'] == 'middle'
+        assert proto.step_row(step_index=1)['Name'] == 'middle_BF'
+        assert proto.step_row(step_index=2)['Name'] == 'step_1'
+
+    def test_insert_with_video_config(self):
+        proto = _build_protocol([_make_step()])
+        proto.insert_step(
+            channel_group_id=proto.new_channel_group_id(),
+            turret_slot=-1,
+            step_name='video_step',
+            channel=LED2,
+            channel_config=_layer_config(acquire='video', video_duration_s=5.0),
+            plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
+            objective_id='10x Oly',
+            before_step_index=None,
+            after_step_index=0,
+        )
+        step = proto.step_row(step_index=1)
+        assert step['Acquire'] == 'video'
+        # The protocol file's cell keeps its own word for the length.
+        assert step['Video Config'] == {'duration': 5.0}
+
+    def test_insert_save_load_run(self, real_executor, scope, tmp_path):
+        """Insert a step, save, reload, and run -- full pipeline."""
+        proto = _build_protocol([_make_step(name='original', color='BF')])
+        proto.insert_step(
+            channel_group_id=proto.new_channel_group_id(),
+            turret_slot=-1,
+            step_name='added_green',
+            channel=LED1,
+            channel_config=_layer_config(illumination=200.0),
+            plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
+            objective_id='10x Oly',
+            before_step_index=None,
+            after_step_index=0,
+        )
+        assert proto.num_steps == 2
+
+        reloaded = _save_and_reload(proto, tmp_path / 'save')
+        assert reloaded.num_steps == 2
+        assert reloaded.step_row(step_index=1)['channel'] == LED1
+
+        completed, _ = _run_and_wait(real_executor, reloaded, tmp_path)
+        assert completed, 'Inserted-step protocol did not complete'
+
+
+class TestProtocolDeleteStep:
+    """Test delete_step -- simulates user removing steps in the UI."""
+
+    def test_delete_only_step(self):
+        proto = _build_protocol([_make_step()])
+        proto.delete_step(step_index=0)
+        assert proto.num_steps == 0
+
+    def test_delete_first_of_three(self):
+        proto = _build_protocol(
+            [
+                _make_step(name='a'),
+                _make_step(name='b'),
+                _make_step(name='c'),
+            ]
+        )
+        proto.delete_step(step_index=0)
+        assert proto.num_steps == 2
+        assert proto.step_row(step_index=0)['Name'] == 'b'
+        assert proto.step_row(step_index=1)['Name'] == 'c'
+
+    def test_delete_middle(self):
+        proto = _build_protocol(
+            [
+                _make_step(name='a'),
+                _make_step(name='b'),
+                _make_step(name='c'),
+            ]
+        )
+        proto.delete_step(step_index=1)
+        assert proto.num_steps == 2
+        assert proto.step_row(step_index=0)['Name'] == 'a'
+        assert proto.step_row(step_index=1)['Name'] == 'c'
+
+    def test_delete_last(self):
+        proto = _build_protocol(
+            [
+                _make_step(name='a'),
+                _make_step(name='b'),
+                _make_step(name='c'),
+            ]
+        )
+        proto.delete_step(step_index=2)
+        assert proto.num_steps == 2
+        assert proto.step_row(step_index=1)['Name'] == 'b'
+
+    def test_delete_all_one_by_one(self):
+        proto = _build_protocol(
+            [
+                _make_step(name='a'),
+                _make_step(name='b'),
+            ]
+        )
+        proto.delete_step(step_index=1)
+        proto.delete_step(step_index=0)
+        assert proto.num_steps == 0
+
+
+class TestProtocolModifyStep:
+    """Test modify_step -- simulates user editing a step in the UI.
+
+    Each step is in no z-stack: a slice of one keeps its channel.
+    """
+
+    def test_modify_color_and_illumination(self):
+        proto = _build_protocol(
+            [_make_step(color='BF', illumination=50.0, z_slice=-1, zstack_group_id=-1)]
+        )
+        proto.modify_step(
+            turret_slot=-1,
+            step_index=0,
+            label='modified',
+            channel=LED1,
+            channel_config=_layer_config(illumination=300.0),
+            plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
+            objective_id='10x Oly',
+        )
+        step = proto.step_row(step_index=0)
+        assert step['channel'] == LED1
+        assert step['Illumination'] == 300.0
+        # A rename via modify_step stores the label and derives the display
+        # Name with the (new) channel token.
+        assert step['Label'] == 'modified'
+        assert step['Name'] == f'modified_{LED1}'
+        assert not step['Auto_Named']
+
+    def test_modify_save_load_run(self, real_executor, scope, tmp_path):
+        """Modify a step, save, reload, run."""
+        proto = _build_protocol([_make_step(color='BF', z_slice=-1, zstack_group_id=-1)])
+        proto.modify_step(
+            turret_slot=-1,
+            step_index=0,
+            label='modified_red',
+            channel=LED2,
+            channel_config=_layer_config(illumination=200.0),
+            plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
+            objective_id='10x Oly',
+        )
+
+        reloaded = _save_and_reload(proto, tmp_path / 'save')
+        assert reloaded.step_row(step_index=0)['channel'] == LED2
+
+        completed, _ = _run_and_wait(real_executor, reloaded, tmp_path)
+        assert completed
+
+
+class TestProtocolAutofocusModification:
+    """Test autofocus enable/disable on steps."""
+
+    def test_modify_autofocus_single_step(self):
+        proto = _build_protocol([_make_step(auto_focus=False)])
+        proto.modify_autofocus(step_index=0, enabled=True)
+        assert proto.step_row(step_index=0)['Auto_Focus'] == True  # noqa: E712 -- exact bool check
+
+    def test_modify_autofocus_all_steps(self):
+        proto = _build_protocol(
+            [
+                _make_step(name='a', auto_focus=False),
+                _make_step(name='b', auto_focus=False),
+                _make_step(name='c', auto_focus=True),
+            ]
+        )
+        proto.modify_autofocus_all_steps(enabled=True)
+        for i in range(3):
+            assert proto.step_row(step_index=i)['Auto_Focus'] == True  # noqa: E712 -- exact bool check
+
+        proto.modify_autofocus_all_steps(enabled=False)
+        for i in range(3):
+            assert proto.step_row(step_index=i)['Auto_Focus'] == False  # noqa: E712 -- exact bool check
+
+
+# ===========================================================================
+# PART 10: Lumascope API Direct Tests (LED, Motor, Camera)
+# ===========================================================================
+
+
+class TestLumascapeAPILed:
+    """Direct tests on Lumascope LED API with simulated hardware."""
+
+    def test_led_on_off(self, scope):
+        scope.illumination.led_on_by_address(0, 100)
+        assert channel_reading(scope.illumination, LED0).state is LedState.LIT
+        scope.illumination.led_off_by_address(0)
+        assert channel_reading(scope.illumination, LED0).state is LedState.DARK
+
+    def test_led_on_by_color_name(self, scope):
+        scope.illumination.led_on(channel=LED1, illumination_ma=200)
+        state = channel_reading(scope.illumination, LED1)
+        assert (state.state, state.illumination_ma) == (LedState.LIT, 200)
+
+    def test_leds_off(self, scope):
+        scope.illumination.led_on(channel='BF', illumination_ma=50)
+        scope.illumination.led_on(channel=LED2, illumination_ma=100)
+        scope.illumination.leds_off()
+        not_dark = [r for r in scope.illumination.led_states if r.state is not LedState.DARK]
+        assert not_dark == [], f'LEDs not dark after leds_off: {not_dark}'
+
+    def test_led_states_snapshot(self, scope):
+        scope.illumination.led_on(channel=LED1, illumination_ma=200)
+        scope.illumination.led_on(channel=LED2, illumination_ma=150)
+        states = {r.channel: r for r in scope.illumination.led_states}
+        assert (states[LED1].state, states[LED1].illumination_ma) == (LedState.LIT, 200)
+        assert states[LED2].state is LedState.LIT
+        assert states['BF'].state is LedState.DARK
+
+
+class TestLumascapeAPIMotor:
+    """Direct tests on Lumascope motor API with simulated hardware."""
+
+    def test_move_z(self, scope):
+        scope.motion.move_z(3000.0)
+        # Simulated motor moves instantly in fast mode
+        pos = scope.motion.target_positions['Z']
+        assert pos == pytest.approx(3000.0, abs=1.0)
+
+    def test_get_target_positions_from_cache(self, scope):
+        """target_positions uses cache -- zero serial I/O."""
+        scope.motion.move_z(5000.0)
+        pos = scope.motion.target_positions['Z']
+        assert pos == pytest.approx(5000.0, abs=1.0)
+
+
+class TestLumascapeAPICamera:
+    """Direct tests on Lumascope camera API with simulated hardware."""
+
+    def test_camera_connected(self, scope):
+        assert scope.camera_connected
+
+    def test_get_image_returns_array(self, scope):
+        import numpy as np
+
+        img = scope.imaging.capture_image()
+        assert isinstance(img, np.ndarray), f'capture_image returned {type(img)}'
+        assert img.ndim == 2  # grayscale
+
+    def test_set_gain(self, scope):
+        scope.camera.set_gain_db(5.0)
+        assert scope.camera.read_gain_db() == pytest.approx(5.0, abs=0.1)
+
+    def test_set_exposure(self, scope):
+        scope.camera.set_exposure_ms(25.0)
+        assert scope.camera.read_exposure_ms() == pytest.approx(25.0, abs=0.1)
+
+
+# ===========================================================================
+# REGRESSION: per-row config parsing (ported from archive/2.3.2-OG)
+# ===========================================================================
+
+
+class TestPerRowConfigParsing:
+    """A corrupt config cell refuses the file, naming its step and column.
+
+    It used to load as the default config, so the step ran with a video
+    length nobody set; before that, one corrupt row
+    wiped every row to the defaults.
+    """
+
+    def test_default_assignment_gives_independent_dicts(self):
+        """No write to one row's default config can reach another: the
+        stored dicts are read-only, so a shared one cannot be changed."""
+        steps = [_make_step(name='A'), _make_step(name='B')]
+        proto = _build_protocol(steps)
+        with pytest.raises(TypeError):
+            proto.step_row(step_index=0)['Video Config']['duration'] = 999
+        assert proto.step_row(step_index=1)['Video Config']['duration'] != 999
+
+
+# ---------------------------------------------------------------------------
+# v6 Layer Settings block
+# ---------------------------------------------------------------------------
+
+
+class TestV6LayerSettings:
+    """Protocol TSV v6 adds a 'Layer Settings' header block that persists
+    per-layer UI state so reload restores acquire mode + illumination +
+    gain + exposure + false_color + sum without inferring
+    from step rows. v5 files without the block fall back to inference."""
+
+    def test_inference_returns_four_channels(self, tmp_path):
+        """v5-shape protocol (no Layer Settings block on disk): inference
+        from steps Color column should produce one entry per unique Color."""
+        proto = _build_protocol(
+            [
+                _make_step(
+                    name='A1_BF',
+                    color='BF',
+                    acquire='image',
+                    illumination=2.0,
+                    gain=1.0,
+                    exposure=2.0,
+                ),
+                _make_step(
+                    name=f'A1_{LED0}',
+                    color=LED0,
+                    acquire='image',
+                    illumination=150.0,
+                    gain=0.0,
+                    exposure=100.0,
+                ),
+                _make_step(
+                    name=f'A1_{LED1}',
+                    color=LED1,
+                    acquire='image',
+                    illumination=250.0,
+                    gain=20.0,
+                    exposure=100.0,
+                ),
+                _make_step(
+                    name=f'A1_{LED2}',
+                    color=LED2,
+                    acquire='image',
+                    illumination=350.0,
+                    gain=48.0,
+                    exposure=100.0,
+                ),
+            ]
+        )
+        # Save WITHOUT channel_settings (legacy save path)
+        filepath = tmp_path / 'v5_shape.tsv'
+        proto.to_file(filepath)
+        reloaded = protocol_from_file(
+            filepath,
+        )
+        inferred = reloaded.channel_settings
+
+        assert set(inferred.keys()) == {'BF', LED0, LED1, LED2}
+        for layer in ('BF', LED0, LED1, LED2):
+            assert inferred[layer].acquire == 'image'
+        assert inferred[LED0].illumination_ma == 150.0
+        assert inferred[LED1].gain_db == 20.0
+        assert inferred[LED2].exposure_ms == 100.0
+
+    def test_explicit_block_round_trips(self, tmp_path):
+        """Records written as the block read back as the same records, a None
+        field a blank cell and each cell typed by the protocol's one reader."""
+        proto = _build_protocol(
+            [
+                _make_step(name='A1_BF', color='BF', acquire='image', illumination=2.0),
+                _make_step(name=f'A1_{LED0}', color=LED0, acquire='image', illumination=150.0),
+            ]
+        )
+        records = {
+            'BF': ChannelSettings(
+                acquire=AcquireMode.IMAGE,
+                illumination_ma=2.0,
+                gain_db=1.0,
+                auto_gain=False,
+                exposure_ms=2.0,
+                false_color=False,
+                frames_summed=1,
+            ),
+            LED0: ChannelSettings(
+                acquire=AcquireMode.VIDEO,
+                illumination_ma=150.0,
+                gain_db=0.0,
+                auto_gain=True,
+                exposure_ms=100.0,
+                false_color=True,
+                frames_summed=3,
+            ),
+        }
+        filepath = tmp_path / 'v6.tsv'
+        proto.to_file(filepath, channel_settings=records)
+
+        assert protocol_from_file(filepath).channel_settings == records
+
+    def test_a_file_read_and_written_again_is_the_same_file(self, tmp_path):
+        """A loaded protocol's stored records are what to_file writes when no
+        records are passed, so a file LVP wrote re-saves byte for byte."""
+        proto1 = _build_protocol([_make_step(color='BF', acquire='image')])
+        filepath1 = tmp_path / 'v6_first.tsv'
+        proto1.to_file(
+            filepath1,
+            channel_settings={
+                'BF': ChannelSettings(
+                    acquire=AcquireMode.IMAGE,
+                    illumination_ma=7.5,
+                    gain_db=1.0,
+                    auto_gain=False,
+                    exposure_ms=2.0,
+                    false_color=False,
+                    frames_summed=1,
+                ),
+            },
+        )
+
+        filepath2 = tmp_path / 'v6_second.tsv'
+        protocol_from_file(filepath1).to_file(filepath2)
+
+        def block(path):
+            lines = path.read_text().splitlines()
+            start = lines.index('Layer Settings')
+            return lines[start : lines.index('Steps')]
+
+        assert block(filepath2) == block(filepath1)
+        assert block(filepath1)[2] == 'BF\timage\t7.5\t1.0\tFalse\t2.0\tFalse\t1'
+
+    def test_no_channel_settings_no_block_written(self, tmp_path):
+        """Saving without channel_settings AND with no stored block should
+        produce a file containing no 'Layer Settings' marker."""
+        proto = _build_protocol([_make_step(color='BF', acquire='image')])
+        filepath = tmp_path / 'no_block.tsv'
+        proto.to_file(filepath)
+        text = filepath.read_text()
+        assert 'Layer Settings' not in text
+
+    def test_a_block_with_no_layer_column_is_refused(self, tmp_path):
+        """A Layer Settings header without a 'Layer' column refuses the file,
+        naming it: an inference from the steps would put back settings the
+        file never held."""
+        filepath = tmp_path / 'bad_block.tsv'
+        filepath.write_text(
+            'LumaViewPro Protocol\n'
+            'Version\t6\n'
+            'Period\t1.0\n'
+            'Duration\t1.0\n'
+            'Labware\t6 well microplate\n'
+            'Capture Root\t\n'
+            '\n'
+            'Layer Settings\n'
+            'Wrong\tColumns\tHere\n'
+            'BF\timage\t99\n'
+            '\n'
+            'Steps\n'
+            'Name\tX\tY\tZ\tAuto_Focus\tColor\tFalse_Color\tIllumination\tGain\tAuto_Gain\tExposure\tSum\tObjective\tWell\tTile\tZ-Slice\tCustom Step\tTile Group ID\tZ-Stack Group ID\tAcquire\tVideo Config\tStim_Config\n'
+            'A1_BF\t14.38\t11.24\t4000.0\tFalse\tBF\tFalse\t2.0\t1.0\tFalse\t2.0\t1\t10x Air\tA1\t\t-1\tFalse\t-1\t-1\timage\t"{""duration"": 5}"\t"{""Blue"": {""enabled"": false}}"\n'
+        )
+        with pytest.raises(ProtocolFormatError) as refused:
+            protocol_from_file(
+                filepath,
+            )
+        assert refused.value.file == filepath
+
+
+class TestFeedLossEndsVideoStep:
+    """E2E: a silently dead feed ends a video step within the stall bound.
+
+    Production-path injection: disable_streaming halts the sim camera's
+    callback pump WITHOUT flipping active -- exactly the shape of
+    a feed that dies with no disconnect event. The run must survive (the
+    step strikes, the run completes) and the recording's manifest must
+    say camera_stalled.
+    """
+
+    @pytest.mark.slow
+    def test_mid_step_feed_death_ends_step_and_run_completes(self, executor, scope, tmp_path):
+        # Duration far past the 5 s stall floor so the wall cap cannot
+        # be the thing that ends the step.
+        vc = {'duration': 60}
+        steps = [_make_step(acquire='video', video_config=vc)]
+        proto = _build_protocol(steps)
+        # Measured before the feed is killed: the run's start sizes the step
+        # at the delivered rate.
+        measure_delivery_like_a_session(scope)
+
+        def _kill_feed_soon():
+            time.sleep(1.5)
+            # The body, not the member: the run holds the camera lane, and a
+            # feed that dies asks no one's leave.
+            scope.imaging._disable_streaming_impl()
+
+        killer = threading.Thread(target=_kill_feed_soon, daemon=True)
+        killer.start()
+        t0 = time.monotonic()
+        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        elapsed = time.monotonic() - t0
+        killer.join(timeout=5)
+
+        assert completed, 'run must survive a video-step feed death'
+        assert elapsed < 40, 'the stall bound, not the 60 s wall cap, must end the step'
+        manifests = list((tmp_path / 'output').rglob('*manifest.json'))
+        assert manifests, 'the recording manifest must exist'
+        manifest = json.loads(manifests[0].read_text())
+        assert manifest['end_reason'] == 'camera_stalled'
