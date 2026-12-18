@@ -39,9 +39,12 @@ that needs particular hardware starts with a note naming it, for example
 
 ## Controlling the microscope from your own software {#sec-integrators}
 
-Anything you can do in LumaViewPro's window, your own software can do too.
-The window is one client of the Lumascope API, and your program can be
-another. With it you can:
+Anything you can do in LumaViewPro's window, your own software can do too:
+the window is one client of the Lumascope API, and your program can be
+another. The [Lumascope API guide](https://github.com/EtalumaSupport/LumaViewPro/blob/main/docs/api-guide.md),
+`docs/api-guide.md` in the LumaViewPro repository on GitHub, shows how,
+with an example for each task in Python and the same over REST. With the
+API your program can:
 
 - light a channel, set its gain and exposure, and take a still or a
   recording, saved with the same record as one taken from the window;
@@ -58,33 +61,19 @@ another. With it you can:
 There are two ways in:
 
 - **REST**, over HTTP from any language, MATLAB among them. An installed
-  LumaViewPro serves it beside its window. To turn it on, close
-  LumaViewPro, set `"enabled": true` under `"rest_api"` in `current.json`,
-  in the `data` folder of LumaViewPro's folder in your Documents (for
-  example `Documents\LumaViewPro 4.0.0\data\current.json`), and start
-  LumaViewPro again. The file is there once LumaViewPro has started with
-  the microscope connected and been closed. As shipped, it serves only
-  programs on this computer. This is the way to use your program and the
-  window together.
-  The REST server line in Advanced Settings (@sec-advanced-general) shows
-  its address, or why it didn't start.
-- **Python**, in your program's own process: a script, a notebook, MATLAB
-  calling Python, or a plugin that adds a tool to LumaViewPro. This needs
-  LumaViewPro's source from GitHub, set up with its install script; the
-  installed app doesn't include it. Close LumaViewPro first: one program
-  at a time drives the microscope.
+  LumaViewPro serves it beside its window, so your program and the window
+  work together. It's off as shipped; the guide's
+  [Serving it](https://github.com/EtalumaSupport/LumaViewPro/blob/main/docs/guide/rest.md#serving-it)
+  says how to turn it on. The REST server line in Advanced Settings
+  (@sec-advanced-general) shows its address, or why it didn't start.
+- **Python**, in your program's own process: a script, a notebook, or a
+  plugin that adds a tool to LumaViewPro. This needs LumaViewPro's source
+  from GitHub; the installed app doesn't include it. Close LumaViewPro
+  first: one program at a time drives the microscope.
 
-Your program doesn't need to know which Lumascope it's on: it asks the
-microscope what it has, such as a stage, a turret, or which channels. A
-simulator stands in for the microscope, so you can write and test your
-program with none attached; it runs from LumaViewPro's source, as the
-guide's Getting started shows.
+A simulator stands in for the microscope, so you can write and test your
+program with none attached.
 
 While a program has control, a banner across the live image names it and
 the window's controls are greyed out (@sec-live-image).
 [Take back control]{.guilabel} ends its control.
-
-The [Lumascope API guide](https://github.com/EtalumaSupport/LumaViewPro/blob/main/docs/api-guide.md),
-`docs/api-guide.md` in the LumaViewPro repository on GitHub, shows how to do
-each of these, with an example for each task in Python and the same over
-REST.
