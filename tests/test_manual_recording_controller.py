@@ -1406,6 +1406,28 @@ class TestScratchSweep:
     def test_no_scratch_is_a_quiet_no_op(self, tmp_path):
         manual_recording_module.sweep_recording_scratch(tmp_path)
 
+    @pytest.mark.skipif(
+        sys.platform == 'win32', reason='a mode-000 folder still lets Windows look inside it'
+    )
+    def test_a_live_folder_the_system_will_not_let_us_look_at_still_lets_the_session_come_up(
+        self, tmp_path
+    ):
+        """The sweep runs in every host's bring-up: a live folder the system
+        refuses to look at (under a folder this process may not search, a
+        share answering access denied) holds no scratch it can reach, and
+        the session comes up with it, as for an unplugged drive."""
+        from _lumascope.modules.scope_session import ScopeSession
+
+        locked = tmp_path / 'locked'
+        live = locked / 'live'
+        live.mkdir(parents=True)
+        locked.chmod(0)
+        try:
+            session = ScopeSession.create(complete_settings(live_folder=str(live)), simulate=True)
+            session.shutdown()
+        finally:
+            locked.chmod(0o755)
+
 
 class TestDiskFloor:
     def test_floor_breach_stops_selection_keeps_frames(self, tmp_path, monkeypatch, centre_posts):

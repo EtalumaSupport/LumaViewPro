@@ -887,7 +887,10 @@
 		height: self.minimum_height
 		padding: '5dp'
 	    spacing: '5dp'
-		pos_hint: {'x': 0.0, 'y': 0.0}
+		# Hung from the top, so on a scope with no focus axis, where the
+		# panel is none tall, the hidden (disabled, touch-taking) controls
+		# fall below the panel rather than over Assign Objective above it.
+		pos_hint: {'x': 0.0, 'top': 1.0}
 
 		Label:
 			text:'Acquire Z Stack'

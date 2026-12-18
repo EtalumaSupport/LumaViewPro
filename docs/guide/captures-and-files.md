@@ -207,11 +207,10 @@ has, 12 bits where it delivers 12. `SCIENTIFIC` saves it right-aligned: a
 12-bit frame is 0 to 4095 in a 16-bit container. `SCALED` shifts it to fill the
 container. `FALSE_COLOR_RGB`, with false color on, saves it as three-channel
 RGB in the channel's color. The file states the depth its values
-reach, its record's `significant_bits` -- 12 for a 12-bit `SCIENTIFIC` frame,
-16 for a `SCALED` one -- so divide by `(1 << significant_bits) - 1` to scale
-it. Every TIFF also carries it in private tag 65123, and an OME-TIFF in its
-schema's `SignificantBits`, so a reader that knows neither LumaViewPro's record
-nor OME still finds it. A `SavedStill` states the frame's depth, not the
+reach in private tag 65123, and an OME-TIFF also in its schema's
+`SignificantBits`; the record `read_file_record` returns does not carry it.
+It is 12 for a 12-bit `SCIENTIFIC` frame and 16 for a `SCALED` one, so divide
+by `(1 << depth) - 1` to scale it. A `SavedStill` states the frame's depth, not the
 file's: its `significant_bits` is 12 for a 12-bit frame in every mode, and its
 `statistics` are in those counts, so a `SCALED` file's values are them
 shifted left by `16 - significant_bits` bits (16 times them, for 12); an
@@ -328,9 +327,12 @@ holds what was measured: the frames delivered, their
 timestamps and the rate. A rate is a limit: with one set, the manifest's
 `frame_budget` is the frames the limit and the duration allow, and a camera
 slower than the limit ends at the duration with fewer (`frames_selected`).
-No frame is dropped for a slow disk, so saving can run on after the recording
-ends. A frame lost to a write error, or one that arrived without the camera's
-timestamp, is counted and reported. How long saving ran on is the manifest's
+A slow disk does not drop frames while the computer has memory to hold them,
+so saving can run on after the recording ends; when memory runs short (under
+1 GB free) with frames still waiting, new frames are skipped and counted
+(`frames_skipped`). A frame lost to a write error, skipped for memory, lost at
+the camera (`frames_lost_at_camera`), or that arrived without the camera's
+timestamp is counted and reported. How long saving ran on is the manifest's
 `save_wait_s`, a manual recording's answer (`RecordingFinished.save_wait_s`)
 and a run's (`RunOutcome.video_save_wait_s`). A wait over 10 s is reported once
 saving finishes. A recording's frames are built into a hyperstack of their

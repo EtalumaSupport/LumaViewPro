@@ -66,6 +66,29 @@ def test_every_shipped_record_is_one_this_release_reads():
         FrameValidity.check_timing_record(read_installation_file(path))
 
 
+def test_every_record_a_profile_names_ships_under_its_camera_model():
+    """A profile's ``timing_model`` is read at its camera's bring-up, where a
+    record that is not shipped refuses the scope; each one named ships, and
+    states the camera model it is named for."""
+    named = {profile.timing_model: profile for _, profile in camera_profiles._PROFILES}
+    named.pop('', None)
+
+    unshipped = sorted(
+        model
+        for model, profile in named.items()
+        if not camera_profiles.timing_record_path(profile).is_file()
+    )
+    misnamed = sorted(
+        model
+        for model, profile in named.items()
+        if model not in unshipped
+        and read_installation_file(camera_profiles.timing_record_path(profile))['camera_model']
+        != model
+    )
+
+    assert (unshipped, misnamed) == ([], [])
+
+
 def test_the_simulator_reads_a_record_of_its_own():
     """The simulated camera's record is its own: the record it brings up
     with names the simulated camera, not the dart it was built from."""

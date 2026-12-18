@@ -813,7 +813,7 @@ FILE_FACTS: dict[str, FileFact] = {
     ),
     'significant_bits': FileFact(
         FactKind.FILE,
-        means="How many of each pixel's bits carry data, in a container that may hold more; a derived file states its inputs'.",
+        means="How many of each pixel's bits carry data, in a container that may hold more; a derived file states its inputs'. Stated in private tag 65123 (and an OME-TIFF's `SignificantBits`), not in the record `read_file_record` returns.",
     ),
     'algorithm': FileFact(
         FactKind.FILE,

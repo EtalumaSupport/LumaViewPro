@@ -785,7 +785,9 @@ class PostProcessingAPI:
             candidates = [live / 'Manual' / 'Z-Stacks', live / 'ProtocolData']
         else:
             candidates = []
-        there = [folder for folder in candidates if folder.exists()]
+        there = [
+            folder for folder in candidates if path_utils.what_is_at(folder) is path_utils.At.FOLDER
+        ]
         return there[0] if len(there) == 1 else live
 
     def stitch(

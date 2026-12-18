@@ -2536,6 +2536,41 @@ _READOUT_WRITES = {
 }
 
 
+def test_binning_by_the_factor_held_keeps_the_frame_where_it_is_on_the_sensor():
+    """``set_binning`` keeps the framed region: by the factor the camera
+    already holds, the IDS body's centring offsets stay where the frame put
+    them (its binning write zeroes them, and a frame of an unchanged size is
+    not written again to re-centre it)."""
+    camera, cam = _ids_scope()
+    camera.set_frame_size(1900, 1900)
+    nodes = cam.remote_nodemap.nodes
+    centred = (nodes['OffsetX'].value, nodes['OffsetY'].value)
+
+    camera.set_binning(1)
+
+    assert centred != (0, 0)
+    assert (nodes['OffsetX'].value, nodes['OffsetY'].value) == centred
+    assert (camera.frame_size.width, camera.frame_size.height) == (1900, 1900)
+
+
+def test_binning_left_on_one_axis_by_a_refused_write_is_written_again_by_that_factor():
+    """A binning write refused between its axes leaves the camera at one
+    factor vertically and another horizontally; ``set_binning`` by that
+    factor again writes both, so the camera is not left binned by halves."""
+    from _lumascope.modules.exceptions import CameraSettingFailedError
+
+    camera, cam = _ids_scope()
+    nodes = cam.remote_nodemap.nodes
+    nodes['BinningHorizontal'].refused.add('SetValue')
+    with pytest.raises(CameraSettingFailedError):
+        camera.set_binning(2)
+    nodes['BinningHorizontal'].refused.clear()
+
+    camera.set_binning(2)
+
+    assert (nodes['BinningVertical'].value, nodes['BinningHorizontal'].value) == (2, 2)
+
+
 class TestHighConversionGainAcrossAReadoutWrite:
     """``CameraAPI`` on the IDS driver: an image-mode, binning or frame write
     leaves high conversion gain as it was, on a body that resets the mode

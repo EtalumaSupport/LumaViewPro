@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import gc
 import threading
 import time
 
@@ -46,6 +47,7 @@ from _lumascope.modules.exceptions import (
     MoveSupersededError,
 )
 from _lumascope.modules.notification_center import UNTYPED_FAULT_TITLE
+from _lumascope.modules.operation import Operation
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest import problems
 from _lumascope.rest.app import build_app
@@ -786,6 +788,28 @@ def test_a_finished_job_past_the_count_bound_is_let_go(client, held, monkeypatch
 
     assert client.get(oldest.headers['Location']).status_code == 404
     assert client.get(newer.headers['Location']).status_code == 200
+
+
+def test_a_job_the_bounds_let_go_keeps_nothing_of_its_operation(client, session, monkeypatch):
+    """A finished job let go keeps no operation alive, so a server's memory is the bounds' (rest.md, Limits).
+
+    Each move is an operation the scope lets go of once it is done; only
+    the server could keep it. With the bound at one job, twenty moves leave
+    at most the listed job's operation and the scope's own last move.
+    """
+    monkeypatch.setattr(_lumascope.rest.jobs, 'FINISHED_LIMIT', 1)
+    home_sim_scope(session.scope)
+    gc.collect()
+    before = {id(o) for o in gc.get_objects() if isinstance(o, Operation)}
+
+    for i in range(20):
+        job = client.post('/api/v1/scope/motion/start_move_z', json={'z_um': 3000.0 + 10 * i})
+        ended = client.get(f'/api/v1/jobs/{job.json()["id"]}', headers={'Prefer': 'wait=30'})
+        assert ended.json()['status'] == 'completed', ended.text
+
+    gc.collect()
+    kept = [o for o in gc.get_objects() if isinstance(o, Operation) and id(o) not in before]
+    assert len(kept) <= 2, f'{len(kept)} of 20 moves still held'
 
 
 def test_many_clients_waiting_on_a_job_hold_nothing_a_new_call_needs(client, held):

@@ -317,8 +317,9 @@ as a job takes the next id.
 A `POST` or `PUT` that may be sent twice, an upload among them, carries
 `Idempotency-Key`. Sent again with the same key, it runs nothing and is
 answered what the first was, with `Idempotent-Replayed: true`. A key sent with
-another request is refused `422` (`'idempotency_key_reused'`). How long a key
-is held is [Limits](#limits).
+another request is refused `422` (`'idempotency_key_reused'`). A refusal is
+replayed too: retry a `409` with a new key. How long a key is held is
+[Limits](#limits).
 
 ## Limits
 
@@ -385,7 +386,7 @@ means one thing whichever class carries it, and the Outcomes by REST status
 in its member's reference entry name the class. `cause` is whether the same request
 could succeed later, the [cause](concepts.md#reasons-and-causes) a Python
 caller reads (`state`, `request` or `restart`; null for a fault). `remedy` is
-taken by sending its `member` back as `POST /api/v1/apply_remedy` with
+taken by sending its `name` back as `POST /api/v1/apply_remedy` with
 `{"remedy": "recover_file_writer"}`. A refusal carries every
 field its class publishes -- `argument`, `offered`, `limits`, `holder` --
 null where unused, so a client corrects its request without reading the

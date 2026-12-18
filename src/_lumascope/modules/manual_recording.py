@@ -126,11 +126,13 @@ def sweep_recording_scratch(live_folder: str) -> None:
     delete it with one INFO line carrying its size. Only the current
     live folder is swept; an orphan in a previously-used folder is
     unreachable and stays. A live folder that is not there (an unplugged
-    drive) holds no scratch, and the settings' preparation has warned
-    about it once, so it is passed over in silence.
+    drive), or that the system will not let us look at, holds no scratch
+    this can reach, and the settings' preparation has warned about it once,
+    so it is passed over in silence: the sweep runs in every host's
+    bring-up, which a raise here would stop.
     """
     folder = Path(live_folder)
-    if not folder.is_dir():
+    if path_utils.what_is_at(folder) is not path_utils.At.FOLDER:
         return
     path = folder / 'recording_temp.dat'
     try:

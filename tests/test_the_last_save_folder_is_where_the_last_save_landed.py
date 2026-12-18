@@ -69,6 +69,35 @@ def test_the_folder_to_open_is_the_live_folder_until_a_save_then_the_saves(sim_s
     assert after == (still_folder, str(still_folder))
 
 
+def test_a_folder_gone_since_the_save_is_refused_naming_it(sim_session):
+    """``ScopeSession.folder_to_open``, in Python and over REST: a last save's
+    folder that is no longer there (a drive unplugged since) is refused,
+    ``'capture_location_unusable'``, naming the folder, not answered as a
+    path a window opens to nothing."""
+    import shutil
+
+    from fastapi.testclient import TestClient
+
+    from _lumascope.modules.exceptions import PathRefusedError
+    from _lumascope.rest.app import build_app
+    from tests.scope_fakes import home_sim_scope
+
+    home_sim_scope(sim_session.scope)
+    saved = sim_session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(
+        timeout=RESULT_TIMEOUT_S
+    )
+    gone = saved[0].file.parent
+    shutil.rmtree(gone)
+
+    with pytest.raises(PathRefusedError) as refused:
+        sim_session.folder_to_open  # noqa: B018 -- the read is the test
+    with TestClient(build_app(sim_session)) as client:
+        over_rest = client.get('/api/v1/folder_to_open')
+
+    assert (refused.value.reason, refused.value.name) == ('capture_location_unusable', str(gone))
+    assert (over_rest.status_code, over_rest.json()['reason']) == (409, 'capture_location_unusable')
+
+
 @pytest.fixture
 def scanning(tmp_path):
     """A homed simulated session ready to run, and a one-step BF scan of it."""
@@ -182,3 +211,32 @@ def test_the_button_opens_the_last_save_and_the_live_folder_before_any(
     gui_post_processing.open_last_save_folder()
 
     assert opened == [live, str(stitched.artifact_paths[-1].parent)]
+
+
+def test_the_button_on_a_folder_gone_reports_it_and_opens_nothing(
+    gui_ctx,
+    centre_posts,
+    monkeypatch,
+):
+    """The press goes through the GUI's one request routine: the API's refusal
+    is told once under ``UI:OPEN_SAVE_FOLDER`` and no file browser is started."""
+    import shutil
+
+    import ui.post_processing as gui_post_processing
+    from tests.scope_fakes import home_sim_scope
+
+    opened = []
+    monkeypatch.setattr(
+        gui_post_processing.subprocess, 'Popen', lambda command: opened.append(command[-1])
+    )
+    home_sim_scope(gui_ctx.session.scope)
+    saved = gui_ctx.session.manual_capture.start_save_still(
+        bullseye=False, crosshairs=False
+    ).result(timeout=RESULT_TIMEOUT_S)
+    shutil.rmtree(saved[0].file.parent)
+
+    gui_post_processing.open_last_save_folder()
+
+    told = [n for n in centre_posts if n.category == 'UI:OPEN_SAVE_FOLDER']
+    assert [(n.reason, n.solicited) for n in told] == [('capture_location_unusable', True)]
+    assert opened == []

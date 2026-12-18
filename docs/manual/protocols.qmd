@@ -93,8 +93,11 @@ Below the plate map:
   loaded.
 - [Root]{.guilabel}: text added to the front of every image file name the
   protocol saves (@sec-protocol-files). The root is saved in the protocol.
-- [Step Name]{.guilabel}: the selected step's name. Type a new name and
-  press Enter to rename the step.
+- [Step Name]{.guilabel}: the label at the front of the selected step's
+  name. Type a label and press Enter; LumaViewPro adds the channel, tile
+  and Z-slice after it, so `control` on step `A1_BF_TA1` gives
+  `control_BF_TA1`. Only letters, digits, `-` and `_` are kept. The same
+  goes for [Root]{.guilabel}.
 - [Step]{.guilabel}: the selected step's number and the number of steps.
   The arrow buttons select the previous and the next step; type a number to
   go to that step.
@@ -121,7 +124,7 @@ plate map, or by typing its number in [Step]{.guilabel}), then:
 
 [Change]{.guilabel} rewrites the selected step using the shown channel and
 its settings, the current position and focus, the current objective, and
-the name in [Step Name]{.guilabel}.
+the label in [Step Name]{.guilabel}.
 
 To change only a step's focus, select it, focus, and click
 [Change]{.guilabel}. On a slice of a Z-stack, a focus set this way is
@@ -140,8 +143,8 @@ channel's saved focus. With [Enable Z-Stack]{.guilabel} checked, each
 added step is a Z-stack.
 
 Added steps are named `custom` plus a four-digit number that counts up, then
-the channel: `custom0000_BF`, `custom0001_BF`. Rename them in
-[Step Name]{.guilabel}.
+the channel: `custom0000_BF`, `custom0001_BF`. Give them a label in
+[Step Name]{.guilabel}: `edge` makes `custom0000_BF` into `edge_BF`.
 
 To build a protocol of chosen positions, select Center Plate or Blank,
 click [New]{.guilabel}, then move to each position, focus, and click

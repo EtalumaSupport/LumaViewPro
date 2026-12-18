@@ -45,11 +45,11 @@ Download the latest version rather than installing from the USB stick in
 the box, which holds the version that was current when the microscope
 shipped; use the stick on a computer without internet.
 
-The download is a zip file holding the setup program,
-`LumaViewPro-<version>-setup.exe`. The same setup program works for every
-Lumascope model.
+The download is the setup program, `LumaViewPro-<version>-setup.exe`. If
+it comes inside a zip file, open the zip first. The same setup program
+works for every Lumascope model.
 
-1. Open the zip file and run the setup program.
+1. Run the setup program.
 2. Follow its steps. It installs LumaViewPro and the drivers the Lumascope
    cameras need.
 3. *LS460, LS560, LS620 and LS720 only:* if the microscope is already
@@ -68,12 +68,15 @@ LumaViewPro keeps your settings, protocols and logs in a folder in
 Documents named for the version, for example `Documents\LumaViewPro 4.0.0`.
 Where Windows keeps Documents in OneDrive, it is OneDrive's Documents.
 Each new version starts with a new folder and carries nothing over from the
-old one. To keep your settings, start the new version once so it creates
-its folder, close it, and copy `data\current.json` from the old folder into
-the new folder's `data` folder; any settings the new version added are
-filled in the next time it starts. Add your own labware to the new
-`labware.json` (@sec-custom-labware) rather than copying the old file,
-which won't have any labware the new version added.
+old one. To keep your settings from LumaViewPro 4.0 or later, start the new
+version once so it creates its folder, close it, and copy
+`data\current.json` from the old folder into the new folder's `data`
+folder; any settings the new version added are filled in the next time it
+starts. Settings from LumaViewPro 2.x or 3.x are not carried: don't copy
+their `current.json`, which 4.0 reads only in part, and set the channels up
+again in the new version. Add your own labware to the new
+`labware.json` (@sec-custom-labware) rather than copying the old file, so
+the plates the new version ships with stay as it ships them.
 
 ## Connecting the microscope {#sec-connecting}
 

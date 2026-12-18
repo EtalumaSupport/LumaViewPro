@@ -1723,14 +1723,23 @@ folder_to_open: Path  # property
 ```
 
 Marks: reads (changes nothing).  
-Route: `GET /api/v1/folder_to_open`.  
-Raises nothing.
+Route: `GET /api/v1/folder_to_open`.
 
 The folder a person asking to see their saves is shown: the last save's, else the live folder.
 
 `last_save_folder` once anything is saved, else the `live_folder`
-setting, either made absolute. A folder that is not there (a drive
-unplugged since) is answered as it is: opening it is the window's.
+setting, either made absolute. A folder that is not there is refused
+here rather than answered: a window opening it is told nothing by the
+operating system's file browser, so a person pressing to see their
+saves would see nothing happen and never learn why.
+
+**Raises**
+
+- `PathRefusedError`: `'capture_location_unusable'`, the folder is missing, is not a folder, or cannot be reached (a drive unplugged since the save); `name` is the folder, so a client still learns where the saves went.
+
+**Outcomes by REST status**
+
+- 409: [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable)
 
 <a id="ScopeSession.go_to_step"></a>
 ### `ScopeSession.go_to_step`
@@ -19058,7 +19067,7 @@ Then its key in the file's Plane block, the unit written beside it, whether a su
 | `instrument` | The scope: its manufacturer, its model, its motor board's serial number and its camera's model. | shared | -- | -- | no | `manufacturer`, `model`, `serial_number`, `camera_model` | -- |
 | `labware` | The labware the frame was taken on, by its catalog id, with the well it was taken over when there was one; labware with no wells states none. | shared | -- | -- | no | `id`, `rows`, `columns`, `standard`, `well_label` | `plate` through 4.0.0-beta48, `name` as `id`, read back |
 | `datetime` | The TIFF DateTime tag's time: a capture's instant, as `timestamp_iso`; a derived file's build time. | file | -- | -- | no | -- | -- |
-| `significant_bits` | How many of each pixel's bits carry data, in a container that may hold more; a derived file states its inputs'. | file | -- | -- | no | -- | -- |
+| `significant_bits` | How many of each pixel's bits carry data, in a container that may hold more; a derived file states its inputs'. Stated in private tag 65123 (and an OME-TIFF's `SignificantBits`), not in the record `read_file_record` returns. | file | -- | -- | no | -- | -- |
 | `algorithm` | The algorithm a derived file was made by, so a reader can tell a fallback montage from a registered stitch. | file | -- | -- | no | -- | -- |
 
 ## Settings

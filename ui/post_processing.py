@@ -921,7 +921,11 @@ def open_last_save_folder():
         return
 
     command = OS_FOLDER_MAP[sys.platform]
-    subprocess.Popen([command, str(ctx.session.folder_to_open)])
+    run_reported(
+        lambda: subprocess.Popen([command, str(ctx.session.folder_to_open)]),
+        None,
+        'OPEN_SAVE_FOLDER',
+    )
 
 
 # ============================================================================
