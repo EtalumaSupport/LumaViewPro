@@ -13,9 +13,15 @@ manual that tells the rest.
    [Etaluma downloads page](https://etaluma.com/products/downloads/). Use
    the USB stick in the box only on a computer without internet: it holds
    the version that was current when the microscope shipped.
-2. Open the zip file and run the setup program. It installs LumaViewPro and
-   the camera drivers, and puts a LumaViewPro shortcut and a LumaViewPro
+2. Run the setup program you downloaded (if it came inside a zip file,
+   open the zip first). It installs LumaViewPro and the camera drivers, and puts a LumaViewPro shortcut and a LumaViewPro
    Manual shortcut on the desktop (@sec-download).
+
+## Set up the microscope {#sec-qs-setup}
+
+1. Unscrew the cap and screw in an objective (@sec-objectives).
+2. Attach the AuraPhase and plug its cable into **PHASE ILLUMINATOR**
+   (@sec-auraphase).
 
 ## Connect and start {#sec-qs-connect}
 

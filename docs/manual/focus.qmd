@@ -44,10 +44,12 @@ The objective question
 can't capture, use the focus and stage arrows, autofocus, or take
 Z-stacks.
 
-On a Lumascope without a turret, the button below [Autofocus]{.guilabel} shows
-the objective's name, or [Assign Objective]{.guilabel} if none is set. Click it to change the objective. On a Lumascope with a turret, each
-turret position has its own objective (@sec-turret). You can't change the
-objective while a protocol is running or a video is recording.
+[Assign Objective]{.guilabel}, below the focus buttons, asks which
+objective is in the light path, so you can change it at any time. On a
+Lumascope without a turret the button shows the objective's name once one is
+set. On a Lumascope with a turret it asks about the position in the light
+path; each position has its own objective (@sec-turret). You can't change
+the objective while a protocol is running or a video is recording.
 
 ## Focusing by hand {#sec-focus-adjust}
 
@@ -118,8 +120,9 @@ objective assigned, LumaViewPro asks which objective is installed there
 (@sec-objective). You can't turn the turret while a video is recording.
 
 [Reset Turret Objective]{.guilabel} removes the objective assigned to the
-position in the light path. To assign that position's objective again,
-click its button.
+position in the light path, and LumaViewPro asks at once which objective is
+installed there. [Cancel]{.guilabel} leaves the position empty; click
+[Assign Objective]{.guilabel} to answer later.
 
 When LumaViewPro starts, and when you click [Home Stage]{.guilabel}, the
 turret turns to position 1. With
