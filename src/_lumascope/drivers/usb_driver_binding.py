@@ -408,11 +408,16 @@ def _package(name: str, sections: dict[str, list[tuple[str, str]]]) -> StorePack
 
 
 def _read_inf_text(path: str) -> str:
-    """An INF is UTF-16 with a byte-order mark, or 8-bit text."""
+    """An INF is UTF-16 with a byte-order mark, or 8-bit text.
+
+    Every form decodes with its bad bytes replaced: the store holds every
+    vendor's INF, and one malformed file (an odd byte count, an unpaired
+    surrogate) must not stop a read that only looks for hardware IDs.
+    """
     with open(path, 'rb') as f:
         raw = f.read()
     if raw.startswith((b'\xff\xfe', b'\xfe\xff')):
-        return raw.decode('utf-16')
+        return raw.decode('utf-16', errors='replace')
     if raw.startswith(b'\xef\xbb\xbf'):
         return raw[3:].decode('utf-8', errors='replace')
     return raw.decode('mbcs' if os.name == 'nt' else 'latin-1', errors='replace')

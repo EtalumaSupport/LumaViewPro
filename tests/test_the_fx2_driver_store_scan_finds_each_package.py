@@ -130,3 +130,20 @@ def test_a_quoted_semicolon_and_a_continued_line_are_read_as_windows_reads_them(
     (package,) = store_packages(FX2_FIRMWARE, str(store))
 
     assert package.provider == 'Lab; Imaging'
+
+
+def test_a_malformed_utf16_inf_in_the_store_is_read_and_stops_no_scan(tmp_path):
+    # The store holds every vendor's INF: one with an unpaired surrogate and
+    # an odd byte count is read with those code units replaced, its IDs and
+    # provider as written, and ours is still found beside it.
+    store = tmp_path / 'INF'
+    store.mkdir()
+    (store / 'oem3.inf').write_bytes(SHIPPED_INF.read_bytes())
+    malformed = ('; \ud800 a vendor tool wrote this\n' + ZADIG_SHAPED_INF).encode(
+        'utf-16', 'surrogatepass'
+    ) + b'\x00'
+    (store / 'oem9.inf').write_bytes(malformed)
+
+    found = sorted((p.inf, p.provider, p.ours) for p in store_packages(FX2_FIRMWARE, str(store)))
+
+    assert found == [('oem3.inf', 'Etaluma', True), ('oem9.inf', 'libwdi', False)]

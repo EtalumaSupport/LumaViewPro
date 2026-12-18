@@ -664,7 +664,9 @@ def _device_property(dev_info, devinfo, key: DEVPROPKEY):
         raise CameraUsbLookupFailedError(f'SetupDiGetDevicePropertyW failed: {code}')
     raw = buffer.raw[: required.value]
     if prop_type.value == DEVPROP_TYPE_STRING:
-        return raw.decode('utf-16-le').rstrip('\x00')
+        # A vendor's driver writes the string: a malformed one is read with
+        # its bad code units replaced, never raised out of the device walk.
+        return raw.decode('utf-16-le', errors='replace').rstrip('\x00')
     if prop_type.value in (DEVPROP_TYPE_UINT32, DEVPROP_TYPE_NTSTATUS):
         return int.from_bytes(raw[:4], 'little')
     if prop_type.value == DEVPROP_TYPE_BOOLEAN:
