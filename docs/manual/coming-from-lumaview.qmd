@@ -2,7 +2,7 @@
 
 *For LS720 users of LumaView, Etaluma's earlier program.*
 
-LumaViewPro does what LumaView did, laid out differently. This chapter
+LumaViewPro does what LumaView did, laid out differently. This appendix
 says where each part of LumaView is now and what works differently. The
 other Classic models (LS460, LS560 and LS620) have no stage, so the rows
 for the stage, the labware and protocol positions don't apply to them.

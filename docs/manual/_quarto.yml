@@ -11,7 +11,6 @@ book:
     - index.qmd
     - setting-up.qmd
     - installing.qmd
-    - coming-from-lumaview.qmd
     - tour.qmd
     - settings.qmd
     - channels.qmd
@@ -26,6 +25,7 @@ book:
     - windows-timelapse.qmd
     - extending.qmd
     - custom-labware.qmd
+    - coming-from-lumaview.qmd
 manual-version: "4.x"
 filters:
   - style/guilabel.lua
