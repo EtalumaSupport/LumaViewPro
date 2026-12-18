@@ -747,7 +747,8 @@ class SerialBoard:
         it's v3.0 JSON Lines; otherwise LEGACY.
 
         Sets:
-            firmware_version: Parsed version string (e.g. "3.0.3") or None
+            firmware_version: Parsed version string (e.g. "3.0.3") or None,
+                None for a board answering in the 5.0 language
             firmware_date: Parsed date string (e.g. "2024-02-01") or None
             firmware_responding: True if a firmware answered INFO; False for
                 no reply and for the MicroPython prompt's own answer
@@ -839,6 +840,12 @@ class SerialBoard:
         # Board is responding -- mark it even if we can't parse a version
         self.firmware_responding = True
         self.speaks_5_0 = any(is_a_line_of_this_language(line) for line in resp_lines)
+        if self.speaks_5_0:
+            # The answer is in the 5.0 driver's language, not this one's: it
+            # is read for no version, date or protocol, and the connect passes
+            # the board on, saying so.
+            self.firmware_version = None
+            return
 
         # v3.0 STUB: JSON Lines protocol detection
         if resp_stripped.startswith('{'):

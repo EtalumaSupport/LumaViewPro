@@ -32,3 +32,20 @@ def test_a_5_0_led_board_is_sent_the_detect_alone_closed_and_named_as_another_dr
     # driver left its own open.
     backend.open(port=LED_DEVICE).close()
     assert [record.getMessage() for record in caplog.records] == []
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_board_is_never_logged_as_legacy_firmware(caplog):
+    """The log is what a support report carries of the connect: a board
+    answering in the 5.0 language is logged as that and passed on, never
+    first as a legacy firmware with no version. The detect is the field
+    drivers' one, motor and LED alike."""
+    board = EmulatedBoard(LedBoardSpec('LS850T', firmware='5.0', build=FACTORY_LED_BUILD).image())
+
+    with caplog.at_level(logging.INFO):
+        driver, _ = field_led_driver_over(board)
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert any('answered INFO in the 5.0 language' in message for message in messages)
+    assert [message for message in messages if 'legacy' in message.lower()] == []
+    assert (driver.firmware_version, driver.firmware_date) == (None, None)
