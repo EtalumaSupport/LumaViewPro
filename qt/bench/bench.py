@@ -55,7 +55,7 @@ SHOTS = REPO / 'qt' / '_shots'
 
 # What the Kivy window needs beside what make_installation links: its own
 # package and the files the launch reads, as the simulator recipe links them.
-_KIVY_LINKED = ('ui', 'tools', 'scripts', 'firmware', 'docs', 'tests', 'requirements-dev.txt')
+_KIVY_LINKED = ('tools', 'scripts', 'firmware', 'docs', 'tests', 'requirements-dev.txt')
 _KIVY_COPIED = ('lumaviewpro.py',)
 
 CONDITIONS = {
@@ -74,7 +74,8 @@ _CLOSE_AFTER_S = 3.0
 PY_SPY_RATE_HZ = 100
 
 
-def _installation(condition: str) -> Installation:
+def installation_for(condition: str) -> Installation:
+    """A fresh installation for ``condition``: ``make_installation``'s, with what Kivy's launch needs beside it and the condition's settings."""
     installation = make_installation(prefix=f'lvp_bench_{condition}_')
     for name in _KIVY_LINKED:
         if (REPO / name).exists():
@@ -211,7 +212,7 @@ def run_one(
         installation = Installation(REPO)
         _set_live_settings(CONDITIONS[condition]['settings'])
     else:
-        installation = _installation(condition)
+        installation = installation_for(condition)
     root = installation.root
     out = out_dir / f'{label}.json'
     shot = (
