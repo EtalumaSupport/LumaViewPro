@@ -266,9 +266,21 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         }
         assert report['new_after_mixed'] == {'outcomes': [], 'tiling': '1x1'}
 
+        # The arrows stop at the list's ends; New on the Blank plate builds no step and is
+        # refused nothing; a step typed then gets the Session's answer, not silence.
+        assert report['arrows_on_last'] == [True, False]
+        assert report['new_on_blank'] == {'steps': 0, 'outcomes': []}
+        assert report['typed_on_empty'] == ['No Such Step']
+
         # Nothing was refused but what the pass asked to be.
         assert sorted(titles) == sorted(
-            ['No Channel Set to Acquire', 'Protocol Refused', 'No Such Step', PATH_REFUSED_TITLE]
+            [
+                'No Channel Set to Acquire',
+                'Protocol Refused',
+                'No Such Step',
+                PATH_REFUSED_TITLE,
+                'No Such Step',
+            ]
         ), report['outcomes']
         assert installation.errors_log().count('[ERROR]') == 0, installation.errors_log()[-4000:]
     finally:

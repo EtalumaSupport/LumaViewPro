@@ -446,12 +446,16 @@ class ProtocolPanel(Panel):
         )
 
     def go_to_step(self, step_index: int) -> None:
-        """A person going to step ``step_index``: the Session goes there; the pointer follows once it has."""
-        protocol = self.protocol
-        if protocol.num_steps <= 0:
+        """Go to step ``step_index`` when the protocol has a step (New on a plate with no wells builds none); the pointer follows."""
+        if self.protocol.num_steps <= 0:
             self.curr_step = -1
             self.redraw()
             return
+        self._ask_go_to(step_index)
+
+    def _ask_go_to(self, step_index: int) -> None:
+        """A person going to step ``step_index``: the Session goes there, or says why not; the pointer follows once it has."""
+        protocol = self.protocol
         revision = protocol.step_list_revision
         went: list[int] = []
 
@@ -764,7 +768,8 @@ class ProtocolPanel(Panel):
         except ValueError:
             gui_logger.text_input('STEP_NUMBER_APPLIED', self.step_number.text())
             return
-        self.go_to_step(number - 1)
+        # Asked whatever the list holds: a number with no step is the Session's to refuse.
+        self._ask_go_to(number - 1)
 
     def _step_name_typed(self, text: str) -> None:
         gui_logger.text_input('STEP_NAME', text)
@@ -885,6 +890,10 @@ class ProtocolPanel(Panel):
         for widget in self._editing_widgets:
             widget.setEnabled(not lock.controls_locked)
         self._draw_apply_tiling()
+        # The arrows stop at the list's ends: a display of where the pointer is.
+        last = self.protocol.num_steps - 1
+        self.prev_button.setEnabled(not lock.controls_locked and 0 < self.curr_step <= last)
+        self.next_button.setEnabled(not lock.controls_locked and 0 <= self.curr_step < last)
         self.runs.redraw()
         self._draw_labware()
         if self._in_flight:

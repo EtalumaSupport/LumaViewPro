@@ -483,7 +483,7 @@ def main() -> None:
         # Save, the file writable again: the protocol is saved, then the New goes ahead.
         answer_new('Save')
         report['saved_before_new'] = saved.is_file()
-        report['new_responses'] = responses
+        report['new_responses'] = list(responses)
         pump_until(settled, 60)
         report['steps_after_new'] = panel.protocol.num_steps
         report['file_after_new'] = panel.file_name.text()
@@ -522,6 +522,32 @@ def main() -> None:
             'outcomes': [o['title'] for o in report['outcomes'][outcomes_before:]],
             'tiling': panel.protocol.tiling,
         }
+
+        # The arrows stop at the list's ends: on the last step Next is greyed, Prev live.
+        last = panel.protocol.num_steps - 1
+        panel.go_to_step(last)
+        pump_until(lambda: settled() and panel.curr_step == last, 60)
+        report['arrows_on_last'] = [panel.prev_button.isEnabled(), panel.next_button.isEnabled()]
+
+        # New on the Blank plate builds a protocol with no step, and goes nowhere:
+        # nothing refused. A step number typed then is answered by the Session.
+        blank = panel.labware.findText('Blank')
+        panel.labware.activated.emit(blank)
+        pump_until(lambda: settled() and panel.protocol.labware_id == 'Blank', 30)
+        outcomes_before = len(report['outcomes'])
+        # New asks first when the protocol shown has unsaved changes; its work is let go.
+        answer_new("Don't Save")
+        pump_until(lambda: settled() and panel.protocol.num_steps == 0, 60)
+        pump_until(lambda: False, 1.0)
+        report['new_on_blank'] = {
+            'steps': panel.protocol.num_steps,
+            'outcomes': [o['title'] for o in report['outcomes'][outcomes_before:]],
+        }
+        outcomes_before = len(report['outcomes'])
+        type_into(panel.step_number, '1')
+        pump_until(lambda: settled() and len(report['outcomes']) > outcomes_before, 20)
+        pump_until(lambda: False, 0.5)
+        report['typed_on_empty'] = [o['title'] for o in report['outcomes'][outcomes_before:]]
         panel.close_panel()
         scheduler.shutdown()
     print('PROTOCOL_PANEL_REPORT ' + json.dumps(report, default=str))
