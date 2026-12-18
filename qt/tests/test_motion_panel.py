@@ -20,6 +20,8 @@ import pytest
 
 from qt.testing import REPO, make_installation
 
+pytestmark = pytest.mark.slow
+
 _SHOTS = REPO / 'qt' / '_shots'
 
 

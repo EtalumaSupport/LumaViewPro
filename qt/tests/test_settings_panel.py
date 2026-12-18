@@ -13,6 +13,10 @@ import pathlib
 import subprocess
 import sys
 
+import pytest
+
+pytestmark = pytest.mark.slow
+
 IN_PROCESS = pathlib.Path(__file__).with_name('settings_panel_in_process.py')
 REPO = pathlib.Path(__file__).resolve().parents[2]
 

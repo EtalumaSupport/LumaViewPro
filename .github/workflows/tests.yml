@@ -186,10 +186,11 @@ jobs:
       # 12 min on 2026-09-14, before it reached 11,000 tests.
       # A shard takes every fourth test file in git's order, so the four
       # together run each file exactly once: the files pytest collects from
-      # `tests` (testpaths, its default test_*.py and *_test.py).
+      # testpaths, `tests` and `qt/tests` (its default test_*.py and
+      # *_test.py), listed here by name since a shard names its files.
       - name: Tests
         run: |
-          git ls-files tests | grep -E '/test_[^/]*\.py$|_test\.py$' \
+          git ls-files tests qt/tests | grep -E '/test_[^/]*\.py$|_test\.py$' \
             | awk -v n="$SHARDS" -v i="${{ matrix.shard }}" 'NR % n == i' > "$RUNNER_TEMP/shard_files.txt"
           echo "shard ${{ matrix.shard }} of $SHARDS: $(wc -l < "$RUNNER_TEMP/shard_files.txt") test files"
           xvfb-run -a -s '-screen 0 1920x1080x24' \

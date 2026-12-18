@@ -4,7 +4,7 @@
 repo = "lumaviewpro"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "qt/tests"]
 # The checkout's own API first, before any conftest imports it, whatever
 # lumascope.pth the interpreter holds; tests/conftest.py exports the same
 # folder in PYTHONPATH for the processes the suite starts.
