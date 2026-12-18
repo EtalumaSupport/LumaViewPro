@@ -308,6 +308,9 @@ from _lumascope.modules.objectives_loader import (
 from _lumascope.modules.operation import (
     Operation,
 )
+from _lumascope.modules.path_utils import (
+    AppRuntime,
+)
 from _lumascope.modules.plugins import (
     LiveProcessingRegistry,
     NamespaceHealth,
@@ -452,6 +455,7 @@ from _lumascope.rest.server import (
 __all__ = [
     'AcquireMode',
     'AlreadyStartedError',
+    'AppRuntime',
     'AppliedAutoGain',
     'AppliedExposure',
     'AppliedGain',

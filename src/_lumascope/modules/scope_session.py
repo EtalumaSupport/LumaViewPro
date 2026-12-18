@@ -7382,6 +7382,7 @@ class ScopeSession:
         version, _build_timestamp = path_utils.read_version()
         return version or None
 
+    @api
     @property
     def app_runtime(self) -> path_utils.AppRuntime:
         """How the application was launched: ``source``, ``bundle`` or ``installed``.

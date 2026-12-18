@@ -223,6 +223,7 @@ NaN stays a NaN, and a key keeps its type.
 **[Closed sets](#closed-sets)**
 
 - [`AcquireMode`](#AcquireMode)
+- [`AppRuntime`](#AppRuntime)
 - [`AutoGainConvergence`](#AutoGainConvergence)
 - [`AutoGainProfile`](#AutoGainProfile)
 - [`Axis`](#Axis)
@@ -397,6 +398,7 @@ Session things are its members; hardware is `scope`
 | [`add_shown_channel_listener`](#ScopeSession.add_shown_channel_listener) | Tell `listener` the `ShownChannel` each time the shown channel moves, or the session lights or darkens it. |
 | [`add_status_listener`](#ScopeSession.add_status_listener) | Call `listener()` once now and again at each change of `status`'s run state. |
 | [`add_step`](#ScopeSession.add_step) | Add a step to `protocol` from this session's settings and live position. |
+| [`app_runtime`](#ScopeSession.app_runtime) | How the application was launched: `source`, `bundle` or `installed`. |
 | [`app_version`](#ScopeSession.app_version) | The application's version, such as `4.0.0`; None where the build has none. |
 | [`apply_focus_to_channel_steps`](#ScopeSession.apply_focus_to_channel_steps) | Save the live Z as `channel`'s focus and as the Z of its every step. |
 | [`apply_remedy`](#ScopeSession.apply_remedy) | Take the action an outcome named as its remedy, and return its answer. |
@@ -741,6 +743,24 @@ stack's slices when stacked. They sit together, so
 - 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`step_position_missing`](#reason-step_position_missing), [`positions_outside_travel`](#reason-positions_outside_travel), [`zstack_not_configured`](#reason-zstack_not_configured), [`positions_unreachable`](#reason-positions_unreachable), [`zslices_outside_travel`](#reason-zslices_outside_travel); [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope); [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step); [`StepEditRefusedError`](#StepEditRefusedError): [`step_value_refused`](#reason-step_value_refused)
 - 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ScopeSession.app_runtime"></a>
+### `ScopeSession.app_runtime`
+
+```python
+app_runtime: AppRuntime  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/app_runtime`.  
+Raises nothing.
+
+How the application was launched: `source`, `bundle` or `installed`.
+
+`source`: Python running a checkout or pip install. `bundle`: a
+packaged build the installer did not install. `installed`: a
+packaged build in the folder the installer wrote, whose data lives in
+the user's Documents folder.
 
 <a id="ScopeSession.app_version"></a>
 ### `ScopeSession.app_version`
@@ -14609,6 +14629,22 @@ the ones the settings and a protocol file store, so neither changes.
 - `image`
 - `video`
 
+<a id="AppRuntime"></a>
+### `lumascope.AppRuntime`
+
+Returned by: [`ScopeSession.app_runtime`](#ScopeSession.app_runtime).
+
+How this process was launched: the one answer every reader takes.
+
+`SOURCE`: a Python interpreter running a checkout or pip install.
+`BUNDLE`: a PyInstaller build the installer did not install (a build
+run from `dist`). `INSTALLED`: a PyInstaller build in the folder the
+installer wrote, its marker beside the exe.
+
+- `source`
+- `bundle`
+- `installed`
+
 <a id="AutoGainConvergence"></a>
 ### `lumascope.AutoGainConvergence`
 
@@ -18029,6 +18065,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | Method | Path | Member |
 |---|---|---|
 | `POST` | `/api/v1/add_step` | [`ScopeSession.add_step`](#ScopeSession.add_step) |
+| `GET` | `/api/v1/app_runtime` | [`ScopeSession.app_runtime`](#ScopeSession.app_runtime) |
 | `GET` | `/api/v1/app_version` | [`ScopeSession.app_version`](#ScopeSession.app_version) |
 | `POST` | `/api/v1/apply_focus_to_channel_steps` | [`ScopeSession.apply_focus_to_channel_steps`](#ScopeSession.apply_focus_to_channel_steps) |
 | `POST` | `/api/v1/apply_remedy` | [`ScopeSession.apply_remedy`](#ScopeSession.apply_remedy) |
