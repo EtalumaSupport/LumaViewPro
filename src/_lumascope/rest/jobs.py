@@ -195,6 +195,20 @@ class Job:
         return view
 
 
+@dataclasses.dataclass(frozen=True)
+class _LetGo:
+    """An ended job the registry let go of, as it was: listed again as the same job when its operation is named again.
+
+    Holds nothing that reaches the operation, so the registry's weak map
+    lets go of the operation once nothing else holds it.
+    """
+
+    id: str
+    member: str
+    requested: datetime.datetime
+    answer: Answer
+
+
 def _woken(woken: asyncio.Future[None]) -> None:
     # On the waiter's loop: its wait may have ended on its own meanwhile.
     if not woken.done():
@@ -242,8 +256,13 @@ class JobRegistry:
         self._lock = threading.Lock()
         self._jobs: dict[str, Job] = {}
         # The job each running call a member handed back is, so one running
-        # call is one job whichever answer or event names it.
-        self._of_future: weakref.WeakKeyDictionary[Operation, Job] = weakref.WeakKeyDictionary()
+        # call is one job whichever answer or event names it: the job while
+        # it is listed, its _LetGo once let go. A let-go entry never holds
+        # the Job, which holds its operation: a weak key its own value holds
+        # is never let go, and the server would keep every operation.
+        self._of_future: weakref.WeakKeyDictionary[Operation, Job | _LetGo] = (
+            weakref.WeakKeyDictionary()
+        )
         self._next = 1
         self._live_calls = 0
         self._uploads = 0
@@ -445,14 +464,25 @@ class JobRegistry:
         """
         with self._lock:
             known = self._of_future.get(future)
-            if known is not None:
-                self._jobs.setdefault(known.id, known)
-            else:
+            if isinstance(known, _LetGo):
+                job = Job(known.member, known.requested, progress, future, files)
+                job.id = known.id
+                job._answer = known.answer
+                job._listed = True
+                # Not pruned: ended, and maybe the oldest, it would be let go
+                # by its own listing, or by its files' job's, the id it
+                # answers read as not held. The next new job's listing prunes it.
+                self._jobs[job.id] = job
+            elif known is None:
                 job = Job(member, wall_time.now(), progress, future, files)
                 self._list_locked(job)
+            if not isinstance(known, Job):
                 self._of_future[future] = job
-        if known is not None:
+        if isinstance(known, Job):
             return known.view()
+        if isinstance(known, _LetGo):
+            # Ended, and told so, when it was first listed.
+            return job.view()
 
         def finished(done: Operation) -> None:
             self._end(job, answer(done))
@@ -473,6 +503,12 @@ class JobRegistry:
         self._jobs[job.id] = job
         self._prune()
 
+    def _let_go_locked(self, job: Job) -> None:
+        """Unlist an ended *job*; its operation, while anything else holds it, keeps the job as it was."""
+        del self._jobs[job.id]
+        if job.operation is not None:
+            self._of_future[job.operation] = _LetGo(job.id, job.member, job.requested, job._answer)
+
     def _prune(self) -> None:
         finished = sorted(
             (j for j in self._jobs.values() if j.finished),
@@ -482,7 +518,7 @@ class JobRegistry:
         excess = len(finished) - FINISHED_LIMIT
         for i, job in enumerate(finished):
             if i < excess or job.ended < oldest:
-                del self._jobs[job.id]
+                self._let_go_locked(job)
 
     def get(self, job_id: str) -> Job:
         """The job with id *job_id*.
@@ -569,7 +605,9 @@ class JobRegistry:
 
         def forget() -> None:
             with self._lock:
-                self._jobs.pop(job_id, None)
+                # The bounds may have let it go since it was read.
+                if self._jobs.get(job_id) is job:
+                    self._let_go_locked(job)
 
         as_a_write(forget)
 

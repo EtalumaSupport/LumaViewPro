@@ -25,6 +25,7 @@ import httpx
 import pytest
 import uvicorn
 
+import _lumascope.rest.jobs
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
@@ -177,3 +178,29 @@ def test_a_forgotten_run_job_is_held_again_when_the_last_run_names_it(session):
     assert again.json()['id'] == first.json()['id']
     assert read.status_code == 200, read.text
     assert read.json()['result']['status'] == outcome.status
+
+
+def test_a_run_job_the_bounds_let_go_is_held_again_as_it_was(session, monkeypatch):
+    """A run job the count bound let go is, named again, the same job as it was, and its address reads.
+
+    Its run and its files are listed again together, the run's job the
+    oldest of those held, and neither listing lets the other go.
+    """
+    monkeypatch.setattr(_lumascope.rest.jobs, 'FINISHED_LIMIT', 1)
+    run = _start_a_scan(session)
+    run.result(timeout=30)
+
+    with _serving(session) as client:
+        first = client.post('/api/v1/last_run').json()
+        for z_um in (3000.0, 3010.0):
+            move = client.post('/api/v1/scope/motion/start_move_z', json={'z_um': z_um}).json()
+            client.get(f'/api/v1/jobs/{move["id"]}', headers={'Prefer': 'wait=30'})
+        let_go = client.get(f'/api/v1/jobs/{first["id"]}')
+        again = client.post('/api/v1/last_run').json()
+        read = client.get(f'/api/v1/jobs/{first["id"]}')
+
+    assert let_go.status_code == 404, let_go.text
+    assert read.status_code == 200, read.text
+    kept = ('id', 'member', 'status', 'requested', 'ended', 'result')
+    assert {k: again[k] for k in kept} == {k: first[k] for k in kept}
+    assert {k: read.json()[k] for k in kept} == {k: first[k] for k in kept}

@@ -61,11 +61,6 @@ source with Python 3.12 or 3.13, as the README describes.
   either.
 - **A post-processing build cannot be stopped once it has started.** Close
   on its progress window hides the progress; the build runs to its end.
-- **A REST client making many separate calls slowly grows LumaViewPro's
-  memory**: each finished call keeps about 22 KB. A client taking stills one
-  call at a time for days should restart LumaViewPro between experiments; a
-  protocol run started as one call is not affected. To be fixed in a 4.0.x
-  release.
 
 ## Microscopes
 
