@@ -1,6 +1,6 @@
 name: nightly
 
-# The full suite, every test on both supported Pythons, on the dev/4.0.0
+# The full suite, every test on both supported Pythons, on the dev/4.1
 # trunk once a day. A trunk push gets only the fast check (tests.yml's
 # header says why); this is where the slow tests and a slow, shared runner's
 # timing races are still looked for every day.
@@ -18,6 +18,6 @@ on:
 
 jobs:
   trunk:
-    uses: EtalumaSupport/LumaViewPro/.github/workflows/tests.yml@dev/4.0.0
+    uses: EtalumaSupport/LumaViewPro/.github/workflows/tests.yml@dev/4.1
     with:
-      ref: dev/4.0.0
+      ref: dev/4.1
