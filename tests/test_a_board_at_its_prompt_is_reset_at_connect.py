@@ -167,6 +167,25 @@ def test_an_led_board_no_firmware_runs_on_is_not_taken_and_falls_back_no_firmwar
     assert not [r for r in caplog.records if 'Connected' in r.getMessage()]
 
 
+def test_an_led_board_whose_bytes_carry_no_mark_of_micropython_falls_back_not_responding(
+    no_reset_waits,
+):
+    """Bytes heard are not MicroPython heard: a firmware that prints at boot
+    and hangs before its loop sends text with none of MicroPython's marks.
+    No firmware answered and no MicroPython did, so the board is not
+    responding (a power cycle may bring it back, #619), never told to have
+    its firmware reinstalled."""
+    # a stand-in by design: the simulator's firmwares answer INFO once they
+    # print, so a firmware that boots and hangs is a simulator gap, scripted
+    # here as its boot text after the soft reset.
+    link = ScriptedLink({'\x04': ['LED board init', 'DAC ready']})
+
+    driver, fallback = led_registry.create_with_fallback('auto', backend=ScriptedBackend(link))
+
+    assert fallback is not None and fallback.cause == 'not_responding'
+    assert not driver.is_connected()
+
+
 def test_a_motor_board_no_firmware_runs_on_is_closed_before_fullinfo(no_reset_waits):
     """The same board on the motor port: the connect asks the reset's verdict
     first and sends no board command, where it once waited out FULLINFO and

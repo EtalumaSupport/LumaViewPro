@@ -573,7 +573,7 @@ class TestAPortThatFails:
 class TestABoardThatSendsNothing:
     """#619: a board that sends no byte through the whole connect is hung
     firmware or a stuck USB hub, and needs a power cycle: the connect closes
-    its port and says so (``Unanswered.SENT_NOTHING``); a board that answers
+    its port and says so (``Unanswered.NOT_RESPONDING``); a board that answers
     without a version is not silent
     (`test_sim_wire_led.py::TestTheFirmwareBoots`)."""
 
@@ -595,7 +595,7 @@ class TestABoardThatSendsNothing:
     def test_it_is_not_responsive_and_has_no_version(self, silent):
         board, _link = silent
         assert board.is_responsive() is False
-        assert board.unanswered is Unanswered.SENT_NOTHING
+        assert board.unanswered is Unanswered.NOT_RESPONDING
         assert board.firmware_version is None
 
     def test_the_soft_reset_is_tried_before_it_is_called_silent(self, silent):

@@ -294,7 +294,8 @@ class DriverRegistry:
           ``Unanswered.NO_FIRMWARE``); a power cycle starts the same nothing
           again, so it is told apart from ``responsive``.
         - ``responsive``: the port opened, but the board answered zero
-          bytes to the whole connect-time reset sequence, or did not answer
+          bytes to the whole connect-time reset sequence, or only bytes
+          with none of MicroPython's marks, or did not answer
           the connect's own commands, and will reject every command until a
           power cycle; selected anyway, the operator gets one failure per
           command for the session. Both are asked before ``connected``: a

@@ -41,9 +41,11 @@ class Unanswered(Enum):
     """Why no firmware answered a board's connect; each value is the
     registry's cause for it (``DriverFallback.cause``)."""
 
-    # Nothing at all came back: the board is hung or its USB bridge is stuck,
-    # and only a power cycle brings it back.
-    SENT_NOTHING = 'not_responding'
+    # Neither a firmware nor MicroPython answered: the board sent nothing, or
+    # only bytes with none of MicroPython's marks (a firmware that printed
+    # and hung, a bridge that lost the answer). The board is hung or its USB
+    # bridge is stuck, and a power cycle may bring it back.
+    NOT_RESPONDING = 'not_responding'
     # The board's MicroPython answered and no firmware did: a new board, a cut
     # install, a ``main.py`` that is missing or raises. A power cycle starts
     # the same nothing again; its firmware has to be installed.
@@ -149,12 +151,11 @@ class SerialBoard:
         # answered. Such a connect closes the port again, and the board reads
         # as unanswered, not as a port another program holds.
         self.unanswered: Unanswered | None = None
-        # Running total of non-empty bytes captured by
-        # _detect_firmware_version(). _reset_firmware() reads the
-        # delta to know whether each detection attempt saw any bytes,
-        # which is how it distinguishes "silent board" from "board
-        # that responded with garbage."
-        self._detect_response_bytes = 0
+        # The non-empty lines _detect_firmware_version() heard, MicroPython's
+        # among them. _reset_firmware() judges them with what it drained:
+        # a board that sent nothing, one that sent bytes no mark judges, and
+        # one whose MicroPython answered are three different boards.
+        self._detect_heard: list[str] = []
         # What the board sent across the last connect's reset, all of it.
         self._bytes_heard_at_connect = 0
         self.driver = None
@@ -246,10 +247,11 @@ class SerialBoard:
         except Exception as e:
             _serial_log.info(f'{self._label} OPEN port={self.port} (state read failed: {e})')
 
-    def _drain_serial(self):
+    def _drain_serial(self) -> bytes:
         """Drain all pending data from the serial buffer.
 
-        Returns the total number of bytes drained. Also logs what was
+        Returns the bytes drained, for the reset to judge whose they are
+        (MicroPython's marks, or none). Also logs what was
         drained to serial.log when non-empty -- when a board goes silent
         (#619), knowing WHAT was in the buffer before we threw it away
         is the difference between "stale response to the previous
@@ -283,7 +285,7 @@ class SerialBoard:
             if len(content) > 200:
                 snippet = snippet[:-1] + f'...+{len(content) - 200}B)'
             _serial_log.info(f'{self._label} DRAIN {total}B: {snippet}')
-        return total
+        return bytes(drained)
 
     def _reset_firmware(self):
         """Ensure firmware is running and detect version.
@@ -300,16 +302,13 @@ class SerialBoard:
 
         Strategy:
           1. Drain stale buffer, try version detection.
-          2. If that fails but we saw SOME bytes (drain content or
-             partial INFO response), the board is doing something --
-             try full recovery with Ctrl-C/B/D soft reset.
-          3. If we've seen ZERO bytes, skip the soft reset path
-             entirely (it isn't going to help a board that can't even
-             echo garbage) and go straight to a gentle Ctrl-C retry.
+          2. If that fails, the soft reset (Ctrl-C/B/D) and a detect,
+             whatever was heard so far (step 4 says why).
+          3. If that fails too, a gentle Ctrl-C retry and a last detect.
           4. If no firmware has answered after all retries, record why in
-             ``unanswered``: ``SENT_NOTHING`` when the board never sent a
-             byte, ``NO_FIRMWARE`` when its MicroPython did. connect()
-             closes the port on either.
+             ``unanswered``: ``NO_FIRMWARE`` when what the board sent
+             carries MicroPython's marks (``REPL_ANSWER_MARKS``), else
+             ``NOT_RESPONDING``. connect() closes the port on either.
 
         Diagnostic logging (#619): every step is logged to
         serial.log with per-step timing, bytes drained/written, and
@@ -321,19 +320,17 @@ class SerialBoard:
         # starts fresh instead of carrying over a stale verdict from the
         # previous attempt.
         self.unanswered = None
-        self._detect_response_bytes = 0
-        # Tracks whether the board has produced ANY bytes during the
-        # entire connect sequence. If this stays 0 through all
-        # detection attempts, we're dealing with a hung board and the
-        # Ctrl-D soft-reset path is not going to help.
-        bytes_ever_seen = 0
+        self._detect_heard = []
+        # Everything the drains took across the connect: with what the
+        # detects heard, it is judged for MicroPython's marks at the end.
+        heard = bytearray()
 
         # Step 1: Drain stale data from boot or previous session
         t0 = host_clock.steady_ns()
         drained = self._drain_serial()
-        bytes_ever_seen += drained
+        heard += drained
         _serial_log.info(
-            f'{self._label} RESET step1 drain: {drained}B in {(host_clock.steady_ns() - t0) / 1e6:.0f}ms'
+            f'{self._label} RESET step1 drain: {len(drained)}B in {(host_clock.steady_ns() - t0) / 1e6:.0f}ms'
         )
 
         # Step 2: Flush board's input buffer -- USB CDC enumeration can
@@ -345,9 +342,9 @@ class SerialBoard:
         time.sleep(0.1)
         t0 = host_clock.steady_ns()
         drained = self._drain_serial()
-        bytes_ever_seen += drained
+        heard += drained
         _serial_log.info(
-            f'{self._label} RESET step2 drain: {drained}B in {(host_clock.steady_ns() - t0) / 1e6:.0f}ms'
+            f'{self._label} RESET step2 drain: {len(drained)}B in {(host_clock.steady_ns() - t0) / 1e6:.0f}ms'
         )
 
         # Step 3: Try version detection -- works if firmware is running
@@ -355,9 +352,7 @@ class SerialBoard:
             f'{self._label} RESET step3 detect (in_waiting={self._safe_in_waiting()}B)'
         )
         t0 = host_clock.steady_ns()
-        pre_bytes = self._detect_response_bytes
         self._detect_firmware_version()
-        bytes_ever_seen += max(0, self._detect_response_bytes - pre_bytes)
         _serial_log.info(
             f'{self._label} RESET step3 detect result: '
             f'responding={self.firmware_responding} '
@@ -404,7 +399,7 @@ class SerialBoard:
         # main.py. The raw-REPL case produces no echo at all but
         # the same Ctrl-D recovery applies.
         #
-        # In both cases, `bytes_ever_seen` stays at 0 during steps
+        # In both cases, nothing is heard during steps
         # 1-3 even though the board is perfectly alive and listening.
         # Sending Ctrl-D is exactly what wakes either REPL state up:
         # it tells MicroPython "soft-reset" -> main.py restarts ->
@@ -445,9 +440,9 @@ class SerialBoard:
 
         # Drain all boot output (motor firmware prints SPI init, etc.)
         drained = self._drain_serial()
-        bytes_ever_seen += drained
+        heard += drained
         _serial_log.info(
-            f'{self._label} RESET step4 drain after Ctrl-D+5s: {drained}B '
+            f'{self._label} RESET step4 drain after Ctrl-D+5s: {len(drained)}B '
             f'(elapsed {(host_clock.steady_ns() - t0) / 1e6:.0f}ms)'
         )
 
@@ -456,9 +451,7 @@ class SerialBoard:
             f'{self._label} RESET step5 detect (in_waiting={self._safe_in_waiting()}B)'
         )
         t0 = host_clock.steady_ns()
-        pre_bytes = self._detect_response_bytes
         self._detect_firmware_version()
-        bytes_ever_seen += max(0, self._detect_response_bytes - pre_bytes)
         _serial_log.info(
             f'{self._label} RESET step5 detect result: '
             f'responding={self.firmware_responding} '
@@ -486,16 +479,16 @@ class SerialBoard:
         self._safe_write(b'\x03', context='RESET step6 Ctrl-C #2')
         time.sleep(0.5)
         drained = self._drain_serial()
-        bytes_ever_seen += drained
-        _serial_log.info(f'{self._label} RESET step6 drain after Ctrl-C: {drained}B')
+        heard += drained
+        _serial_log.info(f'{self._label} RESET step6 drain after Ctrl-C: {len(drained)}B')
 
         # Send a blank line to exit any partial REPL state, then try INFO
         self._safe_write(b'\n', context='RESET step6 blank newline')
         time.sleep(0.2)
         drained = self._drain_serial()
-        bytes_ever_seen += drained
+        heard += drained
         _serial_log.info(
-            f'{self._label} RESET step6 drain after newline: {drained}B '
+            f'{self._label} RESET step6 drain after newline: {len(drained)}B '
             f'(elapsed {(host_clock.steady_ns() - t0) / 1e6:.0f}ms)'
         )
 
@@ -503,9 +496,7 @@ class SerialBoard:
             f'{self._label} RESET step7 detect (in_waiting={self._safe_in_waiting()}B)'
         )
         t0 = host_clock.steady_ns()
-        pre_bytes = self._detect_response_bytes
         self._detect_firmware_version()
-        bytes_ever_seen += max(0, self._detect_response_bytes - pre_bytes)
         _serial_log.info(
             f'{self._label} RESET step7 detect result: '
             f'responding={self.firmware_responding} '
@@ -513,20 +504,24 @@ class SerialBoard:
             f'in {(host_clock.steady_ns() - t0) / 1e6:.0f}ms'
         )
 
-        # Final decision: no firmware answered any detect. A board that never
-        # sent a byte is hung (#619); one whose bytes were all MicroPython's
-        # (its banner, its prompt, a traceback) runs no firmware.
+        # Final decision: no firmware answered any detect. A board whose
+        # MicroPython answered (its banner, its prompt, a traceback) runs no
+        # firmware; bytes with none of its marks, or none at all, are a board
+        # not responding (#619), never told its firmware is missing.
+        heard_lines = [*lines_in(bytes(heard)), *self._detect_heard]
+        micropython_heard = answered_by_a_repl(heard_lines)
         if not self.firmware_responding:
             self.unanswered = (
-                Unanswered.SENT_NOTHING if bytes_ever_seen == 0 else Unanswered.NO_FIRMWARE
+                Unanswered.NO_FIRMWARE if micropython_heard else Unanswered.NOT_RESPONDING
             )
-        self._bytes_heard_at_connect = bytes_ever_seen
+        self._bytes_heard_at_connect = len(heard) + sum(len(line) for line in self._detect_heard)
         _serial_log.info(
             f'{self._label} RESET done (final) total='
             f'{(host_clock.steady_ns() - t_total_start) / 1e6:.0f}ms '
             f'responding={self.firmware_responding} '
             f'unanswered={None if self.unanswered is None else self.unanswered.value} '
-            f'bytes_ever_seen={bytes_ever_seen}'
+            f'bytes_ever_seen={self._bytes_heard_at_connect} '
+            f'micropython_heard={micropython_heard}'
         )
 
     def _safe_write(self, data: bytes, context: str) -> int:
@@ -619,10 +614,11 @@ class SerialBoard:
             return False
         port = self.port
         self._close_driver()
-        if self.unanswered is Unanswered.SENT_NOTHING:
+        if self.unanswered is Unanswered.NOT_RESPONDING:
             logger.error(
-                f'{self._label} {port} sent nothing to the whole connect sequence: '
-                f'the board is hung or its USB bridge is stuck; it needs a power cycle'
+                f'{self._label} {port}: neither a firmware nor MicroPython answered the '
+                f'connect ({self._bytes_heard_at_connect} B heard): the board is hung or '
+                f'its USB bridge is stuck; it needs a power cycle'
             )
         else:
             logger.error(
@@ -669,7 +665,7 @@ class SerialBoard:
         if isinstance(exc, BoardFirmwareStoppedError):
             self.unanswered = Unanswered.NO_FIRMWARE
         elif isinstance(exc, BoardNoReplyError):
-            self.unanswered = Unanswered.SENT_NOTHING
+            self.unanswered = Unanswered.NOT_RESPONDING
         else:
             self.unanswered = None
         self._close_driver()
@@ -715,7 +711,8 @@ class SerialBoard:
         """Whether the board answers, not merely whether its port opened.
 
         A board whose port opened and on which no firmware then answered the
-        connect (it sent nothing, or only its MicroPython answered) is closed
+        connect (it sent nothing MicroPython's marks judge, or only its
+        MicroPython answered) is closed
         again by the connect; selected, it would hand the caller an object
         that fails everything it is asked to do, one failure per command.
         This exposes that verdict so a caller declines the board; why it was
@@ -789,12 +786,11 @@ class SerialBoard:
             # firmware did: the reset ladder goes on to its soft reset, which
             # starts the firmware again, where taking the REPL's answer for a
             # firmware's left the board connected with no axes, or named as
-            # the original firmware. What MicroPython wrote counts toward
-            # the bytes the connect heard, or a board that answered from its
-            # REPL alone would be judged one that sent nothing.
-            self._detect_response_bytes = getattr(self, '_detect_response_bytes', 0) + sum(
-                len(line) for line in e.written if line
-            )
+            # the original firmware. What MicroPython wrote is kept with what
+            # the connect heard: its marks make the reset's verdict no
+            # firmware, where a board that answered from its REPL alone would
+            # be judged one not responding.
+            self._detect_heard = [*getattr(self, '_detect_heard', ()), *e.written]
             self._no_firmware_answered()
             logger.info(f'{self._label} INFO was answered by MicroPython, not a firmware')
             _serial_log.warning(f'{self._label} DETECT MicroPython answered, no firmware')
@@ -828,13 +824,11 @@ class SerialBoard:
             else:
                 _serial_log.warning(f'{self._label} FIRMWARE ERROR: INFO -> {resp_lines}')
 
-        # Accumulate non-empty response bytes so _reset_firmware
-        # can track whether any detection attempt ever saw output.
-        # Only non-empty lines count -- empty strings from readline
-        # timeouts are what we're trying to detect as "silent."
+        # Keep the non-empty lines for _reset_firmware's verdict; empty
+        # strings are readline timeouts, not the board.
         # getattr default for the __new__ test-construction path.
-        prev = getattr(self, '_detect_response_bytes', 0)
-        self._detect_response_bytes = prev + sum(len(ln) for ln in resp_lines if ln)
+        heard_now = [line for line in resp_lines if line]
+        self._detect_heard = [*getattr(self, '_detect_heard', ()), *heard_now]
         resp_stripped = resp.strip()
 
         # Board is responding -- mark it even if we can't parse a version
