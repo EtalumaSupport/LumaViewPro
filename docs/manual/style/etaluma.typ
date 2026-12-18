@@ -33,7 +33,9 @@
   set text(font: "TeX Gyre Heros", size: 10.5pt, lang: "en")
   set par(justify: false, leading: 0.62em, spacing: 1.1em)
   show link: set text(fill: black)
-  show raw: set text(font: "DejaVu Sans Mono", size: 0.92em)
+  // Typst sets raw text at 0.8em of the text around it; 1.15em of that is
+  // 0.92em, where the mono face's taller letters match the body's.
+  show raw: set text(font: "DejaVu Sans Mono", size: 1.15em)
 
   set heading(numbering: "1.1")
   // Every heading's number hangs in the left margin, right-aligned, and its
