@@ -49,10 +49,8 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QSlider, QStyle, QStyleOptionSlider, QWidget
 
 from _lumascope.lib.build_files import build_file
-from qt.wheel import rolled_angle
+from qt.wheel import Notches
 
-# Qt's angle for one notch of a wheel; a trackpad sends it in smaller parts.
-_NOTCH = 120
 # Shift moves the wheel's step five times, as Kivy's.
 _SHIFT_STEPS = 5
 _ARROW_KEYS = frozenset({Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down})
@@ -88,7 +86,7 @@ class ArmedSlider(QSlider):
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self._keys = _ARROW_KEYS | _PAGE_KEYS if page_keys else _ARROW_KEYS
         self._armed = False
-        self._wheel_angle = 0
+        self._notches = Notches()
         self._cursor = pathlib.Path(build_file(f'data/icons/{cursor}.png')).as_posix()
         self._cursor_size = cursor_size
         # Room for the cursor across the track, which the track alone would not leave.
@@ -140,7 +138,7 @@ class ArmedSlider(QSlider):
         ArmedSlider._armed_ref = weakref.ref(self)
         if not self._armed:
             self._armed = True
-            self._wheel_angle = 0
+            self._notches.reset()
 
     def _disarm(self) -> None:
         self._armed = False
@@ -211,11 +209,9 @@ class ArmedSlider(QSlider):
             event.ignore()
             return
         event.accept()
-        self._wheel_angle += rolled_angle(event)
-        notches = int(self._wheel_angle / _NOTCH)
+        notches = self._notches.read(event)
         if notches == 0:
             return
-        self._wheel_angle -= notches * _NOTCH
         shifted = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
         step = self.singleStep() * (_SHIFT_STEPS if shifted else 1)
         before = self.value()

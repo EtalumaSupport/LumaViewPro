@@ -194,6 +194,25 @@ def main() -> None:
         steps.append([live_view.zoom, live_view._fraction_at(middle)])
         report['zoom_steps'] = steps
         live_view.fit()
+        # A trackpad swipe: one notch's angle sent in eight parts, each its own event.
+        swipe_zooms = [live_view.zoom]
+        for _part in range(8):
+            QApplication.sendEvent(
+                live_view,
+                QWheelEvent(
+                    QPointF(live_view.rect().center()),
+                    QPointF(live_view.mapToGlobal(live_view.rect().center())),
+                    QPoint(),
+                    QPoint(0, 15),
+                    Qt.MouseButton.NoButton,
+                    Qt.KeyboardModifier.NoModifier,
+                    Qt.ScrollPhase.ScrollUpdate,
+                    False,
+                ),
+            )
+            swipe_zooms.append(live_view.zoom)
+        report['swipe_zooms'] = swipe_zooms
+        live_view.fit()
         session.take_control('a test client')
         pump_until(lambda: session.controls_lock.controls_locked, 10)
         gestures('locked')

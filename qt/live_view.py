@@ -67,7 +67,7 @@ from _lumascope.modules.contrast_stretcher import ContrastStretcher
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.scope_parts import Board
 from qt import gestures
-from qt.wheel import rolled_angle
+from qt.wheel import Notches
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged, ShownChannel
@@ -311,6 +311,7 @@ class LiveView(QOpenGLWidget):
         # Ctrl+wheel's jog: the last notch's (steps, coarse), sent when the wheel rests.
         self._scroll_z_pending: tuple[float, bool] | None = None
         self._scroll_last_s = 0.0
+        self._notches = Notches()
         self._scroll_z_settle = QTimer(self)
         self._scroll_z_settle.setSingleShot(True)
         self._scroll_z_settle.setInterval(SCROLL_Z_SETTLE_MS)
@@ -883,16 +884,18 @@ class LiveView(QOpenGLWidget):
         )
 
     def wheelEvent(self, event: QWheelEvent) -> None:
-        steps = rolled_angle(event)
-        if steps == 0:
+        notches = self._notches.read(event)
+        if notches == 0:
             return
         if event.modifiers() & FOCUS_MODIFIER:
             self._scroll_focus(
-                steps > 0, bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+                notches > 0, bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             )
             return
-        # The wheel zooms about the cursor.
-        self._zoom_about(self._to_ndc(event.position()), steps > 0)
+        # The wheel zooms about the cursor, a step per notch.
+        at = self._to_ndc(event.position())
+        for _ in range(abs(notches)):
+            self._zoom_about(at, notches > 0)
 
     def zoom_step(self, zoom_in: bool) -> None:
         """One wheel notch of zoom, in or out, about the view's centre: the zoom keys'."""

@@ -104,6 +104,14 @@ def test_a_zoom_keys_step_keeps_the_views_centre_and_out_ends_fitted(report):
     assert steps[4] == [1.0, pytest.approx([0.5, 0.5])]
 
 
+def test_a_swipe_zooms_a_step_per_whole_notch_not_per_event(report):
+    """A trackpad sends a notch in parts: eight 15-eighth events are one notch, so one zoom
+    step, taken on the eighth; as ``test_armed_slider.py`` pins for the slider."""
+    zooms = report['swipe_zooms']
+    assert zooms[:8] == [zooms[0]] * 8
+    assert zooms[8] == pytest.approx(zooms[0] * 1.1)
+
+
 def test_ctrl_shift_wheel_focuses_coarsely_with_the_roll_macos_sends_sideways(report):
     """macOS sends a Shift-held roll as the horizontal part, with the sign the roll has unshifted:
     the notch away jogs Z up by the coarse step, more than Ctrl+wheel's fine one, and back down."""
