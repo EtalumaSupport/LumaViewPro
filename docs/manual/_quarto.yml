@@ -11,6 +11,7 @@ book:
     - index.qmd
     - setting-up.qmd
     - installing.qmd
+    - coming-from-lumaview.qmd
     - tour.qmd
     - settings.qmd
     - channels.qmd

@@ -1,0 +1,81 @@
+# Coming from LumaView {#sec-lumaview}
+
+*For LS720 users of LumaView, Etaluma's earlier program.*
+
+LumaViewPro does what LumaView did, laid out differently. This chapter
+says where each part of LumaView is now and what works differently. The
+other Classic models (LS460, LS560 and LS620) have no stage, so the rows
+for the stage, the labware and protocol positions don't apply to them.
+
+## Moving to LumaViewPro {#sec-lumaview-moving}
+
+Install LumaViewPro as in @sec-download, then unplug the microscope's USB
+cable and its power and plug both back in before you start it. LumaViewPro
+needs no .NET Framework.
+
+LumaView's XY calibration with the 1536-well plate isn't in LumaViewPro
+yet; XY calibration on the LS720 will be added in a future version.
+
+Your LumaView protocols (`.epf`), Z-maps and ROI maps don't open in
+LumaViewPro; make your protocols again in the [Protocol]{.guilabel} drawer
+(@sec-protocols).
+
+## Where things are now {#sec-lumaview-where}
+
+| In LumaView | In LumaViewPro |
+|:---|:---|
+| Live Image Window | The main window, with drawers at the sides (@sec-window) |
+| Instrument Setup: the model | [Advanced Settings]{.guilabel} (@sec-model-line) |
+| Instrument Setup: Objective | Asked for at the first start (@sec-objective) |
+| Instrument Setup: Frame Size | [Frame Size]{.guilabel} (@sec-frame-size) |
+| Instrument Setup: Root | A protocol's [Root]{.guilabel} (@sec-protocol-steps) |
+| Instrument Setup: file format | @sec-live-format |
+| Time-lapse folder | Destination folder on the toolbar (@sec-image-files) |
+| Instrument Setup: Scale Bar | @sec-scale-bar |
+| Instrument Setup: Individual Channel Folders | @sec-advanced-protocol |
+| Manual Image: Brightfield, Blue, Green, Red | The [BF-Phase]{.channel}, [405 nm Excitation]{.channel}, [488 nm Excitation]{.channel} and [589 nm Excitation]{.channel} drawers (@sec-channel-kinds) |
+| Manual Image: Illumination (%), Gain, Exposure (ms) | [LED (mA)]{.guilabel}, [Gain (dB)]{.guilabel}, [Exp (ms)]{.guilabel} in the channel's drawer (@sec-channel-illumination, @sec-channel-camera) |
+| Manual XYZ: XY Move, Focus | [XY Stage Control]{.guilabel} (@sec-xy-stage) and focusing by hand (@sec-focus-adjust) |
+| Manual XYZ: Stop All Axes | [STOP]{.guilabel} on the toolbar (@sec-toolbar) |
+| Manual XYZ: Set Bookmark | [Set Z]{.guilabel} and [Go to Set Z]{.guilabel} (@sec-focus-adjust) |
+| Select Labware, Labware Map | The plate map in [XY Stage Control]{.guilabel} (@sec-plate-map) |
+| Snap Image | Capture on the toolbar (@sec-image-still) |
+| Composite | Composite on the toolbar (@sec-image-composite) |
+| Video Record | Record on the toolbar (@sec-image-video) |
+| Zoom | Fit and 1:1 on the toolbar (@sec-toolbar) |
+| Last Image file location | Open last save folder on the toolbar (@sec-toolbar) |
+| Autofocus Setup | [Autofocus]{.guilabel} and [Find Focus]{.guilabel} (@sec-autofocus) |
+| Create Z-Map | [Autofocus All Steps]{.guilabel} (@sec-protocol-autofocus-all) |
+| ROI Map Editor | Protocol steps added where you are (@sec-protocol-add) |
+| Protocol: Acquisition (Interval, Duration) | [Interval]{.guilabel} and [Duration]{.guilabel} (@sec-protocol-time) |
+| Protocol: Image | The steps made from your channels (@sec-protocol-new) |
+| Protocol: Z Stack | @sec-protocol-zstack |
+| Protocol: X Y Z, Select Labware | @sec-protocol-labware |
+| Tile Selection | @sec-protocol-tiling |
+
+: LumaView's controls in LumaViewPro {#tbl-lumaview tbl-colwidths="[40,60]"}
+
+## What works differently {#sec-lumaview-differences}
+
+- **One LED at a time.** LumaView could light several LEDs together;
+  LumaViewPro lights one, the shown channel's (@sec-showing-a-channel).
+- **Units.** LED brightness is set in milliamperes, not percent, and gain
+  in decibels, not as a multiplier.
+- **A protocol is a list of steps.** Each step is one position and one
+  channel, with the settings it had in the channel's drawer when the step
+  was made (@sec-protocol-steps). There's no "Use Manual Settings": the
+  drawers are the settings.
+- **Autofocus needs no setup.** The search range comes from the objective,
+  so there's no Center, Range or Max Focus Time to enter.
+- **Each step keeps its own focus**, which takes the place of a Z-map.
+- **Videos are made for you.** The Record button saves a video file, and
+  [Create Video]{.guilabel} in Post Processing makes one from a protocol's
+  images (@sec-pp-video).
+
+## New in LumaViewPro {#sec-lumaview-new}
+
+- Post Processing: stitching tiles, flattening Z-stacks, composites from a
+  whole run, and counting objects (@sec-post-processing).
+- A saved focus for each channel (@sec-channel-focus).
+- A histogram for each channel (@sec-histogram).
+- Controlling the microscope from your own software (@sec-integrators).
