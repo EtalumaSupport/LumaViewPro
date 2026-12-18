@@ -273,6 +273,22 @@ def test_ih9_a_merge_concluded_by_hand_is_not_judged_and_says_so(repo):
     assert _MERGE_BANNER in r.stderr
 
 
+def test_ih9b_an_amend_of_a_merge_is_not_judged_and_says_so(repo):
+    """An amend of a merge commit is not judged, as the merge is not: against
+    its first parent it is the whole merged branch, here a band-aid the side
+    branch carried, which the judge would refuse."""
+    repo.ok('checkout', '-q', '-b', 'side')
+    repo.write('src/_lumascope/modules/x.py', _BANDAID)
+    repo.ok('commit', '-q', '-m', 'side', '--', 'src/_lumascope/modules/x.py', judged=False)
+    repo.ok('checkout', '-q', 'main')
+    repo.ok('reset', '-q', '--hard')
+    repo.ok('merge', '-q', '--no-ff', '-m', 'merge', 'side')
+    r = repo.git('commit', '-q', '--amend', '-m', 'merge, with its review')
+    assert r.returncode == 0, r.stderr
+    assert repo.judged_diff() is None
+    assert 'amend of a merge commit, not judged' in r.stderr
+
+
 @pytest.mark.parametrize('ours', [True, False])
 def test_installing_removes_the_retired_post_merge_it_wrote_and_no_other(repo, monkeypatch, ours):
     # The post-merge hook restamped version.txt's branch line, which no longer
