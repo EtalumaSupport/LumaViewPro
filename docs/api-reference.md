@@ -10015,7 +10015,7 @@ Unregister a turret listener.
 ### `MotionAPI.set_on_off_fan`
 
 ```python
-def set_on_off_fan(self, speed: FanSpeed) -> None
+def set_on_off_fan(self, speed: FanSpeed) -> FanSpeed
 ```
 
 Marks: sets [`on_off_fan`](#MotionAPI.on_off_fan); enters: `lane_call`, `guarded_write`.  
@@ -10031,6 +10031,10 @@ stored off is told at each start, as a caution.
 **Args**
 
 - `speed`: The speed: high, low or off.
+
+**Returns**
+
+FanSpeed: `on_off_fan` after the write: the speed stored.
 
 **Raises**
 
@@ -10084,7 +10088,7 @@ other axes keep the threshold their controller gives them.
 ### `MotionAPI.set_pwm_fan_pct`
 
 ```python
-def set_pwm_fan_pct(self, pct: int) -> None
+def set_pwm_fan_pct(self, pct: int) -> int
 ```
 
 Marks: sets [`pwm_fan_pct`](#MotionAPI.pwm_fan_pct); enters: `lane_call`, `guarded_write`.  
@@ -10099,6 +10103,10 @@ unit's own file starts it at.
 **Args**
 
 - `pct`: A whole number from 0 to 100.
+
+**Returns**
+
+int: `pwm_fan_pct` after the write: the percent stored.
 
 **Raises**
 
@@ -15335,7 +15343,7 @@ line.
 <a id="FanSpeed"></a>
 ### `lumascope.FanSpeed`
 
-Returned by: [`MotionAPI.on_off_fan`](#MotionAPI.on_off_fan).  
+Returned by: [`MotionAPI.on_off_fan`](#MotionAPI.on_off_fan), [`MotionAPI.set_on_off_fan`](#MotionAPI.set_on_off_fan).  
 Held in: [`FanState.on_off_fan`](#FanState.on_off_fan).  
 Taken by: [`MotionAPI.set_on_off_fan`](#MotionAPI.set_on_off_fan).
 

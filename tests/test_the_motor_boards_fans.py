@@ -47,7 +47,6 @@ def _session(tmp_path, *, fan=None, motor_fan=None, **settings) -> ScopeSession:
         ),
         simulate=True,
         simulated_scope=SimulatedScope(motor_fan=motor_fan),
-        warn_pre_release=False,
     )
 
 
@@ -75,8 +74,8 @@ def test_each_fan_is_set_stored_and_read_back_and_answers_during_a_home(tmp_path
     assert (motion.on_off_fan, motion.pwm_fan_pct) == (None, None), 'none stored, as shipped'
     assert (motion.read_fans().on_off_fan, motion.read_fans().pwm_fan_pct) == (FanSpeed.HIGH, 100)
 
-    motion.set_on_off_fan(FanSpeed.LOW)
-    motion.set_pwm_fan_pct(40)
+    # Each setter answers its read after the write, as the wire's PUT does.
+    assert (motion.set_on_off_fan(FanSpeed.LOW), motion.set_pwm_fan_pct(40)) == (FanSpeed.LOW, 40)
 
     now = motion.read_fans()
     assert (now.on_off_fan, now.pwm_fan_pct) == (FanSpeed.LOW, 40)
@@ -222,7 +221,6 @@ def test_a_board_whose_firmware_drives_no_fan_has_none_says_nothing_and_keeps_th
             motion={'fan': {'on_off': 'off', 'pwm_pct': 30}},
         ),
         simulate=True,
-        warn_pre_release=False,
     )
     closing(session)
     motion = session.scope.motion
@@ -332,7 +330,6 @@ def test_a_fan_watch_on_a_scope_with_no_fan_is_refused_as_the_read_is_and_starts
     session = ScopeSession.create(
         complete_settings(microscope='LS850', live_folder=str(tmp_path)),
         simulate=True,
-        warn_pre_release=False,
     )
     closing(session)
     scheduler = _ticked(session)

@@ -2259,7 +2259,7 @@ class MotionAPI:
 
     @api(sets='on_off_fan', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def set_on_off_fan(self, speed: FanSpeed) -> None:
+    def set_on_off_fan(self, speed: FanSpeed) -> FanSpeed:
         """Set the on/off fan high, low or off, and store it.
 
         Stored (``motion.fan.on_off``) in the same lane task, once the board
@@ -2269,6 +2269,9 @@ class MotionAPI:
 
         Args:
             speed: The speed: high, low or off.
+
+        Returns:
+            FanSpeed: ``on_off_fan`` after the write: the speed stored.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` or
@@ -2291,6 +2294,7 @@ class MotionAPI:
             args=(Fan.ON_OFF, speed),
             timeout_s=self._MOTION_WAIT_BASE_S,
         )
+        return self.on_off_fan
 
     @api
     @property
@@ -2310,7 +2314,7 @@ class MotionAPI:
 
     @api(sets='pwm_fan_pct', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def set_pwm_fan_pct(self, pct: int) -> None:
+    def set_pwm_fan_pct(self, pct: int) -> int:
         """Set the PWM fan to a whole percent, and store it.
 
         Stored (``motion.fan.pwm_pct``) in the same lane task, once the
@@ -2319,6 +2323,9 @@ class MotionAPI:
 
         Args:
             pct: A whole number from 0 to 100.
+
+        Returns:
+            int: ``pwm_fan_pct`` after the write: the percent stored.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` or
@@ -2342,6 +2349,7 @@ class MotionAPI:
             args=(Fan.PWM, pct),
             timeout_s=self._MOTION_WAIT_BASE_S,
         )
+        return self.pwm_fan_pct
 
     @api
     @property
