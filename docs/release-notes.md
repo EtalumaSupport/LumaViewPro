@@ -12,7 +12,9 @@ source with Python 3.12 or 3.13, as the README describes.
 
 - **Settings start fresh.** Each version keeps its settings in its own
   `Documents\LumaViewPro <version>` folder, so 4.0 starts from its own
-  defaults. Fluorescence and Luminescence now start at 10 dB gain.
+  defaults. Fluorescence and Luminescence now start at 10 dB gain. Don't
+  copy 2.3's `data\current.json` into 4.0's folder: 4.0 reads it only in
+  part, and each channel's LED, gain and exposure come up at the defaults.
 - **Fluorescence channels are named by excitation wavelength.** Blue, Green
   and Red are now 405, 488 and 589 nm (`Ex405`, `Ex488`, `Ex589`), and file
   names change with them. 2.3 protocols still load.
@@ -39,7 +41,7 @@ source with Python 3.12 or 3.13, as the README describes.
   `Documents\LumaViewPro 4.0.0-beta50`, is left as it was.
 - **To keep a 4.0 beta's settings**, copy its `data\current.json` into the
   new folder, as "Downloading and installing" in the manual's
-  [installing page](manual/installing.qmd) describes. Settings 4.0.0 added
+  [installing page](https://github.com/EtalumaSupport/LumaViewPro/blob/v4.0.0/docs/manual/installing.qmd) describes. Settings 4.0.0 added
   are filled in the next time it starts.
 
 ## Known issues
@@ -47,17 +49,23 @@ source with Python 3.12 or 3.13, as the README describes.
 - **Windows 11's Smart App Control**, when it is on, can refuse to load the
   Basler camera module and the Lumascope Classic's USB library, so
   LumaViewPro does not open. "LumaViewPro doesn't open on Windows 11" in the
-  manual's [installing page](manual/installing.qmd) tells how to turn it
+  manual's [installing page](https://github.com/EtalumaSupport/LumaViewPro/blob/v4.0.0/docs/manual/installing.qmd) tells how to turn it
   off.
 - **The IDS camera driver is not included in the setup program.** With an
-  IDS camera, install IDS peak from IDS yourself: see "Downloading and
-  installing" in the manual's [installing page](manual/installing.qmd).
+  IDS camera, install IDS peak from IDS yourself
+  (https://en.ids-imaging.com/ids-peak.html); see also "Downloading and
+  installing" in the manual's [installing page](https://github.com/EtalumaSupport/LumaViewPro/blob/v4.0.0/docs/manual/installing.qmd).
 - **The Python API and your own plugins need LumaViewPro run from source**,
-  not the installed program ([Getting started](guide/getting-started.md),
-  [the plugin tutorial](plugin-tutorial.md)). The REST API works with
+  not the installed program ([Getting started](https://github.com/EtalumaSupport/LumaViewPro/blob/v4.0.0/docs/guide/getting-started.md),
+  [the plugin tutorial](https://github.com/EtalumaSupport/LumaViewPro/blob/v4.0.0/docs/plugin-tutorial.md)). The REST API works with
   either.
 - **A post-processing build cannot be stopped once it has started.** Close
   on its progress window hides the progress; the build runs to its end.
+- **A REST client making many separate calls slowly grows LumaViewPro's
+  memory**: each finished call keeps about 22 KB. A client taking stills one
+  call at a time for days should restart LumaViewPro between experiments; a
+  protocol run started as one call is not affected. To be fixed in a 4.0.x
+  release.
 
 ## Microscopes
 
@@ -71,8 +79,8 @@ source with Python 3.12 or 3.13, as the README describes.
 ## Imaging
 
 - **Auto Gain/Exp** meters the center of the image, aims fluorescence at a
-  lower brightness so sparse samples do not saturate, and raises gain before
-  exposure. In protocols it finishes as soon as the image settles, so
+  lower brightness so sparse samples do not saturate, and on fluorescence
+  raises gain before exposure. In protocols it finishes as soon as the image settles, so
   auto-gain steps are much shorter.
 - **Sum** (adding frames into one capture) works on the fluorescence
   channels as well as Luminescence, without clipping.
@@ -152,21 +160,23 @@ source with Python 3.12 or 3.13, as the README describes.
 
 - Unplugging the microscope or a USB cable no longer closes LumaViewPro: one
   message names the lost part, and a run stops at once.
-- LumaViewPro keeps the computer awake while it is open, so sleep no longer
-  ends a run.
+- LumaViewPro keeps the computer awake while it is open, so the computer's
+  idle sleep no longer ends a run. Closing a laptop's lid, choosing Sleep, or
+  a Windows Update restart still does; the manual's time-lapse chapter tells
+  how to prevent them.
 - Error messages say what happened and what to do, once.
 - A user manual is installed with a desktop shortcut.
 
 ## Automation
 
-- The **API is fully documented, with examples**: [the API guide](api-guide.md),
-  [the reference](api-reference.md) and [runnable examples](api_examples/)
+- The **API is fully documented, with examples**: [the API guide](https://github.com/EtalumaSupport/LumaViewPro/blob/v4.0.0/docs/api-guide.md),
+  [the reference](https://github.com/EtalumaSupport/LumaViewPro/blob/v4.0.0/docs/api-reference.md) and [runnable examples](https://github.com/EtalumaSupport/LumaViewPro/tree/v4.0.0/docs/api_examples)
   in Python, the shell and MATLAB.
 - A **REST API** lets other programs run the microscope: live view,
   stills, recordings, protocols and post-processing. It is off by default
   and serves only the local computer.
 - **MATLAB support (beta)** drives the microscope over REST or through
-  LumaViewPro's Python in MATLAB ([the MATLAB guide](guide/matlab.md)).
+  LumaViewPro's Python in MATLAB ([the MATLAB guide](https://github.com/EtalumaSupport/LumaViewPro/blob/v4.0.0/docs/guide/matlab.md)).
 - The **Python API** (`from lumascope import ScopeSession`) does everything
   the window does, with or without the window.
 
