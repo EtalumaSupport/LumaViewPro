@@ -16,7 +16,9 @@ import pytest
 
 from qt.testing import make_installation
 
-pytestmark = pytest.mark.slow
+# One worker runs the file, so the module's one driven panel is built once a run, not once on
+# every worker that draws one of its tests (`--dist loadgroup`, in the pytest addopts).
+pytestmark = [pytest.mark.slow, pytest.mark.xdist_group('qt_illumination_panel')]
 
 
 @pytest.fixture(scope='module')

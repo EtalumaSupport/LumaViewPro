@@ -20,7 +20,9 @@ import pytest
 
 from qt.testing import REPO, make_installation
 
-pytestmark = pytest.mark.slow
+# One worker runs the file, so each microscope's one cached drive is built once a run, not once on
+# every worker that draws one of its tests (`--dist loadgroup`, in the pytest addopts).
+pytestmark = [pytest.mark.slow, pytest.mark.xdist_group('qt_motion_panel')]
 
 _SHOTS = REPO / 'qt' / '_shots'
 
