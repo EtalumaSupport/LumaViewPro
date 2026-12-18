@@ -35,8 +35,6 @@ from PySide6.QtWidgets import (  # noqa: E402
     QPushButton,
 )
 
-from qt import modality  # noqa: E402
-
 
 class _HeldImages:
     """Stands in for the live view, which needs OpenGL: records each image the panel holds."""
@@ -91,6 +89,10 @@ def _controls(widget) -> list[list[str]]:
 def _popup_shown(window, title: str) -> dict:
     """The open popup titled ``title``: its modality and its share of ``window``."""
     from PySide6.QtWidgets import QDialog
+
+    # Not at the top: the window's modules import the API, read from the
+    # installation only once its session has entered it.
+    from qt import modality
 
     dialog = next(
         widget

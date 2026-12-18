@@ -18,7 +18,6 @@ import pathlib
 import sys
 import time
 
-from qt import modality
 from qt.testing import Installation, enter, isolated_session
 
 INSTALLATION = Installation(pathlib.Path(sys.argv[1]))
@@ -47,6 +46,8 @@ def main() -> None:
 
     app = QApplication(['protocol_panel_drive', '-platform', 'offscreen'])
     enter(INSTALLATION)
+    # After the entry: the window's modules import the API, read from the installation.
+    from qt import modality
     from qt.dispatch import QtScheduler, advance_input, install_ui_dispatcher
 
     def pump_until(done, timeout_s: float) -> bool:
