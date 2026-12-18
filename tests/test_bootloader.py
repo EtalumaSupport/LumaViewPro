@@ -76,7 +76,10 @@ def mounts(monkeypatch, tmp_path):
         ]
 
     monkeypatch.setattr(bootloader.psutil, 'disk_partitions', disk_partitions)
-    for bound in ('BY_HAND_S', 'BOOTLOADER_S', 'LEAVE_S', 'RETURN_S'):
+    # Each bound a test waits out to its failure is shortened; BOOTLOADER_S
+    # keeps its own, since every test that reaches it ends with the drive
+    # the board's MicroPython leaves, a process the bound would race.
+    for bound in ('BY_HAND_S', 'LEAVE_S', 'RETURN_S'):
         monkeypatch.setattr(bootloader, bound, 1.0)
     monkeypatch.setattr(bootloader, '_POLL_S', 0.01)
     return listed
