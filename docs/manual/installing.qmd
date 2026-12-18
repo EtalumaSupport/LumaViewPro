@@ -52,6 +52,11 @@ Lumascope model.
 1. Open the zip file and run the setup program.
 2. Follow its steps. It installs LumaViewPro and the drivers the Lumascope
    cameras need.
+3. *LS460, LS560, LS620 and LS720 only:* if the microscope is already
+   connected, unplug its USB cable and its power, wait a few seconds, and
+   plug both back in before you start LumaViewPro. The camera then starts
+   on the driver LumaViewPro installed. If LumaViewPro still doesn't find
+   the camera, restart the computer.
 
 The installer puts LumaViewPro in `Program Files\LumaViewPro` and creates
 two shortcuts named LumaViewPro, with the orange Etaluma icon: one on the
@@ -120,6 +125,15 @@ Check, then restart LumaViewPro:
    and its barrel connector into **POWER INPUT 24V DC**.
 2. The USB cable is plugged in at both ends.
 3. The USB cable is in a USB3 port (@sec-usb2).
+
+### "Classic Running LumaView's Firmware" {#sec-classic-power-cycle}
+
+*LS460, LS560, LS620 and LS720 only.*
+
+The camera is still running firmware LumaViewPro can't use. Close LumaView
+if it's open, unplug the microscope's USB cable and its power, wait a few
+seconds, plug both back in, and restart LumaViewPro. If the message comes
+back, restart the computer.
 
 ### LumaViewPro says it's already running {#sec-already-running}
 
