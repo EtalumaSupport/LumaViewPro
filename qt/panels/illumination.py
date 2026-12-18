@@ -81,6 +81,7 @@ from qt.style import CHANNEL_BAR_NAME, SECTION_HEADERS
 if TYPE_CHECKING:
     from lumascope import LedReading, SettingsChanged, ShownChannel
     from _lumascope.modules.channel_record import ChannelRecord
+    from _lumascope.modules.operation import Operation
     from _lumascope.modules.protocol import ChannelSettings
     from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 
@@ -374,6 +375,10 @@ class IlluminationPanel(Panel):
         self._body_layout = QVBoxLayout(body)
 
         self._rows: dict[str, tuple[_RowSpec, ValueRow]] = {}
+        # Each row's last write on a lane, by channel and field: until it has
+        # answered, the store holds the value before it, and drawing that
+        # would pull the handle back (``redraw``).
+        self._row_writes: dict[tuple[str, str], Operation] = {}
         self._headings: list[_Heading] = []
 
         # Illumination: Enable LED, then its current.
@@ -621,7 +626,12 @@ class IlluminationPanel(Panel):
             if not offered:
                 continue
             row.set_range(spec.span(session, shown))
-            row.show_value(getattr(settings, spec.field))
+            # Drawn once the row's last write has answered: a release or
+            # another change redraws before a lane's write is stored, and the
+            # write's own redraw, after it is, draws what the store kept.
+            last = self._row_writes.get((shown.channel, spec.field))
+            if last is None or last.done():
+                row.show_value(getattr(settings, spec.field))
             row.setEnabled(
                 not spec.camera or (shown.camera_connected and not shown.auto_gain_applied)
             )
@@ -659,12 +669,15 @@ class IlluminationPanel(Panel):
             return self.session.io_executor
         return None
 
-    def _write(self, channel: str, label: str, lane: str | None = None, **fields: object) -> None:
+    def _write(
+        self, channel: str, label: str, lane: str | None = None, **fields: object
+    ) -> Operation | None:
         """Ask the Session to store ``fields`` for ``channel``; the panel redraws from its answer.
 
         A setting the Session puts on the hardware runs on that hardware's
-        lane; every other is stored here, on the UI thread, as Kivy does, so
-        a refused value is known in the input that typed it.
+        lane, and its request is returned; every other is stored here, on
+        the UI thread, as Kivy does, so a refused value is known in the input
+        that typed it, and None is returned.
         """
         session = self.session
         executor = self._lane(lane)
@@ -672,8 +685,8 @@ class IlluminationPanel(Panel):
             gui_request.run_reported(
                 lambda: session.set_channel_settings(channel, **fields), self.redraw, label
             )
-            return
-        gui_request.submit_reported(
+            return None
+        return gui_request.submit_reported(
             lambda: session.set_channel_settings(channel, **fields),
             self.redraw,
             label,
@@ -721,7 +734,9 @@ class IlluminationPanel(Panel):
         else:
             record = f'{spec.drag_record}_{channel}'
             gui_logger.slider(record, written)
-        self._write(channel, record, spec.lane, **{spec.field: written})
+        request = self._write(channel, record, spec.lane, **{spec.field: written})
+        if request is not None:
+            self._row_writes[(channel, spec.field)] = request
 
     def _row_typed_unread(self, spec: _RowSpec, text: str) -> None:
         """Enter on, or a box left holding, no number: nothing is asked, and the box is put back at once.

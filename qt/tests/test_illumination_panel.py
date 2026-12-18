@@ -112,6 +112,14 @@ def test_an_arrow_on_the_clicked_illumination_slider_stores_one_step(driven):
     assert results['arrowed_illumination_stored'] is True
 
 
+def test_two_arrows_before_the_led_answers_step_twice_from_where_the_handle_was_put(driven):
+    """A live row's handle is drawn from the store only once its last write has answered, as
+    Kivy's: two arrows pressed while the LED's lane is still busy move the handle two steps,
+    and both are stored, the handle never pulled back to the value before them."""
+    results, _errors = driven
+    assert results['arrows_before_the_answer'] == [2, True]
+
+
 def test_the_led_button_lights_the_shown_channel_and_the_histogram_draws(driven):
     results, _errors = driven
     assert results['led_toggled'] is True

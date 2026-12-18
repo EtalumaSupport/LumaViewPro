@@ -35,6 +35,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication(['illumination_drive', '-platform', 'offscreen'])
 
+from _lumascope.modules import gui_request  # noqa: E402
 from _lumascope.modules.acquire_mode import AcquireMode  # noqa: E402
 from _lumascope.modules.caller import Caller, calling  # noqa: E402
 from _lumascope.modules.channel_record import Modality  # noqa: E402
@@ -332,6 +333,24 @@ def main() -> None:
     results['arrowed_illumination_stored'] = pump_until(
         lambda: stored('illumination_ma') == stepped
     )
+
+    # Two arrows while the LED's lane is busy with work asked before them: the
+    # handle stays where the person put it until the writes answer, so the
+    # second arrow steps on from the first and both steps are stored.
+    lane_held = threading.Event()
+    gui_request.submit_reported(
+        lambda: lane_held.wait(30), None, 'HOLD_THE_IO_LANE', lane=session.io_executor
+    )
+    from_position = slider.value()
+    QTest.keyClick(slider.window().windowHandle(), Qt.Key.Key_Right)
+    QTest.keyClick(slider.window().windowHandle(), Qt.Key.Key_Right)
+    handle_moved = slider.value() - from_position
+    lane_held.set()
+    two_steps = illumination._value_at(from_position + 2)
+    results['arrows_before_the_answer'] = [
+        handle_moved,
+        pump_until(lambda: stored('illumination_ma') == two_steps, 10),
+    ]
     slider.clearFocus()
     advance_input()
 
