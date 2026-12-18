@@ -1631,14 +1631,23 @@ folder_to_open: Path  # property
 ```
 
 Marks: reads (changes nothing).  
-Route: `GET /api/v1/folder_to_open`.  
-Raises nothing.
+Route: `GET /api/v1/folder_to_open`.
 
 The folder a person asking to see their saves is shown: the last save's, else the live folder.
 
 `last_save_folder` once anything is saved, else the `live_folder`
-setting, either made absolute. A folder that is not there (a drive
-unplugged since) is answered as it is: opening it is the window's.
+setting, either made absolute. A folder that is not there is refused
+here rather than answered: a window opening it is told nothing by the
+operating system's file browser, so a person pressing to see their
+saves would see nothing happen and never learn why.
+
+**Raises**
+
+- `PathRefusedError`: `'capture_location_unusable'`, the folder is missing, is not a folder, or cannot be reached (a drive unplugged since the save); `name` is the folder, so a client still learns where the saves went.
+
+**Outcomes by REST status**
+
+- 409: [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable)
 
 <a id="ScopeSession.go_to_step"></a>
 ### `ScopeSession.go_to_step`

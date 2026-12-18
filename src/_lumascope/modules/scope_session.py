@@ -5519,15 +5519,24 @@ class ScopeSession:
         """The folder a person asking to see their saves is shown: the last save's, else the live folder.
 
         ``last_save_folder`` once anything is saved, else the ``live_folder``
-        setting, either made absolute. A folder that is not there (a drive
-        unplugged since) is answered as it is: opening it is the window's.
+        setting, either made absolute. A folder that is not there is refused
+        here rather than answered: a window opening it is told nothing by the
+        operating system's file browser, so a person pressing to see their
+        saves would see nothing happen and never learn why.
 
         Raises:
-            Nothing.
+            PathRefusedError: ``'capture_location_unusable'``, the folder is
+                missing, is not a folder, or cannot be reached (a drive
+                unplugged since the save); ``name`` is the folder, so a
+                client still learns where the saves went.
         """
         folder = self._last_save_folder
         if folder is None:
             folder = pathlib.Path(self.setting('live_folder'))
+        try:
+            path_utils.require_capture_location(folder)
+        except path_utils.CaptureLocationError as e:
+            raise PathRefusedError('capture_location_unusable', str(folder), str(e)) from e
         return folder.resolve()
 
     def _saved(self, folder: pathlib.Path) -> None:
