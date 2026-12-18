@@ -13,6 +13,9 @@ there yet is never offered: the live folder stands in for it.
 from __future__ import annotations
 
 import pathlib
+import sys
+
+import pytest
 
 from _lumascope.modules.exceptions import PostProcessingOperation
 
@@ -58,6 +61,24 @@ def test_a_z_projection_is_asked_for_in_the_one_z_stack_folder_there_is(sim_sess
     only_protocol = ask()
 
     assert (neither, only_manual, both, only_protocol) == (live, manual, live, protocol)
+
+
+@pytest.mark.skipif(
+    sys.platform == 'win32', reason='a mode-000 folder still lets Windows look inside it'
+)
+def test_a_live_folder_the_system_will_not_let_us_look_into_is_offered_as_it_is(sim_session):
+    """A live folder the system refuses to look into (a share answering access
+    denied) is not known to hold ``ProtocolData``: the question opens at the
+    live folder, where the picker tells the person what it can, never a
+    raise out of the press."""
+    live = _live(sim_session)
+    live.chmod(0)
+    try:
+        asked = sim_session.post_processing.folder_to_choose_from(PostProcessingOperation.STITCH)
+    finally:
+        live.chmod(0o755)
+
+    assert asked == live
 
 
 def test_every_other_build_is_asked_for_in_the_live_folder(sim_session):
