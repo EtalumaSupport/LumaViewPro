@@ -265,7 +265,9 @@ def main(argv=None):
     ap.add_argument('--since', required=True, help='first sample date, YYYY-MM-DD')
     ap.add_argument('--until', default=None, help='last sample date (default: today)')
     ap.add_argument('--every', type=int, default=7, help='days between samples')
-    ap.add_argument('--branch', default='dev/4.0.0', help='branch to walk')
+    ap.add_argument(
+        '--branch', default='HEAD', help="branch to walk; default: this checkout's own line"
+    )
     ap.add_argument('--json', default=None, help='also write the rows here')
     args = ap.parse_args(argv)
 

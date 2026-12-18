@@ -57,7 +57,7 @@ def test_the_redirection_is_undone_even_when_a_detector_raises_hard(monkeypatch,
 
 def test_sample_points_does_not_repeat_a_commit():
     """A quiet interval yields one point, not the same commit twice."""
-    points = rh.sample_points('2026-06-22', '2026-09-21', 7, 'dev/4.0.0')
+    points = rh.sample_points('2026-06-22', '2026-09-21', 7, 'HEAD')
     shas = [sha for _date, sha in points]
     assert len(shas) == len(set(shas)), f'repeated commits in the series: {shas}'
 
