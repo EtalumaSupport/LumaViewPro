@@ -269,9 +269,7 @@ class ProtocolPanel(Panel):
         tiling_config = session.tiling_config
         self.tiling.addItems(list(tiling_config.available))
         self.tiling.setCurrentText(tiling_config.default)
-        self.tiling.activated.connect(
-            lambda index: gui_logger.select('TILING', self.tiling.itemText(index))
-        )
+        self.tiling.activated.connect(self._tiling_picked)
         self.apply_tiling_button = _button(
             'Apply', 'Tile the steps not yet tiled', self._apply_tiling_pressed
         )
@@ -557,14 +555,15 @@ class ProtocolPanel(Panel):
     def _new(self) -> None:
         # The two authoring choices live only in this panel's widgets, so the
         # panel states them; the Session builds everything else.
-        tiling = self.tiling.currentText()
+        # No grid picked (a Mixed protocol shown): New is the Session's own default.
+        tiling = {'tiling': self.tiling.currentText()} if self.tiling.currentIndex() >= 0 else {}
         use_zstacking = self.use_zstack.isChecked()
         period_s, duration_s = self.protocol.period_s, self.protocol.duration_s
         built: list[Protocol] = []
 
         def _build() -> None:
             protocol = self.session.new_shown_protocol(
-                tiling=tiling, use_zstacking=use_zstacking, period_s=period_s, duration_s=duration_s
+                **tiling, use_zstacking=use_zstacking, period_s=period_s, duration_s=duration_s
             )
             built.append(protocol)
             gui_logger.protocol_action('NEW', f'steps={protocol.num_steps}')
@@ -609,8 +608,12 @@ class ProtocolPanel(Panel):
         """Draw ``protocol``, which the Session has just opened as the shown protocol."""
         self._kept_name = ''
         self.curr_step = 0 if protocol.num_steps > 0 else -1
-        # Tiling is baked into the steps; the picker shows the grid they carry.
-        self.tiling.setCurrentText(protocol.tiling or '')
+        # Tiling is baked into the steps; the picker shows the grid they carry,
+        # or no grid, its words the protocol's (Mixed), when they carry none it offers.
+        shown = self.tiling.findText(protocol.tiling or '')
+        if shown < 0:
+            self.tiling.setPlaceholderText(protocol.tiling or '')
+        self.tiling.setCurrentIndex(shown)
         self._steps_dirty = True
         self.redraw()
         self._ask_turret_slots(
@@ -834,6 +837,15 @@ class ProtocolPanel(Panel):
 
         self._edit('INSERT_STEP', _add, _after)
 
+    def _tiling_picked(self, index: int) -> None:
+        gui_logger.select('TILING', self.tiling.itemText(index))
+        self._draw_apply_tiling()
+
+    def _draw_apply_tiling(self) -> None:
+        # Apply sends the grid picked; with none picked it has nothing to send.
+        locked = self.session.controls_lock.controls_locked
+        self.apply_tiling_button.setEnabled(not locked and self.tiling.currentIndex() >= 0)
+
     def _apply_tiling_pressed(self) -> None:
         gui_logger.button('APPLY_TILING')
         protocol, tiling = self.protocol, self.tiling.currentText()
@@ -872,6 +884,7 @@ class ProtocolPanel(Panel):
         lock = self.session.controls_lock
         for widget in self._editing_widgets:
             widget.setEnabled(not lock.controls_locked)
+        self._draw_apply_tiling()
         self.runs.redraw()
         self._draw_labware()
         if self._in_flight:

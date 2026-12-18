@@ -251,6 +251,21 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         # A new protocol's name box is blank, under Kivy's hint.
         assert report['file_after_new'] == ''
 
+        # The tiling picker shows the grid a loaded protocol's steps carry; a Mixed
+        # protocol's steps carry none it offers, so it shows no grid, its words Mixed,
+        # and Apply has none to send. New then builds with the Session's own default,
+        # not the grid the last protocol carried.
+        after_tiled = report['picker_after_tiled']
+        assert after_tiled['index'] >= 0 and after_tiled['shown'] == after_tiled['grid']
+        assert after_tiled['apply_enabled']
+        assert report['mixed_tiling'] == 'Mixed'
+        assert report['picker_after_mixed'] == {
+            'index': -1,
+            'shown': 'Mixed',
+            'apply_enabled': False,
+        }
+        assert report['new_after_mixed'] == {'outcomes': [], 'tiling': '1x1'}
+
         # Nothing was refused but what the pass asked to be.
         assert sorted(titles) == sorted(
             ['No Channel Set to Acquire', 'Protocol Refused', 'No Such Step', PATH_REFUSED_TITLE]

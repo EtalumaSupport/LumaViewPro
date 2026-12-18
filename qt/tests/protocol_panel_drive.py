@@ -490,6 +490,38 @@ def main() -> None:
         report['table_rows_after_new'] = panel.steps_model.rowCount()
         pump_until(lambda: False, 0.5)
         page.grab().save(str(SHOTS / 'protocol_panel.png'))
+
+        # The tiling picker after a Load: a tiled protocol's grid, then a Mixed
+        # protocol's no grid at all, and New after it builds untouched by the last grid.
+        def picker() -> dict:
+            return {
+                'index': panel.tiling.currentIndex(),
+                'shown': panel.tiling.currentText() or panel.tiling.placeholderText(),
+                'apply_enabled': panel.apply_tiling_button.isEnabled(),
+            }
+
+        grid = next(label for label in session.tiling_config.available if label != '1x1')
+        tiled = session.new_protocol(tiling=grid)
+        tiled_path = session.save_protocol(tiled, INSTALLATION.live_folder / 'tiled.tsv')
+        panel.load(str(tiled_path), navigate=False)
+        pump_until(settled, 30)
+        report['picker_after_tiled'] = {**picker(), 'grid': grid}
+        mixed = session.new_protocol(tiling=grid)
+        # An untiled step at the live position, once the go-to before it has stopped.
+        pump_until(lambda: not session.scope.motion.is_any_axis_moving(), 30)
+        session.add_step(mixed)
+        report['mixed_tiling'] = mixed.tiling
+        mixed_path = session.save_protocol(mixed, INSTALLATION.live_folder / 'mixed.tsv')
+        panel.load(str(mixed_path), navigate=False)
+        pump_until(settled, 30)
+        report['picker_after_mixed'] = picker()
+        outcomes_before = len(report['outcomes'])
+        panel.new_button.click()
+        pump_until(settled, 60)
+        report['new_after_mixed'] = {
+            'outcomes': [o['title'] for o in report['outcomes'][outcomes_before:]],
+            'tiling': panel.protocol.tiling,
+        }
         panel.close_panel()
         scheduler.shutdown()
     print('PROTOCOL_PANEL_REPORT ' + json.dumps(report, default=str))
