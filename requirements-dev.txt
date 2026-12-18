@@ -333,6 +333,10 @@ pyserial==3.5
     #   -c requirements-build.txt
     #   -r requirements.in
     #   mpremote
+pyside6-essentials==6.12.1
+    # via
+    #   -c requirements-build.txt
+    #   -r requirements.in
 pytest==9.2.0
     # via
     #   -r requirements-dev.in
@@ -391,6 +395,11 @@ setuptools==84.2.1
     # via
     #   -c requirements-build.txt
     #   pyinstaller
+shiboken6==6.12.1
+    # via
+    #   -c requirements-build.txt
+    #   -r requirements.in
+    #   pyside6-essentials
 six==1.17.0
     # via rfc3339-validator
 sortedcontainers==2.4.0

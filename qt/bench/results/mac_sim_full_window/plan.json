@@ -1,0 +1,13 @@
+{
+  "started": "2026-12-03T03:05:10",
+  "cpu_count": 18,
+  "load_limit": 9.0,
+  "runs": [
+    {
+      "label": "qt_r1",
+      "load_before": 2.38,
+      "returncode": 0,
+      "redone": false
+    }
+  ]
+}

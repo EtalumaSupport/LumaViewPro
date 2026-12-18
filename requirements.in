@@ -69,3 +69,11 @@ starlette>=1.7.0
 pyusb>=1.3.1
 libusb1>=3.4.0
 libusb-package>=1.0.30.0; sys_platform == "darwin" or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
+
+# The Qt window (lumaviewpro_qt.py, qt/): Qt for Python's essential modules,
+# which hold every one qt/ imports (QtCore, QtGui, QtWidgets, QtOpenGL,
+# QtOpenGLWidgets, QtTest); the full PySide6 adds the add-ons, WebEngine and
+# PDF among them, which nothing here uses. shiboken6 comes with it and is
+# named beside it because qt/ imports it directly.
+PySide6-Essentials>=6.12.1
+shiboken6>=6.12.1

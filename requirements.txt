@@ -130,6 +130,8 @@ pyserial==3.5
     # via
     #   -r requirements.in
     #   mpremote
+pyside6-essentials==6.12.1
+    # via -r requirements.in
 python-dateutil==4.0.0
     # via
     #   matplotlib
@@ -150,6 +152,10 @@ scipy==1.18.1
     # via
     #   -r requirements.in
     #   scikit-image
+shiboken6==6.12.1
+    # via
+    #   -r requirements.in
+    #   pyside6-essentials
 starlette==1.10.0
     # via
     #   -r requirements.in

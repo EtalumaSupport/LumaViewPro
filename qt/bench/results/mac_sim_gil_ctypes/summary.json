@@ -1,0 +1,177 @@
+{
+  "GIL wake-up late p50 (ms)": {
+    "qt": [
+      1.01,
+      1.01,
+      1.01
+    ]
+  },
+  "GIL wake-up late p95 (ms)": {
+    "qt": [
+      1.029,
+      1.047,
+      1.028
+    ]
+  },
+  "GIL wake-up late p99 (ms)": {
+    "qt": [
+      1.253,
+      5.2,
+      1.192
+    ]
+  },
+  "GIL wake-up late max (ms)": {
+    "qt": [
+      9.232,
+      65.594,
+      4.573
+    ]
+  },
+  "GIL wake-ups late > 2 ms (count in window)": {
+    "qt": [
+      59,
+      255,
+      6
+    ]
+  },
+  "GIL wake-ups late > 5 ms (count in window)": {
+    "qt": [
+      6,
+      197,
+      0
+    ]
+  },
+  "Camera fps (probe)": {
+    "qt": [
+      40.0,
+      39.75,
+      40.0
+    ]
+  },
+  "Displayed fps (new-frame swaps)": {
+    "qt": [
+      40.0,
+      39.65,
+      40.02
+    ]
+  },
+  "Frame-to-screen p50 (ms)": {
+    "qt": [
+      12.146,
+      15.431,
+      13.461
+    ]
+  },
+  "Frame-to-screen p95 (ms)": {
+    "qt": [
+      15.641,
+      26.864,
+      18.552
+    ]
+  },
+  "Frame-to-screen p99 (ms)": {
+    "qt": [
+      17.009,
+      58.121,
+      26.412
+    ]
+  },
+  "Frame-to-screen max (ms)": {
+    "qt": [
+      21.941,
+      71.655,
+      36.156
+    ]
+  },
+  "Shown-frame interval p95 (ms)": {
+    "qt": [
+      33.257,
+      35.249,
+      34.733
+    ]
+  },
+  "Input post-to-handler p50 (ms)": {
+    "qt": [
+      0.067,
+      0.124,
+      0.088
+    ]
+  },
+  "Input post-to-handler p95 (ms)": {
+    "qt": [
+      3.59,
+      7.423,
+      5.258
+    ]
+  },
+  "Input post-to-handler p99 (ms)": {
+    "qt": [
+      5.452,
+      20.058,
+      8.618
+    ]
+  },
+  "Input post-to-handler max (ms)": {
+    "qt": [
+      7.074,
+      39.562,
+      19.302
+    ]
+  },
+  "CPU mean (% of one core)": {
+    "qt": [
+      25.08,
+      34.893,
+      30.402
+    ]
+  },
+  "RSS median (MB)": {
+    "qt": [
+      597.6,
+      597.5,
+      599.3
+    ]
+  },
+  "Start: session created (s)": {
+    "qt": [
+      4.403,
+      4.442,
+      4.376
+    ]
+  },
+  "Start: first frame heard (s)": {
+    "qt": [
+      4.679,
+      4.74,
+      4.66
+    ]
+  },
+  "Start: first frame drawn (s)": {
+    "qt": [
+      4.684,
+      4.745,
+      4.665
+    ]
+  },
+  "Start: start finished (s)": {
+    "qt": [
+      10.517,
+      10.603,
+      10.479
+    ]
+  },
+  "Load average 1 min, median in window": {
+    "qt": [
+      3.015,
+      3.15,
+      3.462
+    ]
+  },
+  "The GUI's own display fps (median)": {
+    "qt": [
+      40.0,
+      40.0,
+      40.0
+    ]
+  }
+}

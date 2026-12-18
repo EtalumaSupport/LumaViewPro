@@ -1,0 +1,103 @@
+{
+  "started": "2026-12-03T01:46:28",
+  "cpu_count": 18,
+  "load_limit": 9.0,
+  "runs": [
+    {
+      "label": "bare_r1",
+      "load_before": 2.41,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "qt_r1",
+      "load_before": 2.56,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "kivy30_r1",
+      "load_before": 2.2,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "qtsmall_r1",
+      "load_before": 1.94,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "kivymax_r1",
+      "load_before": 1.3,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "headless_r1",
+      "load_before": 2.06,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "headless_r2",
+      "load_before": 1.04,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "kivymax_r2",
+      "load_before": 1.3,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "qtsmall_r2",
+      "load_before": 2.25,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "kivy30_r2",
+      "load_before": 2.63,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "qt_r2",
+      "load_before": 2.71,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "qt_r3",
+      "load_before": 2.13,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "kivy30_r3",
+      "load_before": 1.68,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "qtsmall_r3",
+      "load_before": 2.04,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "kivymax_r3",
+      "load_before": 1.51,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "headless_r3",
+      "load_before": 1.47,
+      "returncode": 0,
+      "redone": false
+    }
+  ]
+}

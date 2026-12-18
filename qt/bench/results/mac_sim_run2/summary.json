@@ -1,0 +1,752 @@
+{
+  "GIL wake-up late p50 (ms)": {
+    "qt": [
+      1.012,
+      1.012,
+      1.014
+    ],
+    "qtnoframes": [
+      1.008,
+      1.008,
+      1.007
+    ],
+    "kivy30": [
+      1.019,
+      1.016,
+      1.016
+    ],
+    "kivymax": [
+      1.02,
+      1.018,
+      1.018
+    ],
+    "headless": [
+      1.008,
+      1.007,
+      1.008
+    ],
+    "bare": [
+      1.007
+    ]
+  },
+  "GIL wake-up late p95 (ms)": {
+    "qt": [
+      6.514,
+      5.373,
+      6.63
+    ],
+    "qtnoframes": [
+      1.039,
+      1.031,
+      1.025
+    ],
+    "kivy30": [
+      4.599,
+      4.795,
+      4.812
+    ],
+    "kivymax": [
+      3.922,
+      3.961,
+      3.989
+    ],
+    "headless": [
+      1.037,
+      1.019,
+      1.025
+    ],
+    "bare": [
+      1.031
+    ]
+  },
+  "GIL wake-up late p99 (ms)": {
+    "qt": [
+      7.995,
+      7.304,
+      8.143
+    ],
+    "qtnoframes": [
+      1.13,
+      1.142,
+      1.116
+    ],
+    "kivy30": [
+      6.347,
+      6.618,
+      6.621
+    ],
+    "kivymax": [
+      4.762,
+      4.85,
+      4.886
+    ],
+    "headless": [
+      1.055,
+      1.051,
+      1.055
+    ],
+    "bare": [
+      1.043
+    ]
+  },
+  "GIL wake-up late max (ms)": {
+    "qt": [
+      15.492,
+      9.062,
+      9.157
+    ],
+    "qtnoframes": [
+      16.16,
+      13.703,
+      2.299
+    ],
+    "kivy30": [
+      11.186,
+      9.358,
+      9.299
+    ],
+    "kivymax": [
+      6.259,
+      6.694,
+      6.895
+    ],
+    "headless": [
+      2.144,
+      3.884,
+      9.163
+    ],
+    "bare": [
+      1.886
+    ]
+  },
+  "GIL wake-ups late > 2 ms (count in window)": {
+    "qt": [
+      2391,
+      2392,
+      2394
+    ],
+    "qtnoframes": [
+      2,
+      1,
+      1
+    ],
+    "kivy30": [
+      1749,
+      1774,
+      1790
+    ],
+    "kivymax": [
+      2303,
+      2350,
+      2311
+    ],
+    "headless": [
+      1,
+      1,
+      5
+    ],
+    "bare": [
+      0
+    ]
+  },
+  "GIL wake-ups late > 5 ms (count in window)": {
+    "qt": [
+      1779,
+      1086,
+      1927
+    ],
+    "qtnoframes": [
+      1,
+      1,
+      0
+    ],
+    "kivy30": [
+      709,
+      815,
+      809
+    ],
+    "kivymax": [
+      95,
+      114,
+      147
+    ],
+    "headless": [
+      0,
+      0,
+      3
+    ],
+    "bare": [
+      0
+    ]
+  },
+  "Camera fps (probe)": {
+    "qt": [
+      40.0,
+      40.02,
+      40.02
+    ],
+    "qtnoframes": [
+      40.0,
+      40.0,
+      40.0
+    ],
+    "kivy30": [
+      40.0,
+      40.0,
+      40.0
+    ],
+    "kivymax": [
+      40.0,
+      40.0,
+      40.0
+    ],
+    "headless": [
+      40.0,
+      40.0,
+      40.02
+    ],
+    "bare": [
+      0.0
+    ]
+  },
+  "Displayed fps (new-frame swaps)": {
+    "qt": [
+      40.0,
+      40.0,
+      40.0
+    ],
+    "qtnoframes": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "kivy30": [
+      25.07,
+      25.22,
+      25.22
+    ],
+    "kivymax": [
+      39.67,
+      39.58,
+      39.55
+    ],
+    "headless": [
+      null,
+      null,
+      null
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "Frame-to-screen p50 (ms)": {
+    "qt": [
+      16.963,
+      15.102,
+      17.272
+    ],
+    "qtnoframes": [
+      null,
+      null,
+      null
+    ],
+    "kivy30": [
+      40.253,
+      40.382,
+      39.975
+    ],
+    "kivymax": [
+      28.666,
+      28.685,
+      29.136
+    ],
+    "headless": [
+      null,
+      null,
+      null
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "Frame-to-screen p95 (ms)": {
+    "qt": [
+      25.839,
+      19.149,
+      19.356
+    ],
+    "qtnoframes": [
+      null,
+      null,
+      null
+    ],
+    "kivy30": [
+      57.1,
+      57.151,
+      56.971
+    ],
+    "kivymax": [
+      37.2,
+      37.306,
+      37.206
+    ],
+    "headless": [
+      null,
+      null,
+      null
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "Frame-to-screen p99 (ms)": {
+    "qt": [
+      32.669,
+      28.045,
+      23.942
+    ],
+    "qtnoframes": [
+      null,
+      null,
+      null
+    ],
+    "kivy30": [
+      63.868,
+      63.388,
+      63.248
+    ],
+    "kivymax": [
+      39.04,
+      39.277,
+      39.487
+    ],
+    "headless": [
+      null,
+      null,
+      null
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "Frame-to-screen max (ms)": {
+    "qt": [
+      36.394,
+      35.06,
+      29.042
+    ],
+    "qtnoframes": [
+      null,
+      null,
+      null
+    ],
+    "kivy30": [
+      69.519,
+      68.715,
+      68.577
+    ],
+    "kivymax": [
+      42.838,
+      43.935,
+      45.377
+    ],
+    "headless": [
+      null,
+      null,
+      null
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "Shown-frame interval p95 (ms)": {
+    "qt": [
+      35.609,
+      34.596,
+      33.598
+    ],
+    "qtnoframes": [
+      null,
+      null,
+      null
+    ],
+    "kivy30": [
+      54.294,
+      54.724,
+      54.475
+    ],
+    "kivymax": [
+      38.65,
+      38.684,
+      38.869
+    ],
+    "headless": [
+      null,
+      null,
+      null
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "Input post-to-handler p50 (ms)": {
+    "qt": [
+      0.124,
+      0.126,
+      0.143
+    ],
+    "qtnoframes": [
+      0.082,
+      0.094,
+      0.091
+    ],
+    "kivy30": [
+      9.51,
+      9.399,
+      9.597
+    ],
+    "kivymax": [
+      8.265,
+      8.468,
+      8.197
+    ],
+    "headless": [
+      null,
+      null,
+      null
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "Input post-to-handler p95 (ms)": {
+    "qt": [
+      4.455,
+      2.086,
+      2.453
+    ],
+    "qtnoframes": [
+      0.435,
+      0.505,
+      0.421
+    ],
+    "kivy30": [
+      15.786,
+      15.441,
+      15.945
+    ],
+    "kivymax": [
+      14.249,
+      14.775,
+      14.446
+    ],
+    "headless": [
+      null,
+      null,
+      null
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "Input post-to-handler p99 (ms)": {
+    "qt": [
+      10.459,
+      6.76,
+      9.044
+    ],
+    "qtnoframes": [
+      4.115,
+      4.992,
+      3.087
+    ],
+    "kivy30": [
+      19.566,
+      19.202,
+      19.752
+    ],
+    "kivymax": [
+      18.127,
+      18.257,
+      17.96
+    ],
+    "headless": [
+      null,
+      null,
+      null
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "Input post-to-handler max (ms)": {
+    "qt": [
+      17.774,
+      19.928,
+      14.603
+    ],
+    "qtnoframes": [
+      6.782,
+      6.958,
+      6.461
+    ],
+    "kivy30": [
+      20.636,
+      23.246,
+      20.697
+    ],
+    "kivymax": [
+      19.48,
+      21.363,
+      19.14
+    ],
+    "headless": [
+      null,
+      null,
+      null
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "CPU mean (% of one core)": {
+    "qt": [
+      47.287,
+      41.282,
+      47.848
+    ],
+    "qtnoframes": [
+      12.677,
+      13.308,
+      11.832
+    ],
+    "kivy30": [
+      42.648,
+      42.7,
+      43.155
+    ],
+    "kivymax": [
+      47.12,
+      47.057,
+      46.945
+    ],
+    "headless": [
+      9.262,
+      7.852,
+      9.017
+    ],
+    "bare": [
+      0.475
+    ]
+  },
+  "RSS median (MB)": {
+    "qt": [
+      578.4,
+      579.8,
+      577.8
+    ],
+    "qtnoframes": [
+      582.8,
+      584.6,
+      582.0
+    ],
+    "kivy30": [
+      653.0,
+      658.3,
+      655.1
+    ],
+    "kivymax": [
+      657.0,
+      657.4,
+      655.1
+    ],
+    "headless": [
+      281.6,
+      281.3,
+      282.0
+    ],
+    "bare": [
+      24.8
+    ]
+  },
+  "Start: session created (s)": {
+    "qt": [
+      4.404,
+      4.356,
+      4.379
+    ],
+    "qtnoframes": [
+      4.388,
+      4.387,
+      4.361
+    ],
+    "kivy30": [
+      4.657,
+      4.651,
+      4.677
+    ],
+    "kivymax": [
+      5.059,
+      4.688,
+      4.658
+    ],
+    "headless": [
+      4.065,
+      4.058,
+      4.076
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "Start: first frame heard (s)": {
+    "qt": [
+      4.726,
+      4.671,
+      4.699
+    ],
+    "qtnoframes": [
+      4.705,
+      4.701,
+      4.68
+    ],
+    "kivy30": [
+      5.291,
+      5.284,
+      5.291
+    ],
+    "kivymax": [
+      5.694,
+      5.324,
+      5.285
+    ],
+    "headless": [
+      4.233,
+      4.234,
+      4.25
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "Start: first frame drawn (s)": {
+    "qt": [
+      4.73,
+      4.675,
+      4.703
+    ],
+    "qtnoframes": [
+      4.709,
+      4.705,
+      4.685
+    ],
+    "kivy30": [
+      5.315,
+      5.334,
+      5.314
+    ],
+    "kivymax": [
+      5.723,
+      5.348,
+      5.315
+    ],
+    "headless": [
+      null,
+      null,
+      null
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "Start: start finished (s)": {
+    "qt": [
+      10.642,
+      10.584,
+      10.626
+    ],
+    "qtnoframes": [
+      10.609,
+      10.645,
+      10.547
+    ],
+    "kivy30": [
+      11.001,
+      10.928,
+      10.997
+    ],
+    "kivymax": [
+      11.458,
+      11.041,
+      10.962
+    ],
+    "headless": [
+      10.009,
+      10.015,
+      10.052
+    ],
+    "bare": [
+      null
+    ]
+  },
+  "Load average 1 min, median in window": {
+    "qt": [
+      1.833,
+      2.624,
+      3.372
+    ],
+    "qtnoframes": [
+      1.463,
+      2.023,
+      2.476
+    ],
+    "kivy30": [
+      1.327,
+      1.986,
+      2.032
+    ],
+    "kivymax": [
+      1.509,
+      2.451,
+      2.417
+    ],
+    "headless": [
+      1.01,
+      1.579,
+      1.8
+    ],
+    "bare": [
+      0.628
+    ]
+  },
+  "The GUI's own display fps (median)": {
+    "qt": [
+      40.0,
+      40.0,
+      40.0
+    ],
+    "qtnoframes": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "kivy30": [
+      25.0,
+      25.0,
+      25.0
+    ],
+    "kivymax": [
+      40.0,
+      40.0,
+      40.0
+    ],
+    "headless": [
+      null,
+      null,
+      null
+    ],
+    "bare": [
+      null
+    ]
+  }
+}

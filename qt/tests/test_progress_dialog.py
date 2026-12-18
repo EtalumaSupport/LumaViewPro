@@ -1,0 +1,128 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The window's progress popup: its one button says Close, and Escape is that Close.
+
+Pins ``qt.progress_dialog.ProgressDialog``: the button only takes the popup
+off the screen while the work runs on, so it reads Close, not Cancel; Escape
+closes it the same way, as in any desktop app; a close event still leaves
+it on the screen. A Close is recorded as the popup's response, ``CANCEL``,
+the word Kivy's record keeps. A plain window with a box layer holds the
+popup, as the main window does, and the records are read from
+``gui_logger``.
+"""
+
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel, QProgressBar, QPushButton, QWidget
+
+from _lumascope.modules import gui_logger
+from qt import modality
+from qt.progress_dialog import ProgressDialog
+
+
+def _records(monkeypatch) -> list[tuple[str, ...]]:
+    records: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        gui_logger, 'popup_response', lambda title, response: records.append((title, response))
+    )
+    monkeypatch.setattr(
+        gui_logger, 'dialog_closed', lambda title: records.append(('closed', title))
+    )
+    return records
+
+
+def test_the_progress_popup_is_closed_by_its_close_button_and_by_escape(monkeypatch):
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    records = _records(monkeypatch)
+    window = QWidget()
+    window.resize(1000, 800)
+    modality.box_layer(window)
+    window.show()
+    try:
+        popup = ProgressDialog(window, 'Enhance', 'Enhancing...')
+        app.processEvents()
+        assert modality.holds(popup)
+        assert [b.text() for b in popup.findChildren(QPushButton)] == ['Close']
+        # A close event is still refused: only Close and Escape take it away.
+        popup.close()
+        app.processEvents()
+        assert popup.isVisible()
+        popup.findChild(QPushButton).click()
+        app.processEvents()
+        assert not popup.isVisible()
+        assert records == [('Enhance', 'CANCEL'), ('closed', 'Enhance')]
+
+        records.clear()
+        popup = ProgressDialog(window, 'Stitch', 'Stitching...')
+        app.processEvents()
+        QTest.keyClick(popup, Qt.Key.Key_Escape)
+        app.processEvents()
+        assert not popup.isVisible()
+        assert records == [('Stitch', 'CANCEL'), ('closed', 'Stitch')]
+    finally:
+        window.deleteLater()
+        app.processEvents()
+
+
+# Prose that wraps at the popup's width, and a Windows path wider than its
+# line, which has nowhere to wrap.
+_PROSE = 'The cell count found 42 objects across the images in the folder. ' * 4
+_PATH = (
+    'C:\\Users\\researcher\\Documents\\LumaViewPro\\ProtocolData\\'
+    'Confluence_96well_plate_B_run42_with_a_long_experiment_name\\stitched_composite_images'
+)
+
+
+def test_the_progress_popup_is_as_tall_as_its_words_at_its_share_of_the_window():
+    """Pins ``ProgressDialog``'s size: 60% of the main window wide, as Kivy's, as tall as its words.
+
+    Its bar and Close stand at the heights Qt draws them, never a share of
+    the window's height; wrapped prose gets exactly its lines' height, the
+    case that tells a height read at the popup's width from one read at its
+    preferred width (``adjustSize``'s); shorter words shrink it about its
+    centre; a word that cannot wrap widens it to show the word whole, and
+    the popup is its share again once the word goes.
+    """
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    window = QWidget()
+    window.resize(1512, 860)
+    modality.box_layer(window)
+    window.show()
+    popup = ProgressDialog(window, 'Generating Support Report...', 'Collecting logs')
+    try:
+        app.processEvents()
+        share = round(1512 * 0.6)
+        words, bar = popup.findChild(QLabel), popup.findChild(QProgressBar)
+        close = popup.findChild(QPushButton)
+        one_line = popup.height()
+        assert popup.width() == share
+        assert bar.height() == bar.sizeHint().height()
+        assert close.height() == close.sizeHint().height()
+
+        def needed() -> int:
+            return words.heightForWidth(words.width())
+
+        popup.show_outcome(_PROSE)
+        app.processEvents()
+        assert needed() > words.fontMetrics().lineSpacing()
+        assert words.height() == needed()
+        assert popup.width() == share
+        centre = popup.geometry().center()
+
+        popup.say('Collecting logs')
+        app.processEvents()
+        assert popup.height() == one_line
+        assert abs(popup.geometry().center().y() - centre.y()) <= 1
+
+        popup.say(_PATH)
+        app.processEvents()
+        assert popup.width() > share
+        assert words.width() >= words.minimumSizeHint().width()
+
+        popup.say('Collecting logs')
+        app.processEvents()
+        assert popup.width() == share
+    finally:
+        # An open popup holds the whole application, so a test after this one would be pressed behind it.
+        popup.dismiss()
+        window.deleteLater()
+        app.processEvents()

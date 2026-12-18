@@ -1,0 +1,7 @@
+# Screenshots the drives and tests write.
+_shots/
+# Benchmark batches keep only their plan and summary; the per-run samples,
+# logs and output stay local.
+bench/results/*/*
+!bench/results/*/plan.json
+!bench/results/*/summary.json

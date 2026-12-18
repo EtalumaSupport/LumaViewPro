@@ -1,0 +1,43 @@
+{
+  "started": "2026-12-03T02:15:36",
+  "cpu_count": 18,
+  "load_limit": 9.0,
+  "runs": [
+    {
+      "label": "qtnoframes_r1",
+      "load_before": 1.6,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "qt_r1",
+      "load_before": 3.41,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "qt_r2",
+      "load_before": 2.79,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "qtnoframes_r2",
+      "load_before": 1.94,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "qtnoframes_r3",
+      "load_before": 0.95,
+      "returncode": 0,
+      "redone": false
+    },
+    {
+      "label": "qt_r3",
+      "load_before": 1.48,
+      "returncode": 0,
+      "redone": false
+    }
+  ]
+}

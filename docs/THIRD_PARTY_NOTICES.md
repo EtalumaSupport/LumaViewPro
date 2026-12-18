@@ -105,6 +105,16 @@ The REST server's interactive reference (`/docs`) is served from files kept in t
 
 Its NOTICE: "swagger-ui. Copyright 2020-2021 SmartBear Software Inc." The bundle carries the components its build compiled in, each under the license its own notice names: MIT (React and others), BSD-3-Clause (ieee754), and Apache-2.0 for DOMPurify, which is dual-licensed with MPL-2.0; their notices are in `docs/licenses/LICENSE.swagger-ui-bundle.txt`.
 
+## Bundled fonts (not pip-installed)
+
+The Qt window draws its side panels in the face Kivy draws in, kept in the source at `data/fonts/`, the copy Kivy 2.3.1 ships, unmodified:
+
+| Font | Version | License | Upstream | Files |
+|---|---|---|---|---|
+| Roboto Regular | 2.001101 | Apache-2.0 | https://github.com/googlefonts/roboto | `Roboto-Regular.ttf` |
+
+Its notice: "Copyright 2011 Google Inc. All Rights Reserved."
+
 ## Bundled binaries (not pip-installed)
 
 These ship inside the application folder after PyInstaller builds the Windows installer:

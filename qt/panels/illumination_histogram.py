@@ -1,0 +1,84 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The shown channel's histogram: the newest frame's 8-bit values in bars, drawn twice a second.
+
+The counts are the API's (``scope.imaging.histogram``), the one binning
+every window draws, so Kivy's, this window's and a customer's bars agree;
+the heights, linear or log, and the drawing are this window's. No frame is
+read while a run holds the scope or while the histogram is not on screen;
+with no frame the bars are taken off, since bars left from an earlier frame
+would describe one no longer shown. While the live picture is frozen nothing is read, and the
+bars stay those of the frame frozen on, as Kivy's.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import numpy as np
+from PySide6.QtCore import QRectF, QSize
+from PySide6.QtGui import QColor, QPainter, QPaintEvent
+from PySide6.QtWidgets import QWidget
+
+if TYPE_CHECKING:
+    from _lumascope.modules.scope_session import ScopeSession
+    from qt.live_view import LiveView
+
+
+class Histogram(QWidget):
+    """Bars of the newest frame's values, in the shown channel's color, linear or log."""
+
+    def __init__(
+        self, session: ScopeSession, live_view: LiveView, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self._session = session
+        self._live_view = live_view
+        self._heights: np.ndarray | None = None
+        self._color = QColor(200, 200, 200)
+        self.logarithmic = False
+        self.setMinimumHeight(70)
+
+    def sizeHint(self) -> QSize:
+        return QSize(240, 80)
+
+    def blank(self) -> None:
+        """Take the bars off."""
+        if self._heights is not None:
+            self._heights = None
+            self.update()
+
+    def refresh(self, color: tuple[float, float, float]) -> None:
+        """Bin the newest buffered frame and draw it, if the picture is live, the histogram on screen and no run holds the scope."""
+        if self._live_view.frozen:
+            return
+        if not self.isVisible():
+            return
+        if self._session.controls_lock.run_named is not None:
+            self.blank()
+            return
+        histogram = self._session.scope.imaging.histogram
+        if histogram is None:
+            self.blank()
+            return
+        counts = np.asarray(histogram.counts)
+        heights = np.log(counts + 1.0) if self.logarithmic else counts.astype(np.float64)
+        top = heights.max()
+        if top <= 0:
+            self.blank()
+            return
+        self._heights = heights / top
+        self._color = QColor.fromRgbF(*color)
+        self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(24, 24, 24))
+        if self._heights is not None:
+            color = QColor(self._color)
+            color.setAlphaF(0.8)
+            width = self.width() / len(self._heights)
+            height = self.height()
+            for index, share in enumerate(self._heights):
+                bar = share * height
+                painter.fillRect(QRectF(index * width, height - bar, width, bar), color)
+        painter.end()

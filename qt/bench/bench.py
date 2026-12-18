@@ -1,0 +1,359 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Run the GUI benchmark: each condition several times, alternated, each in an installation of its own.
+
+    python -m qt.bench.bench --rounds=3 --seconds=60
+
+from the checkout's root. The conditions:
+
+- ``qt``: the Qt window (``lumaviewpro_qt.py``), maximized once started so
+  it draws about the area the Kivy window's full screen does; its live view
+  draws every frame the camera delivers (it reads no display cap).
+- ``qtsmall``: the Qt window at the size it opens at.
+- ``qtnoframes``: a diagnosis, not a GUI condition: the maximized Qt window
+  with its live view told no frames, so the window's cost without the
+  per-frame upload and paint shows.
+- ``kivy30``: the Kivy window at the shipped display cap, ``live_view_fps`` 30.
+- ``kivymax``: the Kivy window uncapped, ``live_view_fps`` 0 (Max).
+- ``headless``: the same session with no window, the floor both GUIs add to.
+- ``bare``: the probe alone, once, the OS's timer slack.
+
+Each run is a fresh installation (``qt.testing.make_installation``, plus the
+Kivy window's files), on the simulated scope the template names, the shown
+channel (BF) lit by the window's own light button. A run starts only when the
+machine's one-minute load average is under ``--load-limit``; a run whose
+median load during its window was over it is run again once, and the table
+says so. Each run's figures, its raw samples, any errors log and a picture of
+the window are written under ``qt/bench/results/<stamp>/``; ``aggregate``
+reads that folder.
+
+``--real`` measures a real scope instead (no ``--simulate``): the installation
+is this checkout itself, so its ``data/current.json`` names the scope; each
+condition's settings are written into that file for its run, and the file is
+put back as it was when the bench ends (see ``README.md``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import time
+
+import psutil
+
+from qt.bench.probe import SETTLE_S
+from qt.testing import REPO, Installation, make_installation
+
+RESULTS = REPO / 'qt' / 'bench' / 'results'
+SHOTS = REPO / 'qt' / '_shots'
+
+# What the Kivy window needs beside what make_installation links: its own
+# package and the files the launch reads, as the simulator recipe links them.
+_KIVY_LINKED = ('ui', 'tools', 'scripts', 'firmware', 'docs', 'tests', 'requirements-dev.txt')
+_KIVY_COPIED = ('lumaviewpro.py',)
+
+CONDITIONS = {
+    'qt': {'target': 'qt', 'settings': {}, 'probe': ['--maximize']},
+    'qtsmall': {'target': 'qt', 'settings': {}},
+    'qtnoframes': {'target': 'qt', 'settings': {}, 'probe': ['--maximize', '--frames-off']},
+    'kivy30': {'target': 'kivy', 'settings': {'live_view_fps': 30}},
+    'kivymax': {'target': 'kivy', 'settings': {'live_view_fps': 0}},
+    'headless': {'target': 'headless', 'settings': {}},
+    'bare': {'target': 'bare', 'settings': {}},
+}
+# Seconds past the window's end before the host closes itself, so the
+# picture and the close are never inside the measured window.
+_CLOSE_AFTER_S = 3.0
+# py-spy's rate, W3c's.
+PY_SPY_RATE_HZ = 100
+
+
+def _installation(condition: str) -> Installation:
+    installation = make_installation(prefix=f'lvp_bench_{condition}_')
+    for name in _KIVY_LINKED:
+        if (REPO / name).exists():
+            (installation.root / name).symlink_to(REPO / name)
+    for name in _KIVY_COPIED:
+        shutil.copy2(REPO / name, installation.root / name)
+    settings_path = installation.root / 'data' / 'settings.json'
+    settings = json.loads(settings_path.read_text(encoding='utf-8'))
+    settings.update(CONDITIONS[condition]['settings'])
+    settings_path.write_text(json.dumps(settings, indent=2), encoding='utf-8')
+    return installation
+
+
+def _qt_tree() -> dict:
+    """The Qt window's code as the run found it: its panels and a digest of its files.
+
+    Other work changes the Qt window between runs; two runs with one digest
+    ran the same window.
+    """
+    digest = hashlib.sha256()
+    for path in sorted((REPO / 'qt').rglob('*.py')):
+        if 'bench' in path.parts or 'tests' in path.parts:
+            continue
+        digest.update(path.relative_to(REPO).as_posix().encode())
+        digest.update(path.read_bytes())
+    registry = (REPO / 'qt' / 'panels' / 'registry.py').read_text(encoding='utf-8')
+    panels = [
+        line.strip().strip("',")
+        for line in registry.splitlines()
+        if line.strip().startswith("'qt.panels.")
+    ]
+    return {'sha256': digest.hexdigest()[:12], 'panels': panels}
+
+
+def _set_live_settings(values: dict) -> None:
+    """Put a condition's settings into this checkout's live settings, for a real-scope run."""
+    path = REPO / 'data' / 'current.json'
+    settings = json.loads(path.read_text(encoding='utf-8'))
+    settings.update(values)
+    path.write_text(json.dumps(settings, indent=2), encoding='utf-8')
+
+
+def _host_flags(
+    condition: str, root: pathlib.Path, seconds: float, shot: pathlib.Path, real: bool
+) -> list[str]:
+    target = CONDITIONS[condition]['target']
+    simulate = [] if real else ['--simulate']
+    close_after = SETTLE_S + seconds + _CLOSE_AFTER_S
+    if target == 'qt':
+        return [
+            *simulate,
+            '--no-engineering',
+            '--light',
+            f'--quit-after={close_after:g}',
+            f'--screenshot={shot}',
+        ]
+    if target == 'kivy':
+        walk = root / 'bench_walk.json'
+        walk.write_text(
+            json.dumps(
+                [
+                    {
+                        'do': 'press',
+                        'path': 'ChannelDrawer[channel=BF]/control/enable_led_btn',
+                        'settle_s': close_after,
+                        'note': 'the shown channel lit, as the Qt window lights it; the window is measured meanwhile',
+                    },
+                    {'do': 'shot', 'name': shot.stem},
+                    {'do': 'quit'},
+                ]
+            ),
+            encoding='utf-8',
+        )
+        return [*simulate, '--no-engineering', f'--walk={walk}']
+    return simulate
+
+
+def _wait_for_quiet(limit: float, most_s: float) -> float:
+    """Wait until the one-minute load average is under ``limit``, at most ``most_s``; the load then."""
+    deadline = time.monotonic() + most_s
+    load = psutil.getloadavg()[0]
+    while load >= limit and time.monotonic() < deadline:
+        print(f'  load {load:.1f} >= {limit:g}, waiting', flush=True)
+        time.sleep(15)
+        load = psutil.getloadavg()[0]
+    return load
+
+
+def _sample_the_window(
+    py_spy: str, host: subprocess.Popen, out: pathlib.Path, sample: pathlib.Path, seconds: float
+) -> None:
+    """Run ``py-spy record --gil --native`` on the host over the probe's window, as W3c ran it.
+
+    The probe marks the window's opening with ``<out>.open``; the sampler
+    starts then and runs for the window's length. py-spy pauses the process
+    for each sample, so a sampled run's latency figures are perturbed; it
+    is a run of its own, never one of the latency runs.
+    """
+    opened = out.with_suffix('.open')
+    while not opened.exists():
+        if host.poll() is not None:
+            return
+        time.sleep(0.1)
+    subprocess.run(
+        [
+            py_spy,
+            'record',
+            '--gil',
+            '--native',
+            '--rate',
+            str(PY_SPY_RATE_HZ),
+            '--duration',
+            f'{seconds:g}',
+            '--format',
+            'raw',
+            '--pid',
+            str(host.pid),
+            '--output',
+            str(sample),
+        ],
+        check=False,
+    )
+
+
+def run_one(
+    condition: str,
+    label: str,
+    out_dir: pathlib.Path,
+    seconds: float,
+    real: bool,
+    py_spy: str | None = None,
+) -> dict:
+    if real:
+        installation = Installation(REPO)
+        _set_live_settings(CONDITIONS[condition]['settings'])
+    else:
+        installation = _installation(condition)
+    root = installation.root
+    out = out_dir / f'{label}.json'
+    shot = (
+        (SHOTS / f'bench_{label}.png')
+        if CONDITIONS[condition]['target'] == 'qt'
+        else (root / f'bench_{label}.png')
+    )
+    flags = _host_flags(condition, root, seconds, shot, real)
+    command = [
+        sys.executable,
+        '-m',
+        'qt.bench.run_target',
+        f'--target={CONDITIONS[condition]["target"]}',
+        f'--seconds={seconds:g}',
+        f'--out={out}',
+        *CONDITIONS[condition].get('probe', []),
+        '--',
+        *flags,
+    ]
+    qt_tree = _qt_tree()
+    environment = dict(os.environ)
+    environment.pop('PYTHONPATH', None)
+    began = time.monotonic()
+    stdout_path = out_dir / f'{label}.stdout.txt'
+    with stdout_path.open('w', encoding='utf-8') as stdout:
+        host = subprocess.Popen(
+            command, cwd=root, env=environment, stdout=stdout, stderr=subprocess.STDOUT
+        )
+        if py_spy is not None:
+            _sample_the_window(py_spy, host, out, out_dir / f'{label}.pyspy.txt', seconds)
+        returncode = host.wait(timeout=seconds + 300)
+    wall = time.monotonic() - began
+    errors = installation.errors_log()
+    if errors:
+        (out_dir / f'{label}.errors.log').write_text(errors, encoding='utf-8')
+    if real:
+        (root / 'bench_walk.json').unlink(missing_ok=True)
+        if shot.parent == root and shot.exists():
+            shutil.move(shot, SHOTS / shot.name)
+    else:
+        if shot.parent == root and shot.exists():
+            shutil.copy2(shot, SHOTS / shot.name)
+        if installation.log_dir.is_dir():
+            shutil.copytree(installation.log_dir, out_dir / f'{label}_logs', dirs_exist_ok=True)
+        installation.remove()
+    out.with_suffix('.open').unlink(missing_ok=True)
+    figures = json.loads(out.read_text(encoding='utf-8')) if out.exists() else {'missing': True}
+    figures['condition'] = condition
+    figures['returncode'] = returncode
+    figures['wall_s'] = round(wall, 1)
+    figures['py_spy'] = py_spy is not None
+    figures['qt_tree'] = qt_tree
+    out.write_text(json.dumps(figures, indent=2), encoding='utf-8')
+    return figures
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog='qt.bench.bench', description=__doc__.splitlines()[0])
+    parser.add_argument('--rounds', type=int, default=3)
+    parser.add_argument('--seconds', type=float, default=60.0)
+    parser.add_argument('--conditions', default='qt,kivy30,qtsmall,kivymax,headless')
+    parser.add_argument('--bare', action='store_true', help='also run the probe alone once, first')
+    parser.add_argument('--load-limit', type=float, default=(os.cpu_count() or 2) / 2)
+    parser.add_argument(
+        '--real', action='store_true', help='a real scope: this checkout, no --simulate'
+    )
+    parser.add_argument('--out', help='the results folder; default qt/bench/results/<stamp>')
+    parser.add_argument(
+        '--py-spy',
+        nargs='?',
+        const='py-spy',
+        help='sample each run with py-spy --gil --native over its window (the py-spy executable; default on PATH)',
+    )
+    arguments = parser.parse_args(argv)
+
+    conditions = arguments.conditions.split(',')
+    out_dir = (
+        pathlib.Path(arguments.out)
+        if arguments.out
+        else RESULTS / datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    plan = [('bare', 'bare_r1')] if arguments.bare else []
+    for number in range(1, arguments.rounds + 1):
+        order = conditions if number % 2 else list(reversed(conditions))
+        plan.extend((condition, f'{condition}_r{number}') for condition in order)
+
+    record = {
+        'started': datetime.datetime.now().isoformat(timespec='seconds'),
+        'cpu_count': os.cpu_count(),
+        'load_limit': arguments.load_limit,
+        'runs': [],
+    }
+    live_settings = REPO / 'data' / 'current.json'
+    kept = live_settings.read_bytes() if arguments.real else None
+    try:
+        _run_plan(plan, out_dir, record, arguments)
+    finally:
+        # A real-scope bench puts each condition's settings into the live
+        # file; the file is as it was before the bench once it ends.
+        if kept is not None:
+            live_settings.write_bytes(kept)
+    print(out_dir)
+    return 0
+
+
+def _run_plan(plan: list[tuple[str, str]], out_dir: pathlib.Path, record: dict, arguments) -> None:
+    for condition, label in plan:
+        load = _wait_for_quiet(arguments.load_limit, 600)
+        print(f'{label}: load before {load:.1f}', flush=True)
+        figures = run_one(
+            condition, label, out_dir, arguments.seconds, arguments.real, arguments.py_spy
+        )
+        busy = (figures.get('loadavg_1min') or {}).get('p50', 0) >= arguments.load_limit
+        entry = {
+            'label': label,
+            'load_before': round(load, 2),
+            'returncode': figures['returncode'],
+            'redone': False,
+        }
+        if busy or figures.get('missing') or figures.get('incomplete'):
+            print(
+                f'  {label}: busy={busy} missing={figures.get("missing")} - running it again',
+                flush=True,
+            )
+            for path in out_dir.glob(f'{label}*'):
+                target = path.with_name(path.name.replace(label, f'{label}_discarded', 1))
+                path.rename(target)
+            load = _wait_for_quiet(arguments.load_limit, 600)
+            figures = run_one(
+                condition, label, out_dir, arguments.seconds, arguments.real, arguments.py_spy
+            )
+            entry.update(redone=True, load_before=round(load, 2), returncode=figures['returncode'])
+        print(
+            f'  {label}: rc={figures["returncode"]} cam={figures.get("camera_fps")} disp={figures.get("display_fps")} '
+            f'gil={figures.get("gil_late_ms")} f2s={figures.get("frame_to_screen_ms")} in={figures.get("input_ms")}',
+            flush=True,
+        )
+        record['runs'].append(entry)
+        (out_dir / 'plan.json').write_text(json.dumps(record, indent=2), encoding='utf-8')
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

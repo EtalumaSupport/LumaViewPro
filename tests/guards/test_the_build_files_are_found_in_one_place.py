@@ -32,9 +32,10 @@ _FILE_READERS = {
     # The Classic's Windows libusb, which ships inside the package beside
     # the module that names it.
     ('src/_lumascope/drivers/libusb_windows/__init__.py', 'library_path'),
-    # The entry puts its own checkout's src/ first, before any import could
+    # Each entry puts its own checkout's src/ first, before any import could
     # reach an owner, so it reads its own path.
     ('lumaviewpro.py', '<module>'),
+    ('lumaviewpro_qt.py', '<module>'),
 }
 _EXECUTABLE_FOLDER_READERS = {
     ('src/_lumascope/modules/path_utils.py', 'launch_root'),

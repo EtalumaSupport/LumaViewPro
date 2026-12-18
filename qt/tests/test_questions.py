@@ -1,0 +1,252 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The window's questions, as Kivy's ``show_confirmation_popup`` and ``show_choice_popup``, and Save, Don't Save or Cancel.
+
+Pins ``qt.questions``: each box holds the whole window (``qt.modality``), its
+decide-later or cancel button is the one Escape presses, and the showing, the
+answer and the close are recorded in Kivy's words. A plain window with a box
+layer, as the main window has, holds the boxes on the offscreen platform,
+and the records are read from ``gui_logger``, the showing written by the
+window's dialog records (``qt.dialog_records``).
+"""
+
+import sys
+import time
+
+import pytest
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QCloseEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QWidget
+
+from _lumascope.modules import gui_logger
+from qt import modality, questions
+from qt.dialog_records import DialogRecords
+
+
+def _pump_until(app, done) -> None:
+    deadline = time.monotonic() + 5
+    while not done() and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+
+
+@pytest.fixture(autouse=True)
+def _dialogs_recorded():
+    """The window's dialog records, as the main window makes them, gone after the test."""
+    QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    recorder = DialogRecords()
+    yield
+    recorder.release()
+
+
+@pytest.fixture
+def window():
+    """A window the questions are drawn in, as the main window draws them."""
+    shown = QWidget()
+    shown.resize(1200, 800)
+    modality.box_layer(shown)
+    shown.show()
+    yield shown
+    shown.close()
+    # The test's closed boxes are deleted while this still holds the window:
+    # a box's deletion may free the last other hold on it (the presenter's),
+    # and the window's deletion then deletes the box a second time.
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def _records(monkeypatch) -> list[tuple[str, ...]]:
+    records: list[tuple[str, ...]] = []
+    monkeypatch.setattr(gui_logger, 'dialog', lambda title, body: records.append(('shown', title)))
+    monkeypatch.setattr(
+        gui_logger, 'popup_response', lambda title, response: records.append((title, response))
+    )
+    monkeypatch.setattr(
+        gui_logger, 'dialog_closed', lambda title: records.append(('closed', title))
+    )
+    return records
+
+
+def test_a_confirmation_holds_the_window_and_records_its_answer_in_kivys_words(monkeypatch, window):
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    records = _records(monkeypatch)
+    answers: list[str] = []
+    box = questions.ask(
+        window,
+        'Unsaved Changes',
+        'Discard them?',
+        'Discard',
+        'Cancel',
+        on_confirm=lambda: answers.append('confirm'),
+        on_cancel=lambda: answers.append('cancel'),
+    )
+    app.processEvents()
+    assert modality.holds(box)
+    assert [b.text() for b in box.buttons()] == ['Discard', 'Cancel']
+    # The title heads the box, as Kivy's popup's does, and only there: the
+    # title bar names the program, so Windows draws the title once and the
+    # Mac, whose alert draws no title bar, still shows it. Qt keeps no
+    # window title on a macOS box at all.
+    assert box.text() == 'Unsaved Changes'
+    assert box.informativeText() == 'Discard them?'
+    assert box.windowTitle() == ('' if sys.platform == 'darwin' else 'LumaViewPro')
+    next(b for b in box.buttons() if b.text() == 'Discard').click()
+    app.processEvents()
+    assert answers == ['confirm']
+    assert records == [
+        ('shown', 'Unsaved Changes'),
+        ('Unsaved Changes', 'CONFIRM:Discard'),
+        ('closed', 'Unsaved Changes'),
+    ]
+
+    # Escape is the cancel.
+    records.clear()
+    box = questions.ask(
+        window,
+        'Unsaved Changes',
+        'Discard them?',
+        'Discard',
+        'Cancel',
+        on_confirm=lambda: answers.append('confirm'),
+        on_cancel=lambda: answers.append('cancel'),
+    )
+    app.processEvents()
+    QTest.keyClick(box, Qt.Key.Key_Escape)
+    # Escape animates its button's click, which lands after a short timer.
+    _pump_until(app, lambda: len(answers) == 2)
+    assert answers == ['confirm', 'cancel']
+    assert records[1:] == [('Unsaved Changes', 'CANCEL:Cancel'), ('closed', 'Unsaved Changes')]
+
+
+def test_a_choice_offers_not_now_and_records_the_choice_in_kivys_words(monkeypatch, window):
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    records = _records(monkeypatch)
+    answers: list[object] = []
+    box = questions.ask_choice(
+        window,
+        'Turret Slot',
+        'Which slot?',
+        ['Slot 1', 'Slot 3'],
+        on_choice=answers.append,
+        on_later=lambda: answers.append('later'),
+    )
+    app.processEvents()
+    assert modality.holds(box)
+    assert [b.text() for b in box.buttons()] == ['Slot 1', 'Slot 3', 'Not Now']
+    next(b for b in box.buttons() if b.text() == 'Slot 3').click()
+    app.processEvents()
+    assert answers == [1]
+    assert records[1:] == [('Turret Slot', 'CHOICE:Slot 3'), ('closed', 'Turret Slot')]
+
+    # Escape is the decide-later.
+    records.clear()
+    box = questions.ask_choice(
+        window,
+        'Turret Slot',
+        'Which slot?',
+        ['Slot 1', 'Slot 3'],
+        on_choice=answers.append,
+        on_later=lambda: answers.append('later'),
+    )
+    app.processEvents()
+    QTest.keyClick(box, Qt.Key.Key_Escape)
+    # Escape animates its button's click, which lands after a short timer.
+    _pump_until(app, lambda: len(answers) == 2)
+    assert answers == [1, 'later']
+    assert records[1:] == [('Turret Slot', 'LATER:Not Now'), ('closed', 'Turret Slot')]
+
+
+def test_a_save_question_offers_save_dont_save_and_cancel_and_greys_save_when_it_cannot(
+    monkeypatch, window
+):
+    """Before unsaved work is lost: Save, Don't Save or Cancel, recorded in Kivy's words.
+
+    Save and Don't Save each run their own answer; Escape is the Cancel,
+    which runs neither; Save is greyed when the caller says it cannot save.
+    """
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    records = _records(monkeypatch)
+    answers: list[str] = []
+
+    def save_question(*, can_save: bool = True):
+        box = questions.ask_to_save(
+            window,
+            'Unsaved Changes',
+            'Save them first?',
+            on_save=lambda: answers.append('save'),
+            on_discard=lambda: answers.append('discard'),
+            can_save=can_save,
+        )
+        app.processEvents()
+        return box
+
+    box = save_question()
+    assert modality.holds(box)
+    assert sorted(b.text() for b in box.buttons()) == sorted(['Save', "Don't Save", 'Cancel'])
+    next(b for b in box.buttons() if b.text() == 'Save').click()
+    app.processEvents()
+    box = save_question()
+    next(b for b in box.buttons() if b.text() == "Don't Save").click()
+    app.processEvents()
+    assert answers == ['save', 'discard']
+
+    records.clear()
+    box = save_question()
+    QTest.keyClick(box, Qt.Key.Key_Escape)
+    # Escape animates its button's click, which lands after a short timer.
+    _pump_until(app, lambda: len(records) == 3)
+    assert answers == ['save', 'discard']
+    assert records[1:] == [('Unsaved Changes', 'CANCEL:Cancel'), ('closed', 'Unsaved Changes')]
+
+    box = save_question(can_save=False)
+    enabled = {b.text(): b.isEnabled() for b in box.buttons()}
+    assert enabled == {'Save': False, "Don't Save": True, 'Cancel': True}
+    box.reject()
+    app.processEvents()
+
+
+def test_a_question_closed_without_a_button_gives_its_cancel_or_later_once(monkeypatch, window):
+    """A close with no button pressed (an offer replaced by a newer outcome) answers as Kivy's dismissed popup does.
+
+    The close is a ``QCloseEvent`` to the box, which emits no
+    ``buttonClicked``; the cancel's (or later's) action runs once, recorded in
+    Kivy's words, ``CANCEL:dismissed_without_button`` and
+    ``LATER:dismissed_without_button``, before the close.
+    """
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    records = _records(monkeypatch)
+    answers: list[object] = []
+    box = questions.ask(
+        window,
+        'Settings file could not be used',
+        'Continue with the defaults?',
+        'Continue',
+        'Quit',
+        on_confirm=lambda: answers.append('confirm'),
+        on_cancel=lambda: answers.append('cancel'),
+    )
+    app.processEvents()
+    app.sendEvent(box, QCloseEvent())
+    app.processEvents()
+    assert answers == ['cancel']
+    assert records[1:] == [
+        ('Settings file could not be used', 'CANCEL:dismissed_without_button'),
+        ('closed', 'Settings file could not be used'),
+    ]
+
+    records.clear()
+    box = questions.ask_choice(
+        window,
+        'Turret Slot',
+        'Which slot?',
+        ['Slot 1', 'Slot 3'],
+        on_choice=answers.append,
+        on_later=lambda: answers.append('later'),
+    )
+    app.processEvents()
+    app.sendEvent(box, QCloseEvent())
+    app.processEvents()
+    assert answers == ['cancel', 'later']
+    assert records[1:] == [
+        ('Turret Slot', 'LATER:dismissed_without_button'),
+        ('closed', 'Turret Slot'),
+    ]
