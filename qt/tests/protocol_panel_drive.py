@@ -112,6 +112,21 @@ def main() -> None:
             return real_display(name, value, *args, **kwargs)
 
         gui_logger.display = display
+        # The DISPLAY lines the record writes, after its own once-per-stage
+        # filter: what a support reader finds in a debug log.
+        import logging
+
+        written: list[str] = []
+
+        class _Written(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                message = record.getMessage()
+                if message.startswith('DISPLAY '):
+                    written.append(message)
+
+        interactions = logging.getLogger('LVP.gui_interactions')
+        interactions.setLevel(logging.DEBUG)
+        interactions.addHandler(_Written(logging.DEBUG))
         live_view = RecordingLiveView()
         scheduler = QtScheduler()
         # Each open of the channel panel the protocol asks for.
@@ -362,6 +377,22 @@ def main() -> None:
         report['protocol_status_while_live'] = [status.text(), status.isVisibleTo(page)]
         pump_until(lambda: 'Next scan' in status.text(), 60)
         report['protocol_status_between_scans'] = status.text()
+        # One more tick of the countdown, which changes the words shown; the
+        # Stop below is pressed while the wait still runs.
+        countdown_shown = {status.text()}
+
+        def ticked() -> bool:
+            if 'Next scan in' in status.text():
+                countdown_shown.add(status.text())
+            return len(countdown_shown) >= 2
+
+        pump_until(ticked, 10)
+        report['countdown_words_shown'] = len(countdown_shown)
+        report['countdown_lines'] = [
+            line
+            for line in written
+            if line.startswith('DISPLAY RUN_STATUS_PROTOCOL') and 'Next scan' in line
+        ]
         page.grab().save(str(SHOTS / 'protocol_panel_full_run.png'))
         panel.runs.press('protocol')
         report['protocol_text_after_stop_press'] = panel.runs._buttons['protocol'].text()

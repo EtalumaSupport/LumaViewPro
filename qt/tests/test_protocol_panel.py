@@ -210,6 +210,9 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         words, shown = report['protocol_status_while_live']
         assert words.startswith('2 scans remaining') and shown
         assert 'Next scan in' in report['protocol_status_between_scans']
+        # The countdown changes the words each second; the record names the wait once.
+        assert report['countdown_words_shown'] >= 2
+        assert len(report['countdown_lines']) == 1, report['countdown_lines']
         assert report['protocol_stopped']
         assert report['protocol_status'] == 'aborted'
         assert report['protocol_status_after_stop'] == ['', False]

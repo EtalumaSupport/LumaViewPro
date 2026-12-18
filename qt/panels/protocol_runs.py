@@ -101,15 +101,21 @@ _BUTTONS = (
 )
 
 
-def _protocol_status_text(run: Operation | None) -> str:
-    """The Full Protocol's status line, from the run's own record: empty unless it runs with a count."""
+def _protocol_status_text(run: Operation | None) -> tuple[str, str]:
+    """The Full Protocol's status line, from the run's own record, and its stage.
+
+    The line is empty unless the run is live with a count. The stage is what
+    the record compares (``gui_logger.display``): the count and whether a
+    scan runs, so each scan is a line and the countdown's seconds are not.
+    """
     progress = None if run is None else run.progress()
     if progress is None or not progress.is_live or progress.is_stopping:
-        return ''
+        return '', ''
     scans_remaining = progress.scans_remaining
     if scans_remaining is None:
-        return ''
+        return '', ''
     parts = [f'{scans_remaining} {"scan" if scans_remaining == 1 else "scans"} remaining']
+    stage = f'{parts[0]}, {"scanning" if progress.is_scanning else "waiting"}'
     if progress.is_scanning:
         parts.append('Scanning')
     elif progress.next_scan_at is not None:
@@ -120,7 +126,7 @@ def _protocol_status_text(run: Operation | None) -> str:
             parts.append(f'Next scan in {strfdelta(tdelta=left_s, fmt=fmt, inputtype="seconds")}')
         else:
             parts.append('Next scan starting now')
-    return ', '.join(parts)
+    return ', '.join(parts), stage
 
 
 def _running_text(run: Operation | None, look: _RunButton) -> str | None:
@@ -293,26 +299,35 @@ class ProtocolRuns(QWidget):
             if running is not None:
                 any_live = True
                 text = running
+                stage = text
             elif progress is not None and progress.files_left is not None:
-                # A finished run's own writes still going, read at each tick.
+                # A finished run's own writes still going, read at each tick;
+                # the count is progress, so the stage is the writing.
                 draining = True
+                stalled = progress.files_stuck_write is not None
                 text = (
                     'File writer stalled'
-                    if progress.files_stuck_write is not None
+                    if stalled
                     else f'Writing Files... ({progress.files_left})'
                 )
+                stage = text if stalled else 'Writing Files...'
             else:
                 text = look.idle_text
+                stage = text
             button.setChecked(running is not None)
             if button.text() != text:
                 button.setText(text)
-            gui_logger.display(f'RUN_BUTTON_{look.trigger.upper()}', f'{text} held={held}')
+            gui_logger.display(
+                f'RUN_BUTTON_{look.trigger.upper()}',
+                f'{text} held={held}',
+                stage=f'{stage} held={held}',
+            )
             button.setEnabled(not held and look.trigger not in self._pending)
-        status = _protocol_status_text(self._started.get('protocol'))
+        status, stage = _protocol_status_text(self._started.get('protocol'))
         if self.protocol_status.text() != status:
             self.protocol_status.setText(status)
             self.protocol_status.setVisible(bool(status))
-            gui_logger.display('RUN_STATUS_PROTOCOL', status)
+            gui_logger.display('RUN_STATUS_PROTOCOL', status, stage=stage)
         self._keep_ticking(any_live or draining)
 
     def _keep_ticking(self, wanted: bool) -> None:
