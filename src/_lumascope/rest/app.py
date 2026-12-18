@@ -147,7 +147,8 @@ hands out, at its own route. The guide's REST chapter says how they are used.
   (`application/problem+json`): 409 when the same request can succeed later,
   422 when it must change, 500 for a fault, 503 when the server cannot do it
   now. A client branches on `reason`, and retries a 409, or a 503 that
-  carries `Retry-After`.
+  carries `Retry-After`, with a new `Idempotency-Key`: a refusal is replayed
+  too.
 - **Jobs.** A call still running when the client stops waiting answers 202
   with its job, read at `Location` (`/api/v1/jobs/<id>`). `Prefer: wait=<s>`
   says how long to wait, 2 s when not said, at most 60;

@@ -314,8 +314,8 @@ client can home again.
   `scope.labware` also takes a name a plate has retired. A name the catalog
   does not hold is refused `CatalogNameRefusedError`, whose `offered` lists the
   names it does hold.
-- **The plate** is chosen by `select_labware`, which answers whether it
-  changed.
+- **The plate** is chosen by `select_labware`, which returns the plate
+  selected.
 - **The objective** is chosen by `select_objective`
   ([The turret](motion.md#the-turret)). On a scope with a turret, it is the
   assignment of the slot in the light path, set by `assign_turret_objective`.
