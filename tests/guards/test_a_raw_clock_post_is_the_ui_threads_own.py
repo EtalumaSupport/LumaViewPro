@@ -68,7 +68,6 @@ _UI_THREAD = {
         'a widget handler, or scan_started delivered with on_ui_thread=True',
     ),
     ('ui/shader.py', 'ShaderViewer.__init__'): (1, _CONSTRUCTION),
-    ('ui/walk.py', 'Walk._await_bring_up'): (1, "the walk's own steps, on the Clock"),
     ('ui/walk.py', 'Walk._resume'): (2, "the walk's own steps, on the Clock"),
     ('ui/walk.py', 'Walk.start'): (1, "the walk's own steps, on the Clock"),
     ('ui/stage.py', 'Stage.__init__'): (1, _CONSTRUCTION),

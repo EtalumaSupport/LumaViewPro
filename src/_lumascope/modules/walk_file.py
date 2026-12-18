@@ -9,7 +9,9 @@ steps, is ``ui.walk``.
 A walk is a JSON list of steps, each an object with ``do`` naming the action
 and the keys that action takes. Any step may carry ``settle_s`` (seconds to
 let the app answer before the next step, default 0.3) and ``note`` (free text
-carried into the record).
+carried into the record). A walk whose step 1 is ``keep_startup_notices``
+leaves the notices bring-up raised for its own steps; any other has them
+pressed OK before its step 1.
 """
 
 import importlib.util
@@ -39,6 +41,7 @@ _ACTIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     'inject': (frozenset({'fault'}), frozenset({'args'})),
     'close': (frozenset(), frozenset()),
     'quit': (frozenset(), frozenset()),
+    'keep_startup_notices': (frozenset(), frozenset()),
 }
 _EVERY_STEP = frozenset({'do', 'settle_s', 'note'})
 
@@ -122,6 +125,11 @@ def parse_walk(text: str, *, source: str) -> list[dict]:
         _check_step(step, f'{source}: step {number}')
         if step['do'] == 'quit' and number != len(steps):
             raise WalkFileError(f'{source}: step {number}: quit ends a walk; it is the last step')
+        if step['do'] == 'keep_startup_notices' and number != 1:
+            raise WalkFileError(
+                f'{source}: step {number}: keep_startup_notices says what happens before '
+                f'step 1; it is step 1'
+            )
     # A shot writes exactly its name, replacing what is there, so a second
     # shot of the same name would silently take the first one's place.
     written: dict[str, int] = {}
@@ -136,6 +144,15 @@ def parse_walk(text: str, *, source: str) -> list[dict]:
             )
         written[file] = number
     return steps
+
+
+def clears_startup_notices(steps: list[dict]) -> bool:
+    """Whether the walk presses OK on the notices bring-up raised before its step 1.
+
+    Every walk does but one that tests such a notice, whose step 1 is
+    ``keep_startup_notices``: the notice is then left for its steps.
+    """
+    return not steps or steps[0]['do'] != 'keep_startup_notices'
 
 
 def ends_in_quit(steps: list[dict]) -> bool:

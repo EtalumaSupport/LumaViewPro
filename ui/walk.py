@@ -46,6 +46,13 @@ exactly as a stall makes one. ``inject`` calls one of the simulator's faults
 bench; a refusal from the fault stops the walk at that step. A walk with
 an ``inject`` is refused at launch without ``--simulate``.
 
+Step 1 waits for bring-up, and for its notices: the driver presses OK on
+each one-OK notice bring-up raised (the host reading's, a stored value's)
+until none has opened for a few seconds, logging each, so a notice raised
+beside the walk never stops it. It presses no question's button, and a walk
+whose step 1 is ``keep_startup_notices`` (one testing such a notice) has none
+pressed.
+
 Walk files are read and checked by ``_lumascope.modules.walk_file``.
 """
 
@@ -80,8 +87,14 @@ from kivy.uix.textinput import TextInput
 from _lumascope.modules import gui_logger
 from _lumascope.modules.exceptions import Refusal, a_type_named
 from ui import file_dialogs
+from ui.notification_popup import is_notice
 from ui.progress_popup import CustomPopup
-from _lumascope.modules.walk_file import DEFAULT_SETTLE_S, ends_in_quit, unattended
+from _lumascope.modules.walk_file import (
+    DEFAULT_SETTLE_S,
+    clears_startup_notices,
+    ends_in_quit,
+    unattended,
+)
 
 logger = logging.getLogger('LVP.walk')
 
@@ -92,6 +105,9 @@ _ANSWER_TIMEOUT_S = 10.0
 _OPTIONAL_ANSWER_TIMEOUT_S = 3.0
 _WAIT_TIMEOUT_S = 30.0
 _BRING_UP_TIMEOUT_S = 30.0
+# How long no notice may open before step 1 runs: bring-up's notices come
+# from other threads, the last a moment after the startup motion's end.
+_STARTUP_NOTICES_QUIET_S = 3.0
 _POLL_S = 0.05
 # The background a widget's picture keeps below the last row it draws.
 _TRAILING_MARGIN_DP = 20
@@ -135,13 +151,13 @@ class Walk:
         self._bring_up_owes = bring_up_owes
         self._in_flight = in_flight
         self._simulation = simulation
-        self._bring_up_deadline = 0.0
         self._shot_dir = shot_dir
         self._stop_dir = stop_dir
         self._number = 0
         self._action = None
         self._ends_in_quit = ends_in_quit(steps)
         self._unattended = unattended(steps)
+        self._clears_notices = clears_startup_notices(steps)
         # What the step's done line says, when it differs from 'done'.
         self._step_outcome = 'done'
         self.finished = False
@@ -152,23 +168,66 @@ class Walk:
     def start(self) -> None:
         Window.bind(children=_watch_popups)
         _watch_popups()
-        self._bring_up_deadline = time.monotonic() + _BRING_UP_TIMEOUT_S
-        Clock.schedule_once(self._await_bring_up, 0)
-
-    def _await_bring_up(self, _dt) -> None:
-        owed = self._bring_up_owes()
-        if owed:
-            if time.monotonic() < self._bring_up_deadline:
-                Clock.schedule_once(self._await_bring_up, 0.1)
-                return
-            self._finish(
-                f'stopped before step 1: bring-up did not finish within '
-                f'{_BRING_UP_TIMEOUT_S:g} s; still owed: {", ".join(owed)}'
-            )
-            return
+        # Every press from here is the walk's, the notices' OKs before step 1 too.
         gui_logger.walk_scripted(self._source)
         logger.info(f'[WALK      ] {self._source}: {len(self._steps)} steps')
-        self._next(0)
+        # Run as step 1's forerunner, by the one routine that runs the steps.
+        self._action = self._bring_up()
+        Clock.schedule_once(self._resume, 0)
+
+    def _bring_up(self):
+        """Wait until bring-up owes nothing, pressing OK on each notice it raised.
+
+        A notice of bring-up's (the host reading's, a stored value's) can
+        open at the startup motion's end, as the walk starts, or a moment
+        after; one left open stops step 1's press. So step 1 waits until no
+        notice has opened for ``_STARTUP_NOTICES_QUIET_S``. Only a notice is
+        pressed: a question (the objective) is the walk's steps' to answer.
+        A walk whose step 1 is ``keep_startup_notices`` presses none.
+        """
+        deadline = time.monotonic() + _BRING_UP_TIMEOUT_S
+        quiet_since = time.monotonic()
+        pressed = weakref.WeakSet()
+        while True:
+            owed = self._bring_up_owes()
+            # Notices are kept on top of every other popup, so one open is the one on top.
+            top = next(iter(open_popups()), None)
+            clearing = self._clears_notices and top is not None and is_notice(top)
+            # Asked before a press, so a notice its OK does not close is bounded too.
+            if time.monotonic() > deadline:
+                if owed:
+                    raise WalkStepError(
+                        f'bring-up did not finish within {_BRING_UP_TIMEOUT_S:g} s; '
+                        f'still owed: {", ".join(owed)}'
+                    )
+                if clearing and top in pressed:
+                    raise WalkStepError(
+                        f'the notice {getattr(top, "title", "")!r} was still open after '
+                        f'{_BRING_UP_TIMEOUT_S:g} s'
+                    )
+                raise WalkStepError(f'notices kept opening for {_BRING_UP_TIMEOUT_S:g} s')
+            if clearing:
+                title = getattr(top, 'title', '')
+                ok = _one(
+                    [
+                        w
+                        for w in top.walk(restrict=True)
+                        if isinstance(w, ButtonBehavior) and getattr(w, 'text', None) == 'OK'
+                    ],
+                    "'OK'",
+                    f'the notice {title!r}',
+                )
+                if (yield from self._touch(ok, f'the notice {title!r}', answering=True)):
+                    pressed.add(top)
+                    logger.info(f'[WALK      ] before step 1: pressed OK on the notice {title!r}')
+                quiet_since = time.monotonic()
+                continue
+            quiet = not self._clears_notices or (
+                time.monotonic() - quiet_since >= _STARTUP_NOTICES_QUIET_S
+            )
+            if not owed and quiet:
+                return
+            yield 0.1
 
     def _next(self, _dt) -> None:
         if self._number == len(self._steps):
@@ -181,15 +240,20 @@ class Walk:
         self._resume(0)
 
     def _resume(self, _dt) -> None:
-        step = self._steps[self._number - 1]
+        # Step 0 is the wait for bring-up, before step 1.
+        step = self._steps[self._number - 1] if self._number else None
         try:
             delay = next(self._action, _STEP_DONE)
         # A step it cannot perform, or a refusal from what the step called
         # (an injected fault): the walk stops there, with its line.
         except (WalkStepError, Refusal) as e:
-            self._finish(f'stopped at step {self._number} ({_describe(step)}): {e}')
+            where = f'at step {self._number} ({_describe(step)})' if step else 'before step 1'
+            self._finish(f'stopped {where}: {e}')
             return
         if delay is _STEP_DONE:
+            if step is None:
+                self._next(0)
+                return
             logger.info(f'[WALK      ] step {self._number} {_describe(step)}: {self._step_outcome}')
             Clock.schedule_once(self._next, step.get('settle_s', DEFAULT_SETTLE_S))
             return
@@ -439,6 +503,11 @@ class Walk:
         # The window's X, as a person presses it: the app's close gate logs
         # the request and asks or closes, and later steps answer it.
         Window.dispatch('on_request_close')
+        yield from ()
+
+    def _keep_startup_notices(self, step):
+        # Step 1 of a walk that tests a startup notice; what it keeps is
+        # done before it, in _bring_up.
         yield from ()
 
     def _quit(self, step):

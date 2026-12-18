@@ -81,7 +81,7 @@ def _install_dialog_open_logging() -> None:
         title = getattr(self, 'title', '') or type(self).__name__
         _log_show('dialog', title, _describe_dialog_body(self))
         opened = original_open(self, *args, **kwargs)
-        if not getattr(self, _NOTICE_MARK, False):
+        if not is_notice(self):
             _raise_open_notices(getattr(self, '_window', None))
         return opened
 
@@ -102,6 +102,11 @@ def _log_dialog_closed(popup, _instance, is_open: bool) -> None:
 _NOTICE_MARK = '_lvp_notice'
 
 
+def is_notice(view) -> bool:
+    """Whether ``view`` is a notice: it says what happened and asks nothing."""
+    return getattr(view, _NOTICE_MARK, False)
+
+
 def _raise_open_notices(window) -> None:
     """Put every notice still open back on top of the dialog that just opened.
 
@@ -118,7 +123,7 @@ def _raise_open_notices(window) -> None:
     """
     if window is None:
         return
-    notices = [w for w in window.children if getattr(w, _NOTICE_MARK, False)]
+    notices = [w for w in window.children if is_notice(w)]
     # children[0] is the top, so the list runs newest to oldest.
     for notice in reversed(notices):
         window.remove_widget(notice)

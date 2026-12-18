@@ -46,6 +46,7 @@ from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.popup import Popup
 from ui import file_dialogs
 from ui.walk import Walk
+from ui.notification_popup import show_notification_popup
 from _lumascope.modules.walk_file import parse_walk
 
 EventLoop.ensure_window()
@@ -514,12 +515,36 @@ def run(steps, shot_dir, bring_up):
     hits.clear(); frames.clear(); records.clear(); walk_lines.clear(); walk_times.clear(); closes.clear(); stops.clear(); ticks.clear()
     # The app's bring-up, standing in: owes the named facts for the first
     # ``clears_after`` polls, then nothing. None is a bring-up already done.
+    # At the poll its ``notices`` name, it raises that notice through the
+    # app's own producer, and its ``question`` (a popup with an OK that is
+    # no notice); ``notices_every_poll`` raises one at every poll.
     polls = []
     def bring_up_owes():
         polls.append(1)
+        raised = (bring_up or {}).get('notices', {}).get(str(len(polls)))
+        if (bring_up or {}).get('notices_every_poll'):
+            raised = f'Notice {len(polls)}'
+        if raised:
+            show_notification_popup(raised, 'what bring-up found')
+        if (bring_up or {}).get('stuck_notice') == len(polls):
+            # A notice its OK does not close. A stand-in by design: every
+            # notice the app raises closes on its OK; the subject is the
+            # driver's bound on one that does not.
+            stuck = Popup(title='Stuck', content=Button(text='OK'), size_hint=(0.3, 0.3),
+                          auto_dismiss=False)
+            stuck._lvp_notice = True
+            stuck.open()
+        if (bring_up or {}).get('question') == len(polls):
+            question = Popup(title='Question', content=Button(text='OK'), size_hint=(0.3, 0.3),
+                             auto_dismiss=False)
+            question.content.bind(on_release=lambda *_: (hits.append('question'), question.dismiss()))
+            question.open()
         if bring_up is None or len(polls) > bring_up['clears_after']:
             return []
         return list(bring_up['owes'])
+    # No notice is raised after bring-up unless a test raises one, so the
+    # driver's quiet before step 1 is the test's to set, none by default.
+    _driver_module._STARTUP_NOTICES_QUIET_S = (bring_up or {}).get('quiet_s', 0)
     if bring_up is not None and 'timeout_s' in bring_up:
         import ui.walk as _driver
         _driver._BRING_UP_TIMEOUT_S = bring_up['timeout_s']
@@ -991,6 +1016,10 @@ def test_the_walk_file_parser_names_each_defect():
         ('[{"do": "choose", "path": "a"}]', "step 1: 'choose' needs file or cancel"),
         ('[{"do": "read", "path": "a", "props": "text"}]', 'props'),
         ('[{"do": "quit"}, {"do": "wait"}]', 'step 1: quit ends a walk'),
+        (
+            '[{"do": "wait"}, {"do": "keep_startup_notices"}]',
+            'step 2: keep_startup_notices says what happens before step 1',
+        ),
         ('[{"do": "hold"}]', "step 1: 'hold' needs seconds"),
         ('[{"do": "hold", "seconds": -1}]', 'seconds is a finite number of seconds'),
         ('[{"do": "hold", "seconds": Infinity}]', 'seconds is a finite number of seconds'),
@@ -1109,6 +1138,89 @@ def test_step_1_waits_until_bring_up_owes_nothing(tmp_path):
     assert result['outcome'] == 'done', result
     assert result['hits'] == ['btn'], result
     assert result['polls'] > 5, result
+
+
+def test_bring_ups_notices_are_pressed_ok_before_step_1(tmp_path):
+    """A notice bring-up raises, before it finishes or in the quiet after,
+    never stops step 1: the walk presses its OK and says so (about 14 walks
+    in December stopped at the host reading's notice)."""
+    caution = 'Caution: This PC May Slow LumaViewPro'
+    result = _run(
+        tmp_path,
+        [{'do': 'press', 'path': 'Panel/btn'}],
+        bring_up={
+            'owes': ['a displayed frame'],
+            'clears_after': 2,
+            'notices': {'1': caution, '5': 'Set at the hardware limit'},
+            'quiet_s': 1.0,
+        },
+    )
+    assert result['outcome'] == 'done', result
+    assert result['hits'] == ['btn'], result
+    for title in (caution, 'Set at the hardware limit'):
+        assert f'POPUP_RESPONSE OK | {title}' in result['records'], result['records']
+        assert (
+            f'[WALK      ] before step 1: pressed OK on the notice {title!r}'
+            in result['walk_lines']
+        ), result['walk_lines']
+    assert result['records'][0].startswith('WALK SCRIPTED fragment'), result['records']
+
+
+def test_a_question_bring_up_raises_is_left_for_the_walks_steps(tmp_path):
+    result = _run(
+        tmp_path,
+        [{'do': 'answer', 'button': 'OK'}, {'do': 'press', 'path': 'Panel/btn'}],
+        bring_up={'owes': [], 'clears_after': 0, 'question': 1, 'quiet_s': 0.3},
+    )
+    assert result['outcome'] == 'done', result
+    assert result['hits'] == ['question', 'btn'], result
+    assert not [line for line in result['walk_lines'] if 'before step 1' in line], result
+
+
+def test_a_walk_that_keeps_startup_notices_answers_them_by_step(tmp_path):
+    result = _run(
+        tmp_path,
+        [
+            {'do': 'keep_startup_notices'},
+            {'do': 'shot', 'name': 'the_notice'},
+            {'do': 'answer', 'button': 'OK'},
+            {'do': 'press', 'path': 'Panel/btn'},
+        ],
+        bring_up={'owes': [], 'clears_after': 0, 'notices': {'1': 'Caution'}, 'quiet_s': 0.3},
+    )
+    assert result['outcome'] == 'done', result
+    assert result['hits'] == ['btn'], result
+    assert not [line for line in result['walk_lines'] if 'before step 1' in line], result
+    assert '[WALK      ] step 3 answer OK: done' in result['walk_lines'], result['walk_lines']
+    assert 'POPUP_RESPONSE OK | Caution' in result['records'], result['records']
+
+
+def test_notices_that_never_stop_opening_stop_the_walk_before_step_1(tmp_path):
+    result = _run(
+        tmp_path,
+        [{'do': 'press', 'path': 'Panel/btn'}],
+        bring_up={
+            'owes': [],
+            'clears_after': 0,
+            'notices_every_poll': True,
+            'quiet_s': 0.5,
+            'timeout_s': 1.0,
+        },
+    )
+    assert result['outcome'] == 'stopped before step 1: notices kept opening for 1 s', result
+    assert result['hits'] == [], result
+
+
+def test_a_notice_its_ok_does_not_close_stops_the_walk_before_step_1(tmp_path):
+    result = _run(
+        tmp_path,
+        [{'do': 'press', 'path': 'Panel/btn'}],
+        bring_up={'owes': [], 'clears_after': 0, 'stuck_notice': 1, 'timeout_s': 1.0},
+    )
+    assert result['outcome'] == (
+        "stopped before step 1: the notice 'Stuck' was still open after 1 s"
+    ), result
+    assert result['hits'] == [], result
 
 
 def test_a_bring_up_that_never_finishes_stops_the_walk_before_step_1(tmp_path):
