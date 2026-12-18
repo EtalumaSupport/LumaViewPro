@@ -4,8 +4,13 @@
 A test marked ``native_windows`` runs the window on the platform's own
 window system, where a person sitting at the machine sees it come and go.
 A plain run skips it, naming the flag; ``--native-windows`` runs it, as the
-run before each commit does. Every other Qt test draws offscreen.
+run before each commit does. Every other Qt test draws offscreen: the run
+sets ``QT_QPA_PLATFORM=offscreen`` for itself and every process it starts,
+so a drive that names no platform never opens a window on the screen; a
+``native_windows`` test removes it from its own process's environment.
 """
+
+import os
 
 import pytest
 
@@ -22,6 +27,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    os.environ['QT_QPA_PLATFORM'] = 'offscreen'
     config.addinivalue_line(
         'markers', f'native_windows: opens a window on the screen; runs only with {NATIVE_WINDOWS}'
     )
