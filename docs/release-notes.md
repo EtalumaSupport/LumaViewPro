@@ -1,5 +1,10 @@
 # LumaViewPro 4.0.0
 
+LumaViewPro 4.0 is a complete rewrite, built for performance, stability
+and connectivity: protocols run faster on less CPU, the camera delivers
+more than 60 frames per second at 1400 x 1400, and other programs can
+drive the microscope through a documented API.
+
 Windows: download the setup program below. macOS and Linux: run from
 source with Python 3.12 or 3.13, as the README describes.
 
@@ -73,7 +78,10 @@ source with Python 3.12 or 3.13, as the README describes.
   channels as well as Luminescence, without clipping.
 - Gain and exposure ranges follow the attached camera. A value past what the
   hardware allows is set at the limit, and you are told.
-- The live view runs at up to 30 frames per second (2.3: 10), with less CPU.
+- **Faster frame rates:** the camera delivers more than 60 frames per
+  second at 1400 x 1400 in 8-bit (measured on an LS850T). The live view
+  draws up to 30 frames per second by default (2.3: 10), with less CPU;
+  Display max FPS in Advanced Settings raises it to 60, or every frame.
 
 ## Focus
 
@@ -151,9 +159,14 @@ source with Python 3.12 or 3.13, as the README describes.
 
 ## Automation
 
-- A **REST API** lets other programs, MATLAB included, run the microscope:
-  live view, stills, recordings, protocols and post-processing. It is off by
-  default and serves only the local computer.
+- The **API is fully documented, with examples**: [the API guide](api-guide.md),
+  [the reference](api-reference.md) and [runnable examples](api_examples/)
+  in Python, the shell and MATLAB.
+- A **REST API** lets other programs run the microscope: live view,
+  stills, recordings, protocols and post-processing. It is off by default
+  and serves only the local computer.
+- **MATLAB support (beta)** drives the microscope over REST or through
+  LumaViewPro's Python in MATLAB ([the MATLAB guide](guide/matlab.md)).
 - The **Python API** (`from lumascope import ScopeSession`) does everything
   the window does, with or without the window.
 
