@@ -4,11 +4,14 @@
 Pins ``qt.questions.headed``'s sizing, which every message box the window
 shows goes through (``test_every_message_box_is_headed_once``): a long body
 opens in a box 60% of its window's width (of the screen's with no window
-behind it), capped at Qt's widest for the screen, with the body's right
-edge inside the box, whether an icon is set after the heading or not and
-whatever its buttons. Left to Qt, the box takes its heading's width and the
-body wraps to it in six or seven lines; past Qt's widest, the body's words run off
-the box's edge. Driven by ``message_box_width_drive`` in one process per
+behind it), capped at Qt's widest for the screen, with the body reaching
+the box's right margin and no further, whether an icon is set after the
+heading or not and whatever its buttons. Left to Qt, the box takes its
+heading's width and the body wraps to it in six or seven lines; past Qt's
+widest, the body's words run off the box's edge; a body narrower than the
+box wraps into more lines than its box needs. The body is measured against
+the box's own margin, not counted in lines, since its lines are the
+platform font's: 3 on the Mac's offscreen font, 4 on Linux's. Driven by ``message_box_width_drive`` in one process per
 screen, since Qt reads the screen once a process: 1024 px (Qt's widest is
 the screen), 1280 (where 60% is just under the cap) and 1920 (where 60% is
 over it).
@@ -79,8 +82,7 @@ def test_a_message_box_is_a_share_of_its_window(tmp_path):
             expected = min(int(0.6 * beneath), _qts_widest(screen_width))
             if (
                 row['box_width'] != expected
-                or row['body_right'] > row['box_width']
-                or row['body_lines'] > 3
+                or row['body_end'] + row['right_margin'] != row['box_width']
             ):
                 offenders.append({'screen_width': screen_width, 'expected_width': expected, **row})
     assert offenders == [], json.dumps(offenders, indent=1)

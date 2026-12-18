@@ -5,8 +5,8 @@ Run in a process of its own by ``test_message_box_width.py``, under
 ``QT_QPA_PLATFORM=offscreen:configfile=<a screen of a given width>``: Qt
 reads the screen once a process. For a long body, over a window as wide as
 the screen and over none, with and without an icon set after the heading,
-and with one button and three, it shows the box and reports its width, the body's
-right edge within it and the body's lines.
+and with one button and three, it shows the box and reports its width, where
+the body's last pixel column ends within it and the box's own right margin.
 """
 
 from __future__ import annotations
@@ -55,8 +55,8 @@ def main() -> None:
                         'buttons': buttons,
                         'window_width': window.width(),
                         'box_width': box.width(),
-                        'body_right': body.mapTo(box, body.rect().topRight()).x(),
-                        'body_lines': body.height() // body.fontMetrics().lineSpacing(),
+                        'body_end': body.mapTo(box, body.rect().topLeft()).x() + body.width(),
+                        'right_margin': box.contentsMargins().right(),
                     }
                 )
                 box.close()
