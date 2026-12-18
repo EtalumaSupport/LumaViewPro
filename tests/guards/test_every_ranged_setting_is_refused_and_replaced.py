@@ -43,6 +43,8 @@ _OUT_OF_RANGE = {
     'image_mode': '16bit',
     'logging.default.level': 'loud',
     'motion.acceleration_max_pct': 500,
+    'motion.fan.on_off': 'medium',
+    'motion.fan.pwm_pct': 101,
     'protocol.period_minutes': 0.001,
     'protocol.duration_hours': -1,
     'tiling_overlap_pct': 75.0,
@@ -97,6 +99,7 @@ _CLOSED_SETS = frozenset(
 # encoder each take a whole number, so a fraction is the wrong kind of number.
 _A_FRACTION = {
     'motion.acceleration_max_pct': 62.5,
+    'motion.fan.pwm_pct': 40.5,
     'jpg_quality': 85.5,
     'capture_shown_s': 2.5,
 }

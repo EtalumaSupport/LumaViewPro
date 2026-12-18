@@ -31,6 +31,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers import host_clock, motion_units
 from _lumascope.drivers.motorconfig import MotorConfig, read_only_axes_config
+from _lumascope.drivers.protocols import AxisPositionNow
 from _lumascope.drivers.registry import motor_registry
 
 # SIM-SERIAL-LOG: emit the same serial.log line shape that the real
@@ -1072,6 +1073,23 @@ class SimulatedMotorBoard:
         right = 1 if (resp & (1 << 1)) else 0
         return left, right
 
+    def positions_now(self) -> dict[str, AxisPositionNow]:
+        """Every axis's count, target and limit switches, asked on the simulated wire as the field board is.
+
+        Raises:
+            HardwareError: a read the simulated board did not answer.
+        """
+        positions = {}
+        for axis in ('X', 'Y', 'Z', 'T'):
+            left, right = self.limit_switch_status(axis)
+            positions[axis] = AxisPositionNow(
+                self.current_pos_steps(axis),
+                self.target_pos_steps(axis),
+                bool(left),
+                bool(right),
+            )
+        return positions
+
     # ------------------------------------------------------------------
     # Acceleration (stubs)
     # ------------------------------------------------------------------
@@ -1124,34 +1142,6 @@ class SimulatedMotorBoard:
         """
         self.acceleration_limits()
         logger.info(f'[XYZ Sim   ] set_acceleration_limits({val_pct}%)')
-
-    # ------------------------------------------------------------------
-    # SPI (stubs)
-    # ------------------------------------------------------------------
-    def spi_read(self, axis: str, addr: int) -> str:
-        """Stub: return a fixed acknowledgement for SPI reads.
-
-        Args:
-            axis: Motor axis ('X', 'Y', 'Z', 'T').
-            addr: SPI register address.
-
-        Returns:
-            str: Always ``'SPI OK'``.
-        """
-        return 'SPI OK'
-
-    def spi_write(self, axis: str, addr: int, payload: str) -> str:
-        """Stub: return a fixed acknowledgement for SPI writes.
-
-        Args:
-            axis: Motor axis ('X', 'Y', 'Z', 'T').
-            addr: SPI register address.
-            payload: Value to write.
-
-        Returns:
-            str: Always ``'SPI OK'``.
-        """
-        return 'SPI OK'
 
     def set_precision_mode(self, axis: str, enabled: bool) -> None:
         """Stub: precision mode is a no-op in the simulator.
@@ -1401,6 +1391,13 @@ class SimulatedMotorBoard:
     def read_drv_status(self, axis: str) -> int | None:
         """Simulated TMC5072 DRV_STATUS register -- returns 0 (no fault flags)."""
         return 0
+
+    def read_register(self, chip: str, address: int) -> int:
+        """Simulated TMC5072 register read -- returns 0, as the DRV_STATUS read does."""
+        return 0
+
+    def write_register(self, chip: str, address: int, value: int) -> None:
+        """Simulated TMC5072 register write -- the simulator models no chip registers."""
 
     def wait_for_position(self, axis: str, timeout: float = 5.0) -> bool:
         """Simulated wait -- position is always reached instantly.

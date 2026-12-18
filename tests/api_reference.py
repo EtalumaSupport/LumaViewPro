@@ -61,11 +61,10 @@ from _lumascope.modules.api_surface import (
     stop_of,
 )
 from _lumascope.modules.exceptions import Notice, Quiet, Refusal, ServerRefusedError
-from _lumascope.modules.lumascope_api.camera import CameraAPI
 from _lumascope.modules.image_utils import _FORMER_KEYS_READ_BACK, FILE_FACTS, FactKind
 from _lumascope.modules.lumascope_api.frame_record import FrameRecord
 from _lumascope.modules.run_events import RunEvents
-from _lumascope.modules.scope_session import ScopeSession, owned_setting_read
+from _lumascope.modules.scope_session import ScopeSession, _owner_of, owned_setting_read
 from _lumascope.rest import problems
 from _lumascope.rest.app import PREFIX, served
 from _lumascope.rest.events import _OFF_THE_STREAM, STREAM_EVENTS, _event_name
@@ -417,7 +416,12 @@ def _index(marked: dict[str, Marked], universe: dict[str, type], aliases: dict[s
         handed_out=handed_out,
         delivers=delivers,
         answers=frozenset(answers),
-        published_outcomes=published_outcomes(answers | doors, outcomes),
+        published_outcomes=published_outcomes(
+            answers
+            | doors
+            | {n for n, edges in named_by.items() if n in outcomes and edges.get('return')},
+            outcomes,
+        ),
         in_process_only=in_process_only,
     )
 
@@ -435,14 +439,14 @@ RAISED_BEFORE_A_BODY = {
 def published_outcomes(
     declared: set[str], outcomes: dict[str, type[LumascopeError]]
 ) -> dict[str, type[LumascopeError]]:
-    """The outcome classes a caller can catch, by name: what ``lumascope`` publishes.
+    """The outcome classes a caller can catch or is handed, by name: what ``lumascope`` publishes.
 
-    A class a published member's ``Raises:`` or a door it enters names
-    (*declared*), one ``RAISED_BEFORE_A_BODY`` lists, every base of those,
-    and the root. Every other outcome reaches no caller as its class: it is
-    only reported, as a ``Notification`` that carries its reason and title,
-    or caught inside the API. Its reasons are still rows of the reference's
-    reason table.
+    A class a published member's ``Raises:`` or a door it enters names, or
+    a member returns (*declared*), one ``RAISED_BEFORE_A_BODY``
+    lists, every base of those, and the root. Every other outcome reaches
+    no caller as its class: it is only reported, as a ``Notification`` that
+    carries its reason and title, or caught inside the API. Its reasons are
+    still rows of the reference's reason table.
     """
     found = {LumascopeError.__name__: LumascopeError}
     for name in sorted(declared | RAISED_BEFORE_A_BODY.keys()):
@@ -1081,7 +1085,7 @@ def _written_by(path: str) -> str:
     member = settings_paths.member_for(path)
     if member is not None:
         # As set_setting refuses it: a member no wire carries is the host's.
-        owner = {'ScopeSession': ScopeSession, 'CameraAPI': CameraAPI}[member.owner]
+        owner = _owner_of(member)
         mark = mark_of(getattr(owner, member.name))
         key = f'{member.owner}.{member.name}'
         if mark == API:

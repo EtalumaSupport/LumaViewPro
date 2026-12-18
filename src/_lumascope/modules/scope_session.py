@@ -87,6 +87,7 @@ from _lumascope.modules.exceptions import (
     DiagnosticRefusedError,
     FileWriterNotStuckError,
     FileWriterReplacedError,
+    FirmwareUpdateRefusedError,
     HARDWARE_STATE_REASONS,
     HardwareCommandRefusedError,
     HomingFailedError,
@@ -121,7 +122,16 @@ from _lumascope.modules.ui_queue import UiDispatcher
 from _lumascope.modules.keep_awake import KeepAwake
 from _lumascope.modules.live_work import LiveWork, SessionLifecycle, WorkItem, WorkKind
 from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
-from _lumascope.modules.lumascope_api.diagnostics import UsbIdentityBindings
+from _lumascope.modules.lumascope_api.diagnostics import ORIGINAL_FIRMWARE, UsbIdentityBindings
+from _lumascope.modules.lumascope_api.firmware import (
+    NEEDS_LVP,
+    FirmwareOffer,
+    FirmwareUpdateRequest,
+    UpdatableBoard,
+    UpdateAtStart,
+    read_led_package,
+    take_update_at_start,
+)
 from _lumascope.modules.lumascope_api.imaging import SlowCameraStop
 from _lumascope.modules.lumascope_api._constants import (
     SimulatorFirmware,
@@ -132,6 +142,7 @@ from _lumascope.modules.lumascope_api._constants import (
 from _lumascope.modules.objectives_loader import OBJECTIVE_CONFIRMED_ON_A_TURRET
 from _lumascope.modules.lumascope_api.bring_up import CONFIGURING, report_step
 from _lumascope.modules.lumascope_api.illumination import (
+    LedBoardIdentity,
     LedState,
     LedTransition,
     LedTransitionCtx,
@@ -143,6 +154,8 @@ from _lumascope.modules.finite_number import (
     refuse_unless_wait_s,
 )
 from _lumascope.modules.lumascope_api.camera import CameraAPI
+from _lumascope.lib.fans import TACHOMETER_COUNT_S
+from _lumascope.modules.lumascope_api.motion import FanState, MotionAPI
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill, SumProgress
 from _lumascope.modules.lumascope_api.runtime_state import slots_holding
 from _lumascope.modules.manual_capture import ManualCaptureController
@@ -361,8 +374,12 @@ def _apply_handle_trace(settings: dict) -> None:
 
 
 def _owner_of(member: settings_paths.SettingMember) -> type:
-    """The class an owned setting's member is declared on, which the table names by its name."""
-    return {'ScopeSession': ScopeSession, 'CameraAPI': CameraAPI}[member.owner]
+    """The class an owned setting's member is declared on, one per ``SettingOwner``."""
+    return {
+        settings_paths.SettingOwner.SESSION: ScopeSession,
+        settings_paths.SettingOwner.CAMERA: CameraAPI,
+        settings_paths.SettingOwner.MOTION: MotionAPI,
+    }[member.owner]
 
 
 def owned_setting_read(path: str) -> tuple[settings_paths.SettingMember, str] | None:
@@ -816,6 +833,62 @@ def _read_only(value):
     return value
 
 
+class _FanWatch:
+    """One running fan watch: its ticks on the session's scheduler and the operation they settle.
+
+    A tick runs on the scheduler's thread, and the scheduler arms the next
+    only once a tick returns, so no read starts while the last is out. The
+    lock orders a tick's end against ``stop``: the operation is settled
+    once, and no listener call follows a ``stop`` that has returned.
+    Reentrant, since a listener may stop its own watch.
+    """
+
+    def __init__(
+        self,
+        read: Callable[[], FanState],
+        listener: Callable[[FanState], None],
+        scheduler: Scheduler,
+        ended: Callable[['_FanWatch'], None],
+    ) -> None:
+        self._read = read
+        self._listener = listener
+        self._scheduler = scheduler
+        self._ended = ended
+        self._lock = threading.RLock()
+        self.operation: Operation[None] = Operation(stop=self.stop)
+        with self._lock:
+            self._handle = scheduler.schedule_interval(self._tick, TACHOMETER_COUNT_S)
+
+    def _tick(self) -> None:
+        if concurrent.futures.Future.done(self.operation):
+            return
+        try:
+            state = self._read()
+        except Exception as failed:
+            # Nobody waits on a tick: the read's failure is reported here,
+            # as nobody's request, and the watch ends with it.
+            notifications.report_outcome(failed, solicited=False, category='Motion')
+            self._end(failed)
+            return
+        with self._lock:
+            if not concurrent.futures.Future.done(self.operation):
+                self._listener(state)
+
+    def stop(self) -> None:
+        self._end(None)
+
+    def _end(self, failed: Exception | None) -> None:
+        with self._lock:
+            if concurrent.futures.Future.done(self.operation):
+                return
+            self._scheduler.unschedule(self._handle)
+            if failed is None:
+                concurrent.futures.Future.set_result(self.operation, None)
+            else:
+                concurrent.futures.Future.set_exception(self.operation, failed)
+        self._ended(self)
+
+
 class _BroughtUpFrom(typing.NamedTuple):
     """What a bring-up configures its session from: the prepared settings, the file it saves them to, and its engineering mode."""
 
@@ -914,6 +987,9 @@ class ScopeSession:
                 on_callback_error=_scheduler_callback_error,
             )
         self._scheduler = scheduler
+        # The fan watches running now: each removes itself as it ends, and
+        # the teardown stops the rest before the scheduler goes down.
+        self._fan_watches: set[_FanWatch] = set()
         # The one store for "metrics are running"; _start_metrics and
         # _stop_metrics are its only writers. Ordered without a lock: the
         # start runs at the startup motion's end, and the close stops them
@@ -1047,6 +1123,9 @@ class ScopeSession:
         # Outcome listeners this session registered on the notification
         # centre, so its shutdown takes back exactly what it gave.
         self._outcome_listeners: list = []
+        # What the install at this process's start ended in, taken by the
+        # create that returns this session; None when none ran.
+        self._firmware_update_at_start: UpdateAtStart | None = None
         # The single arbitration point for exclusive activities: a
         # protocol run and a video recording each claim here before
         # committing, so the two can never run concurrently. Enforcement
@@ -1551,6 +1630,141 @@ class ScopeSession:
 
     @api
     @property
+    def firmware_update_at_start(self) -> UpdateAtStart | None:
+        """What the firmware install at this session's start ended in; None when none ran.
+
+        An update asked for in an earlier session (``request_firmware_update``)
+        is installed as the scope is built, before any board connects, and
+        its outcome is reported then; this keeps it for the session's life,
+        for a client that connects afterwards.
+
+        Raises:
+            Nothing.
+        """
+        return self._firmware_update_at_start
+
+    @api(reads=True)
+    def firmware_offer(self, board: UpdatableBoard) -> FirmwareOffer | None:
+        """What an update of ``board``'s firmware would install, and whether it may be asked for now.
+
+        A board already on the build offered is offered it again: installing
+        it again is how a damaged install is repaired. A scope with no LED
+        board an update could reach is offered nothing: its LED is on no
+        serial board, as a Classic's is, or its LED board is gone. A request
+        for it is refused, ``no_package`` or ``board_absent``
+        (``request_firmware_update``).
+
+        Args:
+            board: The board, ``led``: the LED board's update installs files
+                alone, its MicroPython being unchangeable in the field.
+
+        Returns:
+            FirmwareOffer | None: The offer; None when the scope has no LED
+            board an update could reach.
+
+        Raises:
+            InstallationFileError: the firmware this LumaViewPro carries
+                cannot be read, or is not what its manifest states.
+            FirmwareUpdateRecordError: the waiting request's record could
+                not be read, or is not a request.
+        """
+        identity = self.scope.illumination.board_identity()
+        if identity is None:
+            return None
+        package = read_led_package()
+        info = self.scope.diagnostics.led_info
+        # The original firmware states no version; a person tells it apart
+        # by its date. A board no firmware answered on states neither.
+        if info.firmware_version == ORIGINAL_FIRMWARE:
+            stated = info.firmware_date or ORIGINAL_FIRMWARE
+        else:
+            stated = info.firmware_version
+        return FirmwareOffer(
+            board=board,
+            installed=identity.build or stated,
+            package_build=package.build,
+            needs_lvp=NEEDS_LVP,
+            waiting=self.scope.firmware.waiting_request(),
+            update_at_start=self._firmware_update_at_start,
+            refusal=None if self._engineering_mode else FirmwareUpdateRefusedError('not_released'),
+        )
+
+    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @_guarded_write
+    def request_firmware_update(
+        self, board: UpdatableBoard, *, confirmed_needs_lvp: str
+    ) -> FirmwareUpdateRequest:
+        """Ask for ``board``'s firmware to be updated at LumaViewPro's next start.
+
+        Nothing on the board changes in this session: the request is
+        recorded, and the next start of any host on this installation
+        installs it before the scope comes up, then reports the outcome
+        (``firmware_update_at_start``). A second request replaces the first.
+        Nothing is held afterwards: a run started before the next start is
+        stopped by the close, as every close stops one.
+
+        Args:
+            board: The board, ``led``.
+            confirmed_needs_lvp: The version the offer names as the one the
+                board needs afterwards (``FirmwareOffer.needs_lvp``), sent
+                back as the person's confirmation.
+
+        Returns:
+            FirmwareUpdateRequest: What was recorded.
+
+        Raises:
+            HardwareCommandRefusedError: ``'scope_held'``, a run, a
+                recording, a home or a diagnostic holds the scope.
+            FirmwareUpdateRefusedError: ``'needs_lvp_not_confirmed'``;
+                ``'not_released'``, the session is not in engineering mode;
+                ``'board_absent'``, no LED board came up or it is gone;
+                ``'no_package'``, the scope's LED is on no serial board.
+                Nothing is recorded.
+            InstallationFileError: the firmware this LumaViewPro carries
+                cannot be read, or is not what its manifest states.
+            FirmwareUpdateRecordError: the request could not be recorded.
+        """
+        holder = self._activity_claim.holder
+        if holder is not None:
+            raise HardwareCommandRefusedError(
+                'scope_held',
+                'request_firmware_update',
+                holder.kind,
+                holder_trigger=holder.run_started_by,
+            )
+        if confirmed_needs_lvp != NEEDS_LVP:
+            raise FirmwareUpdateRefusedError('needs_lvp_not_confirmed')
+        if not self._engineering_mode:
+            raise FirmwareUpdateRefusedError('not_released')
+        identity = self._updatable_led_board()
+        request = FirmwareUpdateRequest(
+            port=identity.port, uid=identity.uid, build=read_led_package().build
+        )
+        self.scope.firmware.record_request(request)
+        return request
+
+    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @_guarded_write
+    def withdraw_firmware_update(self) -> None:
+        """Withdraw the firmware update waiting for the next start, if one is.
+
+        Raises:
+            FirmwareUpdateRecordError: the request's record could not be
+                removed.
+        """
+        self.scope.firmware.withdraw_request()
+
+    def _updatable_led_board(self) -> LedBoardIdentity:
+        """The serial LED board the scope came up with, or the refusal of an update for it."""
+        identity = self.scope.illumination.board_identity()
+        if identity is not None:
+            return identity
+        if self.scope.led_connected:
+            raise FirmwareUpdateRefusedError('no_package')
+        raise FirmwareUpdateRefusedError('board_absent')
+
+    @api
+    @property
     def control(self) -> ControlSession | None:
         """The control session held now, None when none is.
 
@@ -1975,6 +2189,53 @@ class ScopeSession:
         with contextlib.suppress(ValueError):
             self._run_state_listeners.remove(listener)
 
+    @api(in_process=True)
+    def start_fan_watch(self, listener: Callable[[FanState], None]) -> Operation[None]:
+        """Read the fans now and once a second after, handing each answer to ``listener``, until stopped.
+
+        The board counts its tachometer once a second, so the count a set
+        leaves settles over the
+        reads that follow it, and a faster read would return the same count.
+        The first read is ``MotionAPI.read_fans`` on the calling thread,
+        before this returns, so it refuses and fails as that read does and
+        nothing is started; each later read is on the session's scheduler,
+        and a read still out holds back the next. A listener that draws
+        hands the answer to its own thread. A REST client polls
+        ``read_fans`` at its own rate instead.
+
+        A later read that fails is reported once, as nobody's request, and
+        the watch ends with that failure; a new watch reads again. The
+        session's shutdown stops every watch still running.
+
+        Args:
+            listener: Called with each ``FanState``: the first on the
+                calling thread, the rest on the scheduler's.
+
+        Returns:
+            Operation[None]: The watch: ``stop()`` ends it, settled with
+            None; ended by a failed read, it raises that read's error.
+
+        Raises:
+            HardwareCommandRefusedError: ``'scope_disconnected'`` after the
+                scope's shutdown; ``'not_connected'`` or ``'axis_absent'``,
+                no motor controller; ``'not_on_this_scope'``, a controller
+                whose firmware drives no fan; ``'fans_not_known'``, the
+                controller did not state its fans. Nothing was started.
+            BoardNoReplyError: ``'board_no_reply'``, the first read was not
+                answered. Nothing was started.
+            BoardPortFailedError: ``'board_port_failed'``, the port to the
+                board failed or is not open. Nothing was started.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, the
+                first answer could not be read. Nothing was started.
+            BoardReportedError: ``'board_reported_error'``, the board
+                refused the first read. Nothing was started.
+        """
+        read = self.scope.motion.read_fans
+        listener(read())
+        watch = _FanWatch(read, listener, self._scheduler, self._fan_watches.discard)
+        self._fan_watches.add(watch)
+        return watch.operation
+
     def _run_went_idle(self) -> None:
         """The engine's run has ended: release any claim waiting on it, then tell the listeners."""
         with self._release_at_run_idle_lock:
@@ -2367,7 +2628,10 @@ class ScopeSession:
                 the simulator boots it by, or one marking no axis present;
                 ``'not_offered'``, a register table its ``IniFiles`` names
                 that the simulated firmware does not carry (``argument``
-                names the scope's ``sim_unit_config`` throughout).
+                names the scope's ``sim_unit_config`` throughout);
+                ``'needs_simulated_firmware'``, the record's ``motor_fan``
+                for a scope whose motor board is not the simulated 5.0
+                motor firmware (``argument`` ``sim_motor_fan``).
             SettingRefusedError: ``'wrong_kind'`` or ``'out_of_range'``, a
                 value in ``settings`` the writer refuses: a dict handed to a
                 session is a write of every key at once, held to the same
@@ -2529,6 +2793,7 @@ class ScopeSession:
                 sim_drift=simulated_scope.drift,
                 sim_camera_supports_high_conversion_gain=simulated_scope.camera_supports_high_conversion_gain,
                 sim_unit_config=simulated_scope.unit_config,
+                sim_motor_fan=simulated_scope.motor_fan,
                 sim_firmware=(
                     SimulatorFirmware(settings['simulator_firmware'])
                     if simulate
@@ -2594,6 +2859,9 @@ class ScopeSession:
             # close to save through: a failed create writes no file.
             if settings_file is not None:
                 session._start_saving_to(settings_file)
+            # Taken by the create that returns a session, so the GUI's
+            # fallback create after a refused first one still has it.
+            session._firmware_update_at_start = take_update_at_start()
         except BaseException as raised:
             # Before the teardown, which takes back the listeners that hear it.
             # The raise is reported here, once, so every host's listener and
@@ -8654,7 +8922,10 @@ class ScopeSession:
         # nothing the request protected is still under way.
         self._keep_awake.release()
         # The session's timers end first: a live health check outliving the
-        # session would fire into torn-down state.
+        # session would fire into torn-down state. A fan watch is stopped
+        # before them, so its operation settles rather than waiting forever.
+        for watch in list(self._fan_watches):
+            watch.stop()
         self._scheduler.shutdown()
         if self.autofocus_thread is not None:
             self.autofocus_thread.stop(timeout=2.0)

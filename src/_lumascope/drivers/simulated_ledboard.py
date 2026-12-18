@@ -168,6 +168,14 @@ class SimulatedLEDBoard:
         """
         return self.driver is not None
 
+    def serial_identity(self) -> None:
+        """The stand-in is on no serial port: its port is a name of its own.
+
+        Returns:
+            None.
+        """
+        return None
+
     def is_responsive(self) -> bool:
         """Whether the board answers commands, as distinct from merely
         having an open port. The simulator has no firmware that can go

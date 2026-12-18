@@ -7,13 +7,20 @@ response'``, ``'Board not connected'``, ``'Error: <msg>'`` -- and a caller
 that did not tell them from a reply wrote them as a register value, a
 position or a version. Now a board that is not there is refused as every
 command for it is, a board that does not answer raises the driver's error,
-and a firmware ``ERROR:`` line is the board's reply.
+and a firmware ``ERROR:`` line is the board's reply. A typed read answers
+on every board whose firmware reads it, the 5.0 board among them, and is
+refused by the part on a controller that has none.
 """
 
 import pytest
 
 from _lumascope.drivers.exceptions import BoardNoReplyError
-from _lumascope.modules.exceptions import HardwareCommandRefusedError, MissingPart
+from _lumascope.drivers.sim_wire.mp.tmc5072 import DRV_OLA, DRV_OLB, DRV_STST
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    HardwareCommandRefusedError,
+    MissingPart,
+)
 from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
@@ -56,8 +63,9 @@ def test_a_board_that_does_not_answer_raises(scope_of):
         lambda d: d.send_diagnostic_command('motor', 'INFO'),
         lambda d: d.send_diagnostic_command_multiline('motor', 'INFO'),
         lambda d: d.read_motor_drv_status('X'),
+        lambda d: d.read_motor_positions(),
     ],
-    ids=['single', 'multiline', 'drv_status'],
+    ids=['single', 'multiline', 'drv_status', 'positions'],
 )
 def test_a_manual_scope_is_refused_a_motor_read_for_its_missing_motors(scope_of, send):
     with pytest.raises(HardwareCommandRefusedError) as refused:
@@ -77,15 +85,62 @@ def test_a_board_without_text_commands_is_refused_text(scope_of):
     )
 
 
-def test_a_controller_without_driver_status_is_refused_the_read(scope_of):
-    # The TMCM-6110 reports none; a None here read as firmware that does
-    # not offer DRVSTAT, which is a different fact.
-    with pytest.raises(HardwareCommandRefusedError) as refused:
-        scope_of('LS720').diagnostics.read_motor_drv_status('X')
-    assert (refused.value.reason, refused.value.missing) == (
-        'not_on_this_scope',
-        MissingPart(Part.MOTOR_DRIVER_STATUS),
+def test_a_controller_without_driver_status_registers_or_positions_is_refused(
+    scope_of,
+):
+    # The TMCM-6110 reports none of them; a None here read as firmware that
+    # does not offer DRVSTAT, which is a different fact.
+    diagnostics = scope_of('LS720').diagnostics
+    refusals = {}
+    for read, part in (
+        (lambda: diagnostics.read_motor_drv_status('X'), Part.MOTOR_DRIVER_STATUS),
+        (lambda: diagnostics.read_motor_register('XY', 0), Part.MOTOR_REGISTERS),
+        (diagnostics.read_motor_positions, Part.MOTOR_POSITIONS),
+    ):
+        with pytest.raises(HardwareCommandRefusedError) as refused:
+            read()
+        refusals[part] = (refused.value.reason, refused.value.missing)
+    assert refusals == {
+        part: ('not_on_this_scope', MissingPart(part))
+        for part in (
+            Part.MOTOR_DRIVER_STATUS,
+            Part.MOTOR_REGISTERS,
+            Part.MOTOR_POSITIONS,
+        )
+    }
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_board_answers_the_driver_status_its_firmware_reads(tmp_path):
+    # Z at rest, its motor present: the standstill bit, no open load.
+    session = ScopeSession.create(
+        complete_settings(
+            live_folder=str(tmp_path / 'live'),
+            microscope='LS850',
+            simulator_tier='firmware',
+            simulator_firmware='5.0',
+        ),
+        simulate=True,
     )
+    try:
+        status = session.scope.diagnostics.read_motor_drv_status('Z')
+    finally:
+        session.shutdown()
+    assert status & (DRV_STST | DRV_OLA | DRV_OLB) == DRV_STST
+
+
+def test_a_register_read_is_refused_a_chip_or_an_address_the_chip_lacks(scope_of):
+    diagnostics = scope_of('LS850').diagnostics
+    refusals = {}
+    for chip, address in (('AB', 0), ('XY', 128), ('XY', -1)):
+        with pytest.raises(ArgumentRefusedError) as refused:
+            diagnostics.read_motor_register(chip, address)
+        refusals[chip, address] = (refused.value.reason, refused.value.argument)
+    assert refusals == {
+        ('AB', 0): ('not_offered', 'chip'),
+        ('XY', 128): ('out_of_range', 'address'),
+        ('XY', -1): ('out_of_range', 'address'),
+    }
 
 
 def test_an_unknown_target_is_refused_before_anything_is_sent(scope_of):

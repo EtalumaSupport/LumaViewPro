@@ -16,8 +16,8 @@ from _lumascope.drivers.sim_wire.backend import (
     EL0940_Z_MODULE,
     MOTOR_DEVICE,
     MotorBoardSpec,
+    SimWireBackend,
 )
-from _lumascope.drivers.sim_wire.port import EmulatedBoard, EmulatedPort
 
 # How long a reply may take before a test fails: a bound on a failure, never a
 # wait a pass depends on.
@@ -34,19 +34,16 @@ _IN_A_HOME = 0x20
 def booted():
     """booted(axes): the link to a 5.0 motor board of a unit with those axes,
     and the spec it was built from."""
-    ports = []
+    links = []
 
     def booted(axes):
         spec = MotorBoardSpec('LS850T', frozenset(axes), dialect='5.0')
-        port = EmulatedPort(
-            EmulatedBoard(spec.image()), port=MOTOR_DEVICE, baudrate=115200, write_timeout=1
-        )
-        ports.append(port)
-        return BoardLink(port, '[motor 5.0]'), spec
+        links.append(BoardLink(SimWireBackend(spec), MOTOR_DEVICE, '[motor 5.0]'))
+        return links[-1], spec
 
     yield booted
-    for port in ports:
-        port.close()
+    for link in links:
+        link.close()
 
 
 def _stated(line):

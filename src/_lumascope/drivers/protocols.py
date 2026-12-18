@@ -5,7 +5,9 @@
 ``MotorBoardProtocol`` is what the layers above the drivers call and read on
 a motor driver, whichever board it drives: every member is one a caller
 uses, and a member that goes with a capability is on that capability's own
-protocol (``TakesTextCommands``, ``ReportsDriverStatus``).
+protocol (``TakesTextCommands``, ``ReportsDriverStatus``,
+``ReadsMotorRegisters``, ``ReportsPositionsNow``, ``StatesBoardFacts``,
+``DrivesFans``).
 ``tests/guards/test_every_motor_driver_meets_the_protocol.py`` holds every
 motor driver to it and every read above the drivers to its members, so a
 member the API calls and some driver lacks fails the suite.
@@ -21,7 +23,11 @@ The drivers satisfy these by duck typing; none inherits from them.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
+
+from _lumascope.drivers.exceptions import HardwareError
+from _lumascope.lib.fans import FanSpeed
 
 
 @runtime_checkable
@@ -129,6 +135,123 @@ class ReportsDriverStatus(Protocol):
 
 
 @runtime_checkable
+class ReadsMotorRegisters(Protocol):
+    """A motor driver whose board reads one register of a TMC5072 by its address."""
+
+    # The 32-bit word unsigned, of chip 'XY' or 'ZT', at an address of the
+    # chip's register map (0 to 127). A read the chip clears on reading
+    # (GSTAT, RAMP_STAT's event bits) clears it.
+    def read_register(self, chip: str, address: int) -> int: ...
+
+
+@dataclass(frozen=True)
+class AxisPositionNow:
+    """One axis as its board states it at the read.
+
+    Attributes:
+        count: Where the axis is, in microsteps.
+        target: Where it is going, in microsteps.
+        left_switch: Whether its left limit switch is made.
+        right_switch: Whether its right limit switch is made.
+    """
+
+    count: int
+    target: int
+    left_switch: bool
+    right_switch: bool
+
+
+@runtime_checkable
+class ReportsPositionsNow(Protocol):
+    """A motor driver whose board states every axis's count, target and
+    limit switches when asked, never a value the driver keeps."""
+
+    # Each axis the board states, by its letter.
+    def positions_now(self) -> dict[str, AxisPositionNow]: ...
+
+
+@runtime_checkable
+class StatesBoardFacts(Protocol):
+    """A motor driver whose board's ``INFO`` stated its build, its chip and
+    why it last started, read at connect with no exchange.
+
+    Each word is the board's, None when its ``INFO`` stated none.
+    """
+
+    # The commit the board's files were compiled from.
+    firmware_build: str | None
+    # The unique id of the board's microcontroller, in hex.
+    chip_uid: str | None
+    # Why the chip last started: 'power', 'commanded', or the runtime's
+    # number for another cause.
+    reset_cause: str | None
+    # The axes whose motor answered at boot, in the order XYZT, empty for
+    # none; None when the board read none, having no usable unit file.
+    motors_found: tuple[str, ...] | None
+
+
+@dataclass(frozen=True)
+class FansNow:
+    """The board's fans as it states them at the read.
+
+    Attributes:
+        on_off: What the on/off fan is set to; None when it is not fitted.
+        pwm_pct: The PWM fan's percent; None when it is not fitted.
+        tachometer_rpm: The speed the shared tachometer line counted over the board's
+            last second; None when no fan is fitted. With both fans turning
+            their pulses merge, and the count is neither fan's speed
+            (``ScopeCapabilities.tachometer_shared``).
+    """
+
+    on_off: FanSpeed | None
+    pwm_pct: int | None
+    tachometer_rpm: int | None
+
+
+@runtime_checkable
+class DrivesFans(Protocol):
+    """A motor driver whose board drives the unit's fans and states them."""
+
+    # The fans as the board stated them at connect, or the board's refusal
+    # to state them (no usable fans in its unit file), which leaves the axes
+    # up. Read once: which fans are fitted cannot change while the board runs.
+    fans_at_connect: FansNow | HardwareError
+
+    # The fans as the board states them now.
+    def read_fans(self) -> FansNow: ...
+    # A speed sets the on/off fan, a whole percent (0 to 100) the PWM fan.
+    def set_fan(self, setting: FanSpeed | int) -> None: ...
+
+
+@runtime_checkable
+class SetsRunCurrent(Protocol):
+    """A motor driver whose board sets an axis's run current and states its normal."""
+
+    # The axis's normal run current, the level (0 to 31) the board states.
+    def run_current_normal(self, axis: str) -> int: ...
+    # Write the axis's run current as a level, 0 to 31; it lasts on the
+    # board until another is written or the board boots.
+    def set_run_current(self, axis: str, level: int) -> None: ...
+
+
+@dataclass(frozen=True)
+class SerialIdentity:
+    """The serial board a driver is connected to, as it was found.
+
+    Attributes:
+        port: The serial port's name, as the driver opened it.
+        build: The build a 5.0 board's ``INFO`` stated; None for a firmware
+            that states none.
+        uid: The unique id of the chip a 5.0 board's ``INFO`` stated; None
+            for a firmware that states none.
+    """
+
+    port: str
+    build: str | None
+    uid: str | None
+
+
+@runtime_checkable
 class LEDBoardProtocol(Protocol):
     """What the layers above the drivers call and read on every LED driver."""
 
@@ -197,6 +320,11 @@ class LEDBoardProtocol(Protocol):
     # Whether the board takes text commands; one that does is a
     # ``TakesTextCommands`` and a ``TakesLedTextCommands``.
     takes_text_commands: bool
+
+    # The serial board the driver connected to, read while it is connected;
+    # None for a board on no serial port (the Classic's FX2 and the
+    # simulator's stand-in). Read with no exchange.
+    def serial_identity(self) -> SerialIdentity | None: ...
 
 
 @runtime_checkable

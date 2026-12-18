@@ -32,8 +32,8 @@ import _lumascope.drivers.serialboard as serialboard
 from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError, _PartAbsentError
 from _lumascope.drivers.ledboard import LEDBoard
-from _lumascope.drivers.serialboard import SerialBoard
-from _lumascope.drivers.sim_wire.mp.tmc5072 import XACTUAL, XTARGET
+from _lumascope.drivers.serialboard import SerialBoard, Unanswered
+from _lumascope.drivers.sim_wire.mp.tmc5072 import VSTOP, XACTUAL, XTARGET
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 from tests.scripted_port import LED_PID, LED_VID, ScriptedBackend, ScriptedLink
 from tests.wire_boards import led_on_the_wire, motor_on_the_wire
@@ -321,10 +321,34 @@ class TestTheMotorWrites:
         with pytest.raises(_PartAbsentError, match=r'Unsupported axis \(Q\)'):
             board.move_abs_pos('Q', 100)
 
-    def test_spi_read_returns_the_registers_value(self, motor):
+    def test_a_register_read_is_the_chips_word_unsigned(self, motor):
+        """The field firmware states the word signed; the read answers it as REG does."""
         board, _sim = motor
         board.move('X', 4321)
-        assert board.spi_read('X', 0x20 + XACTUAL) == '4321'
+        assert board.read_register('XY', 0x20 + XACTUAL) == 4321
+        board.move('X', -5)
+        assert board.read_register('XY', 0x20 + XACTUAL) == 2**32 - 5
+
+    def test_the_positions_now_are_every_axis_and_the_switch_it_is_on(self, motor):
+        """X driven past its far switch stops short on it: the read states
+        all four axes, as the field firmware answers for each, X's count
+        where it stopped, its target beyond, and its right switch made."""
+        board, _sim = motor
+        board.home()
+        board.move_abs_pos('X', 125000.0)
+
+        positions = board.positions_now()
+
+        assert set(positions) == set('XYZT')
+        x = positions['X']
+        assert (x.left_switch, x.right_switch) == (False, True)
+        assert x.count < x.target == board.position_to_steps('X', 125000.0)
+
+    def test_a_register_write_lands_on_the_chip_its_name_says(self, motor):
+        board, sim = motor
+        sim.take_writes()
+        board.write_register('ZT', 0x40 + VSTOP, 100)
+        assert _writes_to(sim, 'Z', VSTOP) == [100]
 
     def test_target_status_is_true_once_the_move_has_arrived(self, motor):
         board, _sim = motor
@@ -548,8 +572,9 @@ class TestAPortThatFails:
 
 class TestABoardThatSendsNothing:
     """#619: a board that sends no byte through the whole connect is hung
-    firmware or a stuck USB hub, and needs a power cycle; a board that
-    answers without a version is not silent
+    firmware or a stuck USB hub, and needs a power cycle: the connect closes
+    its port and says so (``Unanswered.SENT_NOTHING``); a board that answers
+    without a version is not silent
     (`test_sim_wire_led.py::TestTheFirmwareBoots`)."""
 
     @pytest.fixture(autouse=True)
@@ -563,11 +588,14 @@ class TestABoardThatSendsNothing:
     @pytest.fixture
     def silent(self):
         link = ScriptedLink()
-        return _connected(link), link
+        board = SerialBoard(LED_VID, LED_PID, '[Test]', backend=ScriptedBackend(link))
+        board.connect()
+        return board, link
 
     def test_it_is_not_responsive_and_has_no_version(self, silent):
         board, _link = silent
         assert board.is_responsive() is False
+        assert board.unanswered is Unanswered.SENT_NOTHING
         assert board.firmware_version is None
 
     def test_the_soft_reset_is_tried_before_it_is_called_silent(self, silent):
@@ -577,23 +605,15 @@ class TestABoardThatSendsNothing:
         _board, link = silent
         assert b'\x02' in link.written and b'\x04' in link.written
 
-    def test_every_command_is_refused_at_once_with_nothing_sent_or_reopened(self, silent):
+    def test_the_connect_closes_it_and_every_command_is_refused_with_nothing_sent(self, silent):
         board, link = silent
+        assert board.is_connected() is False
         sent, opens = len(link.written), link.opens
         for _ in range(10):
-            with pytest.raises(BoardNoReplyError, match='power cycle it'):
+            with pytest.raises(BoardPortFailedError, match='the port is closed'):
                 board.exchange_command('LEDS_OFF')
         assert len(link.written) == sent
         assert link.opens == opens
-
-    def test_info_still_reaches_it_and_no_line_at_all_is_no_reply(self, silent):
-        """INFO is let through so a later connect can re-probe the board;
-        the detection's own read, every line empty, is no reply."""
-        board, link = silent
-        sent = link.commands().count('INFO')
-        with pytest.raises(BoardNoReplyError, match=r'^INFO: no reply from the board'):
-            board.exchange_command('INFO', response_numlines=6, stop_on_empty=True)
-        assert link.commands().count('INFO') == sent + 1
 
     def test_a_board_that_answers_again_is_not_silent_at_its_next_connect(self, silent):
         board, link = silent

@@ -26,6 +26,8 @@ A name in a signature with no section of its own is a type alias: it stands for 
 - <a id="ProgressCallback"></a>`ProgressCallback`: `Callable[[float, str | None], None]`
 - <a id="SettableAutoMode"></a>`SettableAutoMode`: `Literal[CameraAutoMode.OFF, CameraAutoMode.CONTINUOUS]`
 - <a id="SettingValue"></a>`SettingValue`: `str | int | float | bool | list | dict | None`
+- <a id="UpdatableBoard"></a>`UpdatableBoard`: `Literal[Board.LED]`
+- <a id="UpdateAtStart"></a>`UpdateAtStart`: `FirmwareUpdatedNotice | FirmwareUpdateFailedError | FirmwareUpdateRefusedError | InstallationFileError`
 
 <a id="to_dict"></a>A **record** crosses the wire as its data, unless its entry says it is in-process only. A field shown with `= value` takes that value when it is left out, by a Python maker and in a wire body alike, and one shown with `= ...` a value the record makes as it is built, as its description says; every other field is required. In the same process every record also answers `to_dict()`, *in-process*, for a caller that takes a dict and not a record, such as MATLAB's `struct()`:
 
@@ -116,9 +118,12 @@ NaN stays a NaN, and a key keeps its type.
 - [`EnhancedFile`](#EnhancedFile)
 - [`ExcludedInput`](#ExcludedInput)
 - [`FailedCapture`](#FailedCapture)
+- [`FanState`](#FanState)
 - [`FieldOfView`](#FieldOfView)
 - [`FilesWritten`](#FilesWritten)
 - [`FilterBounds`](#FilterBounds)
+- [`FirmwareOffer`](#FirmwareOffer)
+- [`FirmwareUpdateRequest`](#FirmwareUpdateRequest)
 - [`FocusFailure`](#FocusFailure)
 - [`Frame`](#Frame)
 - [`FrameCaptured`](#FrameCaptured)
@@ -137,6 +142,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`InjectedFault`](#InjectedFault)
 - [`Judgment`](#Judgment)
 - [`Labware`](#Labware)
+- [`LedBoardIdentity`](#LedBoardIdentity)
 - [`LedBoardInfo`](#LedBoardInfo)
 - [`LedReading`](#LedReading)
 - [`LeftOutImage`](#LeftOutImage)
@@ -238,6 +244,8 @@ NaN stays a NaN, and a key keeps its type.
 - [`Counter`](#Counter)
 - [`DisconnectStep`](#DisconnectStep)
 - [`EntryKind`](#EntryKind)
+- [`Fan`](#Fan)
+- [`FanSpeed`](#FanSpeed)
 - [`FilesOutcome`](#FilesOutcome)
 - [`FrameValiditySource`](#FrameValiditySource)
 - [`GpuHybridType`](#GpuHybridType)
@@ -292,6 +300,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`AxisMovingError`](#AxisMovingError)
 - [`AxisStateUnknownError`](#AxisStateUnknownError)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError)
+- [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError)
 - [`BoardNoReplyError`](#BoardNoReplyError)
 - [`BoardPortFailedError`](#BoardPortFailedError)
 - [`BoardReplyUnreadableError`](#BoardReplyUnreadableError)
@@ -315,6 +324,10 @@ NaN stays a NaN, and a key keeps its type.
 - [`DriverNotLiveError`](#DriverNotLiveError)
 - [`Fault`](#Fault)
 - [`FileWriterNotStuckError`](#FileWriterNotStuckError)
+- [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError)
+- [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError)
+- [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError)
+- [`FirmwareUpdatedNotice`](#FirmwareUpdatedNotice)
 - [`FrameDepthError`](#FrameDepthError)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError)
 - [`HardwareError`](#HardwareError)
@@ -426,6 +439,8 @@ Session things are its members; hardware is `scope`
 | [`discard_pending_video`](#ScopeSession.discard_pending_video) | Drop every video frame not yet written, a manual recording's and a run's. |
 | [`end_control`](#ScopeSession.end_control) | End the control session named by its id: its taker ends it, or the person at the scope. |
 | [`engineering_mode`](#ScopeSession.engineering_mode) | Whether the session runs in engineering mode, as `create` began it or `set_engineering_mode` last set it. |
+| [`firmware_offer`](#ScopeSession.firmware_offer) | What an update of `board`'s firmware would install, and whether it may be asked for now. |
+| [`firmware_update_at_start`](#ScopeSession.firmware_update_at_start) | What the firmware install at this session's start ended in; None when none ran. |
 | [`folder_to_open`](#ScopeSession.folder_to_open) | The folder a person asking to see their saves is shown: the last save's, else the live folder. |
 | [`go_to_step`](#ScopeSession.go_to_step) | Go to step `step_index` of `protocol`; return once the camera holds the step's channel and the stage has arrived. |
 | [`start_go_to_step`](#ScopeSession.start_go_to_step) | Start going to step `step_index` of `protocol` (the window's click on a step). |
@@ -469,6 +484,7 @@ Session things are its members; hardware is `scope`
 | [`rename_step`](#ScopeSession.rename_step) | Give step `step_index` of `protocol` the label `label`; returns its new name. |
 | [`renew_control`](#ScopeSession.renew_control) | Renew the control session named by its id, so it does not go silent (`take_control`). |
 | [`report_uncaught`](#ScopeSession.report_uncaught) | Report a raise no call caught in a window, once, as a fault nobody asked for. |
+| [`request_firmware_update`](#ScopeSession.request_firmware_update) | Ask for `board`'s firmware to be updated at LumaViewPro's next start. |
 | [`retire_set_aside_settings`](#ScopeSession.retire_set_aside_settings) | Resolve the provisional-settings state: retire the file set aside. |
 | [`save_all_bookmarks`](#ScopeSession.save_all_bookmarks) | Save the live Z as the Z bookmark and as the focus of every channel this scope has. |
 | [`save_bookmark`](#ScopeSession.save_bookmark) | Save where the stage is on `axes` as the bookmark (the window's bookmark buttons). |
@@ -496,6 +512,7 @@ Session things are its members; hardware is `scope`
 | [`shown_channel`](#ScopeSession.shown_channel) | The channel the scope shows: its channel, and whether its LED is lit. |
 | [`shutdown`](#ScopeSession.shutdown) | Finish what the session is doing, then tear down everything it constructed. |
 | [`something_to_stop`](#ScopeSession.something_to_stop) | Whether `MotionAPI.stop_motion` has anything to stop now (the window's STOP lights on it). |
+| [`start_fan_watch`](#ScopeSession.start_fan_watch) | Read the fans now and once a second after, handing each answer to `listener`, until stopped. |
 | [`start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark) | Start `axes` moving to the bookmark; return the started moves (the window's go-to-bookmark buttons). |
 | [`start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus) | Start Z moving to `channel`'s saved focus; return the started move (the window's Go To Focus). |
 | [`start_request`](#ScopeSession.start_request) | Start a person's request from a window, off its UI thread; report what it raises, then redraw. |
@@ -512,6 +529,7 @@ Session things are its members; hardware is `scope`
 | [`unload_plugins`](#ScopeSession.unload_plugins) | Unload each loaded plugin, last loaded first. |
 | [`update_step`](#ScopeSession.update_step) | Rewrite a step of `protocol` from this session's settings and live position. |
 | [`user_settings_file`](#ScopeSession.user_settings_file) | The file the installation at `installation_path` keeps its user configuration in. |
+| [`withdraw_firmware_update`](#ScopeSession.withdraw_firmware_update) | Withdraw the firmware update waiting for the next start, if one is. |
 | [`zstack_slice_count`](#ScopeSession.zstack_slice_count) | How many slices the stored z-stack takes at each position: 0 when it takes none. |
 
 **Fields**
@@ -1375,7 +1393,7 @@ bring-up would hold, this is refused.
 **Raises**
 
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_window_bring_up`. Nothing was started.
-- `ArgumentRefusedError`: `'not_an_installation'`, an `installation_path` that holds no `data/settings.json` template. `'needs_simulated_scope'`, `simulated_scope` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. `'needs_simulated_camera'`, the record's `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `refused_camera_writes` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_camera_writes` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `auto_gain`). `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated field motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), a model with no EL-0940 motor board, or the `simulator_firmware` setting `5.0`; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout).
+- `ArgumentRefusedError`: `'not_an_installation'`, an `installation_path` that holds no `data/settings.json` template. `'needs_simulated_scope'`, `simulated_scope` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. `'needs_simulated_camera'`, the record's `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `refused_camera_writes` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_camera_writes` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `auto_gain`). `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated field motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), a model with no EL-0940 motor board, or the `simulator_firmware` setting `5.0`; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout); `'needs_simulated_firmware'`, the record's `motor_fan` for a scope whose motor board is not the simulated 5.0 motor firmware (`argument` `sim_motor_fan`).
 - `SettingRefusedError`: `'wrong_kind'` or `'out_of_range'`, a value in `settings` the writer refuses: a dict handed to a session is a write of every key at once, held to the same ranges.
 - `ScopeInUseError`: `'scope_in_use'`, a session with `simulate=False` asked for while another LumaViewPro, REST server or script drives the microscope, or while another real scope in this process is open. Nothing was opened.
 - `CatalogNameRefusedError`: `'model_unknown'`, the scope is to be built as a model the catalog does not list: the stored `microscope` with no motor board reporting a model to stand in its place, or, for a simulated scope, `simulated_scope.model` (`argument` names the stored setting or `simulated_scope`). Nothing it started is left running.
@@ -1642,6 +1660,60 @@ sampled more often unless the settings name an interval, and an
 autofocus whose caller does not say saves its characterization data.
 A run reads it once, when it is prepared; a still, when it is asked
 for.
+
+<a id="ScopeSession.firmware_offer"></a>
+### `ScopeSession.firmware_offer`
+
+```python
+def firmware_offer(self, board: UpdatableBoard) -> FirmwareOffer | None
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/firmware_offer`.
+
+What an update of `board`'s firmware would install, and whether it may be asked for now.
+
+A board already on the build offered is offered it again: installing
+it again is how a damaged install is repaired. A scope with no LED
+board an update could reach is offered nothing: its LED is on no
+serial board, as a Classic's is, or its LED board is gone. A request
+for it is refused, `no_package` or `board_absent`
+(`request_firmware_update`).
+
+**Args**
+
+- `board`: The board, `led`: the LED board's update installs files alone, its MicroPython being unchangeable in the field.
+
+**Returns**
+
+FirmwareOffer | None: The offer; None when the scope has no LED board an update could reach.
+
+**Raises**
+
+- `InstallationFileError`: the firmware this LumaViewPro carries cannot be read, or is not what its manifest states.
+- `FirmwareUpdateRecordError`: the waiting request's record could not be read, or is not a request.
+
+**Outcomes by REST status**
+
+- 500: [`InstallationFileError`](#InstallationFileError): [`installation_file_unusable`](#reason-installation_file_unusable); [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError): [`firmware_update_record_unusable`](#reason-firmware_update_record_unusable)
+
+<a id="ScopeSession.firmware_update_at_start"></a>
+### `ScopeSession.firmware_update_at_start`
+
+```python
+firmware_update_at_start: UpdateAtStart | None  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/firmware_update_at_start`.  
+Raises nothing.
+
+What the firmware install at this session's start ended in; None when none ran.
+
+An update asked for in an earlier session (`request_firmware_update`)
+is installed as the scope is built, before any board connects, and
+its outcome is reported then; this keeps it for the session's life,
+for a client that connects afterwards.
 
 <a id="ScopeSession.folder_to_open"></a>
 ### `ScopeSession.folder_to_open`
@@ -2897,6 +2969,53 @@ passed here.
 
 - `exception`: The raise the toolkit's hook received.
 
+<a id="ScopeSession.request_firmware_update"></a>
+### `ScopeSession.request_firmware_update`
+
+```python
+def request_firmware_update(
+    self,
+    board: UpdatableBoard,
+    *,
+    confirmed_needs_lvp: str,
+) -> FirmwareUpdateRequest
+```
+
+Marks: enters: `guarded_write`.  
+Route: `POST /api/v1/request_firmware_update`.
+
+Ask for `board`'s firmware to be updated at LumaViewPro's next start.
+
+Nothing on the board changes in this session: the request is
+recorded, and the next start of any host on this installation
+installs it before the scope comes up, then reports the outcome
+(`firmware_update_at_start`). A second request replaces the first.
+Nothing is held afterwards: a run started before the next start is
+stopped by the close, as every close stops one.
+
+**Args**
+
+- `board`: The board, `led`.
+- `confirmed_needs_lvp`: The version the offer names as the one the board needs afterwards (`FirmwareOffer.needs_lvp`), sent back as the person's confirmation.
+
+**Returns**
+
+FirmwareUpdateRequest: What was recorded.
+
+**Raises**
+
+- `HardwareCommandRefusedError`: `'scope_held'`, a run, a recording, a home or a diagnostic holds the scope.
+- `FirmwareUpdateRefusedError`: `'needs_lvp_not_confirmed'`; `'not_released'`, the session is not in engineering mode; `'board_absent'`, no LED board came up or it is gone; `'no_package'`, the scope's LED is on no serial board. Nothing is recorded.
+- `InstallationFileError`: the firmware this LumaViewPro carries cannot be read, or is not what its manifest states.
+- `FirmwareUpdateRecordError`: the request could not be recorded.
+
+**Outcomes by REST status**
+
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError): [`not_released`](#reason-not_released), [`board_absent`](#reason-board_absent); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError): [`needs_lvp_not_confirmed`](#reason-needs_lvp_not_confirmed), [`no_package`](#reason-no_package)
+- 500: [`InstallationFileError`](#InstallationFileError): [`installation_file_unusable`](#reason-installation_file_unusable); [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError): [`firmware_update_record_unusable`](#reason-firmware_update_record_unusable)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
 <a id="ScopeSession.retire_set_aside_settings"></a>
 ### `ScopeSession.retire_set_aside_settings`
 
@@ -3906,6 +4025,55 @@ run's files, a build, a still), and with the motor board lost and
 nothing running, when a press would only be refused. A wire client
 reads it in `status`.
 
+<a id="ScopeSession.start_fan_watch"></a>
+### `ScopeSession.start_fan_watch`
+
+```python
+def start_fan_watch(self, listener: Callable[[FanState], None]) -> Operation[None]
+```
+
+Marks: in-process.
+
+Read the fans now and once a second after, handing each answer to `listener`, until stopped.
+
+The board counts its tachometer once a second, so the count a set
+leaves settles over the
+reads that follow it, and a faster read would return the same count.
+The first read is `MotionAPI.read_fans` on the calling thread,
+before this returns, so it refuses and fails as that read does and
+nothing is started; each later read is on the session's scheduler,
+and a read still out holds back the next. A listener that draws
+hands the answer to its own thread. A REST client polls
+`read_fans` at its own rate instead.
+
+A later read that fails is reported once, as nobody's request, and
+the watch ends with that failure; a new watch reads again. The
+session's shutdown stops every watch still running.
+
+**Args**
+
+- `listener`: Called with each `FanState`: the first on the calling thread, the rest on the scheduler's.
+
+**Returns**
+
+Operation[None]: The watch: `stop()` ends it, settled with None; ended by a failed read, it raises that read's error.
+
+**Raises**
+
+- `HardwareCommandRefusedError`: `'scope_disconnected'` after the scope's shutdown; `'not_connected'` or `'axis_absent'`, no motor controller; `'not_on_this_scope'`, a controller whose firmware drives no fan; `'fans_not_known'`, the controller did not state its fans. Nothing was started.
+- `BoardNoReplyError`: `'board_no_reply'`, the first read was not answered. Nothing was started.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the board failed or is not open. Nothing was started.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the first answer could not be read. Nothing was started.
+- `BoardReportedError`: `'board_reported_error'`, the board refused the first read. Nothing was started.
+
+**Outcomes**
+
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`not_on_this_scope`](#reason-not_on_this_scope), [`scope_disconnected`](#reason-scope_disconnected), [`not_connected`](#reason-not_connected), [`fans_not_known`](#reason-fans_not_known)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+
 <a id="ScopeSession.start_go_to_bookmark"></a>
 ### `ScopeSession.start_go_to_bookmark`
 
@@ -4532,6 +4700,28 @@ first. Nothing is read or created here.
 **Args**
 
 - `installation_path`: The installation folder, as `create` and `load_user_settings` take it.
+
+<a id="ScopeSession.withdraw_firmware_update"></a>
+### `ScopeSession.withdraw_firmware_update`
+
+```python
+def withdraw_firmware_update(self) -> None
+```
+
+Marks: enters: `guarded_write`.  
+Route: `POST /api/v1/withdraw_firmware_update`.
+
+Withdraw the firmware update waiting for the next start, if one is.
+
+**Raises**
+
+- `FirmwareUpdateRecordError`: the request's record could not be removed.
+
+**Outcomes by REST status**
+
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 500: [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError): [`firmware_update_record_unusable`](#reason-firmware_update_record_unusable)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.zstack_slice_count"></a>
 ### `ScopeSession.zstack_slice_count`
@@ -7773,6 +7963,7 @@ listener registry.
 | Member | Summary |
 |---|---|
 | [`add_led_listener`](#IlluminationAPI.add_led_listener) | Register a callback for LED state changes. |
+| [`board_identity`](#IlluminationAPI.board_identity) | Which serial LED board the scope came up with, or found with no firmware running, read with no exchange: the port, and what a 5.0 board stated of itself. |
 | [`led_off`](#IlluminationAPI.led_off) | Turn off a channel's LED, and wait for it. |
 | [`led_on`](#IlluminationAPI.led_on) | Turn on a channel's LED at the specified current, and wait for it. |
 | [`led_states`](#IlluminationAPI.led_states) | Every LED address of the attached board, as the API holds it: no board is asked. |
@@ -7801,6 +7992,24 @@ their own UI thread.
 
 - `listener`: `callable(reading: LedReading)`
 
+<a id="IlluminationAPI.board_identity"></a>
+### `IlluminationAPI.board_identity`
+
+```python
+def board_identity(self) -> LedBoardIdentity | None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Which serial LED board the scope came up with, or found with no
+firmware running, read with no exchange: the port, and what a 5.0
+board stated of itself.
+
+**Returns**
+
+LedBoardIdentity | None: The port alone for a board no firmware runs on; None with no LED board, and for one on no serial port (a Classic's, on the camera's USB device).
+
 <a id="IlluminationAPI.led_off"></a>
 ### `IlluminationAPI.led_off`
 
@@ -7827,13 +8036,14 @@ channel believed lit asks for the controller.
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel of this release, refused at the door whatever the scope is doing; nothing was sent.
 - `HardwareCommandRefusedError`: `'not_connected'`, the channel is believed lit and no LED controller is connected to darken it; `'scope_held'`, another activity holds the scope or the LEDs. Nothing was sent.
 - `BoardNoReplyError`: the board did not answer; whether the LED is lit is unknown.
+- `BoardFirmwareStoppedError`: `'firmware_stopped'`, the board's firmware is not running: its MicroPython answered; whether the LED is lit is unknown.
 - `BoardPortFailedError`: the board's port failed during the write; the LED is believed as it was before the write.
 
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
-- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError): [`firmware_stopped`](#reason-firmware_stopped); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="IlluminationAPI.led_on"></a>
@@ -7873,6 +8083,7 @@ The commanded current in mA.
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel of this release, refused at the door whatever the scope is doing; `'not_a_number'`, `illumination_ma` is not a finite number; `'out_of_range'`, it is below 0; `'led_total_exceeded'`, the light would take the currents lit across the board past `capabilities.max_led_total_ma`. Nothing was sent.
 - `HardwareCommandRefusedError`: `'not_connected'` with no LED controller connected; `'not_on_this_scope'` for a channel whose LED this model does not drive; `'scope_held'`, another activity holds the scope or the LEDs, or a manual recording runs and `illumination_ma` is above 0 mA while the LED is not lit above 0 mA (a recording keeps the light it started under; a lit LED's current may change). Nothing was sent.
 - `BoardNoReplyError`: the board did not answer; whether the LED is lit is unknown.
+- `BoardFirmwareStoppedError`: `'firmware_stopped'`, the board's firmware is not running: its MicroPython answered; whether the LED is lit is unknown.
 - `BoardPortFailedError`: the board's port failed during the write; the LED is believed as it was before the write.
 - `BoardReportedError`: the board refused the light, `code` its own code. A board that judges its limits itself (the 5.0 LED firmware's `RANGE` and `SAFETY`) is asked only what passed them here, so the two disagree; the LED is believed as it was before the write.
 
@@ -7880,7 +8091,7 @@ The commanded current in mA.
 
 - 409: [`ArgumentRefusedError`](#ArgumentRefusedError): [`led_total_exceeded`](#reason-led_total_exceeded); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended)
-- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError): [`firmware_stopped`](#reason-firmware_stopped); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="IlluminationAPI.led_states"></a>
@@ -7923,13 +8134,14 @@ nothing is believed lit.
 
 - `HardwareCommandRefusedError`: `'not_connected'`, a channel believed lit and no LED controller connected to darken it; `'scope_held'`, a run, a diagnostic or a home holds the scope. Nothing was sent.
 - `BoardNoReplyError`: the board did not answer; whether each LED is lit is unknown.
+- `BoardFirmwareStoppedError`: `'firmware_stopped'`, the board's firmware is not running: its MicroPython answered; whether each LED is lit is unknown.
 - `BoardPortFailedError`: the board's port failed during the write; each LED is believed as it was before the write.
 
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
-- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError): [`firmware_stopped`](#reason-firmware_stopped); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="IlluminationAPI.remove_led_listener"></a>
@@ -7972,6 +8184,7 @@ the addresses they have lit at a positive current.
 - `HardwareCommandRefusedError`: `'scope_held'`, another activity holds the scope or the LEDs, raised at the first channel it would change; or a manual recording runs and the readings light an LED not lit above 0 mA, raised before any change. `'not_connected'`, no LED controller is connected, or `'not_on_this_scope'`, before anything is written.
 - `ArgumentRefusedError`: `'led_address_unknown'`, `'not_a_number'` or `'out_of_range'` for a light in the readings, or `'led_total_exceeded'` for readings whose currents sum past `capabilities.max_led_total_ma`, before anything is written.
 - `BoardNoReplyError`: the board did not answer a write; that channel is unknown and the writes after it are not made.
+- `BoardFirmwareStoppedError`: `'firmware_stopped'`, the board's firmware is not running: its MicroPython answered a write; that channel is unknown and the writes after it are not made.
 - `BoardPortFailedError`: the board's port failed during a write; that channel is believed as it was, and the writes after it are not made.
 - `BoardReportedError`: the board refused a light, as `led_on` says; that channel is believed as it was, and the writes after it are not made.
 
@@ -7979,7 +8192,7 @@ the addresses they have lit at a positive current.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ArgumentRefusedError`](#ArgumentRefusedError): [`led_total_exceeded`](#reason-led_total_exceeded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`ArgumentRefusedError`](#ArgumentRefusedError): [`led_address_unknown`](#reason-led_address_unknown), [`out_of_range`](#reason-out_of_range)
-- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError): [`firmware_stopped`](#reason-firmware_stopped); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="ImagingAPI"></a>
@@ -8419,12 +8632,17 @@ form, `move_*` or `home`, waits and is in-process only.
 | [`start_move_z`](#MotionAPI.start_move_z) | Start Z moving to a place, in um; return the started move. |
 | [`move_z_by`](#MotionAPI.move_z_by) | Move Z by a distance, in um, and return once it has arrived. |
 | [`start_move_z_by`](#MotionAPI.start_move_z_by) | Start Z moving by a distance, in um; return the started move. |
+| [`on_off_fan`](#MotionAPI.on_off_fan) | The on/off fan's stored setting, which every bring-up sets; None when none is stored and the fan runs as the board starts it (high). |
 | [`plate_reach`](#MotionAPI.plate_reach) | The band of plate coordinates on `axis` the stage reaches, in mm. |
 | [`positions_to_keep`](#MotionAPI.positions_to_keep) | The positions of `axes`, each one an axis at rest whose reference is known. |
+| [`pwm_fan_pct`](#MotionAPI.pwm_fan_pct) | The PWM fan's stored percent, which every bring-up sets; None when none is stored and the fan runs at the percent the unit's file starts it at. |
+| [`read_fans`](#MotionAPI.read_fans) | The fans as the motor board states them now. |
 | [`read_interlocks`](#MotionAPI.read_interlocks) | The stage's hardware interlocks open now (`'lid_open'`, `'stage_unpowered'`). |
 | [`remove_position_listener`](#MotionAPI.remove_position_listener) | Unregister a position listener. |
 | [`remove_turret_listener`](#MotionAPI.remove_turret_listener) | Unregister a turret listener. |
+| [`set_on_off_fan`](#MotionAPI.set_on_off_fan) | Set the on/off fan high, low or off, and store it. |
 | [`set_precision_mode`](#MotionAPI.set_precision_mode) | Set Z's precision mode: how tightly the focus motor stops. |
+| [`set_pwm_fan_pct`](#MotionAPI.set_pwm_fan_pct) | Set the PWM fan to a whole percent, and store it. |
 | [`start_center_on`](#MotionAPI.start_center_on) | Start X and Y moving so a point of the camera's frame comes to its center; return the started moves. |
 | [`start_jog`](#MotionAPI.start_jog) | Start `axis` moving by `steps` of the active objective's jog step; return the started move. |
 | [`stop_motion`](#MotionAPI.stop_motion) | Stop all in-flight motor moves. |
@@ -9543,6 +9761,30 @@ The route answers the operation's job, `202` while it runs and `200` once it has
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
+<a id="MotionAPI.on_off_fan"></a>
+### `MotionAPI.on_off_fan`
+
+```python
+on_off_fan: FanSpeed | None  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/scope/motion/on_off_fan`.
+
+The on/off fan's stored setting, which every bring-up sets; None
+when none is stored and the fan runs as the board starts it (high).
+
+What the fan does now is `read_fans`. Answers whether or not the
+unit has the fan.
+
+**Raises**
+
+- `ConfigurationDefectError`: `'scope_not_composed'`, no session has bound this scope, so it has no settings to read.
+
+**Outcomes by REST status**
+
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+
 <a id="MotionAPI.plate_reach"></a>
 ### `MotionAPI.plate_reach`
 
@@ -9640,6 +9882,67 @@ dict[StageAxis, float]: Axis to its position, in the order asked.
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected), [`not_connected`](#reason-not_connected)
 
+<a id="MotionAPI.pwm_fan_pct"></a>
+### `MotionAPI.pwm_fan_pct`
+
+```python
+pwm_fan_pct: int | None  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/scope/motion/pwm_fan_pct`.
+
+The PWM fan's stored percent, which every bring-up sets; None when
+none is stored and the fan runs at the percent the unit's file
+starts it at.
+
+What the fan does now is `read_fans`. Answers whether or not the
+unit has the fan.
+
+**Raises**
+
+- `ConfigurationDefectError`: `'scope_not_composed'`, no session has bound this scope, so it has no settings to read.
+
+**Outcomes by REST status**
+
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+
+<a id="MotionAPI.read_fans"></a>
+### `MotionAPI.read_fans`
+
+```python
+def read_fans(self) -> FanState
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/scope/motion/read_fans`.
+
+The fans as the motor board states them now.
+
+Asked of the driver directly, not queued on the motion lane, as
+`read_interlocks` is: it answers while a run, a home or another
+client's control session holds the scope, waiting only for the
+board's one exchange in flight. Which fans the unit has is
+`capabilities.fans`.
+
+**Returns**
+
+FanState: Each fan as the board's pins drive it, and the tachometer's count.
+
+**Raises**
+
+- `HardwareCommandRefusedError`: `'scope_disconnected'` after the scope's shutdown; `'not_connected'` or `'axis_absent'`, no motor controller; `'not_on_this_scope'`, `MissingPart(Part.ON_OFF_FAN)`, a controller whose firmware drives no fan (every firmware before 5.0); `'fans_not_known'`, the controller did not state its fans when it came up. Nothing was asked.
+- `BoardNoReplyError`: `'board_no_reply'`, the board did not answer.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the board failed or is not open.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the board's answer could not be read.
+- `BoardReportedError`: `'board_reported_error'`, the board refused the read.
+
+**Outcomes by REST status**
+
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`not_on_this_scope`](#reason-not_on_this_scope)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected), [`not_connected`](#reason-not_connected), [`fans_not_known`](#reason-fans_not_known)
+
 <a id="MotionAPI.read_interlocks"></a>
 ### `MotionAPI.read_interlocks`
 
@@ -9708,6 +10011,42 @@ Unregister a turret listener.
 
 - `listener`: A callable previously passed to `add_turret_listener`. Silently ignores listeners that are not currently registered.
 
+<a id="MotionAPI.set_on_off_fan"></a>
+### `MotionAPI.set_on_off_fan`
+
+```python
+def set_on_off_fan(self, speed: FanSpeed) -> None
+```
+
+Marks: sets [`on_off_fan`](#MotionAPI.on_off_fan); enters: `lane_call`, `guarded_write`.  
+Route: `PUT /api/v1/scope/motion/on_off_fan`; it answers [`on_off_fan`](#MotionAPI.on_off_fan) as read after the write, not what this member returns.
+
+Set the on/off fan high, low or off, and store it.
+
+Stored (`motion.fan.on_off`) in the same lane task, once the board
+took it, and set again at every bring-up over how the board starts
+it (high). The fan cools the electronics; off is allowed, and a
+stored off is told at each start, as a caution.
+
+**Args**
+
+- `speed`: The speed: high, low or off.
+
+**Raises**
+
+- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller; `'not_on_this_scope'`, `MissingPart(Part.ON_OFF_FAN)`, the unit has no on/off fan or its controller drives none; `'fans_not_known'`, the controller did not state its fans when it came up. Asked before the value; nothing was sent.
+- `ArgumentRefusedError`: `'not_offered'`, `speed` is not a `FanSpeed`.
+- `BoardNoReplyError`: the board did not answer; nothing is stored.
+- `BoardPortFailedError`: the board's port is closed or failed; nothing is stored.
+- `BoardReportedError`: the board refused the setting; nothing is stored.
+
+**Outcomes by REST status**
+
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`fans_not_known`](#reason-fans_not_known), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
 <a id="MotionAPI.set_precision_mode"></a>
 ### `MotionAPI.set_precision_mode`
 
@@ -9740,6 +10079,41 @@ other axes keep the threshold their controller gives them.
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended)
 - 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+
+<a id="MotionAPI.set_pwm_fan_pct"></a>
+### `MotionAPI.set_pwm_fan_pct`
+
+```python
+def set_pwm_fan_pct(self, pct: int) -> None
+```
+
+Marks: sets [`pwm_fan_pct`](#MotionAPI.pwm_fan_pct); enters: `lane_call`, `guarded_write`.  
+Route: `PUT /api/v1/scope/motion/pwm_fan_pct`; it answers [`pwm_fan_pct`](#MotionAPI.pwm_fan_pct) as read after the write, not what this member returns.
+
+Set the PWM fan to a whole percent, and store it.
+
+Stored (`motion.fan.pwm_pct`) in the same lane task, once the
+board took it, and set again at every bring-up over the percent the
+unit's own file starts it at.
+
+**Args**
+
+- `pct`: A whole number from 0 to 100.
+
+**Raises**
+
+- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller; `'not_on_this_scope'`, `MissingPart(Part.PWM_FAN)`, the unit has no PWM fan or its controller drives none; `'fans_not_known'`, the controller did not state its fans when it came up. Asked before the value; nothing was sent.
+- `ArgumentRefusedError`: `'not_a_number'`, `'wrong_kind'` or `'out_of_range'`, `pct` is not a whole number from 0 to 100 (`limits`).
+- `BoardNoReplyError`: the board did not answer; nothing is stored.
+- `BoardPortFailedError`: the board's port is closed or failed; nothing is stored.
+- `BoardReportedError`: the board refused the setting; nothing is stored.
+
+**Outcomes by REST status**
+
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`ArgumentRefusedError`](#ArgumentRefusedError): [`wrong_kind`](#reason-wrong_kind), [`out_of_range`](#reason-out_of_range)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`fans_not_known`](#reason-fans_not_known), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="MotionAPI.start_center_on"></a>
 ### `MotionAPI.start_center_on`
@@ -11542,6 +11916,21 @@ One capture a run was asked for that produced no image.
 - <a id="FailedCapture.step_index"></a>`step_index`: `int` -- The step's row in the protocol, counting from 0.
 - <a id="FailedCapture.step_name"></a>`step_name`: `str` -- The step's name, as the protocol has it.
 
+<a id="FanState"></a>
+## `lumascope.FanState`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`MotionAPI.read_fans`](#MotionAPI.read_fans).  
+Handed to a callback of: [`ScopeSession.start_fan_watch`](#ScopeSession.start_fan_watch).
+
+The motor board's fans as the board states them when asked.
+
+**Fields**
+
+- <a id="FanState.on_off_fan"></a>`on_off_fan`: `FanSpeed | None` -- What the on/off fan is set to; None when the unit has none.
+- <a id="FanState.pwm_fan_pct"></a>`pwm_fan_pct`: `int | None` -- The PWM fan's percent; None when the unit has none.
+- <a id="FanState.tachometer_rpm"></a>`tachometer_rpm`: `int | None` -- The speed counted on the tachometer line over the board's last second. Both fans pulse the one line, and with both turning their pulses merge, so the count is neither fan's speed (`capabilities.tachometer_shared`); 0 for a fan with no tachometer wire as for one stopped. None when no fan is fitted.
+
 <a id="FieldOfView"></a>
 ## `lumascope.FieldOfView`
 
@@ -11580,6 +11969,39 @@ One filter's bounds: a region outside them is not counted.
 
 - <a id="FilterBounds.max"></a>`max`: `float | None = None` -- The highest value kept; None is no upper bound.
 - <a id="FilterBounds.min"></a>`min`: `float | None = None` -- The lowest value kept; None is no lower bound.
+
+<a id="FirmwareOffer"></a>
+## `lumascope.FirmwareOffer`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`ScopeSession.firmware_offer`](#ScopeSession.firmware_offer).
+
+What an update of a board would install, and whether it may be asked for now.
+
+**Fields**
+
+- <a id="FirmwareOffer.board"></a>`board`: `Board` -- The board offered.
+- <a id="FirmwareOffer.installed"></a>`installed`: `str | None` -- The firmware the board stated when it came up: a 5.0 board's build, else the 3.0 firmware's version, else the field firmware's date, or `'original'` where it states no date either; None when no firmware answered.
+- <a id="FirmwareOffer.needs_lvp"></a>`needs_lvp`: `str` -- The first LumaViewPro version that drives the board once it runs that build; a request names it as confirmed.
+- <a id="FirmwareOffer.package_build"></a>`package_build`: `str` -- The build the update installs, the one this LumaViewPro carries.
+- <a id="FirmwareOffer.refusal"></a>`refusal`: `FirmwareUpdateRefusedError | None` -- Why a request would be refused now, when it would be for the update itself (`'not_released'`); None otherwise. Who holds the scope or the control session is not judged here.
+- <a id="FirmwareOffer.update_at_start"></a>`update_at_start`: `UpdateAtStart | None` -- What the install at this session's start ended in; None when none ran.
+- <a id="FirmwareOffer.waiting"></a>`waiting`: `FirmwareUpdateRequest | None` -- The update asked for and waiting for the next start, if one is.
+
+<a id="FirmwareUpdateRequest"></a>
+## `lumascope.FirmwareUpdateRequest`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update).  
+Held in: [`FirmwareOffer.waiting`](#FirmwareOffer.waiting).
+
+An update asked for, as recorded for the next start.
+
+**Fields**
+
+- <a id="FirmwareUpdateRequest.build"></a>`build`: `str` -- The build the update installs, as the package states it.
+- <a id="FirmwareUpdateRequest.port"></a>`port`: `str` -- The serial port the LED board was on when it was asked for.
+- <a id="FirmwareUpdateRequest.uid"></a>`uid`: `str | None` -- The board's `uid` as a 5.0 board states it; None for a board on the field or 3.0 firmware, which states none.
 
 <a id="FocusFailure"></a>
 ## `lumascope.FocusFailure`
@@ -12022,6 +12444,21 @@ A well's width and height in mm.
 Its diameter both ways, or, where the catalog states none, its
 spacing on each axis, so each well fills its place in the grid.
 
+<a id="LedBoardIdentity"></a>
+## `lumascope.LedBoardIdentity`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`IlluminationAPI.board_identity`](#IlluminationAPI.board_identity).
+
+The serial LED board the scope came up with, or found with no
+firmware running, as it was found.
+
+**Fields**
+
+- <a id="LedBoardIdentity.build"></a>`build`: `str | None` -- The build a 5.0 board stated at connect; None for the field and 3.0 firmwares, which state none, and for a board no firmware runs on.
+- <a id="LedBoardIdentity.port"></a>`port`: `str` -- The serial port's name.
+- <a id="LedBoardIdentity.uid"></a>`uid`: `str | None` -- The unique id of the chip a 5.0 board stated at connect; None for the field and 3.0 firmwares, and for a board no firmware runs on.
+
 <a id="LedBoardInfo"></a>
 ## `lumascope.LedBoardInfo`
 
@@ -12234,11 +12671,15 @@ answer, or a reply that could not be read.
 
 **Fields**
 
+- <a id="MotorBoardInfo.build"></a>`build`: `str | None` -- The commit a 5.0 board's files were compiled from; None on the field and 3.0 firmwares, which state none.
 - <a id="MotorBoardInfo.command_set"></a>`command_set`: `MotorCommandSet | None` -- `MotorCommandSet.TEXT` for a board with a text command channel; None for one without (the TMCM-6110, which speaks binary datagrams) and for no board.
 - <a id="MotorBoardInfo.firmware_date"></a>`firmware_date`: `str | None` -- The date INFO carried.
 - <a id="MotorBoardInfo.firmware_version"></a>`firmware_version`: `str | None` -- The parsed version, or `'original'` for a board that answered INFO with no version string.
 - <a id="MotorBoardInfo.model"></a>`model`: `str | None` -- The scope model the board itself reports (`'LS850T'`).
+- <a id="MotorBoardInfo.motors_found"></a>`motors_found`: `tuple[Axis, ...] | None` -- The axes whose motor a 5.0 board found answering at its boot, in the order X, Y, Z, T, empty for none; it refuses nothing, the unit file saying which axes the unit has. None when the board read none, having no usable unit file, and on the field and 3.0 firmwares.
+- <a id="MotorBoardInfo.reset_cause"></a>`reset_cause`: `str | None` -- Why a 5.0 board's microcontroller last started before the connect: `'power'`, `'commanded'` (a restart the board was told to make), or the runtime's number for another cause; None on the field and 3.0 firmwares.
 - <a id="MotorBoardInfo.serial_number"></a>`serial_number`: `str | None` -- The board's serial number.
+- <a id="MotorBoardInfo.uid"></a>`uid`: `str | None` -- The unique id, in hex, of a 5.0 board's microcontroller; None on the field and 3.0 firmwares.
 
 <a id="NamespaceHealth"></a>
 ## `lumascope.NamespaceHealth`
@@ -12416,7 +12857,7 @@ An objective question event: `objective_question`'s answer after a change of it.
 <a id="Operation"></a>
 ## `lumascope.Operation`
 
-Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`ScopeSession.start_window_bring_up`](#ScopeSession.start_window_bring_up), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
+Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_fan_watch`](#ScopeSession.start_fan_watch), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`ScopeSession.start_window_bring_up`](#ScopeSession.start_window_bring_up), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
 Taken by: [`ScopeSession.held_by_other`](#ScopeSession.held_by_other).
 
 One operation in flight: its outcome, its done-callbacks, its stop and its progress.
@@ -13488,6 +13929,10 @@ own answer, probed from its boards and camera at bring-up, or the
 declared model's where a board did not answer. A collection is a
 tuple.
 
+| Member | Summary |
+|---|---|
+| [`tachometer_shared`](#ScopeCapabilities.tachometer_shared) | True when both fans are fitted, so the tachometer's count is neither fan's speed. |
+
 **Fields**
 
 - <a id="ScopeCapabilities.axes"></a>`axes`: `tuple[Axis, ...]` -- The axes this scope has: `('Z',)` for an LS820, `('X', 'Y', 'Z')` for an LS850, `('X', 'Y', 'Z', 'T')` for an LS850T, `()` with no motor board (an LS460, LS560 or LS620).
@@ -13511,6 +13956,7 @@ tuple.
 - <a id="ScopeCapabilities.camera_supports_high_conversion_gain"></a>`camera_supports_high_conversion_gain`: `bool | None = False` -- True when the camera has a switchable sensor conversion gain (High: low read noise, narrow range; Low: wide range). None when the probe failed as the camera came up: whether the camera has it is not known, the saved setting is kept unapplied, and a write probes the camera live.
 - <a id="ScopeCapabilities.camera_supports_line_noise_reduction"></a>`camera_supports_line_noise_reduction`: `bool | None = False` -- True when the camera has the line-noise-reduction filter, which smooths horizontal stripes. None when the probe failed as the camera came up: whether the camera has it is not known, the saved setting is kept unapplied, and a write probes the camera live.
 - <a id="ScopeCapabilities.camera_timestamp_tick_hz"></a>`camera_timestamp_tick_hz`: `int | None` -- The rate of the camera's frame timestamp clock in Hz, or None for a camera whose frames carry no timestamp.
+- <a id="ScopeCapabilities.fans"></a>`fans`: `tuple[Fan, ...] | None = ()` -- The fans the motor board drives on this unit, as the board stated them when it came up: `Fan.ON_OFF`, `Fan.PWM`, both or neither. Empty with no motor board, or one whose firmware drives no fan (every firmware before 5.0). None when the 5.0 board refused to state them (its unit file's `Fan` is not usable): which fans the unit has is not known, and the bring-up record's motor part says why (`'fans_unread'`). A fan not here is never driven.
 - <a id="ScopeCapabilities.frame_rules"></a>`frame_rules`: `Mapping[FrameValiditySource, FrameRule] = ...` -- For each frame-validity source, the frames a change of it waits before a frame counts, on every camera: the largest count the record measured for the source over the microscopes the camera was measured on, with the run and microscope in its `provenance`, else the shipped count with none. Read once at bring-up from the camera's timing record.
 - <a id="ScopeCapabilities.has_focus"></a>`has_focus`: `bool` -- True when `axes` holds Z.
 - <a id="ScopeCapabilities.has_turret"></a>`has_turret`: `bool` -- Whether this scope has a turret: T in `axes` when the motor board came up, else the declared model's. A turret scope whose board did not come up has a turret in an unknown slot.
@@ -13521,6 +13967,25 @@ tuple.
 - <a id="ScopeCapabilities.max_led_ma"></a>`max_led_ma`: `int | None` -- The most current, in mA, the connected LED board drives a channel at; None when the scope came up without its LED board.
 - <a id="ScopeCapabilities.max_led_total_ma"></a>`max_led_total_ma`: `int | None` -- The most current, in mA, the connected LED board drives across all its channels at once; None for a board with no such limit, and when the scope came up without its LED board. A light that would pass it is refused (`'led_total_exceeded'`).
 - <a id="ScopeCapabilities.sensor_pitch_um"></a>`sensor_pitch_um`: `float | None` -- The camera sensor's pixel pitch in um, from the motor board's optics configuration, else the installation's model entry (a Classic), else the camera's own pitch; None when none says, and then the scope measures nothing (field of view, scale bar, plate coordinates). Never a default: a guessed pixel size is written into every image and cannot be told from a measured one.
+
+<a id="ScopeCapabilities.tachometer_shared"></a>
+### `ScopeCapabilities.tachometer_shared`
+
+```python
+tachometer_shared: bool | None  # property
+```
+
+Marks: reads (changes nothing).  
+Raises nothing.
+
+True when both fans are fitted, so the tachometer's count is neither fan's speed.
+
+Both fan connectors pulse the board's one tachometer line. With both
+fans turning their pulses merge: on one unit the on/off fan read
+3240 rpm with the PWM fan at 0 %, and 2250 with it at 30 %, so the
+count is neither fan's speed nor their sum, and says only whether
+pulses arrive. False when one fan is fitted. None when none is, or
+the fans are not known (`fans`).
 
 <a id="ScopeModel"></a>
 ## `lumascope.ScopeModel`
@@ -13718,6 +14183,7 @@ argument of another type is refused in.
 - <a id="SimulatedScope.file_stall"></a>`file_stall`: `SimulatedStall | None = None` -- A stall for the session's file lane, so the scope shows a save drive that stops answering: `after_s` seconds after bring-up the lane's worker is held for `for_s` seconds. None stalls nothing.
 - <a id="SimulatedScope.focal_spread_um"></a>`focal_spread_um`: `float = 0.0` -- How far the simulated sample's focus may lie from where bring-up places the stage, drawn once per session, so every session needs a real autofocus; the simulated camera's alone. 0 puts the sample in focus there. Not a finite number of 0 or more, the record is not built: `ArgumentRefusedError` `'not_a_number'` or `'fault_bound'`, naming `focal_spread_um`.
 - <a id="SimulatedScope.model"></a>`model`: `str | None = None` -- The model the simulated scope is, when it is not the one the settings declare: a stored file that disagrees with the scope attached, which bring-up settles by the scope's answer. A model with no motor board (LS460, LS560, LS620) has nothing that answers, so it runs as the declared model and its motor controller is told not found, as on the bench; declare it in the settings to run it as itself. None is the declared model. With a `unit_config` it picks the LED board and the camera only; the motor board is the unit's.
+- <a id="SimulatedScope.motor_fan"></a>`motor_fan`: `Mapping[str, BoardConfigValue] | None = None` -- The `Fan` the simulated 5.0 motor board's unit file states (`{'HiLo': 'fitted' | 'none', 'PWM': 'none' | <percent>}`), so a unit with one fan, none, or a `Fan` the board cannot use comes up as it would on a bench: the board answers `FAN` from it and refuses it when it is not usable. Only the simulated 5.0 motor firmware reads it: the `firmware` and `realistic` tiers, on a model with an EL-0940 motor board, with the `simulator_firmware` setting `5.0`. None is both of the board's fans fitted, the PWM fan at 100 %.
 - <a id="SimulatedScope.refused_camera_writes"></a>`refused_camera_writes`: `tuple[SimulatedCameraWriteRefusal, ...] = ()` -- Camera writes the simulated camera refuses from bring-up on (`refuse_camera_write`, each in turn), so bring-up's own writes meet them; not on the FX2. Empty refuses none.
 - <a id="SimulatedScope.ronchi_lines_per_mm"></a>`ronchi_lines_per_mm`: `float | None = None` -- The Ronchi ruling's pitch, in lines per mm, given only with `slide` `Slide.RONCHI`. None is the bench's 40. A pitch the objective cannot resolve is drawn, not refused: its bars blur together, as on the bench. Given with the cells, or not a positive finite number, the record is not built: `ArgumentRefusedError` `'fault_bound'` or `'not_a_number'`, naming `ronchi_lines_per_mm`.
 - <a id="SimulatedScope.slide"></a>`slide`: `Slide = Slide.CELLS` -- The slide on the stage, which the scope's camera images for the session: the cell specimen; a Ronchi ruling, the target the bench measures a camera's move count on; or a set of pictures, one per channel, which the manual's walks show in the live view. Either simulated camera takes it. The cell specimen is the default.
@@ -14046,7 +14512,7 @@ A stitch, as `build` takes it: each tiled scan to one mosaic.
 A record ([`to_dict()`](#to_dict)).  
 Held in: [`BringUpRecord.substitutions`](#BringUpRecord.substitutions).
 
-A saved setting the camera could not take, and what bring-up used instead.
+A saved setting the hardware could not take, and what bring-up used instead.
 
 What becomes of the saved value is the setting's own rule, not this
 record's: the record says what was saved and what ran. The binning the
@@ -14057,9 +14523,9 @@ mode stays saved.
 
 **Fields**
 
-- <a id="Substitution.saved"></a>`saved`: `SettingValue` -- The value the settings held: the binning factor, the frame's (width, height) in pixels, or True for a feature.
-- <a id="Substitution.setting"></a>`setting`: `str` -- What was substituted: `'binning'`, `'frame'`, or the settings path of a camera feature the camera lacks (`'camera.high_conversion_gain'`, `'camera.line_noise_reduction'`).
-- <a id="Substitution.used"></a>`used`: `SettingValue` -- The value bring-up ran with in its place: the camera's binning factor, the fitted frame's (width, height), or False.
+- <a id="Substitution.saved"></a>`saved`: `SettingValue` -- The value the settings held: the binning factor, the frame's (width, height) in pixels, True for a feature, or a fan's choice.
+- <a id="Substitution.setting"></a>`setting`: `str` -- What was substituted: `'binning'`, `'frame'`, or the settings path of a camera feature the camera lacks (`'camera.high_conversion_gain'`, `'camera.line_noise_reduction'`), or of a fan the unit lacks (`'motion.fan.on_off'`, `'motion.fan.pwm_pct'`), whose choice is cleared.
+- <a id="Substitution.used"></a>`used`: `SettingValue` -- The value bring-up ran with in its place: the camera's binning factor, the fitted frame's (width, height), False, or None for a fan, which nothing drives.
 
 <a id="SupportReportSaved"></a>
 ## `lumascope.SupportReportSaved`
@@ -14692,7 +15158,7 @@ Which axis a camera's auto loop moves first toward its target.
 ### `lumascope.Axis`
 
 Returned by: [`MotionAPI.axes_without_position`](#MotionAPI.axes_without_position).  
-Held in: [`AxisStateUnknownError.axes_without_position`](#AxisStateUnknownError.axes_without_position), [`PositionOutOfRangeError.axis`](#PositionOutOfRangeError.axis), [`ProtocolRunRefusedError.axes_without_position`](#ProtocolRunRefusedError.axes_without_position), [`RunOutcome.axes_without_position`](#RunOutcome.axes_without_position), [`ScopeCapabilities.axes`](#ScopeCapabilities.axes).  
+Held in: [`AxisStateUnknownError.axes_without_position`](#AxisStateUnknownError.axes_without_position), [`MotorBoardInfo.motors_found`](#MotorBoardInfo.motors_found), [`PositionOutOfRangeError.axis`](#PositionOutOfRangeError.axis), [`ProtocolRunRefusedError.axes_without_position`](#ProtocolRunRefusedError.axes_without_position), [`RunOutcome.axes_without_position`](#RunOutcome.axes_without_position), [`ScopeCapabilities.axes`](#ScopeCapabilities.axes).  
 Taken by: [`MotionAPI.axis_limits`](#MotionAPI.axis_limits), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).
 
 An axis a motion member names: a stage axis, or the turret, T.
@@ -14733,8 +15199,8 @@ darkfield is transmitted light on a dark field.
 ### `lumascope.Board`
 
 Returned by: [`Lumascope.unconnected_parts`](#Lumascope.unconnected_parts).  
-Held in: [`DisconnectFailure.board`](#DisconnectFailure.board), [`PartStatus.board`](#PartStatus.board), [`ProtocolRunRefusedError.unconnected_parts`](#ProtocolRunRefusedError.unconnected_parts), [`RunOutcome.unconnected_parts`](#RunOutcome.unconnected_parts).  
-Taken by: [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies).
+Held in: [`DisconnectFailure.board`](#DisconnectFailure.board), [`FirmwareOffer.board`](#FirmwareOffer.board), [`PartStatus.board`](#PartStatus.board), [`ProtocolRunRefusedError.unconnected_parts`](#ProtocolRunRefusedError.unconnected_parts), [`RunOutcome.unconnected_parts`](#RunOutcome.unconnected_parts).  
+Taken by: [`ScopeSession.firmware_offer`](#ScopeSession.firmware_offer), [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update), [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies).
 
 A board a scope is brought up from, in the order bring-up connects them.
 
@@ -14851,6 +15317,33 @@ What a live-folder listing's entry is.
 
 - `file`
 - `folder`
+
+<a id="Fan"></a>
+### `lumascope.Fan`
+
+Held in: [`ScopeCapabilities.fans`](#ScopeCapabilities.fans).
+
+A fan circuit of the motor board.
+
+An EL-0940 board has two: the on/off fan, which every shipped unit has,
+and the PWM fan, whose speed is a percent. Both pulse one tachometer
+line.
+
+- `on_off`
+- `pwm`
+
+<a id="FanSpeed"></a>
+### `lumascope.FanSpeed`
+
+Returned by: [`MotionAPI.on_off_fan`](#MotionAPI.on_off_fan).  
+Held in: [`FanState.on_off_fan`](#FanState.on_off_fan).  
+Taken by: [`MotionAPI.set_on_off_fan`](#MotionAPI.set_on_off_fan).
+
+What the on/off fan is set to: high, low, or off.
+
+- `high`
+- `low`
+- `off`
 
 <a id="FilesOutcome"></a>
 ### `lumascope.FilesOutcome`
@@ -15179,7 +15672,8 @@ A board, by its board's value; a motion part: the motors, a stage
 axis's motor (`AXIS`, its axis beside it), the turret, the XY stage;
 a channel and a channel's LED (their channel beside them); an LED board
 address (its address beside it); and the features a board may not
-have: the motor drivers' status, LED engineering mode, the LED
+have: the motor drivers' status and registers, the axes' positions
+read from the board, a motor's run current set, each fan, LED engineering mode, the LED
 selftest, text commands. A refusal names the one it lacked as a
 `MissingPart`.
 
@@ -15194,6 +15688,11 @@ selftest, text commands. A refusal names the one it lacked as a
 - `channel_led`
 - `led_address`
 - `motor_driver_status`
+- `motor_registers`
+- `motor_positions`
+- `motor_run_current`
+- `on_off_fan`
+- `pwm_fan`
 - `led_engineering_mode`
 - `led_selftest`
 - `text_commands`
@@ -15211,6 +15710,7 @@ Each carries its meaning, the phrase a list of parts names it by:
 - `not_detected` -- not detected on USB.
 - `port_in_use` -- port in use.
 - `not_responding` -- not responding.
+- `no_firmware` -- firmware not running.
 - `connect_failed` -- connect failed.
 - `no_driver` -- no driver.
 - `camera_driver_unavailable` -- not detected; a driver did not load.
@@ -15227,6 +15727,8 @@ Each carries its meaning, the phrase a list of parts names it by:
 - `settings_not_applied` -- settings not applied.
 - `camera_left` -- left during bring-up.
 - `acceleration_not_set` -- acceleration limit not set.
+- `fans_unread` -- fans not read.
+- `fan_not_set` -- saved fan setting not applied.
 
 <a id="PlateAxis"></a>
 ### `lumascope.PlateAxis`
@@ -15879,6 +16381,28 @@ as it was documented.
 
 Reasons `blocking_inline`, `blocking_on_worker`, `swap_in_delivery`, `wait_on_ui_thread`: cause request, REST 422.
 
+<a id="BoardFirmwareStoppedError"></a>
+### `lumascope.BoardFirmwareStoppedError`
+
+A fault; bases `BoardNoReplyError`.
+
+A controller board's firmware is not running: its MicroPython answered.
+
+A field firmware that ended (a handler that raised, a `0x03` that
+reached its loop) leaves MicroPython's traceback and prompt where the
+firmware's reply would be, so the command was not done, or not
+finished. A kind of no reply, so everything that holds a board's state
+unknown when it does not answer holds it unknown here too; told apart
+because no cable or retry brings the firmware back, and on MicroPython
+1.19.1, whose prompt sends nothing, every command after this one goes
+unanswered.
+
+**Attributes**
+
+- `written`: The lines MicroPython wrote, as read.
+
+Reason `firmware_stopped`: no cause, REST 500.
+
 <a id="BoardNoReplyError"></a>
 ### `lumascope.BoardNoReplyError`
 
@@ -15911,7 +16435,12 @@ A fault; bases `Fault`, `HardwareError`.
 A controller board answered, and the answer could not be read.
 
 A reply that is not the number or record asked for, or that answers
-another command: the board is talking, and what it said cannot be used.
+another command, or a line whose check does not hold: the board is
+talking, and what it said cannot be used.
+
+**Attributes**
+
+- `in_the_language`: Whether what was read shows the board writes the 5.0 language, though this line could not be read: a board found by it is that language's board failing, never another firmware's. True for every 5.0 line read whose check held and whose words could not be read; False wherever no such line was read.
 
 Reason `board_reply_unreadable`: no cause, REST 500.
 
@@ -15927,7 +16456,7 @@ complete: the board heard the command and said no.
 
 **Attributes**
 
-- `code`: The board's own error code where its firmware states one (`UNKNOWN_CMD`, `BAD_PARAM`, `RANGE`, `SAFETY`, `BUSY`, `TIMEOUT`, `HW_ERROR` or `NOT_PRESENT`); None from a firmware that states none.
+- `code`: The board's own error code where its firmware states one (`UNKNOWN_CMD`, `BAD_PARAM`, `RANGE`, `SAFETY`, `BUSY`, `TIMEOUT`, `HW_ERROR`, `NOT_PRESENT` or `BAD_CHECK`); None from a firmware that states none.
 
 Reason `board_reported_error`: no cause, REST 500.
 
@@ -16331,6 +16860,117 @@ would be data loss for nothing.
 
 Reason `file_writer_not_stuck`: cause state, REST 409.
 
+<a id="FirmwareUpdateFailedError"></a>
+### `lumascope.FirmwareUpdateFailedError`
+
+A fault; bases `Fault`, `Exception`.  
+Returned by: [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start).  
+Held in: [`FirmwareOffer.update_at_start`](#FirmwareOffer.update_at_start).
+
+A board's firmware update, or its restore, failed, at the stage its
+reason names.
+
+Not a `HardwareError`: a backup that cannot be written to this
+computer fails it too. The words say whether the board was changed and,
+once its files are backed up, where the backup is.
+
+Outcomes, the first five with nothing on the board changed:
+    `'no_unit_file'` -- the unit's file the build reads could not be
+        read from the folder named for it.
+    `'backup_failed'` -- the port could not be opened, the board could
+        not be read, or its files could not be read into the backup
+        folder.
+    `'not_the_board_asked'` -- the board on the port does not state
+        what the update recorded of it.
+    `'board_holds_a_folder'` -- the board's root holds a folder, which
+        the backup does not take.
+    `'runtime_not_supported'` -- the board's MicroPython loads another
+        .mpy format than the build's.
+    `'install_failed'` -- a removal or a write failed once the install
+        had begun; the board runs no firmware until it is updated again.
+    `'firmware_did_not_start'` -- after the restart the board is at its
+        prompt.
+    `'firmware_did_not_answer'` -- after the restart no firmware
+        answered.
+    `'not_the_build_installed'` -- the restarted firmware states another
+        board or build than the one installed.
+    `'calibration_not_taken'` -- the board holds a calibration and the
+        new firmware states it did not take it.
+    `'unit_file_not_taken'` -- the new firmware states it did not read
+        the unit's file written with it.
+    `'backup_damaged'` -- a restore's folder cannot be read, or a
+        backup's files are not the ones its manifest records; nothing on
+        the board changed.
+    `'folders_not_restored'` -- a restore's folder holds a folder;
+        nothing on the board changed.
+    `'runtime_differs'` -- the board's MicroPython is not the one the
+        backup was taken on; nothing on the board changed.
+    `'not_the_firmware_restored'` -- the restored board answers as
+        another firmware than its backup recorded.
+
+**Attributes**
+
+- `board`: The board updated, as its build names it (`led`, `motor`).
+- `backup`: The folder holding the board's files as they were, or None when the update failed before it held them.
+
+Reasons `backup_damaged`, `backup_failed`, `board_holds_a_folder`, `calibration_not_taken`, `firmware_did_not_answer`, `firmware_did_not_start`, `folders_not_restored`, `install_failed`, `no_unit_file`, `not_the_board_asked`, `not_the_build_installed`, `not_the_firmware_restored`, `runtime_differs`, `runtime_not_supported`, `unit_file_not_taken`: no cause, REST 500.
+
+<a id="FirmwareUpdateRecordError"></a>
+### `lumascope.FirmwareUpdateRecordError`
+
+A fault; bases `Fault`, `Exception`.
+
+The record of a firmware update waiting for the next start could not be written, read or removed.
+
+The record is LumaViewPro's own file in the installation's data
+folder, so the words name it, what was being done to it and why: the
+operating system's own reason, chained from its `OSError`, or that
+the file is not a request this LumaViewPro wrote. A record that cannot
+be read is removed by withdrawing the update.
+
+**Attributes**
+
+- `file_path`: The record's file.
+
+Reason `firmware_update_record_unusable`: no cause, REST 500.
+
+<a id="FirmwareUpdateRefusedError"></a>
+### `lumascope.FirmwareUpdateRefusedError`
+
+A refusal; bases `Refusal`, `Exception`.  
+Returned by: [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start).  
+Held in: [`FirmwareOffer.refusal`](#FirmwareOffer.refusal), [`FirmwareOffer.update_at_start`](#FirmwareOffer.update_at_start).
+
+A board's firmware update was offered, asked for or begun, and cannot be; nothing on the board changed.
+
+**Attributes**
+
+- `reason`: `'board_absent'` -- the board is not connected to this computer: none came up, or the one the update was asked for is gone. `'no_package'` -- the scope's LED is on no serial board of its own, as a Lumascope Classic's, so no firmware of LumaViewPro's runs it. `'needs_lvp_not_confirmed'` -- the request did not confirm the LumaViewPro version the board will need afterwards. `'not_released'` -- the update is not yet released, and is asked for only in engineering mode. `'package_changed'` -- the firmware this LumaViewPro carries is not the one the update was asked for with, as when another version of LumaViewPro started in its place.
+
+| Reason | Cause | REST status |
+|---|---|---|
+| `board_absent` | state | 409 |
+| `needs_lvp_not_confirmed` | request | 422 |
+| `no_package` | request | 422 |
+| `not_released` | state | 409 |
+| `package_changed` | request | 422 |
+
+<a id="FirmwareUpdatedNotice"></a>
+### `lumascope.FirmwareUpdatedNotice`
+
+A notice; bases `Notice`, `Exception`.  
+Returned by: [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start).  
+Held in: [`FirmwareOffer.update_at_start`](#FirmwareOffer.update_at_start).
+
+The LED board's firmware was updated, and the board answers as the build installed.
+
+**Attributes**
+
+- `build`: The build installed, as the board's firmware states it.
+- `backup`: The folder holding the board's files as they were.
+
+Reason `firmware_updated`: no cause, reported, never an answer.
+
 <a id="FrameDepthError"></a>
 ### `lumascope.FrameDepthError`
 
@@ -16390,7 +17030,10 @@ LS560 asked to light Ex589, a motor controller without fan control asked
 to drive the fan. Nothing was driven. So does a move whose drive needs a
 position the controller did not report (`'position_unread'`): the
 relative base, or Z for the backlash approach. Nothing was driven and
-the axis keeps its state.
+the axis keeps its state. So does a fan command on a motor controller
+that would not state its fans when it came up (`'fans_not_known'`):
+which fans the unit has is not known, so nothing was sent; the board's
+words are the refusal's cause and the bring-up record's motor part.
 So does a move or a home the stage's own interlock refused before
 anything moved: `'lid_open_before_motion'`, the lid is open, or
 `'stage_unpowered_before_motion'`, the stage has no power; the refused
@@ -16407,7 +17050,7 @@ log.
 
 **Attributes**
 
-- `reason`: Machine-readable refusal code. `'scope_held'`, `'not_connected'`, `'camera_not_streaming'`, `'lid_open_before_motion'` and `'stage_unpowered_before_motion'` are explained by `ProtocolRunRefusedError`, which carries them as the same fact. Of the commands, only a home is refused `'stage_unpowered_before_motion'`: a move is not checked against the stage's power. `'capture_in_flight'` -- an earlier still has not finished. `'home_in_flight'` -- another home holds the scope. `'home_not_stoppable'` -- a home drives on a motor controller that cannot stop one. `'scope_disconnected'` -- the scope's lanes are closed, so it takes no command until the application restarts. `'monitor_ended'` -- the motion monitor has ended, so nothing would judge the move. `'position_unread'` -- the move's drive needs a position the motor controller did not report: the relative base, or Z for the backlash approach. `'axis_absent'` -- the scope does not have the motion part asked for. `'not_on_this_scope'` -- the scope does not have another part asked for, such as an LED channel or fan control. `'activity_ended'` -- the command was made under an activity that has ended. `'not_the_activity'` -- a command only the activity holding the scope makes was made by a caller outside it. `'other_led_lit'` -- a capture held at a channel would be lit by another LED, which `RecordingRefusedError` explains as the same fact. `'channel_not_shown'` -- a still was asked of a channel other than the shown one; `ScopeSession.show_channel` shows it.
+- `reason`: Machine-readable refusal code. `'scope_held'`, `'not_connected'`, `'camera_not_streaming'`, `'lid_open_before_motion'` and `'stage_unpowered_before_motion'` are explained by `ProtocolRunRefusedError`, which carries them as the same fact. Of the commands, only a home is refused `'stage_unpowered_before_motion'`: a move is not checked against the stage's power. `'capture_in_flight'` -- an earlier still has not finished. `'home_in_flight'` -- another home holds the scope. `'home_not_stoppable'` -- a home drives on a motor controller that cannot stop one. `'scope_disconnected'` -- the scope's lanes are closed, so it takes no command until the application restarts. `'monitor_ended'` -- the motion monitor has ended, so nothing would judge the move. `'position_unread'` -- the move's drive needs a position the motor controller did not report: the relative base, or Z for the backlash approach. `'fans_not_known'` -- the motor controller did not state its fans when it came up, so no fan is read or set until the application restarts. `'axis_absent'` -- the scope does not have the motion part asked for. `'not_on_this_scope'` -- the scope does not have another part asked for, such as an LED channel or fan control. `'activity_ended'` -- the command was made under an activity that has ended. `'not_the_activity'` -- a command only the activity holding the scope makes was made by a caller outside it. `'other_led_lit'` -- a capture held at a channel would be lit by another LED, which `RecordingRefusedError` explains as the same fact. `'channel_not_shown'` -- a still was asked of a channel other than the shown one; `ScopeSession.show_channel` shows it.
 - `member`: The member or task that was refused, for the log.
 
 `holder`, `holder_trigger` and `missing` are published.
@@ -16425,6 +17068,7 @@ log.
 | `camera_not_streaming` | state | 409 |
 | `capture_in_flight` | state | 409 |
 | `channel_not_shown` | state | 409 |
+| `fans_not_known` | restart | 503 |
 | `home_in_flight` | state | 409 |
 | `home_not_stoppable` | state | 409 |
 | `lid_open_before_motion` | state | 409 |
@@ -16566,7 +17210,9 @@ Reasons `image_unreadable`, `images_not_one_shape`, `mixed_pixel_types`: cause r
 <a id="InstallationFileError"></a>
 ### `lumascope.InstallationFileError`
 
-A fault; bases `Fault`, `Exception`.
+A fault; bases `Fault`, `Exception`.  
+Returned by: [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start).  
+Held in: [`FirmwareOffer.update_at_start`](#FirmwareOffer.update_at_start).
 
 A file the installation ships is missing, unreadable, or not the shape its reader needs.
 
@@ -17684,6 +18330,8 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-axis_absent"></a>`axis_absent` | refusal | request | REST 422 | Not on This Microscope | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
 | <a id="reason-axis_moving"></a>`axis_moving` | refusal | state | REST 409 | Axis Moving | -- | [`AxisMovingError`](#AxisMovingError) |
 | <a id="reason-axis_not_plottable"></a>`axis_not_plottable` | refusal | request | REST 422 | Column Not Plottable | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-backup_damaged"></a>`backup_damaged` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
+| <a id="reason-backup_failed"></a>`backup_failed` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-behind_a_failure"></a>`behind_a_failure` | quiet outcome | state | REST 409 | Scope Not Homed | -- | [`MoveBehindAFailureError`](#MoveBehindAFailureError) |
 | <a id="reason-best_at_safe_max"></a>`best_at_safe_max` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- |
 | <a id="reason-binning_size_invalid"></a>`binning_size_invalid` | refusal | request | REST 422 | Not a Binning Size | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
@@ -17694,6 +18342,9 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-block"></a>`block` | refusal | request | REST 422 | Setting Not Changed | -- | [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-blocking_inline"></a>`blocking_inline` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
 | <a id="reason-blocking_on_worker"></a>`blocking_on_worker` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
+| <a id="reason-board_absent"></a>`board_absent` | refusal | state | REST 409 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) |
+| <a id="reason-board_did_not_return"></a>`board_did_not_return` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
+| <a id="reason-board_holds_a_folder"></a>`board_holds_a_folder` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-board_lost"></a>`board_lost` | fault | -- | REST 500 | Motor Board Disconnected | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
 | <a id="reason-board_no_reply"></a>`board_no_reply` | fault | -- | REST 500 | Board Did Not Answer | -- | [`BoardNoReplyError`](#BoardNoReplyError) |
 | <a id="reason-board_port_failed"></a>`board_port_failed` | fault | -- | REST 500 | Board Connection Failed | -- | [`BoardPortFailedError`](#BoardPortFailedError) |
@@ -17703,6 +18354,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-body_too_slow"></a>`body_too_slow` | refusal | state | REST 408, the server | Body Too Slow | -- | -- |
 | <a id="reason-bring_up_ended"></a>`bring_up_ended` | refusal | request | REST 422 | Already Started | -- | [`AlreadyStartedError`](#AlreadyStartedError) |
 | <a id="reason-builder_declined"></a>`builder_declined` | fault | -- | reported, never an answer | Hyperstack Not Built | -- | -- |
+| <a id="reason-calibration_not_taken"></a>`calibration_not_taken` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-call_overran"></a>`call_overran` | fault | -- | REST 500 | Still Running | -- | [`LaneCallStillRunningError`](#LaneCallStillRunningError) |
 | <a id="reason-camera_bring_up_failed"></a>`camera_bring_up_failed` | fault | -- | reported, never an answer | Camera Not Brought Up | -- | -- |
 | <a id="reason-camera_config_not_applied"></a>`camera_config_not_applied` | notice | -- | reported, never an answer | Camera Configuration Incomplete | warning | -- |
@@ -17774,6 +18426,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-disk_space_critical"></a>`disk_space_critical` | fault | -- | reported, never an answer | Disk Space Critical | -- | -- |
 | <a id="reason-disk_space_insufficient"></a>`disk_space_insufficient` | refusal | state | REST 409 | Not Enough Disk Space | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
 | <a id="reason-dispatch_refused"></a>`dispatch_refused` | fault | -- | reported, never an answer | Run Failed to Start | -- | -- |
+| <a id="reason-drive_did_not_return"></a>`drive_did_not_return` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-driver_already_ours"></a>`driver_already_ours` | refusal | request | REST 422 | Camera Driver Not Repaired | -- | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
 | <a id="reason-driver_declined"></a>`driver_declined` | fault | -- | reported, never an answer | Driver Not Loaded | -- | -- |
 | <a id="reason-driver_failed"></a>`driver_failed` | fault | -- | REST 500 | Motor Command Failed | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
@@ -17787,6 +18440,9 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-exposure_at_minimum"></a>`exposure_at_minimum` | notice | -- | reported, never an answer | Exposure at the Minimum | caution | -- |
 | <a id="reason-exposure_not_recorded"></a>`exposure_not_recorded` | refusal | request | REST 422 | No Exposure Record | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-falsifying_change_in_flight"></a>`falsifying_change_in_flight` | refusal | state | REST 409 | Microscope Changing | -- | [`RecordingRefusedError`](#RecordingRefusedError) |
+| <a id="reason-fan_absent"></a>`fan_absent` | notice | -- | reported, never an answer | Saved Fan Setting Not Available | caution | -- |
+| <a id="reason-fan_off"></a>`fan_off` | notice | -- | reported, never an answer | Fan Off | caution | -- |
+| <a id="reason-fans_not_known"></a>`fans_not_known` | refusal | restart | REST 503 | Fans Not Known | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
 | <a id="reason-fault_bound"></a>`fault_bound` | refusal | request | REST 422 | Not a Simulated Fault | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-fault_unknown"></a>`fault_unknown` | refusal | request | REST 422 | Not a Simulated Fault | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-faulted"></a>`faulted` | fault | -- | REST 500 | Move Did Not Complete | -- | [`MoveFaultError`](#MoveFaultError) |
@@ -17797,10 +18453,16 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-file_writer_stalled"></a>`file_writer_stalled` | fault | -- | reported, never an answer | File Writer Stalled | -- | -- |
 | <a id="reason-files_writing"></a>`files_writing` | refusal | state | REST 409 | Files Still Writing | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-files_writing_stalled"></a>`files_writing_stalled` | refusal | state | REST 409 | File Writer Stalled | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-firmware_did_not_answer"></a>`firmware_did_not_answer` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
+| <a id="reason-firmware_did_not_start"></a>`firmware_did_not_start` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
+| <a id="reason-firmware_stopped"></a>`firmware_stopped` | fault | -- | REST 500 | Board Firmware Stopped | -- | [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError) |
+| <a id="reason-firmware_update_record_unusable"></a>`firmware_update_record_unusable` | fault | -- | REST 500 | Firmware Update Not Recorded | -- | [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError) |
+| <a id="reason-firmware_updated"></a>`firmware_updated` | notice | -- | reported, never an answer | Board Firmware Updated | none | [`FirmwareUpdatedNotice`](#FirmwareUpdatedNotice) |
 | <a id="reason-fit_impossible"></a>`fit_impossible` | refusal | request | REST 422 | Fit Not Possible | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-focus_kept"></a>`focus_kept` | notice | -- | reported, never an answer | Autofocus Scan Ended Early | caution | -- |
 | <a id="reason-focus_not_given"></a>`focus_not_given` | refusal | request | REST 422 | No Focus Given | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-focus_not_written"></a>`focus_not_written` | refusal | state | reported, never an answer | Focus Not Written | -- | -- |
+| <a id="reason-folders_not_restored"></a>`folders_not_restored` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-foreign_origin"></a>`foreign_origin` | refusal | request | REST 403, the server | Foreign Origin | -- | -- |
 | <a id="reason-frame_depth_exceeded"></a>`frame_depth_exceeded` | fault | -- | REST 500 | Frame Depth Exceeded | -- | [`FrameDepthError`](#FrameDepthError) |
 | <a id="reason-frame_refitted"></a>`frame_refitted` | notice | -- | reported, never an answer | Saved Frame Refitted | caution | -- |
@@ -17826,6 +18488,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-image_unreadable"></a>`image_unreadable` | refusal | request | REST 422 | Image Not Readable | -- | [`InputFramesUnusableError`](#InputFramesUnusableError), [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-images_not_one_shape"></a>`images_not_one_shape` | refusal | request | REST 422 | Images Not One Shape | -- | [`InputFramesUnusableError`](#InputFramesUnusableError) |
 | <a id="reason-input_frames_not_one_size"></a>`input_frames_not_one_size` | fault | -- | reported, never an answer | Hyperstack Not Built | -- | -- |
+| <a id="reason-install_failed"></a>`install_failed` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-installation_file_unusable"></a>`installation_file_unusable` | fault | -- | REST 500 | Installation File Unusable | -- | [`InstallationFileError`](#InstallationFileError) |
 | <a id="reason-installation_only"></a>`installation_only` | refusal | request | REST 422 | Setting Not Changed | -- | [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-interlock"></a>`interlock` | fault | -- | reported, never an answer | Run Failed -- Stage Interlock | -- | -- |
@@ -17868,17 +18531,20 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-motor_stop_failed"></a>`motor_stop_failed` | fault | -- | REST 500 | Motor Stop Failed | -- | [`MotorStopFailedError`](#MotorStopFailedError) |
 | <a id="reason-name_taken"></a>`name_taken` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-names_exhausted"></a>`names_exhausted` | refusal | state | REST 409 | No File Name Free | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
+| <a id="reason-needs_lvp_not_confirmed"></a>`needs_lvp_not_confirmed` | refusal | request | REST 422 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) |
 | <a id="reason-needs_settings"></a>`needs_settings` | refusal | request | REST 422 | Needs Settings | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-needs_simulated_camera"></a>`needs_simulated_camera` | refusal | request | REST 422 | Needs the Simulated Camera | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-needs_simulated_firmware"></a>`needs_simulated_firmware` | refusal | request | REST 422 | Needs the Simulated Field Motor Firmware | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-needs_simulated_scope"></a>`needs_simulated_scope` | refusal | request | REST 422 | Needs a Simulated Scope | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-no_acquiring_channel"></a>`no_acquiring_channel` | refusal | state | REST 409 | No Channel Set to Acquire | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-no_bootloader_drive"></a>`no_bootloader_drive` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-no_channel_selected"></a>`no_channel_selected` | refusal | request | REST 422 | No Channel Selected | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-no_classic_bindings"></a>`no_classic_bindings` | refusal | request | REST 422 | Camera Driver Not Repaired | -- | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
 | <a id="reason-no_classic_plugged_in"></a>`no_classic_plugged_in` | refusal | state | REST 409 | Camera Driver Not Repaired | -- | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
 | <a id="reason-no_composite_config"></a>`no_composite_config` | fault | -- | REST 500 | Composite Failed | -- | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-no_data"></a>`no_data` | refusal | request | REST 422 | Needed Data Not Found | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-no_driver"></a>`no_driver` | fault | -- | reported, never an answer | Driver Not Installed | -- | -- |
+| <a id="reason-no_firmware"></a>`no_firmware` | fault | -- | reported, never an answer | Firmware Not Running | -- | -- |
 | <a id="reason-no_focus_scores"></a>`no_focus_scores` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- |
 | <a id="reason-no_frame"></a>`no_frame` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) |
 | <a id="reason-no_frame_yet"></a>`no_frame_yet` | refusal | state | REST 503, the server | No Frame Yet | -- | -- |
@@ -17886,12 +18552,14 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-no_hardware"></a>`no_hardware` | notice | -- | reported, never an answer | No Microscope Connected | warning | -- |
 | <a id="reason-no_hardware_driver_unavailable"></a>`no_hardware_driver_unavailable` | notice | -- | reported, never an answer | No Microscope Connected | warning | -- |
 | <a id="reason-no_images"></a>`no_images` | refusal | request | REST 422 | No Images Found | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-no_package"></a>`no_package` | refusal | request | REST 422 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) |
 | <a id="reason-no_room_above_the_floor"></a>`no_room_above_the_floor` | refusal | state | REST 409 | No Room to Find Focus | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-no_run_dir"></a>`no_run_dir` | fault | -- | REST 500 | Composite Failed | -- | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-no_saved_focus"></a>`no_saved_focus` | refusal | state | REST 409 | No Focus Saved | -- | [`NoSavedFocusError`](#NoSavedFocusError) |
 | <a id="reason-no_scale"></a>`no_scale` | refusal | request | REST 422 | Image Has No Scale | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-no_such_step"></a>`no_such_step` | refusal | request | REST 422 | No Such Step | -- | [`StepNotFoundError`](#StepNotFoundError) |
 | <a id="reason-no_ui_dispatcher"></a>`no_ui_dispatcher` | refusal | request | REST 422 | No UI Thread Named | -- | [`UiDispatcherNotSetError`](#UiDispatcherNotSetError) |
+| <a id="reason-no_unit_file"></a>`no_unit_file` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-no_wire_form"></a>`no_wire_form` | fault | -- | REST 500 | No Wire Form | -- | [`NoWireFormError`](#NoWireFormError) |
 | <a id="reason-not_a_file"></a>`not_a_file` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-not_a_folder"></a>`not_a_folder` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
@@ -17906,9 +18574,13 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-not_on_this_scope"></a>`not_on_this_scope` | refusal | request | REST 422 | Not on This Microscope | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-not_read"></a>`not_read` | refusal | request | REST 422 | Value Not Used | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-not_readable_now"></a>`not_readable_now` | refusal | state | reported, never an answer | Camera Setting Not Readable | -- | -- |
+| <a id="reason-not_released"></a>`not_released` | refusal | state | REST 409 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) |
 | <a id="reason-not_responding"></a>`not_responding` | fault | -- | reported, never an answer | Not Responding | -- | -- |
 | <a id="reason-not_stoppable"></a>`not_stoppable` | refusal | state | REST 409, the server | Not Stoppable | -- | -- |
 | <a id="reason-not_the_activity"></a>`not_the_activity` | refusal | request | REST 422 | Microscope Busy | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
+| <a id="reason-not_the_board_asked"></a>`not_the_board_asked` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
+| <a id="reason-not_the_build_installed"></a>`not_the_build_installed` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
+| <a id="reason-not_the_firmware_restored"></a>`not_the_firmware_restored` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-objective_in_several_slots"></a>`objective_in_several_slots` | refusal | state | REST 409 | Objective in Several Slots | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-objective_not_confirmed"></a>`objective_not_confirmed` | refusal | state | REST 409 | Objective Unknown | -- | [`ObjectiveUnknownError`](#ObjectiveUnknownError) |
 | <a id="reason-objective_not_given"></a>`objective_not_given` | refusal | request | REST 422 | No Objective Given | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
@@ -17923,6 +18595,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-outside_live_folder"></a>`outside_live_folder` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-overlap_out_of_range"></a>`overlap_out_of_range` | refusal | request | REST 422 | Tile Overlap Out of Range | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-overloaded"></a>`overloaded` | refusal | state | REST 503, the server | Overloaded | -- | -- |
+| <a id="reason-package_changed"></a>`package_changed` | refusal | request | REST 422 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) |
 | <a id="reason-packages_not_as_pinned"></a>`packages_not_as_pinned` | fault | -- | refuses `import lumascope` | Python Packages Not as Pinned | -- | -- |
 | <a id="reason-path_not_found"></a>`path_not_found` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-pins_unread"></a>`pins_unread` | fault | -- | refuses `import lumascope` | Python Packages Not as Pinned | -- | -- |
@@ -17931,6 +18604,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-plugin_not_loaded"></a>`plugin_not_loaded` | fault | -- | reported, never an answer | Plugin Not Loaded | -- | -- |
 | <a id="reason-plugins_loaded"></a>`plugins_loaded` | refusal | request | REST 422 | Already Started | -- | [`AlreadyStartedError`](#AlreadyStartedError) |
 | <a id="reason-port"></a>`port` | refusal | request | reported, never an answer | Camera Setting Not Readable | -- | -- |
+| <a id="reason-port_held"></a>`port_held` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-port_in_use"></a>`port_in_use` | fault | -- | reported, never an answer | Port in Use | -- | -- |
 | <a id="reason-position_lost"></a>`position_lost` | fault | -- | reported, never an answer | Run Failed -- Position Lost | -- | -- |
 | <a id="reason-position_not_recorded"></a>`position_not_recorded` | notice | -- | reported, never an answer | Position Not Recorded | caution | -- |
@@ -17972,6 +18646,8 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-run_loop_crashed"></a>`run_loop_crashed` | fault | -- | reported, never an answer | Run Crashed | -- | -- |
 | <a id="reason-run_not_completed"></a>`run_not_completed` | fault | -- | REST 500 | Composite Failed | -- | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-run_writes_ended"></a>`run_writes_ended` | refusal | state | reported, never an answer | Not Saved | -- | -- |
+| <a id="reason-runtime_differs"></a>`runtime_differs` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
+| <a id="reason-runtime_not_supported"></a>`runtime_not_supported` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-safety_off_failed"></a>`safety_off_failed` | fault | -- | reported, never an answer | LED Safety Off Not Confirmed | -- | -- |
 | <a id="reason-schedule_not_runnable"></a>`schedule_not_runnable` | refusal | request | REST 422 | Protocol Refused | -- | [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError) |
 | <a id="reason-scope_composed"></a>`scope_composed` | refusal | request | REST 422 | Already Started | -- | [`AlreadyStartedError`](#AlreadyStartedError) |
@@ -18023,7 +18699,11 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-travel_exhausted"></a>`travel_exhausted` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- |
 | <a id="reason-turret_objectives_unassigned"></a>`turret_objectives_unassigned` | refusal | state | REST 409 | Turret Configuration Required | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-turret_slot_reassigned"></a>`turret_slot_reassigned` | refusal | state | REST 409 | Turret Slot Reassigned | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-two_boards"></a>`two_boards` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
+| <a id="reason-two_bootloader_drives"></a>`two_bootloader_drives` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
+| <a id="reason-uf2_not_taken"></a>`uf2_not_taken` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-unexpected_error"></a>`unexpected_error` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- |
+| <a id="reason-unit_file_not_taken"></a>`unit_file_not_taken` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-unknown_save_encoding"></a>`unknown_save_encoding` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) |
 | <a id="reason-unreadable_input_frame"></a>`unreadable_input_frame` | fault | -- | reported, never an answer | Hyperstack Not Built | -- | -- |
 | <a id="reason-unsupported_media_type"></a>`unsupported_media_type` | refusal | request | REST 415, the server | Unsupported Media Type | -- | -- |
@@ -18088,6 +18768,8 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/end_control` | [`ScopeSession.end_control`](#ScopeSession.end_control) |
 | `GET` | `/api/v1/engineering_mode` | [`ScopeSession.engineering_mode`](#ScopeSession.engineering_mode) |
 | `PUT` | `/api/v1/engineering_mode` | [`ScopeSession.set_engineering_mode`](#ScopeSession.set_engineering_mode) |
+| `GET` | `/api/v1/firmware_offer` | [`ScopeSession.firmware_offer`](#ScopeSession.firmware_offer) |
+| `GET` | `/api/v1/firmware_update_at_start` | [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start) |
 | `GET` | `/api/v1/folder_to_open` | [`ScopeSession.folder_to_open`](#ScopeSession.folder_to_open) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/channel_settings` | [`Protocol.channel_settings`](#Protocol.channel_settings) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/duration_s` | [`Protocol.duration_s`](#Protocol.duration_s) |
@@ -18144,6 +18826,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/protocol_size_advisory` | [`ScopeSession.protocol_size_advisory`](#ScopeSession.protocol_size_advisory) |
 | `POST` | `/api/v1/rename_step` | [`ScopeSession.rename_step`](#ScopeSession.rename_step) |
 | `POST` | `/api/v1/renew_control` | [`ScopeSession.renew_control`](#ScopeSession.renew_control) |
+| `POST` | `/api/v1/request_firmware_update` | [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update) |
 | `POST` | `/api/v1/retire_set_aside_settings` | [`ScopeSession.retire_set_aside_settings`](#ScopeSession.retire_set_aside_settings) |
 | `POST` | `/api/v1/save_all_bookmarks` | [`ScopeSession.save_all_bookmarks`](#ScopeSession.save_all_bookmarks) |
 | `POST` | `/api/v1/save_bookmark` | [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark) |
@@ -18217,8 +18900,13 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/scope/motion/floor_focus_z_um` | [`MotionAPI.floor_focus_z_um`](#MotionAPI.floor_focus_z_um) |
 | `GET` | `/api/v1/scope/motion/jog_step_um` | [`MotionAPI.jog_step_um`](#MotionAPI.jog_step_um) |
 | `GET` | `/api/v1/scope/motion/max_safe_z_um` | [`MotionAPI.max_safe_z_um`](#MotionAPI.max_safe_z_um) |
+| `GET` | `/api/v1/scope/motion/on_off_fan` | [`MotionAPI.on_off_fan`](#MotionAPI.on_off_fan) |
+| `PUT` | `/api/v1/scope/motion/on_off_fan` | [`MotionAPI.set_on_off_fan`](#MotionAPI.set_on_off_fan) |
 | `GET` | `/api/v1/scope/motion/plate_reach` | [`MotionAPI.plate_reach`](#MotionAPI.plate_reach) |
 | `GET` | `/api/v1/scope/motion/positions_to_keep` | [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep) |
+| `GET` | `/api/v1/scope/motion/pwm_fan_pct` | [`MotionAPI.pwm_fan_pct`](#MotionAPI.pwm_fan_pct) |
+| `PUT` | `/api/v1/scope/motion/pwm_fan_pct` | [`MotionAPI.set_pwm_fan_pct`](#MotionAPI.set_pwm_fan_pct) |
+| `GET` | `/api/v1/scope/motion/read_fans` | [`MotionAPI.read_fans`](#MotionAPI.read_fans) |
 | `GET` | `/api/v1/scope/motion/read_interlocks` | [`MotionAPI.read_interlocks`](#MotionAPI.read_interlocks) |
 | `POST` | `/api/v1/scope/motion/set_precision_mode` | [`MotionAPI.set_precision_mode`](#MotionAPI.set_precision_mode) |
 | `POST` | `/api/v1/scope/motion/start_center_on` | [`MotionAPI.start_center_on`](#MotionAPI.start_center_on) |
@@ -18277,6 +18965,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/turret_objectives` | [`ScopeSession.turret_objectives`](#ScopeSession.turret_objectives) |
 | `GET` | `/api/v1/turret_slot_questions` | [`ScopeSession.turret_slot_questions`](#ScopeSession.turret_slot_questions) |
 | `POST` | `/api/v1/update_step` | [`ScopeSession.update_step`](#ScopeSession.update_step) |
+| `POST` | `/api/v1/withdraw_firmware_update` | [`ScopeSession.withdraw_firmware_update`](#ScopeSession.withdraw_firmware_update) |
 | `GET` | `/api/v1/zstack_slice_count` | [`ScopeSession.zstack_slice_count`](#ScopeSession.zstack_slice_count) |
 
 ## Events
@@ -18427,6 +19116,8 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.video_recording_format"></a>`video_recording_format` | `"mp4"` | string | one of `mp4`, `frames`, `hyperstack` | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | How a recording, manual or a run's, is saved: `mp4` one video; `frames` a folder of frame files and their manifest; `hyperstack` the frames and an OME-TIFF hyperstack built from them. |
 | <a id="setting.motion.acceleration_max_pct"></a>`motion.acceleration_max_pct` | `100` | number | a whole number between 1 and 100 | the application hosting the scope only | [`setting`](#ScopeSession.setting) | -- |
 | <a id="setting.motion.restore_after_home"></a>`motion.restore_after_home` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | A home puts the turret back on its slot and Z at its target, each when its position was known before the home; X and Y are never put back. Read when a home names no `restore`. |
+| <a id="setting.motion.fan.on_off"></a>`motion.fan.on_off` | `null` | string or null | None, or one of `high`, `low`, `off` | [`MotionAPI.set_on_off_fan`](#MotionAPI.set_on_off_fan) | [`scope.motion.on_off_fan`](#MotionAPI.on_off_fan) | -- |
+| <a id="setting.motion.fan.pwm_pct"></a>`motion.fan.pwm_pct` | `null` | number or null | None, or null, or a whole number between 0 and 100 | [`MotionAPI.set_pwm_fan_pct`](#MotionAPI.set_pwm_fan_pct) | [`scope.motion.pwm_fan_pct`](#MotionAPI.pwm_fan_pct) | -- |
 | <a id="setting.video.max_fps"></a>`video.max_fps` | `0` | number | between 0 and 200 | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | The highest rate a recording, manual or a run's, samples at, in frames per second; 0 keeps every frame the camera delivers. |
 | <a id="setting.video.max_duration_s"></a>`video.max_duration_s` | `300` | number | between 1 and 3600 | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | How long a manual recording runs before it stops, in seconds; a run's recording takes its step's own. |
 | <a id="setting.video.timestamp_overlay"></a>`video.timestamp_overlay` | `true` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | Each frame's time burned into a recording saved as MP4, manual or a run's; frames saved as files carry none. |

@@ -14,6 +14,7 @@ from _lumascope.drivers.camera import (
     Frame,
 )
 from _lumascope.drivers.exceptions import (
+    BoardFirmwareStoppedError,
     BoardNoReplyError,
     BoardPortFailedError,
     BoardReplyUnreadableError,
@@ -21,6 +22,7 @@ from _lumascope.drivers.exceptions import (
     CameraReadFailedError,
     CameraStreamStartFailedError,
     CameraUsbLookupFailedError,
+    FirmwareUpdateFailedError,
     HardwareError,
 )
 from _lumascope.drivers.registry import (
@@ -34,6 +36,10 @@ from _lumascope.drivers.simulated_specimen import (
 )
 from _lumascope.drivers.usb_driver_binding import (
     UsbIdentityState,
+)
+from _lumascope.lib.fans import (
+    Fan,
+    FanSpeed,
 )
 from _lumascope.lib.lumascope_error import (
     Fault,
@@ -109,6 +115,9 @@ from _lumascope.modules.exceptions import (
     DisconnectStep,
     ExcludedInput,
     FileWriterNotStuckError,
+    FirmwareUpdateRecordError,
+    FirmwareUpdateRefusedError,
+    FirmwareUpdatedNotice,
     FrameDepthError,
     HardwareCommandRefusedError,
     HoldEndedError,
@@ -242,6 +251,10 @@ from _lumascope.modules.lumascope_api.diagnostics import (
     UsbDeviceBinding,
     UsbIdentityBindings,
 )
+from _lumascope.modules.lumascope_api.firmware import (
+    FirmwareOffer,
+    FirmwareUpdateRequest,
+)
 from _lumascope.modules.lumascope_api.frame_record import (
     CapturedStill,
     ClockMapping,
@@ -253,6 +266,7 @@ from _lumascope.modules.lumascope_api.frame_record import (
 )
 from _lumascope.modules.lumascope_api.illumination import (
     IlluminationAPI,
+    LedBoardIdentity,
     LedReading,
     LedState,
 )
@@ -263,6 +277,7 @@ from _lumascope.modules.lumascope_api.imaging import (
     SlowCameraStop,
 )
 from _lumascope.modules.lumascope_api.motion import (
+    FanState,
     Interlock,
     MotionAPI,
     PositionChanged,
@@ -474,6 +489,7 @@ __all__ = [
     'Background',
     'BlockingCallRefusedError',
     'Board',
+    'BoardFirmwareStoppedError',
     'BoardNoReplyError',
     'BoardPortFailedError',
     'BoardReplyUnreadableError',
@@ -541,12 +557,21 @@ __all__ = [
     'EntryKind',
     'ExcludedInput',
     'FailedCapture',
+    'Fan',
+    'FanSpeed',
+    'FanState',
     'Fault',
     'FieldOfView',
     'FileWriterNotStuckError',
     'FilesOutcome',
     'FilesWritten',
     'FilterBounds',
+    'FirmwareOffer',
+    'FirmwareUpdateFailedError',
+    'FirmwareUpdateRecordError',
+    'FirmwareUpdateRefusedError',
+    'FirmwareUpdateRequest',
+    'FirmwareUpdatedNotice',
     'FocusFailure',
     'Frame',
     'FrameCaptured',
@@ -586,6 +611,7 @@ __all__ = [
     'Judgment',
     'Labware',
     'LaneCallStillRunningError',
+    'LedBoardIdentity',
     'LedBoardInfo',
     'LedCommandSet',
     'LedReading',

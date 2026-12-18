@@ -78,6 +78,7 @@ from _lumascope.modules.path_utils import (
     written_whole,
 )
 from _lumascope.modules.protocol import Protocol
+from _lumascope.modules.axes import Axis, MotorDriverChip
 from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
 from _lumascope.modules.api_surface import ProgressCallback, api, api_fields
@@ -876,14 +877,53 @@ def _serial_line(serial: str | None) -> str:
     return f'Serial Number: {serial}\n'
 
 
+def _record_lines(record) -> str:
+    """A board's record (``MotorBoardInfo``) a field to a line; a field the
+    board did not state is written as such, never as None."""
+    lines = []
+    for name, value in record.to_dict().items():
+        if value is None:
+            shown = 'not stated'
+        elif isinstance(value, (tuple, list)):
+            shown = ''.join(str(item) for item in value) or 'none'
+        else:
+            shown = str(value)
+        lines.append(f'  {name}: {shown}\n')
+    return ''.join(lines)
+
+
 def _write_axis_section(f, heading: str, entries: dict, show=str) -> None:
     """Write one per-axis section, or the one statement standing for it."""
     f.write(f'{heading}:\n')
     if 'not_applicable' in entries:
-        f.write(f'  {entries["not_applicable"]}.\n')
+        f.write(f'  {_statement(entries["not_applicable"])}\n')
+        return
+    if 'error' in entries:
+        f.write(f'  {entries["error"]}\n')
         return
     for ax, value in entries.items():
         f.write(f'  {ax}: {show(value)}\n')
+
+
+def _write_fans(f, reading: object, tachometer_shared: bool | None) -> None:
+    """Write the fans as the board stated them, or the one statement standing for them.
+
+    *tachometer_shared* is the scope's ``capabilities.tachometer_shared``:
+    the count is then neither fan's speed, and the line says so.
+    """
+    f.write('\nFans:\n')
+    if isinstance(reading, _NotOnThisBoard):
+        f.write(f'  {_statement(reading.sentence)}\n')
+        return
+    if isinstance(reading, _NotRead):
+        f.write(f'  {reading}\n')
+        return
+    on_off, percent = reading.on_off_fan, reading.pwm_fan_pct
+    f.write(f'  On/off fan: {"not fitted" if on_off is None else on_off}\n')
+    f.write(f'  PWM fan: {"not fitted" if percent is None else f"{percent} %"}\n')
+    if reading.tachometer_rpm is not None:
+        shared = ' (the fans share one tachometer line)' if tachometer_shared else ''
+        f.write(f'  Tachometer: {reading.tachometer_rpm} rpm{shared}\n')
 
 
 def _driver_status(value) -> str:
@@ -937,20 +977,44 @@ def _hardware_reading(read: Callable[[], object]) -> object:
     return answer[0] if said is None else _NotRead(said)
 
 
-def _register_word(reply: object) -> object:
-    """A 32-bit register read's reply as its unsigned word in hex, ``0x81060029``.
+@dataclasses.dataclass(frozen=True)
+class _NotOnThisBoard:
+    """A read the connected board does not offer, in the refusal's own sentence.
 
-    The EL-0940's field firmware writes the word as a signed decimal, so a
-    register with bit 31 set reads negative; the chip's datasheet and every
-    fault decode work in the unsigned word. A reply that is not a 32-bit
-    word in decimal is returned as the board sent it.
+    Neither a fault nor a pass: the section states it and moves on.
     """
-    if not isinstance(reply, str) or not re.fullmatch(r'-?\d+', reply.strip()):
-        return reply
-    value = int(reply)
-    if not -(2**31) <= value < 2**32:
-        return reply
-    return f'0x{value % 2**32:08X}'
+
+    sentence: str
+
+    def __str__(self) -> str:
+        return self.sentence
+
+
+def _capability_reading(read: Callable[[], object]) -> object:
+    """One read the board may not offer: its answer, ``_NotOnThisBoard``, or ``_NotRead``.
+
+    The API refuses a read the board lacks as a part this scope does not
+    have (``'not_on_this_scope'``); every other outcome is
+    ``_hardware_reading``'s.
+    """
+    lacked = []
+
+    def attempt():
+        try:
+            return read()
+        except HardwareCommandRefusedError as e:
+            if e.missing is None or e.reason != 'not_on_this_scope':
+                raise
+            lacked.append(str(e))
+            return None
+
+    answer = _hardware_reading(attempt)
+    return _NotOnThisBoard(lacked[0]) if lacked else answer
+
+
+def _statement(text: str) -> str:
+    """``text`` as a written sentence: ended by one full stop."""
+    return text if text.endswith('.') else f'{text}.'
 
 
 class FirmwareDiagnostics:
@@ -1169,10 +1233,11 @@ class FirmwareDiagnostics:
             end_markers=['RESET CAUSE', 'POWER-ON', 'HARD', 'WDT', 'CALIBRATION'],
         )
 
-    def get_motor_info(self) -> str:
-        no_text = self._no_motor_text()
-        if no_text is not None:
-            return no_text
+    def get_motor_info(self) -> object | None:
+        """The motor board's INFO, asked now; None for a board with no text
+        channel, whose INFO, when it has one, is in its record (``motor_info``)."""
+        if self._no_motor_text() is not None:
+            return None
         return self._cmd(self.motor_board, 'INFO')
 
     def get_motor_fullinfo(self) -> str:
@@ -1216,34 +1281,41 @@ class FirmwareDiagnostics:
         """DRVSTAT for all 4 axes (raw 32-bit register values).
 
         Returns ``{axis: int | None | _NotRead}``. None means the firmware
-        does not offer DRVSTAT_<axis> (legacy firmware). A board with no
-        text channel has no driver status to ask: ``{'not_applicable': ...}``.
-        """
-        no_text = self._no_motor_text()
-        if no_text is not None:
-            return {'not_applicable': no_text}
-        return {
-            ax: _hardware_reading(lambda ax=ax: self._scope.diagnostics.read_motor_drv_status(ax))
-            for ax in 'XYZT'
-        }
-
-    def get_motor_positions_all(self) -> dict:
-        """Actual/target/status for all 4 axes.
-
-        A board with no text channel cannot be asked:
+        does not offer DRVSTAT_<axis> (legacy firmware). A board that
+        reports no driver status (the TMCM-6110) says so:
         ``{'not_applicable': ...}``.
         """
-        no_text = self._no_motor_text()
-        if no_text is not None:
-            return {'not_applicable': no_text}
         result = {}
         for ax in 'XYZT':
-            result[ax] = {
-                'actual': self._cmd(self.motor_board, f'ACTUAL_R{ax}'),
-                'target': self._cmd(self.motor_board, f'TARGET_R{ax}'),
-                'status': self._cmd(self.motor_board, f'STATUS_R{ax}'),
-            }
+            status = _capability_reading(
+                lambda ax=ax: self._scope.diagnostics.read_motor_drv_status(ax)
+            )
+            if isinstance(status, _NotOnThisBoard):
+                return {'not_applicable': status.sentence}
+            result[ax] = status
         return result
+
+    def get_fans(self) -> object:
+        """The fans as the board states them now: a ``FanState``, ``_NotOnThisBoard``
+        for a board that drives none, or ``_NotRead``. Asked of the driver
+        directly, so it answers while another activity holds the scope; it
+        sets no fan.
+        """
+        return _capability_reading(self._scope.motion.read_fans)
+
+    def get_motor_positions_all(self) -> dict:
+        """Each axis's count, target and limit switches, as the board states them now.
+
+        A board that does not report them when asked (the TMCM-6110) says
+        so, ``{'not_applicable': ...}``; a read that did not go through is
+        ``{'error': ...}``.
+        """
+        positions = _capability_reading(self._scope.diagnostics.read_motor_positions)
+        if isinstance(positions, _NotOnThisBoard):
+            return {'not_applicable': positions.sentence}
+        if isinstance(positions, _NotRead):
+            return {'error': str(positions)}
+        return {axis.value: position.to_dict() for axis, position in positions.items()}
 
     def get_i2c_scan(self) -> str:
         unread = self._unread_led(needs_v2=True)
@@ -1298,29 +1370,29 @@ class FirmwareDiagnostics:
         }
 
     def read_motor_driver_registers(self) -> dict:
-        """Read the motor driver chips' key diagnostic registers via raw SPI commands.
+        """Read the motor driver chips' key diagnostic registers.
 
-        Only an EL-0940's TMC5072 pair answers them; a board without a text
-        channel says so. Returns dict per chip (XY, ZT), each register its
-        unsigned word in hex (``_register_word``), or the reply as the board
-        sent it when the reply is not a word.
-        Uses the firmware's SPI<axis>0x<addr><payload> command.
+        Only an EL-0940's TMC5072 pair answers them; a board that reads no
+        register (the TMCM-6110) says so, ``{'not_applicable': ...}``.
+        Returns dict per chip (XY, ZT), each register its unsigned word in
+        hex, ``0x81060029``, or ``_NotRead``.
         """
-        unread = self._unread_motor_text()
+        unread = self._unread_motor_board()
         if unread is not None:
             return unread
         results = {}
-        # XY chip: use axis X (motor 0 = X, motor 1 = Y)
-        # ZT chip: use axis Z (motor 0 = Z, motor 1 = T)
-        for chip_label, axis in [('XY', 'X'), ('ZT', 'Z')]:
-            chip = {}
+        for chip in MotorDriverChip:
+            registers = {}
             for reg_name, addr in TMC5072_DIAG_REGISTERS.items():
-                # Read: send SPI command with read address (bit 7 = 0)
-                # Format: SPI<axis>0x<addr>00000000 (32-bit read)
-                read_addr = addr & 0x7F
-                cmd = f'SPI{axis}0x{read_addr:02X}00000000'
-                chip[reg_name] = _register_word(self._cmd(self.motor_board, cmd))
-            results[chip_label] = chip
+                word = _capability_reading(
+                    lambda chip=chip, addr=addr: self._scope.diagnostics.read_motor_register(
+                        chip, addr
+                    )
+                )
+                if isinstance(word, _NotOnThisBoard):
+                    return {'not_applicable': word.sentence}
+                registers[reg_name] = word if isinstance(word, _NotRead) else f'0x{word:08X}'
+            results[chip.value] = registers
         return results
 
     def check_led_leakage(self) -> dict:
@@ -1411,16 +1483,22 @@ class FirmwareDiagnostics:
                 return f'Error: {e}'
             return 'OK'
 
-        # The firmware's own registers after the home, a cross-check on what
-        # the API reports: only a board with a text channel can be asked.
-        no_text = self._no_motor_text()
-
-        def _record(axis, home_response):
-            results['axes'][axis] = {
-                'home_response': home_response,
-                'actual_after': no_text or self._cmd(self.motor_board, f'ACTUAL_R{axis}'),
-                'target_after': no_text or self._cmd(self.motor_board, f'TARGET_R{axis}'),
-            }
+        # The board's own count and target after each home, read live, a
+        # cross-check on what the API reports.
+        def _record(axes, home_response):
+            after = _capability_reading(self._scope.diagnostics.read_motor_positions)
+            for axis in axes:
+                if isinstance(after, dict):
+                    position = after.get(Axis(axis))
+                    actual = 'not stated' if position is None else position.count_usteps
+                    target = 'not stated' if position is None else position.target_usteps
+                else:
+                    actual = target = str(after)
+                results['axes'][axis] = {
+                    'home_response': home_response,
+                    'actual_after': actual,
+                    'target_after': target,
+                }
 
         # Home Z first (safety -- move Z up before XY)
         if caps.has_focus:
@@ -1428,9 +1506,7 @@ class FirmwareDiagnostics:
 
         # Home XY (the firmware's full home, as the raw HOME was)
         if caps.has_xy_stage:
-            home_resp = _home('ALL')
-            for ax in 'XY':
-                _record(ax, home_resp)
+            _record('XY', _home('ALL'))
 
         # The turret's own home last: it parks Z, a move, so it runs only
         # once every axis has a position, which only the full home gives a
@@ -1644,25 +1720,29 @@ class TechSupportReport:
             sn = None
             self._write_no_motor_board(d)
         else:
-            motor_info = self.diag.get_motor_info()
+            info = self.diag.get_motor_info()
             fullinfo = self.diag.get_motor_fullinfo()
             # Read at connect, so a board with no text channel, which INFO
-            # and FULLINFO cannot ask, still states its firmware and serial.
+            # and FULLINFO cannot ask, still states its firmware and serial,
+            # and a 5.0 board everything its INFO stated.
             identity = self.scope.diagnostics.motor_info
             sn = identity.serial_number
+            motor_info = identity.to_dict() if info is None else info
             with open(d / 'motor_info.txt', 'w', encoding='utf-8') as f:
-                f.write(f'{Board.MOTOR.label} INFO:\n{motor_info}\n\n')
-                f.write(f'{Board.MOTOR.label} FULLINFO:\n{fullinfo}\n\n')
-                f.write(_firmware_version_line(identity.firmware_version))
-                f.write(_serial_line(sn))
+                f.write(f'{Board.MOTOR.label} (read at connect):\n{_record_lines(identity)}\n')
+                if info is not None:
+                    f.write(f'{Board.MOTOR.label} INFO:\n{info}\n\n')
+                f.write(f'{Board.MOTOR.label} FULLINFO:\n{fullinfo}\n')
 
             positions = self.diag.get_motor_positions_all()
             drvstat = self.diag.get_driver_status_all()
+            fans = self.diag.get_fans()
             with open(d / 'motor_status.txt', 'w', encoding='utf-8') as f:
                 _write_axis_section(
                     f, 'Motor Positions', positions, lambda v: json.dumps(v, default=str)
                 )
                 _write_axis_section(f, '\nMotor Driver Status', drvstat, _driver_status)
+                _write_fans(f, fans, self.scope.capabilities.tachometer_shared)
 
         i2c = self.diag.get_i2c_scan()
         led_readings = self.diag.get_led_readings()
@@ -1681,8 +1761,8 @@ class TechSupportReport:
         The board queries go through the raw command channel, which the
         lane refuses to anyone but the holder. What the drivers cached at
         connect -- model, serial number, firmware versions -- still goes in,
-        and so does the typed driver-status read, which takes the
-        board's own lock and is not refused.
+        and so do the typed driver-status and fan reads, which take the
+        board's own lock and are not refused.
         """
         d = tmp / 'firmware_info'
         d.mkdir()
@@ -1704,10 +1784,12 @@ class TechSupportReport:
                 f.write(f'{Board.MOTOR.label} (cached at connect):\n{motor_info}\n\n')
                 f.write(f'{_serial_line(sn)}\n{skipped}')
             drvstat = self.diag.get_driver_status_all()
+            fans = self.diag.get_fans()
             with open(d / 'motor_status.txt', 'w', encoding='utf-8') as f:
                 f.write('Motor Positions: not read.\n')
                 f.write(skipped)
                 _write_axis_section(f, '\nMotor Driver Status', drvstat, _driver_status)
+                _write_fans(f, fans, self.scope.capabilities.tachometer_shared)
         with open(d / 'peripherals.txt', 'w', encoding='utf-8') as f:
             f.write('I2C Scan and LED Readings: not read.\n')
             f.write(skipped)
@@ -1967,7 +2049,7 @@ class TechSupportReport:
         with open(d / 'motor_driver_registers.txt', 'w', encoding='utf-8') as f:
             f.write('Motor Driver Registers\n' + '=' * 40 + '\n\n')
             if 'not_applicable' in regs:
-                f.write(f'{regs["not_applicable"]}.\n')
+                f.write(f'{_statement(regs["not_applicable"])}\n')
             elif 'error' in regs:
                 f.write(f'Error: {regs["error"]}\n')
             else:

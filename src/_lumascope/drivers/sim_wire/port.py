@@ -141,6 +141,24 @@ class RegisterWrite:
     value: int
 
 
+def _change(line: bytes, count: int) -> bytes:
+    """A line with ``count`` of its letters and digits changed, each to the
+    next of its kind, from the first byte after its first space on: what the
+    Windows host made of the boards' lines, a byte or three changed and the
+    line still reading as the words it was."""
+    changed = bytearray(line)
+    at = changed.find(b' ') + 1
+    while count and at < len(changed):
+        byte = changed[at]
+        for first, size in ((48, 10), (97, 26), (65, 26)):
+            if first <= byte < first + size:
+                changed[at] = first + (byte - first + 1) % size
+                count -= 1
+                break
+        at += 1
+    return bytes(changed)
+
+
 def _garble(line: bytes) -> bytes:
     """A reply spoiled on the wire, still one line: every printable byte is
     rotated to another printable byte, so the line keeps its length and its
@@ -254,8 +272,14 @@ class EmulatedBoard:
         self._states: dict[str, tuple] = {}
         self._failure: str | None = None
         # A reply fault: armed by a test, active from the port's next write
-        # until the first line after it is complete.
+        # until the first line after it is complete, or for a change the
+        # line it changes.
         self._reply_fault: tuple[str, float] | None = None
+        # An armed change: how many bytes, and which line of the reply.
+        self._change_count = 0
+        self._change_line = 0
+        # How many bytes of the next write to change on its way to the board.
+        self._request_change = 0
         # How many replies an armed drop has still to take, the one armed
         # included: each dropped reply re-arms it for the next write.
         self._drops_left = 0
@@ -370,6 +394,8 @@ class EmulatedBoard:
         with self._cond:
             if self._port is not port:
                 raise SerialException(f'{self.label}: the connection to the board is gone')
+            if self._request_change and data:
+                data, self._request_change = _change(data, self._request_change), 0
             if self._reply_fault is not None and data:
                 self._reply_active = True
             start = 0
@@ -491,11 +517,15 @@ class EmulatedBoard:
         """Deliver output to the attached port through any armed reply fault.
         With no port attached, or the cable pulled, output is dropped."""
         if self._reply_active:
-            end = data.find(b'\n')
-            if end < 0:
-                self._reply += data
-                return
-            reply, data = bytes(self._reply + data[: end + 1]), data[end + 1 :]
+            whole = self._reply + data
+            lines = self._change_line + 1 if self._reply_fault[0] == 'change' else 1
+            end = -1
+            for _ in range(lines):
+                end = whole.find(b'\n', end + 1)
+                if end < 0:
+                    self._reply += data
+                    return
+            reply, data = bytes(whole[: end + 1]), bytes(whole[end + 1 :])
             self._reply.clear()
             self._reply_active = False
             kind, seconds = self._reply_fault
@@ -507,6 +537,10 @@ class EmulatedBoard:
                     self._reply_fault = ('drop', 0.0)
             elif kind == 'garble':
                 data = _garble(reply) + data
+            elif kind == 'change':
+                lines = reply.split(b'\n')
+                lines[self._change_line] = _change(lines[self._change_line], self._change_count)
+                data = b'\n'.join(lines) + data
             elif kind == 'delay':
                 data = reply + data
                 self._holding = True
@@ -632,6 +666,34 @@ class EmulatedBoard:
 
     def garble_next_reply(self) -> None:
         self._arm_reply('garble')
+
+    def change_next_reply(self, count: int, line: int = 0) -> None:
+        """Change ``count`` letters and digits of the next reply's line
+        ``line``, the first by default, each to the next of its kind, from
+        the first after the line's first space: the line keeps its length
+        and its shape and says something else.
+
+        Raises:
+            ValueError: ``count`` is not a positive number of bytes, ``line``
+                is negative, or a reply fault is already armed.
+        """
+        if count < 1 or line < 0:
+            raise ValueError(f'a change is of one byte or more of a line, not {count!r}, {line!r}')
+        with self._cond:
+            self._arm_reply('change')
+            self._change_count, self._change_line = count, line
+
+    def change_next_request(self, count: int) -> None:
+        """Change ``count`` letters and digits of the next write on its way
+        to the board, as `change_next_reply` changes a reply's line.
+
+        Raises:
+            ValueError: ``count`` is not a positive number of bytes.
+        """
+        if count < 1:
+            raise ValueError(f'a change is of one byte or more, not {count!r}')
+        with self._cond:
+            self._request_change = count
 
     def delay_next_reply(self, seconds: float) -> None:
         if seconds <= 0:

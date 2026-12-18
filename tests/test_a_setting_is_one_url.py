@@ -34,7 +34,8 @@ class _RecordWith(dict):
 # Each setting with a URL on a simulated LS850: the body its PUT is sent, the
 # key its GET is asked with, and what both then answer (for a record, the
 # fields written in it); or the reason the simulated scope refuses it -- its
-# camera lacks the feature, the LS850 has no turret -- which leaves the read
+# camera lacks the feature, the LS850 has no turret, its field-firmware motor
+# board drives no fan -- which leaves the read
 # answering as it did.
 _WRITES = {
     'selected_model': ({'model': 'LS560'}, None, 'LS560'),
@@ -71,6 +72,8 @@ _REFUSED = {
         None,
         'line_noise_reduction_unsupported',
     ),
+    'scope/motion/on_off_fan': ({'speed': 'low'}, None, 'not_on_this_scope'),
+    'scope/motion/pwm_fan_pct': ({'pct': 40}, None, 'not_on_this_scope'),
 }
 
 

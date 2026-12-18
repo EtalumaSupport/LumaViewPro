@@ -72,7 +72,7 @@ def test_after_a_selftest_an_led_lights_again(monkeypatch):
 
         assert _lit(illumination) == []
         illumination.led_on_by_address(0, 10)
-        enabled, powered, code = board.state('DAC')[0]
+        enabled, powered, code, _gain = board.state('DAC')[0]
         assert enabled and powered and code > 0, board.state('DAC')[0]
     finally:
         session.shutdown()
@@ -95,7 +95,7 @@ def test_firmware_without_a_selftest_is_refused_it_and_sent_nothing():
         # Nothing went to the board, the selftest's closing all-off included:
         # the light the API held is still lit, on the board as in the record.
         assert _lit(illumination) == [0]
-        enabled, powered, code = session.scope._led_driver._backend.led_board.state('DAC')[0]
+        enabled, powered, code, _gain = session.scope._led_driver._backend.led_board.state('DAC')[0]
         assert enabled and powered and code > 0
     finally:
         session.shutdown()

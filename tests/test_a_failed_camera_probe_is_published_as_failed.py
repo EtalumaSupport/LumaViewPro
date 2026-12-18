@@ -241,6 +241,7 @@ def test_advanced_settings_offers_a_toggle_unless_the_camera_lacks_it(monkeypatc
             camera_supports_line_noise_reduction=supported,
             has_xy_stage=True,
             has_firmware_stim=False,
+            fans=(),
         )
         scope = SimpleNamespace(capabilities=caps)
         monkeypatch.setattr(
@@ -261,6 +262,7 @@ def test_advanced_settings_offers_a_toggle_unless_the_camera_lacks_it(monkeypatc
             show_controls=lambda: None,
             load_scopes=lambda: None,
             _show_scope_model=lambda: None,
+            _show_firmware_offer=lambda: None,
         )
         AdvancedSettings.show_settings(panel)
         shown[supported] = (panel.conversion_gain_supported, panel.line_noise_reduction_supported)

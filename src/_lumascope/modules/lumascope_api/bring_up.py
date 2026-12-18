@@ -34,18 +34,28 @@ def connecting(board: Board) -> str:
 CONFIGURING = 'Configuring the scope'
 STEPS = (*(connecting(board) for board in Board), CONFIGURING)
 
+# The words of the firmware install a request waiting for the start runs,
+# before the first board connects: a step only some starts take, so it
+# moves no start's shares.
+UPDATING_LED_FIRMWARE = "Updating the LED board's firmware"
 
-def report_step(on_progress: ProgressCallback | None, step: str) -> None:
+
+def report_step(
+    on_progress: ProgressCallback | None, step: str, *, words: str | None = None
+) -> None:
     """Tell the log, and the caller who asked, that bring-up starts ``step``.
 
     The percentage is the share of bring-up's steps already done, not a
     time estimate. Called before the step, on bring-up's own thread; a
-    raise from ``on_progress`` is a raise from bring-up.
+    raise from ``on_progress`` is a raise from bring-up. ``words`` names
+    work that runs before ``step`` in only some starts, reported at
+    ``step``'s share in place of its words.
     """
     percent = 100 * STEPS.index(step) / len(STEPS)
-    logger.info(f'[SCOPE API ] Bring-up step: {step} ({percent:.0f}%)')
+    said = step if words is None else words
+    logger.info(f'[SCOPE API ] Bring-up step: {said} ({percent:.0f}%)')
     if on_progress is not None:
-        on_progress(percent, step)
+        on_progress(percent, said)
 
 
 class PartReason(enum.StrEnum):
@@ -66,6 +76,7 @@ class PartReason(enum.StrEnum):
     NOT_DETECTED = 'not_detected', 'not detected on USB'
     PORT_IN_USE = 'port_in_use', 'port in use'
     NOT_RESPONDING = 'not_responding', 'not responding'
+    NO_FIRMWARE = 'no_firmware', 'firmware not running'
     CONNECT_FAILED = 'connect_failed', 'connect failed'
     NO_DRIVER = 'no_driver', 'no driver'
     CAMERA_DRIVER_UNAVAILABLE = 'camera_driver_unavailable', 'not detected; a driver did not load'
@@ -88,6 +99,8 @@ class PartReason(enum.StrEnum):
     SETTINGS_NOT_APPLIED = 'settings_not_applied', 'settings not applied'
     CAMERA_LEFT = 'camera_left', 'left during bring-up'
     ACCELERATION_NOT_SET = 'acceleration_not_set', 'acceleration limit not set'
+    FANS_UNREAD = 'fans_unread', 'fans not read'
+    FAN_NOT_SET = 'fan_not_set', 'saved fan setting not applied'
 
 
 # A reason's words inside a list of parts.
@@ -157,7 +170,7 @@ class PartStatus:
 @api_fields('saved', 'setting', 'used')
 @dataclass(frozen=True)
 class Substitution:
-    """A saved setting the camera could not take, and what bring-up used instead.
+    """A saved setting the hardware could not take, and what bring-up used instead.
 
     What becomes of the saved value is the setting's own rule, not this
     record's: the record says what was saved and what ran. The binning the
@@ -169,11 +182,14 @@ class Substitution:
     Attributes:
         setting: What was substituted: ``'binning'``, ``'frame'``, or the
             settings path of a camera feature the camera lacks
-            (``'camera.high_conversion_gain'``, ``'camera.line_noise_reduction'``).
+            (``'camera.high_conversion_gain'``, ``'camera.line_noise_reduction'``),
+            or of a fan the unit lacks (``'motion.fan.on_off'``,
+            ``'motion.fan.pwm_pct'``), whose choice is cleared.
         saved: The value the settings held: the binning factor, the frame's
-            (width, height) in pixels, or True for a feature.
+            (width, height) in pixels, True for a feature, or a fan's choice.
         used: The value bring-up ran with in its place: the camera's
-            binning factor, the fitted frame's (width, height), or False.
+            binning factor, the fitted frame's (width, height), False, or
+            None for a fan, which nothing drives.
     """
 
     setting: str

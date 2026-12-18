@@ -8,27 +8,40 @@ move or a home is the firmware's. Nothing here has run on a board.
 """
 
 import logging
+import re
 import threading
 import time
 
 import pytest
 from serial.tools.list_ports_common import ListPortInfo
 
+from _lumascope.drivers.board_link import take_check
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
 from _lumascope.drivers.exceptions import (
     BoardPortFailedError,
+    BoardReplyUnreadableError,
     BoardReportedError,
     MotionNotCompletedError,
 )
 from _lumascope.drivers.registry import DriverNotLiveError, motor_registry
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID
+from _lumascope.drivers.firmware_packages import FACTORY_LED_BUILD, MOTOR_BUILD, read_package
 from _lumascope.drivers.sim_wire.backend import (
     MOTOR_DEVICE,
     LedBoardSpec,
     MotorBoardSpec,
     SimWireBackend,
 )
+from _lumascope.drivers.sim_wire.mp.tmc5072 import (
+    DRV_OLA,
+    DRV_OLB,
+    DRV_STATUS,
+    DRV_STST,
+    XACTUAL,
+)
 from _lumascope.drivers.sim_wire.port import EmulatedBoard, RegisterWrite
+from _lumascope.lib.fans import FanSpeed
+from tests.language_lines import checked
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 from tests.wire_boards import motor_5_0_on_the_wire, motor_by_auto_on_the_wire
 
@@ -36,8 +49,12 @@ from tests.wire_boards import motor_5_0_on_the_wire, motor_by_auto_on_the_wire
 # failure, never a wait a pass depends on.
 _PATIENCE_S = 30.0
 
-# The TMC5072's AMAX, DMAX and VSTOP, as offsets within one motor's registers.
-_AMAX, _DMAX, _VSTOP = 6, 8, 11
+# The TMC5072's AMAX, DMAX, VSTOP and IHOLD_IRUN, as offsets within one
+# motor's registers.
+_AMAX, _DMAX, _VSTOP, _IHOLD_IRUN = 6, 8, 11, 0x10
+
+# IHOLD_IRUN's run current, bits 8 to 12.
+_IRUN_SHIFT, _IRUN_FIELD = 8, 0x1F << 8
 
 
 def _arrived(board, axis):
@@ -104,7 +121,7 @@ def test_a_5_0_board_that_is_not_a_motor_board_is_closed_and_named_as_another_dr
     driver's: the port is closed and the driver says what it met."""
     backend = SimWireBackend(None)
     backend.motor_board = EmulatedBoard(
-        LedBoardSpec('LS850T', firmware='5.0', build='led-factory').image()
+        LedBoardSpec('LS850T', firmware='5.0', build=FACTORY_LED_BUILD).image()
     )
 
     board = El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
@@ -150,7 +167,9 @@ def test_a_5_0_board_no_driver_takes_is_the_fallbacks_detail():
     """A working board on the motor port that is no motor board: each driver
     that met it passed it on, and the fallback says so, never that nothing
     was found."""
-    led_build = EmulatedBoard(LedBoardSpec('LS850T', firmware='5.0', build='led-factory').image())
+    led_build = EmulatedBoard(
+        LedBoardSpec('LS850T', firmware='5.0', build=FACTORY_LED_BUILD).image()
+    )
 
     _null, fallback, _backend = motor_by_auto_on_the_wire(led_build)
 
@@ -263,18 +282,20 @@ class _AnsweringPort:
         self._unread = bytearray()
         self.timeout = None
         self.asked = []
+        self.closed = False
 
     @property
     def in_waiting(self):
         return len(self._unread)
 
     def write(self, data):
-        request, _, request_id = data[1:-1].decode().partition('#')
+        checked_request = take_check(data[1:-1], 'the answering port')
+        request, _, request_id = checked_request.decode().partition('#')
         verb = request.split()[0]
         self.asked.append(verb)
         *lines, status = self._answers[verb]
         self._unread += ''.join(
-            f'{line}\n' for line in (*lines, f'{status} #{request_id}')
+            f'{checked(line)}\n' for line in (*lines, f'{status} #{request_id}')
         ).encode()
 
     def read(self, size=1):
@@ -283,7 +304,7 @@ class _AnsweringPort:
         return taken
 
     def close(self):
-        pass
+        self.closed = True
 
 
 class _OnePortBackend:
@@ -308,9 +329,11 @@ def test_a_home_still_running_past_the_boards_bound_is_stopped_and_fails():
             'INFO': ['OK board=motor fw=5.0.0 proto=1'],
             'CONFIG': [
                 '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
-                'amax=30000 dmax=30000 vmax=800000 vstop=10',
+                'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',
                 'OK',
             ],
+            'PARAM': ['OK'],
+            'FAN': ['OK hilo=none pwm=none'],
             'HOME': ['OK bound_ms=100'],
             'POS': ['OK X=5,9,20'],
             'STOP': ['OK'],
@@ -324,6 +347,39 @@ def test_a_home_still_running_past_the_boards_bound_is_stopped_and_fails():
         board.home()
 
     assert port.asked[-1] == 'STOP'
+
+
+def test_a_whole_answer_the_driver_cannot_read_is_raised_as_the_5_0_boards():
+    """A line whose check held is the 5.0 language's, so a ``CONFIG``,
+    ``POS`` or ``HOME`` answer in a shape the driver cannot read is raised
+    stating the board writes the language."""
+    # a stand-in by design: the motor build writes every answer in its
+    # shape, so no simulated board can write another (a simulator gap: no
+    # fault removes a key from a reply).
+    unit = {
+        'INFO': ['OK board=motor fw=5.0.0 proto=1'],
+        'CONFIG': [
+            '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
+            'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',
+            'OK',
+        ],
+        'PARAM': ['OK'],
+        'FAN': ['OK hilo=none pwm=none'],
+        'HOME': ['OK bound_ms=100'],
+        'POS': ['OK X=5,9,20'],
+        'STOP': ['OK'],
+    }
+    unreadable = {'CONFIG': ['+ X present=1', 'OK'], 'POS': ['OK X=5'], 'HOME': ['OK']}
+    told = {}
+    for verb, answer in unreadable.items():
+        port = _AnsweringPort({**unit, verb: answer})
+        with pytest.raises(BoardReplyUnreadableError, match=verb) as raised:
+            El0940MotorBoard(
+                motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=_OnePortBackend(port)
+            ).home()
+        told[verb] = raised.value.in_the_language
+
+    assert told == dict.fromkeys(unreadable, True)
 
 
 @pytest.mark.firmware_tier
@@ -358,6 +414,77 @@ def test_the_board_refuses_a_move_of_an_axis_the_unit_lacks():
 
 
 @pytest.mark.firmware_tier
+def test_a_register_read_is_the_word_the_chip_holds():
+    """``REG`` reads the chip itself: X's XACTUAL is the count ``POS`` states."""
+    board, _backend = motor_5_0_on_the_wire()
+    board.home()
+    board.move_abs_pos('X', 1000)
+    _arrived(board, 'X')
+
+    assert board.read_register('XY', 0x20 + XACTUAL) == board.current_pos_steps('X') > 0
+
+
+@pytest.mark.firmware_tier
+def test_the_positions_now_are_each_axis_the_unit_has_from_one_pos():
+    """X driven past its far switch stops short on it: the read states the
+    unit's three axes, X's count where it stopped, its target beyond, and
+    its right switch made."""
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ')
+    board.home()
+    board.move_abs_pos('X', 125000.0)
+    ends = time.monotonic() + _PATIENCE_S
+    while board.limit_switch_status('X') != (0, 1):
+        assert time.monotonic() < ends, 'X had not reached its far switch'
+        time.sleep(0.01)
+
+    positions = board.positions_now()
+
+    assert set(positions) == {'X', 'Y', 'Z'}
+    x = positions['X']
+    assert (x.left_switch, x.right_switch) == (False, True)
+    assert x.count < x.target == board.position_to_steps('X', 125000.0)
+
+
+@pytest.mark.firmware_tier
+def test_a_register_past_the_chips_map_is_the_boards_refusal():
+    board, _backend = motor_5_0_on_the_wire()
+    with pytest.raises(BoardReportedError) as refused:
+        board.read_register('XY', 128)
+    assert refused.value.code == 'RANGE'
+
+
+@pytest.mark.firmware_tier
+def test_a_driver_status_is_the_word_the_axis_chip_holds():
+    """``DRV`` names Z's word, the second motor of the ZT chip, at rest
+    with its motor present; T, which this unit lacks, reads open load."""
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ')
+
+    t_address, z_address = DRV_STATUS
+    status = board.read_drv_status('Z')
+
+    assert status == board.read_register('ZT', z_address)
+    assert status != board.read_register('ZT', t_address)
+    assert status & (DRV_STST | DRV_OLA | DRV_OLB) == DRV_STST
+
+
+@pytest.mark.firmware_tier
+def test_a_driver_status_of_an_axis_the_unit_lacks_is_the_boards_refusal():
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ')
+    with pytest.raises(BoardReportedError) as refused:
+        board.read_drv_status('T')
+    assert refused.value.code == 'NOT_PRESENT'
+
+
+@pytest.mark.firmware_tier
+def test_the_board_states_its_build_its_chip_why_it_started_and_its_motors():
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ')
+
+    assert board.firmware_build == read_package(MOTOR_BUILD).build
+    assert re.fullmatch('[0-9a-f]{16}', board.chip_uid)
+    assert (board.reset_cause, board.motors_found) == ('power', ('X', 'Y', 'Z'))
+
+
+@pytest.mark.firmware_tier
 def test_an_acceleration_is_the_same_figure_from_two_driver_starts():
     """The base is the part's value, which the board states, never what the
     board was last told: half is 15000 of X's and Y's 30000 both times."""
@@ -389,6 +516,57 @@ def test_precision_mode_writes_the_coarse_stop_velocity_and_then_the_parts():
 
 
 @pytest.mark.firmware_tier
+def test_a_run_current_lasts_until_the_next_connect_writes_each_normal_back():
+    """A level written is the run-current field of the axis's word, the
+    hold current and its delay the part's; it lasts on the board, so the next
+    driver's connect writes every axis's normal, the level ``CONFIG`` states,
+    and a session that died inside a measurement leaves no axis reduced."""
+    first, backend = motor_5_0_on_the_wire(oracle=True)
+    simulated = backend.motor_board
+    normal = {axis: first.run_current_normal(axis) for axis in first.detect_present_axes()}
+    simulated.take_writes()
+
+    first.set_run_current('X', 3)
+    (reduced,) = [write for write in simulated.take_writes() if write.reg == _IHOLD_IRUN]
+    first.disconnect()
+    motor_5_0_on_the_wire(backend=backend)
+    at_connect = {
+        write.axis: write.value for write in simulated.take_writes() if write.reg == _IHOLD_IRUN
+    }
+
+    assert (reduced.axis, (reduced.value & _IRUN_FIELD) >> _IRUN_SHIFT) == ('X', 3)
+    assert {axis: (word & _IRUN_FIELD) >> _IRUN_SHIFT for axis, word in at_connect.items()} == (
+        normal
+    )
+    assert reduced.value & ~_IRUN_FIELD == at_connect['X'] & ~_IRUN_FIELD
+
+
+def test_a_board_whose_parts_state_no_run_current_fails_the_connect():
+    """A motor build older than the driver states no ``irun``: the connect
+    fails on the missing figure, never connects to an axis it could not put
+    back to its normal, and closes the port."""
+    # a stand-in by design: only the build vendored beside this driver runs
+    # in the simulator, and it states irun (a simulator gap: no fault removes
+    # a key from a reply).
+    port = _AnsweringPort(
+        {
+            'INFO': ['OK board=motor fw=5.0.0 proto=1'],
+            'CONFIG': [
+                '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
+                'amax=30000 dmax=30000 vmax=800000 vstop=10',
+                'OK',
+            ],
+        }
+    )
+
+    with pytest.raises(BoardReplyUnreadableError, match='CONFIG') as raised:
+        El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=_OnePortBackend(port))
+
+    assert raised.value.__cause__.args == ('irun',)
+    assert port.closed
+
+
+@pytest.mark.firmware_tier
 def test_a_board_that_goes_away_is_a_failed_port_and_no_longer_connected():
     board, backend = motor_5_0_on_the_wire()
     backend.motor_board.unplug()
@@ -399,3 +577,81 @@ def test_a_board_that_goes_away_is_a_failed_port_and_no_longer_connected():
     assert board.is_connected() is False
     with pytest.raises(BoardPortFailedError, match='not connected'):
         board.motor_stop()
+
+
+# The unit file's ``Fan`` of each unit the 5.0 board can drive.
+_BOTH_FANS = (('HiLo', 'fitted'), ('PWM', 100))
+_ON_OFF_FAN = (('HiLo', 'fitted'), ('PWM', 'none'))
+_NO_FAN = (('HiLo', 'none'), ('PWM', 'none'))
+
+
+def test_the_fans_are_the_boards_answer_at_connect_and_after_each_write():
+    """Each unit's fans as the board states them: the on/off fan started
+    high, the PWM fan at its file's percent, a fan not fitted None, and no
+    count with no fan; a write is read back from the board's pins."""
+    stated = {}
+    for name, fan in (('both', _BOTH_FANS), ('on/off', _ON_OFF_FAN), ('none', _NO_FAN)):
+        board, _backend = motor_5_0_on_the_wire(axes='XYZ', fan=fan)
+        at_connect, now = board.fans_at_connect, board.read_fans()
+        assert (at_connect.on_off, at_connect.pwm_pct) == (now.on_off, now.pwm_pct), name
+        stated[name] = (now.on_off, now.pwm_pct, now.tachometer_rpm is None)
+
+    assert stated == {
+        'both': (FanSpeed.HIGH, 100, False),
+        'on/off': (FanSpeed.HIGH, None, False),
+        'none': (None, None, True),
+    }
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ', fan=_BOTH_FANS)
+    board.set_fan(FanSpeed.LOW)
+    board.set_fan(40)
+    assert (board.read_fans().on_off, board.read_fans().pwm_pct) == (FanSpeed.LOW, 40)
+
+
+def test_a_fan_the_unit_lacks_is_refused_by_the_board():
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ', fan=_ON_OFF_FAN)
+
+    with pytest.raises(BoardReportedError) as refused:
+        board.set_fan(40)
+
+    assert refused.value.code == 'NOT_PRESENT'
+
+
+def test_a_board_that_refuses_to_state_its_fans_is_connected_with_its_axes_up():
+    """A unit file whose ``Fan`` the board cannot use: the board refuses
+    ``FAN`` (``SAFETY``), and the connect keeps the refusal, its axes up."""
+    board, _backend = motor_5_0_on_the_wire(axes='XYZ', fan=(('HiLo', 'maybe'), ('PWM', 'none')))
+
+    assert board.detect_present_axes() == ['X', 'Y', 'Z']
+    assert isinstance(board.fans_at_connect, BoardReportedError)
+    assert board.fans_at_connect.code == 'SAFETY'
+
+
+def test_a_fan_answer_the_driver_cannot_read_is_kept_as_unreadable_with_the_axes_up():
+    # a stand-in by design: the motor build writes every FAN answer in its
+    # shape, so no simulated board can write another (a simulator gap: no
+    # fault removes a key from a reply).
+    unit = {
+        'INFO': ['OK board=motor fw=5.0.0 proto=1'],
+        'CONFIG': [
+            '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
+            'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',
+            'OK',
+        ],
+        'PARAM': ['OK'],
+    }
+    unreadable = {
+        'a word not high, low, off or none': 'OK hilo=medium pwm=none rpm=0',
+        'a percent that is no whole number': 'OK hilo=none pwm=4.5 rpm=0',
+        'a fan fitted and no count': 'OK hilo=high pwm=none',
+        'a count with no fan': 'OK hilo=none pwm=none rpm=0',
+        'one fan unstated': 'OK hilo=high rpm=0',
+    }
+    kept = {}
+    for shape, answer in unreadable.items():
+        board = El0940MotorBoard(
+            motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS,
+            backend=_OnePortBackend(_AnsweringPort({**unit, 'FAN': [answer]})),
+        )
+        kept[shape] = (type(board.fans_at_connect), board.detect_present_axes())
+
+    assert kept == dict.fromkeys(unreadable, (BoardReplyUnreadableError, ['X']))

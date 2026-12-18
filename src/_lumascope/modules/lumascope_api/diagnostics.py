@@ -31,7 +31,7 @@ from _lumascope.modules.exceptions import (
     MissingPart,
 )
 from _lumascope.modules.scope_parts import Board, Part
-from _lumascope.modules.axes import Axis
+from _lumascope.modules.axes import Axis, MotorDriverChip
 from _lumascope.drivers import host_clock
 from _lumascope.modules import wall_time
 
@@ -79,6 +79,8 @@ _LED_READ = re.compile(r'LEDREAD(\d*|S)')
 # A test of no frames received none and would answer passed.
 _BANDWIDTH_FRAMES = (1, 100_000)
 _PROBE_DURATION_S = (0, 3_600)
+# The addresses of a TMC5072's register map.
+_MOTOR_REGISTER_ADDRESSES = (0, 127)
 
 
 @api_fields(
@@ -323,7 +325,17 @@ class LedCommandSet(enum.StrEnum):
     V2 = 'v2'
 
 
-@api_fields('model', 'serial_number', 'firmware_version', 'firmware_date', 'command_set')
+@api_fields(
+    'model',
+    'serial_number',
+    'firmware_version',
+    'firmware_date',
+    'command_set',
+    'build',
+    'uid',
+    'reset_cause',
+    'motors_found',
+)
 @dataclass(frozen=True)
 class MotorBoardInfo:
     """The motor board's identity, as it reported it at connect.
@@ -340,6 +352,19 @@ class MotorBoardInfo:
         command_set: ``MotorCommandSet.TEXT`` for a board with a text command
             channel; None for one without (the TMCM-6110, which speaks binary
             datagrams) and for no board.
+        build: The commit a 5.0 board's files were compiled from; None on
+            the field and 3.0 firmwares, which state none.
+        uid: The unique id, in hex, of a 5.0 board's microcontroller; None
+            on the field and 3.0 firmwares.
+        reset_cause: Why a 5.0 board's microcontroller last started before
+            the connect: ``'power'``, ``'commanded'`` (a restart the board
+            was told to make), or the runtime's number for another cause;
+            None on the field and 3.0 firmwares.
+        motors_found: The axes whose motor a 5.0 board found answering at
+            its boot, in the order X, Y, Z, T, empty for none; it refuses
+            nothing, the unit file saying which axes the unit has. None
+            when the board read none, having no usable unit file, and on
+            the field and 3.0 firmwares.
     """
 
     model: str | None
@@ -347,6 +372,31 @@ class MotorBoardInfo:
     firmware_version: str | None
     firmware_date: str | None
     command_set: MotorCommandSet | None
+    build: str | None
+    uid: str | None
+    reset_cause: str | None
+    motors_found: tuple[Axis, ...] | None
+
+
+@api_fields('count_usteps', 'target_usteps', 'left_switch', 'right_switch')
+@dataclass(frozen=True)
+class MotorAxisPosition:
+    """One axis as the motor board stated it when it was asked.
+
+    Read from the board, never the motion API's record of it: the two
+    differ when the board was moved or reset behind that record.
+
+    Attributes:
+        count_usteps: Where the axis is, in microsteps.
+        target_usteps: Where it is going, in microsteps.
+        left_switch: Whether its left limit switch is made.
+        right_switch: Whether its right limit switch is made.
+    """
+
+    count_usteps: int
+    target_usteps: int
+    left_switch: bool
+    right_switch: bool
 
 
 @api_fields('firmware_version', 'firmware_date', 'command_set')
@@ -389,6 +439,20 @@ def _firmware_identity(driver: MotorBoardProtocol | LEDBoardProtocol) -> dict:
     if version is None and driver.firmware_responding:
         version = ORIGINAL_FIRMWARE
     return {'firmware_version': version, 'firmware_date': driver.firmware_date}
+
+
+def _board_facts(driver: MotorBoardProtocol) -> dict:
+    """What a 5.0 motor board's ``INFO`` stated of itself, each None on a
+    board that states none (``StatesBoardFacts``)."""
+    if not hasattr(driver, 'firmware_build'):
+        return dict.fromkeys(('build', 'uid', 'reset_cause', 'motors_found'))
+    motors = driver.motors_found
+    return {
+        'build': driver.firmware_build,
+        'uid': driver.chip_uid,
+        'reset_cause': driver.reset_cause,
+        'motors_found': None if motors is None else tuple(Axis(axis) for axis in motors),
+    }
 
 
 def _lacking(part: Part, member: str) -> HardwareCommandRefusedError:
@@ -1196,6 +1260,9 @@ class DiagnosticsAPI:
                 a manual scope; or ``'not_on_this_scope'``,
                 ``MissingPart(Part.MOTOR_DRIVER_STATUS)``, a controller that
                 reports no driver status (the TMCM-6110); nothing was read.
+            BoardReportedError: ``'board_reported_error'``, a 5.0 board refused
+                the read, ``code`` its word: ``NOT_PRESENT`` for an axis its
+                unit lacks, where the field firmware answers that chip's word.
             BoardNoReplyError: the board did not answer.
             BoardReplyUnreadableError: the board answered without the
                 axis's word.
@@ -1205,6 +1272,71 @@ class DiagnosticsAPI:
         if not hasattr(drv, 'read_drv_status'):
             raise _lacking(Part.MOTOR_DRIVER_STATUS, 'read_motor_drv_status')
         return drv.read_drv_status(axis)
+
+    @api(in_process=True, reads=True, engineering=True)
+    def read_motor_register(self, chip: MotorDriverChip, address: int) -> int:
+        """Read one register of one TMC5072 motor driver chip.
+
+        The 32-bit word as the chip holds it, unsigned; the caller decodes
+        it. A read of a register the chip clears on reading (GSTAT,
+        RAMP_STAT's event bits) clears it, as any read does.
+
+        Args:
+            chip: The chip, named by the axes it drives.
+            address: The register's address in the chip's map, 0 to 127.
+
+        Raises:
+            ArgumentRefusedError: ``'not_offered'``, ``chip`` is no chip
+                name; ``'out_of_range'``, ``address`` is outside 0 to 127.
+                Nothing was read.
+            HardwareCommandRefusedError: ``'not_connected'`` (the motor
+                controller), or ``'axis_absent'``, ``MissingPart(Part.MOTORS)`` on
+                a manual scope; or ``'not_on_this_scope'``,
+                ``MissingPart(Part.MOTOR_REGISTERS)``, a controller that reads
+                no register (the TMCM-6110); nothing was read.
+            BoardNoReplyError: the board did not answer.
+            BoardReplyUnreadableError: the board answered with no number.
+        """
+        refuse_outside(address, 'address', _MOTOR_REGISTER_ADDRESSES)
+        self._scope.motion.refuse_absent('read_motor_register')
+        drv = self._scope._motion_driver
+        if not hasattr(drv, 'read_register'):
+            raise _lacking(Part.MOTOR_REGISTERS, 'read_motor_register')
+        return drv.read_register(chip, address)
+
+    @api(in_process=True, reads=True, engineering=True)
+    def read_motor_positions(self) -> dict[Axis, MotorAxisPosition]:
+        """Read every axis's position and limit switches from the motor board now.
+
+        The board's own count and target, not the motion API's record of
+        them (``MotionAPI.get_current_positions``), so the two can be
+        checked against each other. The EL-0940's field firmware answers
+        for X, Y, Z and T, an axis the unit lacks among them, as the
+        firmware answers it; the 5.0 firmware for the axes its unit file
+        names.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'`` (the motor
+                controller), or ``'axis_absent'``, ``MissingPart(Part.MOTORS)`` on
+                a manual scope; or ``'not_on_this_scope'``,
+                ``MissingPart(Part.MOTOR_POSITIONS)``, a controller that does
+                not report them when asked (the TMCM-6110); nothing was read.
+            BoardNoReplyError: the board did not answer.
+            BoardReplyUnreadableError: the board answered without a position.
+        """
+        self._scope.motion.refuse_absent('read_motor_positions')
+        drv = self._scope._motion_driver
+        if not hasattr(drv, 'positions_now'):
+            raise _lacking(Part.MOTOR_POSITIONS, 'read_motor_positions')
+        return {
+            Axis(axis): MotorAxisPosition(
+                count_usteps=now.count,
+                target_usteps=now.target,
+                left_switch=now.left_switch,
+                right_switch=now.right_switch,
+            )
+            for axis, now in drv.positions_now().items()
+        }
 
     # --- LED engineering mode (LEDREADS / SELFTEST handshake) ---
     # Open-coded FACTORY / Y / Q sequences in callers were leaving the
@@ -1240,6 +1372,8 @@ class DiagnosticsAPI:
                 the handshake). Nothing was sent.
             BoardNoReplyError: ``'board_no_reply'``, the board did not answer
                 FACTORY.
+            BoardFirmwareStoppedError: ``'firmware_stopped'``, the board's
+                firmware is not running: its MicroPython answered FACTORY.
             BoardReportedError: ``'board_reported_error'``, the board did not
                 complete the handshake: no Y/N prompt; or no engineering-mode
                 banner after Y, when the driver has already brought it back
@@ -1320,6 +1454,10 @@ class DiagnosticsAPI:
                 firmware_version=None,
                 firmware_date=None,
                 command_set=None,
+                build=None,
+                uid=None,
+                reset_cause=None,
+                motors_found=None,
             )
         driver = self._scope._motion_driver
         return MotorBoardInfo(
@@ -1327,6 +1465,7 @@ class DiagnosticsAPI:
             serial_number=driver.get_serial_number(),
             **_firmware_identity(driver),
             command_set=MotorCommandSet.TEXT if driver.takes_text_commands else None,
+            **_board_facts(driver),
         )
 
     @api

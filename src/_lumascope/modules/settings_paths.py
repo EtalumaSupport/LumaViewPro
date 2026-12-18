@@ -37,6 +37,7 @@ from _lumascope.modules.image_mode import (
     OutputFormat,
     RecordingFormat,
 )
+from _lumascope.lib.fans import PWM_PERCENT_RANGE, FanSpeed
 from _lumascope.lib.real_numbers import is_count, is_finite_number, is_integer_number
 from _lumascope.modules.channel_record import parse_display_color
 from _lumascope.modules.config_helpers import AG_AE_PROFILE, DEFAULT_AG_AE_MIN_EXPOSURE_MS
@@ -47,6 +48,7 @@ from _lumascope.modules.lumascope_api._constants import (
     SimulatorTier,
     refuse_acceleration_pct,
     refuse_inverted_gain_range,
+    refuse_pwm_fan_pct,
 )
 from _lumascope.modules.protocol import ProtocolScheduleRefusedError, schedule_from_units
 from _lumascope.modules.zstack_config import ZStackReference
@@ -54,14 +56,34 @@ from _lumascope.modules.python_values import python_values
 from _lumascope.modules.tiling_config import OVERLAP_PERCENT_RANGE, TilingGrids
 
 
+class SettingOwner(enum.StrEnum):
+    """A class whose member changes a setting: its name, and its route from the API root.
+
+    The one list of them: every reader of a setting's owner reads it here,
+    and ``scope_session._owner_of`` turns a row into its class.
+    """
+
+    route: str
+
+    def __new__(cls, value: str, route: str) -> SettingOwner:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.route = route
+        return member
+
+    SESSION = 'ScopeSession', ''
+    CAMERA = 'CameraAPI', 'scope.camera'
+    MOTION = 'MotionAPI', 'scope.motion'
+
+
 @dataclasses.dataclass(frozen=True)
 class SettingMember:
     """The member that changes a setting: its owning class and its name.
 
-    ``owner`` is ``'ScopeSession'`` or ``'CameraAPI'``, the class the member
-    is looked up on; ``path`` is where a caller reaches it from the API
-    root, which is the session: the member's own name on the session, and
-    ``scope.camera.<name>`` on the camera, so a REST client is sent to the
+    ``owner`` is the class the member is looked up on; ``path`` is where a
+    caller reaches it from the API root, which is the session: the member's
+    own name on the session, and ``<route>.<name>`` on another owner
+    (``scope.camera.<name>`` on the camera), so a REST client is sent to the
     route that exists.
 
     ``read`` names the owner's member that reads the setting when the
@@ -70,7 +92,7 @@ class SettingMember:
     among others, so the table says where it is read.
     """
 
-    owner: str
+    owner: SettingOwner
     name: str
     read: str | None = None
 
@@ -80,20 +102,25 @@ class SettingMember:
 
     def path_of(self, name: str) -> str:
         """The path from the API root of the owner's member ``name``: the setter's read, say."""
-        return name if self.owner == 'ScopeSession' else f'scope.camera.{name}'
+        route = self.owner.route
+        return f'{route}.{name}' if route else name
 
     @property
     def words(self) -> str:
         """The member as a refusal names it."""
-        return f'ScopeSession.{self.name}' if self.owner == 'ScopeSession' else self.path
+        return self.path if self.owner.route else f'{self.owner}.{self.name}'
 
 
 def _session(name: str, *, read: str | None = None) -> SettingMember:
-    return SettingMember('ScopeSession', name, read)
+    return SettingMember(SettingOwner.SESSION, name, read)
 
 
 def _camera(name: str) -> SettingMember:
-    return SettingMember('CameraAPI', name)
+    return SettingMember(SettingOwner.CAMERA, name)
+
+
+def _motion(name: str) -> SettingMember:
+    return SettingMember(SettingOwner.MOTION, name)
 
 
 # A setting changed by its own member, because the member does more than
@@ -115,6 +142,8 @@ SETTINGS_WITH_A_MEMBER: typing.Final[dict[str, SettingMember]] = {
     'camera.line_noise_reduction': _camera('set_line_noise_reduction'),
     'scale_bar.enabled': _session('set_scale_bar_enabled'),
     'motion.acceleration_max_pct': _session('set_acceleration_limit_pct'),
+    'motion.fan.on_off': _motion('set_on_off_fan'),
+    'motion.fan.pwm_pct': _motion('set_pwm_fan_pct'),
     'bookmark': _session('save_bookmark', read='bookmark'),
     '*': _session('set_channel_settings'),
 }
@@ -423,6 +452,9 @@ _NULLABLE_KINDS: typing.Final[dict[str, tuple[str, ...]]] = {
     'objective_confirmed': ('bool', 'string'),
     'profiling.metrics_interval_s': ('number',),
     'profile_trace_output_dir': ('string',),
+    # A fan with no choice is left as the motor board started it.
+    'motion.fan.on_off': ('string',),
+    'motion.fan.pwm_pct': ('number',),
 }
 
 VIDEO_MAX_FPS_LIMIT: typing.Final = 200
@@ -646,6 +678,19 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
         ArgumentRefusedError,
         takes=f'a whole number between {ACCELERATION_PCT_MIN} and {ACCELERATION_PCT_MAX}',
         limits=Limits(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX),
+    ),
+    'motion.fan.on_off': functools.partial(
+        _or_none, functools.partial(_refuse_unless_member, closed_set=FanSpeed)
+    ),
+    'motion.fan.pwm_pct': functools.partial(
+        _or_none,
+        functools.partial(
+            _judged,
+            refuse_pwm_fan_pct,
+            ArgumentRefusedError,
+            takes=f'null, or a whole number between {PWM_PERCENT_RANGE[0]} and {PWM_PERCENT_RANGE[1]}',
+            limits=Limits(*PWM_PERCENT_RANGE),
+        ),
     ),
     'protocol.period_minutes': functools.partial(
         _judged,

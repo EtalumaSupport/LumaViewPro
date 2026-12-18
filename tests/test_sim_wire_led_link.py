@@ -84,7 +84,7 @@ def _driven(board) -> dict:
     """Address -> DAC code, for each address the DAC drives."""
     return {
         address: code
-        for address, (enabled, powered, code) in enumerate(board.state('DAC'))
+        for address, (enabled, powered, code, _gain) in enumerate(board.state('DAC'))
         if enabled and powered and code
     }
 

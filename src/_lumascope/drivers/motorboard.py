@@ -23,6 +23,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers import motion_units
 from _lumascope.drivers.motorconfig import MotorConfig, read_only_axes_config
+from _lumascope.drivers.protocols import AxisPositionNow
 
 
 # Axis order the firmware reports and the driver answers in.
@@ -69,6 +70,12 @@ _UNKNOWN_BOARD_RECORD = {
     'homed_axes': [],
     '_raw': '',
 }
+
+
+def _switches_in(status: int) -> tuple[int, int]:
+    """``(left, right)`` from an axis's ``STATUS_R`` word: bit 0 the left
+    switch, bit 1 the right, each 1 made and 0 clear."""
+    return status & 1, (status >> 1) & 1
 
 
 def _fullinfo_axis_flag(resp: str, axis: str, field: str) -> bool:
@@ -263,7 +270,7 @@ class MotorBoard(SerialBoard):
         # Note: _lock is an RLock (from SerialBoard), so re-entrant acquisition
         # by _open_serial, _reset_firmware, exchange_command etc. is safe.
         with self._lock:
-            self._connect_unanswered = False
+            self.unanswered = None
             try:
                 # Skip if already connected
                 if self.driver is not None and self.driver.is_open:
@@ -285,7 +292,7 @@ class MotorBoard(SerialBoard):
                 logger.debug('[XYZ Class ] connect() port reopened after reset')
 
                 self._reset_firmware()
-                if self._passed_on_a_5_0_board():
+                if self._closed_unanswered() or self._passed_on_a_5_0_board():
                     return
                 info = self.fullinfo()
                 with self._state_lock:
@@ -613,7 +620,7 @@ class MotorBoard(SerialBoard):
         """Set acceleration or deceleration as a percentage of the max.
 
         Resolves the per-axis SPI register address, scales the firmware's
-        cached max by ``val_pct``, and writes the result via ``spi_write``.
+        cached max by ``val_pct``, and writes the result via ``write_register``.
 
         Args:
             axis: Axis letter ('X' or 'Y').
@@ -643,7 +650,7 @@ class MotorBoard(SerialBoard):
             },
         }
 
-        self.spi_write(axis=axis, addr=SPI_ADDRS[axis][parameter], payload=setpoint)
+        self.write_register(self._CHIP_OF_AXIS[axis], SPI_ADDRS[axis][parameter], setpoint)
         logger.info(
             f'[XYZ Class ] MotorBoard.set_acceleration_limit_pct({axis}, {parameter}, {val_pct}%)'
         )
@@ -661,64 +668,85 @@ class MotorBoard(SerialBoard):
                 self.set_acceleration_limit_pct(axis=axis, parameter=parameter, val_pct=val_pct)
 
     # ----------------------------------------------------------
-    # SPI-direct related functions
+    # TMC5072 registers
     # ----------------------------------------------------------
-    # spi_read / get_drvstat / get_motordetect / current_pos_steps have no
-    # callers in this repo outside tests, but bench tools and tests in the
-    # companion Firmware repo import and call them -- a caller search here
-    # alone reads as dead code and is misleading.
-    def spi_read(self, axis: str, addr: int) -> str:
-        """Read a TMC motor driver SPI register.
+    # get_drvstat / get_motordetect / current_pos_steps have no callers in
+    # this repo outside tests, but bench tools and tests in the companion
+    # Firmware repo import and call them -- a caller search here alone reads
+    # as dead code and is misleading. write_register is the bench tools' too.
 
-        A dummy ``00`` payload is appended so the firmware accepts the
-        request -- the firmware always expects a payload field.
+    # The field firmware's SPI verb names a chip by any axis it drives.
+    _SPI_AXIS_OF_CHIP: ClassVar[dict] = {'XY': 'X', 'ZT': 'Z'}
+    # The chip that drives each axis.
+    _CHIP_OF_AXIS: ClassVar[dict] = {'X': 'XY', 'Y': 'XY', 'Z': 'ZT', 'T': 'ZT'}
 
-        Args:
-            axis: Motor axis ('X', 'Y', 'Z', 'T').
-            addr: SPI register address (0x00-0x7F).
-
-        Returns:
-            str: Raw response string from the firmware.
+    def _spi_axis(self, chip: str, address: int) -> str:
+        """The axis letter the SPI verb names ``chip`` by, after ``chip`` and ``address`` are judged.
 
         Raises:
-            HardwareError: the board did not answer, or its port failed.
+            ValueError: ``chip`` is not 'XY' or 'ZT', or ``address`` is
+                outside 0 to 127.
         """
-        # Add a dummy payload of "00" to the end in order for the firmware to not error out on a read.
-        # It is expecting a payload.
-        command = f'SPI{axis}0x{addr:02x}00'
-        resp = self.exchange_command(command)
-        logger.debug(f'[XYZ Class ] MotorBoard.spi_read({axis}, 0x{addr:02x}): {command} -> {resp}')
-        return resp
+        if chip not in self._SPI_AXIS_OF_CHIP:
+            raise ValueError(f'Invalid chip {chip!r}')
+        if not (0 <= address <= 0x7F):
+            raise ValueError(f'register address 0x{address:02X} out of range [0x00-0x7F]')
+        return self._SPI_AXIS_OF_CHIP[chip]
 
-    def spi_write(self, axis: str, addr: int, payload: int | str) -> str:
-        """Write to a TMC motor driver SPI register.
+    def read_register(self, chip: str, address: int) -> int:
+        """Read one TMC5072 register: the 32-bit word, unsigned.
+
+        The firmware states the word as a signed decimal; it is answered
+        unsigned, as the 5.0 board's ``REG`` states it. A zero payload is
+        sent with the address: the firmware expects a payload field.
 
         Args:
-            axis: Motor axis ('X', 'Y', 'Z', 'T').
-            addr: SPI register address (0x00-0x7F; write offset 0x80 added automatically).
-            payload: Value to write (decimal integer or string representation).
-
-        Returns:
-            str: Raw response string from the firmware.
+            chip: 'XY' or 'ZT'.
+            address: The register's address in the chip's map, 0 to 127.
 
         Raises:
-            ValueError: ``axis`` is invalid or ``addr`` is outside
-                [0x00, 0x7F].
-            HardwareError: The board did not answer, so the write is
-                not known to have happened.
+            ValueError: ``chip`` or ``address`` is not one of the chip's.
+            HardwareError: the board did not answer, or answered with no
+                number.
         """
-        if axis not in ('X', 'Y', 'Z', 'T'):
-            raise ValueError(f'Invalid axis {axis!r}')
-        if not (0 <= addr <= 0x7F):
-            raise ValueError(f'SPI address 0x{addr:02X} out of range [0x00-0x7F]')
-        WRITE_OFFSET = 0x80
-        write_addr = addr + WRITE_OFFSET
-        command = f'SPI{axis}0x{write_addr:02x}{int(payload)}'
-        resp = self.exchange_command(command)
+        command = f'SPI{self._spi_axis(chip, address)}0x{address:02x}00'
+        response = self.exchange_command(command)
         logger.debug(
-            f'[XYZ Class ] MotorBoard.spi_write({axis}, 0x{addr:02x}, {payload}): {command} -> {resp}'
+            f'[XYZ Class ] MotorBoard.read_register({chip}, 0x{address:02x}): {command} -> {response}'
         )
-        return resp
+        try:
+            return int(response) & 0xFFFFFFFF
+        except ValueError as e:
+            raise BoardReplyUnreadableError(
+                f'{command}: the board did not report the register (reply {response!r})'
+            ) from e
+
+    def write_register(self, chip: str, address: int, value: int) -> None:
+        """Write one TMC5072 register; the firmware adds no write bit, so it is added here.
+
+        A write can move an axis or change its current: it is for the
+        driver's own settings and for a person at the bench.
+
+        Args:
+            chip: 'XY' or 'ZT'.
+            address: The register's address in the chip's map, 0 to 127.
+            value: The 32-bit word, 0 to 2**32 - 1.
+
+        Raises:
+            ValueError: ``chip``, ``address`` or ``value`` is not one of the
+                chip's.
+            HardwareError: The board did not answer, so the write is not
+                known to have happened.
+        """
+        axis = self._spi_axis(chip, address)
+        if not (0 <= value <= 0xFFFFFFFF):
+            raise ValueError(f'register value {value} out of range [0, 2**32 - 1]')
+        WRITE_BIT = 0x80
+        command = f'SPI{axis}0x{address + WRITE_BIT:02x}{value}'
+        response = self.exchange_command(command)
+        logger.debug(
+            f'[XYZ Class ] MotorBoard.write_register({chip}, 0x{address:02x}, {value}): {command} -> {response}'
+        )
 
     # ----------------------------------------------------------
     # Precision mode -- controls motor stop accuracy
@@ -760,7 +788,7 @@ class MotorBoard(SerialBoard):
         """
         vstop = self._VSTOP_PRECISION if enabled else self._VSTOP_LOW_PRECISION
         addr = self._VSTOP_ADDR[axis]
-        self.spi_write(axis, addr, str(vstop))
+        self.write_register(self._CHIP_OF_AXIS[axis], addr, vstop)
         logger.info(f'[XYZ Class ] {axis} precision_mode={enabled} (VSTOP={vstop})')
 
     # ----------------------------------------------------------
@@ -1215,18 +1243,26 @@ class MotorBoard(SerialBoard):
         Raises:
             HardwareError: No response from the motor board.
         """
-        resp_int = int(self.reference_status(axis=axis))
-        if resp_int & (1 << 0):
-            left = 1
-        else:
-            left = 0
+        return _switches_in(self.reference_status(axis=axis))
 
-        if resp_int & (1 << 1):
-            right = 1
-        else:
-            right = 0
+    def positions_now(self) -> dict[str, AxisPositionNow]:
+        """Every axis's count, target and limit switches, as the board states them now.
 
-        return left, right
+        Asked of X, Y, Z and T in turn, each by ``ACTUAL_R``, ``TARGET_R``
+        and ``STATUS_R``; an axis the unit lacks is answered as the
+        firmware answers it.
+
+        Raises:
+            HardwareError: a read the board did not answer, or answered
+                with no number.
+        """
+        positions = {}
+        for axis in _FIRMWARE_AXES:
+            count = self._read_register('ACTUAL_R', axis)
+            target = self._read_register('TARGET_R', axis)
+            left, right = _switches_in(self.reference_status(axis))
+            positions[axis] = AxisPositionNow(count, target, bool(left), bool(right))
+        return positions
 
     # ------------------------------------------------------------------
     # Diagnostic commands (firmware v3.0.5+)

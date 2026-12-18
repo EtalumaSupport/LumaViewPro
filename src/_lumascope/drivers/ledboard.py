@@ -9,6 +9,7 @@ import time
 import serial
 from _lumascope.lib.log_helpers import logger
 from _lumascope.drivers.exceptions import (
+    BoardFirmwareStoppedError,
     BoardNoReplyError,
     BoardPortFailedError,
     BoardReplyUnreadableError,
@@ -16,7 +17,8 @@ from _lumascope.drivers.exceptions import (
     LedFirmwareWedgedError,
 )
 from _lumascope.drivers import host_clock
-from _lumascope.drivers.serialboard import SerialBoard
+from _lumascope.drivers.protocols import SerialIdentity
+from _lumascope.drivers.serialboard import SerialBoard, lines_in
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, PYSERIAL, SerialBackend
 from _lumascope.drivers.registry import led_registry
 
@@ -118,6 +120,17 @@ class LEDBoard(SerialBoard):
         """
         self.exchange_command('LEDS_ENF')
 
+    def serial_identity(self) -> SerialIdentity | None:
+        """The port the board is on; None once disconnected. The field and
+        3.0 firmwares state no build and no chip.
+
+        Returns:
+            SerialIdentity | None: As ``LEDBoardProtocol.serial_identity``.
+        """
+        if not self.is_connected():
+            return None
+        return SerialIdentity(self.port, None, None)
+
     def supports_firmware_stim(self) -> bool:
         """Probe firmware for STIM command support. Result cached after first call.
 
@@ -142,6 +155,9 @@ class LEDBoard(SerialBoard):
             BoardNoReplyError: no line arrived before the probe's deadline,
                 or the port failed after the probe was sent, which closes
                 it; nothing is cached, so the next call asks again.
+            BoardFirmwareStoppedError: MicroPython wrote what was waiting
+                before the probe, which was not sent, or answered it: the
+                firmware is not running; nothing is cached.
             BoardReplyUnreadableError: the board answered lines that are
                 neither answer; nothing is cached.
             BoardPortFailedError: the port is closed, or failed before the
@@ -157,7 +173,11 @@ class LEDBoard(SerialBoard):
             self.driver.timeout = 0.3
             sent = False
             try:
-                self.driver.reset_input_buffer()
+                stale = self.driver.in_waiting
+                if stale > 0:
+                    self._judge_for_a_stopped_firmware(
+                        _probe_cmd, lines_in(self.driver.read(stale)), sent=False
+                    )
                 _t0 = host_clock.steady_ns()
                 self.driver.write(b'STIM 0 0 1 2 1\n')
                 sent = True
@@ -190,8 +210,12 @@ class LEDBoard(SerialBoard):
                 )
                 # Drain residual bytes so subsequent commands see a clean buffer
                 time.sleep(0.2)
+                residual = b''
                 if self.driver.in_waiting:
-                    self.driver.read(self.driver.in_waiting)
+                    residual = self.driver.read(self.driver.in_waiting)
+                self._judge_for_a_stopped_firmware(
+                    _probe_cmd, [*heard, *lines_in(residual)], sent=True
+                )
             except (serial.SerialException, OSError) as e:
                 self._close_driver()
                 if sent:
@@ -304,12 +328,12 @@ class LEDBoard(SerialBoard):
         while True:
             try:
                 response = self.exchange_command(command)
+            except BoardFirmwareStoppedError:
+                # A firmware that is not running is not asked again.
+                raise
             except BoardNoReplyError:
-                # A board that connected silent never echoes a command until
-                # a power cycle, so polling it to the deadline only burns the
-                # full timeout, which on a multi-step protocol compounds into
-                # minutes. Any other dropped reply is asked again.
-                if getattr(self, 'firmware_silent', False) or time.monotonic() > deadline:
+                # A dropped reply is asked again until the deadline.
+                if time.monotonic() > deadline:
                     raise
             else:
                 if command in response or check_each_substr(

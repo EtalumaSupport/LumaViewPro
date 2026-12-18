@@ -899,6 +899,46 @@ class CameraFeatureAbsentNotice(Notice, Exception):  # noqa: N818 -- a notice, n
         )
 
 
+class FanAbsentNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """A fan setting saved for a fan this unit does not have; it is now cleared.
+
+    A fan not fitted is driven by nothing, so the saved choice is replaced
+    by none, as a camera feature the camera lacks is saved off.
+
+    Attributes:
+        fan: The fan, in words (``'PWM fan'``).
+    """
+
+    title = 'Saved Fan Setting Not Available'
+    notice_level = NoticeLevel.CAUTION
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'fan_absent': None}
+
+    def __init__(self, fan: str):
+        self.fan = fan
+        super().__init__(
+            f'The saved settings set the {fan}, which this microscope does not have; '
+            'the setting is now cleared.'
+        )
+
+
+class FanOffNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """The on/off fan was turned off at start-up, as the saved settings say.
+
+    Told once a start, so a person who turned it off in an earlier session
+    learns it is off; the fan cools the electronics.
+    """
+
+    title = 'Fan Off'
+    notice_level = NoticeLevel.CAUTION
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'fan_off': None}
+
+    def __init__(self):
+        super().__init__(
+            "The microscope's on/off fan is off, as it was saved. The fan cools the "
+            'electronics; it stays off until it is set high or low.'
+        )
+
+
 class ChannelBlockSupersededNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
     """The motor board carries the old Layers block, which is no longer read.
 
@@ -1672,6 +1712,107 @@ class CameraDriverRepairRefusedError(Refusal, Exception):
         super().__init__(self._WORDS[reason])
 
 
+class FirmwareUpdateRefusedError(Refusal, Exception):
+    """A board's firmware update was offered, asked for or begun, and cannot be; nothing on the board changed.
+
+    Attributes:
+        reason: ``'board_absent'`` -- the board is not connected to this
+            computer: none came up, or the one the update was asked for is
+            gone. ``'no_package'`` -- the scope's LED is on no serial board
+            of its own, as a Lumascope Classic's, so no firmware of
+            LumaViewPro's runs it. ``'needs_lvp_not_confirmed'`` -- the
+            request did not confirm the LumaViewPro version the board will
+            need afterwards. ``'not_released'`` -- the update is not yet
+            released, and is asked for only in engineering mode.
+            ``'package_changed'`` -- the firmware this LumaViewPro carries is
+            not the one the update was asked for with, as when another
+            version of LumaViewPro started in its place.
+    """
+
+    title = 'Board Firmware Not Updated'
+    causes: ClassVar[dict[str, RefusalCause]] = {
+        'board_absent': RefusalCause.STATE,
+        'no_package': RefusalCause.REQUEST,
+        'needs_lvp_not_confirmed': RefusalCause.REQUEST,
+        'not_released': RefusalCause.STATE,
+        'package_changed': RefusalCause.REQUEST,
+    }
+    _WORDS: ClassVar[dict[str, str]] = {
+        'board_absent': (
+            "The LED board's firmware was not updated: the board is not connected to this "
+            'computer. Nothing on the board was changed. Connect the scope and ask for the '
+            'update again.'
+        ),
+        'no_package': (
+            "This scope's LED is not on a board of its own, so it has no firmware for "
+            'LumaViewPro to update.'
+        ),
+        'needs_lvp_not_confirmed': (
+            "The LED board's firmware update was not asked for: the request did not confirm "
+            'the LumaViewPro version the board will need afterwards. Nothing was recorded.'
+        ),
+        'not_released': (
+            "The LED board's firmware update is not yet released: it can be asked for only in "
+            'engineering mode.'
+        ),
+        'package_changed': (
+            "The LED board's firmware was not updated: this LumaViewPro carries another "
+            'firmware than the one the update was asked for with. Nothing on the board was '
+            'changed. Ask for the update again to install the firmware this LumaViewPro carries.'
+        ),
+    }
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        super().__init__(self._WORDS[reason])
+
+
+class FirmwareUpdateRecordError(Fault, Exception):
+    """The record of a firmware update waiting for the next start could not be written, read or removed.
+
+    The record is LumaViewPro's own file in the installation's data
+    folder, so the words name it, what was being done to it and why: the
+    operating system's own reason, chained from its ``OSError``, or that
+    the file is not a request this LumaViewPro wrote. A record that cannot
+    be read is removed by withdrawing the update.
+
+    Attributes:
+        file_path: The record's file.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'firmware_update_record_unusable': None}
+    words_for_person = True
+    title = 'Firmware Update Not Recorded'
+
+    def __init__(self, file_path: pathlib.Path, doing: str, problem: str):
+        super().__init__(
+            f'The firmware update waiting for the next start could not be {doing} '
+            f'({file_path}: {problem}). Withdraw the update and ask for it again.'
+        )
+        self.file_path = file_path
+
+
+class FirmwareUpdatedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """The LED board's firmware was updated, and the board answers as the build installed.
+
+    Attributes:
+        build: The build installed, as the board's firmware states it.
+        backup: The folder holding the board's files as they were.
+    """
+
+    title = 'Board Firmware Updated'
+    notice_level = NoticeLevel.NONE
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'firmware_updated': None}
+
+    def __init__(self, *, build: str, backup: pathlib.Path):
+        super().__init__(
+            f"The LED board's firmware was updated to build {build}, and the board answers as "
+            f"it. The board's files as they were are in {backup}."
+        )
+        self.build = build
+        self.backup = backup
+
+
 class CameraDriverRepairFailedError(Fault, Exception):
     """The driver step Repair ran as an administrator did not bind the camera.
 
@@ -1892,8 +2033,9 @@ class LedBoardUnavailableError(Fault, BringUpError):
         reason: The hardware registry's cause, ``'not_detected'`` and
             ``'port_in_use'`` as ``CameraNotAvailableError`` explains them,
             or: ``'not_responding'`` -- the board's port opened and the board
-            answered nothing. ``'connect_failed'`` -- the board's driver
-            raised while connecting. ``'no_driver'`` -- no real LED board
+            answered nothing. ``'no_firmware'`` -- the board's MicroPython
+            answered and no firmware runs on it. ``'connect_failed'`` -- the
+            board's driver raised while connecting. ``'no_driver'`` -- no real LED board
             driver is registered on this installation. Or, not the
             registry's: ``'led_driver_unavailable'`` -- no LED board was
             found, and an LED driver this scope could be using did not load
@@ -1916,6 +2058,10 @@ class LedBoardUnavailableError(Fault, BringUpError):
             'this session. Power-cycle the microscope and restart LumaViewPro to '
             'restore illumination.'
         ),
+        'no_firmware': (
+            'The LED controller is powered but its firmware is not running, so the LEDs '
+            'cannot be used this session. Contact Etaluma support to reinstall its firmware.'
+        ),
         'connect_failed': (
             'Could not connect to the LED control board, so illumination is not '
             'available this session. Check the USB cable and 24V power, then restart '
@@ -1937,6 +2083,7 @@ class LedBoardUnavailableError(Fault, BringUpError):
         'not_detected': CameraNotAvailableError.titles['not_detected'],
         'port_in_use': CameraNotAvailableError.titles['port_in_use'],
         'not_responding': 'Not Responding',
+        'no_firmware': 'Firmware Not Running',
         'connect_failed': 'Connection Failed',
         'no_driver': 'Driver Not Installed',
         'led_driver_unavailable': CameraNotAvailableError.titles['camera_driver_unavailable'],
@@ -1959,7 +2106,7 @@ class MotorBoardUnavailableError(Fault, BringUpError):
     first symptom is a stage that does not move and a home refused.
 
     Attributes:
-        reason: The hardware registry's cause, one of the five
+        reason: The hardware registry's cause, one of the six
             ``DriverFallback.cause`` names, as ``LedBoardUnavailableError``
             explains them.
     """
@@ -1978,6 +2125,10 @@ class MotorBoardUnavailableError(Fault, BringUpError):
             'The motor controller did not respond, so the stage cannot move this '
             'session. Power-cycle the microscope and restart LumaViewPro.'
         ),
+        'no_firmware': (
+            'The motor controller is powered but its firmware is not running, so the stage '
+            'cannot move this session. Contact Etaluma support to reinstall its firmware.'
+        ),
         'connect_failed': (
             'Could not connect to the motor controller, so the stage cannot move this '
             'session. Check the USB cable and 24V power, then restart LumaViewPro.'
@@ -1991,8 +2142,8 @@ class MotorBoardUnavailableError(Fault, BringUpError):
     titles: ClassVar[dict[str, str]] = {
         reason: LedBoardUnavailableError.titles[reason] for reason in _ADVICE
     }
-    # The registry's five causes are one fact for every board; the LED board's
-    # notice carries all five, beside its own driver-unavailable cause.
+    # The registry's six causes are one fact for every board; the LED board's
+    # notice carries all six, beside its own driver-unavailable cause.
     same_fact_as = (LedBoardUnavailableError,)
 
     def __init__(self, reason: str):
@@ -4585,7 +4736,10 @@ class HardwareCommandRefusedError(Refusal, Exception):
     to drive the fan. Nothing was driven. So does a move whose drive needs a
     position the controller did not report (``'position_unread'``): the
     relative base, or Z for the backlash approach. Nothing was driven and
-    the axis keeps its state.
+    the axis keeps its state. So does a fan command on a motor controller
+    that would not state its fans when it came up (``'fans_not_known'``):
+    which fans the unit has is not known, so nothing was sent; the board's
+    words are the refusal's cause and the bring-up record's motor part.
     So does a move or a home the stage's own interlock refused before
     anything moved: ``'lid_open_before_motion'``, the lid is open, or
     ``'stage_unpowered_before_motion'``, the stage has no power; the refused
@@ -4618,6 +4772,9 @@ class HardwareCommandRefusedError(Refusal, Exception):
             ``'position_unread'`` -- the move's drive needs a position the
             motor controller did not report: the relative base, or Z for the
             backlash approach.
+            ``'fans_not_known'`` -- the motor controller did not state its fans
+            when it came up, so no fan is read or set until the application
+            restarts.
             ``'axis_absent'`` -- the scope does not have the motion part
             asked for. ``'not_on_this_scope'`` -- the scope does not have
             another part asked for, such as an LED channel or fan control.
@@ -4659,6 +4816,7 @@ class HardwareCommandRefusedError(Refusal, Exception):
         'scope_disconnected': RefusalCause.RESTART,
         'monitor_ended': RefusalCause.RESTART,
         'position_unread': RefusalCause.STATE,
+        'fans_not_known': RefusalCause.RESTART,
         'lid_open_before_motion': RefusalCause.STATE,
         'stage_unpowered_before_motion': RefusalCause.STATE,
         'not_connected': RefusalCause.RESTART,
@@ -4688,6 +4846,7 @@ class HardwareCommandRefusedError(Refusal, Exception):
         'axis_absent': 'Not on This Microscope',
         'not_on_this_scope': ProtocolRunRefusedError.titles['not_on_this_scope'],
         'position_unread': 'Motor Controller Not Responding',
+        'fans_not_known': 'Fans Not Known',
         'lid_open_before_motion': INTERLOCK_TITLES['lid_open'],
         'stage_unpowered_before_motion': INTERLOCK_TITLES['stage_unpowered'],
         'other_led_lit': RecordingRefusedError.titles['other_led_lit'],
@@ -4726,10 +4885,12 @@ INTERLOCK_REASONS = frozenset(REFUSED_BEFORE_MOTION.values())
 
 # The refusals that describe the hardware's state rather than who holds the
 # scope: no board, a board that did not report a position (the turret home's
-# Z park), an interlock. A home refused for one of them is reported where it
+# Z park) or would not state its fans, an interlock. A home refused for one of them is reported where it
 # was asked for, as a missing board is; any other refusal of a home is a
 # caller's defect.
-HARDWARE_STATE_REASONS = frozenset({'not_connected', 'position_unread'}) | INTERLOCK_REASONS
+HARDWARE_STATE_REASONS = (
+    frozenset({'not_connected', 'position_unread', 'fans_not_known'}) | INTERLOCK_REASONS
+)
 
 
 @api_fields('address', 'axis', 'channel', 'part')
@@ -4842,6 +5003,11 @@ def _command_refused_sentence(reason: str, holder: Holder | None) -> str:
         return (
             'The motor controller did not report the stage position, so the move '
             'was not sent. Try again; if it repeats, check the USB cable.'
+        )
+    if reason == 'fans_not_known':
+        return (
+            'The motor controller did not say which fans it has when it came up, so '
+            'no fan was read or set. Check its fan settings, then restart LumaViewPro.'
         )
     if reason in INTERLOCK_REASONS:
         return INTERLOCK_WORDS[INTERLOCK_OF_REFUSAL[reason]]

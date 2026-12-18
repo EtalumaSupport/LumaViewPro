@@ -10,6 +10,7 @@ the sub-API files.
 import dataclasses
 import enum
 
+from _lumascope.lib.fans import PWM_PERCENT_RANGE
 from _lumascope.lib.real_numbers import is_integer_number
 from _lumascope.modules.finite_number import refuse_unless_finite_number
 from _lumascope.modules.exceptions import (
@@ -64,6 +65,31 @@ TURRET_SLOT_MAX = 4
 ACCELERATION_PCT_MIN = 1
 ACCELERATION_PCT_MAX = 100
 
+# A motor's run current, as the TMC5072 steps it: level n is (n + 1) / 32
+# of the driver's full scale, so 0 is the lowest step, not none.
+RUN_CURRENT_LEVEL_MIN = 0
+RUN_CURRENT_LEVEL_MAX = 31
+
+
+def refuse_run_current_level(level: int) -> None:
+    """Refuse a run current no motor driver steps to.
+
+    A level that is no whole number never reaches here: the member's
+    argument door refuses it by its type.
+
+    Raises:
+        ArgumentRefusedError: ``'out_of_range'``, ``level`` is outside
+            ``RUN_CURRENT_LEVEL_MIN`` to ``RUN_CURRENT_LEVEL_MAX`` (``limits``).
+    """
+    if not RUN_CURRENT_LEVEL_MIN <= level <= RUN_CURRENT_LEVEL_MAX:
+        raise ArgumentRefusedError(
+            'out_of_range',
+            argument='level',
+            value=level,
+            limits=Limits(RUN_CURRENT_LEVEL_MIN, RUN_CURRENT_LEVEL_MAX),
+            takes=f'a whole number from {RUN_CURRENT_LEVEL_MIN} to {RUN_CURRENT_LEVEL_MAX}',
+        )
+
 
 def refuse_acceleration_pct(val_pct: object) -> None:
     """Refuse an acceleration limit no board may be given.
@@ -92,6 +118,33 @@ def refuse_acceleration_pct(val_pct: object) -> None:
             limits=Limits(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX),
             takes=takes,
         )
+
+
+def refuse_pwm_fan_pct(pct: object) -> int:
+    """``pct`` as the whole percent the PWM fan is set to, refused unless it is one.
+
+    The one check of the range, for the motion API's setter and a stored
+    value at load.
+
+    Raises:
+        ArgumentRefusedError: ``'not_a_number'``, ``pct`` is not a
+            finite number; ``'wrong_kind'``, it has a fraction;
+            ``'out_of_range'``, it is outside 0 to 100 (``limits``).
+    """
+    refuse_unless_finite_number(pct, 'pct')
+    low, high = PWM_PERCENT_RANGE
+    takes = f'a whole number from {low} to {high}'
+    if not is_integer_number(pct):
+        raise ArgumentRefusedError('wrong_kind', argument='pct', value=pct, takes=takes)
+    if not low <= pct <= high:
+        raise ArgumentRefusedError(
+            'out_of_range',
+            argument='pct',
+            value=pct,
+            limits=Limits(low, high),
+            takes=takes,
+        )
+    return int(pct)
 
 
 def refuse_inverted_gain_range(settings: dict, argument: str) -> None:

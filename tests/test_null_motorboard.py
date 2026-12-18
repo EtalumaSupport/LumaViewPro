@@ -153,10 +153,6 @@ class TestNullMotionBoardNoOps:
     def test_set_acceleration(self, board):
         board.set_acceleration_limit_pct('Z', 'acceleration', 50)
 
-    def test_spi_read(self, board):
-        result = board.spi_read('Z', 0x4B)
-        assert result == '0'
-
     def test_it_takes_no_text_commands(self, board):
         assert board.takes_text_commands is False
         assert not hasattr(board, 'exchange_command')

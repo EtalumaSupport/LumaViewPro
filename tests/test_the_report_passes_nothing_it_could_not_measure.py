@@ -191,6 +191,9 @@ def test_a_lost_motor_board_is_written_in_the_refusals_words_and_the_report_goes
         text = (tmp_path / rel).read_text()
         assert f'not read: {words}' in text, (rel, text)
         assert 'Board not connected' not in text and ': None' not in text, (rel, text)
+    # The positions are one read of every axis: one refusal stands for the section.
+    status = (tmp_path / 'firmware_info' / 'motor_status.txt').read_text()
+    assert status.startswith(f'Motor Positions:\n  not read: {words}\n'), status
 
 
 def test_a_board_that_does_not_enter_engineering_mode_is_not_measured(session, monkeypatch):

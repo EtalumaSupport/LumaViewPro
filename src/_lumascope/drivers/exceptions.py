@@ -91,11 +91,50 @@ class BoardNoReplyError(Fault, HardwareError):
     )
 
 
+class BoardFirmwareStoppedError(BoardNoReplyError):
+    """A controller board's firmware is not running: its MicroPython answered.
+
+    A field firmware that ended (a handler that raised, a ``0x03`` that
+    reached its loop) leaves MicroPython's traceback and prompt where the
+    firmware's reply would be, so the command was not done, or not
+    finished. A kind of no reply, so everything that holds a board's state
+    unknown when it does not answer holds it unknown here too; told apart
+    because no cable or retry brings the firmware back, and on MicroPython
+    1.19.1, whose prompt sends nothing, every command after this one goes
+    unanswered.
+
+    Attributes:
+        written: The lines MicroPython wrote, as read.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'firmware_stopped': None}
+    title = 'Board Firmware Stopped'
+
+    words_for_person = False
+    person_words = (
+        "A controller board's firmware in the microscope stopped running, so what it was "
+        'last asked was not done, or not finished. Restart LumaViewPro, which restarts it.'
+    )
+
+    def __init__(self, words: str, *, written: tuple[str, ...]):
+        super().__init__(words)
+        self.written = written
+
+
 class BoardReplyUnreadableError(Fault, HardwareError):
     """A controller board answered, and the answer could not be read.
 
     A reply that is not the number or record asked for, or that answers
-    another command: the board is talking, and what it said cannot be used.
+    another command, or a line whose check does not hold: the board is
+    talking, and what it said cannot be used.
+
+    Attributes:
+        in_the_language: Whether what was read shows the board writes the
+            5.0 language, though this line could not be read: a board found
+            by it is that language's board failing, never another
+            firmware's. True for every 5.0 line read whose check held and
+            whose words could not be read; False wherever no such line was
+            read.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'board_reply_unreadable': None}
@@ -107,6 +146,10 @@ class BoardReplyUnreadableError(Fault, HardwareError):
         'the answer. Try again; if it happens again, restart LumaViewPro.'
     )
 
+    def __init__(self, words: str, *, in_the_language: bool = False):
+        super().__init__(words)
+        self.in_the_language = in_the_language
+
 
 class BoardReportedError(Fault, HardwareError):
     """A controller board answered that it could not do what it was asked.
@@ -117,8 +160,8 @@ class BoardReportedError(Fault, HardwareError):
     Attributes:
         code: The board's own error code where its firmware states one
             (``UNKNOWN_CMD``, ``BAD_PARAM``, ``RANGE``, ``SAFETY``, ``BUSY``,
-            ``TIMEOUT``, ``HW_ERROR`` or ``NOT_PRESENT``); None from a
-            firmware that states none.
+            ``TIMEOUT``, ``HW_ERROR``, ``NOT_PRESENT`` or ``BAD_CHECK``); None
+            from a firmware that states none.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'board_reported_error': None}
@@ -358,6 +401,207 @@ class CameraFirmwareMissingError(Fault, Exception):
     def __init__(self, searched):
         super().__init__(f'camera firmware file not found; searched: {", ".join(searched)}')
         self.searched = tuple(searched)
+
+
+# What each way a board's firmware update can fail says, by its reason: the
+# first five leave the board as it was, the rest come after the install has
+# begun. ``{board}`` is the board, ``{detail}`` what failed, in the drivers'
+# words.
+_UPDATE_FAILED_WORDS: Mapping[str, str] = {
+    'no_unit_file': (
+        "The {board} board's firmware was not updated: {detail}, the one file of the unit's "
+        'that the firmware reads. Nothing on the board was changed.'
+    ),
+    'backup_failed': (
+        "The {board} board's firmware was not updated: the board could not be read, or its "
+        'files backed up ({detail}). Nothing on the board was changed.'
+    ),
+    'not_the_board_asked': (
+        "The {board} board's firmware was not updated: the board that answered is not the one "
+        'the update was asked for ({detail}). Nothing on the board was changed.'
+    ),
+    'board_holds_a_folder': (
+        "The {board} board's firmware was not updated: the board holds a folder, {detail}, which "
+        'an update does not back up. Nothing on the board was changed. Send a support report '
+        'to Etaluma support.'
+    ),
+    'runtime_not_supported': (
+        "The {board} board's firmware was not updated: the MicroPython on the board cannot run "
+        'this firmware ({detail}). Nothing on the board was changed. Send a support report '
+        'to Etaluma support.'
+    ),
+    'install_failed': (
+        "The {board} board's firmware was not updated: writing it failed ({detail}). The board "
+        'runs no firmware until it is updated again; update it again. If that fails too, send '
+        'a support report to Etaluma support.'
+    ),
+    'firmware_did_not_start': (
+        "The {board} board's new firmware was written but did not start ({detail}). Send a "
+        'support report to Etaluma support.'
+    ),
+    'firmware_did_not_answer': (
+        "The {board} board's new firmware was written but did not answer ({detail}). Switch the "
+        'microscope off and on, then update the board again.'
+    ),
+    'not_the_build_installed': (
+        "The {board} board's firmware was written, but the board answers as another firmware "
+        '({detail}). Send a support report to Etaluma support.'
+    ),
+    'calibration_not_taken': (
+        "The {board} board's new firmware is running but did not take the board's calibration "
+        '({detail}). Send a support report to Etaluma support.'
+    ),
+    'unit_file_not_taken': (
+        "The {board} board's new firmware is running but did not take the unit's file "
+        '({detail}). Send a support report to Etaluma support.'
+    ),
+    'backup_damaged': (
+        'The {board} board was not restored: the folder to restore cannot be read, or its files '
+        'are not the ones its manifest records ({detail}). Nothing on the board was changed.'
+    ),
+    'folders_not_restored': (
+        'The {board} board was not restored: the folder to restore holds a folder, {detail}, '
+        'which a restore does not write. Nothing on the board was changed.'
+    ),
+    'runtime_differs': (
+        'The {board} board was not restored: {detail}. Nothing on the board was changed.'
+    ),
+    'not_the_firmware_restored': (
+        "The {board} board's files were restored, but the board answers as another firmware "
+        'than the backup recorded ({detail}).'
+    ),
+}
+
+# The board an update's words name, by the board its build is for.
+_BOARD_NAMED: Mapping[str, str] = {'led': 'LED', 'motor': 'motor'}
+
+
+class FirmwareUpdateFailedError(Fault, Exception):
+    """A board's firmware update, or its restore, failed, at the stage its
+    reason names.
+
+    Not a ``HardwareError``: a backup that cannot be written to this
+    computer fails it too. The words say whether the board was changed and,
+    once its files are backed up, where the backup is.
+
+    Outcomes, the first five with nothing on the board changed:
+        ``'no_unit_file'`` -- the unit's file the build reads could not be
+            read from the folder named for it.
+        ``'backup_failed'`` -- the port could not be opened, the board could
+            not be read, or its files could not be read into the backup
+            folder.
+        ``'not_the_board_asked'`` -- the board on the port does not state
+            what the update recorded of it.
+        ``'board_holds_a_folder'`` -- the board's root holds a folder, which
+            the backup does not take.
+        ``'runtime_not_supported'`` -- the board's MicroPython loads another
+            .mpy format than the build's.
+        ``'install_failed'`` -- a removal or a write failed once the install
+            had begun; the board runs no firmware until it is updated again.
+        ``'firmware_did_not_start'`` -- after the restart the board is at its
+            prompt.
+        ``'firmware_did_not_answer'`` -- after the restart no firmware
+            answered.
+        ``'not_the_build_installed'`` -- the restarted firmware states another
+            board or build than the one installed.
+        ``'calibration_not_taken'`` -- the board holds a calibration and the
+            new firmware states it did not take it.
+        ``'unit_file_not_taken'`` -- the new firmware states it did not read
+            the unit's file written with it.
+        ``'backup_damaged'`` -- a restore's folder cannot be read, or a
+            backup's files are not the ones its manifest records; nothing on
+            the board changed.
+        ``'folders_not_restored'`` -- a restore's folder holds a folder;
+            nothing on the board changed.
+        ``'runtime_differs'`` -- the board's MicroPython is not the one the
+            backup was taken on; nothing on the board changed.
+        ``'not_the_firmware_restored'`` -- the restored board answers as
+            another firmware than its backup recorded.
+
+    Attributes:
+        board: The board updated, as its build names it (``led``, ``motor``).
+        backup: The folder holding the board's files as they were, or None
+            when the update failed before it held them.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_UPDATE_FAILED_WORDS)
+    title = 'Board Firmware Not Updated'
+
+    words_for_person = True
+
+    def __init__(self, reason: str, detail: str, *, board: str, backup=None):
+        words = _UPDATE_FAILED_WORDS[reason].format(board=_BOARD_NAMED[board], detail=detail)
+        if backup is not None:
+            words += f" The board's files as they were are in {backup}."
+        super().__init__(words)
+        self.reason = reason
+        self.board = board
+        self.backup = backup
+
+
+# What each way a board's trip through its bootloader can fail says, by its
+# reason. ``{detail}`` is what was found, in the drivers' words.
+_BOOTLOADER_FAILED_WORDS: Mapping[str, str] = {
+    'two_bootloader_drives': (
+        'Two boards are waiting in their bootloader ({detail}), and a copy cannot tell them '
+        'apart. Disconnect every board but the one to bring up. If one is the LED Pico, '
+        'remove its routing jumper.'
+    ),
+    'two_boards': (
+        'Two boards of one kind are connected ({detail}). Disconnect every board but the one '
+        'to work on. Nothing on either board was changed.'
+    ),
+    'port_held': (
+        'The motor board on {detail} could not be opened: another program holds its port. '
+        'Close LumaViewPro, Thonny and any other serial program, then try again. Nothing on '
+        'the board was changed.'
+    ),
+    'no_bootloader_drive': (
+        'No board came up in its bootloader ({detail}). Nothing was copied to a board.'
+    ),
+    'uf2_not_taken': (
+        'The board did not take the firmware image copied to it ({detail}). Power the board '
+        'off and on, then try again.'
+    ),
+    'drive_did_not_return': (
+        'The board did not come back in its bootloader after its erase ({detail}). Power the '
+        'board off and on, then try again.'
+    ),
+    'board_did_not_return': (
+        'The board did not come back on its USB port after its MicroPython was copied to it '
+        '({detail}). Power the board off and on, then try again.'
+    ),
+}
+
+
+class BoardBootloaderError(Fault, Exception):
+    """A board's trip through its bootloader failed, at the step its reason
+    names: reaching the bootloader, or a firmware image copied to it.
+
+    Not a ``HardwareError``: a copy to a drive on this computer fails it too.
+
+    Outcomes:
+        ``'two_bootloader_drives'`` -- more than one board is in its
+            bootloader.
+        ``'two_boards'`` -- more than one board of the kind sought is listed.
+        ``'port_held'`` -- the board's port could not be opened.
+        ``'no_bootloader_drive'`` -- no board came up in its bootloader in
+            the wait's bound.
+        ``'uf2_not_taken'`` -- the copy failed, or the drive stayed after it.
+        ``'drive_did_not_return'`` -- an erase image ended and the board
+            did not come back in its bootloader.
+        ``'board_did_not_return'`` -- a MicroPython image ended and the
+            board's port did not come back.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_BOOTLOADER_FAILED_WORDS)
+    title = 'Board Not Brought Up'
+
+    words_for_person = True
+
+    def __init__(self, reason: str, detail: str):
+        super().__init__(_BOOTLOADER_FAILED_WORDS[reason].format(detail=detail))
+        self.reason = reason
 
 
 class CameraRunningLumaViewFirmwareError(Fault, HardwareError):

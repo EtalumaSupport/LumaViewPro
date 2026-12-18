@@ -1053,9 +1053,11 @@ _PATH = 'a file-system path or file name, in process'
 _CAMERA = "the camera's or its SDK's own word"
 _BOARD = "the board's own report, as its firmware gives it"
 _OS = "the operating system's own word"
+_SERIAL_PORT = "a serial port's name, as the operating system gives it"
 _PLUGIN = "a plugin's name, namespace or version, or the host callback it failed in"
 _CONTROL = "a control session's name or id"
 _VERSION = 'a version, as its source writes it'
+_FIRMWARE_BUILD = "a firmware build's name, as its package's manifest states it"
 _COLOUR = 'a colour as text, or a channel key naming one'
 _NUMBER_TEXT = 'a number given as its text'
 _COLUMN = 'a column of the results file read'
@@ -1123,6 +1125,12 @@ OPEN_STRINGS: dict[str, str] = {
     'DiagnosticsAPI.run_led_selftest return': _BOARD,
     'EnhanceResult.message field': _PROSE,
     'FailedCapture.message field': _PROSE,
+    'FirmwareOffer.installed field': _BOARD,
+    'FirmwareOffer.needs_lvp field': _VERSION,
+    'FirmwareOffer.package_build field': _FIRMWARE_BUILD,
+    'FirmwareUpdateRequest.build field': _FIRMWARE_BUILD,
+    'FirmwareUpdateRequest.port field': _SERIAL_PORT,
+    'FirmwareUpdateRequest.uid field': _BOARD,
     'FailedCapture.step_name field': _STEP,
     'FocusFailure.message field': _PROSE,
     'FocusFailure.step_name field': _STEP,
@@ -1142,6 +1150,9 @@ OPEN_STRINGS: dict[str, str] = {
     'InjectedFault.member field': _MEMBER,
     'Labware.id field': _LABWARE,
     'Labware.standard field': _CATALOGUE_TEXT,
+    'LedBoardIdentity.build field': _BOARD,
+    'LedBoardIdentity.port field': _SERIAL_PORT,
+    'LedBoardIdentity.uid field': _BOARD,
     'LedBoardInfo.firmware_date field': _BOARD,
     'LedBoardInfo.firmware_version field': _BOARD,
     'LedReading.channel field': _CHANNEL,
@@ -1153,10 +1164,13 @@ OPEN_STRINGS: dict[str, str] = {
     'MotionAPI.max_safe_z_um parameter objective_id': _OBJECTIVE,
     'MotionAPI.plate_reach parameter labware_id': _LABWARE,
     'MotionAPI.start_move_to_well parameter well': _WELL,
+    'MotorBoardInfo.build field': _BOARD,
     'MotorBoardInfo.firmware_date field': _BOARD,
     'MotorBoardInfo.firmware_version field': _BOARD,
     'MotorBoardInfo.model field': _BOARD,
+    'MotorBoardInfo.reset_cause field': _BOARD,
     'MotorBoardInfo.serial_number field': _BOARD,
+    'MotorBoardInfo.uid field': _BOARD,
     'NamespaceHealth.namespace field': _PLUGIN,
     'Notification.category field': _CATEGORY,
     'Notification.detail field': _PROSE,
@@ -1285,6 +1299,7 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeSession.rename_step return': _STEP,
     'ScopeSession.rename_step parameter label': _STEP,
     'ScopeSession.renew_control parameter control_session_id': _CONTROL,
+    'ScopeSession.request_firmware_update parameter confirmed_needs_lvp': _VERSION,
     'ScopeSession.select_labware return': _LABWARE,
     'ScopeSession.select_labware parameter labware_id': _LABWARE,
     'ScopeSession.select_model return': _MODEL,
@@ -1316,6 +1331,7 @@ OPEN_STRINGS: dict[str, str] = {
     'SimulatedModelAnswer.model field': _MODEL,
     'SimulatedScope.model field': _MODEL,
     'SimulatedScope.unit_config field': _BOARD,
+    'SimulatedScope.motor_fan field': _BOARD,
     'SimulatedUsbBinding.hardware_id field': _OS,
     'SimulatedUsbBinding.service field': _OS,
     'SimulationAPI.answer_model parameter model': _MODEL,

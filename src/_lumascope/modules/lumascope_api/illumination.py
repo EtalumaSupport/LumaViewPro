@@ -486,6 +486,27 @@ class LedReading:
             )
 
 
+@api_fields('port', 'build', 'uid')
+@dataclass(frozen=True)
+class LedBoardIdentity:
+    """The serial LED board the scope came up with, or found with no
+    firmware running, as it was found.
+
+    Attributes:
+        port: The serial port's name.
+        build: The build a 5.0 board stated at connect; None for the field
+            and 3.0 firmwares, which state none, and for a board no firmware
+            runs on.
+        uid: The unique id of the chip a 5.0 board stated at connect; None
+            for the field and 3.0 firmwares, and for a board no firmware
+            runs on.
+    """
+
+    port: str
+    build: str | None
+    uid: str | None
+
+
 @dataclass(frozen=True)
 class _Held:
     """What the store holds for an address it does not hold dark.
@@ -1233,6 +1254,9 @@ class IlluminationAPI:
                 lit LED's current may change). Nothing was sent.
             BoardNoReplyError: the board did not answer; whether the LED
                 is lit is unknown.
+            BoardFirmwareStoppedError: ``'firmware_stopped'``, the board's
+                firmware is not running: its MicroPython answered; whether
+                the LED is lit is unknown.
             BoardPortFailedError: the board's port failed during the write;
                 the LED is believed as it was before the write.
             BoardReportedError: the board refused the light, ``code`` its
@@ -1278,6 +1302,9 @@ class IlluminationAPI:
                 scope or the LEDs. Nothing was sent.
             BoardNoReplyError: the board did not answer; whether the LED
                 is lit is unknown.
+            BoardFirmwareStoppedError: ``'firmware_stopped'``, the board's
+                firmware is not running: its MicroPython answered; whether
+                the LED is lit is unknown.
             BoardPortFailedError: the board's port failed during the write;
                 the LED is believed as it was before the write.
         """
@@ -1400,6 +1427,9 @@ class IlluminationAPI:
                 home holds the scope. Nothing was sent.
             BoardNoReplyError: the board did not answer; whether each LED
                 is lit is unknown.
+            BoardFirmwareStoppedError: ``'firmware_stopped'``, the board's
+                firmware is not running: its MicroPython answered; whether
+                each LED is lit is unknown.
             BoardPortFailedError: the board's port failed during the write;
                 each LED is believed as it was before the write.
         """
@@ -1530,6 +1560,9 @@ class IlluminationAPI:
                 written.
             BoardNoReplyError: the board did not answer a write; that
                 channel is unknown and the writes after it are not made.
+            BoardFirmwareStoppedError: ``'firmware_stopped'``, the board's
+                firmware is not running: its MicroPython answered a write;
+                that channel is unknown and the writes after it are not made.
             BoardPortFailedError: the board's port failed during a write; that
                 channel is believed as it was, and the writes after it are not
                 made.
@@ -1990,6 +2023,28 @@ class IlluminationAPI:
         if record is None or not record.led_addresses:
             return None
         return record.led_addresses[0]
+
+    @api(in_process=True)
+    def board_identity(self) -> LedBoardIdentity | None:
+        """Which serial LED board the scope came up with, or found with no
+        firmware running, read with no exchange: the port, and what a 5.0
+        board stated of itself.
+
+        Returns:
+            LedBoardIdentity | None: The port alone for a board no firmware
+                runs on; None with no LED board, and for one on no serial
+                port (a Classic's, on the camera's USB device).
+
+        Raises:
+            Nothing.
+        """
+        without_firmware = self._scope._led_port_without_firmware
+        if without_firmware is not None:
+            return LedBoardIdentity(port=without_firmware, build=None, uid=None)
+        found = self._driver.serial_identity()
+        if found is None:
+            return None
+        return LedBoardIdentity(port=found.port, build=found.build, uid=found.uid)
 
     # --- Listeners ---
     @api(in_process=True, event=LedReading)

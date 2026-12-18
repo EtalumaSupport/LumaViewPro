@@ -268,14 +268,41 @@ class TestTheRealisticRamp:
         actual = read(b, XY, M1 + chip.XACTUAL, signed=True)
         assert 0 < actual < 60 * 20157
         assert not read(b, XY, M1 + chip.RAMP_STAT) & chip.VZERO
-        # The firmware's STOP: actual written as the new target.
+        # The target written behind the motor: it runs on past it while it
+        # sheds its speed at DMAX, about 50,000 microsteps at full speed,
+        # then turns and comes back to it.
         write(b, XY, M1 + chip.XTARGET, actual)
-        settle(clock, 300)
+        settle(clock, 60)
+        assert read(b, XY, M1 + chip.XACTUAL, signed=True) > actual + 20_000
+        settle(clock, 600)
         status = read(b, XY, M1 + chip.RAMP_STAT)
-        assert status & chip.VZERO
-        stopped = read(b, XY, M1 + chip.XACTUAL, signed=True)
-        assert abs(stopped - actual) < 200_000  # decelerated past the rewrite, then came back
-        assert stopped < 60 * 20157
+        assert status & (chip.VZERO | chip.POSITION_REACHED) == chip.VZERO | chip.POSITION_REACHED
+        assert read(b, XY, M1 + chip.XACTUAL, signed=True) == actual
+
+    def test_velocity_mode_at_vmax_zero_slows_to_rest_at_amax_without_turning(self):
+        # The data sheet's early ramp termination, option a): velocity mode,
+        # VMAX 0, the ramp down at AMAX. From 763 k usteps/s at 5.8 M
+        # usteps/s^2 that is about 131 ms and 50,000 microsteps.
+        b, clock = board(timing='realistic')
+        configure_x(b)
+        settle(clock)
+        write(b, XY, M1 + chip.XTARGET, 60 * 20157)
+        settle(clock, 500)
+        read(b, XY, M1 + chip.RAMP_STAT)
+        at_speed = read(b, XY, M1 + chip.XACTUAL, signed=True)
+        write(b, XY, M1 + chip.VMAX, 0)
+        write(b, XY, M1 + chip.RAMPMODE, chip.MODE_VELOCITY_POS)
+        counts, ms = [at_speed], 0
+        while not read(b, XY, M1 + chip.RAMP_STAT) & chip.VZERO:
+            settle(clock)
+            ms += 1
+            counts.append(read(b, XY, M1 + chip.XACTUAL, signed=True))
+            assert ms < 1000, 'the motor never came to rest'
+        assert 120 <= ms <= 140, ms
+        assert counts == sorted(counts)
+        assert 45_000 <= counts[-1] - at_speed <= 55_000, counts[-1] - at_speed
+        settle(clock, 100)
+        assert read(b, XY, M1 + chip.XACTUAL, signed=True) == counts[-1]
 
     def test_a_board_left_idle_answers_its_next_read_at_once(self):
         # The firmware's reply wait is 5 s; a board idle ten years answers in

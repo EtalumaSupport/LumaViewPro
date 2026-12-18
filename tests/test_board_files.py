@@ -10,12 +10,13 @@ side of the session, and what a failing port does, is scripted
 (``scripted://``), since no runtime on a desk can be made to do either.
 """
 
+import logging
+
 import pytest
 import serial
-import serial.tools.list_ports as list_ports
 
 from _lumascope.drivers import board_files
-from _lumascope.drivers.board_files import BoardFiles, firmware_stated
+from _lumascope.drivers.board_files import BoardFiles, firmware_stated, stated_by_a_5_0_board
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
     BoardPortFailedError,
@@ -24,36 +25,16 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers.serial_backend import PYSERIAL
 from _lumascope.drivers.sim_wire.backend import LED_DEVICE, SimWireBackend
-from tests import board_file_ports
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.protocol_scripted import ScriptedBoard
+from tests.language_lines import checked
 
 # The field LED firmware's answer to INFO, and a 5.0 board's.
 FIELD_INFO = ['Etaluma LED Controller', 'Firmware: 2024-02-01', 'EL-0940-01']
-FIVE_INFO = ['OK fw=5.0.1 board=led proto=1']
+FIVE_INFO = [checked('OK fw=5.0.1 board=led proto=1')]
 
 # Every byte value, the control bytes the raw REPL acts on among them.
 EVERY_BYTE = bytes(range(256)) * 12
-
-
-@pytest.fixture
-def file_ports(monkeypatch):
-    """The test ports, reachable by name through pyserial for this test."""
-    monkeypatch.setattr(
-        serial,
-        'protocol_handler_packages',
-        [*serial.protocol_handler_packages, board_file_ports.PACKAGE],
-    )
-    # On Windows mpremote lists the ports as it opens one; the listing has
-    # nothing to say about a test port, and the suite counts a real listing
-    # as a touch of the bench.
-    monkeypatch.setattr(list_ports, 'comports', lambda *args, **kwargs: [])
-    # The windows the session reads an answer for, shortened: a scripted
-    # board has answered before the write returns.
-    monkeypatch.setattr(board_files, 'INFO_WINDOW_S', 0.05)
-    monkeypatch.setattr(board_files, 'OPENING_ASK_S', 0.1)
-    yield board_file_ports.boards
-    board_file_ports.boards.clear()
 
 
 @pytest.fixture
@@ -84,8 +65,11 @@ def _on_the_script() -> BoardFiles:
 
 
 @pytest.mark.firmware_tier
-def test_a_write_that_passes_its_hash_is_under_its_name_and_the_old_file_is_the_bak(runtime):
+def test_a_write_that_passes_its_hash_replaces_its_file_and_touches_no_other(runtime):
+    """The write keeps no spare: a unit's own ``main.py.bak``, a name the
+    write once took for the file it replaced, is as the unit left it."""
     (runtime.folder / 'main.py').write_bytes(b'the old firmware')
+    (runtime.folder / 'main.py.bak').write_bytes(b"the unit's own")
     files = _on_the_runtime()
 
     files.write('main.py', EVERY_BYTE)
@@ -94,7 +78,21 @@ def test_a_write_that_passes_its_hash_is_under_its_name_and_the_old_file_is_the_
     assert files.read('main.py') == EVERY_BYTE
     files.leave_running('pass')
     assert (runtime.folder / 'main.py').read_bytes() == EVERY_BYTE
-    assert (runtime.folder / 'main.py.bak').read_bytes() == b'the old firmware'
+    assert (runtime.folder / 'main.py.bak').read_bytes() == b"the unit's own"
+
+
+@pytest.mark.firmware_tier
+def test_a_write_of_a_name_the_board_lacks_leaves_a_unit_file_of_its_bak_name(runtime):
+    """The case that lost a unit's ``main.py.bak`` on the bench: ``main.py``
+    absent, its ``.bak`` name held by the unit."""
+    (runtime.folder / 'main.py.bak').write_bytes(b"the unit's own")
+    files = _on_the_runtime()
+
+    files.write('main.py', b'the new firmware')
+
+    files.leave_running('pass')
+    assert (runtime.folder / 'main.py').read_bytes() == b'the new firmware'
+    assert (runtime.folder / 'main.py.bak').read_bytes() == b"the unit's own"
 
 
 @pytest.mark.firmware_tier
@@ -108,22 +106,21 @@ def test_a_write_the_board_hashes_differently_raises_and_leaves_the_old_file(run
 
     files.leave_running('pass')
     assert (runtime.folder / 'cal.json').read_bytes() == b'the old calibration'
-    assert not (runtime.folder / 'cal.json.bak').exists()
 
 
 @pytest.mark.firmware_tier
-def test_a_swap_the_board_refuses_raises_as_the_boards_error_and_leaves_the_old_file(runtime):
-    (runtime.folder / 'cal.json').write_bytes(b'the old calibration')
-    # A folder where the backup goes: the board cannot remove it as a file.
-    (runtime.folder / 'cal.json.bak').mkdir()
-    (runtime.folder / 'cal.json.bak' / 'kept').write_bytes(b'')
+def test_a_swap_the_board_refuses_raises_as_the_boards_error_and_leaves_what_was_there(runtime):
+    # A folder holding a file under the name: the board cannot rename a
+    # file over it.
+    (runtime.folder / 'cal.json').mkdir()
+    (runtime.folder / 'cal.json' / 'kept').write_bytes(b'the old calibration')
     files = _on_the_runtime()
 
     with pytest.raises(BoardReportedError, match=r'putting cal\.json in place: the board raised'):
         files.write('cal.json', b'the new calibration')
 
     files.leave_running('pass')
-    assert (runtime.folder / 'cal.json').read_bytes() == b'the old calibration'
+    assert (runtime.folder / 'cal.json' / 'kept').read_bytes() == b'the old calibration'
 
 
 @pytest.mark.firmware_tier
@@ -197,55 +194,76 @@ def test_a_session_that_only_read_a_board_found_at_its_prompt_closes_as_it_found
 # ---------------------------------------------------------------------------
 
 
-def test_a_5_0_board_is_sent_repl_and_no_entry_byte_before_its_prompt(file_ports):
+def test_a_5_0_boards_damaged_answer_at_the_opening_is_raised_before_any_write(file_ports):
+    """A line of the language whose check does not hold is the board
+    failing: the opening raises it with the port closed, and nothing but
+    its INFO was sent."""
+    damaged = FIVE_INFO[0].replace('fw=5.0.1', 'fw=5.0.7')
     board = _scripted(
         file_ports,
-        answers={'INFO': FIVE_INFO, '>REPL#bf': ['OK #bf']},
-        catches_ctrl_c=True,
-        leaves_on='>REPL#bf',
+        answers={'INFO': [damaged]},
     )
 
-    files = _on_the_script()
-
-    sent = board.sent()
-    assert b'>REPL#bf\n' in sent
-    assert b'\x03' not in sent[: sent.index(b'>REPL#bf\n')]
-    assert b'\x01' not in sent[: sent.index(b'>REPL#bf\n')]
-    assert board.state == 'raw'
-    files.leave_running('pass')
-
-
-def test_a_5_0_board_that_refuses_repl_raises_its_refusal_and_the_port_is_closed(file_ports):
-    board = _scripted(
-        file_ports,
-        answers={'INFO': FIVE_INFO, '>REPL#bf': ['ERR HW_ERROR the lights did not go dark#bf']},
-        catches_ctrl_c=True,
-    )
-
-    with pytest.raises(BoardReportedError, match='has not left its loop') as told:
+    with pytest.raises(BoardReplyUnreadableError, match='check does not hold') as told:
         _on_the_script()
 
-    assert told.value.code == 'HW_ERROR'
-    assert b'\x01' not in board.sent()
-    assert board.closed
+    assert (told.value.in_the_language, board.sent(), board.closed) == (True, b'INFO\n', True)
 
 
 @pytest.mark.parametrize(
     'facts',
     [
+        pytest.param({'answers': {'INFO': FIVE_INFO}}, id='a 5.0 firmware'),
         pytest.param({'answers': {'INFO': FIELD_INFO}}, id='a field firmware'),
         pytest.param({'state': 'prompt'}, id='the prompt'),
         pytest.param({}, id='silence'),
     ],
 )
-def test_a_board_not_on_5_0_goes_to_the_entry_with_no_repl_sent(file_ports, facts):
+def test_every_board_goes_from_the_openings_info_to_mpremotes_entry(file_ports, facts):
+    """One way in for every firmware: the entry's Ctrl-C stops a running
+    loop, a 5.0 one as a field one, and its Ctrl-A takes the prompt."""
     board = _scripted(file_ports, **facts)
 
     files = _on_the_script()
 
-    assert b'REPL' not in board.sent()
     assert board.state == 'raw'
     files.leave_running('pass')
+
+
+def test_the_opening_keeps_what_the_running_firmware_answered_and_nothing_from_a_prompt(
+    file_ports,
+):
+    """A 5.0 board's answer states its board, build and chip; a field
+    board's states none of them; a board at its prompt or silent answered
+    nothing."""
+    five = [checked('OK board=led fw=5.0.0 build=cd061785 proto=1 mp=1.19.1 uid=e661410353494d01')]
+    cases = {
+        'a 5.0 board': (
+            {'answers': {'INFO': five}},
+            tuple(five),
+        ),
+        'a field board': ({'answers': {'INFO': FIELD_INFO}}, tuple(FIELD_INFO)),
+        'the prompt': ({'state': 'prompt'}, ()),
+        'silence': ({}, ()),
+    }
+    opened = {}
+    for case, (facts, _kept) in cases.items():
+        _scripted(file_ports, **facts)
+        files = _on_the_script()
+        opened[case] = files.opened
+        files.leave_running('pass')
+
+    assert opened == {case: kept for case, (_facts, kept) in cases.items()}
+    assert stated_by_a_5_0_board(opened['a 5.0 board']) == {
+        'board': 'led',
+        'fw': '5.0.0',
+        'build': 'cd061785',
+        'proto': '1',
+        'mp': '1.19.1',
+        'uid': 'e661410353494d01',
+    }
+    assert stated_by_a_5_0_board(opened['a field board']) is None
+    assert stated_by_a_5_0_board(()) is None
 
 
 # ---------------------------------------------------------------------------
@@ -282,12 +300,7 @@ def test_a_field_firmware_with_no_start_up_print_is_answered_on_its_second_info(
 
 
 def test_a_5_0_boards_ok_stating_its_board_is_the_answer_at_once(file_ports):
-    board = _scripted(
-        file_ports,
-        answers={'INFO': FIVE_INFO, '>REPL#bf': ['OK #bf']},
-        catches_ctrl_c=True,
-        leaves_on='>REPL#bf',
-    )
+    board = _scripted(file_ports, answers={'INFO': FIVE_INFO})
     files = _on_the_script()
 
     assert files.close() == tuple(FIVE_INFO)
@@ -438,6 +451,25 @@ def test_a_port_that_fails_mid_read_is_a_port_failure_and_the_port_is_closed(fil
     with pytest.raises(BoardPortFailedError):
         files.close()
     assert board.closed
+
+
+def test_a_port_failure_leaves_the_bytes_the_board_sent_to_the_serial_log(file_ports, caplog):
+    """A failure's words are what happened at the port; the bytes the board
+    last sent are the record's, in the serial log, never in the words a
+    person reads: they made a failed update's popup 1,601 characters."""
+    board = _scripted(file_ports, answers={'INFO': FIELD_INFO})
+    files = _on_the_script()
+    board.read_fault = OSError(6, 'Device not configured')
+
+    with (
+        caplog.at_level(logging.WARNING, logger='LVP.serial'),
+        pytest.raises(BoardPortFailedError) as told,
+    ):
+        files.names()
+
+    assert 'Firmware: 2024-02-01' not in str(told.value)
+    logged = [r.getMessage() for r in caplog.records if r.name == 'LVP.serial']
+    assert any('Firmware: 2024-02-01' in line for line in logged), logged
 
 
 def test_a_board_silent_at_the_raw_paste_window_is_an_unreadable_reply(file_ports):

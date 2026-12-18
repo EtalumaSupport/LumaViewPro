@@ -26,6 +26,7 @@ NOT_IMPORTED = {
     # when it replaces the Kivy window.
     'qt': 'the Qt window on exp/qt-gui',
     'lumaviewpro_qt': "the Qt window's entry on exp/qt-gui",
+    'data': "the 5.0 firmware builds' MicroPython, written to a board and never imported",
 }
 
 

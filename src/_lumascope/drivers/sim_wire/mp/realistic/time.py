@@ -20,6 +20,13 @@ import utime as _runtime
 import power_on
 
 _virtual_us = 0
+# Every sleep's length so far, virtual or real: the clock without the host's
+# time, which the bus's clock (`machine`) is built on.
+_slept_us = 0
+
+
+def slept_us() -> int:
+    return _slept_us
 
 
 def ticks_us() -> int:
@@ -45,7 +52,8 @@ def ticks_add(a: int, b: int) -> int:
 
 
 def sleep_us(us: int) -> None:
-    global _virtual_us
+    global _virtual_us, _slept_us
+    _slept_us += int(us)
     if power_on.booting:
         _virtual_us += int(us)
     else:
@@ -53,7 +61,8 @@ def sleep_us(us: int) -> None:
 
 
 def sleep_ms(ms: int) -> None:
-    global _virtual_us
+    global _virtual_us, _slept_us
+    _slept_us += int(ms * 1000)
     if power_on.booting:
         _virtual_us += int(ms * 1000)
     else:
@@ -61,7 +70,8 @@ def sleep_ms(ms: int) -> None:
 
 
 def sleep(s: float) -> None:
-    global _virtual_us
+    global _virtual_us, _slept_us
+    _slept_us += int(s * 1_000_000)
     if power_on.booting:
         _virtual_us += int(s * 1_000_000)
     else:

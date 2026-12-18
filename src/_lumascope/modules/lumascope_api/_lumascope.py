@@ -38,7 +38,7 @@ except ImportError as _fx2_exc:
     _fx2driver = None
 else:
     _FX2_IMPORT_LINES = []
-from _lumascope.drivers import camera_profiles, host_clock
+from _lumascope.drivers import camera_profiles, firmware_packages, host_clock
 from _lumascope.drivers.camera import Camera, Frame
 from _lumascope.drivers.exceptions import (
     CameraFirmwareMissingError,
@@ -59,6 +59,7 @@ from _lumascope.drivers.ledboard import LEDBoard  # noqa: F401
 from _lumascope.drivers.motorboard import MotorBoard  # noqa: F401
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard  # noqa: F401
 from _lumascope.drivers.el0940_ledboard import El0940LedBoard  # noqa: F401
+from _lumascope.drivers.serial_backend import PYSERIAL
 from _lumascope.drivers.tmcm6110 import Tmcm6110Board
 from _lumascope.drivers.pyloncamera import PylonCamera  # noqa: F401
 from _lumascope.drivers.simulated_camera import SimulatedCamera  # noqa: F401
@@ -110,10 +111,12 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.lumascope_api.bring_up import (
     BringUpRecord,
+    PartReason,
     PartStatus,
     SettingsSetAside,
     Substitution,
     connecting,
+    UPDATING_LED_FIRMWARE,
     report_step,
 )
 from _lumascope.modules.scope_parts import Board, Part
@@ -133,6 +136,7 @@ from typing import TYPE_CHECKING, Any, Final
 if TYPE_CHECKING:
     import os
 
+    from _lumascope.drivers.sim_wire.backend import SimWireBackend
     from _lumascope.drivers.simulated_camera import SimulatedStall
     from _lumascope.drivers.usb_census import UsbCensus
     from _lumascope.modules.labware import Labware
@@ -236,10 +240,6 @@ _SIMULATED_FIRMWARE_DRIVER: Final[dict[tuple[Board, SimulatorFirmware], str]] = 
     (Board.LED, SimulatorFirmware.FIELD): 'rp2040',
     (Board.LED, SimulatorFirmware.V5_0): 'el0940',
 }
-
-# The 5.0 tree's LED build a simulated scope's LED board runs: the one for
-# the boards in the field, on the MicroPython they carry.
-_SIMULATED_LED_BUILD: Final = 'led-field'
 
 
 def _wire_timing(sim_tier: str) -> str:
@@ -414,10 +414,43 @@ def _no_camera_found(exc: BaseException | None) -> bool:
     return isinstance(exc, _NoLiveDriverError) and exc.fallback.cause != 'port_in_use'
 
 
-# The causes a camera that came up can meet coming up, the one a person acts
-# on first last: a camera that has gone outranks a stream that did not
-# start, which outranks a setting it did not take.
-_CAMERA_CAUSE_ORDER = ('settings_not_applied', 'stream_not_started', 'camera_left')
+# The problems each part that came up can meet coming up, the one a person
+# acts on first last: on the camera, a camera that has gone outranks a stream
+# that did not start, which outranks a setting it did not take; on the motor
+# controller, stages moving at an acceleration limit nobody chose outrank fans
+# it would not state, which outrank a saved fan setting it refused.
+_PROBLEM_ORDER: dict[Board, tuple[PartReason, ...]] = {
+    Board.CAMERA: (
+        PartReason.SETTINGS_NOT_APPLIED,
+        PartReason.STREAM_NOT_STARTED,
+        PartReason.CAMERA_LEFT,
+    ),
+    Board.LED: (PartReason.SAFETY_OFF_FAILED,),
+    Board.MOTOR: (
+        PartReason.FAN_NOT_SET,
+        PartReason.FANS_UNREAD,
+        PartReason.ACCELERATION_NOT_SET,
+    ),
+}
+
+
+def _with_a_problem(part: PartStatus, cause: PartReason, fault: BaseException) -> PartStatus:
+    """``part`` with a problem it met coming up added to its record.
+
+    The part keeps one cause, the one a person acts on first
+    (``_PROBLEM_ORDER``), and every problem's words in its detail, so a
+    second problem never erases the first.
+    """
+    order = _PROBLEM_ORDER[part.board]
+    held = part.reason
+    if held is not None and order.index(held) > order.index(cause):
+        cause = held
+    words = f'{type(fault).__name__}: {fault}'
+    return dataclasses.replace(
+        part,
+        reason=cause,
+        detail=f'{part.detail}; {words}' if part.detail else words,
+    )
 
 
 def _probe_failed_at_bring_up(feature: str) -> CameraReadFailedError:
@@ -724,6 +757,7 @@ class Lumascope:
         sim_firmware: str,
         motorconfig_defaults: dict,
         unit_config: Mapping[str, object] | None,
+        fan: Mapping[str, object] | None,
     ) -> tuple[MotorBoardProtocol, object | None]:
         """The simulated scope's motor board, on the tier asked for, and
         the simulated board behind it that presents its faults: the driver
@@ -733,6 +767,8 @@ class Lumascope:
         A ``unit_config`` (refused before this on every board but the
         firmware tiers' EL-0940 on the field firmware) is booted in place of
         the model's own board, so the board's name and axes are the unit's.
+        A ``fan`` (refused before this on every board but the firmware
+        tiers' EL-0940 on the 5.0 firmware) is the unit file's ``Fan``.
 
         ``axes`` and ``motor_board`` are the ones the catalog gives the
         model: a model that names no motor board has none, so it gets the
@@ -747,12 +783,6 @@ class Lumascope:
         registry's auto path would fall back to the null driver and a dead
         emulator would then look exactly like a manual scope.
         """
-        if sim_tier not in SimulatorTier:
-            raise ValueError(f'sim_tier {sim_tier!r} is not one of {", ".join(SimulatorTier)}')
-        if sim_firmware not in SimulatorFirmware:
-            raise ValueError(
-                f'sim_firmware {sim_firmware!r} is not one of {", ".join(SimulatorFirmware)}'
-            )
         if motor_board is None:
             logger.info(f'[SCOPE API ] Model {model} has no motor axes: no motor board')
             return NullMotionBoard(), None
@@ -792,7 +822,13 @@ class Lumascope:
 
         timing = _wire_timing(sim_tier)
         spec = (
-            MotorBoardSpec(model, axes, dialect=str(sim_firmware), timing=timing)
+            MotorBoardSpec(
+                model,
+                axes,
+                dialect=str(sim_firmware),
+                timing=timing,
+                **({} if fan is None else {'fan': tuple(fan.items())}),
+            )
             if unit_config is None
             else MotorBoardSpec.for_unit(unit_config, timing=timing)
         )
@@ -840,38 +876,48 @@ class Lumascope:
         )
 
     @staticmethod
-    def _build_simulated_led_board(
+    def _simulated_led_backend(
         model: str, sim_tier: str, sim_led_firmware: str
-    ) -> tuple[LEDBoardProtocol, object]:
-        """The simulated EL-0940 scope's LED board, on the tier asked for,
-        and the simulated board behind it that presents its faults: the
-        driver itself on the fast tier, the emulated board otherwise.
+    ) -> 'SimWireBackend | None':
+        """The simulated EL-0940 scope's LED board behind its serial port,
+        powered on: the firmware ``sim_led_firmware`` names, emulated; None
+        on the fast tier, whose board is its driver.
 
-        The firmware tier runs the firmware ``sim_led_firmware`` names and
-        builds that firmware's production driver by name against the
-        emulator, so an emulator that does not come up raises instead of
-        becoming a stand-in. The tier is the one the motor board was just
-        built on, which refused any tier that is not one of
-        ``SimulatorTier``.
-
-        Raises:
-            ValueError: ``sim_led_firmware`` is not one of
-                ``SimulatorFirmware``.
+        Built before the scope's firmware step, which finds the board's
+        port through it, as a real scope's finds the machine's.
         """
-        firmware = SimulatorFirmware(sim_led_firmware)
         if sim_tier == 'fast':
-            board = led_registry.create('auto', simulate=True)
-            logger.info(f'[SCOPE API ] Using SIMULATED LED Board (model={model})')
-            return board, board
+            return None
         from _lumascope.drivers.sim_wire.backend import LedBoardSpec, SimWireBackend
 
+        firmware = SimulatorFirmware(sim_led_firmware)
         spec = LedBoardSpec(
             model,
             timing=_wire_timing(sim_tier),
             firmware=str(firmware),
-            build=_SIMULATED_LED_BUILD if firmware == SimulatorFirmware.V5_0 else None,
+            # The build for the boards in the field, on the MicroPython they carry.
+            build=firmware_packages.FIELD_LED_BUILD if firmware == SimulatorFirmware.V5_0 else None,
         )
-        backend = SimWireBackend(None, led=spec)
+        return SimWireBackend(None, led=spec)
+
+    @staticmethod
+    def _build_simulated_led_board(
+        model: str, sim_led_firmware: str, backend: 'SimWireBackend | None'
+    ) -> tuple[LEDBoardProtocol, object]:
+        """The simulated EL-0940 scope's LED board, and the simulated board
+        behind it that presents its faults: the driver itself on the fast
+        tier (``backend`` None), the emulated board otherwise.
+
+        The firmware tiers build the production driver of the firmware
+        ``sim_led_firmware`` names, by name, against the emulator, so an
+        emulator that does not come up raises instead of becoming a
+        stand-in.
+        """
+        if backend is None:
+            board = led_registry.create('auto', simulate=True)
+            logger.info(f'[SCOPE API ] Using SIMULATED LED Board (model={model})')
+            return board, board
+        firmware = SimulatorFirmware(sim_led_firmware)
         board = led_registry.create(
             _SIMULATED_FIRMWARE_DRIVER[Board.LED, firmware], backend=backend
         )
@@ -895,6 +941,7 @@ class Lumascope:
         sim_drift: bool = False,
         sim_camera_supports_high_conversion_gain: bool = False,
         sim_unit_config: Mapping[str, object] | None = None,
+        sim_motor_fan: Mapping[str, object] | None = None,
         sim_firmware: str = SimulatorFirmware.FIELD,
         sim_led_firmware: str = SimulatorFirmware.FIELD,
         sim_camera_usb_bindings: 'tuple[SimulatedUsbBinding, ...]' = (),
@@ -997,6 +1044,11 @@ class Lumascope:
                 LED board and the camera. Only the simulated motor firmware
                 runs it, so it is refused on real hardware, on the
                 ``'fast'`` tier and on a model with no EL-0940 motor board.
+            sim_motor_fan: The ``Fan`` the simulated 5.0 motor board's unit
+                file states, in place of both fans fitted. Only the
+                simulated 5.0 motor firmware reads it, so it is refused on
+                real hardware, on the ``'fast'`` tier, on the field
+                firmware and on a model with no EL-0940 motor board.
             sim_firmware: Which firmware the simulated EL-0940 motor board
                 runs on the ``'firmware'`` and ``'realistic'`` tiers:
                 ``'field'`` (default) is the firmware in the field, behind
@@ -1029,8 +1081,10 @@ class Lumascope:
                 Refused on real hardware.
             on_progress: Called before each part is connected, with the
                 share of bring-up's steps already done and the step's words
-                (``bring_up.STEPS``), on this thread; a raise from it is a
-                raise from here. None (the default) reports to the log only.
+                (``bring_up.STEPS``), and before a firmware update waiting
+                for this start is installed (``UPDATING_LED_FIRMWARE``), on
+                this thread; a raise from it is a raise from here. None (the
+                default) reports to the log only.
 
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``, a simulator
@@ -1042,6 +1096,8 @@ class Lumascope:
                 ``'needs_simulated_firmware'``, ``sim_unit_config`` for a
                 scope whose motor board is not the simulated field motor
                 firmware;
+                ``'needs_simulated_firmware'``, ``sim_motor_fan`` for a scope
+                whose motor board is not the simulated 5.0 motor firmware;
                 ``'missing_key'`` or ``'wrong_kind'``, a ``sim_unit_config``
                 without the ``Microscope``, ``Axis Present`` or ``IniFiles``
                 the simulator boots it by, or marking no axis present;
@@ -1069,6 +1125,7 @@ class Lumascope:
                 sim_camera_supports_high_conversion_gain,
             ),
             ('sim_unit_config', sim_unit_config, sim_unit_config is not None),
+            ('sim_motor_fan', sim_motor_fan, sim_motor_fan is not None),
             ('sim_firmware', sim_firmware, sim_firmware != SimulatorFirmware.FIELD),
             (
                 'sim_led_firmware',
@@ -1099,6 +1156,16 @@ class Lumascope:
         # Decided here, before anything is started, for the same reason: a
         # model the catalogue does not list refuses before a lane exists.
         if simulate:
+            if sim_tier not in SimulatorTier:
+                raise ValueError(f'sim_tier {sim_tier!r} is not one of {", ".join(SimulatorTier)}')
+            for argument, value in (
+                ('sim_firmware', sim_firmware),
+                ('sim_led_firmware', sim_led_firmware),
+            ):
+                if value not in SimulatorFirmware:
+                    raise ValueError(
+                        f'{argument} {value!r} is not one of {", ".join(SimulatorFirmware)}'
+                    )
             default_model = self._settings_template['microscope']
             model = sim_model or configured_model or default_model
             # A simulated board built as the selection only echoes it back:
@@ -1129,6 +1196,17 @@ class Lumascope:
                 _refuse_an_unbootable_unit_config(
                     sim_unit_config, sim_tier, sim_firmware, sim_motor_board
                 )
+            if sim_motor_fan is not None and (
+                sim_motor_board != MotorBoardFamily.EL_0940
+                or sim_tier == 'fast'
+                or sim_firmware != SimulatorFirmware.V5_0
+            ):
+                raise ArgumentRefusedError(
+                    'needs_simulated_firmware',
+                    argument='sim_motor_fan',
+                    value=sim_motor_fan,
+                    board='a simulated scope not on the 5.0 motor firmware',
+                )
             for argument, given in (
                 ('sim_camera_usb_bindings', bool(sim_camera_usb_bindings)),
                 ('sim_classic_running_lumaview_firmware', sim_classic_running_lumaview_firmware),
@@ -1155,6 +1233,22 @@ class Lumascope:
         # camera cache, objective/turret state, the scope's lanes.
         # Driver construction + sub-API wiring happen below.
         self._init_minimal(simulated=simulate)
+        # A firmware update asked for in an earlier session is installed
+        # here, with the lock held and no board open, so no driver holds the
+        # port it writes. A simulated scope's LED board is built first, so
+        # the step finds its port as a real scope's finds the machine's.
+        sim_led_backend = (
+            self._simulated_led_backend(model, sim_tier, sim_led_firmware)
+            if simulate and sim_led_board != LedBoardFamily.FX2
+            else None
+        )
+        from _lumascope.modules.lumascope_api.firmware import FirmwareAPI
+
+        self.firmware = FirmwareAPI(self)
+        self.firmware._install_at_start(
+            sim_led_backend if simulate else PYSERIAL,
+            lambda: report_step(on_progress, connecting(Board.MOTOR), words=UPDATING_LED_FIRMWARE),
+        )
         # What each part did while connecting, written as the drivers are
         # built below and read back as the bring-up record. A simulated part
         # comes up unless the simulated scope was built without it.
@@ -1191,6 +1285,7 @@ class Lumascope:
                 sim_firmware,
                 motorconfig_defaults,
                 sim_unit_config,
+                sim_motor_fan,
             )
             # A simulated manual scope gets the null board and its record, as
             # the bench finds none: not detected, and not missing once the
@@ -1433,7 +1528,7 @@ class Lumascope:
                 simulated_led = simulated_camera = sim_fx2
         elif simulate:
             self._led_driver, simulated_led = self._build_simulated_led_board(
-                model, sim_tier, sim_led_firmware
+                model, sim_led_firmware, sim_led_backend
             )
             parts[Board.LED] = PartStatus(Board.LED, up=True)
             # A simulated scope never reads the host's bus.
@@ -1441,6 +1536,10 @@ class Lumascope:
         else:
             self._led_driver, led_fallback = led_registry.create_with_fallback('auto')
             parts[Board.LED] = _board_status(Board.LED, led_fallback)
+        # The port of an LED board found with no firmware running, which the
+        # null stand-in cannot state: an update of its firmware is installed
+        # there (``IlluminationAPI.board_identity``). None otherwise.
+        self._led_port_without_firmware = None if led_fallback is None else led_fallback.port
 
         # ----- IlluminationAPI, and the LED safety off -----
         # The LEDs are turned off as soon as the board is up, before the
@@ -1460,10 +1559,8 @@ class Lumascope:
         try:
             self.illumination._safety_off()
         except Fault as fault:
-            parts[Board.LED] = dataclasses.replace(
-                parts[Board.LED],
-                reason='safety_off_failed',
-                detail=f'{type(fault).__name__}: {fault}',
+            parts[Board.LED] = _with_a_problem(
+                parts[Board.LED], PartReason.SAFETY_OFF_FAILED, fault
             )
 
         report_step(on_progress, connecting(Board.CAMERA))
@@ -1758,7 +1855,10 @@ class Lumascope:
         ``'settings_not_applied'``), and so is a camera that leaves during
         those writes (``'camera_left'``). A motor controller that does not take
         the stored acceleration limit is recorded the same way, on its part
-        (cause ``'acceleration_not_set'``), and moves at the limit it holds.
+        (cause ``'acceleration_not_set'``), and moves at the limit it holds;
+        so are fans it would not state (``'fans_unread'``) and a stored fan
+        choice it refused (``'fan_not_set'``), each fan then running as the
+        board started it (``MotionAPI._apply_fan_choices``).
 
         Args:
             config: ScopeInitConfig instance with all scope-level settings.
@@ -1930,8 +2030,10 @@ class Lumascope:
             # caught, with its words; bring-up reports nothing more.
             caps = self.capabilities
             if caps.camera_supports_high_conversion_gain is None:
-                self._record_camera_problem(
-                    'settings_not_applied', _probe_failed_at_bring_up('conversion gain')
+                self._record_part_problem(
+                    Board.CAMERA,
+                    PartReason.SETTINGS_NOT_APPLIED,
+                    _probe_failed_at_bring_up('conversion gain'),
                 )
             else:
                 high = bool(
@@ -1939,8 +2041,10 @@ class Lumascope:
                 )
                 applies.append(lambda: self.camera._set_high_conversion_gain_impl(high))
             if caps.camera_supports_line_noise_reduction is None:
-                self._record_camera_problem(
-                    'settings_not_applied', _probe_failed_at_bring_up('line noise reduction')
+                self._record_part_problem(
+                    Board.CAMERA,
+                    PartReason.SETTINGS_NOT_APPLIED,
+                    _probe_failed_at_bring_up('line noise reduction'),
                 )
             else:
                 filtered = config.line_noise_reduction and caps.camera_supports_line_noise_reduction
@@ -1966,12 +2070,9 @@ class Lumascope:
             try:
                 self.motion._set_acceleration_limit_impl(limit_pct=config.acceleration_pct)
             except HardwareError as fault:
-                self._bring_up_parts[Board.MOTOR] = dataclasses.replace(
-                    self._bring_up_parts[Board.MOTOR],
-                    reason='acceleration_not_set',
-                    detail=f'{type(fault).__name__}: {fault}',
-                )
+                self._record_part_problem(Board.MOTOR, PartReason.ACCELERATION_NOT_SET, fault)
                 notifications.report_outcome(fault, solicited=False, category='Motion')
+            self.motion._apply_fan_choices()
         # Last: the one-time release of the camera start gate, once the
         # capture pixel format above has been applied with the gate closed.
         # A start that fails is what bring-up found about the camera, kept
@@ -1980,7 +2081,7 @@ class Lumascope:
             self.imaging._enable_streaming_impl()
         except HardwareError as fault:
             self._camera_failure = fault
-            self._record_camera_problem('stream_not_started', fault)
+            self._record_part_problem(Board.CAMERA, PartReason.STREAM_NOT_STARTED, fault)
         self._report_camera()
         logger.info('[SCOPE API ] Scope initialized')
 
@@ -2013,12 +2114,12 @@ class Lumascope:
         try:
             write()
         except (CameraSettingFailedError, LaneCallStillRunningError) as fault:
-            self._record_camera_problem('settings_not_applied', fault)
+            self._record_part_problem(Board.CAMERA, PartReason.SETTINGS_NOT_APPLIED, fault)
             notifications.report_outcome(fault, solicited=False, category='Camera')
         except HardwareCommandRefusedError as refusal:
             if refusal.missing != MissingPart(Part.CAMERA):
                 raise
-            self._record_camera_problem('camera_left', refusal)
+            self._record_part_problem(Board.CAMERA, PartReason.CAMERA_LEFT, refusal)
             notifications.report_outcome(refusal, solicited=False, category='Camera')
             return False
         return True
@@ -2047,30 +2148,19 @@ class Lumascope:
                 f'{member}: this scope is brought up; its bring-up is not made again',
             )
 
-    def _record_camera_problem(self, cause: str, fault: BaseException) -> None:
-        """Keep a problem the camera met coming up on its part of the bring-up record.
+    def _record_part_problem(self, board: Board, cause: PartReason, fault: BaseException) -> None:
+        """Keep a problem a part met coming up on its part of the bring-up record.
 
         Kept before it is told, so a client reading the record when it
-        hears it reads it there. The part keeps one cause, the one a person
-        acts on first (``_CAMERA_CAUSE_ORDER``), and every problem's words
-        in its detail. Nothing is reported here: whoever caught the fault
-        tells it.
+        hears it reads it there; kept as ``_with_a_problem`` keeps it.
+        Nothing is reported here: whoever caught the fault tells it.
 
         Args:
-            cause: ``'settings_not_applied'``, ``'stream_not_started'`` or
-                ``'camera_left'``.
-            fault: What the camera's write or start raised.
+            board: The part, one that came up.
+            cause: One of the part's problems in ``_PROBLEM_ORDER``.
+            fault: What the part's write or start raised.
         """
-        camera = self._bring_up_parts[Board.CAMERA]
-        words = f'{type(fault).__name__}: {fault}'
-        held = camera.reason
-        if held is not None and _CAMERA_CAUSE_ORDER.index(held) > _CAMERA_CAUSE_ORDER.index(cause):
-            cause = held
-        self._bring_up_parts[Board.CAMERA] = dataclasses.replace(
-            camera,
-            reason=cause,
-            detail=f'{camera.detail}; {words}' if camera.detail else words,
-        )
+        self._bring_up_parts[board] = _with_a_problem(self._bring_up_parts[board], cause, fault)
 
     def _store_absent_camera_features(self, config: 'ScopeInitConfig') -> None:
         """Save off a conversion gain or line-noise filter saved on that this camera does not have.

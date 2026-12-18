@@ -7,11 +7,9 @@ mpremote is its reference implementation. The session here uses mpremote's
 the read and the write, and adds what a board in an instrument needs round
 them:
 
-- A board on the 5.0 firmware catches Ctrl-C in its loop, so it is asked to
-  leave with ``REPL`` and its prompt is read before the entry.
-- A write goes to a temporary name, is hashed on the board, and is swapped in
-  by one command, the file it replaces kept as ``.bak``: the old file stays
-  until the new one is whole on the board.
+- A write goes to a temporary name, is hashed on the board, and is renamed
+  over the file it replaces: the old file stays until the new one is whole
+  on the board, and no spare is left beside it.
 - A read is compared with the board's own hash of the file.
 - Closing restarts the firmware and waits for its answer to ``INFO``; a
   board that had no firmware answering when the session opened, and that
@@ -29,9 +27,11 @@ motor board comes back un-homed.
     files.answered  # the INFO lines of the firmware that came back
 """
 
+import ast
 import contextlib
 import hashlib
 import logging
+import stat
 import struct
 import time
 from collections.abc import Iterator
@@ -39,13 +39,11 @@ from collections.abc import Iterator
 import serial
 
 from _lumascope.drivers.board_link import (
-    ERR,
     OK,
-    REPLY_TIMEOUT_S,
-    build_request,
-    is_a_status_line_of_this_language,
+    is_a_line_of_this_language,
     key_values,
     read_line,
+    take_check,
 )
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
@@ -57,26 +55,23 @@ from _lumascope.drivers.exceptions import (
 from _lumascope.drivers.serial_backend import SerialBackend
 from _lumascope.drivers.serialboard import (
     INFO_ANSWER_MARK,
-    PROMPT_ANSWER_MARK,
+    answered_by_a_repl,
     version_and_date_stated,
 )
 
 logger = logging.getLogger('LVP.drivers.board_files')
 _serial_log = logging.getLogger('LVP.serial')
 
-# How much of what the board last sent a failure carries.
+# How much of what the board last sent the serial log carries with a failure.
 HEARD_KEPT = 400
 
 # How long the lines answering one INFO are read for.
 INFO_WINDOW_S = 0.5
 
 # How long the opening asks INFO before it goes to the entry unanswered: a
-# 5.0 board still starting is silent, and would catch the entry's Ctrl-C.
+# 5.0 board still starting is silent, and its answer is the record `opened`
+# keeps, which an install reads to know the board.
 OPENING_ASK_S = 2.0
-
-# How long a 5.0 board has, after its OK to REPL, to finish its exit routine
-# and show the prompt.
-PROMPT_AFTER_REPL_S = 5.0
 
 # How long a restarted firmware has to answer INFO. A bound for a board
 # that never answers; the firmware answers in the first seconds.
@@ -86,10 +81,6 @@ _PROMPT = b'>>> '
 
 # What MicroPython prints as a soft reset begins, on every runtime.
 _RESTART_MARK = 'soft reboot'
-
-# The id the one REPL request carries. The session sends no other request
-# in the 5.0 language, so no reply can be another's.
-_REPL_REQUEST_ID = 'bf'
 
 # Hashes a file on the board into ``h``. The runtime the field firmware
 # shipped on names the module uhashlib.
@@ -105,14 +96,25 @@ _HASH_ON_BOARD = (
     '  h.update(b[:n])\n'
 )
 
-# Puts a verified temporary file under its name, the file it replaces kept
-# as ``.bak``. Errno 2 is a file that is not there, which is no failure of
-# either step before the last; anything else raises on the board.
-_SWAP_ON_BOARD = (
+# Puts a verified temporary file under its name, over the file it replaces.
+# Littlefs replaces an existing target in one atomic commit, so the old file
+# stands until the new one is whole; a spare under another name would sit in
+# the unit's own namespace and destroy a file the unit holds under it.
+_SWAP_ON_BOARD = 'import os\nos.rename({tmp!r},{name!r})\n'
+
+# Prints the board's MicroPython version and the .mpy format it loads. The
+# runtimes before 1.19 name the format ``mpy``; its low byte is the version.
+_RUNTIME_ON_BOARD = (
+    'import sys\n'
+    "m=getattr(sys.implementation,'_mpy',getattr(sys.implementation,'mpy',0))\n"
+    "print(repr(('.'.join(str(n) for n in sys.implementation.version[:3]),m&255)))\n"
+)
+
+# Removes the files ``names`` lists, a file that is not there skipped.
+_REMOVE_ON_BOARD = (
     'import os\n'
-    'try:\n os.remove({bak!r})\nexcept OSError as e:\n if e.args[0]!=2:\n  raise\n'
-    'try:\n os.rename({name!r},{bak!r})\nexcept OSError as e:\n if e.args[0]!=2:\n  raise\n'
-    'os.rename({tmp!r},{name!r})\n'
+    'for n in {names!r}:\n'
+    ' try:\n  os.remove(n)\n except OSError as e:\n  if e.args[0]!=2:\n   raise\n'
 )
 
 
@@ -131,10 +133,7 @@ class _HeardPort:
         self.heard = bytearray()
 
     def _failed(self, doing: str, ex: Exception) -> BoardPortFailedError:
-        return BoardPortFailedError(
-            f'{self._name}: the port failed {doing}: {ex}; '
-            f'the board last sent {bytes(self.heard)!r}'
-        )
+        return BoardPortFailedError(f'{self._name}: the port failed {doing}: {ex}')
 
     def read(self, size: int = 1) -> bytes:
         try:
@@ -176,12 +175,16 @@ class BoardFiles:
     failure is the one raised and a failure of the close is logged beside it.
 
     Attributes:
+        opened: The lines the running firmware answered the opening's
+            ``INFO`` with, as `_ask_the_running_firmware` read them; empty
+            for a board that answered nothing, at its prompt among them.
         answered: The lines the restarted firmware answered ``INFO`` with;
             empty until `close` has returned, and after it for a board that
             came back with no firmware as the session found it.
-        opened: The lines the running firmware answered the opening's
-            ``INFO`` with; empty for a board that answered nothing, at its
-            prompt among them.
+
+    Both keep a 5.0 board's lines as it wrote them, their checks included:
+    they are the record. Every line of the 5.0 language in them is whole,
+    one whose check does not hold being raised where it is read.
     """
 
     def __init__(self, backend: SerialBackend, port: str, label: str):
@@ -191,14 +194,15 @@ class BoardFiles:
             BoardPortFailedError: the port could not be opened (another
                 program holds it, the board is gone, or the backend's
                 boards have no files), or it failed.
-            BoardReportedError: a 5.0 board refused ``REPL``.
+            BoardReplyUnreadableError: a 5.0 board's answer to ``INFO`` was
+                damaged; nothing was written.
             BoardNoReplyError: the board did not enter the raw REPL.
         """
         self._label = label
         self._name = port
         self._unread = bytearray()
-        self.answered: tuple[str, ...] = ()
         self.opened: tuple[str, ...] = ()
+        self.answered: tuple[str, ...] = ()
         # Whether the session wrote to the board or ran code on it, either of
         # which can change what starts at the restart.
         self._changed = False
@@ -207,8 +211,7 @@ class BoardFiles:
         self._transport.serial = self._port
         _serial_log.info(f'{label} FILES open port={port}')
         try:
-            if self._asked_for_5_0():
-                self._leave_the_5_0_loop()
+            self._ask_the_running_firmware()
             with self._told('entering the raw REPL'):
                 self._transport.enter_raw_repl()
         except BaseException:
@@ -239,8 +242,20 @@ class BoardFiles:
         Raises:
             HardwareError: as `_told` raises.
         """
-        with self._told('listing the files'):
-            return [entry.name for entry in self._transport.fs_listdir()]
+        return [name for name, _ in self.listing()]
+
+    def listing(self, folder: str = '') -> list[tuple[str, bool]]:
+        """Each name in ``folder``, the board's root by default, with whether
+        it is a folder.
+
+        Raises:
+            HardwareError: as `_told` raises.
+        """
+        with self._told(f'listing the files{f" in {folder}" if folder else ""}'):
+            return [
+                (entry.name, stat.S_ISDIR(entry.st_mode))
+                for entry in self._transport.fs_listdir(folder)
+            ]
 
     def read(self, name: str) -> bytes:
         """The contents of the file ``name``, equal to what the board hashes.
@@ -267,8 +282,8 @@ class BoardFiles:
         """Put ``data`` on the board as the file ``name``.
 
         The bytes go to ``<name>.tmp``; once the board's hash of that file is
-        the hash of ``data`` it is renamed to ``name``, the file it replaces
-        to ``<name>.bak``. Until then the old file is untouched; a
+        the hash of ``data`` it is renamed over ``name``, which keeps no
+        spare of the file it replaces. Until then the old file is untouched; a
         temporary file that failed its hash stays, and the next write of the
         name replaces it.
 
@@ -291,8 +306,35 @@ class BoardFiles:
                 f'{name} is unchanged',
             )
         with self._told(f'putting {name} in place'):
-            self._transport.exec(_SWAP_ON_BOARD.format(name=name, tmp=tmp, bak=f'{name}.bak'))
+            self._transport.exec(_SWAP_ON_BOARD.format(name=name, tmp=tmp))
         logger.info(f'{self._label} wrote {name} ({len(data)} bytes, hashed on the board)')
+
+    def remove(self, names: list[str]) -> None:
+        """Remove each file of ``names`` from the board; one that is not
+        there is no failure.
+
+        Raises:
+            BoardReportedError: the board raised removing one.
+            HardwareError: as `_told` raises.
+        """
+        if not names:
+            return
+        with self._told(f'removing {", ".join(names)}'):
+            self._transport.exec(_REMOVE_ON_BOARD.format(names=names))
+        logger.info(f'{self._label} removed {", ".join(names)}')
+
+    def runtime(self) -> tuple[str, int]:
+        """The board's MicroPython version and the .mpy format it loads. A
+        read: unlike `run`, it changes nothing that starts at the restart,
+        so a board found at its prompt may still close at its prompt.
+
+        Raises:
+            BoardReportedError: the board raised.
+            HardwareError: as `_told` raises.
+        """
+        with self._told('reading its MicroPython'):
+            printed = self._transport.exec(_RUNTIME_ON_BOARD)
+        return ast.literal_eval(printed.decode().strip())
 
     def run(self, code: str) -> bytes:
         """Run ``code`` on the board and return what it printed.
@@ -329,6 +371,8 @@ class BoardFiles:
                 wrote to or ran code on: no firmware is running, and what the
                 board printed, its traceback, is in the words.
             BoardNoReplyError: no firmware answered in ``FIRMWARE_ANSWER_S``.
+            BoardReplyUnreadableError: a 5.0 firmware answered, and its
+                answer was damaged.
             BoardPortFailedError: the port failed.
         """
         try:
@@ -374,67 +418,30 @@ class BoardFiles:
     # ------------------------------------------------------------------
     # The firmware on either side of the session
     # ------------------------------------------------------------------
-    def _asked_for_5_0(self) -> bool:
-        """Ask ``INFO`` and answer whether a 5.0 firmware is the one running.
+    def _ask_the_running_firmware(self) -> None:
+        """Ask ``INFO`` and keep the running firmware's answer as ``opened``.
 
         ``INFO`` as a plain line is the one request every firmware answers.
-        A field firmware's answer, the prompt's and silence all go to the
-        entry, which interrupts a running program and takes a board at
-        either REPL. A firmware's answer is kept as ``opened``.
+        A 5.0 firmware's answer, a field firmware's, either REPL's and
+        silence all go on to the entry, whose Ctrl-C stops a running program
+        and leaves the board at its prompt, on every firmware.
+
+        Raises:
+            BoardReplyUnreadableError: a 5.0 board answered, and a line of
+                its answer was damaged.
         """
         deadline = time.monotonic() + OPENING_ASK_S
         while time.monotonic() < deadline:
             lines = self._ask_info()
-            if any(is_a_status_line_of_this_language(line) for line in lines):
+            if any(is_a_line_of_this_language(line) for line in lines):
+                self._judge_the_5_0_lines(lines, "the opening's INFO")
                 self.opened = tuple(lines)
-                return True
+                return
             if any(INFO_ANSWER_MARK in line for line in lines):
                 self.opened = tuple(lines)
-                return False
-            if any(PROMPT_ANSWER_MARK in line for line in lines):
-                return False
-        return False
-
-    def _leave_the_5_0_loop(self) -> None:
-        """Send ``REPL`` and read the prompt.
-
-        The board writes its ``OK`` before its exit routine runs (the LED
-        board's turns every channel dark), so an entry sent on the ``OK``
-        could interrupt it; the prompt comes after it.
-
-        Raises:
-            BoardReportedError: the board answered ``ERR`` and is still in
-                its loop.
-            BoardNoReplyError: no status line came, or no prompt after it.
-        """
-        request = build_request('REPL', (), _REPL_REQUEST_ID)
-        self._port.write(request)
-        deadline = time.monotonic() + REPLY_TIMEOUT_S
-        while True:
-            raw = self._next_line(deadline)
-            if raw is None:
-                raise self._failure(
-                    BoardNoReplyError, f'{request!r}: no status line in {REPLY_TIMEOUT_S} s'
-                )
-            line = read_line(raw)
-            if line is None or line.request_id != _REPL_REQUEST_ID:
-                continue
-            if line.kind == ERR:
-                raise self._failure(
-                    BoardReportedError,
-                    f'{request!r}: the board answered {raw!r} and has not left its loop',
-                    code=line.words.partition(' ')[0] or None,
-                )
-            if line.kind == OK:
-                break
-        deadline = time.monotonic() + PROMPT_AFTER_REPL_S
-        while not self._unread.endswith(_PROMPT):
-            if not self._take(deadline):
-                raise self._failure(
-                    BoardNoReplyError,
-                    f'{request!r}: answered OK, and no prompt came in {PROMPT_AFTER_REPL_S} s',
-                )
-        self._unread.clear()
+                return
+            if answered_by_a_repl(lines):
+                return
 
     def _firmware_answer(self) -> tuple[str, ...]:
         """Ask ``INFO`` until the restarted firmware answers; its lines.
@@ -454,6 +461,10 @@ class BoardFiles:
         the answer, none, on a board whose firmware did not answer at the
         open and that the session did not change: a backup of a board whose
         ``main.py`` raises reads its files and leaves it as it was.
+
+        Raises:
+            BoardReplyUnreadableError: a line of the 5.0 language in the
+                answer was damaged.
         """
         deadline = time.monotonic() + FIRMWARE_ANSWER_S
         start_up_line_read = False
@@ -472,20 +483,59 @@ class BoardFiles:
                 raise self._failure(
                     BoardReportedError,
                     'after the restart the board is at the MicroPython prompt: no firmware '
-                    'is running',
+                    f'is running; it printed: {self._printed_since_the_restart()}',
                 )
+            self._judge_the_5_0_lines(lines, "the restarted firmware's INFO")
             if any(_info_of_a_5_0_board(line) is not None for line in lines):
                 # Its reply alone: the restart's own print is read in the
                 # same window, and is no line of the 5.0 language.
-                return tuple(line for line in lines if read_line(line.encode('ascii', 'replace')))
+                return tuple(line for line in lines if is_a_line_of_this_language(line))
             if any(INFO_ANSWER_MARK in line for line in lines):
                 if was_read:
                     return tuple(lines)
                 start_up_line_read = True
         raise self._failure(
             BoardNoReplyError,
-            f'after the restart no firmware answered INFO in {FIRMWARE_ANSWER_S} s',
+            f'after the restart no firmware answered INFO in {FIRMWARE_ANSWER_S} s; '
+            f'it printed: {self._printed_since_the_restart()}',
         )
+
+    def _printed_since_the_restart(self) -> str:
+        """What the board printed from its restart's own line on, as text:
+        what its ``main.py`` raised, or printed and never answered after,
+        the words a person reports."""
+        heard = self._heard().decode('utf-8', 'replace')
+        # From the start of the restart's line; a restart line already past
+        # what is kept leaves only what followed it, which is all kept.
+        mark = heard.rfind(_RESTART_MARK)
+        since = heard[heard.rfind('\n', 0, mark) + 1 :] if mark >= 0 else heard
+        return ' / '.join(
+            line.strip() for line in since.splitlines() if line.strip() not in ('', '>>>')
+        )
+
+    def _judge_the_5_0_lines(self, lines: list[str], doing: str) -> None:
+        """Verify the check of each line of the 5.0 language in ``lines``.
+
+        Raises:
+            BoardReplyUnreadableError: one's check does not hold.
+        """
+        for line in lines:
+            if is_a_line_of_this_language(line):
+                self._checked(line.encode('ascii', 'replace'), doing)
+
+    def _checked(self, line: bytes, doing: str) -> bytes:
+        """``line`` without its check (`take_check`), a failure raised as
+        the session's, with what the board last sent logged beside it.
+
+        Raises:
+            BoardReplyUnreadableError: its check does not hold.
+        """
+        try:
+            return take_check(line, doing)
+        except BoardReplyUnreadableError as ex:
+            raise self._failure(
+                BoardReplyUnreadableError, str(ex), in_the_language=ex.in_the_language
+            ) from ex
 
     def _ask_info(self) -> list[str]:
         """Write ``INFO`` as the plain line and return the whole lines read
@@ -501,7 +551,13 @@ class BoardFiles:
 
     def _next_line(self, deadline: float) -> bytes | None:
         """The next whole line, without its ending; None when the deadline
-        passes first, the piece that has come staying held."""
+        passes first, the piece that has come staying held.
+
+        `BoardLink` reads lines by deadline too, on a port it opened at a
+        read timeout of its own. This port's timeout is mpremote's, five
+        seconds, and is never written here, so a read waits for nothing:
+        `_take` polls ``in_waiting``.
+        """
         while True:
             end = self._unread.find(b'\n')
             if end >= 0:
@@ -527,14 +583,17 @@ class BoardFiles:
     # Failures
     # ------------------------------------------------------------------
     def _failure(self, kind: type[HardwareError], words: str, **facts) -> HardwareError:
-        """One of the drivers' errors, carrying what the board last sent,
-        logged to the serial log."""
-        heard = bytes(self._port.heard) if self._port is not None else b''
-        failure = kind(
-            f'{self._label} {self._name}: {words}; the board last sent {heard!r}', **facts
+        """One of the drivers' errors, logged to the serial log with what the
+        board last sent, which its words leave out."""
+        failure = kind(f'{self._label} {self._name}: {words}', **facts)
+        _serial_log.warning(
+            f'FILES {type(failure).__name__}: {failure}; the board last sent {self._heard()!r}'
         )
-        _serial_log.warning(f'FILES {type(failure).__name__}: {failure}')
         return failure
+
+    def _heard(self) -> bytes:
+        """The bytes the board last sent, up to ``HEARD_KEPT``."""
+        return bytes(self._port.heard) if self._port is not None else b''
 
     @contextlib.contextmanager
     def _told(self, doing: str) -> Iterator[None]:
@@ -553,7 +612,10 @@ class BoardFiles:
         try:
             yield
         except HardwareError as ex:
-            _serial_log.warning(f'{self._label} FILES {doing}: {type(ex).__name__}: {ex}')
+            _serial_log.warning(
+                f'{self._label} FILES {doing}: {type(ex).__name__}: {ex}; '
+                f'the board last sent {self._heard()!r}'
+            )
             raise
         except TransportExecError as ex:
             raise self._failure(
@@ -575,20 +637,38 @@ class BoardFiles:
 
 def _info_of_a_5_0_board(text: str) -> dict[str, str] | None:
     """What a 5.0 board's ``OK`` to ``INFO`` states, by key; None for any
-    other line. Such an answer states ``board=``."""
-    line = read_line(text.encode('ascii', 'replace'))
+    other line. Such an answer states ``board=``.
+
+    Raises:
+        BoardReplyUnreadableError: a line of the 5.0 language whose check
+            does not hold; the session raises those where it reads them,
+            so ``opened`` and ``answered`` hold none.
+    """
+    if not is_a_line_of_this_language(text):
+        return None
+    line = read_line(take_check(text.strip().encode('ascii', 'replace'), 'an INFO answer'))
     if line is None or line.kind != OK:
         return None
     stated = key_values(' '.join(word for word in line.words.split() if '=' in word))
     return stated if 'board' in stated else None
 
 
-def firmware_stated(answered: tuple[str, ...]) -> str | None:
-    """The firmware an ``INFO`` answer names: a 5.0 board's ``fw=`` as it is,
-    else the version the field and 3.0 firmwares state, else their date."""
+def stated_by_a_5_0_board(answered: tuple[str, ...]) -> dict[str, str] | None:
+    """What a 5.0 board's ``INFO`` answer states of it, by key (``board``,
+    ``build``, ``uid`` among them); None for the answer of any other
+    firmware, and for none."""
     for text in answered:
         stated = _info_of_a_5_0_board(text)
         if stated is not None:
-            return stated.get('fw')
+            return stated
+    return None
+
+
+def firmware_stated(answered: tuple[str, ...]) -> str | None:
+    """The firmware an ``INFO`` answer names: a 5.0 board's ``fw=`` as it is,
+    else the version the field and 3.0 firmwares state, else their date."""
+    stated = stated_by_a_5_0_board(answered)
+    if stated is not None:
+        return stated.get('fw')
     version, date = version_and_date_stated('\n'.join(answered))
     return version or date

@@ -10,10 +10,19 @@
 #
 # SPI is the board's chips: the model module and the chip-select wiring the
 # board's settings (`sim_board.json`, in the working directory the port
-# gives the child) name. The model is built on the first transfer, and each
+# gives the child) name. The model is built on the first transfer, handed
+# the clock and a reader of the pins (an LED channel's current depends on
+# its enable pin), and each
 # transfer goes, as sent, to the chip whose select pin the firmware holds
 # low; the chip frames it. So one stub serves every board: GP1 is the XY
 # TMC5072 on the motor board and the DAC on the LED board.
+#
+# The bus's clock (`_bus_us`) is the firmware's sleeps (the `time` stub's
+# `slept_us`) and every transfer's wire time at the baudrate its bus was
+# built with, never the host's time: a chip that times its own delays (the
+# DAC's reset) reads the same on every host. A transfer's wire time is
+# counted before the chip takes it, so the chip reads the time its select
+# rose.
 #
 # The control channel. The firmware blocks in stdin's readline() while idle,
 # so this code runs only inside the firmware's own SPI transfers:
@@ -106,7 +115,7 @@ class PWM:
 
 class Timer:
     # Timer callbacks never fire: the firmware uses them only for LEDs and the
-    # fan tachometer, which nothing reads back over the port.
+    # fan tachometer, so the simulated board's FAN always states rpm=0.
     PERIODIC = 1
     ONE_SHOT = 0
 
@@ -174,18 +183,29 @@ def _the_board():
         with open('sim_board.json', encoding='utf-8') as f:
             sim = json.load(f)
         model = __import__(sim['model'])
-        _board = model.build(sim, time.ticks_us, time.ticks_diff)
+        _board = model.build(sim, time.ticks_us, time.ticks_diff, _pin_value, _bus_us)
         _oracle = bool(sim['oracle'])
         _chip_select = tuple((pin, name) for pin, name in sim['chip_select'])
     return _board
+
+
+# The rp2 port's SPI baudrate when none is given.
+_DEFAULT_BAUDRATE = 1_000_000
+
+# The wire time of every transfer so far, in microseconds.
+_wire_us = 0.0
+
+
+def _bus_us() -> float:
+    return time.slept_us() + _wire_us
 
 
 class SPI:
     MSB = 0
     LSB = 1
 
-    def __init__(self, *a: object, **k: object) -> None:
-        pass
+    def __init__(self, id: int, baudrate: int = _DEFAULT_BAUDRATE, *a: object, **k: object) -> None:
+        self._baudrate = baudrate
 
     def _datagram(self, buf: bytes) -> bytes:
         board = _the_board()
@@ -198,6 +218,8 @@ class SPI:
                 f'an SPI transfer with no chip selected; the board wires {_chip_select}'
             )
         _read_faults(board)
+        global _wire_us
+        _wire_us += len(buf) * 8 * 1_000_000 / self._baudrate
         out = board.datagram(chip, bytes(buf))
         if _oracle:
             written = board.written(chip, bytes(buf))
