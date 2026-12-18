@@ -225,6 +225,9 @@ _a2A3536_31umBAS = CameraProfile(
 # sensor specs; matched by the 'U3-34Lx' substring in _PROFILES below.
 _U3_34L0XCP_M = CameraProfile(
     model_name='U3-34L0XCP-M',
+    # Measured on an XLS body; every U3-34Lx body reads it, the sensor and
+    # its readout being the family's.
+    timing_model='U3-34LxXLS-M',
     sensor='Sony IMX676-AAMR1-C',
     sensor_pitch_um=2.0,
     shutter='rolling',
