@@ -94,7 +94,10 @@ git add "$VERSION_FILE"
 # deleted even when the same commit keeps the refusal a few lines away
 # (triage, 2026-10-14). A `--amend` inside a message widens the read to the
 # whole commit, which is harmless; a root commit has no parent and keeps
-# HEAD.
+# HEAD. An amend of a merge commit is not judged, as the merge is not:
+# against its first parent it is the whole merged branch, more than the
+# judge reads, and its own change is read at the push as a merge's
+# resolution is.
 _JUDGE_STAGE = """if [ -n "${COMMIT_JUDGE:-}" ]; then
     if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
         echo "pre-commit: merge commit, not judged by the no-quick-fix judge (Eric, 2026-10-03)" >&2
@@ -102,8 +105,12 @@ _JUDGE_STAGE = """if [ -n "${COMMIT_JUDGE:-}" ]; then
         JUDGE_BASE=HEAD
         case " $(ps -o command= -p "$PPID" 2>/dev/null) " in
             *" --amend "*)
-                if git rev-parse -q --verify 'HEAD^' >/dev/null 2>&1; then JUDGE_BASE='HEAD^'; fi ;;
+                if git rev-parse -q --verify 'HEAD^2' >/dev/null 2>&1; then JUDGE_BASE=''
+                elif git rev-parse -q --verify 'HEAD^' >/dev/null 2>&1; then JUDGE_BASE='HEAD^'; fi ;;
         esac
+        if [ -z "$JUDGE_BASE" ]; then
+            echo "pre-commit: amend of a merge commit, not judged by the no-quick-fix judge, as the merge is not" >&2
+        else
         (
             set -o pipefail
             unset GIT_DIFF_OPTS
@@ -111,6 +118,7 @@ _JUDGE_STAGE = """if [ -n "${COMMIT_JUDGE:-}" ]; then
                 diff --cached --color=always --color-moved=blocks --no-ext-diff --text --no-textconv -M --src-prefix=a/ --dst-prefix=b/ -U3 -W "$JUDGE_BASE" -- '*.py' \\
                 | "$COMMIT_JUDGE" --repo "$REPO_ROOT"
         ) || exit 1
+        fi
     fi
 fi
 """
