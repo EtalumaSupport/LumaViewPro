@@ -62,7 +62,10 @@ def test_ctrl_wheel_focuses_a_right_click_centers_and_neither_moves_while_locked
     (view_w, view_h), (image_w, image_h) = free['view'], free['image']
     shown_w = min(view_w, view_h * image_w / image_h)
     x_fraction = 0.5 + (round(view_w * 0.75) - view_w / 2) / shown_w
-    [(name, fractions)] = free['records']
+    # Each settled notch is recorded once, as the jog it sends, the notch away up.
+    focus_up, focus_down, (name, fractions) = free['records']
+    assert [focus_up[0], focus_down[0]] == ['SCROLL_FOCUS', 'SCROLL_FOCUS']
+    assert focus_up[1].startswith('+') and focus_down[1].startswith('-')
     assert name == 'SCOPE_CLICK_TO_CENTER'
     shown_x, shown_y = (float(part.split('=')[1]) for part in fractions.split())
     assert shown_x == pytest.approx(x_fraction, abs=0.005) and shown_y == pytest.approx(
@@ -73,7 +76,9 @@ def test_ctrl_wheel_focuses_a_right_click_centers_and_neither_moves_while_locked
     assert locked['z'][1] == pytest.approx(locked['z'][0], abs=0.01)
     assert locked['z'][2] == pytest.approx(locked['z'][0], abs=0.01)
     assert locked['xy_after'] == pytest.approx(locked['xy_before'], abs=0.01)
-    assert locked['records'] == [
+    # A locked person's notch is still their press, recorded; the move it asks is not sent.
+    assert [record[0] for record in locked['records'][:2]] == ['SCROLL_FOCUS', 'SCROLL_FOCUS']
+    assert locked['records'][2:] == [
         ['SCOPE_CLICK_TO_CENTER', 'unavailable: no XY stage or controls locked']
     ]
     assert report['outcomes'] == []

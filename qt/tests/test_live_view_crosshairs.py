@@ -65,3 +65,9 @@ def test_the_crosshairs_are_two_lines_and_four_rings_that_zoom_with_the_image(re
     assert zoomed['rings_at'] == pytest.approx(expected[: len(zoomed['rings_at'])], abs=2.0)
     assert len(zoomed['rings_at']) >= 3
     assert report['outcomes'] == []
+
+
+def test_drawing_them_writes_no_record_of_its_own(report):
+    """A click on the Crosshairs box is recorded once, by the box
+    (``settings_panel_in_process``); the live view drawing them adds none."""
+    assert report['toggles'] == []

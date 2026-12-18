@@ -137,7 +137,7 @@ def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_on
     """
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+    from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QPushButton, QWidget
 
     from _lumascope.modules import gui_logger
     from _lumascope.modules.exceptions import (
@@ -153,6 +153,11 @@ def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_on
     monkeypatch.setattr(gui_logger, 'dialog', lambda title, body: records.append(('open', title)))
     monkeypatch.setattr(
         gui_logger, 'dialog_closed', lambda title: records.append(('closed', title))
+    )
+    monkeypatch.setattr(
+        gui_logger,
+        'popup_response',
+        lambda title, response: records.append((response, title)),
     )
     pressed: list[str] = []
     window = QWidget()
@@ -210,7 +215,7 @@ def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_on
         QTest.mouseClick(stop, Qt.MouseButton.LeftButton)
         assert pressed == ['Capture', 'STOP']
         assert warning.isVisible()
-        warning.close()
+        QTest.mouseClick(warning.button(QMessageBox.StandardButton.Ok), Qt.MouseButton.LeftButton)
         pump_until(lambda: not shown())
         assert modality.held_by() is None
         QTest.mouseClick(other, Qt.MouseButton.LeftButton)
@@ -218,8 +223,10 @@ def test_a_notice_the_api_says_interrupts_holds_the_window_with_stop_live_and_on
 
         assert records == [
             ('open', 'Caution: Exposure at the Maximum'),
+            ('CLOSE', 'Caution: Exposure at the Maximum'),
             ('closed', 'Caution: Exposure at the Maximum'),
             ('open', 'Warning: Duplicate Filenames in Protocol'),
+            ('OK', 'Warning: Duplicate Filenames in Protocol'),
             ('closed', 'Warning: Duplicate Filenames in Protocol'),
         ]
     finally:
@@ -330,10 +337,19 @@ def test_a_box_the_person_closed_is_not_reopened_by_an_older_outcome_of_its_oper
         ScopeSession.set_ui_dispatcher(None)
 
 
-def test_a_caution_line_is_newest_on_top_and_replaced_by_a_newer_outcome_of_its_operation(window):
+def test_a_caution_line_is_newest_on_top_and_replaced_by_a_newer_outcome_of_its_operation(
+    window, monkeypatch
+):
     """Two cautions are two lines, the newer on top; a newer caution of the first's operation
-    replaces its line in place of adding one, as a newer outcome replaces a box."""
+    replaces its line in place of adding one, as a newer outcome replaces a box. The
+    replacement is no person's response, so it records none."""
+    from _lumascope.modules import gui_logger
     from _lumascope.modules.exceptions import ExposureAtMaximumNotice
+
+    responses: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        gui_logger, 'popup_response', lambda title, response: responses.append((response, title))
+    )
 
     app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     install_ui_dispatcher()
@@ -372,6 +388,7 @@ def test_a_caution_line_is_newest_on_top_and_replaced_by_a_newer_outcome_of_its_
         pump_until(lambda: ceilings() == ['300', '200'])
         assert ceilings() == ['300', '200']
         assert modality.held_by() is None
+        assert responses == []
     finally:
         for line in presenter.open_boxes:
             line.close()

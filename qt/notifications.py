@@ -114,6 +114,10 @@ class OutcomePresenter:
             box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             modality.hold(box, stays_on_top=True)
             box.setStandardButtons(QMessageBox.StandardButton.Ok)
+            # The person's OK (or Escape, which presses it) from the button
+            # itself: a replacement closes the box without it, so the
+            # record tells a person's dismissal from a newer outcome's.
+            box.buttonClicked.connect(lambda _button: gui_logger.popup_response(heading, 'OK'))
             box.show()
         else:
             box = self._strip.add(heading, n.detail)

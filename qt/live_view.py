@@ -474,8 +474,8 @@ class LiveView(QOpenGLWidget):
         self.update()
 
     def set_crosshairs(self, shown: bool) -> None:
+        """Draw the crosshairs or not; the person's click is recorded by the control that asked."""
         self._crosshair = shown
-        gui_logger.toggle('LIVE_VIEW_CROSSHAIRS', shown)
         self.update()
 
     def set_contrast_stretch(self, on: bool) -> None:
@@ -942,6 +942,9 @@ class LiveView(QOpenGLWidget):
         if pending is None:
             return
         steps, coarse = pending
+        # Recorded where the settled wheel becomes a request, once per jog
+        # sent, so a Z move in the log has the gesture that asked for it.
+        gui_logger.button('SCROLL_FOCUS', f'{steps:+.2f} steps, {"coarse" if coarse else "fine"}')
         gestures.jog(self._session, 'Z', steps, coarse)
 
     def _fraction_at(self, point: QPointF) -> tuple[float, float] | None:

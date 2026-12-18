@@ -120,7 +120,10 @@ class AdvancedSettingsDialog(QDialog):
         body.addWidget(self._protocol_box)
         layout.addWidget(self._body)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(self.close)
+        buttons.rejected.connect(self.reject)
+        # Every way the dialog ends (its Close, Escape, the window's close)
+        # emits finished once; closeEvent misses Escape and reject.
+        self.finished.connect(self._finished)
         layout.addWidget(buttons)
 
     # ---- building ----
@@ -268,21 +271,12 @@ class AdvancedSettingsDialog(QDialog):
         self.redraw()
         super().showEvent(event)
 
-    def closeEvent(self, event) -> None:
-        self._stop_hearing()
-        gui_logger.dialog_closed('Advanced Settings')
-        super().closeEvent(event)
-
-    def close_dialog(self) -> None:
-        """Close for good, at the window's close: stop hearing the session."""
-        self._stop_hearing()
-        self.close()
-
-    def _stop_hearing(self) -> None:
+    def _finished(self, _result: int) -> None:
         if self._hearing:
             self._hearing = False
             self.session.remove_settings_listener(self._settings_changed)
             self.session.remove_status_listener(self._status_edge)
+        gui_logger.dialog_closed('Advanced Settings')
 
     def _settings_changed(self, changed: SettingsChanged) -> None:
         ScopeSession.post_state_to_ui((self, 'redraw'), lambda: self.redraw())

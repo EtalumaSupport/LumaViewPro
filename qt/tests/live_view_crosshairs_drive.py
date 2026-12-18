@@ -97,7 +97,17 @@ def main() -> None:
             }
 
         report['off'] = state()
-        live_view.set_crosshairs(True)
+        from _lumascope.modules import gui_logger
+
+        # The interaction records the live view writes as it is told to draw
+        # them: none, since the click that asked is recorded by its control.
+        report['toggles'] = []
+        real_toggle = gui_logger.toggle
+        gui_logger.toggle = lambda name, value: report['toggles'].append(name)
+        try:
+            live_view.set_crosshairs(True)
+        finally:
+            gui_logger.toggle = real_toggle
         report['on'] = state()
         live_view.zoom_step(True)
         report['zoom'] = live_view.zoom

@@ -8,7 +8,8 @@ window behind it takes every press. It stays until the person closes it or
 a newer outcome of its operation replaces it (``qt.notifications``). A
 line answers ``close()`` and emits ``finished`` once, as a box does, so the
 presenter keeps one rule for a line and a box; its opening is recorded as a
-dialog's (``qt.dialog_records.record_shown``), its close by the presenter.
+dialog's (``qt.dialog_records.record_shown``), its close by the presenter,
+and the person's Close by the line's button.
 
 The canvas places the strip across the image between the side panels and
 under a banner over the image's top (``qt.main_window.Canvas``); the strip
@@ -21,6 +22,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from _lumascope.modules import gui_logger
 from qt.dialog_records import record_shown
 from qt.style import KIVY_LAYOUT_PX, MESSAGE_GROUND, MESSAGE_OUTLINE, MESSAGE_RADIUS_PX
 
@@ -62,7 +64,7 @@ class NoticeLine(QFrame):
         body.setWordWrap(True)
         row.addWidget(body, 1)
         self.close_button = QPushButton('Close')
-        self.close_button.clicked.connect(lambda checked=False: self.close())
+        self.close_button.clicked.connect(lambda checked=False: self._close_pressed())
         row.addWidget(self.close_button)
 
     def heading(self) -> str:
@@ -70,6 +72,12 @@ class NoticeLine(QFrame):
 
     def words(self) -> str:
         return self._words
+
+    def _close_pressed(self) -> None:
+        # Recorded from the button, not from close(), which a newer outcome
+        # replacing the line also calls: only the person's Close is a response.
+        gui_logger.popup_response(self._heading, 'CLOSE')
+        self.close()
 
     def close(self) -> bool:
         """Take the line out of the strip and say so once (``finished``); the person's Close and a replacement alike."""

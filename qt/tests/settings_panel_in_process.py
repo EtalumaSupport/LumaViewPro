@@ -165,9 +165,18 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
         _pump_until(app, lambda: session.scope.camera.frame_size.width == 400)
         _pump_until(app, lambda: panel._frame_width.text() == '400')
 
-        # The crosshair is the live view's own preference.
-        panel._crosshairs.click()
+        # The crosshair is the live view's own preference, the click recorded once.
+        from _lumascope.modules import gui_logger
+
+        toggles: list[tuple[str, bool]] = []
+        real_toggle = gui_logger.toggle
+        gui_logger.toggle = lambda name, value: toggles.append((name, value))
+        try:
+            panel._crosshairs.click()
+        finally:
+            gui_logger.toggle = real_toggle
         assert live_view.crosshairs == [True]
+        assert toggles == [('CROSSHAIRS', True)]
 
         # Advanced Settings: a typed time limit outside the store's range is
         # refused and reported, and the box goes back to the stored limit.
@@ -658,6 +667,33 @@ def test_advanced_settings_closed_maximized_opens_again_fitted_to_its_rows(sessi
         panel._advanced.close()
         panel.close_panel()
         window.close()
+
+
+def test_advanced_settings_closed_by_escape_records_one_close(session, monkeypatch):
+    """Escape ends the dialog as its Close does, its close recorded once; the
+    window's close after it, the dialog already closed, records no second."""
+    app, session = session
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from _lumascope.modules import gui_logger
+
+    closes: list[str] = []
+    monkeypatch.setattr(gui_logger, 'dialog_closed', lambda title: closes.append(title))
+    panel, window = _panel(session, _LiveViewStandIn())
+    try:
+        panel.open_advanced_settings()
+        dialog = panel._advanced
+        _pump_until(app, lambda: dialog.isVisible())
+
+        QTest.keyClick(dialog, Qt.Key.Key_Escape)
+        app.processEvents()
+        assert not dialog.isVisible()
+        assert closes == ['Advanced Settings']
+    finally:
+        panel.close_panel()
+        window.close()
+    assert closes == ['Advanced Settings']
 
 
 def test_the_scale_bar_is_under_display_before_the_crosshairs(session):

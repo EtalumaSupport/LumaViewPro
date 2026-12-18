@@ -638,7 +638,7 @@ class MicroscopeSettingsPanel(Panel):
         self.session.remove_status_listener(self._status_edge)
         self.session.scope.runtime_state.remove_optics_listener(self._optics_changed)
         if self._advanced is not None:
-            self._advanced.close_dialog()
+            self._advanced.close()
         self._support.close_boxes()
         if self._app_menu is not None:
             # Off the bar, so a Cmd+, during the close opens nothing over a closing session.
