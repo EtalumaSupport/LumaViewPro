@@ -2659,23 +2659,32 @@ class IDSCamera(Camera):
             CameraReadFailedError: The camera did not answer the read, a
                 timeout included. The camera is kept.
         """
-        if not self.active:
-            return 1
-
-        try:
-            vert_bin = self._node('BinningVertical').Value()
-            horiz_bin = self._node('BinningHorizontal').Value()
-        except ids_peak.Exception as e:
-            raise CameraReadFailedError(
-                f'The camera did not answer a read of BinningVertical/BinningHorizontal: {e}'
-            ) from e
-
+        vert_bin, horiz_bin = self._binning_axes()
         if horiz_bin != vert_bin:
             _cam_log.error(
                 f'[CAM Class ] Binning mismatch detected between horizontal ({horiz_bin}) and vertical ({vert_bin})'
             )
 
         return vert_bin
+
+    def _binning_axes(self) -> tuple[int, int]:
+        """The vertical and horizontal binning factors; ``(1, 1)`` when not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
+        """
+        if not self.active:
+            return (1, 1)
+        try:
+            return (
+                self._node('BinningVertical').Value(),
+                self._node('BinningHorizontal').Value(),
+            )
+        except ids_peak.Exception as e:
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of BinningVertical/BinningHorizontal: {e}'
+            ) from e
 
     # grab() and grab_new_capture() inherited from Camera base class
 

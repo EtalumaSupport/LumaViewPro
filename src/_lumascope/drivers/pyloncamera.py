@@ -2486,20 +2486,7 @@ class PylonCamera(Camera):
             CameraReadFailedError: The camera did not answer the read, a
                 timeout included. The camera is kept.
         """
-        if not self.active:
-            return 1
-
-        try:
-            vert_bin = self._node('BinningVertical').GetValue()
-            horiz_bin = self._node('BinningHorizontal').GetValue()
-        except genicam.GenericException as e:
-            # Intentionally NO disconnect teardown (latching device-removed on
-            # a transient node read killed the stream); removal is owned by
-            # the SDK removal callback + the grab loop's definitive paths.
-            raise CameraReadFailedError(
-                f'The camera did not answer a read of BinningVertical/BinningHorizontal: {e}'
-            ) from e
-
+        vert_bin, horiz_bin = self._binning_axes()
         if horiz_bin != vert_bin:
             _cam_log.warning(
                 '[CAM Class ] Binning mismatch detected between '
@@ -2507,6 +2494,28 @@ class PylonCamera(Camera):
             )
 
         return vert_bin
+
+    def _binning_axes(self) -> tuple[int, int]:
+        """The vertical and horizontal binning factors; ``(1, 1)`` when not connected.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read, a
+                timeout included. The camera is kept.
+        """
+        if not self.active:
+            return (1, 1)
+        try:
+            return (
+                self._node('BinningVertical').GetValue(),
+                self._node('BinningHorizontal').GetValue(),
+            )
+        except genicam.GenericException as e:
+            # Intentionally NO disconnect teardown (latching device-removed on
+            # a transient node read killed the stream); removal is owned by
+            # the SDK removal callback + the grab loop's definitive paths.
+            raise CameraReadFailedError(
+                f'The camera did not answer a read of BinningVertical/BinningHorizontal: {e}'
+            ) from e
 
     def set_conversion_gain_mode(self, mode: str) -> None:
         """Set the sensor conversion gain mode.

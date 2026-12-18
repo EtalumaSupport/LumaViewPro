@@ -2022,7 +2022,8 @@ class Camera(ABC):
 
         A change of binning resizes the frames the camera makes, so the
         window set before it no longer fits them: frames are stored as they
-        arrive until a frame size is set at the new binning.
+        arrive until a frame size is set at the new binning. The factor
+        both axes already hold writes nothing.
 
         Args:
             size: Binning factor (1, 2, 4, ...).
@@ -2035,7 +2036,13 @@ class Camera(ABC):
             did not answer it raises ``CameraNoAnswerError``); frames are
             then stored as they arrive until a frame size is set.
         """
-        before = self.get_binning_size()
+        if self._binning_axes() == (size, size):
+            # A binning write may move the window (IDS zeroes its centring
+            # offsets), and a frame whose size did not change is not written
+            # again to re-centre it: the frame would be of another part of
+            # the sensor, saved with no error. Both axes: one left at another
+            # factor by a write refused between them is written again.
+            return
         try:
             self._set_hardware_binning(size)
         except CameraReadFailedError:
@@ -2046,8 +2053,19 @@ class Camera(ABC):
             # each, so the window set before is not known to fit its frames.
             self._set_frame_window(None)
             raise
-        if size != before:
-            self._set_frame_window(None)
+        self._set_frame_window(None)
+
+    def _binning_axes(self) -> tuple[int, int]:
+        """The vertical and horizontal binning factors the camera holds, read once.
+
+        A camera that bins both axes as one answers its one factor twice; a
+        driver whose camera writes the axes apart reads each.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer the read.
+        """
+        size = self.get_binning_size()
+        return (size, size)
 
     @abstractmethod
     def _set_hardware_binning(self, size: int) -> None:
