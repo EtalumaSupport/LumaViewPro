@@ -44,7 +44,7 @@ def _arguments(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument(
         '--frames-off',
         action='store_true',
-        help='a diagnosis: the Qt live view hears no frames once started',
+        help='a diagnosis: the Qt live view frozen once started, drawing no frame',
     )
     return parser.parse_args(own), host
 

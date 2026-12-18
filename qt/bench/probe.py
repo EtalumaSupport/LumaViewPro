@@ -323,10 +323,10 @@ class Probe:
         self._notes['display'] = 'qt LiveView (QOpenGLWidget), swap = frameSwapped'
         if self.frames_off:
             # A diagnosis, not a GUI condition: the window stays up and the
-            # camera keeps delivering, but the live view is told no frames,
-            # so nothing is uploaded or painted. Its listening flag stays
-            # set, so its camera follow does not add the listener again.
-            session.scope.imaging.remove_frame_listener(display._on_frame)
+            # camera keeps delivering, but the live view is frozen, as the
+            # person's Freeze, so it keeps each frame it hears and uploads
+            # and paints none.
+            display.set_frozen(True)
             self._notes['live_view_frames'] = 'off'
         if self.maximize:
             # The Kivy window opens full screen; a maximized Qt window draws

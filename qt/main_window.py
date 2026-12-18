@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 from _lumascope.lib.build_files import build_file
 from _lumascope.modules import gui_logger
 from _lumascope.modules.coord_transformations import PlateLocation
+from _lumascope.modules.scope_parts import Board
 
 from qt.control_banner import ControlBanner
 from qt.homing_banner import HomingBanner
@@ -540,7 +541,7 @@ class MainWindow(QMainWindow):
         text = f'Camera: {camera} | Display: {stats.display_fps:.1f} fps'
         if stats.arrival_to_swap_ms is not None:
             text += f' | Latency: {stats.arrival_to_swap_ms[0]:.1f} ms'
-        if not live_view.listening:
+        if Board.CAMERA in session.scope.unconnected_parts:
             text += ' | No camera'
         fraction = live_view.cursor_fraction
         if self._pixel is not None and fraction is not None:

@@ -278,7 +278,6 @@ class LiveView(QOpenGLWidget):
         self._latest_heard_ns = 0
         self._repaint_asked = False
         self._frames_heard = 0
-        self._listening = False
 
         # The UI thread's own state.
         self._held: _Held | None = None
@@ -362,31 +361,24 @@ class LiveView(QOpenGLWidget):
     def follow_camera(self) -> None:
         """Listen to the camera while it is connected; called at start and by the window's readout tick.
 
-        A camera that is absent at bring-up, or that went away, is listened
-        to again once the scope says it is connected.
+        Whether the view is listening is the API's alone: the add is
+        idempotent and the remove a no-op for a listener not added, so each
+        tick asks again. A camera absent at bring-up or gone away, and a
+        listener the API removed for raising or overrunning its budget, are
+        listened to again at the next tick the camera is connected.
         """
-        connected = Board.CAMERA not in self._scope.unconnected_parts
-        if connected and not self._listening:
+        if Board.CAMERA not in self._scope.unconnected_parts:
             self._scope.imaging.add_frame_listener(self._on_frame, name='qt live view')
-            self._listening = True
             gui_logger.display('LIVE_VIEW', 'live')
-        elif not connected and self._listening:
+        else:
             self._scope.imaging.remove_frame_listener(self._on_frame)
-            self._listening = False
             gui_logger.display('LIVE_VIEW', 'camera disconnected')
-
-    @property
-    def listening(self) -> bool:
-        """Whether the view is subscribed to the camera's frames."""
-        return self._listening
 
     def stop(self) -> None:
         """Unsubscribe from the camera and the session; before the session's shutdown."""
         self._session.remove_shown_channel_listener(self._shown_channel_moved)
         self._session.remove_settings_listener(self._settings_changed)
-        if self._listening:
-            self._scope.imaging.remove_frame_listener(self._on_frame)
-            self._listening = False
+        self._scope.imaging.remove_frame_listener(self._on_frame)
 
     def release_gl(self) -> None:
         """Free the texture and buffers while the view's context still exists, made current to free them.

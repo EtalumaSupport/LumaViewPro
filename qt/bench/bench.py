@@ -10,8 +10,8 @@ from the checkout's root. The conditions:
   draws every frame the camera delivers (it reads no display cap).
 - ``qtsmall``: the Qt window at the size it opens at.
 - ``qtnoframes``: a diagnosis, not a GUI condition: the maximized Qt window
-  with its live view told no frames, so the window's cost without the
-  per-frame upload and paint shows.
+  with its live view frozen, so the window's cost without the per-frame
+  upload and paint shows.
 - ``kivy30``: the Kivy window at the shipped display cap, ``live_view_fps`` 30.
 - ``kivymax``: the Kivy window uncapped, ``live_view_fps`` 0 (Max).
 - ``headless``: the same session with no window, the floor both GUIs add to.

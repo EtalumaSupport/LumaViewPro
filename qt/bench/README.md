@@ -19,7 +19,8 @@ Conditions: `qt` (the Qt window maximized, about the Kivy window's area),
 `qtsmall` (the Qt window at its opening size), `kivy30` (Kivy at the shipped
 `live_view_fps` 30), `kivymax` (Kivy at `live_view_fps` 0, Max), `headless`
 (the same session, no window), `bare` (the probe alone, `--bare`), and the
-diagnosis `qtnoframes` (the Qt window up, its live view told no frames).
+diagnosis `qtnoframes` (the Qt window up, its live view frozen: no frame uploaded
+or painted).
 
 Each run: the host brings the scope up and runs the startup motion; the
 shown channel (BF) is lit by the window's own button (Kivy: the walk presses
