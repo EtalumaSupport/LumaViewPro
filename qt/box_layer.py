@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -109,7 +109,14 @@ def _head(box: QWidget) -> None:
 
 
 class BoxLayer(QWidget):
-    """A window's layer of held boxes; ``qt.modality`` gives it each box and reads their order from it."""
+    """A window's layer of held boxes; ``qt.modality`` gives it each box and reads their order from it.
+
+    ``holding_changed`` is emitted as the layer starts and stops holding the
+    window (``holds``): a control the window's input never reaches (the
+    macOS application menu) is greyed by it.
+    """
+
+    holding_changed = Signal()
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -118,6 +125,21 @@ class BoxLayer(QWidget):
         self.setGeometry(parent.rect())
         parent.installEventFilter(self)
         self.hide()
+
+    def holds(self) -> bool:
+        """Whether a box holds the window: the layer is shown from the first box it holds to the last.
+
+        Its own hidden state, not its visibility, so a minimised window is still held.
+        """
+        return not self.isHidden()
+
+    def setVisible(self, visible: bool) -> None:
+        # Where its hidden state changes, shown or hidden, whether or not
+        # the window is on the screen to send a show or hide event.
+        held = self.holds()
+        super().setVisible(visible)
+        if self.holds() != held:
+            self.holding_changed.emit()
 
     def boxes(self) -> list[QWidget]:
         """The boxes it holds, bottom first, as Qt stacks and draws them."""

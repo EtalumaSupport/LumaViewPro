@@ -683,12 +683,17 @@ def test_the_scale_bar_is_under_display_before_the_crosshairs(session):
 
 
 @pytest.mark.skipif(sys.platform != 'darwin', reason='the application menu is macOS only')
-def test_settings_in_the_macos_application_menu_is_greyed_while_the_controls_are_locked(session):
-    """Settings... is the Advanced Settings button's second entry, greyed as the button is during a recording, and leaves the bar with the panel.
+def test_the_macos_application_menu_is_greyed_while_a_box_holds_and_settings_while_the_controls_are_locked(
+    session,
+):
+    """Settings... is the Advanced Settings button's second entry, greyed as the button is during a recording; both entries grey while a box holds the window; they leave the bar with the panel.
 
     A recording locks the controls (``controls_locked``), so
     Settings... (Cmd+,) and the button grey together and come back together;
-    About stays live. A closed panel leaves no entry in the bar.
+    About stays live. A box held over the window greys Settings... and
+    About both, since the menu reaches them without the window's input,
+    which the box keeps; once it closes both come back. A closed panel
+    leaves no entry in the bar.
     """
     app, session = session
     import concurrent.futures
@@ -707,6 +712,16 @@ def test_settings_in_the_macos_application_menu_is_greyed_while_the_controls_are
         }
         settings = entries[QAction.MenuRole.ApplicationSpecificRole]
         about = entries[QAction.MenuRole.AboutRole]
+        assert settings.isEnabled() and about.isEnabled()
+
+        from qt import questions
+
+        box = questions.ask(window, 'Held', 'A box over the window.', 'OK', 'Cancel', lambda: None)
+        app.processEvents()
+        assert not settings.isEnabled()
+        assert not about.isEnabled()
+        box.reject()
+        app.processEvents()
         assert settings.isEnabled() and about.isEnabled()
 
         # The start waits on the encoder and the disk, off the UI thread as the Record button sends it.

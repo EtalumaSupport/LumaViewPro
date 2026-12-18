@@ -52,6 +52,7 @@ from _lumascope.modules.settings_paths import JPG_QUALITY_RANGE
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.scope_parts import Board
 from qt.armed_slider import ArmedSlider
+from qt.box_layer import BoxLayer
 from qt.panels import Panel, PanelContext, show_kept_dialog
 from qt.panels.settings_controls import (
     LIVE_IMAGE_FORMAT,
@@ -192,6 +193,7 @@ class MicroscopeSettingsPanel(Panel):
         # The macOS application menu's entries, added once the panel is in its window.
         self._app_menu: QMenu | None = None
         self._settings_action: QAction | None = None
+        self._about_action: QAction | None = None
 
         outer = QVBoxLayout(self)
         self._settings_box = QWidget()
@@ -504,8 +506,7 @@ class MicroscopeSettingsPanel(Panel):
         lock = session.controls_lock
         self._settings_box.setEnabled(not lock.controls_locked)
         self._advanced_button.setEnabled(not lock.controls_locked)
-        if self._settings_action is not None:
-            self._settings_action.setEnabled(not lock.controls_locked)
+        self._show_application_menu()
 
         identity = scope.channel_identity
         next_start = session.model_at_next_start
@@ -615,6 +616,22 @@ class MicroscopeSettingsPanel(Panel):
         about.triggered.connect(self._support.about)
         self._app_menu = menu
         self._settings_action = settings
+        self._about_action = about
+        window.findChild(BoxLayer).holding_changed.connect(self._show_application_menu)
+
+    def _show_application_menu(self) -> None:
+        """Grey the application menu's entries while a box holds the window, and Settings... under the controls lock.
+
+        The menu reaches its actions without the window's input, which a held
+        box keeps (``qt.modality``): greyed, as a Mac app greys its menu
+        under an alert, neither opens a window in front of the box.
+        """
+        if self._app_menu is None:
+            return
+        held = self.window().findChild(BoxLayer).holds()
+        locked = self.session.controls_lock.controls_locked
+        self._settings_action.setEnabled(not held and not locked)
+        self._about_action.setEnabled(not held)
 
     def close_panel(self) -> None:
         self.session.remove_settings_listener(self._settings_changed)
@@ -630,3 +647,4 @@ class MicroscopeSettingsPanel(Panel):
             )
             self._app_menu = None
             self._settings_action = None
+            self._about_action = None

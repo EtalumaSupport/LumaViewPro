@@ -204,11 +204,15 @@ def main() -> None:
             session.assign_turret_objective(other_slot, other_objective)
             from PySide6.QtWidgets import QMainWindow
 
+            from qt import modality
+
             settings_panel = MicroscopeSettingsPanel(context)
             # Started in a main window, as the window starts it: its start
             # puts Settings... into that window's application menu.
             settings_window = QMainWindow()
             settings_window.setCentralWidget(settings_panel)
+            # It greys that menu while a box holds the window, as the main window holds them.
+            modality.box_layer(settings_window)
             settings_panel.started()
             settle()
             fov_before = settings_panel._fov.text()
