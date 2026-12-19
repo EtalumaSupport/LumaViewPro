@@ -398,17 +398,9 @@ class SimulatedMotorBoard:
         """The EL-0940 has no interlock inputs, so its stand-in has none open."""
         return frozenset()
 
-    def supports_motor_stop(self) -> bool:
-        """Sim firmware supports every command family."""
-        return True
-
     def supports_stopping_a_home(self) -> bool:
         """As ``MotorBoard``: a home holds the exchange the STOP needs."""
         return False
-
-    def supports_diagnostics(self) -> bool:
-        """Sim firmware supports every command family."""
-        return True
 
     def _close_driver(self):
         self.driver = None
@@ -830,24 +822,6 @@ class SimulatedMotorBoard:
     # ------------------------------------------------------------------
     # Informational
     # ------------------------------------------------------------------
-    def infomation(self) -> None:
-        """Send INFO; logs response via exchange_command (typo preserved for API parity)."""
-        self.exchange_command('INFO')
-
-    def fullinfo(self) -> dict:
-        """Send FULLINFO and return the parsed model + serial-number dict.
-
-        Returns:
-            dict: ``{'model': str, 'serial_number': str}``.
-        """
-        info = self.exchange_command('FULLINFO')
-        info_parts = info.split()
-        model = info_parts[info_parts.index('Model:') + 1]
-        if model.endswith('T'):
-            self._has_turret = True
-        serial_number = info_parts[info_parts.index('Serial:') + 1]
-        return {'model': model, 'serial_number': serial_number}
-
     def get_microscope_model(self) -> str | None:
         """Return the configured microscope model string.
 
@@ -1013,9 +987,9 @@ class SimulatedMotorBoard:
             HardwareError: No response from the motor board, as the board's
                 driver raises it.
         """
-        return format(self.reference_status(axis), 'b').zfill(32)[22] == '1'
+        return format(self._reference_status(axis), 'b').zfill(32)[22] == '1'
 
-    def reference_status(self, axis: str) -> int:
+    def _reference_status(self, axis: str) -> int:
         """Read the raw STATUS register for an axis.
 
         Args:
@@ -1044,7 +1018,7 @@ class SimulatedMotorBoard:
             HardwareError: No response from the motor board, as the board's
                 driver raises it.
         """
-        resp = self.reference_status(axis)
+        resp = self._reference_status(axis)
         left = 1 if (resp & (1 << 0)) else 0
         right = 1 if (resp & (1 << 1)) else 0
         return left, right
@@ -1060,7 +1034,7 @@ class SimulatedMotorBoard:
             left, right = self.limit_switch_status(axis)
             positions[axis] = AxisPositionNow(
                 self.current_pos_steps(axis),
-                self.target_pos_steps(axis),
+                self._target_pos_steps(axis),
                 bool(left),
                 bool(right),
             )
@@ -1069,7 +1043,7 @@ class SimulatedMotorBoard:
     # ------------------------------------------------------------------
     # Acceleration (stubs)
     # ------------------------------------------------------------------
-    def acceleration_limit(self, axis: str, parameter: str) -> int:
+    def _acceleration_limit(self, axis: str, parameter: str) -> int:
         """The simulated firmware's AMAX/DMAX value, asked on the simulated wire.
 
         Args:
@@ -1085,17 +1059,6 @@ class SimulatedMotorBoard:
         """
         command = f'{"A" if parameter == "acceleration" else "D"}MAX{axis}'
         return int(self.exchange_command(command))
-
-    def acceleration_limits(self) -> dict:
-        """Acceleration + deceleration limits for X / Y, each asked on the wire.
-
-        Returns:
-            dict: ``{axis: {parameter: 30000}}`` for X and Y.
-        """
-        return {
-            axis: {p: self.acceleration_limit(axis, p) for p in ('acceleration', 'deceleration')}
-            for axis in ('X', 'Y')
-        }
 
     def set_acceleration_limit_pct(self, axis: str, parameter: str, val_pct: int) -> None:
         """Stub: log the requested acceleration limit (no state change).
@@ -1116,7 +1079,9 @@ class SimulatedMotorBoard:
         Raises:
             BoardNoReplyError: an injected drop of a limit's read.
         """
-        self.acceleration_limits()
+        for axis in ('X', 'Y'):
+            for parameter in ('acceleration', 'deceleration'):
+                self._acceleration_limit(axis, parameter)
         logger.info(f'[XYZ Sim   ] set_acceleration_limits({val_pct}%)')
 
     def set_precision_mode(self, axis: str, enabled: bool) -> None:
@@ -1129,69 +1094,8 @@ class SimulatedMotorBoard:
         pass  # No-op for simulator
 
     # ------------------------------------------------------------------
-    # Firmware (stubs)
+    # Config
     # ------------------------------------------------------------------
-    def check_firmware(self) -> None:
-        """Stub: firmware check is a no-op in the simulator."""
-        pass
-
-    def update_firmware(self) -> bool:
-        """Stub: firmware update always succeeds in the simulator.
-
-        Returns:
-            bool: Always True.
-        """
-        return True
-
-    def get_firmware_URL(self, owner: str, repo: str, path: str) -> str:
-        """Stub: simulator does not fetch firmware from GitHub.
-
-        Args:
-            owner: GitHub repository owner (unused).
-            repo: GitHub repository name (unused).
-            path: Relative path inside the repo (unused).
-
-        Returns:
-            str: Always an empty string.
-        """
-        return ''
-
-    def get_latest_firmware(self, firmware_url: str, auth_token: str) -> dict:
-        """Stub: no-op firmware fetch in the simulator.
-
-        Args:
-            firmware_url: URL to the firmware blob (unused).
-            auth_token: GitHub auth token (unused).
-
-        Returns:
-            dict: Always an empty dict.
-        """
-        return {}
-
-    def firmware_is_up_to_date(self) -> bool:
-        """Stub: simulator firmware is always up to date.
-
-        Returns:
-            bool: Always True.
-        """
-        return True
-
-    def get_current_firmware(self) -> str:
-        """Return a fixed simulated firmware identification string.
-
-        Returns:
-            str: ``'Etaluma Motor Controller <model> Firmware: SIMULATED'``.
-        """
-        return f'Etaluma Motor Controller {self._fullinfo["model"]} Firmware: SIMULATED'
-
-    def get_axes_config(self) -> Mapping:
-        """Return the per-axis config (limits + unit-conversion func).
-
-        Returns:
-            dict: Axis-letter-keyed configuration dict.
-        """
-        return self.axes_config
-
     def axis_limits(self, axis: str) -> Mapping[str, float] | None:
         """Return the configured min/max travel limits for an axis.
 
@@ -1260,7 +1164,7 @@ class SimulatedMotorBoard:
         """
         return self._read_register('ACTUAL_R', axis)
 
-    def target_pos_steps(self, axis: str) -> int:
+    def _target_pos_steps(self, axis: str) -> int:
         """Get target position in raw microsteps (no unit conversion).
 
         Args:
@@ -1316,54 +1220,6 @@ class SimulatedMotorBoard:
     # ------------------------------------------------------------------
     # Diagnostic commands (match MotorBoard API surface)
     # ------------------------------------------------------------------
-    def get_config(self) -> dict:
-        """Simulated CONFIG -- returns motorconfig data.
-
-        Returns:
-            dict: Fixed-shape dict with ``Serial Number`` + ``Axis Present``.
-        """
-        return {
-            'Serial Number': self._fullinfo.get('serial_number', 'SIM-0000'),
-            'Axis Present': {'X': 1, 'Y': 1, 'Z': 1, 'T': 0},
-        }
-
-    def get_drvstat(self, axis: str | None = None) -> list:
-        """Simulated DRVSTAT -- returns fake driver status.
-
-        Args:
-            axis: Optional single axis to query. If None, returns all four.
-
-        Returns:
-            list: One dict per axis with ``raw``, ``SG``, ``CS`` keys.
-        """
-        axes = [axis] if axis else ['X', 'Y', 'Z', 'T']
-        return [
-            {
-                'axis': a,
-                'raw': '0x00000000',
-                'SG': 0,
-                'CS': 0,
-                'raw_line': f'{a}: raw=0x00000000 SG=0 CS=0',
-            }
-            for a in axes
-        ]
-
-    def get_motordetect(self) -> list:
-        """Simulated MOTORDETECT.
-
-        Returns:
-            list: One dict per axis reporting detected + configured True.
-        """
-        return [
-            {
-                'axis': a,
-                'detected': True,
-                'configured': True,
-                'raw_line': f'{a}: detected=True configured=True',
-            }
-            for a in ['X', 'Y', 'Z', 'T']
-        ]
-
     def read_drv_status(self, axis: str) -> int | None:
         """Simulated TMC5072 DRV_STATUS register -- returns 0 (no fault flags)."""
         return 0
@@ -1371,21 +1227,6 @@ class SimulatedMotorBoard:
     def read_register(self, chip: str, address: int) -> int:
         """Simulated TMC5072 register read -- returns 0, as the DRV_STATUS read does."""
         return 0
-
-    def write_register(self, chip: str, address: int, value: int) -> None:
-        """Simulated TMC5072 register write -- the simulator models no chip registers."""
-
-    def wait_for_position(self, axis: str, timeout: float = 5.0) -> bool:
-        """Simulated wait -- position is always reached instantly.
-
-        Args:
-            axis: Axis letter (accepted but unused).
-            timeout: Maximum wait time in seconds (accepted but unused).
-
-        Returns:
-            bool: Always True.
-        """
-        return True
 
     def detect_firmware_version(self) -> None:
         """No-op for simulator -- version is set at construction."""

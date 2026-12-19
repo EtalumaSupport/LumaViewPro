@@ -83,7 +83,7 @@ def test_a_register_write_with_no_reply_raises(motor):
     board, sim = motor
     sim.drop_next_reply()
     with pytest.raises(BoardNoReplyError, match=r'^SPIZ0xcb100: no reply from the board'):
-        board.write_register('ZT', 0x4B, 100)
+        board.set_precision_mode('Z', True)
 
 
 @pytest.mark.slow
@@ -106,8 +106,12 @@ def test_an_acceleration_read_with_no_reply_raises_and_the_next_asks_again(motor
     board, sim = motor
     sim.drop_next_reply()
     with pytest.raises(BoardNoReplyError, match=r'^AMAXX: no reply from the board'):
-        board.acceleration_limit('X', 'acceleration')
-    assert board.acceleration_limit('X', 'acceleration') > 0, 'nothing was cached in its place'
+        board.set_acceleration_limit_pct('X', 'acceleration', 50)
+    # Nothing was cached in its place: the next write asks for the limit again.
+    sim.drop_next_reply()
+    with pytest.raises(BoardNoReplyError, match=r'^AMAXX: no reply from the board'):
+        board.set_acceleration_limit_pct('X', 'acceleration', 50)
+    assert board.set_acceleration_limit_pct('X', 'acceleration', 50) is None
 
 
 def test_a_version_query_with_no_reply_is_recorded_as_not_responding(motor):

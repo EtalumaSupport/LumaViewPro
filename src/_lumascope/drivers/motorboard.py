@@ -144,6 +144,9 @@ class MotorBoard(SerialBoard):
         self._state_lock = threading.Lock()
         self._fullinfo = None
         self._supports_stop_cached = None
+        # Acceleration limits, read once from the firmware and reused;
+        # cleared on reconnect by _on_disconnect().
+        self._accel_cache = None
 
         # Hardware config: the shipped defaults, with the board's per-unit
         # motorconfig.json merged over them once it is read.
@@ -238,7 +241,7 @@ class MotorBoard(SerialBoard):
         unavailable" can see it, while connect stays up on defaults.
         """
         try:
-            return self.get_config()
+            return self._get_config()
         except ConfigReadError as e:
             self.motorconfig.mark_board_read_failed()
             logger.warning(f'[XYZ Class ] Board config unreadable (using defaults): {e}')
@@ -285,7 +288,7 @@ class MotorBoard(SerialBoard):
                 self._reset_firmware()
                 if self._closed_unanswered() or self._passed_on_a_5_0_board():
                     return
-                info = self.fullinfo()
+                info = self._read_fullinfo()
                 with self._state_lock:
                     self._fullinfo = info
 
@@ -317,7 +320,7 @@ class MotorBoard(SerialBoard):
     # ----------------------------------------------------------
     # Informational Functions
     # ----------------------------------------------------------
-    def fullinfo(self) -> dict:
+    def _read_fullinfo(self) -> dict:
         """Send FULLINFO and return the parsed board record.
 
         Returns:
@@ -329,7 +332,9 @@ class MotorBoard(SerialBoard):
             HardwareError: the board did not answer, or its port failed.
         """
         info = self.exchange_command('FULLINFO')
-        logger.info('[XYZ Class ] MotorBoard.fullinfo(): %s', info, extra={'force_error': True})
+        logger.info(
+            '[XYZ Class ] MotorBoard._read_fullinfo(): %s', info, extra={'force_error': True}
+        )
         # Legacy firmware (pre-FULLINFO) replies with an UNKNOWN_CMD error
         # instead of model/serial. That is an expected capability gap on older
         # units, not a fault -- log at INFO and fall back, rather than an ERROR
@@ -445,21 +450,6 @@ class MotorBoard(SerialBoard):
         """
         return self._read_register('ACTUAL_R', axis)
 
-    def target_pos_steps(self, axis: str) -> int:
-        """Get target position in raw microsteps (no unit conversion).
-
-        Args:
-            axis: Axis letter ('X', 'Y', 'Z', 'T').
-
-        Returns:
-            int: Microstep target.
-
-        Raises:
-            ValueError: ``axis`` is not a motor axis.
-            HardwareError: the board did not report the target.
-        """
-        return self._read_register('TARGET_R', axis)
-
     def _read_register(self, register: str, axis: str) -> int:
         """Read one position register, in microsteps.
 
@@ -502,12 +492,8 @@ class MotorBoard(SerialBoard):
     # Acceleration control functions
     # ----------------------------------------------------------
 
-    # Cache for acceleration limits -- read once from firmware, reuse thereafter.
-    # Invalidated on reconnect via _on_disconnect().
-    _accel_cache: dict = None
-
     # Get single acceleration limit for a specific axis and parameter
-    def acceleration_limit(self, axis: str, parameter: str) -> int:
+    def _acceleration_limit(self, axis: str, parameter: str) -> int:
         """Read the firmware acceleration / deceleration limit for an axis.
 
         Cached after the first answer; the cache is invalidated by
@@ -552,12 +538,12 @@ class MotorBoard(SerialBoard):
         limit = whole_number_in(resp)
         if resp.startswith('ERROR') or limit is None:
             logger.debug(
-                f'[XYZ Class ] MotorBoard.acceleration_limit({command}): firmware does not support '
+                f'[XYZ Class ] MotorBoard._acceleration_limit({command}): firmware does not support '
                 f'({resp!r}), using default {DEFAULT_ACCELERATION_LIMIT}'
             )
             value = DEFAULT_ACCELERATION_LIMIT
         else:
-            logger.info(f'[XYZ Class ] MotorBoard.acceleration_limit({command}): {resp}')
+            logger.info(f'[XYZ Class ] MotorBoard._acceleration_limit({command}): {resp}')
             value = limit
 
         # Cache the result
@@ -584,29 +570,12 @@ class MotorBoard(SerialBoard):
     def _acceleration_supported_info(self):
         return {'axes': ('X', 'Y'), 'parameters': ('acceleration', 'deceleration')}
 
-    # Get all acceleration limits for all axes and parameters
-    def acceleration_limits(self) -> dict[str, dict[str, int]]:
-        """Read acceleration + deceleration limits for every supported axis.
-
-        Returns:
-            dict: ``{axis: {parameter: int}}`` keyed first by axis letter
-                ('X', 'Y') then by ``'acceleration'`` / ``'deceleration'``.
-        """
-        limits = {}
-        config = self._acceleration_supported_info()
-        for axis in config['axes']:
-            limits[axis] = {}
-            for parameter in config['parameters']:
-                limits[axis][parameter] = self.acceleration_limit(axis=axis, parameter=parameter)
-
-        return limits
-
     # Sets the percentage acceleration/deceleration limit (of max) for a single axis/parameter
     def set_acceleration_limit_pct(self, axis: str, parameter: str, val_pct: int) -> None:
         """Set acceleration or deceleration as a percentage of the max.
 
         Resolves the per-axis SPI register address, scales the firmware's
-        cached max by ``val_pct``, and writes the result via ``write_register``.
+        cached max by ``val_pct``, and writes the result via ``_write_register``.
 
         Args:
             axis: Axis letter ('X' or 'Y').
@@ -622,7 +591,7 @@ class MotorBoard(SerialBoard):
         if not self._acceleration_validate_inputs(axis=axis, parameter=parameter):
             return
 
-        limit = self.acceleration_limit(axis=axis, parameter=parameter)
+        limit = self._acceleration_limit(axis=axis, parameter=parameter)
         setpoint = round(limit * (val_pct / 100))
 
         SPI_ADDRS = {
@@ -636,7 +605,7 @@ class MotorBoard(SerialBoard):
             },
         }
 
-        self.write_register(self._CHIP_OF_AXIS[axis], SPI_ADDRS[axis][parameter], setpoint)
+        self._write_register(self._CHIP_OF_AXIS[axis], SPI_ADDRS[axis][parameter], setpoint)
         logger.info(
             f'[XYZ Class ] MotorBoard.set_acceleration_limit_pct({axis}, {parameter}, {val_pct}%)'
         )
@@ -656,11 +625,6 @@ class MotorBoard(SerialBoard):
     # ----------------------------------------------------------
     # TMC5072 registers
     # ----------------------------------------------------------
-    # get_drvstat / get_motordetect / current_pos_steps have no callers in
-    # this repo outside tests, but bench tools and tests in the companion
-    # Firmware repo import and call them -- a caller search here alone reads
-    # as dead code and is misleading. write_register is the bench tools' too.
-
     # The field firmware's SPI verb names a chip by any axis it drives.
     _SPI_AXIS_OF_CHIP: ClassVar[dict] = {'XY': 'X', 'ZT': 'Z'}
     # The chip that drives each axis.
@@ -707,7 +671,7 @@ class MotorBoard(SerialBoard):
                 f'{command}: the board did not report the register (reply {response!r})'
             ) from e
 
-    def write_register(self, chip: str, address: int, value: int) -> None:
+    def _write_register(self, chip: str, address: int, value: int) -> None:
         """Write one TMC5072 register; the firmware adds no write bit, so it is added here.
 
         A write can move an axis or change its current: it is for the
@@ -731,7 +695,7 @@ class MotorBoard(SerialBoard):
         command = f'SPI{axis}0x{address + WRITE_BIT:02x}{value}'
         response = self.exchange_command(command)
         logger.debug(
-            f'[XYZ Class ] MotorBoard.write_register({chip}, 0x{address:02x}, {value}): {command} -> {response}'
+            f'[XYZ Class ] MotorBoard._write_register({chip}, 0x{address:02x}, {value}): {command} -> {response}'
         )
 
     # ----------------------------------------------------------
@@ -774,7 +738,7 @@ class MotorBoard(SerialBoard):
         """
         vstop = self._VSTOP_PRECISION if enabled else self._VSTOP_LOW_PRECISION
         addr = self._VSTOP_ADDR[axis]
-        self.write_register(self._CHIP_OF_AXIS[axis], addr, vstop)
+        self._write_register(self._CHIP_OF_AXIS[axis], addr, vstop)
         logger.info(f'[XYZ Class ] {axis} precision_mode={enabled} (VSTOP={vstop})')
 
     # ----------------------------------------------------------
@@ -875,7 +839,7 @@ class MotorBoard(SerialBoard):
         """
         deadline = time.monotonic() + _HOME_ARRIVAL_TIMEOUT_S
         for axis in axes:
-            if not self.wait_for_position(axis, timeout=max(0.0, deadline - time.monotonic())):
+            if not self._wait_for_position(axis, timeout=max(0.0, deadline - time.monotonic())):
                 raise MotionNotCompletedError(
                     f'{what}: {axis} did not reach its target within '
                     f'{_HOME_ARRIVAL_TIMEOUT_S:.0f} s of the reply'
@@ -1033,34 +997,9 @@ class MotorBoard(SerialBoard):
             )
         return supported
 
-    def _command_supported(self, command: str, cache_attr: str) -> bool:
-        """Probe-and-cache whether the connected firmware implements
-        ``command``; ``_record_support`` reads the reply.
-        """
-        cached = getattr(self, cache_attr, None)
-        if cached is not None:
-            return cached
-        # expect_unsupported=True suppresses the FIRMWARE ERROR warning
-        # for the probe -- an unsupported command is an expected answer
-        # here, logged at INFO by _record_support instead.
-        resp = self.exchange_command(command, expect_unsupported=True)
-        return self._record_support(command, cache_attr, resp)
-
     def interlocks(self) -> frozenset[str]:
         """The EL-0940 has no interlock inputs, so none is ever open."""
         return frozenset()
-
-    def supports_motor_stop(self) -> bool:
-        """Whether the connected firmware implements the STOP
-        emergency-stop command.
-
-        When uncached, the probe sends a real STOP: harmless while
-        motors are idle (STOP sets target=actual on every axis) and
-        idempotent. In practice motor_stop's own first send doubles as
-        the probe (it interprets and caches the response), so this
-        predicate rarely pays a wire exchange of its own.
-        """
-        return self._command_supported('STOP', '_supports_stop_cached')
 
     def supports_stopping_a_home(self) -> bool:
         """Whether a STOP sent during a home ends it: never, on this driver.
@@ -1070,15 +1009,6 @@ class MotorBoard(SerialBoard):
         has ended.
         """
         return False
-
-    def supports_diagnostics(self) -> bool:
-        """Whether the connected firmware implements the diagnostic
-        queries (VOLTAGE, DRVSTAT_<axis>).
-
-        Probes with the read-only VOLTAGE; the diagnostic queries ship
-        together, so one answer covers the family.
-        """
-        return self._command_supported('VOLTAGE', '_supports_diagnostics_cached')
 
     def motor_stop(self) -> bool:
         """Stop every motor where it is, on every firmware.
@@ -1095,7 +1025,7 @@ class MotorBoard(SerialBoard):
         (an LS850T, 2026-10-14, ``tests/capability/motion_p11_stop_halts_and_progress_reads.py``).
 
         The first send doubles as the support probe: the response is
-        interpreted and cached (shared with ``supports_motor_stop``), so
+        interpreted and cached, so
         firmware without STOP is asked exactly once and every later stop
         goes straight to the per-axis halt.
 
@@ -1136,10 +1066,10 @@ class MotorBoard(SerialBoard):
             HardwareError: No response from the motor board (timeout or
                 disconnect), or a reply that is not a number.
         """
-        return format(self.reference_status(axis), 'b').zfill(32)[22] == '1'
+        return format(self._reference_status(axis), 'b').zfill(32)[22] == '1'
 
     # Get all reference status register bits as 32 character string (32-> 0)
-    def reference_status(self, axis: str) -> int:
+    def _reference_status(self, axis: str) -> int:
         """Read the raw STATUS register for an axis.
 
         Args:
@@ -1173,7 +1103,7 @@ class MotorBoard(SerialBoard):
             # logger.info(data)
             return data
         except Exception:
-            logger.error('[XYZ Class ] MotorBoard.reference_status(' + axis + ') inactive')
+            logger.error('[XYZ Class ] MotorBoard._reference_status(' + axis + ') inactive')
             raise
 
     def limit_switch_status(self, axis: str) -> tuple[int, int]:
@@ -1189,7 +1119,7 @@ class MotorBoard(SerialBoard):
         Raises:
             HardwareError: No response from the motor board.
         """
-        return _switches_in(self.reference_status(axis=axis))
+        return _switches_in(self._reference_status(axis=axis))
 
     def positions_now(self) -> dict[str, AxisPositionNow]:
         """Every axis's count, target and limit switches, as the board states them now.
@@ -1206,14 +1136,14 @@ class MotorBoard(SerialBoard):
         for axis in _FIRMWARE_AXES:
             count = self._read_register('ACTUAL_R', axis)
             target = self._read_register('TARGET_R', axis)
-            left, right = _switches_in(self.reference_status(axis))
+            left, right = _switches_in(self._reference_status(axis))
             positions[axis] = AxisPositionNow(count, target, bool(left), bool(right))
         return positions
 
     # ------------------------------------------------------------------
     # Diagnostic commands (firmware v3.0.5+)
     # ------------------------------------------------------------------
-    def get_config(self) -> dict:
+    def _get_config(self) -> dict:
         """Send CONFIG and return the parsed per-board configuration.
 
         Firmware returns JSON (v3.0.5+) or Python dict repr (older).
@@ -1250,75 +1180,7 @@ class MotorBoard(SerialBoard):
             raise ConfigReadError(f'CONFIG payload is not a mapping: {data_str[:200]}')
         return parsed
 
-    def get_drvstat(self, axis: str | None = None) -> list:
-        """Send DRVSTAT and return parsed driver status.
-
-        Args:
-            axis: Optional single axis ('X', 'Y', 'Z', 'T').
-                If None, returns status for all axes.
-
-        Returns:
-            list: One dict per axis with keys ``axis``, ``raw`` (hex
-                string), ``SG`` (int), ``CS`` (int), plus flag strings
-                from the firmware.
-
-        Raises:
-            HardwareError: the board did not answer, or its port failed.
-        """
-        cmd = f'DRVSTAT_{axis}' if axis else 'DRVSTAT'
-        try:
-            resp = self.exchange_multiline(cmd, timeout=5, end_markers=['T:'])
-        except BoardNoReplyError:
-            if not axis:
-                raise
-            # Try single-line for single axis
-            resp = self.exchange_command(cmd, timeout=5)
-
-        lines = [ln.strip() for ln in resp.split('\n') if ln.strip()]
-        results = []
-        for line in lines:
-            entry = {'raw_line': line}
-            # Parse axis prefix (e.g. "Z: raw=0x...")
-            if ':' in line:
-                entry['axis'] = line.split(':')[0].strip()
-            # Parse raw hex
-            import re as _re
-
-            raw_match = _re.search(r'raw=0x([0-9a-fA-F]+)', line)
-            if raw_match:
-                entry['raw'] = '0x' + raw_match.group(1)
-            sg_match = _re.search(r'SG=(\d+)', line)
-            if sg_match:
-                entry['SG'] = int(sg_match.group(1))
-            cs_match = _re.search(r'CS=(\d+)', line)
-            if cs_match:
-                entry['CS'] = int(cs_match.group(1))
-            results.append(entry)
-        return results
-
-    def get_motordetect(self) -> list:
-        """Send MOTORDETECT and return parsed motor detection status.
-
-        Returns:
-            list: One dict per axis with keys ``axis``, ``detected``
-                (bool), ``configured`` (bool), and ``raw_line``.
-
-        Raises:
-            HardwareError: the board did not answer, or its port failed.
-        """
-        resp = self.exchange_multiline('MOTORDETECT', timeout=5, end_markers=['T:'])
-        lines = [ln.strip() for ln in resp.split('\n') if ln.strip()]
-        results = []
-        for line in lines:
-            entry = {'raw_line': line}
-            if ':' in line:
-                entry['axis'] = line.split(':')[0].strip()
-            entry['detected'] = 'detected=True' in line or 'detected=1' in line
-            entry['configured'] = 'configured=True' in line or 'configured=1' in line
-            results.append(entry)
-        return results
-
-    def wait_for_position(self, axis: str, timeout: float = 5.0) -> bool:
+    def _wait_for_position(self, axis: str, timeout: float = 5.0) -> bool:
         """Wait until an axis reaches its target position.
 
         Polls target_status() at ~100Hz until position is reached or timeout.
@@ -1346,7 +1208,7 @@ class MotorBoard(SerialBoard):
             except HardwareError as e:
                 last_error = e
                 logger.debug(
-                    '[XYZ Class ] wait_for_position(%s): target_status poll '
+                    '[XYZ Class ] _wait_for_position(%s): target_status poll '
                     'raised; continuing to poll: %s: %s',
                     axis,
                     type(e).__name__,
@@ -1355,27 +1217,8 @@ class MotorBoard(SerialBoard):
             time.sleep(0.01)
         if last_error is not None:
             raise last_error
-        logger.warning(f'[XYZ Class ] wait_for_position({axis}): timed out after {timeout}s')
+        logger.warning(f'[XYZ Class ] _wait_for_position({axis}): timed out after {timeout}s')
         return False
-
-    def get_current_firmware(self) -> str:
-        """Return the current motor-controller firmware identification.
-
-        Returns:
-            str: Multi-line response from the INFO command (e.g.
-                ``Etaluma Motor Controller Board <BOARD>\\nFirmware:
-                <DATE>``).
-
-        Raises:
-            HardwareError: the board did not answer, or its port failed.
-        """
-        return self.exchange_command('INFO')
-
-    def get_axes_config(self) -> Mapping:
-        """Return the per-axis config: each axis the board drives, keyed
-        by its letter, with its ``limits`` where it has them.
-        """
-        return self.axes_config
 
     def axis_limits(self, axis: str) -> Mapping[str, float] | None:
         """Return the configured min/max travel limits for an axis.

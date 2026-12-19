@@ -248,7 +248,6 @@ def main():
         session_cm = _sim()
 
     with session_cm as (session, runner):
-        figure('board answers STOP', session.scope.motion._driver.supports_motor_stop())
         try:
             _scan_leg(session, runner)
             _autofocus_leg(session, runner)

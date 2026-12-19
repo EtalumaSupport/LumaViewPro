@@ -349,10 +349,10 @@ class TestTheMotorWrites:
         assert (x.left_switch, x.right_switch) == (False, True)
         assert x.count < x.target == board.position_to_steps('X', 125000.0)
 
-    def test_a_register_write_lands_on_the_chip_its_name_says(self, motor):
+    def test_a_precision_write_lands_on_its_axiss_chip(self, motor):
         board, sim = motor
         sim.take_writes()
-        board.write_register('ZT', 0x40 + VSTOP, 100)
+        board.set_precision_mode('Z', True)
         assert _writes_to(sim, 'Z', VSTOP) == [100]
 
     def test_target_status_is_true_once_the_move_has_arrived(self, motor):
@@ -389,9 +389,9 @@ class TestTheMotorBoardsConfig:
         with pytest.raises(_PartAbsentError, match=r'Unsupported axis \(Q\)'):
             board.axis_limits('Q')
 
-    def test_get_axes_config_has_all_four_axes_of_a_turret_scope(self, motor):
+    def test_the_axes_config_has_all_four_axes_of_a_turret_scope(self, motor):
         board, _sim = motor
-        assert set(board.get_axes_config()) == {'X', 'Y', 'Z', 'T'}
+        assert set(board.axes_config) == {'X', 'Y', 'Z', 'T'}
 
     def test_a_scope_with_no_turret_reads_as_one(self):
         board, _sim = motor_on_the_wire('LS850', 'XYZ')

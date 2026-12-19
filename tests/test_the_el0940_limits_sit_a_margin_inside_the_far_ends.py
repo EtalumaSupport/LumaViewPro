@@ -43,7 +43,7 @@ def test_each_axis_reaches_its_limit_with_its_far_switch_clear():
     for axis, limit in LIMIT_UM.items():
         assert board.axis_limits(axis) == {'min': 0.0, 'max': limit}
         board.move_abs_pos(axis, limit)
-        assert board.wait_for_position(axis)
+        assert board._wait_for_position(axis)
         assert board.current_pos(axis) == pytest.approx(limit, abs=0.1)
         assert board.limit_switch_status(axis) == (0, 0), axis
 
@@ -56,7 +56,7 @@ def test_past_the_limit_the_far_switch_stops_the_stage_short_of_the_stated_trave
     board.home()
 
     board.move_abs_pos(axis, STATED_TRAVEL_UM[axis])
-    board.wait_for_position(axis, timeout=1.0)
+    board._wait_for_position(axis, timeout=1.0)
 
     assert board.limit_switch_status(axis) == (0, 1)
     assert LIMIT_UM[axis] < board.current_pos(axis) < STATED_TRAVEL_UM[axis]

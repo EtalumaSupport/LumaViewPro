@@ -30,18 +30,12 @@ logger = logging.getLogger('LVP.drivers.null_motorboard')
 
 @motor_registry.register('null', priority=0)
 class NullMotionBoard:
-    """No-op motor board that satisfies the full MotorBoard interface.
-
-    Attributes match what ``lumascope_api.py`` and other callers access
-    directly (``driver``, etc.).
-    """
+    """No-op motor board that satisfies the motor board protocol with no board."""
 
     # No board, so no text wire: the diagnostic door sends it nothing.
     takes_text_commands: ClassVar[bool] = False
 
     def __init__(self):
-        # Required attributes accessed directly by lumascope_api and callers
-        self.driver = True  # truthy sentinel -- satisfies `not self.motion.driver`
         self._lock = threading.RLock()
         self._state_lock = threading.Lock()
         self.port = None
@@ -50,7 +44,6 @@ class NullMotionBoard:
         self.firmware_version = None
         self.firmware_date = None
         self.firmware_responding = False
-        self.is_v3 = False
 
         # No board, so no motor configuration and no axes. A default
         # configuration here answered the optics and the axis limits of a
@@ -117,14 +110,6 @@ class NullMotionBoard:
         """
         raise _PartAbsentError(f'current_pos({axis}): no motor board')
 
-    def target_pos_steps(self, axis: str) -> int:
-        """Null implementation: raises, as a board that cannot be read does.
-
-        Raises:
-            HardwareError: there is no motor board.
-        """
-        raise _PartAbsentError(f'target_pos_steps({axis}): no motor board')
-
     def current_pos_steps(self, axis: str) -> int:
         """Null implementation: raises, as a board that cannot be read does.
 
@@ -159,14 +144,6 @@ class NullMotionBoard:
             bool: Always True.
         """
         return True
-
-    def reference_status(self, axis) -> str:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            str: 32-char zero bitstring.
-        """
-        return '00000000000000000000000000000000'
 
     def limit_switch_status(self, axis) -> tuple:
         """Null implementation: no limits engaged.
@@ -223,35 +200,6 @@ class NullMotionBoard:
         """
         return None
 
-    def fullinfo(self) -> dict:
-        """Null implementation: returns a dict with all fields blank/False.
-
-        Returns:
-            dict: Sentinel dict with model/serial/firmware None and every
-                axis ``_homed`` / ``_present`` False.
-        """
-        return {
-            'model': None,
-            'serial_number': None,
-            'firmware_version': None,
-            'x_homed': False,
-            'x_present': False,
-            'y_homed': False,
-            'y_present': False,
-            'z_homed': False,
-            'z_present': False,
-            't_homed': False,
-            't_present': False,
-        }
-
-    def get_axes_config(self) -> Mapping:
-        """Return the per-axis config (limits + unit-conversion func).
-
-        Returns:
-            dict: Axis-letter-keyed configuration dict.
-        """
-        return self.axes_config
-
     def axis_limits(self, axis: str) -> Mapping[str, float] | None:
         """Return travel limits for an axis, or None if no limits defined.
 
@@ -275,22 +223,6 @@ class NullMotionBoard:
     # ------------------------------------------------------------------
     # Acceleration (no-ops)
     # ------------------------------------------------------------------
-    def acceleration_limit(self, axis, parameter) -> int:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            int: Always 100.
-        """
-        return 100
-
-    def acceleration_limits(self) -> dict:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            dict: Always empty.
-        """
-        return {}
-
     def set_acceleration_limit_pct(self, axis: str, parameter: str, val_pct: int) -> None:
         """Null implementation: no-op."""
         pass
@@ -307,24 +239,8 @@ class NullMotionBoard:
         pass
 
     # ------------------------------------------------------------------
-    # Firmware / serial (no-ops)
+    # Stop
     # ------------------------------------------------------------------
-    def get_current_firmware(self) -> str:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            str: Always empty string.
-        """
-        return ''
-
-    def check_firmware(self) -> dict:
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            dict: ``{'status': False}``.
-        """
-        return {'status': False}
-
     def motor_stop(self) -> bool:
         """No motor, so nothing is left moving.
 
@@ -337,16 +253,8 @@ class NullMotionBoard:
         """No motor, no interlock."""
         return frozenset()
 
-    def supports_motor_stop(self) -> bool:
-        """No motor hardware: no command family is supported."""
-        return False
-
     def supports_stopping_a_home(self) -> bool:
         """No motor hardware: nothing homes, so nothing is stopped."""
-        return False
-
-    def supports_diagnostics(self) -> bool:
-        """No motor hardware: no command family is supported."""
         return False
 
     # ------------------------------------------------------------------

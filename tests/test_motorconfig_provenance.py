@@ -3,7 +3,7 @@
 """Board-config provenance: a failed READ is a recorded fact, not an empty dict.
 
 Pins the two halves that make no-block distinguishable from
-cannot-read-the-block: `get_config` raises a typed error instead of
+cannot-read-the-block: `_get_config` raises a typed error instead of
 returning the same `{}` a silent board produces, and the loader converts
 that into a queryable flag on the motorconfig while the scope stays up
 on defaults. Also pins the wholesale handling of the LED/filterset block
@@ -36,7 +36,7 @@ def make_config(tmp_path, defaults=None):
 
 
 def bare_board(monkeypatch, response):
-    """A MotorBoard with no serial machinery: only what get_config touches."""
+    """A MotorBoard with no serial machinery: only what _get_config touches."""
     board = MotorBoard.__new__(MotorBoard)
 
     def exchange(cmd, **kw):
@@ -60,7 +60,7 @@ class TestGetConfig:
     def test_valid_json_parses(self):
         board, _sim = motor_on_the_wire(dialect='3.0')
         assert board.exchange_command('CONFIG').startswith('{"')
-        assert board.get_config()['Serial Number'] == 'SIM-0000'
+        assert board._get_config()['Serial Number'] == 'SIM-0000'
 
     @pytest.mark.firmware_tier
     def test_legacy_dict_repr_parses(self):
@@ -68,11 +68,11 @@ class TestGetConfig:
         with a Python dict repr."""
         board, _sim = motor_on_the_wire(dialect='field')
         assert board.exchange_command('CONFIG').startswith("{'")
-        assert board.get_config()['Serial Number'] == 'SIM-0000'
+        assert board._get_config()['Serial Number'] == 'SIM-0000'
 
     def test_empty_mapping_is_a_valid_answer(self, monkeypatch):
         board = bare_board(monkeypatch, '{}')
-        assert board.get_config() == {}
+        assert board._get_config() == {}
 
     @pytest.mark.firmware_tier
     @pytest.mark.slow
@@ -81,19 +81,19 @@ class TestGetConfig:
         board, sim = motor_on_the_wire()
         sim.drop_next_reply()
         with pytest.raises(ConfigReadError, match='board did not answer CONFIG'):
-            board.get_config()
+            board._get_config()
 
     @pytest.mark.firmware_tier
     def test_unparseable_payload_raises(self):
         board, sim = motor_on_the_wire()
         sim.garble_next_reply()
         with pytest.raises(ConfigReadError):
-            board.get_config()
+            board._get_config()
 
     def test_non_mapping_payload_raises(self, monkeypatch):
         board = bare_board(monkeypatch, '42')
         with pytest.raises(ConfigReadError):
-            board.get_config()
+            board._get_config()
 
 
 class TestLoaderRecordsProvenance:

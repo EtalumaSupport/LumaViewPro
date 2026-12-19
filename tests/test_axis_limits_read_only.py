@@ -40,15 +40,15 @@ def test_an_edit_through_the_apis_read_is_refused_and_the_bound_holds(motion):
 
 
 def _config_value(board):
-    board.get_axes_config()['Z']['limits']['max'] = 114000.0
+    board.axes_config['Z']['limits']['max'] = 114000.0
 
 
 def _config_limits(board):
-    board.get_axes_config()['Z']['limits'] = {'min': 0.0, 'max': 114000.0}
+    board.axes_config['Z']['limits'] = {'min': 0.0, 'max': 114000.0}
 
 
 def _config_axis(board):
-    board.get_axes_config()['Z'] = {'limits': {'min': 0.0, 'max': 114000.0}}
+    board.axes_config['Z'] = {'limits': {'min': 0.0, 'max': 114000.0}}
 
 
 @pytest.mark.parametrize(
@@ -82,7 +82,7 @@ def test_the_hardware_driver_builds_a_read_only_config():
     with pytest.raises(TypeError):
         board.axis_limits('Z')['max'] = 114000.0
     with pytest.raises(TypeError):
-        board.get_axes_config()['Z'] = {}
+        board.axes_config['Z'] = {}
 
 
 def test_the_null_driver_builds_a_read_only_config():
@@ -92,4 +92,4 @@ def test_the_null_driver_builds_a_read_only_config():
 
     # It has no axes and no limits; its empty config still refuses a write.
     with pytest.raises(TypeError):
-        board.get_axes_config()['Z'] = {}
+        board.axes_config['Z'] = {}

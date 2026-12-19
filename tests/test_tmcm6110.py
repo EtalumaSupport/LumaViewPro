@@ -508,10 +508,6 @@ def test_an_acceleration_change_writes_the_speed_first_then_the_scaled_accelerat
         (SAP, 4, 1, 1000),
         (SAP, 5, 1, 200),
     ]
-    assert board.acceleration_limits() == {
-        'X': {'acceleration': 500, 'deceleration': 500},
-        'Y': {'acceleration': 500, 'deceleration': 500},
-    }
 
 
 def test_z_has_no_acceleration_limit(board):

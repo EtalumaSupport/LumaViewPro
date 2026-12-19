@@ -67,7 +67,7 @@ _JSON_PARSERS = {
     ('src/_lumascope/modules/lumascope_api/firmware.py', '_request_of'): (
         'a firmware update recorded for the next start, which LumaViewPro wrote'
     ),
-    ('src/_lumascope/drivers/motorboard.py', 'MotorBoard.get_config'): (
+    ('src/_lumascope/drivers/motorboard.py', 'MotorBoard._get_config'): (
         "the board's reported config"
     ),
     ('src/_lumascope/modules/sim_launch.py', '_unit_config'): (

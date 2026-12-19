@@ -62,6 +62,6 @@ class TestTheNullBoardDescribesNoMotors:
     def test_it_has_no_axes_and_no_limits(self):
         board = NullMotionBoard()
 
-        assert dict(board.get_axes_config()) == {}
+        assert dict(board.axes_config) == {}
         for axis in ('X', 'Y', 'Z', 'T'):
             assert board.axis_limits(axis) is None

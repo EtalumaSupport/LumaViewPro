@@ -252,9 +252,8 @@ class TestSimulatedMotorBoard:
         board = SimulatedMotorBoard(
             motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, model='LS850T', serial_number='TEST-123'
         )
-        info = board.fullinfo()
-        assert info['model'] == 'LS850T'
-        assert info['serial_number'] == 'TEST-123'
+        assert board.get_microscope_model() == 'LS850T'
+        assert board.get_serial_number() == 'TEST-123'
 
     def test_exchange_command_info(self):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
@@ -268,16 +267,9 @@ class TestSimulatedMotorBoard:
             board.exchange_command('INFO')
         assert not board.is_connected()
 
-    def test_acceleration_stubs(self):
-        board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
-        assert board.acceleration_limit('X', 'acceleration') == 30000
-        limits = board.acceleration_limits()
-        assert 'X' in limits
-        assert 'Y' in limits
-
     def test_axes_config(self):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
-        config = board.get_axes_config()
+        config = board.axes_config
         assert 'X' in config
         assert 'Y' in config
         assert 'Z' in config
@@ -350,16 +342,6 @@ class TestSimulatedMotorBoard:
         target_um = 5000
         board.move_abs_pos('Z', target_um)
         steps = board.current_pos_steps('Z')
-        assert isinstance(steps, int)
-        expected_steps = board.position_to_steps('Z', target_um)
-        assert steps == expected_steps
-
-    def test_target_pos_steps(self):
-        """target_pos_steps returns raw target microstep position."""
-        board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
-        target_um = 7000
-        board.move_abs_pos('Z', target_um)
-        steps = board.target_pos_steps('Z')
         assert isinstance(steps, int)
         expected_steps = board.position_to_steps('Z', target_um)
         assert steps == expected_steps
@@ -520,9 +502,8 @@ class TestAllModels:
         board = SimulatedMotorBoard(
             motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, model=model, serial_number='SN-TEST'
         )
-        info = board.fullinfo()
-        assert info['model'] == model
-        assert info['serial_number'] == 'SN-TEST'
+        assert board.get_microscope_model() == model
+        assert board.get_serial_number() == 'SN-TEST'
 
     @pytest.mark.parametrize('model', ALL_MODELS)
     def test_z_axis_works(self, model):
@@ -550,7 +531,7 @@ class TestAllModels:
     @pytest.mark.parametrize('model', ALL_MODELS)
     def test_axes_config_populated(self, model):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, model=model)
-        config = board.get_axes_config()
+        config = board.axes_config
         assert 'X' in config
         assert 'Y' in config
         assert 'Z' in config

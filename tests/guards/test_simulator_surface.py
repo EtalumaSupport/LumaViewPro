@@ -114,16 +114,10 @@ _BOARD_PAIRS = (
 # the two vocabularies `WRITABLE_NODES` and `REFUSED_WRITE_ANSWERS`, and
 # `answers_for`, the answers each node's write gives; and the read door's
 # `refuse_read`, `allow_read`, `FAILED_READS`, the nodes a read can be
-# failed on with each node's failed-read answer, and `FAILED_READ_ANSWERS`),
-# and six firmware-update
-# methods on the motor simulator that anticipate the firmware-updating
-# work landing on the FW branch. Those six have no caller yet; when that
-# code calls them, `test_no_production_code_calls_simulator_only_names`
-# below will require the REAL board to gain the same names, which is the
-# point.
+# failed on with each node's failed-read answer, and `FAILED_READ_ANSWERS`).
 _SIM_ONLY_NAME_BUDGET = {
     'LEDBoard': 4,
-    'MotorBoard': 18,
+    'MotorBoard': 12,
     # set_stage_xy and set_illumination, which tell a camera built with no
     # scope around it its stage and light; withhold_chunk and the CHUNKS it
     # takes, the fault of a frame that arrives without one chunk;

@@ -16,9 +16,6 @@ class TestNullMotionBoardInterface:
     def board(self):
         return NullMotionBoard()
 
-    def test_has_driver_attribute(self, board):
-        assert board.driver  # truthy
-
     def test_has_no_backlash(self, board):
         assert board.backlash_um() == 0.0
 
@@ -48,9 +45,7 @@ class TestNullMotionBoardPosition:
     def board(self):
         return NullMotionBoard()
 
-    @pytest.mark.parametrize(
-        'read', ['target_pos', 'current_pos', 'target_pos_steps', 'current_pos_steps']
-    )
+    @pytest.mark.parametrize('read', ['target_pos', 'current_pos', 'current_pos_steps'])
     def test_a_position_read_raises(self, board, read):
         with pytest.raises(HardwareError):
             getattr(board, read)('Z')
@@ -90,11 +85,6 @@ class TestNullMotionBoardInfo:
     @pytest.fixture
     def board(self):
         return NullMotionBoard()
-
-    def test_fullinfo(self, board):
-        info = board.fullinfo()
-        assert isinstance(info, dict)
-        assert info['model'] is None
 
     def test_get_microscope_model(self, board):
         assert board.get_microscope_model() is None

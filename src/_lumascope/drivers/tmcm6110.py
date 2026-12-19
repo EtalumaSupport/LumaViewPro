@@ -551,7 +551,7 @@ class Tmcm6110Board:
     def _read_usteps(self, axis: str, parameter: int) -> int:
         return self._from_board(axis, self._exchange(GAP, parameter, self._motor(axis)))
 
-    def target_pos_steps(self, axis: str) -> int:
+    def _target_pos_steps(self, axis: str) -> int:
         """The board's target in API microsteps.
 
         Raises:
@@ -591,7 +591,7 @@ class Tmcm6110Board:
         Raises:
             HardwareError: the board did not report the position.
         """
-        return self.steps_to_position(axis, self.target_pos_steps(axis))
+        return self.steps_to_position(axis, self._target_pos_steps(axis))
 
     def current_pos(self, axis: str) -> float:
         """The actual position in micrometers.
@@ -620,10 +620,6 @@ class Tmcm6110Board:
                 return False
             actual = self._exchange(GAP, AP_ACTUAL_POSITION, motor)
             return actual == self._exchange(GAP, AP_TARGET_POSITION, motor)
-
-    def reference_status(self, axis: str) -> int:
-        """The reference search's state (``RFS 2``): 0 when none is running."""
-        return self._exchange(RFS, RFS_STATUS, self._motor(axis))
 
     def limit_switch_status(self, axis: str) -> tuple[int, int]:
         """``(left, right)``: 1 engaged, 0 clear.
@@ -860,18 +856,6 @@ class Tmcm6110Board:
                 f'Support for acceleration limit parameter {parameter} not implemented.'
             )
 
-    def acceleration_limit(self, axis: str, parameter: str) -> int:
-        """The axis's full acceleration in TMCL units. The TMC429's ramps are
-        symmetric, so acceleration and deceleration are the one value."""
-        self._check_acceleration(axis, parameter)
-        return self.motorconfig.axis_parameters(axis)['Max Acceleration']
-
-    def acceleration_limits(self) -> dict:
-        return {
-            axis: {p: self.acceleration_limit(axis, p) for p in self._ACCELERATION_PARAMETERS}
-            for axis in self._ACCELERATION_AXES
-        }
-
     def set_acceleration_limit_pct(self, axis: str, parameter: str, val_pct: int) -> None:
         """Set the axis's acceleration (and so its deceleration) to
         ``val_pct`` of full.
@@ -914,12 +898,6 @@ class Tmcm6110Board:
         """None: the board carries no Etaluma serial number."""
         return None
 
-    def get_current_firmware(self) -> str | None:
-        return self.firmware_version
-
-    def get_axes_config(self) -> Mapping:
-        return self.axes_config
-
     def axis_limits(self, axis: str) -> Mapping[str, float] | None:
         if axis not in self.axes_config:
             raise _PartAbsentError(f'Unsupported axis ({axis})')
@@ -939,13 +917,7 @@ class Tmcm6110Board:
     # What the board has no part in
     # ------------------------------------------------------------------
 
-    def supports_motor_stop(self) -> bool:
-        return True
-
     def supports_stopping_a_home(self) -> bool:
         """The host runs the home a command at a time, each reading the
         abort ``motor_stop`` sets."""
         return True
-
-    def supports_diagnostics(self) -> bool:
-        return False

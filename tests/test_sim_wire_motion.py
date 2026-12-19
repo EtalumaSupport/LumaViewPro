@@ -60,13 +60,13 @@ class TestMovesInInstantMode:
     def test_a_move_reaches_its_target(self, board):
         assert board.home() is None
         board.move_abs_pos('X', 20000.0)
-        assert board.wait_for_position('X', timeout=2.0)
+        assert board._wait_for_position('X', timeout=2.0)
         assert board.current_pos('X') == pytest.approx(20000.0, abs=0.1)
 
     def test_a_move_into_the_reference_switch_never_reaches_its_target(self, board):
         assert board.home() is None
         board.move('X', -400_000)  # microsteps, far past the flag
-        assert not board.wait_for_position('X', timeout=0.3)
+        assert not board._wait_for_position('X', timeout=0.3)
         left, _right = board.limit_switch_status('X')
         assert left == 1
         assert board.current_pos('X') < 0
@@ -80,7 +80,7 @@ class TestMovesInInstantMode:
         port.drop_next_reply(count=1000)
         try:
             with pytest.raises(BoardNoReplyError):
-                board.wait_for_position('X', timeout=0.3)
+                board._wait_for_position('X', timeout=0.3)
         finally:
             port.disarm_reply()
 
@@ -107,7 +107,7 @@ class TestRealisticMode:
         start = board.current_pos('X')
         started = time.monotonic()
         board.move_abs_pos('X', start + 20000.0)
-        assert board.wait_for_position('X', timeout=5.0)
+        assert board._wait_for_position('X', timeout=5.0)
         elapsed = time.monotonic() - started
         assert 0.6 <= elapsed <= 1.0, elapsed
 

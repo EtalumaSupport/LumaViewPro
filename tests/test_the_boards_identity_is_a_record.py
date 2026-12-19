@@ -63,8 +63,14 @@ def test_the_identity_is_served_from_what_the_board_reported_at_connect(session)
     # a serial round trip on every capture.
     driver = session.scope._motion_driver
     asked = []
-    real_fullinfo = driver.fullinfo
-    driver.fullinfo = lambda *a, **k: asked.append(1) or real_fullinfo(*a, **k)
+    real_exchange = driver.exchange_command
+
+    def exchange(command, *args, **kwargs):
+        if command == 'FULLINFO':
+            asked.append(command)
+        return real_exchange(command, *args, **kwargs)
+
+    driver.exchange_command = exchange
     assert session.scope.diagnostics.motor_info.serial_number == 'SIM-001'
     assert asked == []
 

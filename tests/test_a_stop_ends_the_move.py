@@ -380,7 +380,6 @@ def field_session(tmp_path):
         simulate=True,
     )
     try:
-        assert s.scope.motion._driver.supports_motor_stop() is False, 'not the field firmware'
         s.scope.motion.home()
         yield s
     finally:

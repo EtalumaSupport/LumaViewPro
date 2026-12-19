@@ -27,9 +27,7 @@ def scope():
     scope.motion._disconnect()
 
 
-@pytest.mark.parametrize(
-    'read', ['current_pos', 'target_pos', 'current_pos_steps', 'target_pos_steps']
-)
+@pytest.mark.parametrize('read', ['current_pos', 'target_pos', 'current_pos_steps'])
 def test_a_failed_read_raises(scope, read):
     driver = scope._motion_driver
     register = 'ACTUAL_RX' if read.startswith('current') else 'TARGET_RX'

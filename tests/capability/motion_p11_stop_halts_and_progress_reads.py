@@ -147,7 +147,6 @@ def _progress_holds(session, reads):
 def _stop_mid_move(session):
     motion = session.scope.motion
     driver = motion._driver
-    figure('board answers STOP', driver.supports_motor_stop())
     low, target = CENTRE['X'] - SPAN_UM, CENTRE['X'] + SPAN_UM
     _refuse_unless_z_is_down(motion, 'X')
     _arrive(motion, motion.start_move_xy(x_um=low))

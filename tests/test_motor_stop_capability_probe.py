@@ -106,15 +106,6 @@ class TestMotorStopCapabilityProbe:
             're-probing the same firmware repeatedly.'
         )
 
-    @pytest.mark.parametrize('board', ['field'], indirect=True)
-    def test_motor_stop_shares_cache_with_supports_predicate(self, board, caplog):
-        """motor_stop's verdict feeds supports_motor_stop without a
-        second wire exchange."""
-        with caplog.at_level(VERBOSE, logger='LVP.serial'):
-            board.motor_stop()
-            assert board.supports_motor_stop() is False
-        assert len(_stop_exchanges(caplog)) == 1
-
 
 class TestExchangeCommandExpectUnsupportedSuppresses:
     """exchange_command(expect_unsupported=True) must NOT fire the

@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Regression: MotorBoard.fullinfo() handles legacy firmware quietly.
+"""Regression: MotorBoard._read_fullinfo() handles legacy firmware quietly.
 
 Field firmware that predates the FULLINFO command replies with an
 UNKNOWN_CMD error (e.g. ``{"err": "UNKNOWN_CMD", ..., "cmd": "FULLINFO"}``)
@@ -63,7 +63,7 @@ def _make_board(response, caplog):
 
 def test_unknown_cmd_returns_fallback_without_error(caplog):
     board, rec = _make_board(_UNKNOWN_CMD, caplog)
-    result = board.fullinfo()
+    result = board._read_fullinfo()
     # Assert the identity fields, not the whole record: this test's subject is
     # the LOG LEVEL, and the record carries other fields (axis presence, homed
     # state) whose fallback values are pinned in
@@ -82,7 +82,7 @@ def test_unparseable_response_still_logs_error(caplog):
     board, sim = motor_on_the_wire()
     rec = _recording(caplog)
     sim.garble_next_reply()
-    result = board.fullinfo()
+    result = board._read_fullinfo()
     assert (result['model'], result['serial_number']) == (None, None)
     assert any('Failed to parse FULLINFO' in m for m in rec(logging.ERROR))
 
@@ -91,7 +91,7 @@ def test_unparseable_response_still_logs_error(caplog):
 def test_valid_response_parses_model_and_serial(caplog):
     board, _sim = motor_on_the_wire('LS850T', 'XYZT')
     rec = _recording(caplog)
-    result = board.fullinfo()
+    result = board._read_fullinfo()
     assert result['model'] == 'LS850T'
     assert result['serial_number'] == 'SIM-0000'
     assert rec(logging.ERROR) == []
