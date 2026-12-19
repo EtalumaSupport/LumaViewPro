@@ -15,20 +15,19 @@ import functools
 
 import pytest
 
-from qt.testing import REPO, drive_report, make_installation
+from qt.testing import drive_report, make_installation
 
 # Each microscope's tests run on one worker, so its one cached drive is built once a run, not once
 # on every worker that draws one of its tests (`--dist loadgroup`, in the pytest addopts).
 pytestmark = [pytest.mark.slow, pytest.mark.xdist_group('qt_motion_panel')]
-
-_SHOTS = REPO / 'qt' / '_shots'
 
 
 @functools.cache
 def _drive(microscope: str) -> tuple[dict, str]:
     installation = make_installation(microscope=microscope, prefix='lvp_qt_motion_test_')
     try:
-        shot = _SHOTS / f'motion_panel_{microscope.lower()}.png'
+        # The drive's picture goes into the installation, removed with it.
+        shot = installation.root / 'motion_panel.png'
         done = installation.run_drive(
             'motion_panel_drive', str(installation.root), str(shot), timeout_s=400
         )

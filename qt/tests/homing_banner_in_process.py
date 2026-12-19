@@ -11,8 +11,6 @@ import qt.testing as testing  # before the API's first import, so its logs go to
 _INSTALLATION = testing.make_installation(prefix='lvp_qt_homing_banner_')
 testing.enter(_INSTALLATION)
 
-import pathlib  # noqa: E402
-
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QVBoxLayout, QWidget  # noqa: E402
 
@@ -55,9 +53,6 @@ def test_a_home_shows_the_turning_banner_over_the_middle_and_its_end_hides_it(st
         center = banner.geometry().center()
         assert abs(center.x() - holder.width() // 2) <= 1
         assert abs(center.y() - holder.height() // 2) <= 1
-        holder.grab().save(
-            str(pathlib.Path(__file__).resolve().parents[1] / '_shots' / 'homing_banner.png')
-        )
         # The arc turns while the banner is shown.
         angle = banner._arc.angle
         pump_until(app, lambda: banner._arc.angle != angle, 2)
