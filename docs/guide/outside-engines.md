@@ -113,3 +113,62 @@ acted for 180 s, with nothing it started still running, is silent and ends
 ([The control session](concepts.md#the-control-session)), so an engine idle
 between time points longer than that renews it (`session.renew_control(control_session_id)`). A refused `take_control` and an ended session are the engine's to report.
 Neither is retried behind its back.
+
+## Micro-Manager: Etaluma's device adapter (experimental)
+
+**Experimental.** The adapter works and has driven a real Lumascope from
+MMStudio, but it has not yet been run widely, its live view is slow (below), and
+what it offers may change before it is final. Report what you find to Etaluma
+support with MMStudio's CoreLog and LumaViewPro's support bundle.
+
+Etaluma's Micro-Manager device adapter, `mmgr_dal_Etaluma.dll`, lets MMStudio,
+or pymmcore-plus, drive a Lumascope through LumaViewPro's REST server. It is a
+REST client of the server ([rest.md](rest.md)): LumaViewPro stays open and owns
+the scope, and Micro-Manager acts in a control session of its own. It is
+attached to each LumaViewPro release on GitHub
+([Releases](https://github.com/EtalumaSupport/LumaViewPro/releases)), for 64-bit
+Windows.
+
+### Setting it up
+
+1. Turn LumaViewPro's REST server on: with LumaViewPro closed, set
+   `rest_api.enabled` to `true` in its settings file
+   ([A real scope](getting-started.md#5-a-real-scope) says where the file
+   is). Advanced Settings then shows `REST server: Serving 127.0.0.1:8000`,
+   the address the adapter reaches by default.
+2. In LumaViewPro, choose the objective; on a turret scope, assign each slot's
+   objective. The adapter reads the turret's slots once, when it loads.
+3. Copy `mmgr_dal_Etaluma.dll` into Micro-Manager's install folder, beside its
+   other `mmgr_dal_*.dll` files. It was tested with the MMStudio 2.0.3 nightly
+   of 2026-12-12 (device interface 75); a nightly with another device interface
+   refuses to load it.
+4. In MMStudio's Hardware Configuration Wizard, add `Etaluma` > `EtalumaHub`.
+   Its `Host` and `Port` properties name the server, for one that is not
+   `127.0.0.1:8000`. The hub offers the devices the scope has; add them all.
+
+### The devices
+
+| Device | Micro-Manager type | What it is |
+|---|---|---|
+| `EtalumaHub` | Hub | The connection to LumaViewPro. It takes the control session when it loads, named "Micro-Manager", shown read-only as `Control session`, renews it while loaded, and ends it when it unloads. |
+| `EtalumaCamera` | Camera | Each snap is a full-depth still (`POST /api/v1/still`), taken after every stage's move has ended; `Gain` and `Binning` are LumaViewPro's own. |
+| `EtalumaXYStage`, `EtalumaZStage` | XY stage, stage | The stage and the focus. The XY stage's Home homes every axis. |
+| `EtalumaLED` | Shutter | The LEDs, one channel at a time: `Channel`, and a `Current <channel> (mA)` per channel, starting at LumaViewPro's stored current. |
+| `EtalumaTurret` | State device | The objective turret, on a turret scope: one state per slot, labeled `Slot <n>: <objective>`. |
+
+While the hub holds the control session, LumaViewPro's window and every other
+client are refused writes to the scope
+([The control session](concepts.md#the-control-session)); unloading the
+configuration, or closing MMStudio, hands control back.
+
+### Known limits
+
+- **Live view is slow.** Each live frame is a full still, so live view and
+  sequence acquisitions run at about 5 to 6 frames a second at 4K, not the
+  camera's rate.
+- **A refusal's words are in the CoreLog.** When LumaViewPro refuses a setting
+  or a move, MMStudio shows its own generic error; LumaViewPro's reason is in
+  MMStudio's CoreLog, and in pymmcore-plus too.
+- **The turret has not yet been run on a real turret scope**, only on the
+  simulated one.
+- **Windows only.** The adapter is built for 64-bit Windows alone.
