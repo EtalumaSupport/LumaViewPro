@@ -98,7 +98,7 @@ if TYPE_CHECKING:
 
 # A write of a caller's file, refused while another client holds the control
 # session: the session's claim, read as each write starts.
-_guarded_write = guarded_write(lambda post_processing: post_processing._claim())
+_guarded_write = guarded_write(lambda api: api._claim())
 
 
 @api_fields('path', 'algorithm', 'fallback_from', 'fallback_message')
