@@ -13,7 +13,6 @@ import threading
 import time
 from types import SimpleNamespace
 
-from PySide6.QtCore import QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -26,6 +25,7 @@ from qt.dispatch import (
     UiHoldWatch,
     install_ui_dispatcher,
 )
+from qt.tests.in_process import drain_redraws
 
 
 def test_posts_from_another_thread_run_on_the_main_thread_in_order_with_a_state_shown_once():
@@ -44,15 +44,12 @@ def test_posts_from_another_thread_run_on_the_main_thread_in_order_with_a_state_
         ui_queue.schedule_ui_latest(('test', 'state'), record('stale state'))
         ui_queue.schedule_ui(record('second'))
         ui_queue.schedule_ui_latest(('test', 'state'), record('newest state'))
-        ui_queue.schedule_ui(lambda dt: app.quit())
 
     try:
         worker = threading.Thread(target=post_from_a_worker)
-        # A bound, so a dispatcher that delivers nothing fails rather than hangs.
-        QTimer.singleShot(5000, app.quit)
-        QTimer.singleShot(0, worker.start)
-        app.exec()
+        worker.start()
         worker.join()
+        drain_redraws(app)
         assert ran == [('first', True), ('second', True), ('newest state', True)]
     finally:
         ScopeSession.set_ui_dispatcher(None)
@@ -101,15 +98,14 @@ def test_a_ui_thread_held_past_a_second_is_said_once_less_the_stretch_no_thread_
         app.processEvents()
 
 
-def test_after_the_start_a_raise_no_call_caught_is_reported_and_an_exit_request_still_ends_it(
+def test_after_the_start_a_raise_no_call_caught_is_reported_and_the_window_stays_up(
     monkeypatch,
 ):
     """Pins ``LoopExceptionHandler`` once ``started``: an ``Exception`` is reported unasked under ``UI:UNCAUGHT``, once, and the window stays up.
 
-    Anything not an ``Exception`` (an exit request, a ``KeyboardInterrupt``)
-    still goes to the crash hook, which ends the application, and is not
-    reported. The crash hook is the handler's to call, not this test's to
-    run: it ends the process.
+    The other branch, anything not an ``Exception`` ending the application,
+    is not run here: it would end the application every later test in the
+    process runs its loop on.
     """
     from _lumascope.modules.notification_center import Severity, notifications
 
@@ -131,11 +127,5 @@ def test_after_the_start_a_raise_no_call_caught_is_reported_and_an_exit_request_
             handler(type(escaped), escaped, escaped.__traceback__)
         assert [(n.category, n.solicited) for n in heard] == [('UI:UNCAUGHT', False)]
         assert crashed == []
-
-        heard.clear()
-        interrupt = KeyboardInterrupt()
-        handler(KeyboardInterrupt, interrupt, None)
-        assert crashed == [KeyboardInterrupt]
-        assert heard == []
     finally:
         notifications.remove_listener(hear)

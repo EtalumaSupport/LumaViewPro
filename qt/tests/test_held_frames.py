@@ -14,14 +14,13 @@ import threading
 from types import SimpleNamespace
 
 import numpy as np
-from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
-from _lumascope.modules import ui_queue
 from _lumascope.modules.run_events import FrameCaptured
 from _lumascope.modules.scope_session import ScopeSession
 from qt.dispatch import install_ui_dispatcher
 from qt.panels.held_frames import BRIEF_HOLD_S, hold, hold_brief
+from qt.tests.in_process import drain_redraws
 
 
 class _Shown:
@@ -54,7 +53,6 @@ def test_frames_posted_faster_than_the_window_draws_are_held_once_the_newest():
             label='the captured still',
             reported_as=None,
         )
-        ui_queue.schedule_ui(lambda dt: app.quit())
 
     try:
         # Every frame is posted, from the run's thread, before the loop
@@ -64,21 +62,18 @@ def test_frames_posted_faster_than_the_window_draws_are_held_once_the_newest():
         worker = threading.Thread(target=a_run_and_a_still)
         worker.start()
         worker.join()
-        QTimer.singleShot(5000, app.quit)
-        app.exec()
+        drain_redraws(app)
         assert shown.held == [(9, 12, 5.0, 'Red')]
 
         # One run frame alone: held briefly, at the frame's depth, in its channel.
         def one_frame() -> None:
             brief(FrameCaptured(np.full((2, 2), 7, np.uint16), 4, 12, 'BF'))
-            ui_queue.schedule_ui(lambda dt: app.quit())
 
         shown.held.clear()
         worker = threading.Thread(target=one_frame)
-        QTimer.singleShot(5000, app.quit)
-        QTimer.singleShot(0, worker.start)
-        app.exec()
+        worker.start()
         worker.join()
+        drain_redraws(app)
         assert shown.held == [(7, 12, BRIEF_HOLD_S, 'BF')]
     finally:
         ScopeSession.set_ui_dispatcher(None)
@@ -98,14 +93,12 @@ def test_a_folder_enhances_images_posted_faster_than_the_window_draws_are_held_o
     def a_folder() -> None:
         for value in (1, 2, 3):
             PostProcessingPanel._derived(panel, np.full((2, 2), value, np.uint8), 8)
-        ui_queue.schedule_ui(lambda dt: app.quit())
 
     try:
         worker = threading.Thread(target=a_folder)
         worker.start()
         worker.join()
-        QTimer.singleShot(5000, app.quit)
-        app.exec()
+        drain_redraws(app)
         assert shown.held == [(3, 8, BRIEF_HOLD_S, None)]
     finally:
         ScopeSession.set_ui_dispatcher(None)
