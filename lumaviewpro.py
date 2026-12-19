@@ -938,7 +938,7 @@ class LumaViewProApp(TooltipMixin, App):
         # registry creation) run before one or the other field is wired,
         # so they cannot validly delegate to thread.start().
         ctx.scope_display.start()
-        # The session's metrics, started at the startup motion's end, log
+        # The session's metrics, started after the startup motion's end, log
         # this display's drawn rate beside the camera's.
         ctx.session.attach_metrics_display(ctx.scope_display)
 
@@ -1151,9 +1151,8 @@ class LumaViewProApp(TooltipMixin, App):
             # Objective and LEDs are set by scope.initialize() during load_settings();
             # the shown channel's settings are applied by the Session's bring-up.
 
-            # Served after the metrics, which the session started at the
-            # startup motion's end. A port already taken is reported, and the
-            # window runs on without a server.
+            # A port already taken is reported, and the window runs on
+            # without a server.
             run_unasked(lambda: self.rest.start(ctx.session), 'START_REST_SERVER')
 
             # The atexit emergency-shutdown hook is registered in Lumascope.__init__

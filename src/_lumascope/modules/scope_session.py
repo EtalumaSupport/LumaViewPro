@@ -915,9 +915,11 @@ class ScopeSession:
             )
         self._scheduler = scheduler
         # The one store for "metrics are running"; _start_metrics and
-        # _stop_metrics are its only writers. Ordered without a lock: the
-        # start runs at the startup motion's end, and the close stops them
-        # only once it has waited for that motion.
+        # _stop_metrics are its only writers, each under the lock. The start
+        # runs on the diagnostics lane, which the close does not wait for, so
+        # the lock and the start's ask of the lifecycle are what keep a start
+        # from landing after the close's stop.
+        self._metrics_lock = threading.Lock()
         self._metrics_started = False
         # The host's read at create's entry, until the startup motion's end
         # takes it for the session's one reading; the reading once taken.
@@ -8500,12 +8502,12 @@ class ScopeSession:
         self.metrics_logger.attach_display(display)
 
     def _start_metrics(self) -> None:
-        """Start the session's periodic metrics logging, at its startup motion's end, once a session.
+        """Start the session's periodic metrics logging, on the diagnostics lane after its startup motion's end, once a session.
 
         Logs the host's environment fingerprint (``[ENV METRICS]``) first,
         once a process, then schedules the periodic ticks on the session's
         scheduler, at the ``settings.profiling.metrics_interval_s`` cadence
-        when it is set.
+        when it is set. A session whose close has begun starts no ticks.
         """
         # Cadence resolution, in precedence order: an explicit setting wins
         # everywhere (a bench operator asking for a specific interval must be
@@ -8528,27 +8530,31 @@ class ScopeSession:
         # head the series they explain, so a post-mortem can read any tick
         # against the exact host state without the ticks repeating them.
         log_environment_once()
-        self.metrics_logger.start(self._scheduler, **start_kwargs)
-        self._metrics_started = True
-        # The settled startup footprint, on the session's timer so every
-        # session that starts metrics takes it; a shutdown before it fires
-        # cancels it.
-        from _lumascope.lib import memory_profile
+        with self._metrics_lock:
+            if self._activity_claim.lifecycle != SessionLifecycle.OPEN:
+                return
+            self.metrics_logger.start(self._scheduler, **start_kwargs)
+            self._metrics_started = True
+            # The settled startup footprint, on the session's timer so every
+            # session that starts metrics takes it; a shutdown before it fires
+            # cancels it.
+            from _lumascope.lib import memory_profile
 
-        if memory_profile.is_enabled():
-            self._scheduler.schedule_once(
-                lambda: memory_profile.snapshot('cold_start_done'), COLD_START_SNAPSHOT_DELAY_S
-            )
+            if memory_profile.is_enabled():
+                self._scheduler.schedule_once(
+                    lambda: memory_profile.snapshot('cold_start_done'), COLD_START_SNAPSHOT_DELAY_S
+                )
 
     def _stop_metrics(self) -> None:
         """Stop the session's periodic metrics logging, at the close. Idempotent.
 
         Never shuts the scheduler itself down; the teardown does.
         """
-        if not self._metrics_started:
-            return
-        self._metrics_started = False
-        self.metrics_logger.stop()
+        with self._metrics_lock:
+            if not self._metrics_started:
+                return
+            self._metrics_started = False
+            self.metrics_logger.stop()
 
     @api(in_process=True)
     def shutdown(self) -> None:
@@ -8673,10 +8679,9 @@ class ScopeSession:
                 f'[Session  ] shutdown: the session finished its work after '
                 f'{time.monotonic() - started:.1f} s'
             )
-        # After the wait, which waits for the startup motion that starts the
-        # metrics, so a close begun as they start still stops them; before
-        # the teardown, or their ticks would outlive the executors they
-        # snapshot.
+        # Before the teardown, or their ticks would outlive the executors
+        # they snapshot. A start still queued on the diagnostics lane finds
+        # the close begun and starts nothing.
         self._stop_metrics()
 
     def _save_at_close(self) -> None:
@@ -8919,10 +8924,10 @@ class ScopeSession:
         return Operation.following(waiter, stop=stop, first=release_if_unrun)
 
     def _take_the_host_reading(self) -> None:
-        """At the startup motion's end, start the metrics, read the host once, keep it, log it and tell what is past its line.
+        """At the startup motion's end, queue the metrics' start, read the host once, keep it, log it and tell what is past its line.
 
         The motion's last step on its lane, so its operation is done only once
-        the metrics run and the reading is kept. Taken only at a motion that
+        the reading is kept. Taken only at a motion that
         ended as the motion's (homed, a reported failed home, a skip, STOP),
         never a defect's, which raises before it, and only once a session, for
         a session ``create`` brought up: a later startup motion's end starts
@@ -8930,8 +8935,9 @@ class ScopeSession:
 
         A read Windows refuses (``OSError``, its GPUs not listed) is reported
         and leaves no reading: the reading observes the PC, so the motion's
-        end stands. Windows Update's reach is read once at the same moment,
-        as a task of its own after the motion's, whatever this reading finds.
+        end stands. The metrics start, Windows Update's reach and the GigE
+        camera's adapter are each a diagnostics-lane task of their own,
+        queued at the same moment, whatever this reading finds.
 
         Raises:
             SessionClosingError: the session's close has begun, before the
@@ -8944,7 +8950,7 @@ class ScopeSession:
         if opened is None:
             return
         # Before the read, so a host whose read Windows refuses runs them too.
-        self._start_metrics()
+        self._start_metrics_later()
         self._read_windows_update_later(solicited=False, category='Host')
         self._read_camera_adapter_later()
         live_folder = self.setting('live_folder')
@@ -8971,6 +8977,17 @@ class ScopeSession:
             # Solicited: it answers the person's start, and an unattended
             # run's scope holds back only what nobody asked for.
             self._read_windows_update_later(solicited=True, category='Protocol')
+
+    def _start_metrics_later(self) -> None:
+        """The metrics started on the diagnostics lane, so the startup motion's end does not wait on them.
+
+        A task of its own, as Windows Update's reach is: the environment line
+        it logs first reads Defender's state through PowerShell on Windows, up
+        to 15 s, which inside the motion held the scope and kept every control
+        locked after the stage stopped. Queued with ``put``, which reports a
+        task that raises.
+        """
+        self.executor_bundle.diagnostics_executor.put(IOTask(action=self._start_metrics))
 
     def _read_windows_update_later(self, *, solicited: bool, category: str) -> None:
         """Windows Update's reach read and told on the diagnostics lane, so nothing waits on the read.

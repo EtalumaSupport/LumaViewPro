@@ -1,13 +1,15 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Every session that runs its startup motion starts its metrics at the motion's end.
+"""Every session that runs its startup motion starts its metrics after the motion's end.
 
 The session starts them, so every host has them -- the GUI, the REST
 server, a script and a customer's own window -- with no call of its own:
 the host's environment line (``[ENV METRICS]``) first, once a process,
-then the periodic ticks in the metrics log. Once a session: a later
-startup motion starts nothing. A read of the host that Windows refuses
-still starts them. The close stops them only once it has waited for the
-startup motion, so a close begun as they start still stops them.
+then the periodic ticks in the metrics log. Started on the diagnostics
+lane, so the motion's end, which holds the scope and the window's
+controls, never waits on the environment line's Defender read. Once a
+session: a later startup motion starts nothing. A read of the host that
+Windows refuses still starts them. A session whose close has begun starts
+none, so a start still queued when the close stops them starts nothing.
 
 Also here: the ctx.metrics_logger absence sweep. The retired
 AppContext mirror has no runtime guard (AppContext is a plain
@@ -18,14 +20,17 @@ while the only realistic creep-back site is exactly lumaviewpro.py.
 """
 
 import ast
+import concurrent.futures
 import logging
+import threading
 from types import SimpleNamespace
 
 import pytest
 
 import tests.ast_seams as ast_seams
-from _lumascope.modules import host_resources
+from _lumascope.modules import host_resources, scope_session
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.sequential_io_executor import IOTask
 from tests.conftest import a_roomy_host
 from tests.settings_fixtures import complete_settings
 
@@ -52,6 +57,16 @@ def created(tmp_path):
         session.shutdown()
 
 
+WAIT_S = 60.0
+
+
+def _started(session) -> None:
+    """Return once the metrics start the startup motion's end queued has run."""
+    session.executor_bundle.diagnostics_executor.call(
+        IOTask(action=lambda: None), 'drain', timeout_s=WAIT_S
+    )
+
+
 def _environment(lines):
     return [line for line in lines if line.startswith('[ENV METRICS]')]
 
@@ -67,6 +82,7 @@ def test_a_session_that_runs_its_startup_motion_logs_its_environment_then_its_ti
     assert metrics_lines() == [], 'nothing before the startup motion'
 
     session.startup_motion()
+    _started(session)
 
     lines = metrics_lines()
     assert _environment(lines) == lines[:1], lines
@@ -76,9 +92,11 @@ def test_a_session_that_runs_its_startup_motion_logs_its_environment_then_its_ti
 def test_a_second_startup_motion_raises_nothing_and_starts_nothing(created, metrics_lines):
     session = created()
     session.startup_motion()
+    _started(session)
     started = len(_ticks(metrics_lines()))
 
     session.startup_motion()
+    _started(session)
 
     assert len(_ticks(metrics_lines())) == started == 1
 
@@ -97,6 +115,7 @@ def test_a_session_whose_host_read_windows_refuses_still_starts_its_metrics(
     session = created()
 
     session.startup_motion()
+    _started(session)
 
     assert session.host_reading is None, 'precondition: the read was refused'
     assert len(_ticks(metrics_lines())) == 1
@@ -113,6 +132,7 @@ def test_a_display_a_host_attaches_is_logged_in_the_metrics_ticks(created, metri
     session.attach_metrics_display(display)
 
     session.startup_motion()
+    _started(session)
 
     assert any('display_fps=24.0' in line for line in metrics_lines()), metrics_lines()
 
@@ -127,6 +147,7 @@ def test_a_process_logs_its_environment_once_whatever_its_sessions(created, metr
     for _ in range(2):
         session = created()
         session.startup_motion()
+        _started(session)
         session.shutdown()
 
     lines = metrics_lines()
@@ -134,8 +155,53 @@ def test_a_process_logs_its_environment_once_whatever_its_sessions(created, metr
     assert len(_ticks(lines)) == 2, f'each session starts its own ticks: {lines}'
 
 
+def test_the_startup_motion_ends_while_the_environment_line_is_still_being_read(
+    created, metrics_lines, monkeypatch
+):
+    """The motion's end never waits on the Defender read; the line and the ticks follow once it is read."""
+    read = threading.Event()
+    the_line = scope_session.log_environment_once
+
+    # A stand-in by design: the slow read is PowerShell's Get-MpComputerStatus,
+    # which runs only on Windows; held here until the test lets it go.
+    def held_line():
+        assert read.wait(WAIT_S), 'the test never let the read go'
+        the_line()
+
+    monkeypatch.setattr(scope_session, 'log_environment_once', held_line)
+    session = created()
+
+    motion = session.start_startup_motion()
+    try:
+        done, _ = concurrent.futures.wait([motion], timeout=WAIT_S)
+        assert done, 'the startup motion waited on the environment read'
+        assert metrics_lines() == [], 'nothing logged while the read is held'
+    finally:
+        read.set()
+    _started(session)
+
+    lines = metrics_lines()
+    assert _environment(lines) == lines[:1], lines
+    assert len(_ticks(lines)) == 1, lines
+
+
+def test_a_start_that_runs_once_the_close_has_begun_starts_no_ticks(created, metrics_lines):
+    """The start a lane runs after the close's stop finds the close begun, and starts nothing.
+
+    The start is called on the closed session as the lane would run one
+    still queued at the close: which of the two runs first is the
+    scheduler's, so the order is set here rather than raced.
+    """
+    session = created()
+    session.shutdown()
+
+    session._start_metrics()
+
+    assert _ticks(metrics_lines()) == []
+
+
 def test_the_close_stops_the_metrics_only_once_it_has_waited_for_the_startup_motion():
-    """The motion's end starts them; the close stops them after its wait for that motion.
+    """The close stops them after its wait for that motion, before the teardown.
 
     Scanned: the close's order is the contract, and nothing a caller
     observes outlives the teardown's own stop of the scheduler.
