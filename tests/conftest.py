@@ -69,6 +69,10 @@ from tests.bench_results import bench_results_dir
 from tests.scope_fakes import build_scope, construct_scope
 from _lumascope.drivers.sim_wire.backend import runtime_platform
 
+# pytester for the tests of the suite's own plugins; suite_order hands the
+# files holding a slow test out first (its docstring).
+pytest_plugins = ('pytester', 'tests.suite_order')
+
 
 # ---------------------------------------------------------------------------
 # Hardware-flag detection (must run before mock install)
