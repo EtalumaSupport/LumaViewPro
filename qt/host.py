@@ -345,9 +345,8 @@ class QtHost:
         self.window.panels_started()
         self._ask_about_rejected_settings(session)
         self.window.objective.start_asking(self._start_questions_settled)
-        # Served after the metrics, which the session started at the startup
-        # motion's end. A port already taken is reported, and the window runs
-        # on without a server.
+        # A port already taken is reported, and the window runs on without a
+        # server.
         gui_request.run_unasked(lambda: self.rest.start(session), 'START_REST_SERVER')
         # The last step: from here the loop's handler reports a raise and
         # the window stays up.
