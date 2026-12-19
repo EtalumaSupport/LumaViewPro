@@ -6,7 +6,7 @@ Run in a process of its own by ``test_message_box_width.py``, under
 reads the screen once a process. For a long body, over a window as wide as
 the screen and over none, with and without an icon set after the heading,
 and with one button and three, it shows the box and reports its width, where
-the body's last pixel column ends within it and the box's own right margin.
+the body's last pixel column ends within it and the margin to its right edge.
 """
 
 from __future__ import annotations
@@ -56,7 +56,11 @@ def main() -> None:
                         'window_width': window.width(),
                         'box_width': box.width(),
                         'body_end': body.mapTo(box, body.rect().topLeft()).x() + body.width(),
-                        'right_margin': box.contentsMargins().right(),
+                        # The body's right margin: the box's own and its layout's. Each
+                        # platform puts it in one of them, the Mac in the box (24 px),
+                        # Linux in the layout (11 px), the other 0.
+                        'right_margin': box.contentsMargins().right()
+                        + box.layout().contentsMargins().right(),
                     }
                 )
                 box.close()
