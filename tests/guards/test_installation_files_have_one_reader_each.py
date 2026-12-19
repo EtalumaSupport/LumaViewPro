@@ -87,6 +87,8 @@ _JSON_PARSERS = {
     ('tools/profiling/compare.py', 'main'): 'two profile files',
     ('tools/profiling/ground_truth.py', '_profile_workload'): "a profiler's output",
     ('tools/profiling/profile_session.py', '_config_snapshot'): "a profiled host's config",
+    ('tools/slow_marks.py', 'main'): 'its own report of the slow marks',
+    ('tools/slow_marks.py', 'read_records'): "its pytest plugin's records",
 }
 
 _FILES = ('scopes.json', 'motorconfig_defaults.json', 'labware.json', 'objectives.json')
