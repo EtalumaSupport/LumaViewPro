@@ -30,7 +30,7 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
     """Capture saves a still of the shown channel and holds it, and with the crosshairs drawn saves its marked
     copy beside it, as with the bullseye map drawn; Record starts and its Stop ends a recording;
     Objective Control's Autofocus runs once and is drawn back; Composite is refused by the engine with too
-    few channels and runs with two; a refused save folder is reported and the stored folder kept; Open Last Save Folder opens the live folder before a save and the save's folder after; Freeze
+    few channels and runs with two; a refused save folder is reported and the stored folder kept; Open Last Save Folder opens the live folder before a save and the save's folder after, and reports the API's refusal of one gone; Freeze
     holds the picture and lets it go; the zoom keys fit, show 1:1 and step the zoom; the row is Kivy's icons in Kivy's order, with Kivy's tooltips.
     """
     installation = make_installation(prefix='lvp_qt_capture_test_')
@@ -112,6 +112,15 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
         ]
         assert refused['records'] == ['FOLDER_CHOOSE_OPEN', 'FOLDER_CHOOSE']
         assert report['folder_stored'] == str(installation.live_folder)
+
+        # Open Last Save Folder with the saves' folder gone (a drive unplugged since
+        # the save): refused by the API, reported once as the person's request under
+        # the refusal's own title, and nothing handed to the desktop.
+        gone = report['open_folder_gone']
+        assert [(o['category'], o['title']) for o in gone['outcomes']] == [
+            ('UI:OPEN_SAVE_FOLDER', 'Save Location Unusable')
+        ]
+        assert gone['opened'] == []
 
         # Kivy's camera row: its order, its words, a 30 dp gap before STOP; Autofocus is not on it.
         assert report['row'] == [

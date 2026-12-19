@@ -441,6 +441,24 @@ def main() -> None:
         }
         report['folder_stored'] = str(session.setting('live_folder'))
 
+        # Open Last Save Folder with the saves' folder gone, as a drive
+        # unplugged since the save takes it: the API refuses, the panel
+        # reports it once and hands the desktop nothing.
+        unplugged = live.with_name(f'{live.name}_unplugged')
+        live.rename(unplugged)
+        try:
+            refused_before, opened_before = len(report['outcomes']), len(opened)
+            panel._open_folder.click()
+            pump_until(lambda: len(report['outcomes']) > refused_before, 10)
+            # Long enough for a second report of the one press to arrive.
+            pump_until(lambda: False, 0.5)
+            report['open_folder_gone'] = {
+                'outcomes': report['outcomes'][refused_before:],
+                'opened': opened[opened_before:],
+            }
+        finally:
+            unplugged.rename(live)
+
         report['held'] = live_view.held
         # The row's widgets, left to right.
         row = panel.layout()
