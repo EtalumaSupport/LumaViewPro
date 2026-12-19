@@ -166,7 +166,9 @@ class ProtocolPanel(Panel):
         outer.addWidget(
             _row(self.new_button, self.load_button, self.save_button, self.save_as_button)
         )
+        # Shown as written: its words come from outside the window and may hold < or &.
         self.advisory = QLabel('')
+        self.advisory.setTextFormat(Qt.TextFormat.PlainText)
         self.advisory.setWordWrap(True)
         self.advisory.setStyleSheet('color: #c80;')
         outer.addWidget(self.advisory)

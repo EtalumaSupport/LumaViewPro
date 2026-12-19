@@ -135,7 +135,9 @@ class BringUpView(QWidget):
         self._bar.setRange(0, 100)
         self._bar.setTextVisible(False)
         self._bar.setFixedHeight(BRING_UP_BAR_HEIGHT)
+        # Shown as written: its words come from outside the window and may hold < or &.
         self._step = QLabel('Starting LumaViewPro')
+        self._step.setTextFormat(Qt.TextFormat.PlainText)
         self._step.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._step.setFixedHeight(BRING_UP_STEP_HEIGHT)
         column.addWidget(splash)
@@ -392,7 +394,9 @@ class MainWindow(QMainWindow):
         self._session: ScopeSession | None = None
         self._ticks: list[object] = []
         self._pixel: tuple[int, int] | None = None
+        # Shown as written: its words come from outside the window and may hold < or &.
         self._status = QLabel()
+        self._status.setTextFormat(Qt.TextFormat.PlainText)
         self.statusBar().addWidget(self._status, 1)
 
     # ---- fitting over the session ----

@@ -8,6 +8,7 @@ figures on the Qt scheduler, and removes both in ``close_panel``.
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFormLayout, QLabel
 
 from _lumascope.modules.scope_session import ScopeSession
@@ -45,6 +46,10 @@ class SessionInfoPanel(Panel):
         self._swap = QLabel()
         self._paint = QLabel()
         self._gl = QLabel()
+        # Shown as written: the model, the holder, the work and the GPU are
+        # words from outside the window and may hold < or &.
+        for words in (self._model, self._lock, self._work, self._gl):
+            words.setTextFormat(Qt.TextFormat.PlainText)
         layout.addRow('Microscope', self._model)
         layout.addRow('Shown channel', self._channel)
         layout.addRow('Controls', self._lock)

@@ -134,7 +134,9 @@ class ClosingBox(QDialog):
     def __init__(self, words: str, parent: QWidget, on_discard: Callable[[], None]) -> None:
         super().__init__(parent)
         self.setWindowTitle('Closing')
+        # Shown as written: its words come from outside the window and may hold < or &.
         self._words = QLabel(words)
+        self._words.setTextFormat(Qt.TextFormat.PlainText)
         bar = QProgressBar()
         # A bar with no range runs without an end, as the close has none it can tell.
         bar.setRange(0, 0)

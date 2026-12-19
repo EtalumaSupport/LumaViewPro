@@ -166,7 +166,9 @@ class AdvancedSettingsDialog(QDialog):
         self._labeled(
             form, STIMULATION_ROW.text, STIMULATION_ROW.tip, self._rows.widget(STIMULATION_ROW)
         )
+        # Shown as written: its words come from outside the window and may hold < or &.
         self._rest = QLabel()
+        self._rest.setTextFormat(Qt.TextFormat.PlainText)
         self._rest.setToolTip('Set by rest_api in the settings file, with LumaViewPro closed')
         form.addRow(self._rest)
         return box
