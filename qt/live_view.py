@@ -10,14 +10,16 @@ holding the interpreter for each step. The frame listener is a push: the
 camera's delivery thread calls it once per stored frame with the shared,
 read-only ``Frame`` record. Here the listener only keeps the record and asks
 Qt for a repaint, a few microseconds of Python on the camera's thread
-against its 24 ms budget; nothing polls, and no frame is converted or
-copied in Python. The paint uploads the frame's pixels to a texture (8-bit
-as R8, 12- or 16-bit in a uint16 container as R16), with the scale bar a
+against its 24 ms budget; nothing polls. No frame is converted in Python
+but for the bullseye map, which draws a new picture. The paint uploads the
+frame's pixels to a texture (8-bit as R8, 12- or 16-bit in a uint16
+container as R16), with the scale bar a
 capture of the frame carries when the setting asks for it: the API draws it
 into a copy (``imaging.pixels_with_scale_bar``), and otherwise hands back
 the frame's own pixels. The fragment shader does what the Kivy path does on
 the CPU or in its shader: the scale from the frame's significant bits to
-full white, the black and white points, the channel's false color, the
+full white, the black and white points (the live contrast stretch's,
+computed on a sample of the frame), the channel's false color, the
 crosshair. The interpreter is held for the listener and the paint's handful
 of calls; the texture upload goes through ctypes, which lets go of it (see
 ``_upload``), and Qt's own drawing and the compositor run in C++ without it.
@@ -100,6 +102,8 @@ def _gl_function(context: QOpenGLContext, name: str, *argtypes) -> ctypes._CFunc
 # Kivy's live stretch: the window of frames it averages over, and the
 # percent of pixels clipped at each end.
 _STRETCH = {'window_len': 3, 'bottom_pct': 0.3, 'top_pct': 0.3}
+# The black and white points of a frame drawn unstretched.
+_FULL_RANGE = (0.0, 1.0)
 
 # The zoom range the Kivy viewer allows, and its wheel steps.
 ZOOM_MIN = 1.0
@@ -295,8 +299,9 @@ class LiveView(QOpenGLWidget):
         self._to_full_scale = 1.0
         self._image_wh = (0, 0)
         self._color = channel_record.GRAY
-        self._black = 0.0
-        self._white = 1.0
+        # The black and white points of the frame in the texture, as
+        # fractions of its full scale.
+        self._black, self._white = _FULL_RANGE
         self._crosshair = False
         # Live contrast stretching: the person's choice, and the stretcher
         # while it is on. None while off, so turning it on starts a fresh
@@ -507,27 +512,31 @@ class LiveView(QOpenGLWidget):
         """Whether the bullseye map is drawn, so a still asks for its marked copy as Kivy's does."""
         return self._bullseye
 
-    def _drawn(self, image: np.ndarray, significant_bits: int) -> tuple[np.ndarray, int]:
-        """A live frame as it is drawn: the bullseye map while on, else stretched while the setting is on and no run holds the scope.
+    def _drawn(
+        self, image: np.ndarray, significant_bits: int
+    ) -> tuple[np.ndarray, int, tuple[float, float]]:
+        """A live frame as it is drawn, with its black and white points: the bullseye map while on, else stretched while the setting is on and no run holds the scope.
 
         The bullseye map is the API's (``capture_overlays.transform_to_bullseye``)
         of the frame at 8 bits, RGB, so it is drawn untinted; Kivy draws no
-        stretch under it. Kivy's stretch: the frame at 8 bits through one
-        ``ContrastStretcher``, off while a run, a home or a diagnostic holds
-        the scope, so a run's frames are shown as they are saved.
+        stretch under it. Kivy's stretch: one ``ContrastStretcher``'s window,
+        off while a run, a home or a diagnostic holds the scope, so a run's
+        frames are shown as they are saved. The frame is drawn as it is,
+        the shader stretching it between the window's two points.
         """
         if self._bullseye:
             self._bullseye_buf = capture_overlays.transform_to_bullseye(
                 image_utils.convert_to_8bit(image, significant_bits), out=self._bullseye_buf
             )
-            return self._bullseye_buf, 8
+            return self._bullseye_buf, 8, _FULL_RANGE
         stretcher = self._stretcher
         held = stretcher is not None and self._session.controls_lock.run_named is not None
         if stretcher is not None:
             gui_logger.display('LIVE_EQUALIZATION', 'off while the scope is held' if held else 'on')
         if stretcher is None or held:
-            return image, significant_bits
-        return stretcher.update(image_utils.convert_to_8bit(image, significant_bits)), 8
+            return image, significant_bits, _FULL_RANGE
+        full_scale = float((1 << significant_bits) - 1)
+        return image, significant_bits, stretcher.window(image, full_scale)
 
     @property
     def crosshairs_shown(self) -> bool:
@@ -814,6 +823,7 @@ class LiveView(QOpenGLWidget):
             key = ('held', held.number)
             if key != self._uploaded_key:
                 self._upload(held.image, held.significant_bits)
+                self._black, self._white = _FULL_RANGE
                 self._uploaded_key = key
                 self._layout_kind = 1 if held.image.ndim == 3 else 0
             color = self._color_of(held.channel) if held.channel is not None else self._color
@@ -827,10 +837,11 @@ class LiveView(QOpenGLWidget):
                 # asks for it; the frame's own pixels otherwise, which can be
                 # a non-contiguous view.
                 image = self._scope.imaging.pixels_with_scale_bar(frame)
-                image, significant_bits = self._drawn(image, frame.significant_bits)
+                image, significant_bits, points = self._drawn(image, frame.significant_bits)
                 if not image.flags.c_contiguous:
                     image = np.ascontiguousarray(image)
                 self._upload(image, significant_bits)
+                self._black, self._white = points
                 self._uploaded_key = key
                 self._layout_kind = 1 if image.ndim == 3 else 0
                 drew_live = True

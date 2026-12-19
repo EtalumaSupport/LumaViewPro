@@ -5,10 +5,13 @@ Kivy's Live Image Contrast Stretching passes each live frame, at 8 bits,
 through one ``ContrastStretcher`` before it is drawn, and turns the
 stretch off while a run, a home or a diagnostic holds the scope
 (``ui_helpers.live_histo_off``), so a run's frames are shown as they are
-saved. Pinned on the paint's upload: off, the frame's own pixels; on, 8-bit
-pixels spread wider than the frame's own; during a home, the frame's own
-again; after it, stretched. Driven by ``live_view_stretch_drive`` in a
-process of its own, from an installation of its own, in a native window:
+saved. The Qt view uploads every frame as it is and the shader stretches
+it between the stretcher's black and white points. Pinned on the paint:
+the frame's own pixels uploaded in every state; off, during a home and off
+again, drawn between 0 and full scale; on and after the home, between two
+points inside it, which stretches the frame. Driven by
+``live_view_stretch_drive`` in a process of its own, from an installation of
+its own, in a native window:
 the GL live view does not paint offscreen.
 """
 
@@ -32,13 +35,15 @@ def report() -> dict:
 
 
 def test_the_stretch_is_on_live_frames_while_ticked_and_off_while_a_run_holds_the_scope(report):
+    for state in ('off', 'on', 'on_while_homing', 'on_after_home', 'off_again'):
+        assert report[state]['own_pixels'], state
     for unstretched in ('off', 'on_while_homing', 'off_again'):
-        assert report[unstretched]['own_pixels'], unstretched
+        assert report[unstretched]['points'] == [0.0, 1.0], unstretched
     for stretched in ('on', 'on_after_home'):
         drawn = report[stretched]
-        assert drawn['dtype'] == 'uint8'
-        assert not drawn['own_pixels']
-        assert drawn['uploaded_spread'] > drawn['own_spread_8bit'], stretched
+        black, white = drawn['points']
+        # Narrower than full scale, so the frame is drawn spread wider than it is.
+        assert 0.0 <= black < white <= 1.0 and white - black < 1.0, stretched
     assert report['outcomes'] == []
 
 

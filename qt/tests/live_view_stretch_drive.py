@@ -7,8 +7,8 @@ platform's own windows. Argument: the installation's root.
 
 Off, then on, then on while a home holds the scope, then off again: for
 each, the first live frame uploaded after the change is compared with that
-frame's own pixels at 8 bits and with what one ``ContrastStretcher`` makes
-of them, and its spread of values is reported. Then the bullseye map is
+frame's own pixels, and the black and white points it was drawn between
+are reported. Then the bullseye map is
 turned on and off: the upload is compared with the API's map of the frame.
 """
 
@@ -65,7 +65,7 @@ def main() -> None:
             def __init__(self) -> None:
                 super().__init__(session)
                 self.frames: dict[int, object] = {}
-                self.uploads: list[tuple[int, bool, np.ndarray]] = []
+                self.uploads: list[tuple[int, bool, np.ndarray, tuple[float, float]]] = []
                 self._pending: np.ndarray | None = None
 
             def _on_frame(self, frame) -> None:
@@ -84,7 +84,7 @@ def main() -> None:
                 super().paintGL()
                 kind, seq = self._uploaded_key or (None, None)
                 if self._pending is not None and kind == 'live':
-                    self.uploads.append((seq, held, self._pending))
+                    self.uploads.append((seq, held, self._pending, (self._black, self._white)))
 
         live_view = RecordingLiveView()
         live_view.resize(800, 600)
@@ -98,22 +98,17 @@ def main() -> None:
             """The first upload of a frame delivered after now, made with the scope held as ``held``."""
             after = max(live_view.frames, default=-1)
             found = pump_until(
-                lambda: any(s > after and h == held for s, h, _ in live_view.uploads), 20
+                lambda: any(s > after and h == held for s, h, _, _ in live_view.uploads), 20
             )
             assert found, f'no upload with held={held}'
-            seq, _, pixels = next(
-                (s, h, p) for s, h, p in live_view.uploads if s > after and h == held
+            seq, _, pixels, points = next(
+                (s, h, p, w) for s, h, p, w in live_view.uploads if s > after and h == held
             )
             frame = live_view.frames[seq]
-            own = image_utils.convert_to_8bit(np.asarray(frame.image), frame.significant_bits)
+            image = np.asarray(frame.image)
             return {
-                'own_pixels': bool(
-                    pixels.dtype == np.asarray(frame.image).dtype
-                    and np.array_equal(pixels, np.asarray(frame.image))
-                ),
-                'uploaded_spread': int(np.percentile(pixels, 99.7) - np.percentile(pixels, 0.3)),
-                'own_spread_8bit': int(np.percentile(own, 99.7) - np.percentile(own, 0.3)),
-                'dtype': str(pixels.dtype),
+                'own_pixels': bool(pixels.dtype == image.dtype and np.array_equal(pixels, image)),
+                'points': list(points),
             }
 
         pump_until(lambda: live_view.stats().frames_drawn > 0, 20)
@@ -131,8 +126,8 @@ def main() -> None:
         # The bullseye map: the API's map of the frame at 8 bits, drawn in its place.
         live_view.set_bullseye(True)
         after = max(live_view.frames, default=-1)
-        pump_until(lambda: any(s > after for s, _, _ in live_view.uploads), 20)
-        seq, _, pixels = next((s, h, p) for s, h, p in live_view.uploads if s > after)
+        pump_until(lambda: any(s > after for s, _, _, _ in live_view.uploads), 20)
+        seq, _, pixels, _ = next((s, h, p, w) for s, h, p, w in live_view.uploads if s > after)
         frame = live_view.frames[seq]
         mapped = capture_overlays.transform_to_bullseye(
             image_utils.convert_to_8bit(np.asarray(frame.image), frame.significant_bits)
