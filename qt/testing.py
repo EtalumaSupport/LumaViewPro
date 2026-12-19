@@ -158,10 +158,28 @@ class Installation:
             timeout=timeout_s,
         )
 
-    def errors_log(self) -> str:
-        """The errors log's text, empty when nothing was logged at ERROR."""
+    def errors_log_size(self) -> int:
+        """The errors log's size in bytes now, 0 when there is none: a mark for ``errors_log(since=)``."""
         path = self.log_dir / 'lumaviewpro_errors.log'
-        return path.read_text(errors='replace') if path.exists() else ''
+        return path.stat().st_size if path.exists() else 0
+
+    def errors_log(self, since: int = 0) -> str:
+        """The errors log's text, empty when nothing was logged at ERROR.
+
+        Args:
+            since: A size ``errors_log_size`` gave: only what was written
+                after it, for an installation whose log holds earlier
+                sessions (the bench's ``--real`` checkout). A log smaller
+                than that has rotated since, and its new file, all written
+                after the mark, is read whole.
+        """
+        path = self.log_dir / 'lumaviewpro_errors.log'
+        if not path.exists():
+            return ''
+        with path.open('rb') as log:
+            if path.stat().st_size >= since:
+                log.seek(since)
+            return log.read().decode(errors='replace')
 
     def remove(self) -> None:
         shutil.rmtree(self.root, ignore_errors=True)

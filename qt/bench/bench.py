@@ -258,6 +258,9 @@ def run_one(
     stdout_path = out_dir / f'{label}.stdout.txt'
     sample = out_dir / f'{label}.pyspy.txt'
     host = None
+    # A real scope's checkout logs every session to one file; the run's
+    # errors are those written after its host starts.
+    errors_from = installation.errors_log_size()
     # Whatever ends the run (a host past its time, a sampler that cannot
     # start), the host is ended and its files removed here, before the
     # bench's own end puts a real scope's settings back.
@@ -273,7 +276,7 @@ def run_one(
             )
             returncode = host.wait(timeout=seconds + 300)
         wall = time.monotonic() - began
-        errors = installation.errors_log()
+        errors = installation.errors_log(since=errors_from)
         if errors:
             (out_dir / f'{label}.errors.log').write_text(errors, encoding='utf-8')
         if shot.parent == root and shot.exists():

@@ -4,7 +4,9 @@
 ``bench.run_one`` runs a condition's host in a process of its own, from an
 installation of its own; a run that raises partway (a host past its time, a
 sampler that cannot start) still ends the host and removes the folder, so
-nothing keeps holding the scope or its files after the bench stops.
+nothing keeps holding the scope or its files after the bench stops. A run's
+errors log is what that run wrote: a ``--real`` run's installation is the
+checkout itself, whose errors log holds every earlier session's.
 """
 
 import pathlib
@@ -14,14 +16,14 @@ import psutil
 import pytest
 
 from qt.bench import bench
-
-pytestmark = pytest.mark.slow
+from qt.testing import make_installation
 
 
 def _bare_installations() -> set[pathlib.Path]:
     return set(pathlib.Path(tempfile.gettempdir()).glob('lvp_bench_bare_*'))
 
 
+@pytest.mark.slow
 def test_a_run_whose_sampler_cannot_start_leaves_no_host_and_no_installation(tmp_path):
     # The bare target runs SETTLE_S plus its window, past the sampler's start.
     before = _bare_installations()
@@ -31,3 +33,20 @@ def test_a_run_whose_sampler_cannot_start_leaves_no_host_and_no_installation(tmp
         )
     assert psutil.Process().children(recursive=True) == []
     assert _bare_installations() == before
+
+
+def test_a_runs_errors_log_is_what_was_written_after_its_mark():
+    installation = make_installation(prefix='lvp_bench_errors_')
+    try:
+        log = installation.log_dir / 'lumaviewpro_errors.log'
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text('an earlier session [ERROR]\n', encoding='utf-8')
+        mark = installation.errors_log_size()
+        with log.open('a', encoding='utf-8') as appended:
+            appended.write('this run [ERROR]\n')
+        assert installation.errors_log(since=mark) == 'this run [ERROR]\n'
+        # Rotated during the run: the new file is all the run's.
+        log.write_text('after rotation [ERROR]\n', encoding='utf-8')
+        assert installation.errors_log(since=mark + 100) == 'after rotation [ERROR]\n'
+    finally:
+        installation.remove()
