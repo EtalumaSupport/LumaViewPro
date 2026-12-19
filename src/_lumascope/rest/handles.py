@@ -18,11 +18,8 @@ from _lumascope.rest import problems
 
 # The most handles held at once. A call whose answer can carry a new
 # handle is refused while this many are held, before the member runs, so
-# no answer loses the handle it carries.
+# no answer loses the handle it carries. Only a client's forget lifts it.
 LIMIT = 1000
-# Seconds a client refused for the limit waits before asking again, by
-# which time it, or a peer, may have forgotten handles it no longer needs.
-RETRY_AFTER_S = 5
 
 
 def _not_held(handle: str, cls: type) -> str:
@@ -47,16 +44,12 @@ class HandleRegistry:
         """Refuse a call whose answer can carry a new handle while the limit is held.
 
         Raises:
-            ServerRefusedError: ``overloaded``, with ``Retry-After``.
+            ServerRefusedError: ``too_many_handles``, until a client forgets one.
         """
         with self._lock:
             full = len(self._objects) >= LIMIT
         if full:
-            raise problems.overloaded(
-                f'{LIMIT} handles are held: forget the ones no longer needed '
-                '(DELETE /api/v1/handles/<type>/<id>) and ask again.',
-                RETRY_AFTER_S,
-            )
+            raise problems.too_many_handles(LIMIT)
 
     def mint(self, obj: object) -> dict[str, str]:
         """*obj*'s wire form, giving it an id when it has none."""

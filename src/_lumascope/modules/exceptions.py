@@ -1788,8 +1788,11 @@ class ServerRefusedError(Refusal, Exception):
             ceiling was held, and nothing ran. ``'body_too_slow'`` -- the
             request's body did not arrive within its deadline; nothing ran,
             and the connection is closed. ``'overloaded'`` -- the server
-            holds as many handles, jobs or uploads as it keeps; asking again
-            later may succeed.
+            holds as many jobs or uploads as it keeps; asking again
+            later may succeed. ``'too_many_handles'`` -- the server holds
+            as many handles as it keeps, and holds each until a client
+            forgets it: forgetting the handles no longer needed lifts it,
+            and waiting does not.
             ``'session_closing'`` -- the session is closing, and the server
             first: it finishes what is under way, answers nothing new, and
             exits; ``SessionClosingError`` is the same fact at the session. ``'no_frame_yet'`` -- the live view has
@@ -1826,6 +1829,7 @@ class ServerRefusedError(Refusal, Exception):
         # The same request sent whole in time may succeed.
         'body_too_slow': RefusalCause.STATE,
         'overloaded': RefusalCause.STATE,
+        'too_many_handles': RefusalCause.STATE,
         'session_closing': RefusalCause.RESTART,
         'no_frame_yet': RefusalCause.STATE,
         'not_stoppable': RefusalCause.STATE,
@@ -1844,6 +1848,7 @@ class ServerRefusedError(Refusal, Exception):
         'body_too_large': 'Body Too Large',
         'body_too_slow': 'Body Too Slow',
         'overloaded': 'Overloaded',
+        'too_many_handles': 'Too Many Handles',
         'session_closing': 'Closing',
         'no_frame_yet': 'No Frame Yet',
         'not_stoppable': 'Not Stoppable',

@@ -47,6 +47,10 @@ held = lvp.call('GET', '/events/held');
 after = held.next;
 job = lvp.call('POST', '/protocol_runner/start_protocol', ...
     struct('protocol', protocol.handle));
+% The run holds its protocol, so its handle is forgotten here: the server
+% holds a handle until a client forgets it, and refuses a new one at 1000.
+% Forgetting lets go of the id, never of the protocol or the run.
+lvp.call('DELETE', ['/handles/Protocol/' protocol.handle]);
 
 % Poll until this run's first scan_ended: for a minute at most, then the run
 % is stopped all the same. A poll that fell more than 1024 events behind is

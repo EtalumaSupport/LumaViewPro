@@ -119,6 +119,7 @@ _SERVER_STATUS = {
     'body_too_large': 413,
     'body_too_slow': 408,
     'overloaded': 503,
+    'too_many_handles': 409,
     'session_closing': 503,
     'no_frame_yet': 503,
     'not_stoppable': 409,
@@ -330,8 +331,17 @@ def body_too_slow(deadline_s: float, arrived_bytes: int) -> ServerRefusedError:
 
 
 def overloaded(detail: str, retry_after_s: float) -> ServerRefusedError:
-    """More is held than the server keeps -- calls, jobs, handles or uploads; asking again later may succeed."""
+    """More is held than the server keeps -- calls, jobs or uploads; asking again later may succeed."""
     return ServerRefusedError('overloaded', detail, retry_after_s=retry_after_s)
+
+
+def too_many_handles(limit: int) -> ServerRefusedError:
+    """As many handles held as the server keeps: no wait lifts it, since a handle is held until a client forgets it."""
+    return ServerRefusedError(
+        'too_many_handles',
+        f'{limit} handles are held: forget the ones no longer needed '
+        '(DELETE /api/v1/handles/<type>/<id>) and ask again.',
+    )
 
 
 def session_closing() -> ServerRefusedError:

@@ -45,6 +45,10 @@ end
 % run's images are on disk.
 job = lvp.call('POST', '/protocol_runner/start_single_scan', ...
     struct('protocol', protocol.handle));
+% The run holds its protocol, so its handle is forgotten here: the server
+% holds a handle until a client forgets it, and refuses a new one at 1000.
+% Forgetting lets go of the id, never of the protocol or the run.
+lvp.call('DELETE', ['/handles/Protocol/' protocol.handle]);
 job = lvp.ended_as(lvp.wait(job), 'completed');
 files = lvp.ended_as(lvp.wait(job.files), 'completed');
 
