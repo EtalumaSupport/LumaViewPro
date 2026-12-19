@@ -139,7 +139,7 @@ def test_failed_home_marks_every_axis_unknown(scope, centre_posts):
 def test_absolute_move_refuses_on_unknown_axis(scope):
     _home_and_fail(scope)
     with pytest.raises(AxisStateUnknownError) as exc:
-        scope.motion._move_absolute_impl('Z', position=1000)
+        scope.motion._move_absolute_impl('Z', position=1000, member='move_turret')
     assert exc.value.reason == 'position_unknown'
     assert set(exc.value.axes_without_position) == set(scope.capabilities.axes)
 
@@ -169,7 +169,7 @@ def test_turret_move_refuses_before_lowering_z(scope):
     _home_and_fail(scope)
     z_before = scope._motion_driver.target_pos('Z')
     with pytest.raises(AxisStateUnknownError) as exc:
-        scope.motion._move_turret_impl(slot=3)
+        scope.motion._move_turret_impl(slot=3, member='move_turret')
     assert exc.value.reason == 'position_unknown'
     assert 'T' in exc.value.axes_without_position
     assert scope._motion_driver.target_pos('Z') == z_before, (
@@ -181,7 +181,7 @@ def test_turret_move_refuses_before_lowering_z(scope):
 def test_absolute_move_still_works_on_a_known_axis(scope):
     """The gate must refuse UNKNOWN only. A homed axis moves as before."""
     scope.motion._home_impl()
-    scope.motion._move_absolute_impl('Z', position=1000)
+    scope.motion._move_absolute_impl('Z', position=1000, member='move_turret')
     assert scope.motion._axis_state['Z'] in (AxisState.MOVING, AxisState.IDLE)
 
 
@@ -378,7 +378,7 @@ def test_turret_fault_revokes_homed_state(scope):
         'clears only on physical disconnect'
     )
     with pytest.raises(AxisStateUnknownError):
-        scope.motion._move_turret_impl(slot=2)
+        scope.motion._move_turret_impl(slot=2, member='move_turret')
 
 
 @pytest.mark.firmware_tier
@@ -433,7 +433,9 @@ def test_api_marks_axis_unknown_when_the_driver_move_raises(scope, centre_posts)
     # A move that needs a read first is refused before anything is driven
     # (test_a_failed_position_read_is_never_a_position).
     with pytest.raises(MoveNotCompletedError) as failed:
-        scope.motion._move_absolute_impl('Z', position=1000, approach_from_below=False)
+        scope.motion._move_absolute_impl(
+            'Z', position=1000, approach_from_below=False, member='move_turret'
+        )
 
     assert scope.motion._axis_state['Z'] == AxisState.UNKNOWN, (
         'a move that failed at the driver must leave the axis UNKNOWN, not IDLE'
@@ -459,7 +461,9 @@ def test_a_defect_in_the_drive_leaves_as_itself_with_the_axis_unknown(
     monkeypatch.setattr(scope.motion._driver, 'move_abs_pos', defect)
 
     with pytest.raises(TypeError, match='scripted defect'):
-        scope.motion._move_absolute_impl('Z', position=1000, approach_from_below=False)
+        scope.motion._move_absolute_impl(
+            'Z', position=1000, approach_from_below=False, member='move_turret'
+        )
 
     assert scope.motion.get_axis_state('Z') == AxisState.UNKNOWN
     assert _errors_posted(centre_posts) == []
@@ -473,9 +477,11 @@ def test_a_failed_move_then_refuses_the_next_one(scope):
     scope.motion._home_impl()
     _pull_the_cable(scope)
     with pytest.raises(MoveNotCompletedError):
-        scope.motion._move_absolute_impl('Z', position=1000, approach_from_below=False)
+        scope.motion._move_absolute_impl(
+            'Z', position=1000, approach_from_below=False, member='move_turret'
+        )
 
     assert scope.motion.get_axis_state('Z') == AxisState.UNKNOWN
     with pytest.raises(HardwareCommandRefusedError) as refused:
-        scope.motion._move_absolute_impl('Z', position=2000)
+        scope.motion._move_absolute_impl('Z', position=2000, member='move_turret')
     assert refused.value.reason == 'not_connected'

@@ -17,7 +17,12 @@ while the board is not.
 
 import pytest
 
-from _lumascope.modules.exceptions import MoveFaultError, MoveStoppedError
+from _lumascope.drivers.exceptions import MotionInterlockError
+from _lumascope.modules.exceptions import (
+    HardwareCommandRefusedError,
+    MoveFaultError,
+    MoveStoppedError,
+)
 from _lumascope.modules.axes import AxisState
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
@@ -168,3 +173,76 @@ def test_the_startup_motion_starts_on_slot_1_whatever_the_setting(session):
     session.startup_motion()
 
     assert scope.motion.turret_status.slot == 1
+
+
+def _refused_member(scope, monkeypatch, home, refused_drive):
+    """The member a refusal names, the drive ``refused_drive`` picks refused by the stage's interlock.
+
+    A stand-in by design: a simulator gap. Only the LS720's simulated board
+    has interlock inputs, and the LS720 has no turret; so the driver's send
+    raises what that board's driver raises for a stage with no power, on the
+    one drive the test is about. ``refused_drive(axis, homed)`` picks it,
+    ``homed`` the axes the driver has homed so far, read from its own home
+    calls, which run in order on the motion lane with the drives.
+    """
+    driver = scope.motion._driver
+    homed = set()
+    real_send = driver.move_abs_pos
+
+    def send(axis, position):
+        if refused_drive(axis, homed):
+            raise MotionInterlockError('stage_unpowered', moved=False, stopped=False)
+        return real_send(axis, position)
+
+    def homing(real, axes):
+        def home_then_record(*args, **kwargs):
+            done = real(*args, **kwargs)
+            homed.update(axes)
+            return done
+
+        return home_then_record
+
+    with monkeypatch.context() as patched:
+        patched.setattr(driver, 'move_abs_pos', send)
+        for name, axes in (('home', 'XYZT'), ('zhome', 'Z'), ('thome', 'T')):
+            patched.setattr(driver, name, homing(getattr(driver, name), axes))
+        try:
+            home()
+        except HardwareCommandRefusedError as refused:
+            return refused.member
+    return 'nothing refused'
+
+
+def test_a_refused_move_of_a_home_names_the_home_not_a_turret_move(session, monkeypatch):
+    """A home's own moves -- the turret home's Z park, its put-back of Z and
+    of the turret -- were refused as ``move_turret``, a request the person
+    never made; each is named for the home."""
+    scope = session.scope
+    cases = {
+        "a turret home's Z park": (lambda: scope.motion.home('T'), lambda axis, homed: axis == 'Z'),
+        "a Z home's put-back of Z": (
+            lambda: scope.motion.home('Z', restore=True),
+            lambda axis, homed: axis == 'Z' and 'Z' in homed,
+        ),
+        "a turret home's put-back of the turret": (
+            lambda: scope.motion.home('T', restore=True),
+            lambda axis, homed: axis == 'T' and 'T' in homed,
+        ),
+    }
+    answered = {}
+    for case, (home, refused_drive) in cases.items():
+        _on_slot_and_focused(scope)
+        answered[case] = _refused_member(scope, monkeypatch, home, refused_drive)
+        # Put every axis back in a known place for the next case.
+        scope.motion.home()
+
+    assert answered == dict.fromkeys(cases, 'home')
+
+
+def test_a_turret_moves_refusal_still_names_the_turret_move(session, monkeypatch):
+    scope = session.scope
+    member = _refused_member(
+        scope, monkeypatch, lambda: scope.motion.move_turret(_SLOT), lambda axis, homed: True
+    )
+
+    assert member == 'move_turret'

@@ -1549,22 +1549,23 @@ class MotionAPI:
             MoveNotCompletedError: the turret change or the Z move did not
                 arrive, or a Stop ended it.
             HardwareCommandRefusedError: a move was refused before it drove
-                (an interlock open, the motion monitor ended).
+                (an interlock open, the motion monitor ended), named for
+                ``'home'``, the request the person made.
         """
         if lost := self._axes_refusing_motion():
             _api_log.info(f'home put nothing back: {", ".join(lost)} has no known position')
             return
         if slot is not None:
             # Z is left parked when it goes to its own target next.
-            self._move_turret_impl(slot, restore_z=z_um is None)
+            self._move_turret_impl(slot, member='home', restore_z=z_um is None)
         if z_um is not None:
-            self._move_absolute_impl('Z', position=z_um).result()
+            self._move_absolute_impl('Z', position=z_um, member='home').result()
 
     @contextlib.contextmanager
-    def _safe_turret_move(self, restore_z: bool = True) -> Iterator[int]:
+    def _safe_turret_move(self, *, member: str, restore_z: bool = True) -> Iterator[int]:
         """Context manager that lowers Z to 0 before turret motion and restores after.
 
-        Use as ``with scope.motion._safe_turret_move() as stop_generation:
+        Use as ``with scope.motion._safe_turret_move(member=...) as stop_generation:
         ... move turret ...``; it yields the stop generation read before Z
         was parked, the one a caller judges the whole change by. Holds the
         change open as one command from the park to the restore's arrival
@@ -1581,6 +1582,9 @@ class MotionAPI:
         drives a scope whose every axis is known.
 
         Args:
+            member: The request the change is part of, named in the park's
+                and the restore's refusals: ``'move_turret'``, or
+                ``'home'`` for a turret home's.
             restore_z: When True (default), restore the original Z
                 position on exit. Set to False when the immediate next
                 operation will overwrite Z anyway (e.g. protocol
@@ -1599,7 +1603,7 @@ class MotionAPI:
         # still closes it, and a capture cannot land between the park and
         # the turret's move.
         with self._command():
-            self._move_absolute_impl('Z', position=0).result()
+            self._move_absolute_impl('Z', position=0, member=member).result()
             try:
                 yield stop_generation
             finally:
@@ -1621,7 +1625,7 @@ class MotionAPI:
                     logger.info(
                         f'[SCOPE API ] Restoring Z to {initial_z}', extra={'force_error': True}
                     )
-                    self._move_absolute_impl('Z', position=initial_z).result()
+                    self._move_absolute_impl('Z', position=initial_z, member=member).result()
                 else:
                     logger.info(
                         '[SCOPE API ] Skipping Z restore -- caller will overwrite Z next',
@@ -1697,7 +1701,7 @@ class MotionAPI:
                     # Before Z's park, and around it and the restore: a Stop
                     # already pressed parks nothing, and the park is the home's.
                     self._driving_home('T', stops_asked, {'T': state_before}, turret_before),
-                    self._safe_turret_move(),
+                    self._safe_turret_move(member='home'),
                 ):
                     turret_driven = True
                     self._set_axis_state('T', AxisState.HOMING)
@@ -1746,11 +1750,14 @@ class MotionAPI:
                 self._restore_after_home(turret_before, None)
 
     @slow_task_budget(_TURRET_MOVE_SLOW_TASK_S)
-    def _move_turret_impl(self, slot: int, restore_z: bool = True) -> None:
+    def _move_turret_impl(self, slot: int, *, member: str, restore_z: bool = True) -> None:
         """Move the turret to a slot. Skips if already there.
 
         Args:
             slot: Target turret slot (1-4).
+            member: The request the change is part of, named in its
+                refusals: ``'move_turret'``, or ``'home'`` for a home's
+                restore of the slot.
             restore_z: When True (default), restore the pre-move Z
                 position after the turret move completes. Set to False
                 when the caller will immediately set Z to a different
@@ -1771,7 +1778,7 @@ class MotionAPI:
                 afterwards, whichever of the three it was; after a turret
                 move that failed, Z stays parked.
         """
-        self.refuse_absent('move_turret', 'T')
+        self.refuse_absent(member, 'T')
         # Refused here as well as in the move's own refusals below, and both are
         # load-bearing: this one precedes the safety Z-retract and the
         # same-position short-circuit, so a nonsense slot cannot drop Z or
@@ -1787,7 +1794,7 @@ class MotionAPI:
         # claim about a physical position nothing can still vouch for,
         # and honoring it would report success for a turret that may be
         # anywhere.
-        self._pre_drive('move_turret')
+        self._pre_drive(member)
 
         # Commanding a move of the T axis is slow, even if the move is to the current position.
         # A request for the slot the last successful turret command left the
@@ -1802,9 +1809,9 @@ class MotionAPI:
         # Outside the park's own command, so the turret's change comes into
         # force once its slot is recorded (see home()).
         with self._command():
-            with self._safe_turret_move(restore_z=restore_z) as stop_generation:
+            with self._safe_turret_move(member=member, restore_z=restore_z) as stop_generation:
                 logger.info(f'[SCOPE API ] Moving T to slot {slot}')
-                self._move_absolute_impl('T', slot).result()
+                self._move_absolute_impl('T', slot, member=member).result()
             # T's own wait judges only T; a stop after T arrived, before the
             # restore, ended the change all the same.
             if self._stopped_since(stop_generation):
@@ -3357,6 +3364,8 @@ class MotionAPI:
         position: float,
         approach_from_below: bool = True,
         ignore_limits: bool = False,
+        *,
+        member: str,
     ) -> Operation:
         """Start an axis moving to an absolute position; return the started move.
 
@@ -3370,12 +3379,15 @@ class MotionAPI:
             approach_from_below: Whether a Z move approaches from below, taking
                 the backlash the same way each time.
             ignore_limits: If True, skip software limit checks.
+            member: The request the move is part of, named in its
+                refusals: ``'move_turret'`` for a turret change's moves,
+                ``'home'`` for a home's.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, the position is not a
                 finite number, refused before any limit, the safety limit on
                 the ``ignore_limits`` path included. The callers, the turret
-                change's moves, pass axis literals.
+                change's and a home's moves, pass axis literals.
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'axis_absent'``, no motor controller or no such axis (see
                 ``refuse_absent``); nothing was driven.
@@ -3392,9 +3404,9 @@ class MotionAPI:
                 take the command;
                 ``'board_lost'``, the board is no longer connected.
         """
-        self._refuse_absolute('move_turret', axis, position, 'position', ignore_limits)
+        self._refuse_absolute(member, axis, position, 'position', ignore_limits)
         return self._drive(
-            'move_turret', axis, position, approach_from_below, f'move_abs {axis}={position:.1f}um'
+            member, axis, position, approach_from_below, f'move_abs {axis}={position:.1f}um'
         )
 
     def _refuse_absolute(
@@ -5102,7 +5114,7 @@ class MotionAPI:
             self._move_turret_impl,
             'move_turret',
             args=(slot,),
-            kwargs={'restore_z': restore_z},
+            kwargs={'member': 'move_turret', 'restore_z': restore_z},
             timeout_s=None,
             falsifies_recording=True,
         )
@@ -5152,7 +5164,7 @@ class MotionAPI:
         @functools.wraps(self._move_turret_impl)
         def body() -> None:
             try:
-                self._move_turret_impl(slot, restore_z=restore_z)
+                self._move_turret_impl(slot, member='move_turret', restore_z=restore_z)
             finally:
                 # Under the lock the stop asks it in (``_stop_motion_while``).
                 with self._stop_lock:

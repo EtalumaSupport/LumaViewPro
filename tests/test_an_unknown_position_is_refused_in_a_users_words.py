@@ -37,7 +37,7 @@ def unhomed_scope():
 
 def test_the_gate_refuses_in_words_a_user_acts_on(unhomed_scope):
     with pytest.raises(AxisStateUnknownError) as excinfo:
-        unhomed_scope.motion._move_absolute_impl('X', position=1000)
+        unhomed_scope.motion._move_absolute_impl('X', position=1000, member='move_turret')
 
     message = str(excinfo.value)
     assert message == 'The X, Y, Z and T positions are unknown. Home the scope, then try again.'

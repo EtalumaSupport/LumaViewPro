@@ -121,7 +121,7 @@ def test_tmove_threads_restore_z():
     assert 'restore_z' in all_names, 'move_turret must accept restore_z. (#524)'
     impl = _function_node(_module_tree(MOTION_SRC), '_move_turret_impl', class_name='MotionAPI')
     src = ast.unparse(impl)
-    assert '_safe_turret_move(restore_z=restore_z)' in src, (
+    assert '_safe_turret_move(member=member, restore_z=restore_z)' in src, (
         'move_turret must pass its restore_z through to _safe_turret_move. (#524)'
     )
 

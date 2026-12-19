@@ -8645,7 +8645,7 @@ class TestGreaseRedistributionGateAlwaysReleased:
             step = ProtocolStepRunner(runner)
 
             z_start = 500.0
-            sim_scope.motion._move_absolute_impl('Z', z_start).result()
+            sim_scope.motion._move_absolute_impl('Z', z_start, member='move_turret').result()
 
             runner._grease_redistribution_event.clear()
             step.perform_grease_redistribution()

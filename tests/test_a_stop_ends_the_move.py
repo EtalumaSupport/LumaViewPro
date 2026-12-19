@@ -269,7 +269,7 @@ def turret_session(tmp_path):
 
 def _turret_change_reason(motion):
     try:
-        motion._move_turret_impl(2)
+        motion._move_turret_impl(2, member='move_turret')
     except MoveNotCompletedError as e:
         return _ended(e)
     return 'arrived'
