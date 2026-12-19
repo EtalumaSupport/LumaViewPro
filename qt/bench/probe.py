@@ -3,10 +3,13 @@
 
 Started by ``qt.bench.run_target`` before the host's own script runs, so it
 holds no reference to any toolkit at import. It learns the session and the
-display through the calls every host makes, ``ScopeSession.create``,
+display through the calls every host makes: the bring-up, a script's
+``ScopeSession.create`` or a window's ``ScopeSession.start_window_bring_up``
+(the session is learned when its operation settles), then
 ``ScopeSession.attach_metrics_display`` (a window's, before its startup
 motion) and ``ScopeSession.start_startup_motion``, wrapped as the API module
-is imported (``after_import``); nothing in ``src/`` is edited.
+is imported (``after_import``); nothing in ``src/`` is edited. A run whose
+host never brought a session up through either is written incomplete.
 
 The window: measuring starts ``SETTLE_S`` after the startup motion's
 operation settles (the end of the start, its metrics running, so the shown
@@ -173,6 +176,7 @@ class Probe:
     def _wrap_session(self, module) -> None:
         cls = module.ScopeSession
         create = cls.create
+        start_window_bring_up = cls.start_window_bring_up
         attach_metrics_display = cls.attach_metrics_display
         start_startup_motion = cls.start_startup_motion
         probe = self
@@ -180,9 +184,21 @@ class Probe:
         @functools.wraps(create)
         def created(*args, **kwargs):
             session = create(*args, **kwargs)
-            probe._session = session
-            probe._mark('session_created')
+            probe._brought_up(session)
             return session
+
+        @functools.wraps(start_window_bring_up)
+        def window_bring_up_started(*args, **kwargs):
+            bringing_up = start_window_bring_up(*args, **kwargs)
+
+            def settled(operation):
+                # A bring-up stopped or failed brought no session up; the
+                # host reports it, and the run is written without one.
+                if not operation.cancelled() and operation.exception() is None:
+                    probe._brought_up(operation.result())
+
+            bringing_up.add_done_callback(settled)
+            return bringing_up
 
         @functools.wraps(attach_metrics_display)
         def display_attached(session, display):
@@ -196,6 +212,7 @@ class Probe:
             return started
 
         cls.create = staticmethod(created)
+        cls.start_window_bring_up = staticmethod(window_bring_up_started)
         cls.attach_metrics_display = display_attached
         cls.start_startup_motion = startup_motion_started
 
@@ -227,6 +244,11 @@ class Probe:
             threading.Thread(target=body, name=name, daemon=True).start()
         if self.target == 'bare':
             self._open_window_after(SETTLE_S)
+
+    def _brought_up(self, session) -> None:
+        """The host's session came up: the probe's frame listener and samples read it from here on."""
+        self._session = session
+        self._mark('session_created')
 
     def _mark(self, name: str) -> None:
         self._marks.setdefault(name, round(time.time() - self._created_wall, 3))
@@ -510,6 +532,9 @@ class Probe:
             self.write()
 
     def write(self) -> None:
+        if self._session is None and self.target != 'bare':
+            # Nothing was heard and no rate read: its zeros measured nothing.
+            self._notes['incomplete'] = 'no session'
         figures = self.figures()
         self.out.parent.mkdir(parents=True, exist_ok=True)
         self.out.write_text(json.dumps(figures, indent=2), encoding='utf-8')
