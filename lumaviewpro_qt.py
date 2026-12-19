@@ -65,8 +65,8 @@ def _arguments(argv: list[str]):
     parser = argparse.ArgumentParser(
         prog='lumaviewpro_qt.py',
         description=__doc__.splitlines()[0],
-        # Whole flags only: --sim taken as --simulate would pass the shared
-        # parse's own --simulate read by.
+        # Whole flags only: a prefix such as --sim would be taken for
+        # --simulate, which the shared --sim-* parse reads first.
         allow_abbrev=False,
         epilog='with --simulate: '
         + ', '.join(f'--{flag.name}={flag.usage}' for flag in SIM_LAUNCH_FLAGS),

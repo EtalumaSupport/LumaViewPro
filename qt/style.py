@@ -308,7 +308,7 @@ def triangle(is_open: bool, level: HeaderLevel, icon_px: int) -> QIcon:
     painter.setBrush(QColor(*(level.open_rgb if is_open else level.closed_rgb)))
     centre = icon_px / 2
     half = level.triangle_px / 2
-    # As wide across its base as it is long, so it reads the same both ways.
+    # 1.25 x half long on a base of 2 x half; open and closed are one shape, turned.
     if is_open:
         points = [
             QPointF(centre - half, centre - half / 2),
