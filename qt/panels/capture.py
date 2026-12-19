@@ -454,7 +454,6 @@ class CapturePanel(Panel):
         )
 
     def _freeze_pressed(self) -> None:
-        logger.info('[LVP Main  ] MainDisplay.cam_toggle()')
         live_view = self.context.live_view
         # Recorded as Kivy's: whether the picture was frozen as it was pressed.
         gui_logger.toggle('CAM_PLAY', live_view.frozen)
