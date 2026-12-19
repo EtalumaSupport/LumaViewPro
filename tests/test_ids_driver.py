@@ -13,6 +13,7 @@ The live grab loop and real conversion are bench-gated.
 
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import math
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
@@ -526,7 +528,7 @@ def _ids_handler(data_stream):
     handler.timeout_ms = 50
     handler._parent = MagicMock()
     handler._stop_event = threading.Event()
-    handler._requeue_lock = threading.Lock()
+    handler._requeue = idscamera._buffer_requeue(data_stream)
     handler._slot = idscamera._LatestBufferSlot(handler._requeue)
     handler._poll_thread = None
     handler._worker_thread = None
@@ -534,6 +536,39 @@ def _ids_handler(data_stream):
     handler._stall_started = None
     handler._bad_frames_since_complete = 0
     return handler
+
+
+class TestADroppedHandlerFreesItsStream:
+    """ids_peak releases a data stream only when its last reference goes, so a
+    handler dropped at a disconnect must hold the stream in no reference cycle:
+    a cycle keeps the stream, and the USB3 endpoint under it, open until a
+    garbage collection runs, whenever that is. Run with the collector off."""
+
+    def _freed_after_drop(self, *, started):
+        from _lumascope.drivers import idscamera
+
+        stream = _FakeDataStream([])
+        stream_ref = weakref.ref(stream)
+        was_enabled = gc.isenabled()
+        gc.disable()
+        try:
+            # A stand-in by design: the parent camera is the handler's
+            # collaborator, not what holds the stream.
+            handler = idscamera.ImageHandler(stream, parent_cam=MagicMock())
+            if started:
+                handler.start()
+                handler.stop()
+            del handler, stream
+            return stream_ref() is None
+        finally:
+            if was_enabled:
+                gc.enable()
+
+    def test_a_handler_never_started(self):
+        assert self._freed_after_drop(started=False)
+
+    def test_a_handler_started_and_stopped(self):
+        assert self._freed_after_drop(started=True)
 
 
 class TestSpuriousAbortKeepsPolling:

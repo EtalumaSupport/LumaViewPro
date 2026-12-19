@@ -8,7 +8,7 @@ import math
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any, ClassVar, NoReturn
 
 # ids_peak_ipl first: its package __init__ registers the DLL directory the
@@ -3159,6 +3159,31 @@ def _exc_is(exc: Exception, type_name: str, *substrings: str) -> bool:
     return any(s in message for s in substrings)
 
 
+def _buffer_requeue(data_stream: ids_peak.DataStream) -> Callable[[object], None]:
+    """The return of a buffer to ``data_stream``'s SDK pool, serialized across threads.
+
+    Both the poll thread (incomplete and newest-wins-displaced buffers) and
+    the worker thread (unpacked buffers) return buffers, and the SDK does not
+    promise QueueBuffer is concurrency-safe, so a lock makes it so.
+
+    It holds the stream and its lock, never the handler: the handler's slot
+    holds it, and a slot holding the handler's own bound method is a cycle
+    that keeps the stream open after the handler is dropped, until a garbage
+    collection, where ids_peak releases a stream only when its last reference
+    goes.
+    """
+    lock = threading.Lock()
+
+    def requeue(buffer: object) -> None:
+        with lock:
+            try:
+                data_stream.QueueBuffer(buffer)
+            except Exception as e:
+                logger.debug(f'[CAM Class ] QueueBuffer ignored: {e}')
+
+    return requeue
+
+
 class _LatestBufferSlot:
     """Newest-wins handoff of finished SDK buffers from the poll thread to the
     unpack worker. A put() that lands on an unconsumed buffer displaces the
@@ -3266,7 +3291,7 @@ class ImageHandler(ImageHandlerBase):
         self.timeout_ms = 2000  # Updated by exposure_t() for long exposures
         self._parent = parent_cam
         self._stop_event = threading.Event()
-        self._requeue_lock = threading.Lock()
+        self._requeue = _buffer_requeue(data_stream)
         self._slot = _LatestBufferSlot(self._requeue)
         self._poll_thread = None
         self._worker_thread = None
@@ -3274,7 +3299,7 @@ class ImageHandler(ImageHandlerBase):
         # A still capture (grab_new_capture) waits on the store, never on the
         # data stream: a capture that ran its own WaitForFinishedBuffer +
         # QueueBuffer raced this poll/worker pair on the same stream, stealing
-        # finished buffers and re-queueing outside _requeue_lock, and the SDK
+        # finished buffers and re-queueing outside the requeue lock, and the SDK
         # does not promise QueueBuffer is concurrency-safe.
         # Sustained-stall tracking for the presence check. Touched only by the
         # poll thread: the monotonic time of the first timeout in the current
@@ -3646,19 +3671,6 @@ class ImageHandler(ImageHandlerBase):
             self._parent._handle_device_lost()
             return True
         return self._parent._check_presence()
-
-    def _requeue(self, buffer):
-        """Return a buffer to the SDK pool, serialized across threads.
-
-        Both the poll thread (incomplete + newest-wins-displaced buffers) and
-        the worker thread (unpacked buffers) return buffers, and the SDK does
-        not promise QueueBuffer is concurrency-safe, so the lock makes it so.
-        """
-        with self._requeue_lock:
-            try:
-                self.data_stream.QueueBuffer(buffer)
-            except Exception as e:
-                logger.debug(f'[CAM Class ] QueueBuffer ignored: {e}')
 
     def _log_incomplete(self, buffer):
         # Log every incomplete buffer with fill info. Partial-fill extent is the
