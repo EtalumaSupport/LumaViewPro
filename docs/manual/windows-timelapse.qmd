@@ -22,9 +22,10 @@ to a network, so before a long run, follow the steps on this page yourself.
 ## Keeping the computer awake {#sec-windows-power}
 
 While LumaViewPro is open, it asks Windows to keep the computer and its
-screen awake. Closing LumaViewPro withdraws the request. Closing a laptop's
-lid, choosing Sleep, or a restart for an update still puts the computer to
-sleep.
+screen awake. Closing LumaViewPro withdraws the request. The request
+doesn't cover everything: closing a laptop's lid or choosing Sleep still
+puts the computer to sleep, and a restart for an update still ends the run.
+To run a laptop with its lid closed, see @sec-extending.
 
 On a laptop, plug it in for a long run. On battery, Windows may put the
 computer to sleep anyway, and the screen LumaViewPro keeps on runs the
@@ -57,6 +58,9 @@ If the computer needs a network during the run:
 2. Choose Manage known networks, then for each of your networks set
    "Make this PC discoverable" (if offered) to Off and "Metered connection"
    to On. On a metered connection Windows downloads only critical updates.
+
+On a wired connection, open Settings, Network & Internet, Ethernet, and set
+"Metered connection" to On.
 
 ## Holding off updates during a run {#sec-windows-update}
 

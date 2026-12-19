@@ -45,7 +45,9 @@ Under [Time Settings]{.guilabel}:
   Default: [48]{.default setting="protocol.duration_hours"} hours.
 
 A full run takes Duration divided by Interval scans, rounded down: 48 hours
-at 20 minutes is 144 scans.
+at 20 minutes is 144 scans. A run always takes at least one scan: a
+Duration shorter than the Interval, or 0 in either box, gives one scan. An
+Interval other than 0 must be at least one second.
 
 If a scan takes longer than the interval, the next scan starts as soon as
 it ends; no scan is skipped, so the protocol ends later than its duration.
@@ -283,7 +285,13 @@ date and time the run started: `ProtocolData/20261104_221030/`. It holds:
   its name, the scan counting from 0000: `plate1_A1_BF_TA1_0000.tiff` is the root
   `plate1`, the step `A1_BF_TA1`, and the first scan. On a Lumascope with a
   turret, the name also includes the objective;
-- one video for each video step of each scan, its name ending in `_video`;
+- one recording for each video step of each scan, its name ending in
+  `_video`: an MP4 file, or a folder of frames when
+  [Video Recording Format]{.guilabel} is Frames or Hyperstack
+  (@sec-video-format);
+- with [Sequenced Image Format]{.guilabel} set to Hyperstack, a
+  `Hyperstack` folder of the stacks, one for each well
+  (@sec-sequenced-format);
 - a copy of the protocol as it ran, under its file name, or
   `unsaved_protocol.tsv` if it wasn't saved;
 - `protocol_record.tsv`, which lists each file saved, with its step, its
