@@ -73,12 +73,13 @@ _PLOTTING_TITLE = 'Post Processing - Object Plotting'
 
 
 # The Quick Enhance switches, in the Kivy panel's order, each with its
-# label and the words its tooltip gives.
+# label and the words its tooltip gives. The recipe's numbers are the
+# recipe's alone (``QuickEnhanceSettings``), so no tooltip states one.
 _ENHANCE_SWITCHES: tuple[tuple[str, str, str], ...] = (
     (
         'auto_levels_enabled',
         'Auto-levels',
-        'Stretch the brightness: the dimmest 1% black, the brightest 1% white.',
+        'Stretch the brightness: the dimmest pixels black, the brightest white.',
     ),
     ('gamma_enabled', 'Gamma', 'Brighten the midtones a little.'),
     (
@@ -86,7 +87,7 @@ _ENHANCE_SWITCHES: tuple[tuple[str, str, str], ...] = (
         'Even illumination',
         'Even out light brighter in one part of the field than another.',
     ),
-    ('denoise_enabled', 'Denoise', 'Smooth pixel noise with a 3-pixel median.'),
+    ('denoise_enabled', 'Denoise', 'Smooth pixel noise with a small median filter.'),
     ('sharpen_enabled', 'Sharpen', 'Sharpen fine detail where the image has signal.'),
 )
 
