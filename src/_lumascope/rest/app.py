@@ -75,7 +75,7 @@ from _lumascope.rest.routes import (
     routes,
     sent_of_query,
 )
-from _lumascope.rest.served import Served, judged
+from _lumascope.rest.served import WIRE_SWITCHES, Served, judged
 
 # The REST log: a child of 'LVP', the main log's logger, whose REST handler
 # keeps only the records marked api_request.
@@ -255,10 +255,16 @@ def build_app(session: ScopeSession, *, bound: bool = False) -> fastapi.FastAPI:
             host that mounts the application in its own server, or a test
             client, leaves it False: it is not served at that address.
 
+    A member the installation serves only when a ``rest_api`` key is true
+    -- ``request_firmware_update`` and ``withdraw_firmware_update``, by
+    ``rest_api.allow_firmware_update`` -- is refused
+    ``not_allowed_on_this_server`` while it is false.
+
     Raises:
         ConfigurationDefectError: ``'route_shadowed'``, a Session member is
             named as one of the server's own routes, so a client could not
-            reach it.
+            reach it; ``'wire_switch_unknown'``, a member is served by a
+            ``rest_api`` key the server does not read.
         RestServerNotStartedError: A ``rest_api`` setting cannot be used, so
             the application would not know whom to admit.
     """
@@ -352,11 +358,23 @@ def build_app(session: ScopeSession, *, bound: bool = False) -> fastapi.FastAPI:
             'route_shadowed',
             f"Session members {sorted(shadowed)} are named as the server's own routes",
         )
-    for route in session_routes:
+    handle_routes = [
+        route
+        for cls in sorted(handed_out, key=lambda c: c.__name__)
+        for route in routes(cls, handed_out=handed_out)
+    ]
+    unswitched = {
+        route.name: route.member.wire_allowed_by
+        for route in (*session_routes, *handle_routes)
+        if route.member.wire_allowed_by not in (None, *WIRE_SWITCHES)
+    }
+    if unswitched:
+        raise ConfigurationDefectError(
+            'wire_switch_unknown',
+            f'Members {unswitched} are served by a rest_api key the server does not read',
+        )
+    for route in (*session_routes, *handle_routes):
         _add(app, session, registry, jobs, stream, closing, keys, classes, route)
-    for cls in sorted(handed_out, key=lambda c: c.__name__):
-        for route in routes(cls, handed_out=handed_out):
-            _add(app, session, registry, jobs, stream, closing, keys, classes, route)
     return app
 
 
@@ -1404,6 +1422,10 @@ def _add(
     member = route.member
     on_handle = route.root is not ScopeSession
     path, name, tag = served(route)
+    # Declared on the route whichever way this installation sets it, so its
+    # description is the same on every scope.
+    switch = member.wire_allowed_by
+    switched_off = switch is not None and switch not in app.state.served.switched_on
     if member.returns_job:
         # A member that hands back an operation is answered its job, as its
         # answer describes it: 202 while it runs, 200 once it has ended; a
@@ -1448,7 +1470,13 @@ def _add(
         'status_code': 202 if member.returns_job else 200,
         'responses': {
             **answered,
-            **problems.declared(doc, classes, member.admitted_by, on_the_wire=True),
+            **problems.declared(
+                doc,
+                classes,
+                member.admitted_by,
+                on_the_wire=True,
+                server_refusals=('not_allowed_on_this_server',) if switch is not None else (),
+            ),
         },
         'openapi_extra': {'parameters': [_CONTROL_SESSION]} if _writes(member) else None,
     }
@@ -1464,6 +1492,8 @@ def _add(
         *sent* is a POST's body, which a key is held with; a read has none,
         and runs again whatever key it is sent.
         """
+        if switched_off:
+            raise problems.not_allowed_on_this_server(name, switch)
         if route.query is None:
             _refuse_query(
                 request,

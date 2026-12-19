@@ -128,6 +128,7 @@ _SERVER_STATUS = {
     'client_not_allowed': 403,
     'wrong_host': 421,
     'foreign_origin': 403,
+    'not_allowed_on_this_server': 403,
 }
 # The server's own refusals whose answer ends its connection: a body the
 # server stopped reading, and a client it does not serve, which has no use
@@ -169,11 +170,14 @@ def declared(
     admitted_by: tuple[Admission, ...] = (),
     *,
     on_the_wire: bool,
+    server_refusals: tuple[str, ...] = (),
 ) -> dict[int, dict]:
     """The responses a member's ``Raises:`` section and the doors it enters declare, for its route's description.
 
-    The entries are the member's own and those of each door in
-    ``admitted_by`` (``DOORS``). Each class an entry names is described
+    The entries are the member's own, those of each door in
+    ``admitted_by`` (``DOORS``), and ``server_refusals``, the
+    ``ServerRefusedError`` reasons the route answers before the member runs,
+    which no member raises and so no ``Raises:`` states. Each class an entry names is described
     under the status each of its reasons answers -- a refusal's cause per
     reason, a fault 500 -- with the reasons the entry quotes, or every
     reason the class can carry when it quotes none. Each status carries
@@ -187,6 +191,8 @@ def declared(
     entries = raises_of(doc)
     for door in admitted_by:
         entries += raises_of(inspect.getdoc(DOORS[door]) or '')
+    if server_refusals:
+        entries += [(ServerRefusedError.__name__, server_refusals)]
     by_status: dict[int, dict[str, list[str]]] = {}
     for name, quoted in entries:
         cls = classes[name]
@@ -358,6 +364,15 @@ def client_not_allowed(peer: str | None) -> ServerRefusedError:
         'client_not_allowed',
         f'This scope serves only the clients its rest_api.allowed_clients names, and {peer} '
         'is not one of them. Add its address at the scope PC, with LumaViewPro closed.',
+    )
+
+
+def not_allowed_on_this_server(member: str, key: str) -> ServerRefusedError:
+    """A member the installation's ``rest_api.<key>`` does not let this server serve."""
+    return ServerRefusedError(
+        'not_allowed_on_this_server',
+        f'This scope does not take {member} over REST: its rest_api.{key} is false. Set it to '
+        'true in the settings file at the scope PC, with LumaViewPro closed, to allow it.',
     )
 
 

@@ -64,7 +64,11 @@ stops what it starts -- its own class's, or the handle's it returns;
 carries it in no control session, a live one or an ended one alike, and
 it enters no door (``tests/guards/test_every_mark_says_what_its_member_does.py``);
 ``engineering`` that it is a bench or support member, outside what a
-researcher's client needs. What a
+researcher's client needs. ``wire_allowed_by`` names the ``rest_api``
+key, one of ``_lumascope.rest.served.WIRE_SWITCHES``, the installation
+sets true for the REST server to serve the member: while it is false the
+server refuses the route before the member runs, and an in-process
+caller is not affected. What a
 member may raise is its docstring's ``Raises:`` section, the one statement
 of its contract: each class it raises as an entry, ``ClassName: words``,
 or the one line ``Nothing.`` for a member that raises nothing a caller
@@ -134,6 +138,7 @@ SETS_ATTRIBUTE = '_lvp_api_sets'
 STOP_ATTRIBUTE = '_lvp_api_stop'
 IS_STOP_ATTRIBUTE = '_lvp_api_is_stop'
 ENGINEERING_ATTRIBUTE = '_lvp_api_engineering'
+WIRE_ALLOWED_BY_ATTRIBUTE = '_lvp_api_wire_allowed_by'
 # The attribute a member's off-wire parameters are recorded under, by name.
 IN_PROCESS_ARGUMENTS_ATTRIBUTE = '_lvp_api_in_process_arguments'
 # The attribute the doors a member enters are recorded under.
@@ -279,13 +284,14 @@ def api[M](
     engineering: bool = False,
     in_process_arguments: tuple[str, ...] = (),
     admitted_by: tuple[Admission, ...] = (),
+    wire_allowed_by: str | None = None,
 ) -> M | Callable[[M], M]:
     """Mark a member as API; used bare (``@api``) or as ``@api(in_process=True)``.
 
     ``event`` is the record of the event a listener member delivers.
     ``reads``, ``sets``, ``stop``, ``is_stop``, ``engineering``,
-    ``in_process_arguments`` and ``admitted_by`` are the marks the module
-    docstring describes.
+    ``in_process_arguments``, ``admitted_by`` and ``wire_allowed_by`` are
+    the marks the module docstring describes.
     Goes outermost in a decorator stack. A member that takes an argument is
     returned behind its argument door, which refuses a value of another
     type than its annotation declares (``_lumascope.modules.api_arguments``); one that
@@ -326,6 +332,8 @@ def api[M](
             setattr(function, IN_PROCESS_ARGUMENTS_ATTRIBUTE, tuple(in_process_arguments))
         if admitted_by:
             setattr(function, ADMITTED_BY_ATTRIBUTE, tuple(Admission(a) for a in admitted_by))
+        if wire_allowed_by is not None:
+            setattr(function, WIRE_ALLOWED_BY_ATTRIBUTE, wire_allowed_by)
         return target
 
     if member is None:
@@ -766,6 +774,11 @@ def in_process_arguments_of(member: object) -> tuple[str, ...]:
 def admitted_by_of(member: object) -> tuple[Admission, ...]:
     """The doors *member*'s mark says it enters."""
     return getattr(_function_of(member), ADMITTED_BY_ATTRIBUTE, ())
+
+
+def wire_allowed_by_of(member: object) -> str | None:
+    """The ``rest_api`` key that must be true for the REST server to serve *member*; None when none."""
+    return getattr(_function_of(member), WIRE_ALLOWED_BY_ATTRIBUTE, None)
 
 
 def event_metadata(record: type) -> dict[str, type]:

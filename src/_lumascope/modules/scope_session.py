@@ -1715,7 +1715,7 @@ class ScopeSession:
             refusal=None if self._engineering_mode else FirmwareUpdateRefusedError('not_released'),
         )
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(admitted_by=(Admission.GUARDED_WRITE,), wire_allowed_by='allow_firmware_update')
     @_guarded_write
     def request_firmware_update(
         self, board: UpdatableBoard, *, confirmed_needs_lvp: str
@@ -1727,7 +1727,10 @@ class ScopeSession:
         installs it before the scope comes up, then reports the outcome
         (``firmware_update_at_start``). A second request replaces the first.
         Nothing is held afterwards: a run started before the next start is
-        stopped by the close, as every close stops one.
+        stopped by the close, as every close stops one. Over REST it is
+        served only where the installation's ``rest_api.allow_firmware_update``
+        is true (false as shipped); a caller in LumaViewPro's own process is
+        not affected.
 
         Args:
             board: The board, ``led``.
@@ -1769,10 +1772,12 @@ class ScopeSession:
         self.scope.firmware.record_request(request)
         return request
 
-    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @api(admitted_by=(Admission.GUARDED_WRITE,), wire_allowed_by='allow_firmware_update')
     @_guarded_write
     def withdraw_firmware_update(self) -> None:
         """Withdraw the firmware update waiting for the next start, if one is.
+
+        Over REST it is served only where ``request_firmware_update`` is.
 
         Raises:
             FirmwareUpdateRecordError: the request's record could not be

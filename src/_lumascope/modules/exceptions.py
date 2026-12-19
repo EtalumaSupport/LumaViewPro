@@ -1307,6 +1307,9 @@ class ConfigurationDefectError(Fault, ConfigError):
             reference is none of top, center and bottom.
             ``'route_shadowed'`` -- a Session member has the name of one of
             the REST server's own routes, so a client could not reach it.
+            ``'wire_switch_unknown'`` -- a member is served over REST by a
+            ``rest_api`` key the REST server does not read, so it could
+            never be turned on.
             ``'record_schemas_differ'`` -- a record is described one way as
             an argument and another as an answer, so its one published
             schema would describe what the server does not do.
@@ -1323,6 +1326,7 @@ class ConfigurationDefectError(Fault, ConfigError):
         'scope_not_composed': 'Configuration Fault',
         'zstack_reference_unchecked': 'Configuration Fault',
         'route_shadowed': 'Configuration Fault',
+        'wire_switch_unknown': 'Configuration Fault',
         'record_schemas_differ': 'Configuration Fault',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles)
@@ -1950,7 +1954,10 @@ class ServerRefusedError(Refusal, Exception):
             another address. ``'wrong_host'`` -- the request's ``Host``
             names another server than the address and port it serves on.
             ``'foreign_origin'`` -- a page from another site sent the
-            request.
+            request. ``'not_allowed_on_this_server'`` -- the member is served
+            only where the installation's ``rest_api`` turns it on
+            (``rest_api.allow_firmware_update``), and it is off here; the
+            member did not run.
         errors: For ``'invalid_request'``, each argument that does not fit:
             from the request reader, or the one argument naming a handle or
             a job that is not held (``type`` ``'not_held'``); None otherwise.
@@ -1979,6 +1986,7 @@ class ServerRefusedError(Refusal, Exception):
         'client_not_allowed': RefusalCause.REQUEST,
         'wrong_host': RefusalCause.REQUEST,
         'foreign_origin': RefusalCause.REQUEST,
+        'not_allowed_on_this_server': RefusalCause.REQUEST,
     }
 
     titles: ClassVar[dict[str, str]] = {
@@ -1998,6 +2006,7 @@ class ServerRefusedError(Refusal, Exception):
         'client_not_allowed': 'Client Not Allowed',
         'wrong_host': 'Wrong Host',
         'foreign_origin': 'Foreign Origin',
+        'not_allowed_on_this_server': 'Not Allowed On This Server',
     }
 
     def __init__(

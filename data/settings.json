@@ -188,6 +188,7 @@
         "enabled": false,
         "port": 8000,
         "address": "127.0.0.1",
-        "allowed_clients": []
+        "allowed_clients": [],
+        "allow_firmware_update": false
     }
 }

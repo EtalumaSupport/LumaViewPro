@@ -3004,7 +3004,10 @@ recorded, and the next start of any host on this installation
 installs it before the scope comes up, then reports the outcome
 (`firmware_update_at_start`). A second request replaces the first.
 Nothing is held afterwards: a run started before the next start is
-stopped by the close, as every close stops one.
+stopped by the close, as every close stops one. Over REST it is
+served only where the installation's `rest_api.allow_firmware_update`
+is true (false as shipped); a caller in LumaViewPro's own process is
+not affected.
 
 **Args**
 
@@ -4785,6 +4788,8 @@ Marks: enters: `guarded_write`.
 Route: `POST /api/v1/withdraw_firmware_update`.
 
 Withdraw the firmware update waiting for the next start, if one is.
+
+Over REST it is served only where `request_firmware_update` is.
 
 **Raises**
 
@@ -15063,14 +15068,19 @@ never from a header naming another.
 - `session`: The session the application serves, as `ScopeSession.create` brings it up; every route calls into it.
 - `bound`: The application is served on `rest_api`'s own address and port, as `build_server` serves it. A request whose `Host` names another is then refused `wrong_host`, and one a page from another site sent `foreign_origin`, before any route sees it, so no web page the user opens can drive the scope. A host that mounts the application in its own server, or a test client, leaves it False: it is not served at that address.
 
+A member the installation serves only when a `rest_api` key is true
+-- `request_firmware_update` and `withdraw_firmware_update`, by
+`rest_api.allow_firmware_update` -- is refused
+`not_allowed_on_this_server` while it is false.
+
 **Raises**
 
-- `ConfigurationDefectError`: `'route_shadowed'`, a Session member is named as one of the server's own routes, so a client could not reach it.
+- `ConfigurationDefectError`: `'route_shadowed'`, a Session member is named as one of the server's own routes, so a client could not reach it; `'wire_switch_unknown'`, a member is served by a `rest_api` key the server does not read.
 - `RestServerNotStartedError`: A `rest_api` setting cannot be used, so the application would not know whom to admit.
 
 **Outcomes**
 
-- [`ConfigurationDefectError`](#ConfigurationDefectError): [`route_shadowed`](#reason-route_shadowed)
+- [`ConfigurationDefectError`](#ConfigurationDefectError): [`route_shadowed`](#reason-route_shadowed), [`wire_switch_unknown`](#reason-wire_switch_unknown)
 - [`RestServerNotStartedError`](#RestServerNotStartedError): [`rest_server_not_started`](#reason-rest_server_not_started)
 
 <a id="build_server"></a>
@@ -16859,9 +16869,9 @@ the reason's are written for the person.
 
 **Attributes**
 
-- `reason`: `'settings_not_prepared'` -- a capture configuration names an output format this build does not write, so the stored image output format was never judged by the settings' preparation. `'composite_thresholds_missing'` -- a composite was asked for without a brightness threshold for every fluorescence channel it blends. `'composite_threshold_out_of_range'` -- a composite's brightness threshold is not a number from 0 to 100 percent. `'capture_config_inconsistent'` -- a capture configuration's capture depth and save encoding do not match its image mode. `'tail_id_mode_unknown'` -- a file name was asked for with a tail id mode the namer does not implement. `'labware_not_given'` -- an image's record was written with no labware to state. `'channels_unresolved'` -- this scope's channels could not be resolved from its model, so no channel can be acted on. `'scope_not_composed'` -- a scope that no session has bound was used for work that reads or saves settings, or a session that was not brought up was asked for the protocol the person has open. `'zstack_reference_unchecked'` -- a Z-stack's position reference is none of top, center and bottom. `'route_shadowed'` -- a Session member has the name of one of the REST server's own routes, so a client could not reach it. `'record_schemas_differ'` -- a record is described one way as an argument and another as an answer, so its one published schema would describe what the server does not do.
+- `reason`: `'settings_not_prepared'` -- a capture configuration names an output format this build does not write, so the stored image output format was never judged by the settings' preparation. `'composite_thresholds_missing'` -- a composite was asked for without a brightness threshold for every fluorescence channel it blends. `'composite_threshold_out_of_range'` -- a composite's brightness threshold is not a number from 0 to 100 percent. `'capture_config_inconsistent'` -- a capture configuration's capture depth and save encoding do not match its image mode. `'tail_id_mode_unknown'` -- a file name was asked for with a tail id mode the namer does not implement. `'labware_not_given'` -- an image's record was written with no labware to state. `'channels_unresolved'` -- this scope's channels could not be resolved from its model, so no channel can be acted on. `'scope_not_composed'` -- a scope that no session has bound was used for work that reads or saves settings, or a session that was not brought up was asked for the protocol the person has open. `'zstack_reference_unchecked'` -- a Z-stack's position reference is none of top, center and bottom. `'route_shadowed'` -- a Session member has the name of one of the REST server's own routes, so a client could not reach it. `'wire_switch_unknown'` -- a member is served over REST by a `rest_api` key the REST server does not read, so it could never be turned on. `'record_schemas_differ'` -- a record is described one way as an argument and another as an answer, so its one published schema would describe what the server does not do.
 
-Reasons `capture_config_inconsistent`, `channels_unresolved`, `composite_threshold_out_of_range`, `composite_thresholds_missing`, `labware_not_given`, `record_schemas_differ`, `route_shadowed`, `scope_not_composed`, `settings_not_prepared`, `tail_id_mode_unknown`, `zstack_reference_unchecked`: no cause, REST 500.
+Reasons `capture_config_inconsistent`, `channels_unresolved`, `composite_threshold_out_of_range`, `composite_thresholds_missing`, `labware_not_given`, `record_schemas_differ`, `route_shadowed`, `scope_not_composed`, `settings_not_prepared`, `tail_id_mode_unknown`, `wire_switch_unknown`, `zstack_reference_unchecked`: no cause, REST 500.
 
 <a id="ControlSessionRefusedError"></a>
 ### `lumascope.ControlSessionRefusedError`
@@ -18678,6 +18688,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-not_a_folder"></a>`not_a_folder` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-not_a_number"></a>`not_a_number` | refusal | request | REST 422 | Not a Number | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-not_a_setting"></a>`not_a_setting` | refusal | request | REST 422 | Not a Setting | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-not_allowed_on_this_server"></a>`not_allowed_on_this_server` | refusal | request | REST 403, the server | Not Allowed On This Server | -- | -- |
 | <a id="reason-not_an_installation"></a>`not_an_installation` | refusal | request | REST 422 | Not an Installation | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-not_connected"></a>`not_connected` | refusal | restart | REST 503 | Not Connected | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-not_detected"></a>`not_detected` | fault | -- | reported, never an answer | Not Found | -- | -- |
@@ -18834,6 +18845,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-walk_file_refused"></a>`walk_file_refused` | refusal | request | reported, never an answer | Walk File Refused | -- | -- |
 | <a id="reason-well_unknown"></a>`well_unknown` | refusal | request | REST 422 | Not a Well | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-windows_update_can_stop_a_run"></a>`windows_update_can_stop_a_run` | notice | -- | reported, never an answer | Windows Can Stop a Run | warning | -- |
+| <a id="reason-wire_switch_unknown"></a>`wire_switch_unknown` | fault | -- | REST 500 | Configuration Fault | -- | [`ConfigurationDefectError`](#ConfigurationDefectError) |
 | <a id="reason-write_batch_abandoned"></a>`write_batch_abandoned` | fault | -- | reported, never an answer | Run Images Not Saved | -- | -- |
 | <a id="reason-write_batch_disk_full"></a>`write_batch_disk_full` | fault | -- | reported, never an answer | Run Images Not Saved | -- | -- |
 | <a id="reason-write_batch_not_taken"></a>`write_batch_not_taken` | fault | -- | reported, never an answer | Run Images Not Saved | -- | -- |
@@ -19256,6 +19268,7 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.rest_api.port"></a>`rest_api.port` | `8000` | number | a whole number from 1024 to 65535 | the installation's settings file only | [`setting`](#ScopeSession.setting) | The TCP port the REST server listens on. |
 | <a id="setting.rest_api.address"></a>`rest_api.address` | `"127.0.0.1"` | string | one IP address of this computer: not a name such as localhost, not 0.0.0.0 or ::, not a link-local address with a zone | the installation's settings file only | [`setting`](#ScopeSession.setting) | The one IP address of this computer the REST server listens on; a loopback address serves this computer alone. |
 | <a id="setting.rest_api.allowed_clients"></a>`rest_api.allowed_clients` | `[]` | list | addresses, and networks such as 192.168.10.0/24, of the address's IP family; empty on a loopback address | the installation's settings file only | [`setting`](#ScopeSession.setting) | The addresses and networks whose requests the REST server answers, any other refused `client_not_allowed`; empty answers every client that reaches the address. |
+| <a id="setting.rest_api.allow_firmware_update"></a>`rest_api.allow_firmware_update` | `false` | bool | true or false | the installation's settings file only | [`setting`](#ScopeSession.setting) | Whether a REST client may ask for a board firmware update, or withdraw one; false refuses both `not_allowed_on_this_server`, and LumaViewPro itself is not affected. |
 | <a id="setting.channel.focus_z_um"></a>`<channel>.focus_z_um` | BF, PC, DF, Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `null` | number or null | -- | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.focus_z_um`](#ChannelSettings.focus_z_um) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
 | <a id="setting.channel.autofocus"></a>`<channel>.autofocus` | BF, PC, DF, Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `false` | bool | true or false | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.autofocus`](#ChannelSettings.autofocus) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
 | <a id="setting.channel.display_color"></a>`<channel>.display_color` | BF, PC, DF, Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `null` | string or null | None or a '#rrggbb' color | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.display_color`](#ChannelSettings.display_color) | [`channel_settings`](#ScopeSession.channel_settings) | -- |

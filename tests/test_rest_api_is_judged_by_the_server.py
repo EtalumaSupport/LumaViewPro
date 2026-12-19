@@ -23,7 +23,13 @@ from _lumascope.rest.server import build_server
 from tests.settings_fixtures import complete_settings, installation_of_its_own
 
 # A section the server serves: this computer only, every client.
-_SERVABLE = {'enabled': True, 'port': 8000, 'address': '127.0.0.1', 'allowed_clients': []}
+_SERVABLE = {
+    'enabled': True,
+    'port': 8000,
+    'address': '127.0.0.1',
+    'allowed_clients': [],
+    'allow_firmware_update': False,
+}
 
 # Each section the server cannot use, as its changes to a servable one, and
 # the settings its refusal names.
@@ -36,6 +42,8 @@ _UNUSABLE = [
     ({'port': True}, ['rest_api.port']),
     ({'port': '8000'}, ['rest_api.port']),
     ({'enabled': 1, 'port': -1}, ['rest_api.enabled', 'rest_api.port']),
+    ({'allow_firmware_update': 'yes'}, ['rest_api.allow_firmware_update']),
+    ({'allow_firmware_update': None}, ['rest_api.allow_firmware_update']),
     # Every network the computer is on, in each spelling.
     ({'address': '0.0.0.0'}, ['rest_api.address']),
     ({'address': '::'}, ['rest_api.address']),

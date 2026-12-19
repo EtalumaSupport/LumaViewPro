@@ -49,8 +49,16 @@ TAKES: typing.Final[dict[str, str]] = {
         "addresses, and networks such as 192.168.10.0/24, of the address's IP family; "
         'empty on a loopback address'
     ),
+    'rest_api.allow_firmware_update': 'true or false',
 }
 """What each ``rest_api`` value takes, in words, as ``judged`` reads it."""
+
+WIRE_SWITCHES: typing.Final[tuple[str, ...]] = ('allow_firmware_update',)
+"""The ``rest_api`` keys a member's ``wire_allowed_by`` mark may name: each true or false, and while false the server refuses that member's route.
+
+The installation decides them, never a client: every ``rest_api`` value is
+set only in the settings file.
+"""
 
 _Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 _Network = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -74,6 +82,9 @@ class Served:
     port: int
     # Empty admits every client that can reach the address.
     allowed_clients: tuple[_Network, ...]
+    # The ``WIRE_SWITCHES`` that are true: a member marked with any other is
+    # refused on the wire.
+    switched_on: frozenset[str]
 
     @property
     def family(self) -> socket.AddressFamily:
@@ -209,6 +220,7 @@ def judged(section: object) -> Served:
     an address that is not this computer's is refused by the bind. Each
     allowlist entry is an address or a network of the address's family,
     and a loopback address takes none, since no other computer reaches it.
+    Each of ``WIRE_SWITCHES`` is true or false.
 
     Raises:
         RestServerNotStartedError: Naming each value that cannot be used.
@@ -233,9 +245,16 @@ def judged(section: object) -> Served:
         refused.append(('rest_api.address', why))
     clients, why = _clients(section.get('allowed_clients'), address)
     refused.extend(('rest_api.allowed_clients', w) for w in why)
+    switched_on = set()
+    for key in WIRE_SWITCHES:
+        switch = section.get(key)
+        if type(switch) is not bool:
+            refused.append((f'rest_api.{key}', f'it must be true or false, not {switch!r}'))
+        elif switch:
+            switched_on.add(key)
     if refused:
         raise RestServerNotStartedError(section.get('address'), port, tuple(refused))
-    return Served(address, port, clients)
+    return Served(address, port, clients, frozenset(switched_on))
 
 
 def _address(written: object) -> tuple[_Address | None, str | None]:

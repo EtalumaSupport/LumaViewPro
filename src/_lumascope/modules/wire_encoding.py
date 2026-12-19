@@ -91,6 +91,7 @@ from _lumascope.modules.api_surface import (
     mark_of,
     reads_of,
     sets_of,
+    wire_allowed_by_of,
 )
 from _lumascope.modules.notification_center import UNTYPED_FAULT_TITLE, outcome_of
 from _lumascope.modules.operation import Operation
@@ -898,6 +899,8 @@ class WireMember:
             hear the run the call starts; None when it takes none.
         returns: What its answer can be, each alternative in the form it
             crosses in (``outbound``).
+        wire_allowed_by: The ``rest_api`` key its mark says must be true for
+            a host to serve it; None when it names none.
     """
 
     name: str
@@ -914,6 +917,7 @@ class WireMember:
     returns_job: bool = False
     progress: str | None = None
     run_events: str | None = None
+    wire_allowed_by: str | None = None
 
 
 def _alternatives(text: str) -> list[ast.AST]:
@@ -1201,6 +1205,7 @@ def wire_members(
                 returns_job=_returns_job(returns, classes, aliases),
                 progress=progress,
                 run_events=run_events,
+                wire_allowed_by=wire_allowed_by_of(member),
             )
         )
     described = field_descriptions(cls)

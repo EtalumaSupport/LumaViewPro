@@ -465,6 +465,10 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
         'The addresses and networks whose requests the REST server answers, any other refused '
         '`client_not_allowed`; empty answers every client that reaches the address.'
     ),
+    'rest_api.allow_firmware_update': (
+        'Whether a REST client may ask for a board firmware update, or withdraw one; false '
+        'refuses both `not_allowed_on_this_server`, and LumaViewPro itself is not affected.'
+    ),
 }
 
 # The kinds a setting shipped as null holds when it is not null. ``*`` stands
