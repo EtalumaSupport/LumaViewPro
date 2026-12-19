@@ -1687,8 +1687,6 @@
 					id: protocol_zstacking_box_label_id
 					text: 'Z-Stacking'
 					tooltip_text: 'Use the Z-stack settings in Objective Control'
-					size_hint_y: None
-					height: '30dp'
 					size_hint_x: None
 					width: '75dp'
 					font_size: '12sp'
@@ -1700,10 +1698,8 @@
 					disabled: app.lock.run_lockout
 					text: 'Apply'
 					tooltip_text: 'Create Z-stack around unstacked Steps'
-					size_hint_y: None
 					size_hint_x: None
 					width: '50dp'
-					height: '30dp'
 					font_size: '12sp'
 					on_release: root.apply_zstacking()
 								
@@ -3038,9 +3034,9 @@
 				IconToggleButton:
 					id: enable_led_btn
 					disabled: app.lock.run_lockout
-					size_hint: None, None
+					size_hint_x: None
 					tooltip_text: 'Turn on channel LED'
-					size: '45dp', '30dp'
+					width: '45dp'
 					border: 0, 0, 0, 0
 					valign: 'middle'
 					background_normal: build_file('data/icons/ToggleL.png')
@@ -3577,24 +3573,18 @@
 				visible: True if root.show_camera_controls and root.focus_support else False
 
 				RoundedButton:
-					size_hint_y: None
-					height: '30dp'
 					font_size: '12sp'
 					text: 'Save Focus'
 					tooltip_text: 'Save the current focus for this channel; no protocol step changes'
 					disabled: app.lock.run_lockout
 					on_release: root.save_focus()
 				RoundedButton:
-					size_hint_y: None
-					height: '30dp'
 					font_size: '12sp'
 					text: 'Go to Focus'
 					tooltip_text: 'Go to the previously saved focus'
 					disabled: app.lock.run_lockout
 					on_release: root.goto_focus()
 				RoundedButton:
-					size_hint_y: None
-					height: '30dp'
 					font_size: '12sp'
 					text: 'To All Steps'
 					tooltip_text: 'Set every protocol step in this channel to the current focus'
