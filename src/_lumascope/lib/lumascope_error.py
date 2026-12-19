@@ -13,6 +13,7 @@ class that keeps the built-in base it has (``Exception``, ``ValueError``,
 ...), so joining the root changes what no ``except`` catches.
 """
 
+import weakref
 from collections.abc import Mapping
 from enum import StrEnum
 from typing import ClassVar, Protocol
@@ -164,6 +165,13 @@ class _Declared:
 _DECLARED_FACTS = (('title', 'titles'), ('notice_level', 'notice_levels'))
 
 
+# Each reason, mapped to the outcome classes whose own ``causes`` carry it,
+# in the order their checks passed: each class's definition reads one entry
+# per reason, never a walk of every class. Weak: a collected class reads None
+# and is no carrier.
+_CARRIERS: dict[str, list[weakref.ref[type['LumascopeError']]]] = {}
+
+
 class LumascopeError(BaseException):
     """The root of every exception the scope raises: catch it to catch them all.
 
@@ -180,9 +188,10 @@ class LumascopeError(BaseException):
     carries its parent's reasons as the same fact, restated or not, and
     never with another cause or title. A class on the
     root is a kind or the umbrella mixin, and a subject below the umbrella
-    with no kind carries no reasons. No index is kept: the classes are
-    ``__subclasses__()``, so a class nothing holds is gone once collected,
-    and one refused where it is defined is never counted.
+    with no kind carries no reasons. Each reason's carriers are indexed
+    as their checks pass (``_CARRIERS``), held weakly, so a class nothing
+    holds is gone once collected, and one refused where it is defined is
+    never counted.
 
     Attributes:
         reason: The machine-readable code a client branches on: one of the
@@ -235,6 +244,11 @@ class LumascopeError(BaseException):
         if cls.__module__ != __name__:
             _check_the_declaration(cls)
         cls._defined = True
+        own = vars(cls).get('causes')
+        if isinstance(own, Mapping):
+            carried = weakref.ref(cls)
+            for reason in own:
+                _CARRIERS.setdefault(reason, []).append(carried)
 
 
 def _kinds_of(cls: type) -> list[type]:
@@ -456,10 +470,8 @@ def _carriers(reason: str, cls: type) -> list[type]:
     """Every other defined outcome class whose own ``causes`` holds ``reason``, ``cls``'s ancestors aside."""
     return [
         sub
-        for sub in defined_classes()
-        if sub not in cls.__mro__
-        and isinstance(own := vars(sub).get('causes'), Mapping)
-        and reason in own
+        for carried in _CARRIERS.get(reason, ())
+        if (sub := carried()) is not None and sub not in cls.__mro__
     ]
 
 
