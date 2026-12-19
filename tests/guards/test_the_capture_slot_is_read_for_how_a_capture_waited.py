@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import ast
 
+import pytest
+
 from tests import ast_seams
 
 # The member's docstring, ``Returns``: what a capture leaves, frame or not.
@@ -70,6 +72,7 @@ def _offenders(tree: ast.Module) -> list[tuple[int, str]]:
     return found
 
 
+@pytest.mark.slow
 def test_every_key_read_from_the_capture_slot_is_one_it_holds():
     offenders = sorted(
         f'{path}:{line} reads {key}'

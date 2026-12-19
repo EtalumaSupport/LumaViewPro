@@ -567,7 +567,7 @@ def _delivered_frames(scope, count: int) -> list[np.ndarray]:
 
 # Each simulated camera draws the slide its own way: the stand-in camera and
 # the FX2's sensor.
-@pytest.mark.parametrize('model', ['LS850', 'LS620'])
+@pytest.mark.parametrize('model', ['LS850', pytest.param('LS620', marks=pytest.mark.slow)])
 def test_the_slide_holds_still_unless_the_record_asks_for_the_drift(model):
     """Consecutive frames at one position and one setting are the same picture on a still slide, and not all the same when the record asks for the drift."""
     pictures = {}

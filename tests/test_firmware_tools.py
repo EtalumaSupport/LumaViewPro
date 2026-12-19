@@ -249,6 +249,7 @@ while True:
 """
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_an_ini_push_to_a_board_whose_firmware_did_not_answer_is_refused(
     listed_motor_board, tmp_path, capsys
@@ -334,7 +335,7 @@ def _homing_test(axes, cycles=2):
 
 # parametrize-justified: each firmware is spoken by its own driver.
 @pytest.mark.firmware_tier
-@pytest.mark.parametrize('firmware', ['field', '5.0'])
+@pytest.mark.parametrize('firmware', [pytest.param('field', marks=pytest.mark.slow), '5.0'])
 def test_the_homing_test_moves_away_and_homes_through_the_api(scope_up, capsys, firmware):
     # Put back after a home would hide a home that did not end where it parks.
     scope_up(firmware, motion={'restore_after_home': True})
@@ -347,6 +348,7 @@ def test_the_homing_test_moves_away_and_homes_through_the_api(scope_up, capsys, 
     assert 'Pass rate: 100.0%' in out
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_failed_home_or_move_away_fails_its_cycle_and_the_test_exits_1(scope_up, capsys):
     session = scope_up('5.0')

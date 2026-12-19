@@ -95,6 +95,7 @@ def test_a_motor_board_whose_firmware_stopped_takes_no_move_and_reports_no_posit
         board.current_pos_steps('Z')
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_multiline_read_and_the_stim_probe_raise_the_stop():
     """The two reads that do not go through ``exchange_command`` judge the

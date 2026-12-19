@@ -259,6 +259,7 @@ def test_a_request_while_another_holds_control_is_refused_control_session_held(o
     assert refused.value.reason == 'control_session_held'
 
 
+@pytest.mark.slow
 def test_the_next_session_carries_what_the_install_at_its_start_ended_in(root):
     first = _session(root, **_FIVE_O)
     first.set_engineering_mode(True)

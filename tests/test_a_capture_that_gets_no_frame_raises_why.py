@@ -68,6 +68,7 @@ def posted():
 
 
 class TestAStalledStream:
+    @pytest.mark.slow
     @pytest.mark.parametrize('pending', [True, False], ids=['draining', 'grabbing'])
     def test_it_raises_no_frame_whether_or_not_a_change_was_pending(self, sim_scope, pending):
         # One fault, one reason: the drain leg and the grab leg once named
@@ -97,6 +98,7 @@ class TestAGiveUpStatesItsWait:
     the feed stopped, the store stopped, or frames were stored and not taken.
     The line is the product here: it is what a red's report carries."""
 
+    @pytest.mark.slow
     @pytest.mark.parametrize('pending', [True, False], ids=['draining', 'grabbing'])
     def test_a_held_feed_names_the_wait_no_frame_in_it_and_the_last_frames_age(
         self, sim_scope, caplog, pending
@@ -142,6 +144,7 @@ class TestAGiveUpStatesItsWait:
 
 
 class TestARemovedCamera:
+    @pytest.mark.slow
     def test_a_removal_mid_capture_is_the_not_connected_refusal_reported_by_no_one_inside(
         self, sim_scope, posted
     ):
@@ -157,6 +160,7 @@ class TestARemovedCamera:
         assert refused.value.reason == 'not_connected'
         assert posted == [], f'the raise is the report; the API also posted {posted}'
 
+    @pytest.mark.slow
     def test_under_a_live_view_auto_gain_arm_it_is_not_reported_again_by_the_re_arm(
         self, sim_scope, posted
     ):

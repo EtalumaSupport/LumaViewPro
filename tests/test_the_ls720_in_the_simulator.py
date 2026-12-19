@@ -188,6 +188,7 @@ def test_a_position_the_board_does_not_report_is_unread_not_none(homed):
         homed.simulation.unsilence('motor')
 
 
+@pytest.mark.slow
 def test_the_motion_monitor_outlives_a_silence_during_a_move(homed):
     """The monitor reads the actual position of a moving axis; a board that
     misses those reads for a while is an unread position, which the monitor

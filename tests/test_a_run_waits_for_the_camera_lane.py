@@ -174,6 +174,7 @@ class TestAStillQueuedBehindCameraWork:
 
 
 class TestAHeldLane:
+    @pytest.mark.slow
     def test_a_stop_during_the_wait_ends_the_run_stopped_and_restores_nothing(self, lane_session):
         session, runner, tmp_path = lane_session
         scope = session.scope
@@ -201,6 +202,7 @@ class TestAHeldLane:
         assert scope.camera.read_gain_db() == gain_before, 'cleanup wrote the camera'
         assert scope.illumination.led_states == leds_before, 'cleanup changed an LED'
 
+    @pytest.mark.slow
     def test_a_stuck_lane_ends_the_run_failed_at_start_and_leaves_the_leds_be(self, lane_session):
         session, runner, tmp_path = lane_session
         scope = session.scope

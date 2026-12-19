@@ -96,6 +96,7 @@ def test_the_stored_values_carry_the_settings_resolution(sim_session):
     assert sim_session.channel_settings('BF').exposure_ms == 5.0
 
 
+@pytest.mark.slow
 def test_a_failed_lock_keeps_the_values_and_still_turns_auto_gain_off(sim_session):
     _armed(sim_session)
     # No frame comes under the arm, so what the loop reached is not known.

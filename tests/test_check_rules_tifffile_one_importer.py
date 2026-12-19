@@ -16,6 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import pytest
+
 from tests.ast_seams import tracked_files
 from tools.check_rules import check_source
 
@@ -53,6 +55,7 @@ def test_the_rule_flags_every_tifffile_import_outside_its_owner():
     assert wrong == [], '\n'.join(wrong)
 
 
+@pytest.mark.slow
 def test_no_production_module_imports_tifffile_but_image_utils():
     # The commit-time check reads only added lines; this walks the tree as it is.
     found = []

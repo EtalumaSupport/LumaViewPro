@@ -598,6 +598,7 @@ def test_a_change_mid_sum_starts_the_count_again_and_never_runs_past_the_sum(tmp
         assert lefts == [3, 2, 1, None, 2, 1, None], lefts
 
 
+@pytest.mark.slow
 def test_a_camera_removed_mid_sum_leaves_no_still_and_no_count(tmp_path):
     from _lumascope.modules.exceptions import HardwareCommandRefusedError
 

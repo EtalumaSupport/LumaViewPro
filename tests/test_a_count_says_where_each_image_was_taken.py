@@ -18,6 +18,8 @@ from __future__ import annotations
 import csv
 import shutil
 
+import pytest
+
 from _lumascope.modules import image_utils
 from _lumascope.modules.post_processing import RESULTS_COLUMNS
 from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
@@ -44,6 +46,7 @@ def _stated(path):
     )
 
 
+@pytest.mark.slow
 def test_each_row_says_the_well_channel_and_z_its_image_states_and_its_scan_and_tile(
     count_scope, session, tmp_path
 ):
@@ -66,6 +69,7 @@ def test_each_row_says_the_well_channel_and_z_its_image_states_and_its_scan_and_
     assert len({row['channel'] for row in rows}) == 2
 
 
+@pytest.mark.slow
 def test_a_step_whose_plan_moved_after_the_run_still_reads_where_its_image_was_taken(
     count_scope, session, tmp_path
 ):
@@ -91,6 +95,7 @@ def test_a_step_whose_plan_moved_after_the_run_still_reads_where_its_image_was_t
         assert row['well'] != 'H12' and row['z'] != '1234.5'
 
 
+@pytest.mark.slow
 def test_a_jpg_runs_rows_take_the_records_channel_and_state_no_well_or_z(
     count_scope, session, tmp_path
 ):
@@ -106,6 +111,7 @@ def test_a_jpg_runs_rows_take_the_records_channel_and_state_no_well_or_z(
         assert row['scan'] == '0'
 
 
+@pytest.mark.slow
 def test_a_projections_row_states_no_z(count_scope, session, tmp_path):
     """A projection of slices at different Z states no Z of its own."""
     folder = copy_run(count_scope, 'zstack', tmp_path)
@@ -118,6 +124,7 @@ def test_a_projections_row_states_no_z(count_scope, session, tmp_path):
     assert row['channel'] == 'BF'
 
 
+@pytest.mark.slow
 def test_a_folder_with_no_record_states_no_scan_or_tile(count_scope, session, tmp_path):
     run = count_scope[1]['plate']
     folder = tmp_path / 'stills'

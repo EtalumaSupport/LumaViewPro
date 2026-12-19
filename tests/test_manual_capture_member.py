@@ -493,6 +493,7 @@ class TestRefusalsAndFailures:
         assert refused.value.reason == 'scope_disconnected'
         assert not session.manual_capture.in_flight, 'a refused still kept the guard'
 
+    @pytest.mark.slow
     def test_no_frame_raises_the_captures_own_failure(self, still_session):
         session, tmp_path = still_session
         session.scope.simulation.stall_stream(0.0, 600.0)

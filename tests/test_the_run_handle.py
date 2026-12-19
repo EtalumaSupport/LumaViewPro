@@ -10,6 +10,8 @@ scope, so the caller's next act needs no second wait.
 import ast
 import threading
 
+import pytest
+
 from tests.ast_seams import iter_package_modules
 from tests.test_a_late_write_records_its_frame import _protocol, _step
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
@@ -24,6 +26,7 @@ def _scan(runner, run_parent, name):
     )
 
 
+@pytest.mark.slow
 def test_a_woken_waiter_finds_the_scope_free_and_starts_the_next_run(tmp_path, monkeypatch):
     """The plugin's case: autofocus, then at once the next autofocus.
 

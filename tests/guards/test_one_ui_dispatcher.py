@@ -16,6 +16,8 @@ from __future__ import annotations
 import ast
 import re
 
+import pytest
+
 from tests.ast_seams import MemberNames, iter_package_modules, production_modules, walk_defs
 
 _STORE_MODULE = 'src/_lumascope/modules/ui_queue.py'
@@ -65,6 +67,7 @@ def test_no_module_but_ui_queue_holds_a_dispatcher():
     )
 
 
+@pytest.mark.slow
 def test_only_the_session_door_writes_the_store():
     found = []
     for rel_path, tree in _every_module():
