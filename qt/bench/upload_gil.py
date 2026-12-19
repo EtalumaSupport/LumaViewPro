@@ -113,6 +113,9 @@ class _Spinner:
 
 def _gl(context: QOpenGLContext, name: str, *argtypes):
     address = context.getProcAddress(name.encode())
+    # A null address called is an access violation, not a named failure.
+    if not address:
+        raise SystemExit(f'the GL driver does not resolve {name}')
     return ctypes.CFUNCTYPE(None, *argtypes)(address)
 
 
@@ -243,7 +246,9 @@ def main(argv: list[str]) -> None:
     # spinner within 0.1 ms and only a C call that keeps the lock shows long.
     sys.setswitchinterval(0.0001)
     spinner = None if args.alone else _Spinner()
-    print(f'{"path":16} {"call ms p50/p95/max":>24} {"lock held ms p50/p95/max":>28}')
+    # With --alone no spinner runs, so there is no lock column to show.
+    lock_header = '' if spinner is None else f' {"lock held ms p50/p95/max":>28}'
+    print(f'{"path":16} {"call ms p50/p95/max":>24}{lock_header}')
     for name, (upload, path_frames) in paths.items():
         calls, held = [], []
         for i in range(args.frames):
@@ -253,7 +258,8 @@ def main(argv: list[str]) -> None:
             begun = time.perf_counter_ns()
             upload(image)
             calls.append((time.perf_counter_ns() - begun) / 1e6)
-            held.append(spinner.end() if spinner else 0.0)
+            if spinner:
+                held.append(spinner.end())
             gl.glFinish()
             time.sleep(0.005)
 
@@ -261,7 +267,8 @@ def main(argv: list[str]) -> None:
             ordered = sorted(values)
             return f'{statistics.median(ordered):6.2f} {ordered[int(len(ordered) * 0.95)]:6.2f} {ordered[-1]:6.2f}'
 
-        print(f'{name:16} {spread(calls):>24} {spread(held):>28}')
+        lock_column = f' {spread(held):>28}' if spinner else ''
+        print(f'{name:16} {spread(calls):>24}{lock_column}')
     if spinner:
         spinner.stop()
     for upload, _ in paths.values():

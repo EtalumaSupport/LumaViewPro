@@ -100,16 +100,19 @@ def installation_for(condition: str) -> Installation:
 
 
 def _qt_tree() -> dict:
-    """The Qt window's code as the run found it: its panels and a digest of its files.
+    """The Qt window's code as the run found it: its panels and a digest of its ``qt/`` files.
 
     Other work changes the Qt window between runs; two runs with one digest
-    ran the same window.
+    ran the same ``qt/`` code (the API under ``src/`` is not digested).
     """
     digest = hashlib.sha256()
     for path in sorted((REPO / 'qt').rglob('*.py')):
-        if 'bench' in path.parts or 'tests' in path.parts:
+        # Judged inside the repository, so a checkout under a folder named
+        # bench or tests still digests its window.
+        relative = path.relative_to(REPO)
+        if 'bench' in relative.parts or 'tests' in relative.parts:
             continue
-        digest.update(path.relative_to(REPO).as_posix().encode())
+        digest.update(relative.as_posix().encode())
         digest.update(path.read_bytes())
     registry = (REPO / 'qt' / 'panels' / 'registry.py').read_text(encoding='utf-8')
     panels = [
