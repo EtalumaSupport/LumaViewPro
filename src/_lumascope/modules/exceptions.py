@@ -4591,7 +4591,9 @@ class FrameHandlerRemovedNotice(Notice, Exception):  # noqa: N818 -- a notice, n
     Nothing raises it: the frame thread that removes the handler has no
     caller to raise to, so it is built to be reported. A notice -- something
     the API did that nobody asked for, not a request it declined -- so it is
-    shown as a notice, its words naming what the plugin's author can fix.
+    shown as a notice, its words naming what the handler's author can fix.
+    A frame handler is any frame listener: a plugin's, a recording's or the
+    live view's.
 
     Attributes:
         name: The handler's display name.
@@ -4601,7 +4603,7 @@ class FrameHandlerRemovedNotice(Notice, Exception):  # noqa: N818 -- a notice, n
             named in the words.
     """
 
-    title = 'Plugin Removed'
+    title = 'Frame Handler Removed'
     notice_level = NoticeLevel.CAUTION
     # Only reported, never an answer, so no reason maps to a cause.
     causes: ClassVar[dict[str, RefusalCause | None]] = {
@@ -4632,7 +4634,7 @@ class FrameHandlerRemovedNotice(Notice, Exception):  # noqa: N818 -- a notice, n
             cause = f'raised an error on {drop_k} consecutive frames'
             fix = f"Fix the handler's error (the first: {first_error})"
         super().__init__(
-            f"Plugin '{name}': the frame handler {cause}. It has been disabled to "
+            f"The frame handler '{name}' {cause}. It has been disabled to "
             f'protect the imaging pipeline. {fix} and re-register, or restart the '
             'application.'
         )

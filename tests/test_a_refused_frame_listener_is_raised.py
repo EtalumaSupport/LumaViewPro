@@ -172,7 +172,7 @@ class TestAFailingHandlerIsBounded:
         assert len(_tracebacks(caplog)) == 1, 'the first failure is logged; the rest counted'
         imaging._remove_wrapper.assert_called_once_with(w)
         assert [(n.kind, n.title, n.reason) for n in centre_posts] == [
-            (OutcomeKind.NOTICE, 'Plugin Removed', 'handler_raised')
+            (OutcomeKind.NOTICE, 'Frame Handler Removed', 'handler_raised')
         ]
 
     def test_a_handler_that_recovers_before_k_is_kept(self, centre_posts):
@@ -227,7 +227,7 @@ class TestAFailingHandlerIsBounded:
         assert len(logged) == 1, f'one traceback, not one per frame: {len(logged)}'
         assert bad not in sim_scope.imaging._frame_listener_wrappers
         assert [(n.severity, n.title) for n in centre_posts] == [
-            (Severity.NOTICE, 'Plugin Removed')
+            (Severity.NOTICE, 'Frame Handler Removed')
         ]
 
 
@@ -246,9 +246,11 @@ class TestARemovalIsReportedAndStopsCalls:
 
         assert len(calls) == HANDLER_DROP_K
         assert [(n.severity, n.title) for n in centre_posts] == [
-            (Severity.NOTICE, 'Plugin Removed')
+            (Severity.NOTICE, 'Frame Handler Removed')
         ]
-        assert 'slow_plugin' in centre_posts[0].detail
+        # Any frame listener is removed this way (a recording's, the live
+        # view's), so the words name a frame handler, never a plugin.
+        assert centre_posts[0].detail.startswith("The frame handler 'slow_plugin' ")
         errors = [
             r.getMessage()
             for r in caplog.records

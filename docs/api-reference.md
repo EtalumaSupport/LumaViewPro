@@ -18601,8 +18601,8 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-frames_unstamped"></a>`frames_unstamped` | fault | -- | reported, never an answer | Recording Saved No Frames | -- | -- |
 | <a id="reason-gain_range_inverted"></a>`gain_range_inverted` | refusal | request | REST 422 | Auto-Gain Range Inverted | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-graph_incomplete"></a>`graph_incomplete` | refusal | request | REST 422 | Graph Not Set Up | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
-| <a id="reason-handler_over_budget"></a>`handler_over_budget` | notice | -- | reported, never an answer | Plugin Removed | caution | -- |
-| <a id="reason-handler_raised"></a>`handler_raised` | notice | -- | reported, never an answer | Plugin Removed | caution | -- |
+| <a id="reason-handler_over_budget"></a>`handler_over_budget` | notice | -- | reported, never an answer | Frame Handler Removed | caution | -- |
+| <a id="reason-handler_raised"></a>`handler_raised` | notice | -- | reported, never an answer | Frame Handler Removed | caution | -- |
 | <a id="reason-hardware_disconnected"></a>`hardware_disconnected` | fault | -- | reported, never an answer | Run Failed | -- | -- |
 | <a id="reason-has_member"></a>`has_member` | refusal | request | REST 422 | Setting Has Its Own Member | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-high_conversion_gain_unsupported"></a>`high_conversion_gain_unsupported` | refusal | request | REST 422 | Not Available on This Camera | -- | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) |
