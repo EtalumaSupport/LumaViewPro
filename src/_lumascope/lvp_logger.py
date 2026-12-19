@@ -988,11 +988,6 @@ def _unraisable_hook(unraisable):
     logger.error(f'Logger ] {where}\n{tb_text}')
 
 
-# Open for the whole process: faulthandler writes to its descriptor at the
-# fatal error, when nothing can be opened.
-_fatal_errors_log = None
-
-
 def _install_crash_hooks() -> None:
     """Take LumaViewPro's crash policy for a process a LumaViewPro program owns.
 
@@ -1002,11 +997,11 @@ def _install_crash_hooks() -> None:
     line to ``fatal_errors.log``, so a stack dumped below it is that
     process's.
     """
-    global _fatal_errors_log
     sys.excepthook = custom_except_hook
     threading.excepthook = _thread_except_hook
     sys.unraisablehook = _unraisable_hook
-    _fatal_errors_log = open(FATAL_ERRORS_LOG_FILE, 'a', encoding='utf-8')  # noqa: SIM115 -- open for the process's life
-    _fatal_errors_log.write(f'{now_stamp()} process {os.getpid()} started\n')
-    _fatal_errors_log.flush()
-    faulthandler.enable(file=_fatal_errors_log, all_threads=True)
+    crash_file = open(FATAL_ERRORS_LOG_FILE, 'a', encoding='utf-8')  # noqa: SIM115 -- open for the process's life
+    crash_file.write(f'{now_stamp()} process {os.getpid()} started\n')
+    crash_file.flush()
+    faulthandler.enable(file=crash_file, all_threads=True)
+    log_helpers.crash_file = crash_file

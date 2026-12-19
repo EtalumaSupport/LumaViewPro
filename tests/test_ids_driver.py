@@ -13,10 +13,14 @@ The live grab loop and real conversion are bench-gated.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
+import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
 
@@ -2636,3 +2640,90 @@ class TestHighConversionGainAcrossAReadoutWrite:
             camera.set_binning(2)
         assert refused.value.reason == 'camera_rejected'
         assert camera.high_conversion_gain is False
+
+
+# The IDS library's close at exit. Each close runs in a fresh interpreter: the
+# watchdog it arms is the process's one faulthandler timer, which would replace
+# pytest's own, and its exit ends the process it fires in. The child takes the
+# suite's SDK stand-ins, closes as the exit hook does, and prints what it saw.
+_CLOSE_CHILD = r"""
+import json, logging, re, sys
+from tests.conftest import install_mock_deps
+install_mock_deps()
+from _lumascope.lib import log_helpers
+from _lumascope.drivers import idscamera
+
+mode, crash_path, log_path = sys.argv[1:4]
+log_helpers.crash_file = open(crash_path, 'w')
+handler = logging.FileHandler(log_path)
+logging.getLogger('LVP').addHandler(handler)
+logging.getLogger('LVP').setLevel(logging.INFO)
+
+def close_that_never_returns():
+    # A C call that keeps the GIL, as the binding's Library_Close does: the
+    # regular expression engine never releases it.
+    re.match(r'(a+)+$', 'a' * 64 + 'b')
+
+def close_that_fails():
+    raise idscamera.ids_peak.Exception('close failed')
+
+idscamera.ids_peak.Library.Close = (
+    close_that_never_returns if mode == 'hang' else close_that_fails
+)
+idscamera._LIBRARY_CLOSE_BOUND_S = 1.0
+idscamera._ids_library_initialized = True
+try:
+    idscamera._ids_library_cleanup()
+    raised = None
+except Exception as e:
+    raised = repr(e)
+print(json.dumps({'raised': raised, 'still_open': idscamera._ids_library_initialized}))
+"""
+
+
+def _close_at_exit(mode, tmp_path):
+    """Close the library in a child; its exit code, what it printed, its crash file and log."""
+    crash, log = tmp_path / 'fatal_errors.log', tmp_path / 'lumaviewpro.log'
+    try:
+        result = subprocess.run(
+            [sys.executable, '-c', _CLOSE_CHILD, mode, str(crash), str(log)],
+            cwd=Path(__file__).resolve().parent.parent,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except subprocess.TimeoutExpired as hung:
+        pytest.fail(f'the close held the process past its bound: {hung.stderr!r}')
+    return result, crash.read_text(), log.read_text()
+
+
+def test_a_close_that_never_returns_ends_the_process_with_its_place_recorded(tmp_path):
+    result, crash, log = _close_at_exit('hang', tmp_path)
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert '_ids_library_cleanup' in crash, crash
+    assert 'Closing the IDS library' in log, log
+
+
+def test_a_close_that_fails_is_raised_to_the_exit_report(tmp_path):
+    result, _crash, log = _close_at_exit('fail', tmp_path)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    seen = json.loads(result.stdout.splitlines()[-1])
+    assert seen == {'raised': "Exception('close failed')", 'still_open': False}, seen
+    assert 'IDS library closed in' not in log, log
+
+
+def test_the_ids_library_is_opened_once_a_process(monkeypatch):
+    from _lumascope.drivers import idscamera
+
+    initialize = MagicMock()
+    monkeypatch.setattr(idscamera.ids_peak.Library, 'Initialize', initialize, raising=False)
+    monkeypatch.setattr(idscamera, '_ids_library_initialized', False)
+    dm = MagicMock()
+    dm.Devices.return_value.empty.return_value = False
+    dm.Devices.return_value.__getitem__.return_value = _descriptor('SN-OURS')
+    monkeypatch.setattr(idscamera.ids_peak.DeviceManager, 'Instance', lambda: dm, raising=False)
+
+    bare_ids_camera()._find_device()
+    bare_ids_camera()._find_device()
+
+    assert initialize.call_count == 1

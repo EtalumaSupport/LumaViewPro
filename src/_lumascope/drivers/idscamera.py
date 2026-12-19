@@ -1,8 +1,11 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 import atexit
 import contextlib
+import faulthandler
 import importlib.metadata
+import io
 import math
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -17,6 +20,7 @@ import ids_peak_ipl
 from ids_peak import ids_peak
 from ids_peak import ids_peak_ipl_extension
 
+from _lumascope.lib import log_helpers
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
 from _lumascope.lib.log_helpers import logger
 from _lumascope.lib.log_helpers import VERBOSE
@@ -98,6 +102,14 @@ def ids_peak_version() -> str | None:
 # IDS Library.Close() shuts down the entire SDK (not per-device).
 # Defer to atexit so it only runs once at process exit.
 _ids_library_initialized = False
+
+# The longest the IDS library's close at exit may take before the process is
+# ended without it. By the time this hook runs the scope's disconnect has
+# stopped the grab and joined its threads (atexit runs the scope's hook first),
+# so the one wait the maker documents inside Close is a device update in
+# progress, at most _DEVICE_UPDATE_TIMEOUT_MS once a presence probe has set it.
+# Six of those: only a close that is not coming back reaches the bound.
+_LIBRARY_CLOSE_BOUND_S = 30.0
 
 # The DeviceManager enumeration timeout the presence probe RESTORES after its
 # own tightened per-probe value, so a later connect() Update() on the
@@ -183,13 +195,42 @@ _BINNED_FRAME_TIME_MARGIN_S = 0.001
 
 
 def _ids_library_cleanup():
+    """Close the IDS library at exit, under a watchdog that needs no GIL.
+
+    ``Library.Close`` holds the GIL for its whole native run (the binding
+    releases it only around its long waits), so no thread or timer written in
+    Python can act while it hangs. faulthandler's watchdog is a C thread: past
+    ``_LIBRARY_CLOSE_BOUND_S`` it writes every thread's stack to the crash
+    file and ends the process with exit code 1. The line before the close
+    names it, so a process the watchdog ends has its place in the log too.
+
+    Raises:
+        Whatever ``Library.Close`` raises: atexit hands it to
+        ``sys.unraisablehook``, LumaViewPro's log or a script's stderr, its
+        one report.
+    """
     global _ids_library_initialized
-    if _ids_library_initialized:
-        try:
-            ids_peak.Library.Close()
-        except Exception:
-            pass
-        _ids_library_initialized = False
+    if not _ids_library_initialized:
+        return
+    _ids_library_initialized = False
+    logger.info(
+        f'[CAM Class ] Closing the IDS library; past {_LIBRARY_CLOSE_BOUND_S:g} s the '
+        'process is ended without it'
+    )
+    try:
+        faulthandler.dump_traceback_later(
+            _LIBRARY_CLOSE_BOUND_S, exit=True, file=log_helpers.crash_file or sys.stderr
+        )
+    except (RuntimeError, ValueError, io.UnsupportedOperation) as e:
+        # No file the watchdog can write to: no stderr, a closed file, or a
+        # stream with no descriptor.
+        logger.info(f'[CAM Class ] The IDS library closes unbounded: {e}')
+    started = time.monotonic()
+    try:
+        ids_peak.Library.Close()
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+    logger.info(f'[CAM Class ] IDS library closed in {time.monotonic() - started:.3f} s')
 
 
 atexit.register(_ids_library_cleanup)
@@ -511,8 +552,11 @@ class IDSCamera(Camera):
         """
         global _ids_library_initialized
         try:
-            ids_peak.Library.Initialize()
-            _ids_library_initialized = True
+            # Once a process: the SDK counts its opens, and the one close at
+            # exit lowers that count by one.
+            if not _ids_library_initialized:
+                ids_peak.Library.Initialize()
+                _ids_library_initialized = True
             self.device_manager = ids_peak.DeviceManager.Instance()
             self.device_manager.Update()
             devices = self.device_manager.Devices()

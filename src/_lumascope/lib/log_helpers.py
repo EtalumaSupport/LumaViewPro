@@ -33,6 +33,14 @@ logging.addLevelName(VERBOSE, 'VERBOSE')
 logger = logging.getLogger('LVP')
 camera_logger = logging.getLogger('LVP.camera')
 
+# The file a crash's stacks are written to (``fatal_errors.log``), open for
+# the whole process: faulthandler writes to its descriptor when nothing can be
+# opened. Set once, by lvp_logger's crash hooks, when a LumaViewPro program
+# owns the process; None in a script that imports the SDK. Held here, below
+# the drivers, so a driver that bounds a step with faulthandler's watchdog
+# sends the stacks where every other crash's go.
+crash_file = None
+
 
 def log_to(*loggers, level: str, message: str) -> None:
     """Mirror one message to multiple loggers (primary + N mirrors).
