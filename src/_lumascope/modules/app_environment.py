@@ -27,10 +27,18 @@ class AppEnvironment:
 
 
 def init_environment() -> AppEnvironment:
-    """Determine paths, version, and platform. Called once at startup.
+    """Determine paths, version, and platform, and set the process's environment. Called once at startup.
 
     Returns an AppEnvironment with all resolved values.
     """
+    # matplotlib searches the system's fonts when it first builds its font
+    # manager. LumaViewPro chooses no font, so every figure draws in
+    # matplotlib's own DejaVu Sans whatever the system holds, and the search
+    # is a scan of every installed font: an installed build, whose
+    # matplotlib cache folder is deleted at exit, scanned them at every
+    # launch. Set before anything imports matplotlib's font manager.
+    os.environ['MPL_IGNORE_SYSTEM_FONTS'] = '1'
+
     windows_machine = os.name == 'nt'
 
     from _lumascope.modules.path_utils import get_source_root, read_version
