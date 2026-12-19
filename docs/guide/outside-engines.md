@@ -124,10 +124,10 @@ support with MMStudio's CoreLog and LumaViewPro's support bundle.
 Etaluma's Micro-Manager device adapter, `mmgr_dal_Etaluma.dll`, lets MMStudio,
 or pymmcore-plus, drive a Lumascope through LumaViewPro's REST server. It is a
 REST client of the server ([rest.md](rest.md)): LumaViewPro stays open and owns
-the scope, and Micro-Manager acts in a control session of its own. It is
-attached to each LumaViewPro release on GitHub
-([Releases](https://github.com/EtalumaSupport/LumaViewPro/releases)), for 64-bit
-Windows.
+the scope, and Micro-Manager acts in a control session of its own. It ships
+with LumaViewPro, for 64-bit Windows:
+[`micromanager/mmgr_dal_Etaluma.dll`](micromanager/mmgr_dal_Etaluma.dll), in
+the installation's `docs/guide/` folder.
 
 ### Setting it up
 
@@ -138,7 +138,7 @@ Windows.
    the address the adapter reaches by default.
 2. In LumaViewPro, choose the objective; on a turret scope, assign each slot's
    objective. The adapter reads the turret's slots once, when it loads.
-3. Copy `mmgr_dal_Etaluma.dll` into Micro-Manager's install folder, beside its
+3. Copy `mmgr_dal_Etaluma.dll` from there into Micro-Manager's install folder, beside its
    other `mmgr_dal_*.dll` files. It was tested with the MMStudio 2.0.3 nightly
    of 2026-12-12 (device interface 75); a nightly with another device interface
    refuses to load it.

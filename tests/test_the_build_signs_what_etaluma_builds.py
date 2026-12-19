@@ -61,6 +61,15 @@ def test_the_finder_lists_every_windows_binary_under_src_by_its_header_and_nothi
     ]
 
 
+# Windows binaries committed outside src/, which no signing step reaches,
+# each with why it ships unsigned. Etaluma's Micro-Manager device adapter
+# ships beside its guide page until Micro-Manager distributes it, unsigned
+# until it is signed (Eric, 2026-12-18: "its a test, we will sign it later").
+UNSIGNED_FOR_NOW = {
+    'docs/guide/micromanager/mmgr_dal_Etaluma.dll': 'Micro-Manager adapter, signed later',
+}
+
+
 def test_every_windows_binary_the_repository_commits_is_where_the_finder_looks():
     # A Windows binary committed outside src/ would reach no signing step;
     # this lists every tracked file whose header is a Windows executable.
@@ -79,7 +88,7 @@ def test_every_windows_binary_the_repository_commits_is_where_the_finder_looks()
     )
 
     found = [f'src/{relative}' for relative in committed_binaries.windows_binaries(str(REPO_ROOT))]
-    assert committed == found
+    assert committed == sorted(found + list(UNSIGNED_FOR_NOW))
     assert 'src/_lumascope/drivers/libusb_windows/libusb-1.0.dll' in found
 
 
