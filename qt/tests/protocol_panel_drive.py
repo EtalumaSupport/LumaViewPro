@@ -188,6 +188,9 @@ def main() -> None:
         def settled() -> bool:
             return panel._in_flight == 0
 
+        def stage_still() -> bool:
+            return not session.scope.motion.is_any_axis_moving()
+
         # The start: the remembered protocol (the template's, empty) is opened.
         panel.started()
         panel.start_questions_settled()
@@ -208,7 +211,7 @@ def main() -> None:
             panel.add_button.click()
             pump_until(settled, 30)
             # The go-to the Add ends with moves the stage; an Add while it moves is refused.
-            pump_until(lambda: False, 3.0)
+            pump_until(stage_still, 30)
         report['steps_after_add'] = panel.protocol.num_steps
         report['pointer_after_add'] = panel.curr_step
         report['table_rows'] = panel.steps_model.rowCount()
@@ -410,7 +413,7 @@ def main() -> None:
         report['steps_after_load'] = panel.protocol.num_steps
         report['file_after_load'] = panel.file_name.text()
         # The load went to its first step; New while the stage moves is refused.
-        pump_until(lambda: False, 3.0)
+        pump_until(stage_still, 30)
 
         # A Load replaces the Session's protocol on the worker before the
         # panel draws it. In that window the pointer names no step, so a
@@ -418,7 +421,7 @@ def main() -> None:
         # the protocol the person has not yet seen.
         panel.next_button.click()
         pump_until(settled, 30)
-        pump_until(lambda: False, 3.0)
+        pump_until(stage_still, 30)
         report['pointer_before_swap'] = panel.curr_step
         swapped = session.open_protocol(str(saved))
         report['pointer_after_swap'] = panel.curr_step
@@ -508,7 +511,7 @@ def main() -> None:
         report['picker_after_tiled'] = {**picker(), 'grid': grid}
         mixed = session.new_protocol(tiling=grid)
         # An untiled step at the live position, once the go-to before it has stopped.
-        pump_until(lambda: not session.scope.motion.is_any_axis_moving(), 30)
+        pump_until(stage_still, 30)
         session.add_step(mixed)
         report['mixed_tiling'] = mixed.tiling
         mixed_path = session.save_protocol(mixed, INSTALLATION.live_folder / 'mixed.tsv')

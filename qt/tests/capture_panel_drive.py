@@ -141,7 +141,13 @@ def main() -> None:
 
         session.add_outcome_listener(
             lambda n: report['outcomes'].append(
-                {'title': n.title, 'message': n.detail, 'solicited': n.solicited, 'shown': n.shown}
+                {
+                    'category': n.category,
+                    'title': n.title,
+                    'message': n.detail,
+                    'solicited': n.solicited,
+                    'shown': n.shown,
+                }
             )
         )
         with calling(Caller.GUI):
@@ -404,17 +410,35 @@ def main() -> None:
         report['composite_held'] = live_view.held[held_before:]
         report['composite_files'] = saved('Composites/**/*.tif*')
 
-        # A refused folder: the API refuses, the panel reports it and shows the stored folder.
-        refused_before = len(report['outcomes'])
-        from _lumascope.modules import gui_request
+        # A refused folder, chosen through the panel's own button: the API
+        # refuses, the panel reports it once and shows the stored folder.
+        from PySide6.QtWidgets import QFileDialog
 
-        gui_request.submit_reported(
-            lambda: session.set_live_folder('\0bad'),
-            panel.redraw,
-            'FOLDER_CHOOSE',
-            lane=session.executor_bundle.worker_pool,
-        )
+        real_dialog = QFileDialog.getExistingDirectory
+        # a stand-in by design: the native folder dialog, which no drive can press.
+        QFileDialog.getExistingDirectory = lambda *args, **kwargs: '\0bad'
+        folder_records: list[str] = []
+        real_button, real_select = gui_logger.button, gui_logger.select
+
+        def recorded(real):
+            def record(name, *args, **kwargs) -> None:
+                folder_records.append(name)
+                real(name, *args, **kwargs)
+
+            return record
+
+        gui_logger.button, gui_logger.select = recorded(real_button), recorded(real_select)
+        refused_before = len(report['outcomes'])
+        panel._choose_folder.click()
         pump_until(lambda: len(report['outcomes']) > refused_before, 10)
+        # Long enough for a second report of the one press to arrive.
+        pump_until(lambda: False, 0.5)
+        gui_logger.button, gui_logger.select = real_button, real_select
+        QFileDialog.getExistingDirectory = real_dialog
+        report['folder_refused'] = {
+            'outcomes': report['outcomes'][refused_before:],
+            'records': folder_records,
+        }
         report['folder_stored'] = str(session.setting('live_folder'))
 
         report['held'] = live_view.held

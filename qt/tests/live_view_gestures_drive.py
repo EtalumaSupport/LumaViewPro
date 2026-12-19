@@ -78,7 +78,7 @@ def main() -> None:
         live_view.move(app.primaryScreen().availableGeometry().topLeft())
         live_view.show()
         live_view.start()
-        pump_until(lambda: live_view.stats().frames_drawn > 0, 20)
+        drew_at_start = pump_until(lambda: live_view.stats().frames_drawn > 0, 20)
         # Each change of where the image is drawn, as the window's records hear it.
         placed: list[None] = []
         live_view.placementChanged.connect(lambda: placed.append(None))
@@ -231,8 +231,10 @@ def main() -> None:
         live_view.set_frozen(True)
         pump_until(lambda: False, 0.2)
         before = live_view.stats()
+        exposed_when_frozen = live_view.windowHandle().isExposed()
         pump_until(lambda: False, 1.0)
         during = live_view.stats()
+        exposed_after_the_second = live_view.windowHandle().isExposed()
 
         def center_rgb() -> list[int]:
             picture = live_view.grabFramebuffer()
@@ -263,11 +265,17 @@ def main() -> None:
         pump_until(lambda: False, 0.5)
         after = live_view.stats()
         report['freeze'] = {
+            'drew_at_start': drew_at_start,
             'heard': during.frames_heard - before.frames_heard,
             'drawn': during.frames_drawn - before.frames_drawn,
             'held_past_its_time': held_past_its_time,
             'drawn_again': drawn_again,
-            'exposed': {'when_let_go': exposed_when_let_go, 'when_read': exposed_when_read},
+            'exposed': {
+                'when_frozen': exposed_when_frozen,
+                'after_the_frozen_second': exposed_after_the_second,
+                'when_let_go': exposed_when_let_go,
+                'when_read': exposed_when_read,
+            },
             'live_after': not center_is_black(),
             'color_through_switch': [frozen_rgb, switched_rgb],
             'longest_interval_ms': live_view.frame_interval_percentiles_ms()['max'],

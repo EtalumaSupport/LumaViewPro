@@ -127,8 +127,15 @@ def test_a_frozen_picture_draws_no_new_frame_and_keeps_a_held_still_until_let_go
     """Kivy's Freeze is the display's: frames go on arriving and none is drawn; a still held while
     frozen stays past its time, as nothing live replaces it; let go, frames are drawn again (W19).
 
-    A frame drawn again is judged only with the window on the screen, where Qt paints it."""
+    A frame drawn again is judged only with the window on the screen, where Qt paints it; so is
+    none drawn while frozen: the view drew before the freeze and was on the screen over the
+    frozen second, so its none is the freeze's, not a window Qt does not paint."""
     freeze = report['freeze']
+    assert freeze['drew_at_start'] is True
+    assert freeze['exposed']['when_frozen'] is True, f'window exposed: {freeze["exposed"]}'
+    assert freeze['exposed']['after_the_frozen_second'] is True, (
+        f'window exposed: {freeze["exposed"]}'
+    )
     assert freeze['heard'] > 5
     assert freeze['drawn'] == 0
     assert freeze['held_past_its_time'] is True
