@@ -919,6 +919,7 @@ UNITLESS: dict[str, str] = {
     'Operation.result parameter timeout': "the Future's name for a wait in seconds",
     'Limits.min field': "a range's lowest value, in the value's unit",
     'Limits.max field': "a range's highest value, in the value's unit",
+    'SettingRange.choices field': "a setting's values, in the setting's own unit",
     'CameraSettingFailedError.requested field': "a camera setting's value, in the unit its setting names",
     'CameraSettingFailedError.in_effect field': "a camera setting's value, in the unit its setting names",
     'PositionOutOfRangeError.requested field': (
@@ -1083,6 +1084,7 @@ OPEN_STRINGS: dict[str, str] = {
     'CompositeFailedError.merge_failure field': _REASON,
     'CompositeFailedError.run_ending field': _REASON,
     'ArgumentRefusedError.offered field': _OFFERED,
+    'SettingRange.choices field': "a setting's values, any setting's",
     'ArgumentTypeRefusedError.argument field': _MEMBER,
     'ArgumentTypeRefusedError.declared field': _TYPE,
     'ArgumentTypeRefusedError.member field': _MEMBER,
@@ -1286,6 +1288,7 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeSession.confirm_objective parameter objective_id': _OBJECTIVE,
     'ScopeSession.end_control parameter control_session_id': _CONTROL,
     'ScopeSession.setting parameter path': _SETTING,
+    'ScopeSession.setting_range parameter path': _SETTING,
     'ScopeSession.labware_id return': _LABWARE,
     'ScopeSession.live_folder_listing parameter name': _PATH,
     'ScopeSession.live_folder_path parameter name': _PATH,

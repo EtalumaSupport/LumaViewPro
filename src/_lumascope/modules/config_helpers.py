@@ -26,6 +26,7 @@ from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.lvp_logger import logger, metrics_logger
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.coord_transformations import PlateLocation
+from _lumascope.modules.finite_number import SUM_COUNT_RANGE
 from _lumascope.modules.channel_record import (
     ChannelSliders,
     Modality,
@@ -1078,6 +1079,19 @@ EXPOSURE_SLIDER_NUDGE_MS = 1.0
 # writer's bound: a typed duration reaches VIDEO_STEP_DURATION_S_MAX.
 VIDEO_DURATION_SLIDER_S = SliderSpan(min=0.1, max=60.0, step=0.1, nudge=1.0)
 
+COMPOSITE_THRESHOLD_RANGE: typing.Final = (0, 100)
+"""A composite's brightness threshold, in percent, inclusive."""
+# The sum and threshold sliders run their writers' whole ranges, a press one step.
+FRAMES_SUMMED_SLIDER = SliderSpan(
+    min=float(SUM_COUNT_RANGE[0]), max=float(SUM_COUNT_RANGE[1]), step=1.0, nudge=1.0
+)
+COMPOSITE_THRESHOLD_SLIDER_PCT = SliderSpan(
+    min=float(COMPOSITE_THRESHOLD_RANGE[0]),
+    max=float(COMPOSITE_THRESHOLD_RANGE[1]),
+    step=1.0,
+    nudge=1.0,
+)
+
 
 def _up_onto_grid(value: float, step: float) -> float:
     """``value`` rounded up to the next multiple of ``step``, ``value`` itself
@@ -1137,6 +1151,8 @@ def channel_sliders(
             nudge=ILLUMINATION_SLIDER_STEP_MA,
         ),
         video_duration_s=VIDEO_DURATION_SLIDER_S,
+        frames_summed=FRAMES_SUMMED_SLIDER,
+        composite_brightness_threshold_pct=COMPOSITE_THRESHOLD_SLIDER_PCT,
     )
 
 

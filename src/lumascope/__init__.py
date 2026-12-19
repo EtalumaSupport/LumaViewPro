@@ -432,6 +432,9 @@ from _lumascope.modules.sequenced_capture_runner import (
 from _lumascope.modules.settings_init import (
     SettingsFileError,
 )
+from _lumascope.modules.settings_paths import (
+    SettingRange,
+)
 from _lumascope.modules.stitch_mode import (
     StitchAlgorithm,
     StitchMode,
@@ -730,6 +733,7 @@ __all__ = [
     'Server',
     'SessionClosingError',
     'SessionLifecycle',
+    'SettingRange',
     'SettingRefusedError',
     'SettingSource',
     'SettingsChanged',

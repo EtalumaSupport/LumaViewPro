@@ -236,7 +236,14 @@ class SliderSpan:
     nudge: float
 
 
-@api_fields('exposure_ms', 'gain_db', 'illumination_ma', 'video_duration_s')
+@api_fields(
+    'exposure_ms',
+    'gain_db',
+    'illumination_ma',
+    'video_duration_s',
+    'frames_summed',
+    'composite_brightness_threshold_pct',
+)
 @dataclass(frozen=True)
 class ChannelSliders:
     """The spans of one channel's manual sliders: display hints, never a bound.
@@ -265,12 +272,20 @@ class ChannelSliders:
             or for a channel with no LED on this scope (luminescence).
         video_duration_s: The video duration slider, in seconds, 0.1 s to
             60 s at 0.1 s steps; a press moves it 1 s.
+        frames_summed: The sum slider, the frames one capture sums, 1 to
+            100 at whole steps, a press one frame: the capture's whole
+            range, whatever the channel.
+        composite_brightness_threshold_pct: The composite brightness
+            threshold slider, in percent, 0 to 100 at 1 % steps, a press one
+            step: the setting's whole range.
     """
 
     exposure_ms: SliderSpan
     gain_db: SliderSpan
     illumination_ma: SliderSpan
     video_duration_s: SliderSpan
+    frames_summed: SliderSpan
+    composite_brightness_threshold_pct: SliderSpan
 
 
 class IdentitySource(enum.StrEnum):

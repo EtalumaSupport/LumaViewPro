@@ -30,6 +30,7 @@ from _lumascope.modules.exceptions import (
     StoredSettingReplacedNotice,
 )
 from _lumascope.modules.acquire_mode import AcquireMode
+from _lumascope.modules.api_surface import api_fields
 from _lumascope.modules.closed_sets import member_of
 from _lumascope.modules.image_mode import (
     LIVE_OUTPUT_FORMATS,
@@ -40,7 +41,11 @@ from _lumascope.modules.image_mode import (
 from _lumascope.lib.fans import PWM_PERCENT_RANGE, FanSpeed
 from _lumascope.lib.real_numbers import is_count, is_finite_number, is_integer_number
 from _lumascope.modules.channel_record import parse_display_color
-from _lumascope.modules.config_helpers import AG_AE_PROFILE, DEFAULT_AG_AE_MIN_EXPOSURE_MS
+from _lumascope.modules.config_helpers import (
+    AG_AE_PROFILE,
+    COMPOSITE_THRESHOLD_RANGE,
+    DEFAULT_AG_AE_MIN_EXPOSURE_MS,
+)
 from _lumascope.modules.lumascope_api._constants import (
     ACCELERATION_PCT_MAX,
     ACCELERATION_PCT_MIN,
@@ -53,7 +58,11 @@ from _lumascope.modules.lumascope_api._constants import (
 from _lumascope.modules.protocol import ProtocolScheduleRefusedError, schedule_from_units
 from _lumascope.modules.zstack_config import ZStackReference
 from _lumascope.modules.python_values import python_values
-from _lumascope.modules.tiling_config import OVERLAP_PERCENT_RANGE, TilingGrids
+from _lumascope.modules.tiling_config import (
+    OVERLAP_PERCENT_RANGE,
+    TILING_OVERLAP_CHOICES,
+    TilingGrids,
+)
 
 
 class SettingOwner(enum.StrEnum):
@@ -482,10 +491,6 @@ STIM_PULSE_COUNT_RANGE: typing.Final = (1, 300)
 """The stimulation ranges, as the channel panel's sliders have always held them."""
 
 
-COMPOSITE_THRESHOLD_RANGE: typing.Final = (0, 100)
-"""A composite's brightness threshold, in percent, inclusive."""
-
-
 def _refuse_outside(
     path: str,
     value: float,
@@ -795,6 +800,71 @@ def _range_for(path: str) -> typing.Callable[[str, typing.Any], None] | None:
     return _RANGES[pattern] if pattern else None
 
 
+# The values a control offers for a number that takes any value in its range.
+_OFFERED_CHOICES: typing.Final[dict[str, tuple[float, ...]]] = {
+    'tiling_overlap_pct': TILING_OVERLAP_CHOICES,
+}
+
+
+@api_fields('limits', 'choices')
+@dataclasses.dataclass(frozen=True)
+class SettingRange:
+    """What a setting takes, for a control drawing it: display, never a bound.
+
+    Read from the rule the writer judges by, so a control and the write
+    agree. What a write takes is the writer's (``ScopeSession.set_setting``,
+    or the setting's member); a limit of the attached hardware (a camera's
+    exposure, an LED board's current) is not here.
+
+    Attributes:
+        limits: The lowest and highest value a write takes, ends included;
+            None for a setting with no closed range of numbers: a switch,
+            text, a closed set, or a number bounded on one side or open at
+            an end.
+        choices: The values a picker offers, in order: every value of a
+            setting that holds a closed set; for a number, the values
+            LumaViewPro offers, any other within ``limits`` still written;
+            None where nothing is offered.
+    """
+
+    limits: Limits | None
+    choices: tuple[float | str, ...] | None
+
+
+def range_of(path: str) -> SettingRange:
+    """What the setting at ``path`` takes, read from its range rule; ``path`` names a setting."""
+    rule = _range_for(path)
+    offered = _OFFERED_CHOICES.get(path)
+    return SettingRange(
+        limits=_limits_of(rule),
+        choices=offered if offered is not None else _members_of(rule),
+    )
+
+
+def _limits_of(rule: typing.Callable[[str, typing.Any], None] | None) -> Limits | None:
+    # A row's numbers, where they close both ends: the refusal names the same.
+    if not isinstance(rule, functools.partial):
+        return None
+    if rule.func is _or_none:
+        return _limits_of(rule.args[0])
+    if rule.func is _refuse_outside and not rule.keywords.get('low_open'):
+        return Limits(*rule.keywords['limits'])
+    if rule.func is _judged:
+        return rule.keywords.get('limits')
+    return None
+
+
+def _members_of(rule: typing.Callable[[str, typing.Any], None] | None) -> tuple[str, ...] | None:
+    if not isinstance(rule, functools.partial):
+        return None
+    if rule.func is _or_none:
+        return _members_of(rule.args[0])
+    if rule.func is _refuse_unless_member:
+        offered = rule.keywords.get('within') or tuple(rule.keywords['closed_set'])
+        return tuple(member.value for member in offered)
+    return None
+
+
 def is_classified(path: str) -> bool:
     """Whether the setting at ``path`` says what holds it beyond its kind.
 
@@ -936,6 +1006,25 @@ def check_write(template: dict, path: str, value: object) -> None:
     check_value(template, path, value)
 
 
+_NO_SETTING: typing.Final = object()
+
+
+def _shipped_at(template: dict, path: str) -> object:
+    """The template's value at ``path``, a block's dict included; ``_NO_SETTING`` where it holds none."""
+    shipped: object = template
+    for segment in path.split('.'):
+        if not isinstance(shipped, dict) or segment not in shipped:
+            return _NO_SETTING
+        shipped = shipped[segment]
+    return shipped
+
+
+def is_a_setting(template: dict, path: str) -> bool:
+    """Whether ``template``, the shipped ``settings.json``, holds a setting at ``path``: a leaf, not a block."""
+    shipped = _shipped_at(template, path)
+    return shipped is not _NO_SETTING and not isinstance(shipped, dict)
+
+
 def check_value(template: dict, path: str, value: object) -> None:
     """Refuse a value the setting at ``path`` does not take, whoever its writer.
 
@@ -952,11 +1041,9 @@ def check_value(template: dict, path: str, value: object) -> None:
         SettingRefusedError: ``path`` is not a setting or names a block, or
             ``value`` is not the setting's kind or is outside its range.
     """
-    shipped: object = template
-    for segment in path.split('.'):
-        if not isinstance(shipped, dict) or segment not in shipped:
-            raise SettingRefusedError('not_a_setting', path, 'there is no such setting')
-        shipped = shipped[segment]
+    shipped = _shipped_at(template, path)
+    if shipped is _NO_SETTING:
+        raise SettingRefusedError('not_a_setting', path, 'there is no such setting')
     if isinstance(shipped, dict):
         raise SettingRefusedError(
             'block', path, 'it is a block of settings; change each by its own path'

@@ -6142,6 +6142,30 @@ class ScopeSession:
             )
         return self._read_stored_setting(path)
 
+    @api(reads=True)
+    def setting_range(self, path: str) -> 'settings_paths.SettingRange':
+        """What the setting at ``path`` takes, for a control drawing it: its limits and its choices.
+
+        Display, never a bound: the write judges what it takes and refuses
+        the rest, naming the same ``limits``. Answered for every setting,
+        one a member writes included: ``setting_range('Lumi.composite_brightness_threshold_pct')``
+        answers 0 to 100. A camera's or an LED board's limit is not a
+        setting's: ``channel_sliders`` and ``scope.camera.setting_limits``
+        answer those.
+
+        Args:
+            path: The setting's dotted path, each segment a key one level
+                down the settings.
+
+        Raises:
+            ArgumentRefusedError: ``'not_a_setting'``, no setting of this
+                release has the path (the shipped settings hold no value
+                there, or a block of settings).
+        """
+        if not settings_paths.is_a_setting(self.scope.settings_template, path):
+            raise ArgumentRefusedError('not_a_setting', argument='path', value=path)
+        return settings_paths.range_of(path)
+
     def _read_stored_setting(self, path: str) -> 'SettingValue':
         # The store's own value: the scope's reader, from which the active
         # objective is derived, so it cannot be the derived answer.

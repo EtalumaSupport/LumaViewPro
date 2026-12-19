@@ -40,6 +40,8 @@ def _row_label(index: int) -> str:
 
 # The tile overlap a grid may be built with, in percent, ends included.
 OVERLAP_PERCENT_RANGE: typing.Final = (0.0, 50.0)
+# The overlaps a picker offers, in percent; any within the range is written.
+TILING_OVERLAP_CHOICES: typing.Final = (0.0, 10.0, 15.0, 20.0)
 
 
 def _refuse_unless_whole(contents: dict, path: pathlib.Path) -> None:

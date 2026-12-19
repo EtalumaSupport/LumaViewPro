@@ -187,6 +187,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`ScanStarted`](#ScanStarted)
 - [`ScopeCapabilities`](#ScopeCapabilities)
 - [`ScopeModel`](#ScopeModel)
+- [`SettingRange`](#SettingRange)
 - [`SettingsChanged`](#SettingsChanged)
 - [`SettingsSetAside`](#SettingsSetAside)
 - [`ShownChannel`](#ShownChannel)
@@ -507,6 +508,7 @@ Session things are its members; hardware is `scope`
 | [`set_step_autofocus`](#ScopeSession.set_step_autofocus) | Turn autofocus on or off for step `step_index` of `protocol`, or for every step. |
 | [`set_ui_dispatcher`](#ScopeSession.set_ui_dispatcher) | Set how the process hands a callback to its UI thread. |
 | [`setting`](#ScopeSession.setting) | A copy of one setting, named by its dotted path: `'jpg_quality'`, `'video.max_fps'`. |
+| [`setting_range`](#ScopeSession.setting_range) | What the setting at `path` takes, for a control drawing it: its limits and its choices. |
 | [`settings_snapshot`](#ScopeSession.settings_snapshot) | A deep copy of the settings dict, taken under the lock. |
 | [`show_channel`](#ScopeSession.show_channel) | Show `channel`: every other LED dark, `channel` lit at its stored current if the shown channel was lit, then its camera settings, or none with no camera connected. |
 | [`shown_channel`](#ScopeSession.shown_channel) | The channel the scope shows: its channel, and whether its LED is lit. |
@@ -3864,6 +3866,37 @@ that answers it: this one, or its member's.
 **Outcomes by REST status**
 
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_setting`](#reason-not_a_setting), [`has_member`](#reason-has_member)
+
+<a id="ScopeSession.setting_range"></a>
+### `ScopeSession.setting_range`
+
+```python
+def setting_range(self, path: str) -> settings_paths.SettingRange
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/setting_range`.
+
+What the setting at `path` takes, for a control drawing it: its limits and its choices.
+
+Display, never a bound: the write judges what it takes and refuses
+the rest, naming the same `limits`. Answered for every setting,
+one a member writes included: `setting_range('Lumi.composite_brightness_threshold_pct')`
+answers 0 to 100. A camera's or an LED board's limit is not a
+setting's: `channel_sliders` and `scope.camera.setting_limits`
+answer those.
+
+**Args**
+
+- `path`: The setting's dotted path, each segment a key one level down the settings.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_a_setting'`, no setting of this release has the path (the shipped settings hold no value there, or a block of settings).
+
+**Outcomes by REST status**
+
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_setting`](#reason-not_a_setting)
 
 <a id="ScopeSession.settings_snapshot"></a>
 ### `ScopeSession.settings_snapshot`
@@ -11640,7 +11673,9 @@ never by this record.
 
 **Fields**
 
+- <a id="ChannelSliders.composite_brightness_threshold_pct"></a>`composite_brightness_threshold_pct`: `SliderSpan` -- The composite brightness threshold slider, in percent, 0 to 100 at 1 % steps, a press one step: the setting's whole range.
 - <a id="ChannelSliders.exposure_ms"></a>`exposure_ms`: `SliderSpan` -- The exposure slider, in milliseconds. Its minimum is the larger of the camera's shortest exposure and the channel's usable floor (0.1 ms for transmitted light, 1 ms for fluorescence and luminescence), rounded up onto its step; its step is 1 ms on a 1 ms floor, else 0.01 ms; a press moves it 1 ms. Its ends are None with no camera connected, or while its range is not known (`CameraAPI.setting_limits` raises).
+- <a id="ChannelSliders.frames_summed"></a>`frames_summed`: `SliderSpan` -- The sum slider, the frames one capture sums, 1 to 100 at whole steps, a press one frame: the capture's whole range, whatever the channel.
 - <a id="ChannelSliders.gain_db"></a>`gain_db`: `SliderSpan` -- The gain slider, in dB: the camera's gain range now (`CameraAPI.setting_limits`), at 0.1 dB steps, a press one step; its ends are None with no camera connected, or while its range is not known.
 - <a id="ChannelSliders.illumination_ma"></a>`illumination_ma`: `SliderSpan` -- The illumination slider, in mA, from 0 at 1 mA steps, a press one step; its maximum is None with no LED board, or for a channel with no LED on this scope (luminescence).
 - <a id="ChannelSliders.video_duration_s"></a>`video_duration_s`: `SliderSpan` -- The video duration slider, in seconds, 0.1 s to 60 s at 0.1 s steps; a press moves it 1 s.
@@ -12532,7 +12567,7 @@ An image in a counted folder the count left out, and why.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`CameraAPI.read_black_level_range`](#CameraAPI.read_black_level_range).  
-Held in: [`ArgumentRefusedError.limits`](#ArgumentRefusedError.limits), [`PositionOutOfRangeError.limits`](#PositionOutOfRangeError.limits), [`SettingRefusedError.limits`](#SettingRefusedError.limits).
+Held in: [`ArgumentRefusedError.limits`](#ArgumentRefusedError.limits), [`PositionOutOfRangeError.limits`](#PositionOutOfRangeError.limits), [`SettingRange.limits`](#SettingRange.limits), [`SettingRefusedError.limits`](#SettingRefusedError.limits).
 
 The lowest and highest value a setting, argument or move takes, ends included.
 
@@ -14114,6 +14149,24 @@ Raises nothing.
 
 Serve on this thread until the close: SIGINT, SIGTERM or `close()`, on the sockets `build_server` bound.
 
+<a id="SettingRange"></a>
+## `lumascope.SettingRange`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`ScopeSession.setting_range`](#ScopeSession.setting_range).
+
+What a setting takes, for a control drawing it: display, never a bound.
+
+Read from the rule the writer judges by, so a control and the write
+agree. What a write takes is the writer's (`ScopeSession.set_setting`,
+or the setting's member); a limit of the attached hardware (a camera's
+exposure, an LED board's current) is not here.
+
+**Fields**
+
+- <a id="SettingRange.choices"></a>`choices`: `tuple[float | str, ...] | None` -- The values a picker offers, in order: every value of a setting that holds a closed set; for a number, the values LumaViewPro offers, any other within `limits` still written; None where nothing is offered.
+- <a id="SettingRange.limits"></a>`limits`: `Limits | None` -- The lowest and highest value a write takes, ends included; None for a setting with no closed range of numbers: a switch, text, a closed set, or a number bounded on one side or open at an end.
+
 <a id="SettingsChanged"></a>
 ## `lumascope.SettingsChanged`
 
@@ -14312,7 +14365,7 @@ A build `build` was asked for that had nothing to do in the folder.
 ## `lumascope.SliderSpan`
 
 A record ([`to_dict()`](#to_dict)).  
-Held in: [`ChannelSliders.exposure_ms`](#ChannelSliders.exposure_ms), [`ChannelSliders.gain_db`](#ChannelSliders.gain_db), [`ChannelSliders.illumination_ma`](#ChannelSliders.illumination_ma), [`ChannelSliders.video_duration_s`](#ChannelSliders.video_duration_s).
+Held in: [`ChannelSliders.composite_brightness_threshold_pct`](#ChannelSliders.composite_brightness_threshold_pct), [`ChannelSliders.exposure_ms`](#ChannelSliders.exposure_ms), [`ChannelSliders.frames_summed`](#ChannelSliders.frames_summed), [`ChannelSliders.gain_db`](#ChannelSliders.gain_db), [`ChannelSliders.illumination_ma`](#ChannelSliders.illumination_ma), [`ChannelSliders.video_duration_s`](#ChannelSliders.video_duration_s).
 
 Where one slider starts and stops, its grid, and how far one press moves it: display, never a bound.
 
@@ -18966,6 +19019,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/set_step_autofocus` | [`ScopeSession.set_step_autofocus`](#ScopeSession.set_step_autofocus) |
 | `GET` | `/api/v1/setting` | [`ScopeSession.setting`](#ScopeSession.setting) |
 | `PUT` | `/api/v1/setting` | [`ScopeSession.set_setting`](#ScopeSession.set_setting) |
+| `GET` | `/api/v1/setting_range` | [`ScopeSession.setting_range`](#ScopeSession.setting_range) |
 | `POST` | `/api/v1/show_channel` | [`ScopeSession.show_channel`](#ScopeSession.show_channel) |
 | `GET` | `/api/v1/shown_channel` | [`ScopeSession.shown_channel`](#ScopeSession.shown_channel) |
 | `POST` | `/api/v1/start_go_to_bookmark` | [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark) |
