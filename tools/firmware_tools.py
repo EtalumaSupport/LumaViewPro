@@ -91,13 +91,18 @@ def _session_on_this_scope(simulate: str | None, *, move: bool):
             'not this installation. Start LumaViewPro once here first.'
         )
         sys.exit(1)
-    settings = ScopeSession.load_user_settings(str(root))
+    # The configuration create is built from, which it copies and judges;
+    # the simulated firmware is chosen in it, and nothing is saved.
+    configuration = ScopeSession.load_user_settings(str(root))
     if simulate is not None:
-        settings['simulator_tier'] = SimulatorTier.FIRMWARE.value
-        settings['simulator_firmware'] = simulate
+        configuration = {
+            **configuration,
+            'simulator_tier': SimulatorTier.FIRMWARE.value,
+            'simulator_firmware': simulate,
+        }
     try:
         session = ScopeSession.create(
-            settings, installation_path=str(root), simulate=simulate is not None
+            configuration, installation_path=str(root), simulate=simulate is not None
         )
     except LumascopeError as e:
         print(f'ERROR: The scope did not come up: {e}')
