@@ -12,7 +12,9 @@ still to finish, presses Record, records 3 s and presses Record again, as
 the full-window drive does once. ``--no-still`` leaves out the still, the
 comparison. It writes each trial's outcomes as the session reported them
 (a dropped frame is reported as ``VideoFramesDroppedError``'s outcome) and
-closes the window.
+closes the window. A wait that ran out is a step of its own, ``wait timed
+out``, and the report is ``finished`` only when every trial ran and no wait
+timed out.
 """
 
 from __future__ import annotations
@@ -66,7 +68,7 @@ def _scenario(host, report: dict):
         yield (lambda: not session.manual_recording.is_recording and idle(), 30)
         note('recording_stopped', trial=trial)
         yield 1.0
-    report['finished'] = True
+    report['finished'] = not any(step['step'] == 'wait timed out' for step in report['steps'])
 
 
 def _drive(host, arguments) -> None:
@@ -79,8 +81,14 @@ def _drive(host, arguments) -> None:
         'steps': [],
         'finished': False,
     }
+    # The guard's close and the scenario's end each come once; the first
+    # writes the report, and no step runs after it.
+    closed = [False]
 
     def write_and_close() -> None:
+        if closed[0]:
+            return
+        closed[0] = True
         REPORT.write_text(json.dumps(report, indent=2, default=str), encoding='utf-8')
         host.request_close()
 
@@ -94,6 +102,8 @@ def _drive(host, arguments) -> None:
         QTimer.singleShot(int(TRIALS * 60 * 1000 + 30_000), write_and_close)
 
         def advance() -> None:
+            if closed[0]:
+                return
             step = next(steps, None)
             if step is None:
                 write_and_close()
@@ -102,7 +112,10 @@ def _drive(host, arguments) -> None:
                 deadline = time.monotonic() + timeout_s
 
                 def poll() -> None:
-                    if done() or time.monotonic() > deadline:
+                    if done():
+                        advance()
+                    elif time.monotonic() > deadline:
+                        report['steps'].append({'step': 'wait timed out', 'timeout_s': timeout_s})
                         advance()
                     else:
                         QTimer.singleShot(100, poll)

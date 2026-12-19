@@ -3,11 +3,15 @@
 
     python -m qt.bench.aggregate qt/bench/results/<stamp>
 
-Prints the Markdown table and writes ``summary.json`` beside the runs. A
-run's figure is the run's own percentile; the table's number is the median
-of those across the runs, and ``[low-high]`` their range, so one odd run
-shows as a wide range rather than moving the median. A discarded run (taken
-under load and run again) is left out.
+Prints the Markdown table and writes ``summary.json`` beside the runs: each
+printed row's per-run values, and the runs named under the table. A run's
+figure is the run's own percentile; the table's number is the median of
+those across the runs, and ``[low-high]`` their range, so one odd run shows
+as a wide range rather than moving the median. A discarded run (taken under
+load and run again) is left out, and so is a run that measured nothing (its
+figures missing, or written incomplete): each is named under the table, with
+the runs ``plan.json`` records as redone or started over the load limit and
+every sampled run that left no sample.
 """
 
 from __future__ import annotations
@@ -85,8 +89,12 @@ def _threads(raw_path: pathlib.Path) -> float | None:
     return statistics.median(s['threads'] for s in samples) if samples else None
 
 
-def _runs(folder: pathlib.Path) -> dict[str, list[tuple[pathlib.Path, dict]]]:
+def _runs(
+    folder: pathlib.Path,
+) -> tuple[dict[str, list[tuple[pathlib.Path, dict]]], dict[str, str]]:
+    """The runs that measured, by condition; and each run left out, with why."""
     runs: dict[str, list[tuple[pathlib.Path, dict]]] = {}
+    left_out: dict[str, str] = {}
     for path in sorted(folder.glob('*.json')):
         if (
             path.name.endswith('.raw.json')
@@ -95,26 +103,52 @@ def _runs(folder: pathlib.Path) -> dict[str, list[tuple[pathlib.Path, dict]]]:
         ):
             continue
         figures = json.loads(path.read_text(encoding='utf-8'))
-        runs.setdefault(figures['condition'], []).append((path, figures))
-    return runs
+        if figures.get('missing'):
+            left_out[path.stem] = 'no figures written'
+        elif figures.get('incomplete'):
+            left_out[path.stem] = f'incomplete: {figures["incomplete"]}'
+        else:
+            runs.setdefault(figures['condition'], []).append((path, figures))
+    return runs, left_out
 
 
-def _row_cell(label: str, path, runs: list[tuple[pathlib.Path, dict]]) -> tuple[str, list | None]:
+def _row_cell(label: str, path, runs: list[tuple[pathlib.Path, dict]]) -> tuple[str, list]:
+    """A row's cell for one condition, and the per-run values it was made from."""
     if label == 'Frames heard / shown':
-        return ' / '.join(
-            _cell([f.get(k) for _, f in runs]) for k in ('frames_heard', 'frames_shown')
-        ), None
+        values = [[f.get('frames_heard'), f.get('frames_shown')] for _, f in runs]
+        return ' / '.join(_cell([v[i] for v in values]) for i in (0, 1)), values
     if label == 'Threads':
-        return _cell([_threads(p.with_suffix('.raw.json')) for p, _ in runs]), None
+        values = [_threads(p.with_suffix('.raw.json')) for p, _ in runs]
+        return _cell(values), values
     if label.startswith('Qt window code'):
-        digests = sorted({f['qt_tree']['sha256'] for _, f in runs if f.get('qt_tree')})
-        return ', '.join(digests) or '-', None
+        values = [(f.get('qt_tree') or {}).get('sha256') for _, f in runs]
+        return ', '.join(sorted({v for v in values if v})) or '-', values
     if path is None:
         key = 'window_px' if label.startswith('Window') else 'live_image_px'
-        sizes = sorted({tuple(f[key]) for _, f in runs if f.get(key)})
-        return ', '.join('x'.join(str(v) for v in size) for size in sizes) or '-', None
+        values = [f.get(key) for _, f in runs]
+        sizes = sorted({tuple(v) for v in values if v})
+        return ', '.join('x'.join(str(v) for v in size) for size in sizes) or '-', values
     values = [_at(f, path) for _, f in runs]
     return _cell(values), values
+
+
+def _plan_notes(folder: pathlib.Path) -> tuple[dict[str, str], list[str]]:
+    """From ``plan.json``: each redone run with its first run's state, and each kept run started over the load limit."""
+    plan = folder / 'plan.json'
+    if not plan.exists():
+        return {}, []
+    redone: dict[str, str] = {}
+    over_limit: list[str] = []
+    for entry in json.loads(plan.read_text(encoding='utf-8'))['runs']:
+        kept = entry['redone'] or entry
+        if entry['redone']:
+            why = [k for k in ('busy', 'missing') if entry[k]]
+            if entry['incomplete']:
+                why.append(f'incomplete: {entry["incomplete"]}')
+            redone[entry['label']] = ', '.join(why)
+        if kept['started_over_limit']:
+            over_limit.append(entry['label'])
+    return redone, over_limit
 
 
 def _function(frame: str) -> str:
@@ -164,7 +198,8 @@ def py_spy_summary(path: pathlib.Path, rate_hz: float, seconds: float, top: int 
 
 
 def summarize(folder: pathlib.Path) -> tuple[str, dict]:
-    runs = _runs(folder)
+    runs, left_out = _runs(folder)
+    redone, over_limit = _plan_notes(folder)
     order = [c for c in CONDITION_ORDER if c in runs]
     lines = [
         '| Figure | ' + ' | '.join(f'{c} (n={len(runs[c])})' for c in order) + ' |',
@@ -175,14 +210,17 @@ def summarize(folder: pathlib.Path) -> tuple[str, dict]:
         cells = []
         for condition in order:
             cell, values = _row_cell(label, path, runs[condition])
-            if values is not None:
-                summary.setdefault(label, {})[condition] = values
+            summary.setdefault(label, {})[condition] = values
             cells.append(cell)
         lines.append(f'| {label} | ' + ' | '.join(cells) + ' |')
+    unsampled = {}
     sampled = []
     for condition in order:
         for path, figures in runs[condition]:
             sample = path.with_suffix('.pyspy.txt')
+            sampler = figures.get('py_spy')
+            if sampler and not sample.exists():
+                unsampled[path.stem] = f'py-spy returned {sampler["returncode"]}'
             if sample.exists():
                 spread = py_spy_summary(sample, PY_SPY_RATE_HZ, figures['seconds'])
                 summary.setdefault('py_spy', {})[path.stem] = spread
@@ -199,6 +237,19 @@ def summarize(folder: pathlib.Path) -> tuple[str, dict]:
             'py-spy --gil --native (these runs were paused per sample; their latency rows are perturbed):',
             *sampled,
         ]
+    for heading, named in (
+        ('Left out (measured nothing)', left_out),
+        ('Redone (the first run, discarded)', redone),
+        ('Started over the load limit', dict.fromkeys(over_limit, '')),
+        ('Sampled, no sample written', unsampled),
+    ):
+        summary[heading] = named
+        if named:
+            lines += [
+                '',
+                f'{heading}:',
+                *(f'- {k}' + (f': {v}' if v else '') for k, v in named.items()),
+            ]
     return '\n'.join(lines), summary
 
 

@@ -19,10 +19,13 @@ from the checkout's root. The conditions:
 
 Each run is a fresh installation (``qt.testing.make_installation``, plus the
 Kivy window's files), on the simulated scope the template names, the shown
-channel (BF) lit by the window's own light button. A run starts only when the
-machine's one-minute load average is under ``--load-limit``; a run whose
-median load during its window was over it is run again once, and the table
-says so. Each run's figures, its raw samples, any errors log and a picture of
+channel (BF) lit by the window's own light button. A run waits up to ten
+minutes for the machine's one-minute load average to fall under
+``--load-limit``, and one that starts over it is marked so; a run whose
+median load during its window was over it, or that measured nothing (no
+figures written, or written incomplete), is run again once. ``plan.json``
+records each run's state and its redo's, and the table names every run it
+leaves out, redid or started over the limit. Each run's figures, its raw samples, any errors log and a picture of
 the window are written under ``qt/bench/results/<stamp>/``; ``aggregate``
 reads that folder.
 
@@ -166,20 +169,22 @@ def _wait_for_quiet(limit: float, most_s: float) -> float:
 
 def _sample_the_window(
     py_spy: str, host: subprocess.Popen, out: pathlib.Path, sample: pathlib.Path, seconds: float
-) -> None:
+) -> int | None:
     """Run ``py-spy record --gil --native`` on the host over the probe's window, as W3c ran it.
 
     The probe marks the window's opening with ``<out>.open``; the sampler
     starts then and runs for the window's length. py-spy pauses the process
     for each sample, so a sampled run's latency figures are perturbed; it
-    is a run of its own, never one of the latency runs.
+    is a run of its own, never one of the latency runs. Returns py-spy's
+    return code, or None when the host ended before its window opened and
+    nothing was sampled.
     """
     opened = out.with_suffix('.open')
     while not opened.exists():
         if host.poll() is not None:
-            return
+            return None
         time.sleep(0.1)
-    subprocess.run(
+    return subprocess.run(
         [
             py_spy,
             'record',
@@ -197,7 +202,7 @@ def _sample_the_window(
             str(sample),
         ],
         check=False,
-    )
+    ).returncode
 
 
 def run_one(
@@ -241,8 +246,10 @@ def run_one(
         host = subprocess.Popen(
             command, cwd=root, env=environment, stdout=stdout, stderr=subprocess.STDOUT
         )
-        if py_spy is not None:
-            _sample_the_window(py_spy, host, out, out_dir / f'{label}.pyspy.txt', seconds)
+        sample = out_dir / f'{label}.pyspy.txt'
+        sampler_returncode = (
+            _sample_the_window(py_spy, host, out, sample, seconds) if py_spy is not None else None
+        )
         returncode = host.wait(timeout=seconds + 300)
     wall = time.monotonic() - began
     errors = installation.errors_log()
@@ -263,7 +270,13 @@ def run_one(
     figures['condition'] = condition
     figures['returncode'] = returncode
     figures['wall_s'] = round(wall, 1)
-    figures['py_spy'] = py_spy is not None
+    # A sampled run says what its sampler did: py-spy can fail to attach
+    # (no root on the Mac, a launcher's pid on Windows) and leave no sample.
+    figures['py_spy'] = (
+        {'returncode': sampler_returncode, 'sample': sample.exists()}
+        if py_spy is not None
+        else None
+    )
     figures['qt_tree'] = qt_tree
     out.write_text(json.dumps(figures, indent=2), encoding='utf-8')
     return figures
@@ -320,6 +333,22 @@ def main(argv: list[str]) -> int:
     return 0
 
 
+def run_state(figures: dict, load_before: float, load_limit: float) -> dict:
+    """One run's state as ``plan.json`` records it: how it started and whether it measured."""
+    return {
+        'load_before': round(load_before, 2),
+        'started_over_limit': load_before >= load_limit,
+        'returncode': figures['returncode'],
+        'busy': (figures.get('loadavg_1min') or {}).get('p50', 0) >= load_limit,
+        'missing': bool(figures.get('missing')),
+        'incomplete': figures.get('incomplete'),
+    }
+
+
+def needs_redo(state: dict) -> bool:
+    return state['busy'] or state['missing'] or bool(state['incomplete'])
+
+
 def _run_plan(plan: list[tuple[str, str]], out_dir: pathlib.Path, record: dict, arguments) -> None:
     for condition, label in plan:
         load = _wait_for_quiet(arguments.load_limit, 600)
@@ -327,18 +356,10 @@ def _run_plan(plan: list[tuple[str, str]], out_dir: pathlib.Path, record: dict, 
         figures = run_one(
             condition, label, out_dir, arguments.seconds, arguments.real, arguments.py_spy
         )
-        busy = (figures.get('loadavg_1min') or {}).get('p50', 0) >= arguments.load_limit
-        entry = {
-            'label': label,
-            'load_before': round(load, 2),
-            'returncode': figures['returncode'],
-            'redone': False,
-        }
-        if busy or figures.get('missing') or figures.get('incomplete'):
-            print(
-                f'  {label}: busy={busy} missing={figures.get("missing")} - running it again',
-                flush=True,
-            )
+        state = run_state(figures, load, arguments.load_limit)
+        entry = {'label': label, **state, 'redone': None}
+        if needs_redo(state):
+            print(f'  {label}: {state} - running it again', flush=True)
             for path in out_dir.glob(f'{label}*'):
                 target = path.with_name(path.name.replace(label, f'{label}_discarded', 1))
                 path.rename(target)
@@ -346,7 +367,9 @@ def _run_plan(plan: list[tuple[str, str]], out_dir: pathlib.Path, record: dict, 
             figures = run_one(
                 condition, label, out_dir, arguments.seconds, arguments.real, arguments.py_spy
             )
-            entry.update(redone=True, load_before=round(load, 2), returncode=figures['returncode'])
+            # The redo's own state: a redo that measured nothing is left
+            # out by the aggregate, which reads it here and in its figures.
+            entry['redone'] = run_state(figures, load, arguments.load_limit)
         print(
             f'  {label}: rc={figures["returncode"]} cam={figures.get("camera_fps")} disp={figures.get("display_fps")} '
             f'gil={figures.get("gil_late_ms")} f2s={figures.get("frame_to_screen_ms")} in={figures.get("input_ms")}',
