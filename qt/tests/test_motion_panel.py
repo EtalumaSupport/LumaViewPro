@@ -20,8 +20,8 @@ import pytest
 
 from qt.testing import REPO, make_installation
 
-# One worker runs the file, so each microscope's one cached drive is built once a run, not once on
-# every worker that draws one of its tests (`--dist loadgroup`, in the pytest addopts).
+# Each microscope's tests run on one worker, so its one cached drive is built once a run, not once
+# on every worker that draws one of its tests (`--dist loadgroup`, in the pytest addopts).
 pytestmark = [pytest.mark.slow, pytest.mark.xdist_group('qt_motion_panel')]
 
 _SHOTS = REPO / 'qt' / '_shots'
@@ -187,6 +187,9 @@ def test_on_a_scope_without_a_turret_every_stage_control_moves_the_stage_and_sho
     _common(report, errors)
 
 
+# The turret scope's drive runs on a worker of its own, beside the LS850 drive rather than after
+# it: a test's group is its group names joined, so this one's is `qt_motion_panel_turret`.
+@pytest.mark.xdist_group('turret')
 def test_on_a_turret_scope_a_slot_press_turns_it_and_asks_for_its_objective():
     report, errors = _drive('LS850T')
     assert report['has_turret'] is True
