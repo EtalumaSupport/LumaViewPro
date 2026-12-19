@@ -55,18 +55,14 @@ _ZHOME_REPLY_TIMEOUT_S = 90.0
 _THOME_REPLY_TIMEOUT_S = 180.0
 _HOME_REPLY_TIMEOUT_S = 240.0
 
-# What every consumer gets when FULLINFO is missing, unsupported, or
-# unparseable. Every key the parsed record has, so a caller reading a
-# field off a fallback record gets a safe answer instead of a KeyError.
+# What the connect step keeps when FULLINFO is unsupported or unparseable.
 # The model and serial number are None, unknown, never a string that could
-# be read as a model or stamped into an image as a serial number.
-# No axis is reported homed here, which leaves motion at "position
-# unknown" -- the conservative end of the gate, not a bypass.
+# be read as a model or stamped into an image as a serial number. It states
+# no homed axes: which axes are homed is asked of the board each time.
 _UNKNOWN_BOARD_RECORD = {
     'model': None,
     'serial_number': None,
     'present_axes': [],
-    'homed_axes': [],
     '_raw': '',
 }
 
@@ -109,15 +105,15 @@ def _parse_fullinfo(resp: str) -> dict:
         resp: The raw FULLINFO response text.
 
     Returns:
-        dict: The board record; the unknown record when the model or
-            serial cannot be read.
+        dict: The board record; the unknown record, carrying the reply,
+            when the model or serial cannot be read.
     """
     parts = resp.split()
     try:
         model = parts[parts.index('Model:') + 1]
         serial_number = parts[parts.index('Serial:') + 1]
     except (ValueError, IndexError):
-        return _UNKNOWN_BOARD_RECORD.copy()
+        return {**_UNKNOWN_BOARD_RECORD, '_raw': resp}
     return {
         'model': model,
         'serial_number': serial_number,
@@ -288,9 +284,7 @@ class MotorBoard(SerialBoard):
                 self._reset_firmware()
                 if self._closed_unanswered() or self._passed_on_a_5_0_board():
                     return
-                info = self._read_fullinfo()
-                with self._state_lock:
-                    self._fullinfo = info
+                self._record_board()
 
                 logger.info('[XYZ Class ] Connected to motor controller')
             except CONNECT_FAILURES as e:
@@ -320,13 +314,13 @@ class MotorBoard(SerialBoard):
     # ----------------------------------------------------------
     # Informational Functions
     # ----------------------------------------------------------
-    def _read_fullinfo(self) -> dict:
-        """Send FULLINFO and return the parsed board record.
+    def _read_fullinfo(self) -> dict | None:
+        """Ask the board for FULLINFO now.
 
         Returns:
-            dict: ``{'model': str | None, 'serial_number': str | None, 'present_axes':
-                list, 'homed_axes': list, '_raw': str}``. Falls back to
-                the unknown record when the response is unparseable.
+            dict | None: The parsed board record (its model None when the
+                reply cannot be read), or None when the firmware is older
+                than FULLINFO and answers it as an unknown command.
 
         Raises:
             HardwareError: the board did not answer, or its port failed.
@@ -335,21 +329,36 @@ class MotorBoard(SerialBoard):
         logger.info(
             '[XYZ Class ] MotorBoard._read_fullinfo(): %s', info, extra={'force_error': True}
         )
-        # Legacy firmware (pre-FULLINFO) replies with an UNKNOWN_CMD error
-        # instead of model/serial. That is an expected capability gap on older
-        # units, not a fault -- log at INFO and fall back, rather than an ERROR
-        # on every connect, which on a legacy board floods the error log and
-        # buries genuine failures (the same noise the VOLTAGE / DRVSTAT
-        # diagnostic probes already suppress on unsupported firmware).
         if 'UNKNOWN_CMD' in info or 'unknown command' in info.lower():
+            return None
+        return _parse_fullinfo(info)
+
+    def _record_board(self) -> None:
+        """Keep the board's identity and present axes, read once at connect.
+
+        They cannot change while the board is connected; whether an axis is
+        homed can, so it is not kept.
+
+        Raises:
+            HardwareError: the board did not answer, or its port failed.
+        """
+        record = self._read_fullinfo()
+        if record is None:
+            # Legacy firmware (pre-FULLINFO) replies with an UNKNOWN_CMD error
+            # instead of model/serial. That is an expected capability gap on older
+            # units, not a fault -- log at INFO and fall back, rather than an ERROR
+            # on every connect, which on a legacy board floods the error log and
+            # buries genuine failures (the same noise the VOLTAGE / DRVSTAT
+            # diagnostic probes already suppress on unsupported firmware).
             logger.info(
                 '[XYZ Class ] FULLINFO not supported on this firmware; using model/serial fallback'
             )
-            return _UNKNOWN_BOARD_RECORD.copy()
-        record = _parse_fullinfo(info)
-        if record['model'] is None:
-            logger.error(f'[XYZ Class ] Failed to parse FULLINFO response: {info!r}')
-        return record
+            record = _UNKNOWN_BOARD_RECORD.copy()
+        elif record['model'] is None:
+            logger.error(f'[XYZ Class ] Failed to parse FULLINFO response: {record["_raw"]!r}')
+        record.pop('homed_axes', None)
+        with self._state_lock:
+            self._fullinfo = record
 
     def get_microscope_model(self) -> str | None:
         """Return the cached microscope model string from FULLINFO.
@@ -428,12 +437,26 @@ class MotorBoard(SerialBoard):
         headless caller attach to a focused stage without re-homing it
         and losing the position it was pointed at.
 
+        The board is asked now: an axis homed since the board connected is
+        named.
+
         Returns:
             list: Axis letters the firmware reports homed. Empty on
                 firmware without FULLINFO support, leaving those axes at
                 "position unknown".
+
+        Raises:
+            HardwareError: the board did not answer, or answered with a
+                FULLINFO that cannot be read.
         """
-        return list(self._board_record()['homed_axes'])
+        record = self._read_fullinfo()
+        if record is None:
+            return []
+        if record['model'] is None:
+            raise BoardReplyUnreadableError(
+                f'FULLINFO: unreadable reply {record["_raw"]!r}; which axes are homed is unknown'
+            )
+        return list(record['homed_axes'])
 
     def current_pos_steps(self, axis: str) -> int:
         """Get current position in raw microsteps (no unit conversion).
@@ -810,15 +833,14 @@ class MotorBoard(SerialBoard):
             HardwareError: No reply or an unreadable reply to FULLINFO, or
                 an axis the home covers that the board reports not homed.
         """
-        info = self.exchange_command('FULLINFO')
-        if 'UNKNOWN_CMD' in info or 'unknown command' in info.lower():
+        record = self._read_fullinfo()
+        if record is None:
             # Firmware older than FULLINFO cannot be asked; its reply stands.
             logger.info(f'[XYZ Class ] {what}: FULLINFO not supported; home not confirmed')
             return
-        record = _parse_fullinfo(info)
         if record['model'] is None:
             raise BoardReplyUnreadableError(
-                f'{what}: unreadable FULLINFO {info!r}; the home cannot be confirmed'
+                f'{what}: unreadable FULLINFO {record["_raw"]!r}; the home cannot be confirmed'
             )
         present = record['present_axes']
         covered = present if axes is None else [axis for axis in axes if axis in present]

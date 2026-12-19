@@ -20,9 +20,13 @@ from __future__ import annotations
 
 import pytest
 
+from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
+from _lumascope.drivers.exceptions import BoardNoReplyError
+from _lumascope.drivers.motorboard import MotorBoard, _parse_fullinfo
 from _lumascope.modules.axes import AxisState
-from _lumascope.drivers.motorboard import _parse_fullinfo
+from _lumascope.modules.scope_session import ScopeSession
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
+from tests.settings_fixtures import complete_settings
 
 
 # A real EL-0940 response: one line, uneven padding, all four axes.
@@ -59,14 +63,14 @@ class TestFullinfoParser:
         resp = _FULLINFO_FRESH_BOOT.replace('Z homed: False', 'Z homed: True')
         assert _parse_fullinfo(resp)['homed_axes'] == ['Z']
 
-    def test_unparseable_response_reports_nothing_homed(self):
+    def test_unparseable_response_claims_no_homed_axis(self):
         # Legacy firmware answers UNKNOWN_CMD. Claiming a homed axis off a
         # response we could not read would drive against an invented frame,
-        # so the fallback must stay at the refusing end of the gate.
+        # so the record states none.
         for resp in ('', 'UNKNOWN_CMD', 'garbage without the fields'):
             record = _parse_fullinfo(resp)
             assert record['model'] is None, resp
-            assert record['homed_axes'] == [], resp
+            assert 'homed_axes' not in record, resp
             assert record['present_axes'] == [], resp
 
 
@@ -134,4 +138,33 @@ class TestDriversAnswerTheQuestion:
         assert set(board.detect_homed_axes()) == set(board.detect_present_axes()), (
             'after a home the simulator must report its axes homed, or no test '
             'can exercise the attach-to-homed-hardware path'
+        )
+
+
+@pytest.mark.firmware_tier
+@pytest.mark.parametrize(
+    ('firmware', 'driver'), [('field', MotorBoard), ('5.0', El0940MotorBoard)], ids=['field', '5.0']
+)
+def test_a_bring_up_whose_homed_read_is_unanswered_is_refused_naming_it(
+    tmp_path, monkeypatch, firmware, driver
+):
+    """The homed read is the board's, asked at bring-up: a board that does not
+    answer it ends the session's create with its own fault, on every driver,
+    never a scope whose homed state nobody read."""
+
+    # A stand-in by design: the simulator has no way to drop a reply before
+    # the session that would arm it exists (a simulator gap).
+    def unanswered(self):
+        raise BoardNoReplyError('FULLINFO: no reply from the board')
+
+    monkeypatch.setattr(driver, 'detect_homed_axes', unanswered)
+    with pytest.raises(BoardNoReplyError, match=r'^FULLINFO: no reply'):
+        ScopeSession.create(
+            complete_settings(
+                microscope='LS850T',
+                simulator_tier='firmware',
+                simulator_firmware=firmware,
+                live_folder=str(tmp_path),
+            ),
+            simulate=True,
         )

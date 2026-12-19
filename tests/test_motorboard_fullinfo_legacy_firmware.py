@@ -1,9 +1,9 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Regression: MotorBoard._read_fullinfo() handles legacy firmware quietly.
+"""Regression: the motor board's connect handles legacy firmware quietly.
 
 Field firmware that predates the FULLINFO command replies with an
 UNKNOWN_CMD error (e.g. ``{"err": "UNKNOWN_CMD", ..., "cmd": "FULLINFO"}``)
-instead of a ``Model:`` / ``Serial:`` line. fullinfo() then failed to find
+instead of a ``Model:`` / ``Serial:`` line. The connect then failed to find
 'Model:' and logged an ERROR on every connect:
 
   [ERROR] motorboard.py - [XYZ Class ] Failed to parse FULLINFO response:
@@ -11,7 +11,7 @@ instead of a ``Model:`` / ``Serial:`` line. fullinfo() then failed to find
 
 On a legacy unit that fired per connect and buried genuine failures -- the
 same noise class the VOLTAGE / DRVSTAT diagnostic probes already
-suppress. fullinfo() now recognises the UNKNOWN_CMD reply as an expected
+suppress. The connect now recognises the UNKNOWN_CMD reply as an expected
 capability gap, logs it at INFO, and falls back to model/serial None, unknown.
 A genuinely unparseable response (not an unsupported-command reply) still
 logs ERROR so real faults stay visible.
@@ -23,6 +23,10 @@ firmware-backed simulator. The UNKNOWN_CMD envelope is a reply the
 emulation carries no firmware for (the open question K67 in
 SIM_AT_THE_WIRE_KNOWLEDGE), so that one case is still a scripted
 exchange.
+
+The driver's homed read (``detect_homed_axes``) is a FULLINFO asked when it
+is called, never the record kept at connect: an axis homed since is named,
+and a reply that cannot be read is refused, not read as nothing homed.
 """
 
 from __future__ import annotations
@@ -34,6 +38,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import _lumascope.drivers.motorboard as motorboard_mod
+from _lumascope.drivers.exceptions import BoardReplyUnreadableError
 from tests.log_capture import records_of
 from tests.wire_boards import motor_on_the_wire
 
@@ -63,12 +68,8 @@ def _make_board(response, caplog):
 
 def test_unknown_cmd_returns_fallback_without_error(caplog):
     board, rec = _make_board(_UNKNOWN_CMD, caplog)
-    result = board._read_fullinfo()
-    # Assert the identity fields, not the whole record: this test's subject is
-    # the LOG LEVEL, and the record carries other fields (axis presence, homed
-    # state) whose fallback values are pinned in
-    # test_fresh_process_reads_homed_state.py.
-    assert (result['model'], result['serial_number']) == (None, None)
+    board._record_board()
+    assert (board.get_microscope_model(), board.get_serial_number()) == (None, None)
     # Expected legacy-firmware capability gap -- must NOT log at ERROR.
     assert rec(logging.ERROR) == [], f'unexpected ERROR logs: {rec(logging.ERROR)}'
     # The condition is still recorded, once, at INFO.
@@ -82,8 +83,8 @@ def test_unparseable_response_still_logs_error(caplog):
     board, sim = motor_on_the_wire()
     rec = _recording(caplog)
     sim.garble_next_reply()
-    result = board._read_fullinfo()
-    assert (result['model'], result['serial_number']) == (None, None)
+    board._record_board()
+    assert (board.get_microscope_model(), board.get_serial_number()) == (None, None)
     assert any('Failed to parse FULLINFO' in m for m in rec(logging.ERROR))
 
 
@@ -91,7 +92,31 @@ def test_unparseable_response_still_logs_error(caplog):
 def test_valid_response_parses_model_and_serial(caplog):
     board, _sim = motor_on_the_wire('LS850T', 'XYZT')
     rec = _recording(caplog)
-    result = board._read_fullinfo()
-    assert result['model'] == 'LS850T'
-    assert result['serial_number'] == 'SIM-0000'
+    board._record_board()
+    assert board.get_microscope_model() == 'LS850T'
+    assert board.get_serial_number() == 'SIM-0000'
     assert rec(logging.ERROR) == []
+
+
+@pytest.mark.firmware_tier
+def test_the_field_driver_asks_the_board_for_a_home_after_bring_up():
+    """The answer is the board's now, not what it said at connect: an axis
+    homed since is named."""
+    board, _sim = motor_on_the_wire(dialect='field')
+    try:
+        assert board.detect_homed_axes() == []
+        board.zhome()
+        assert 'Z' in board.detect_homed_axes()
+    finally:
+        board.disconnect()
+
+
+@pytest.mark.firmware_tier
+def test_the_field_driver_refuses_to_read_an_unreadable_reply_as_nothing_homed():
+    board, sim = motor_on_the_wire(dialect='field')
+    try:
+        sim.garble_next_reply()
+        with pytest.raises(BoardReplyUnreadableError, match='which axes are homed is unknown'):
+            board.detect_homed_axes()
+    finally:
+        board.disconnect()

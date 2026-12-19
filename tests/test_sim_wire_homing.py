@@ -15,7 +15,6 @@ home returns.
 """
 
 import logging
-import re
 
 import pytest
 
@@ -46,9 +45,8 @@ def _firmware_board(model: str, axes: str, dialect: str = '3.0'):
 
 
 def _board_homed(driver) -> set[str]:
-    """The axes the board's own flags call homed, read fresh from FULLINFO."""
-    resp = driver.exchange_command('FULLINFO')
-    return {axis for axis in 'XYZT' if re.search(rf'{axis} homed:\s*True', resp)}
+    """The axes the board's own flags call homed, asked now."""
+    return set(driver.detect_homed_axes())
 
 
 @pytest.fixture(scope='module')
