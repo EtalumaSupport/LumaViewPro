@@ -65,10 +65,24 @@ def _common(report: dict, errors: str) -> None:
     bookmark = report['bookmark_z']
     assert bookmark['away'] != pytest.approx(bookmark['set'], abs=1)
     assert bookmark['back'] == pytest.approx(bookmark['set'], abs=0.5)
+    # Set All Z: the live Z is the Z bookmark and every channel's focus.
+    set_all = report['set_all_z']
+    assert set_all['bookmark'] == pytest.approx(set_all['z'], abs=0.5)
+    assert set_all['foci'] and all(
+        f == pytest.approx(set_all['z'], abs=0.5) for f in set_all['foci'].values()
+    ), set_all
     # A click on the map at C4 moves the stage to C4, and the panel names it.
     assert report['map_click_arrived'] is True
     assert report['map_click']['well_label'] == 'C4'
     assert report['map_click']['boxes'] == ['41.38', '29.24']
+    # Set X and Set Y store where the stage is; Go to X moves X alone back, then Go to Y moves Y.
+    xy_mark = report['bookmark_xy']
+    assert xy_mark['stored'] == pytest.approx(xy_mark['set'], abs=0.01)
+    assert xy_mark['away'][0] != pytest.approx(xy_mark['set'][0], abs=0.05)
+    assert xy_mark['away'][1] != pytest.approx(xy_mark['set'][1], abs=0.05)
+    assert xy_mark['after_go_x'][0] == pytest.approx(xy_mark['set'][0], abs=0.05)
+    assert xy_mark['after_go_x'][1] == pytest.approx(xy_mark['away'][1], abs=0.05)
+    assert xy_mark['after_go_y'] == pytest.approx(xy_mark['set'], abs=0.05)
     # XY Stage Control, as Kivy's: Home Stage, then the X and the Y column side by side.
     xy = report['xy_control']
     assert [tuple(row[:3]) for row in xy if row[1] == 'Home Stage'] == [

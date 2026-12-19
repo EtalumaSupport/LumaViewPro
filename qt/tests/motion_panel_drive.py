@@ -392,6 +392,24 @@ def main() -> None:
         pump_until(lambda: at('Z') is not None and abs(at('Z') - z_set) < 0.5 and idle(), 20)
         report['bookmark_z'] = {'set': z_set, 'away': z_away, 'back': at('Z')}
 
+        # Set All Z: the live Z stored as the Z bookmark and as every channel's focus.
+        channels = [record.key_name for record in scope.channel_identity.channels]
+        z_all = at('Z')
+
+        def foci() -> dict[str, float | None]:
+            return {c: session.channel_settings(c).focus_z_um for c in channels}
+
+        button('Set All Z').click()
+        pump_until(
+            lambda: all(f is not None and abs(f - z_all) < 0.5 for f in foci().values()),
+            10,
+        )
+        report['set_all_z'] = {
+            'z': z_all,
+            'bookmark': session.bookmark.z_um,
+            'foci': foci(),
+        }
+
         # Acquire Z Stack, at the section's foot: the stored stack typed and
         # picked, as Kivy's boxes and picker write and record it.
         zstack = panel.zstack
@@ -486,6 +504,42 @@ def main() -> None:
             'at': None if plate is None else [plate.x_mm, plate.y_mm],
             'well_label': labware.get_well_label(well_x, well_y),
             'boxes': [panel._x_box.text(), panel._y_box.text()],
+        }
+
+        # Set X and Set Y at the well, a coarse jog away on each, then Go to X
+        # alone (Y stays away) and Go to Y: back at the well on each in turn.
+        button('Set X').click()
+        button('Set Y').click()
+        settle(0.5)
+        set_at = at_plate()
+        for axis in ('X', 'Y'):
+            before = at(axis)
+            panel._xy_jog_buttons[(axis, 1, True)].click()
+            pump_until(lambda a=axis, b=before: at(a) != b and idle(), 20)
+        away = at_plate()
+
+        def back_on(axis: str) -> bool:
+            plate = at_plate()
+            if plate is None or not idle():
+                return False
+            got = plate.x_mm if axis == 'X' else plate.y_mm
+            want = set_at.x_mm if axis == 'X' else set_at.y_mm
+            return abs(got - want) < 0.05
+
+        button('Go to X').click()
+        pump_until(lambda: back_on('X'), 30)
+        settle()
+        after_x = at_plate()
+        button('Go to Y').click()
+        pump_until(lambda: back_on('Y'), 30)
+        settle()
+        after_y = at_plate()
+        report['bookmark_xy'] = {
+            'stored': [session.bookmark.x_mm, session.bookmark.y_mm],
+            'set': [set_at.x_mm, set_at.y_mm],
+            'away': [away.x_mm, away.y_mm],
+            'after_go_x': [after_x.x_mm, after_x.y_mm],
+            'after_go_y': [after_y.x_mm, after_y.y_mm],
         }
 
         # A typed X: the stage goes to that plate X, recorded as Kivy records it.
