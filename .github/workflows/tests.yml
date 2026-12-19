@@ -9,13 +9,15 @@
 # exist on `main` yet, so a `main` job today would fail for the wrong reason
 # and teach everyone to ignore it. Add `main` when 4.0.0 promotes.
 #
-# Two depths. A push to the trunk gets the FAST check: one Python, 3.13, every
-# test not marked slow -- a clean Linux checkout that installs, imports and
-# passes, in minutes. The local push suite already ran every test on the other
-# interpreter (its summary names which). The FULL suite, every test on each
-# Python from 3.12 to 3.14, runs on a push to a release branch, on a pull request,
-# and nightly on the trunk: `nightly.yml` on main calls this file with `full`,
-# because GitHub schedules only from the default branch. A slow, shared runner
+# Two depths, the same on every branch. A push gets the FAST check: one
+# Python, 3.13, every test not marked slow -- a clean Linux checkout that
+# installs, imports and passes, in minutes. The local push suite already ran
+# every test on the other interpreter (its summary names which). The FULL
+# suite, every test on each Python from 3.12 to 3.14, runs on a pull request,
+# on a run started by hand (Actions, Run workflow: before a build is cut from
+# a release branch), and nightly on each live line: `nightly.yml` on main
+# calls this file once per line with its ref, because GitHub schedules only
+# from the default branch. A slow, shared runner
 # is where timing races show (a z-stack's autofocus centred on the floor,
 # 2026-11-02, was found only here), so the full depth still runs every day; on
 # every push it cost 45-50 minutes a run, and the next push cancelled most of
@@ -55,6 +57,7 @@ on:
     branches: ['[0-9]+.[0-9]+.[0-9]+', 'dev/*']
   pull_request:
     branches: ['[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
   workflow_call:
     inputs:
       ref:
@@ -63,7 +66,10 @@ on:
         required: true
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # The nightly calls this once per line from one run on main, so the group
+  # is the line tested, never the caller's ref, or one line's run cancels
+  # the other's.
+  group: tests-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -123,19 +129,19 @@ jobs:
     # scripts, and lumaviewpro.py's startup gate; a dependency floor that
     # outruns these is what made this job unable to install anything at all.
     # fail-fast off: a red on one interpreter must not cancel the others'
-    # answers. A trunk push runs 3.13 alone (the header). Every run splits
+    # answers. A push runs 3.13 alone (the header). Every run splits
     # its test files across four jobs per interpreter, shard 0 to 3, so the
     # answer comes in minutes: the full suite as one job per interpreter
-    # took about an hour (2026-11-28 to 12-06), the trunk push's fast check
-    # in four about 15 minutes.
+    # took about an hour (2026-11-28 to 12-06), a push's fast check in four
+    # about 15 minutes.
     strategy:
       fail-fast: false
       matrix:
-        python-version: ${{ fromJSON(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/dev/') && '["3.13"]' || '["3.12", "3.13", "3.14"]') }}
+        python-version: ${{ fromJSON(github.event_name == 'push' && '["3.13"]' || '["3.12", "3.13", "3.14"]') }}
         shard: ["0", "1", "2", "3"]
     env:
       # The fast check's selection; empty selects every test.
-      MARKS: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/dev/') && 'not slow' || '' }}
+      MARKS: ${{ github.event_name == 'push' && 'not slow' || '' }}
       SHARDS: 4
     steps:
       - uses: actions/checkout@v4
