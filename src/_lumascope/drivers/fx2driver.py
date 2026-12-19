@@ -81,7 +81,6 @@ References
 
 from __future__ import annotations
 
-import atexit
 import contextlib
 import ctypes
 import logging
@@ -91,7 +90,6 @@ import platform
 import sys
 import threading
 import time
-import weakref
 from typing import Any, ClassVar, NamedTuple, NoReturn
 from collections import Counter, deque
 from collections.abc import Callable, Iterable, Iterator
@@ -2596,41 +2594,6 @@ class FX2Camera(Camera):
 
         # Camera base class calls self.connect() at the end of its init.
         super().__init__()
-
-        # Register an atexit hook to drain ISO streaming state before
-        # Python interpreter shutdown collects the libusb1 context.
-        # Background: any unhandled exception in user code while
-        # streaming triggers Python interpreter shutdown. Daemon threads
-        # (our usb_event_thread + grab_thread) keep running. Module-
-        # level globals get GC'd, including the libusb1 USBContext,
-        # which destroys its internal mutexes. The daemon event thread
-        # is still inside `handleEventsTimeout` -- its next mutex lock
-        # hits a destroyed mutex and crashes Python with
-        # ``Assertion failed: pthread_mutex_destroy(mutex) == 0``
-        # in libusb1's ``usbi_mutex_destroy``. Reproduced 2026-04-15
-        # during Stage 3.5 hardware validation by a test script with
-        # a wrong-arity unpacking error.
-        #
-        # Fix: atexit hook calls ``stop_grabbing`` before any Python
-        # GC happens. atexit runs during normal interpreter shutdown
-        # in LIFO order. The weakref ensures the hook doesn't pin the
-        # camera object in memory -- if user code releases its FX2Camera
-        # reference earlier, the camera can still be GC'd normally and
-        # the atexit hook becomes a no-op.
-        self_ref = weakref.ref(self)
-
-        def _atexit_drain():
-            inst = self_ref()
-            if inst is None:
-                return  # camera was already GC'd, nothing to drain
-            if not inst.is_grabbing():
-                return  # not streaming, libusb1 context not active
-            try:
-                inst.stop_grabbing()
-            except Exception:
-                pass  # swallow -- interpreter shutdown is in progress
-
-        atexit.register(_atexit_drain)
 
     # -- Connection --------------------------------------------------------
 

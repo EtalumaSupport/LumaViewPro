@@ -52,9 +52,12 @@ from _lumascope.lvp_logger import logger
 class TestFX2(unittest.TestCase):
     def setUp(self):
         self.camera = FX2Camera()
+        # A cleanup, not a tearDown: unittest skips tearDown after a setUp
+        # that raised, and the camera built above holds the device then.
+        self.addCleanup(self._disconnect)
         self.camera.open_and_start()
 
-    def tearDown(self):
+    def _disconnect(self):
         self.camera.disconnect()
         time.sleep(0.5)
 
@@ -123,6 +126,9 @@ class _FX2BenchCase(unittest.TestCase):
 
     def setUp(self):
         self.camera = FX2Camera()
+        # A cleanup, not a tearDown: unittest skips tearDown after a setUp
+        # that raised, and the camera built above holds the device then.
+        self.addCleanup(self._disconnect)
         self.camera.open_and_start()
         self.led = FX2LEDController()
         self.camera.start_grabbing()
@@ -130,6 +136,8 @@ class _FX2BenchCase(unittest.TestCase):
 
     def tearDown(self):
         self.led.leds_off()
+
+    def _disconnect(self):
         self.camera.disconnect()
         time.sleep(0.5)
 
