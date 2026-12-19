@@ -255,6 +255,37 @@ def main() -> None:
         'step_z': editor.protocol.step_row(0)['Z'],
         'table_z': editor.steps_model.index(0, 6).data(),
     }
+
+    # Save Focus at a second Z, a move away, then Go to Focus: the channel's
+    # focus is the Z saved, and the stage goes back to it.
+    motion = session.scope.motion
+
+    def at_z() -> float | None:
+        return motion.axis_positions['Z'].position_um
+
+    saved_at = round(moved_to + 50, 1)
+    off_the_ui_thread(lambda: motion.move_z(saved_at), 'the move to the Z saved', 30)
+    settle()
+    panel._save_focus.click()
+    pump_until(
+        lambda: stored('focus_z_um') is not None and abs(stored('focus_z_um') - saved_at) < 0.5
+    )
+    saved = stored('focus_z_um')
+    off_the_ui_thread(lambda: motion.move_z(moved_to), 'the move away from the focus', 30)
+    settle()
+    away = at_z()
+    panel._go_to_focus.click()
+    pump_until(lambda: at_z() is not None and abs(at_z() - saved_at) < 0.5)
+    results['focus'] = {'saved_at': saved_at, 'saved': saved, 'away': away, 'back': at_z()}
+
+    # The Auto Focus box: the shown channel's autofocus stored as it is checked, and back.
+    autofocus_before = bool(stored('autofocus'))
+    panel._autofocus.click()
+    flipped = pump_until(lambda: bool(stored('autofocus')) != autofocus_before)
+    panel._autofocus.click()
+    restored = pump_until(lambda: bool(stored('autofocus')) == autofocus_before)
+    results['autofocus_box'] = {'flipped': flipped, 'restored': restored}
+
     with calling(Caller.GUI):
         session.set_channel_settings(shown_channel, acquire=acquire_before)
 

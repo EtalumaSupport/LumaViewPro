@@ -175,6 +175,17 @@ def test_false_color_acquire_and_an_outside_write(driven):
     assert results['outside_write_box'] == '7'
 
 
+def test_save_focus_stores_the_live_z_go_to_focus_returns_to_it_and_auto_focus_is_stored(driven):
+    """Save Focus stores the live Z as the shown channel's focus; Go to Focus, from elsewhere,
+    moves Z back to it; the Auto Focus box stores the channel's autofocus as it is checked, and back."""
+    results, _errors = driven
+    focus = results['focus']
+    assert focus['saved'] == pytest.approx(focus['saved_at'], abs=0.5)
+    assert focus['away'] != pytest.approx(focus['saved_at'], abs=1)
+    assert focus['back'] == pytest.approx(focus['saved_at'], abs=0.5)
+    assert results['autofocus_box'] == {'flipped': True, 'restored': True}
+
+
 def test_nothing_is_logged_as_an_error(driven):
     _results, errors = driven
     assert errors == []
