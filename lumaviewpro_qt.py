@@ -29,6 +29,10 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+# The window's package sets how PySide6 loads, which PySide6 reads at its first
+# import: before any import below can make it.
+import qt  # noqa: F401
+
 # The IDS camera stack must initialize while the process is still nearly
 # empty, before Qt's and numpy's libraries are loaded.
 # The first import of the API refuses a Python older than its floor and a
