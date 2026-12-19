@@ -23,12 +23,12 @@ channel (BF) lit by the window's own light button. A run waits up to ten
 minutes for the whole machine's CPU busy to fall under ``--cpu-limit``
 (percent, psutil's system-wide figure), and one that starts over it is
 marked so; a run whose median during its window was over it, or that
-measured nothing (no
-figures written, or written incomplete), is run again once. ``plan.json``
-records each run's state and its redo's, and the table names every run it
-leaves out, redid or started over the limit. Each run's figures, its raw samples, any errors log and a picture of
-the window are written under ``qt/bench/results/<stamp>/``; ``aggregate``
-reads that folder.
+measured nothing (no figures written, or written incomplete), is run again
+once. ``plan.json`` records each run's state and its redo's, and the table
+names every run it leaves out, redid or started over the limit. Each run's
+figures, its raw samples, any errors log and a picture of the window are
+written under ``qt/bench/results/<stamp>/``; ``aggregate`` reads that
+folder.
 
 ``--real`` measures a real scope instead (no ``--simulate``): the installation
 is this checkout itself, so its ``data/current.json`` names the scope; each
