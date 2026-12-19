@@ -1,11 +1,11 @@
 {
   "board": "led",
-  "build": "7b5a0b43",
+  "build": "194bf72e",
   "micropython": "v1.19.1",
   "files": {
     "build_id.mpy": {
       "size": 64,
-      "sha256": "55f7796e557fa2f9463f6551a62e659d19d927a9fee73e27e88c3257b0b75fe6"
+      "sha256": "79df23e5bb64d5fea3b29d7fca3f5151aab21dde1682c8a20e83f5a34d44b951"
     },
     "commands.mpy": {
       "size": 2045,
@@ -20,8 +20,8 @@
       "sha256": "c020c3deb074edc47fb2b26e3ef75c97fdb1eb2b2c03dee860e8c89c82891ac0"
     },
     "motor.mpy": {
-      "size": 9488,
-      "sha256": "d9d96f12e620e651d3dfbe698585f32e29711c1666986a6c7fe2adc53748b21a"
+      "size": 9711,
+      "sha256": "c249cb34470496e47f80384e49ca4adcb42bc88b1fd30e4bca5bff3ef8672bb8"
     },
     "parts.mpy": {
       "size": 1381,

@@ -62,6 +62,32 @@ def test_a_scope_on_the_5_0_firmware_starts_up_homes_and_runs_a_z_stack(tmp_path
         session.shutdown()
 
 
+@pytest.mark.slow
+@pytest.mark.firmware_tier
+def test_a_stop_at_a_lowered_acceleration_is_taken_on_the_5_0_firmware(tmp_path):
+    """Acceleration Max at 25 %: X at speed would take about 0.9 s to slow
+    at that ramp on the simulated drivers' clock, past the 389 ms the board
+    waits for a stop. The 5.0 board stops it at its part's ramp, so the
+    stop is taken, and X rests short of where it was sent."""
+    session = _session(tmp_path, simulator_tier='realistic', simulator_firmware='5.0')
+    try:
+        scope = session.scope
+        session.startup_motion()
+        session.set_acceleration_limit_pct(25)
+        start_um = scope.motion.get_current_position('X')
+        target_um = scope.motion.axis_limits('X').max_um
+        moving = scope.motion.start_move_xy(x_um=target_um)
+        # At speed past 20 mm: the ramp to full speed is about 16.5 mm.
+        while scope.motion.get_current_position('X') < start_um + 20000.0:
+            assert not moving.done(), 'X arrived before it was at speed'
+
+        scope.motion.stop_motion()
+
+        assert scope.motion.get_current_position('X') < target_um
+    finally:
+        session.shutdown()
+
+
 def test_the_fast_tier_runs_no_firmware_whatever_the_setting_names(tmp_path):
     session = _session(tmp_path, simulator_tier='fast', simulator_firmware='5.0')
     try:
