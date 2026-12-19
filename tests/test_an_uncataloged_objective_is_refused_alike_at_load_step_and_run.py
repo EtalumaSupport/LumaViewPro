@@ -1,8 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""A protocol naming an objective the catalogue lacks is refused alike at load, go-to-step and run.
+"""A protocol naming an objective the catalog lacks is refused alike at load, go-to-step and run.
 
 2.3.0 named objectives by a bare label ("20x"), and its own shipped
-``example_protocol.tsv`` does. 4.0's catalogue has no "20x", so a run refused
+``example_protocol.tsv`` does. 4.0's catalog has no "20x", so a run refused
 the file ``validation_failed``; but the load asked the turret's question
 first and refused it ``objective_not_mounted`` ("Select the mounted
 objective") on an LS850, or ``turret_objectives_unassigned`` ("Assign the
@@ -10,7 +10,7 @@ missing objectives") on an LS850T: words that send a person to glass that
 does not exist, and not the reason a run gives for the same file, which the
 load promises.
 
-A catalogued objective this scope cannot put in the light path keeps its
+A cataloged objective this scope cannot put in the light path keeps its
 turret or mounted reason: ``test_a_protocol_file_is_refused_at_load.py`` and
 ``test_going_to_a_step_is_the_sessions_move.py`` pin those.
 """

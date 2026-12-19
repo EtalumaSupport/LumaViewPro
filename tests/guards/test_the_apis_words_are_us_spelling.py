@@ -32,7 +32,7 @@ _FAMILIES = (
     'artefact artefacts',
     'behaviour behaviours behavioural',
     'cancellable cancelled cancelling',
-    'catalogue catalogues catalogued cataloguing',
+    'catalogue catalogues catalogued cataloguing uncatalogued',
     'centre centres centred centring recentre recentred',
     'colour colours coloured colouring colourful',
     'digitise digitised digitises digitising',

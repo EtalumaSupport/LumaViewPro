@@ -3356,7 +3356,7 @@ class ScopeSession:
                 a ``ProtocolFormatError``: the file asks for stimulation,
                 which this release does not perform.
             ProtocolRunRefusedError: ``'validation_failed'``, a step names an
-                objective this installation's catalogue lacks;
+                objective this installation's catalog lacks;
                 ``'objective_not_mounted'``,
                 ``'objectives_require_turret'``,
                 ``'turret_objectives_unassigned'`` or
@@ -5087,7 +5087,7 @@ class ScopeSession:
             ProtocolRunRefusedError: ``'step_position_missing'``, the step
                 has no position on an axis the scope drives.
                 ``'validation_failed'``, the step names an objective this
-                installation's catalogue lacks. This scope cannot
+                installation's catalog lacks. This scope cannot
                 put the step's objective in the light path: on a turret scope
                 ``'turret_objectives_unassigned'``, no slot carries it, or
                 ``'turret_slot_reassigned'`` or ``'objective_in_several_slots'``,

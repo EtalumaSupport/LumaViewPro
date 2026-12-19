@@ -388,14 +388,14 @@ def step_label(index: int, name: object) -> str:
     return f'Step {index + 1} ({name})'
 
 
-def uncatalogued_objective_error(
+def uncataloged_objective_error(
     label: str, objective_id: object, objectives: Mapping[str, 'Objective']
 ) -> str | None:
-    """The error for a step naming an objective the catalogue lacks, or None.
+    """The error for a step naming an objective the catalog lacks, or None.
 
     The one judge of whether a step's objective names real glass. Validation
     asks it of every step; the load and a go-to-step ask it before the
-    turret's question, as a run does, so an uncatalogued id is never answered
+    turret's question, as a run does, so an uncataloged id is never answered
     with "assign the missing objectives", which sends a person to mount glass
     that does not exist. A 2.3 protocol names objectives by a bare label
     ("20x"), which says neither the maker nor the line, so it is refused
@@ -405,7 +405,7 @@ def uncatalogued_objective_error(
     Args:
         label: The step as the error names it (``step_label``).
         objective_id: The step's Objective cell.
-        objectives: The scope's catalogue (``scope.objectives``).
+        objectives: The scope's catalog (``scope.objectives``).
     """
     if objective_id in objectives:
         return None
@@ -2505,7 +2505,7 @@ class Protocol:
                 )
 
             # Objective
-            objective_error = uncatalogued_objective_error(
+            objective_error = uncataloged_objective_error(
                 label, step.get('Objective', ''), objectives
             )
             if objective_error is not None:

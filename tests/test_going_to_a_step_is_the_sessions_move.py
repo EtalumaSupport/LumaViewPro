@@ -687,8 +687,8 @@ class TestTheLedsWhileTheTurretTurns:
         """
         built = turret_session
         protocol = self._a_step_in_another_slot(built)
-        # Glass the catalogue has and the turret does not carry: one the
-        # catalogue lacks is refused as no glass at all, not as this.
+        # Glass the catalog has and the turret does not carry: one the
+        # catalog lacks is refused as no glass at all, not as this.
         assert '40x Meiji' in built.scope.objectives
         assert '40x Meiji' not in TEST_TURRET_OBJECTIVES.values()
         refused_step = _protocol('6 well microplate', _step(30.0, 20.0, 4000.0, '40x Meiji'))

@@ -2662,7 +2662,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             ``'validation_failed'`` -- the protocol's steps fail the
             pre-run validation; the message names the errors. A load or a
             go-to-step refuses it too, for a step naming an objective the
-            installation's catalogue lacks.
+            installation's catalog lacks.
             ``'composite_needs_two_channels'`` -- a composite run has fewer
             than two channels set to capture. ``'tiling_unknown'`` -- the
             tile grid asked for is not one this installation offers.
