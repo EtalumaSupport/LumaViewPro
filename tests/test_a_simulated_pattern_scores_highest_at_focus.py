@@ -7,7 +7,7 @@ higher under Vollath F4 slightly blurred than sharp, so its score peaked
 about half a depth of field off focus at 20x and 40x, and the simulator
 could not show an autofocus landing at focus. Every drawing now goes
 through the one in-focus resolution, at binning 1, and is binned after,
-as the sensor sums it.
+as the sensor bins it.
 
 Then the cells showed in brightfield as a dark field shows them, and at
 10x the bright parts clipped and pulled the score off focus. In a bright
@@ -101,12 +101,17 @@ def test_the_cells_in_brightfield_score_highest_at_the_focal_z_by_a_margin(objec
     assert not too_close, (objective, at_focus, off_focus)
 
 
-def test_a_binned_focus_target_is_the_unbinned_one_summed():
-    """At binning 2 the target is the binning-1 frame binned: its features and blur are in sensor pixels."""
+@pytest.mark.parametrize(('mode', 'block'), [('Sum', 4), ('Average', 1)])
+def test_a_binned_focus_target_is_the_unbinned_one_binned_in_the_profiles_mode(mode, block):
+    """At binning 2 the target is the binning-1 frame binned, its features and blur in
+    sensor pixels: summed, each pixel carries its 2 x 2 block's signal, four times the
+    block's mean, as the cameras' sum does; averaged, the mean. The mode is the first
+    the camera's profile lists."""
     cam = SimulatedCamera(width=256, height=192)
     cam.set_test_pattern(enabled=True, pattern='focus_target')
     cam.exposure_t(2.0)
     cam.gain(0.0)
+    cam.profile.binning_modes = [mode]
     cam.open_and_start()
     try:
         unbinned = grab_a_frame_made_after_now(cam).image
@@ -116,7 +121,8 @@ def test_a_binned_focus_target_is_the_unbinned_one_summed():
     finally:
         cam.stop_grabbing()
 
-    assert unbinned.max() < 255, 'the unbinned frame clipped'
-    summed = cv2.resize(unbinned, (128, 96), interpolation=cv2.INTER_AREA)
-    # The light scales each frame after it is binned, a level apart at most.
-    assert np.abs(binned.astype(int) - summed.astype(int)).max() <= 1
+    # Dim enough that four times the brightest block does not clip.
+    assert 0 < unbinned.max() < 255 / 4, unbinned.max()
+    mean = cv2.resize(unbinned, (128, 96), interpolation=cv2.INTER_AREA).astype(int)
+    # The light scales each frame after it is binned, a few levels apart at most.
+    assert np.abs(binned.astype(int) - block * mean).max() <= block

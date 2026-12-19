@@ -196,6 +196,8 @@ class _DrawingRegisters:
         width: The frame's width in post-binning pixels.
         pixel_format: The format the frame is drawn in.
         binning: The binning it is drawn at.
+        binning_mode: How the sensor combines a binned block's pixels:
+            ``'Sum'`` or ``'Average'``, the first mode its profile lists.
         test_pattern: What it shows (``set_test_pattern``).
         focal_z_um: Where the sample is in focus (``set_focal_z``).
         reverse_rows: The sensor reverses its rows at readout (``ReverseY``).
@@ -207,10 +209,17 @@ class _DrawingRegisters:
     width: int
     pixel_format: str
     binning: int
+    binning_mode: str
     test_pattern: str
     focal_z_um: float
     reverse_rows: bool
     reverse_columns: bool
+
+    @property
+    def signal_per_pixel(self) -> int:
+        """How many sensor pixels' signal one binned pixel carries: the whole
+        block's when the sensor sums it, one pixel's when it averages it."""
+        return {'Sum': self.binning * self.binning, 'Average': 1}[self.binning_mode]
 
 
 @dataclass(frozen=True)
@@ -320,7 +329,9 @@ class _SensorInput:
 
 
 def _binned(drawn: np.ndarray, h: int, w: int, binning: int) -> np.ndarray:
-    """``drawn``, made at binning 1, as a sensor binning ``binning`` sums it into ``h`` x ``w``."""
+    """``drawn``, made at binning 1, at ``h`` x ``w``: each block of ``binning`` x
+    ``binning`` pixels its mean. What a sensor that sums the block adds is its
+    signal, which the light carries (``_DrawingRegisters.signal_per_pixel``)."""
     if binning == 1:
         return drawn
     return cv2.resize(drawn, (w, h), interpolation=cv2.INTER_AREA)
@@ -1704,7 +1715,7 @@ class SimulatedCamera(Camera):
 
         The frame is a region of the sensor, centered on the stage where
         ``exposure`` started: drawn at binning 1 at the objective's scale,
-        then binned, as the sensor sums its pixels. The drift, when the camera
+        then binned, as the sensor bins its pixels. The drift, when the camera
         was built with it, moves it a binned pixel a step; a still slide is
         cut at the center every frame. A slide drawn per channel is cut for
         ``channel``, and one drawn per field in ``form``; its cut and blur
@@ -1755,11 +1766,9 @@ class SimulatedCamera(Camera):
         its own light's field and lit as ``_render_sample`` lights one, and
         the sum saturates once, at full scale.
         """
-        exposure_s = exposure.exposure_ms / 1000.0
-        gain = 10.0 ** (exposure.gain_db / 20.0)
         total = np.zeros((registers.height, registers.width), dtype=np.float32)
         for (channel, form), light in lights.items():
-            brightness = exposure_s * gain * light
+            brightness = self._brightness(exposure, registers, light)
             if brightness <= 0.0:
                 continue
             sharp, source, place = picture(channel, form)
@@ -1795,7 +1804,7 @@ class SimulatedCamera(Camera):
             place,
             dtype,
             max_val,
-            self._brightness(exposure),
+            self._brightness(exposure, registers),
             form,
             exposure,
             registers,
@@ -1933,10 +1942,14 @@ class SimulatedCamera(Camera):
         return np.array(img)
 
     @staticmethod
-    def _brightness(exposure: SensorExposure) -> float:
+    def _brightness(
+        exposure: SensorExposure, registers: _DrawingRegisters, light: float | None = None
+    ) -> float:
         """The fraction of the specimen's own gray levels ``exposure`` renders:
-        exposure (s) x linear gain x the light on the sample; 1.0 shows the
-        field as it is, above 1 its bright parts saturate.
+        exposure (s) x linear gain x the light on the sample x the pixels'
+        signal a binned pixel carries; 1.0 shows the field as it is, above 1
+        its bright parts saturate. ``light`` is one light's share of the
+        sample's, all of it when None.
 
         A camera sees what the illumination gives it, so an unlit field is
         black however long the exposure or however high the gain. Without
@@ -1951,9 +1964,13 @@ class SimulatedCamera(Camera):
         a fault.
 
         The gain is held in dB, so it multiplies the signal by 10^(dB/20).
+        A sensor that sums a binned block collects the block's light in one
+        pixel, so it is brighter by the block's size, as the cameras are.
         """
         exposure_s = exposure.exposure_ms / 1000.0
-        return exposure_s * 10.0 ** (exposure.gain_db / 20.0) * exposure.light
+        lit = exposure.light if light is None else light
+        gain = 10.0 ** (exposure.gain_db / 20.0)
+        return exposure_s * gain * lit * registers.signal_per_pixel
 
     def _drawing_registers(self) -> _DrawingRegisters:
         """The registers a frame's drawing reads, as they stand now. Call with ``_lock`` held."""
@@ -1962,6 +1979,7 @@ class SimulatedCamera(Camera):
             width=self._width,
             pixel_format=self._pixel_format,
             binning=self._binning,
+            binning_mode=self.profile.binning_modes[0],
             test_pattern=self._test_pattern,
             focal_z_um=self._focal_z,
             reverse_rows=self._reverse.get('ReverseY', False),
@@ -1999,7 +2017,7 @@ class SimulatedCamera(Camera):
             dtype = np.uint8
             max_val = 255
 
-        brightness = self._brightness(exposure)
+        brightness = self._brightness(exposure, registers)
         if pattern == 'black':
             img = np.zeros((h, w), dtype=dtype)
         elif pattern == 'white':
