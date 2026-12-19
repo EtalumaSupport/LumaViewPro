@@ -261,7 +261,8 @@ def test_the_closing_boxs_discard_drops_a_recordings_owed_frames_through_the_ses
 def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved_changes():
     """A typed interval is committed before the close asks, and the question names the unsaved protocol.
 
-    A refused interval stops the close and asks nothing; after a press on
+    A second close while the question is up asks nothing more, so one Cancel
+    answers it. A refused interval stops the close and asks nothing; after a press on
     the panel's background, a later input, the close asks Save, Don't Save
     or Cancel: for a protocol with no file, a Save whose Save As is
     cancelled stops it, and Don't Save closes.
@@ -281,6 +282,7 @@ def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved
 
         valid = report['valid']
         assert valid['period_s'] == 240
+        assert valid['questions_up'] == 1
         (words,) = valid['asked']
         assert 'has changes that are not saved.\n\nSave them before exiting?' in words
         assert valid['closing'] is False

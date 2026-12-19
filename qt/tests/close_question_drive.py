@@ -11,7 +11,8 @@ the start has finished and its notice of this PC's resources, when the
 host's reading owes one, is closed as a person closes it (a line in the
 window's notice strip), closes three times as the title bar does
 (``request_close``), each with the Protocol panel's interval typed and still
-focused: a valid interval, answered Cancel; a refused one; and, its
+focused: a valid interval, closed a second time while its question is up
+and answered Cancel; a refused one; and, its
 refusal's notice read, a refused one followed by a press on the panel's
 background. The installation remembers
 no protocol, so the panel's has no file: that close is answered Save, and its
@@ -60,7 +61,7 @@ def _drive(host, arguments) -> None:
     gui_logger.popup_response = popup_response
 
     def answer(words: str) -> None:
-        """Record the close's question on screen, if any, and press its ``words`` button."""
+        """Record each close's question on screen, if any, and press its ``words`` button."""
         # The box is on screen once the close returns, the window's child. No
         # events are pumped while it is up: on macOS an application-modal
         # window's session holds a pump made from inside a callback. A
@@ -71,8 +72,7 @@ def _drive(host, arguments) -> None:
             for box in host.window.findChildren(QMessageBox)
             if box.isVisible() and box.text() == 'Confirm Exit'
         ]
-        if shown:
-            (box,) = shown
+        for box in shown:
             asked.append(box.informativeText())
             next(b for b in box.buttons() if b.text() == words).click()
 
@@ -92,11 +92,19 @@ def _drive(host, arguments) -> None:
             _report.setdefault('focused', []).append(panel.period is host.window.focusWidget())
 
         # A valid interval, typed and still focused: committed, then the question names the unsaved protocol.
+        # A second request while it is up, a second press on the title bar's X, asks nothing more.
         type_period('4')
         host.request_close()
+        host.request_close()
+        questions_up = [
+            box
+            for box in host.window.findChildren(QMessageBox)
+            if box.isVisible() and box.text() == 'Confirm Exit'
+        ]
         answer('Cancel')
         _report['valid'] = {
             'period_s': panel.protocol.period_s,
+            'questions_up': len(questions_up),
             'asked': list(asked),
             'closing': host._closing_begun,
         }
