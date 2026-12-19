@@ -171,7 +171,9 @@ class TestCompositeOutcomeIsObservable:
             'can tell an aborted run from a failed merge from a timeout '
             'without pattern-matching the prose'
         )
-        assert merge_reason in str(excinfo.value), 'the human-readable message still names it too'
+        assert merge_reason not in str(excinfo.value), (
+            'the words are a sentence; the code is reason'
+        )
 
     @pytest.mark.parametrize(
         ('status', 'reason'),

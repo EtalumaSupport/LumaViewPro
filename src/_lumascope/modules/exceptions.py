@@ -4272,7 +4272,8 @@ class CompositeFailedError(Fault, CaptureError):
     """A run's composite was not merged; the run's own images stand.
 
     Its reasons are its own: what the run ended with, or what the merge
-    raised, is a field, since each is another vocabulary's string.
+    raised, is a field, since each is another vocabulary's string. Its
+    words are its reason's, the same from every raise.
 
     Attributes:
         reason: ``'run_not_completed'`` -- the run ended before a composite
@@ -4297,15 +4298,30 @@ class CompositeFailedError(Fault, CaptureError):
         ('run_not_completed', *MergeReason)
     )
 
+    _WORDS: ClassVar[dict[str, str]] = {
+        'run_not_completed': 'the run ended before it finished',
+        'no_run_dir': 'the run has no folder to merge from',
+        'no_composite_config': 'the run carries no composite thresholds',
+        'merge_wrote_no_file': 'the merge finished without writing a file',
+        'merge_raised': 'the merge failed',
+        'merge_not_started': 'the merge did not start',
+        'settling_raised': ("the run's ending could not be settled, so no merge was waited for"),
+    }
+
     def __init__(
         self,
-        message: str,
         reason: str,
         *,
         run_ending: str | None = None,
         merge_failure: str | None = None,
     ):
-        super().__init__(message, reason)
+        # Set first: the declared-reason check refuses an undeclared one
+        # before its words are looked up.
+        self.reason = reason
+        super().__init__(
+            f"No composite was made: {self._WORDS[reason]}. The run's own images stand.",
+            reason,
+        )
         self.run_ending = run_ending
         self.merge_failure = merge_failure
 
@@ -5088,7 +5104,7 @@ class DiagnosticRefusedError(Refusal, Exception):
         holder: 'Holder | None' = None,
         holder_trigger: Caller | None = None,
     ):
-        super().__init__(f'{reason}: {message}')
+        super().__init__(message)
         self.reason = reason
         self.message = message
         self.holder = _holder(holder)

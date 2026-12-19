@@ -75,7 +75,7 @@ _FAULTS = [
     (exc.AutofocusFailedError('unexpected_error'), 'unexpected_error', False),
     (exc.AutofocusZNotRestoredError(), 'z_left_at_search_position', False),
     (
-        exc.CompositeFailedError('The run has no directory to merge from.', 'no_run_dir'),
+        exc.CompositeFailedError('no_run_dir'),
         'no_run_dir',
         False,
     ),

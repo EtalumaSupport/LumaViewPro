@@ -16830,7 +16830,8 @@ A fault; bases `Fault`, `CaptureError`.
 A run's composite was not merged; the run's own images stand.
 
 Its reasons are its own: what the run ended with, or what the merge
-raised, is a field, since each is another vocabulary's string.
+raised, is a field, since each is another vocabulary's string. Its
+words are its reason's, the same from every raise.
 
 **Attributes**
 

@@ -3141,18 +3141,18 @@ class SequencedCaptureRunner:
                     merge_failure=merge_failure,
                 )
 
-        def _fail(reason: MergeReason, detail: str) -> None:
+        def _fail(reason: MergeReason) -> None:
             # The merge's own reasons, where nothing was raised.
-            _settle(CompositeFailedError(detail, reason), artifact_path=None, merge_reason=reason)
+            _settle(CompositeFailedError(reason), artifact_path=None, merge_reason=reason)
 
         # Decline-to-start is TOTAL: anything that makes a merge impossible
         # settles here and now, rather than leaving the outcome armed with
         # nothing on its way to resolve it.
         if run_dir is None:
-            _fail(MergeReason.NO_RUN_DIR, 'The run has no directory to merge from.')
+            _fail(MergeReason.NO_RUN_DIR)
             return None
         if thresholds is None:
-            _fail(MergeReason.NO_COMPOSITE_CONFIG, 'The run carries no composite thresholds.')
+            _fail(MergeReason.NO_COMPOSITE_CONFIG)
             return None
 
         def _answer(merged: concurrent.futures.Future) -> None:
@@ -3177,10 +3177,7 @@ class SequencedCaptureRunner:
                     logger.info(f'[{self.LOGGER_NAME}] Composite saved: {paths[0]}')
                     _settle(None, artifact_path=pathlib.Path(paths[0]), merge_reason=None)
                 else:
-                    _fail(
-                        MergeReason.MERGE_WROTE_NO_FILE,
-                        'The merge finished without producing a composite file.',
-                    )
+                    _fail(MergeReason.MERGE_WROTE_NO_FILE)
             except Exception as defect:
                 _settle(defect, artifact_path=None, merge_reason=MergeReason.MERGE_RAISED)
 

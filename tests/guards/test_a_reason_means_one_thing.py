@@ -448,7 +448,7 @@ _BUILT_WITH = {
         drop_k=1,
         first_error='ValueError: e' if reason == 'handler_raised' else None,
     ),
-    'CompositeFailedError': lambda reason: CompositeFailedError('m', reason),
+    'CompositeFailedError': lambda reason: CompositeFailedError(reason),
 }
 
 
