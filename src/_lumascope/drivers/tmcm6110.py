@@ -836,18 +836,6 @@ class Tmcm6110Board:
     def thome(self) -> None:
         raise _PartAbsentError('the TMCM-6110 stage has no turret')
 
-    def has_homed(self) -> bool:
-        """False: the board keeps no record of a home, as ``detect_homed_axes``
-        answers none. The API's axis state is the one record of which axes
-        are homed; a latch here disagreed with it both ways."""
-        return False
-
-    def has_turret(self) -> bool:
-        return False
-
-    def has_thomed(self) -> bool:
-        return False
-
     def detect_present_axes(self) -> list:
         return list(MOTORS)
 
@@ -928,22 +916,6 @@ class Tmcm6110Board:
 
     def get_current_firmware(self) -> str | None:
         return self.firmware_version
-
-    def fullinfo(self) -> dict:
-        homed = self.has_homed()
-        return {
-            'model': self.get_microscope_model(),
-            'serial_number': None,
-            'firmware_version': self.firmware_version,
-            'x_homed': homed,
-            'x_present': True,
-            'y_homed': homed,
-            'y_present': True,
-            'z_homed': homed,
-            'z_present': True,
-            't_homed': False,
-            't_present': False,
-        }
 
     def get_axes_config(self) -> Mapping:
         return self.axes_config

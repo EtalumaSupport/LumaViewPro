@@ -70,12 +70,6 @@ class TestNullMotionBoardCapabilities:
         null = NullMotionBoard()
         assert null.home() is None
 
-    def test_has_homed_returns_true(self):
-        """Null reports homed = True so callers depending on the flag
-        don't get stuck waiting."""
-        null = NullMotionBoard()
-        assert null.has_homed() is True
-
 
 class TestLumascopeHome:
     """#616 / #618 follow-up: Lumascope.motion.home() must reach the firmware so

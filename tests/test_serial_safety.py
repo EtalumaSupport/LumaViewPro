@@ -395,8 +395,7 @@ class TestTheMotorBoardsConfig:
 
     def test_a_scope_with_no_turret_reads_as_one(self):
         board, _sim = motor_on_the_wire('LS850', 'XYZ')
-        board.fullinfo()
-        assert board.has_turret() is False
+        assert 'T' not in board.detect_present_axes()
 
 
 @pytest.mark.firmware_tier

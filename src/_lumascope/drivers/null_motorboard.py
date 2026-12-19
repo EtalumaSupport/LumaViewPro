@@ -33,7 +33,7 @@ class NullMotionBoard:
     """No-op motor board that satisfies the full MotorBoard interface.
 
     Attributes match what ``lumascope_api.py`` and other callers access
-    directly (``driver``, ``thread_lock``, etc.).
+    directly (``driver``, etc.).
     """
 
     # No board, so no text wire: the diagnostic door sends it nothing.
@@ -42,15 +42,11 @@ class NullMotionBoard:
     def __init__(self):
         # Required attributes accessed directly by lumascope_api and callers
         self.driver = True  # truthy sentinel -- satisfies `not self.motion.driver`
-        self.thread_lock = threading.RLock()
-        self._lock = self.thread_lock  # alias used by SerialBoard pattern
+        self._lock = threading.RLock()
         self._state_lock = threading.Lock()
         self.port = None
         self.found = False
         self._fullinfo = None
-        self.initial_homing_complete = True  # trivially "homed" (no motors to home)
-        self.initial_t_homing_complete = True
-        self._has_turret = False
         self.firmware_version = None
         self.firmware_date = None
         self.firmware_responding = False
@@ -191,30 +187,6 @@ class NullMotionBoard:
 
     def thome(self) -> None:
         """Null implementation: trivially homed."""
-
-    def has_turret(self) -> bool:
-        """Null implementation: never has a turret.
-
-        Returns:
-            bool: Always False.
-        """
-        return self._has_turret
-
-    def has_homed(self) -> bool:
-        """Null implementation: trivially homed.
-
-        Returns:
-            bool: Always True.
-        """
-        return True
-
-    def has_thomed(self) -> bool:
-        """Null implementation: trivially homed.
-
-        Returns:
-            bool: Always True.
-        """
-        return True
 
     def detect_present_axes(self) -> list:
         """Null board has no physically present axes.

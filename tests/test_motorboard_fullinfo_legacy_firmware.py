@@ -58,7 +58,6 @@ def _make_board(response, caplog):
     board = MotorBoard.__new__(MotorBoard)
     board.exchange_command = MagicMock(return_value=response)
     board._state_lock = threading.Lock()
-    board._has_turret = False
     return board, _recording(caplog)
 
 
@@ -95,6 +94,4 @@ def test_valid_response_parses_model_and_serial(caplog):
     result = board.fullinfo()
     assert result['model'] == 'LS850T'
     assert result['serial_number'] == 'SIM-0000'
-    # The trailing 'T' marks a turret-equipped scope.
-    assert board.has_turret() is True
     assert rec(logging.ERROR) == []

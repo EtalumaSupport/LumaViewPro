@@ -73,7 +73,7 @@ class TravelHold:
         self.reached = threading.Event()
         self._on_end = on_end
         # Whether the move it holds has had its target written. Read and
-        # written under the board's thread_lock.
+        # written under the board's _lock.
         self._bound = False
 
     def release(self) -> None:
@@ -178,7 +178,7 @@ class SimulatedMotorBoard:
         self.initial_homing_complete = False
         self.initial_t_homing_complete = False
         self.port = '/dev/simulated_motor'
-        self.thread_lock = threading.RLock()
+        self._lock = threading.RLock()
         self.driver = True  # truthy sentinel
         self._fullinfo = {'model': model, 'serial_number': serial_number}
         self._simulate_move_duration = False
@@ -295,7 +295,7 @@ class SimulatedMotorBoard:
             raise ValueError(
                 f'a hold is part of the way along, 0 < at_fraction < 1; got {at_fraction}'
             )
-        with self.thread_lock:
+        with self._lock:
             if axis in self._holds:
                 raise ValueError(f'{axis} already has a hold')
             hold = TravelHold(self, axis, at_fraction, on_end)
@@ -309,7 +309,7 @@ class SimulatedMotorBoard:
             hold._end_unreached(how)
 
     def _release_hold(self, hold: TravelHold) -> None:
-        with self.thread_lock:
+        with self._lock:
             if self._holds.get(hold.axis) is not hold:
                 return
             del self._holds[hold.axis]
@@ -349,7 +349,7 @@ class SimulatedMotorBoard:
     # ------------------------------------------------------------------
     def connect(self) -> None:
         """Mark the simulated board as connected (idempotent); no-op while unplugged."""
-        with self.thread_lock:
+        with self._lock:
             if not self._plugged:
                 return
             self.driver = True
@@ -357,7 +357,7 @@ class SimulatedMotorBoard:
 
     def disconnect(self) -> None:
         """Mark the simulated board as disconnected."""
-        with self.thread_lock:
+        with self._lock:
             self.driver = None
             logger.info('[XYZ Sim   ] SimulatedMotorBoard.disconnect()')
 
@@ -420,13 +420,13 @@ class SimulatedMotorBoard:
         """Pull the cable: the next command finds the port dead, as a real
         one is found only by a write, and the board then answers nothing and
         is not connected until ``replug``."""
-        with self.thread_lock:
+        with self._lock:
             self._plugged = False
             logger.warning('[XYZ Sim   ] INJECTED FAILURE: unplugged')
 
     def replug(self) -> None:
         """Put the cable back: the board is found and connects at the next command."""
-        with self.thread_lock:
+        with self._lock:
             self._plugged = True
             self.found = True
 
@@ -440,7 +440,7 @@ class SimulatedMotorBoard:
         """
         if count is not None and count < 1:
             raise ValueError(f'a drop is of one command or more, not {count!r}')
-        with self.thread_lock:
+        with self._lock:
             if count is None:
                 self._fail_on.add(command)
             else:
@@ -449,7 +449,7 @@ class SimulatedMotorBoard:
     def stop_dropping(self, command: str | None = None) -> None:
         """Answer ``command`` again (None: lift the drops of any command),
         counted or not."""
-        with self.thread_lock:
+        with self._lock:
             self._fail_on.discard(command)
             self._counted_drops.pop(command, None)
 
@@ -507,7 +507,7 @@ class SimulatedMotorBoard:
             BoardPortFailedError: the port is closed, or the cable was
                 pulled, which closes it.
         """
-        with self.thread_lock:
+        with self._lock:
             t_start = host_clock.steady_ns()
             if not self._plugged:
                 # The write finds the port dead, and the driver closes it.
@@ -900,14 +900,6 @@ class SimulatedMotorBoard:
             return
         raise BoardReportedError(f'home(): firmware error: {resp}')
 
-    def has_homed(self) -> bool:
-        """Whether the simulated board has completed its initial XYZ home.
-
-        Returns:
-            bool: True if ``home()`` previously succeeded.
-        """
-        return self.initial_homing_complete
-
     def thome(self) -> None:
         """Simulated turret home. Mirrors `MotorBoard.thome` contract.
 
@@ -922,22 +914,6 @@ class SimulatedMotorBoard:
         if 'not present' in resp.lower():
             return
         raise BoardReportedError(f'thome(): firmware error: {resp}')
-
-    def has_turret(self) -> bool:
-        """Whether the simulated board has a turret installed.
-
-        Returns:
-            bool: True when the model name ends in ``T``.
-        """
-        return self._has_turret
-
-    def has_thomed(self) -> bool:
-        """Whether the simulated board has completed turret homing.
-
-        Returns:
-            bool: True if either XYZ or T homing has completed.
-        """
-        return self.initial_homing_complete or self.initial_t_homing_complete
 
     # ------------------------------------------------------------------
     # Motion

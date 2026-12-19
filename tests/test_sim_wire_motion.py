@@ -37,7 +37,6 @@ class TestHomingInInstantMode:
         started = time.monotonic()
         assert board.home() is None
         assert time.monotonic() - started < 2.0
-        assert board.has_homed() and board.has_thomed()
         # The firmware's own 'Initial Position after home' from the unit config.
         cfg = board.motorconfig
         assert board.current_pos('X') == pytest.approx(
@@ -52,7 +51,6 @@ class TestHomingInInstantMode:
     def test_a_z_only_board_homes_z_and_reports_the_missing_stage(self, board):
         assert board.detect_present_axes() == ['Z']
         assert board.home() is None  # the driver counts the firmware's partial home as success
-        assert board.has_homed()
         # The firmware zeroes Z at its reference and stops there when it finds
         # no stage to home; the park position is only reached after X and Y.
         assert board.current_pos('Z') == 0.0

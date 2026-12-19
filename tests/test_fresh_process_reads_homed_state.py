@@ -2,8 +2,8 @@
 """A new process learns from the hardware which axes are already homed.
 
 Nothing about "we homed this stage" survives a process boundary: a fresh
-MotionAPI has no memory, and the driver's own has_homed() answers only for
-homes THIS process performed. Seeding every axis UNKNOWN therefore told the
+MotionAPI has no memory, and a record the driver kept could answer only
+for homes THIS process performed. Seeding every axis UNKNOWN therefore told the
 pre-drive gate that a powered, already-homed scope had no valid reference
 frame, and the gate refused to move it. The GUI never noticed because it homes
 at startup. Every headless caller -- bench characterization scripts, REST, the
@@ -43,7 +43,6 @@ class TestFullinfoParser:
         record = _parse_fullinfo(_FULLINFO_HOMED)
         assert record['model'] == 'LS850T'
         assert record['serial_number'] == '12075'
-        assert record['has_turret'] is True
         assert record['present_axes'] == ['X', 'Y', 'Z', 'T']
         assert record['homed_axes'] == ['X', 'Y', 'Z', 'T']
 

@@ -41,6 +41,5 @@ def test_a_home_whose_z_did_not_home_raises_naming_z(model, axes, home, says):
     try:
         with pytest.raises(HardwareError, match=says):
             getattr(board, home)()
-        assert not board.has_thomed()
     finally:
         board.disconnect()

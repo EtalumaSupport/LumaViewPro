@@ -907,13 +907,10 @@ def test_the_driver_keeps_no_record_of_a_home(homing_board):
     API's axis state is the one record, and a Z-only home cannot be read
     here as X and Y homed."""
     assert homing_board.detect_homed_axes() == []
-    assert homing_board.has_homed() is False
     assert homing_board.zhome() is None
-    assert homing_board.has_homed() is False
+    assert homing_board.detect_homed_axes() == []
     assert homing_board.home() is None
-    assert homing_board.has_homed() is False
-    info = homing_board.fullinfo()
-    assert (info['x_homed'], info['y_homed'], info['z_homed']) == (False, False, False)
+    assert homing_board.detect_homed_axes() == []
 
 
 def test_a_z_home_homes_z_alone(homing_board, homing_sim):

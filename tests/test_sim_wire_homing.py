@@ -15,6 +15,7 @@ home returns.
 """
 
 import logging
+import re
 
 import pytest
 
@@ -44,6 +45,12 @@ def _firmware_board(model: str, axes: str, dialect: str = '3.0'):
     return driver, backend.motor_board
 
 
+def _board_homed(driver) -> set[str]:
+    """The axes the board's own flags call homed, read fresh from FULLINFO."""
+    resp = driver.exchange_command('FULLINFO')
+    return {axis for axis in 'XYZT' if re.search(rf'{axis} homed:\s*True', resp)}
+
+
 @pytest.fixture(scope='module')
 def homing_boards():
     """Boards shared by the reply tests; each test clears the faults it injects."""
@@ -56,9 +63,9 @@ def homing_boards():
 def test_a_home_on_a_full_board_returns_and_the_board_is_homed():
     driver, _sim = _firmware_board('LS850T', 'XYZT')  # 'XYZ home complete'
     try:
-        assert driver.initial_homing_complete is False
+        assert _board_homed(driver) == set()
         assert driver.home() is None
-        assert driver.initial_homing_complete is True
+        assert _board_homed(driver) == set('XYZT')
     finally:
         driver.disconnect()
 
@@ -72,10 +79,7 @@ def test_a_home_on_a_board_with_no_xy_homes_z_and_reports_no_firmware_error(dial
     try:
         with caplog.at_level(logging.WARNING, logger='LVP.serial'):
             assert driver.home() is None
-        assert driver.initial_homing_complete is True
-        # The board's own flag, read fresh: detect_homed_axes answers from
-        # the record cached at connect.
-        assert 'Z homed: True' in driver.exchange_command('FULLINFO')
+        assert _board_homed(driver) == {'Z'}
         assert [r.getMessage() for r in caplog.records if 'FIRMWARE ERROR' in r.getMessage()] == []
     finally:
         driver.disconnect()
@@ -88,7 +92,7 @@ def test_a_home_on_a_board_with_x_and_no_y_raises():
     try:
         with pytest.raises(HardwareError, match='Y not present'):
             driver.home()
-        assert driver.initial_homing_complete is False
+        assert 'X' not in _board_homed(driver)
     finally:
         driver.disconnect()
 
@@ -109,7 +113,7 @@ def test_a_z_or_turret_home_done_or_with_no_turret_returns(homing_boards, method
 def test_a_turret_home_marks_the_turret_homed(homing_boards):
     driver, _sim = homing_boards['full']
     driver.thome()
-    assert driver.has_thomed() is True
+    assert 'T' in _board_homed(driver)
 
 
 @pytest.mark.parametrize('method', ['zhome', 'home', 'thome'])
@@ -120,8 +124,6 @@ def test_a_home_on_a_pulled_cable_raises_the_port_failure(method):
         sim.unplug()
         with pytest.raises(BoardPortFailedError, match=rf'^{method.upper()}: the port failed'):
             getattr(driver, method)()
-        assert driver.has_homed() is False
-        assert driver.has_thomed() is False
     finally:
         driver.disconnect()
 
@@ -142,8 +144,7 @@ def test_a_home_the_firmware_reports_failed_raises(method, axis, fault):
         sim.inject(axis, fault)
         with pytest.raises(HardwareError, match='firmware error'):
             getattr(driver, method)()
-        assert driver.has_homed() is False
-        assert driver.has_thomed() is False
+        assert axis not in _board_homed(driver)
     finally:
         driver.disconnect()
 

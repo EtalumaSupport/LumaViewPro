@@ -157,18 +157,18 @@ class TestSimulatedMotorBoard:
         )
         assert board.exchange_command('HOME') == 'ERROR: X not present'
         assert board.exchange_command('THOME') == 'T not present'
-        assert board.has_thomed() is False
+        assert board.detect_homed_axes() == []
 
     def test_initial_state(self):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
         assert board.found is True
         assert board.is_connected()
-        assert board.has_homed() is False
-        assert board.has_turret() is False  # default model LS850 (no turret)
+        assert board.detect_homed_axes() == []
+        assert 'T' not in board.detect_present_axes()  # default model LS850 (no turret)
 
     def test_no_turret_model(self):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, model='LS850')
-        assert board.has_turret() is False
+        assert 'T' not in board.detect_present_axes()
 
     @pytest.mark.parametrize('command', ['HOME', 'CENTER'])
     def test_a_home_leaves_the_stage_where_the_firmwares_does(self, command):
@@ -179,7 +179,7 @@ class TestSimulatedMotorBoard:
         home as TARGET_R."""
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, timing='instant')
         assert board.exchange_command(command) == 'XYZ home complete'
-        assert board.has_homed() is True
+        assert board.detect_homed_axes() == ['X', 'Y', 'Z']
         for axis, usteps in (('X', 1221838), ('Y', 818342), ('Z', 682666)):
             assert board.exchange_command(f'TARGET_R{axis}') == str(usteps)
             assert board.exchange_command(f'ACTUAL_R{axis}') == str(usteps)
@@ -194,7 +194,7 @@ class TestSimulatedMotorBoard:
     def test_thome(self):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, model='LS850T')
         board.thome()
-        assert board.has_thomed() is True
+        assert 'T' in board.detect_homed_axes()
 
     def test_move_absolute_z(self):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
@@ -508,12 +508,12 @@ class TestAllModels:
     @pytest.mark.parametrize('model', TURRET_MODELS)
     def test_turret_model_detected(self, model):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, model=model)
-        assert board.has_turret() is True
+        assert 'T' in board.detect_present_axes()
 
     @pytest.mark.parametrize('model', NON_TURRET_MODELS)
     def test_non_turret_model_detected(self, model):
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, model=model)
-        assert board.has_turret() is False
+        assert 'T' not in board.detect_present_axes()
 
     @pytest.mark.parametrize('model', ALL_MODELS)
     def test_fullinfo_reports_model(self, model):
@@ -536,7 +536,7 @@ class TestAllModels:
             motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, model=model, timing='instant'
         )
         board.home()
-        assert board.has_homed() is True
+        assert board.detect_homed_axes() == board.detect_present_axes()
 
     @pytest.mark.parametrize('model', ALL_MODELS)
     def test_motorconfig_travel_limits(self, model):
@@ -1726,7 +1726,7 @@ class TestTimingModes:
         bench's homing durations (it slept those from 2026-03-31 to 10-12)."""
         board, waits = self._waits_of_a_full_home(monkeypatch, 'fast')
 
-        assert board.has_homed()
+        assert board.detect_homed_axes()
         assert waits and max(waits) <= board._fast_move_duration
 
     def test_a_home_on_the_realistic_timing_waits_the_benchs_homing_time(self, monkeypatch):
@@ -1734,7 +1734,7 @@ class TestTimingModes:
         homing duration."""
         board, waits = self._waits_of_a_full_home(monkeypatch, 'realistic')
 
-        assert board.has_homed()
+        assert board.detect_homed_axes()
         assert SimulatedMotorBoard.HOMING_DURATIONS['XYZ'] in waits
 
     def test_led_instant_mode(self):

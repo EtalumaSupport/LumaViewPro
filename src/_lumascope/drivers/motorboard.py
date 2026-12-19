@@ -65,7 +65,6 @@ _HOME_REPLY_TIMEOUT_S = 240.0
 _UNKNOWN_BOARD_RECORD = {
     'model': None,
     'serial_number': None,
-    'has_turret': False,
     'present_axes': [],
     'homed_axes': [],
     '_raw': '',
@@ -91,7 +90,7 @@ def _fullinfo_axis_flag(resp: str, axis: str, field: str) -> bool:
 def _parse_fullinfo(resp: str) -> dict:
     """Parse a FULLINFO response into the one board record.
 
-    The single reader of this string. Model, serial, turret presence,
+    The single reader of this string. Model, serial,
     which axes exist and which the firmware has homed all arrive in one
     response, and every one of them used to be recovered by a separate
     scan of the same text -- so a firmware format change broke some
@@ -122,7 +121,6 @@ def _parse_fullinfo(resp: str) -> dict:
     return {
         'model': model,
         'serial_number': serial_number,
-        'has_turret': model.endswith('T'),
         'present_axes': [ax for ax in _FIRMWARE_AXES if _fullinfo_axis_flag(resp, ax, 'present')],
         'homed_axes': [ax for ax in _FIRMWARE_AXES if _fullinfo_axis_flag(resp, ax, 'homed')],
         '_raw': resp,
@@ -144,10 +142,8 @@ class MotorBoard(SerialBoard):
         **kwargs,
     ):
         self._state_lock = threading.Lock()
-        self._has_turret = False
-        self.initial_homing_complete = False
-        self.initial_t_homing_complete = False
         self._fullinfo = None
+        self._supports_stop_cached = None
 
         # Hardware config: the shipped defaults, with the board's per-unit
         # motorconfig.json merged over them once it is read.
@@ -163,9 +159,6 @@ class MotorBoard(SerialBoard):
             write_timeout=5,
             backend=backend,
         )
-
-        # Backward-compatible alias for lock name
-        self.thread_lock = self._lock
 
         # 1. Build cached values from defaults
         self._rebuild_cached_values()
@@ -255,8 +248,6 @@ class MotorBoard(SerialBoard):
         """Clear cached firmware info on disconnect (called under self._lock)."""
         with self._state_lock:
             self._fullinfo = None
-            self.initial_homing_complete = False
-            self.initial_t_homing_complete = False
         self._accel_cache = None
         logger.info('[XYZ Class ] Motor state cache cleared on disconnect')
 
@@ -353,10 +344,6 @@ class MotorBoard(SerialBoard):
         record = _parse_fullinfo(info)
         if record['model'] is None:
             logger.error(f'[XYZ Class ] Failed to parse FULLINFO response: {info!r}')
-            return record
-        if record['has_turret']:
-            with self._state_lock:
-                self._has_turret = True
         return record
 
     def get_microscope_model(self) -> str | None:
@@ -422,12 +409,11 @@ class MotorBoard(SerialBoard):
     def detect_homed_axes(self) -> list:
         """Detect which axes the FIRMWARE reports as already homed.
 
-        Distinct from has_homed(), which only knows whether THIS process
-        homed since it connected, and from the STATUS register's home
-        bit, which reports whether an axis is on its home switch right
-        now. An axis that homed and then moved to a working position is
-        homed but not at home, and is invisible to a process that did not
-        do the homing --
+        Distinct from whether THIS process homed since it connected, and
+        from the STATUS register's home bit, which reports whether an axis
+        is on its home switch right now. An axis that homed and then moved
+        to a working position is homed but not at home, and is invisible to
+        a process that did not do the homing --
         so neither of those can say whether the reference frame is valid.
 
         The firmware clears these flags when it boots and sets one only
@@ -831,16 +817,12 @@ class MotorBoard(SerialBoard):
             self.zhome()
             if 'T' in present:
                 self.thome()
-            with self._state_lock:
-                self.initial_homing_complete = True
             return
         resp = self.exchange_command('HOME', timeout=_HOME_REPLY_TIMEOUT_S)
         logger.info(f'[XYZ Class ] MotorBoard.home() -> {resp}', extra={'force_error': True})
         if 'XYZ home complete' in resp:
             self._confirm_homed('home()', axes=None)
             self._wait_for_arrival(self.detect_present_axes(), 'home()')
-            with self._state_lock:
-                self.initial_homing_complete = True
             return
         raise BoardReportedError(f'home(): firmware error: {resp}')
 
@@ -899,16 +881,6 @@ class MotorBoard(SerialBoard):
                     f'{_HOME_ARRIVAL_TIMEOUT_S:.0f} s of the reply'
                 )
 
-    def has_homed(self) -> bool:
-        """Whether the board has completed an initial XY/Z home cycle.
-
-        Returns:
-            bool: True if ``home()`` previously succeeded since
-                connect / disconnect.
-        """
-        with self._state_lock:
-            return self.initial_homing_complete
-
     # ----------------------------------------------------------
     # T (Turret) Functions
     # ----------------------------------------------------------
@@ -929,37 +901,11 @@ class MotorBoard(SerialBoard):
             self._wait_for_arrival(
                 [axis for axis in ('Z', 'T') if axis in self.detect_present_axes()], 'thome()'
             )
-            with self._state_lock:
-                self.initial_t_homing_complete = True
             return
         # "T not present" is not a failure -- board just doesn't have a turret
         if 'not present' in resp.lower():
             return
         raise BoardReportedError(f'thome(): firmware error: {resp}')
-
-    def has_turret(self) -> bool:
-        """Whether the connected board has a turret installed.
-
-        Set by ``fullinfo()`` based on the firmware-reported model
-        suffix.
-
-        Returns:
-            bool: True when the model name ends in ``T``.
-        """
-        with self._state_lock:
-            return self._has_turret
-
-    def has_thomed(self) -> bool:
-        """Whether the turret has been homed (or implicitly homed by HOME).
-
-        Returns:
-            bool: True if either ``home()`` or ``thome()`` previously
-                succeeded since connect / disconnect.
-        """
-        # Note: When the motorboard firmware performs an XYZ homing, it also
-        # does a T homing if a turret is present
-        with self._state_lock:
-            return self.initial_homing_complete or self.initial_t_homing_complete
 
     # ----------------------------------------------------------
     # Motion Functions

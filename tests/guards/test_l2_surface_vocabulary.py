@@ -12,8 +12,8 @@ The L2 surface converged on one word per fact:
                                   -> set_auto_exposure, apply
 
 Drivers deliberately keep the old vocabulary -- `mA` mirrors the board
-command format and `thome` / `has_thomed` are the motor board's own
-names -- so `src/_lumascope/drivers/` is NOT swept. The translation happens at the
+command format and `thome` is the motor board's own name -- so
+`src/_lumascope/drivers/` is NOT swept. The translation happens at the
 facade, whose call into the driver is positional. The camera's
 get_binning_size, get_black_level, get_resulting_frame_rate and
 set_binning_size are the drivers' own names, which the API calls, so

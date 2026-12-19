@@ -19,10 +19,6 @@ class TestNullMotionBoardInterface:
     def test_has_driver_attribute(self, board):
         assert board.driver  # truthy
 
-    def test_has_thread_lock(self, board):
-        assert hasattr(board.thread_lock, 'acquire')
-        assert hasattr(board.thread_lock, 'release')
-
     def test_has_no_backlash(self, board):
         assert board.backlash_um() == 0.0
 
@@ -69,19 +65,6 @@ class TestNullMotionBoardStatus:
 
     def test_target_status_arrived(self, board):
         assert board.target_status('Z') is True
-
-    def test_has_turret_false(self, board):
-        assert board.has_turret() is False
-
-    def test_has_homed_true(self, board):
-        assert board.has_homed() is True
-
-    def test_has_thomed_true(self, board):
-        assert board.has_thomed() is True
-
-    def test_homing_complete(self, board):
-        assert board.initial_homing_complete is True
-        assert board.initial_t_homing_complete is True
 
 
 class TestNullMotionBoardHoming:
