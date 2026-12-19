@@ -159,9 +159,9 @@ the root logger and your own records stay yours. The session's first call
 LumaViewPro logs everything under one logger, `LVP`, and
 the files hang off it. Its main-log records also reach your logging as any
 library's do, so a handler on `LVP` captures them. Its level is the setting
-`logging.default.level` (shipped `INFO`). `create` applies it and the end
-of the startup motion applies it again, so a `setLevel` on `LVP` made before
-then is replaced. To quiet it, set `logging.default.level` (a level's name,
+`logging.default.level` (shipped `INFO`). `create` applies it, and so does
+every write of a `logging.` setting, so a `setLevel` on `LVP` made before
+`create` is replaced and one made after may be. To quiet it, set `logging.default.level` (a level's name,
 such as `WARNING`) in the settings handed to `create`. Seven trace areas under it write
 their own files and do not reach your handlers: `LVP.serial`, `LVP.camera`,
 `LVP.api`, `LVP.protocol`, `LVP.autofocus`, `LVP.metrics` and
@@ -406,13 +406,13 @@ operation ([A run's files](runs.md#a-runs-files)). `result()` and `exception()` 
 `add_done_callback(fn)` runs `fn(operation)` on the callback thread once it is
 done, for a program that would rather be told than wait. On the UI thread of
 a host with a window, they are refused (`'wait_on_ui_thread'`) until the
-operation is done, as every waiting member is. A still's `stop()` does nothing, and a move's or a
+operation is done, as every waiting form is. A still's `stop()` does nothing, and a move's or a
 home's stop can be refused or fail as `stop_motion()` can.
 
 A member's name says how it returns: `start_x` starts the work and returns its
 operation, a bare `x` is the same work waited for (`move_z`, `home`,
 `save_still`, `startup_motion`), and `run_x` is a protocol runner's run waited
-for (`run_single_scan`, `run_protocol`, ...). Not every `start_` member has a
+for (`run_single_scan`, `run_protocol`, ...). Not every `start_` form has a
 waiting form; where one has none (`start_hold_axis`), its operation's
 `result()` waits. The waiting forms are in-process only. Over REST a run
 is a job ([Jobs](rest.md#jobs)). An `asyncio` program waits for one off its

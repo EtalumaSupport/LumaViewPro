@@ -1170,8 +1170,10 @@ class ChannelSettings:
 
     As a Layer Settings row (``Protocol.channel_settings``), a field is None
     where its cell is blank, where a row inferred from the channel's first
-    step cannot supply it, and for every field the row has no column for
-    (``focus_z_um`` onwards): applied, the channel keeps what it holds.
+    step cannot supply it, and for every field but the seven its columns
+    fill (``acquire``, ``illumination_ma``, ``gain_db``, ``auto_gain``,
+    ``exposure_ms``, ``false_color``, ``frames_summed``): applied, the
+    channel keeps what it holds.
 
     A field's range is its setting's row in the reference's Settings table
     (``gain_db`` is ``<channel>.gain_db``); a value

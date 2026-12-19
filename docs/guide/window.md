@@ -83,8 +83,8 @@ refuses; never guess a name, and never hard-code a range the API answers.
    has ended. call must return that Operation: LumaViewPro then reports how
    the work ends under your label, where a call that returns nothing is
    reported at its return alone, and a failure of the work it started
-   reaches no one. Inside call a short waiting member is fine; long work is
-   a start_ member, returned. On the UI thread call directly only reads
+   reaches no one. Inside call a short waiting form is fine; long work is
+   a `start_` form, returned. On the UI thread call directly only reads
    the reference says raise nothing, adding or removing a listener the API
    cannot refuse, and an Operation's stop(); everything else goes through
    start_request, a read that refuses too
@@ -126,7 +126,7 @@ scope is refused (`'wait_on_ui_thread'`):
 among them `create`, `startup_motion`, `save_still`, every waiting move and
 `home`, `go_to_bookmark`, a protocol runner's `run_` members, and
 `Operation.result()` and `Operation.exception()` before the operation is
-done. A window takes each step through its `start_` member, which returns at
+done. A window takes each step through its `start_` form, which returns at
 once with an [`Operation`](python.md#operations). A window that has named
 no UI thread is refused at its start instead: `start_window_bring_up` with no
 dispatcher set raises `UiDispatcherNotSetError` (`'no_ui_dispatcher'`),
@@ -147,7 +147,7 @@ returns its `Operation`: a call written as a block that starts a still and
 returns nothing has the still's refusal (`'objective_not_confirmed'`, say)
 reported to no one, and a person presses Save and sees nothing. Its `redraw`
 runs once on the UI thread after the call has returned, whatever the
-outcome. A call that starts work (a `start_` member) returns at once with
+outcome. A call that starts work (a `start_` form) returns at once with
 that work's `Operation`, so its `redraw` runs while the work goes on; the
 `Operation`'s `add_done_callback` is the sign the work has ended, as the
 example's still and scan show. The request's own result is that

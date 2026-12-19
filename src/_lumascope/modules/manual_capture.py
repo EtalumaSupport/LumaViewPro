@@ -226,18 +226,21 @@ class ManualCaptureController:
             it reported under its request's label.
 
         Raises:
-            HardwareCommandRefusedError: ``'capture_in_flight'``, an earlier
-                still has not finished; the call raises it. The operation
-                raises ``'not_connected'``, the camera is absent or was
-                removed during the still; ``'camera_not_streaming'``, its feed
-                is stopped; ``'other_led_lit'``, an LED other than the shown
-                channel's is lit before the frame or lit it, and nothing is
-                saved; ``'scope_held'``, a run took the scope
-                while the still was queued behind other camera work, or a
-                recording runs and the camera would have to change channels
-                for the still (nothing is written, and the recording is
-                unchanged); ``'scope_disconnected'``, the scope disconnected
-                before the still started.
+            HardwareCommandRefusedError: The call raises
+                ``'capture_in_flight'``, an earlier still has not finished;
+                ``'scope_held'``, a run, a diagnostic or a home holds the
+                scope; ``'scope_disconnected'``, the session has shut down.
+                The operation raises ``'not_connected'``, the camera is
+                absent or was removed during the still;
+                ``'camera_not_streaming'``, its feed is stopped;
+                ``'other_led_lit'``, an LED other than the shown channel's is
+                lit before the frame or lit it, and nothing is saved;
+                ``'scope_held'``, a run took the scope while the still was
+                queued behind other camera work, or a recording runs and the
+                camera would have to change channels for the still (nothing
+                is written, and the recording is unchanged);
+                ``'scope_disconnected'``, the scope disconnected after the
+                call and before the still started.
             ObjectiveUnknownError: no one can say which objective is in the
                 light path, so the still would carry no scale: on a turret
                 scope ``'slot_unknown'``, ``'slot_unassigned'`` or

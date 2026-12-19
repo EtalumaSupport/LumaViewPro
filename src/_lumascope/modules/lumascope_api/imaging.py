@@ -3080,8 +3080,9 @@ class ImagingAPI:
         (``frame.significant_bits``) to 0-255. A color frame is shown as
         the mean of its channels, so the result is always 2-D (height,
         width), ``uint8``. An 8-bit frame already no wider than
-        ``max_width`` comes back as the frame's own read-only pixels, so
-        a window that draws on the result draws on its own copy.
+        ``max_width`` comes back as the frame's own read-only pixels: a
+        window that draws on the result copies it first
+        (``pixels.copy()``).
 
         Call it off the window's thread, in a frame listener
         (``add_frame_listener``) or a thread it hands to, and draw the

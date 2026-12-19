@@ -850,7 +850,8 @@ class SimulationAPI:
 
         Args:
             axis: The axis whose next move is held.
-            at_fraction: How far along its travel it halts, above 0 and below 1.
+            at_fraction: How far along the move, from where it starts to
+                its target, it halts; above 0 and below 1.
 
         Returns:
             An operation done once the move has halted at the hold, for a

@@ -258,8 +258,8 @@ class FrameRecord:
         held_channel: The channel whose stored settings the camera held for the
             grab; None when it held no
             channel's, after a raw camera write or with the settings a run's
-            step wrote. The frame's own exposure and gain are the fields
-            above either way.
+            step wrote. The frame's own exposure and gain are
+            ``exposure_ms`` and ``gain_db`` either way.
         auto_gain_convergence: Where the standing auto-gain arm landed when the capture
             locked it (``AutoGainConvergence``); None when no arm stood.
             The lock's exposure and gain are ``exposure_ms`` and ``gain_db``.

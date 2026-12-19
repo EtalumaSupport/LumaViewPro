@@ -4344,12 +4344,16 @@ class ScopeSession:
         Raises:
             ProtocolRunRefusedError: ``'positions_unreachable'`` -- this scope
                 has no Z axis. Nothing is written.
-            AxisStateUnknownError: Z lost its reference. Nothing is written.
+            AxisStateUnknownError: ``'position_unknown'``, Z is homing or lost
+                its reference. Nothing is written.
             AxisMovingError: ``'axis_moving'``, Z is moving, so its number is a
                 place it is passing through. Nothing is written.
+            PositionOutOfRangeError: the live Z lies outside Z's travel (an
+                in-process move past the limits). Nothing is written.
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a channel.
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope has
-                no ``channel``.
+                no ``channel``; ``'scope_disconnected'`` or ``'not_connected'``,
+                Z's motor controller is out of reach. Nothing is written.
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's channels
                 could not be resolved. Nothing is written.
         """
@@ -4458,8 +4462,9 @@ class ScopeSession:
                 Any move already started is stopped.
             PositionOutOfRangeError: The bookmark is outside what this
                 stage can reach. Any move already started is stopped.
-            AxisStateUnknownError: An axis given does not know its
-                position. Any move already started is stopped.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, whichever axes are named. Any move already
+                started is stopped.
             MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
@@ -4510,8 +4515,9 @@ class ScopeSession:
                 ``start_go_to_bookmark``. Any move already started is stopped.
             PositionOutOfRangeError: The bookmark is outside what this
                 stage can reach. Any move already started is stopped.
-            AxisStateUnknownError: An axis given does not know its
-                position. Any move already started is stopped.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, whichever axes are named. Any move already
+                started is stopped.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or an axis did not arrive and is UNKNOWN, the motion
                 monitor's ``'stalled'``, ``'board_lost'``,
@@ -4555,8 +4561,8 @@ class ScopeSession:
                 was driven.
             PositionOutOfRangeError: The focus is outside Z's travel.
                 Nothing was driven.
-            AxisStateUnknownError: Z does not know its position. Nothing
-                was driven.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, Z or another. Nothing was driven.
             MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
@@ -4592,8 +4598,8 @@ class ScopeSession:
                 was driven.
             PositionOutOfRangeError: The focus is outside Z's travel.
                 Nothing was driven.
-            AxisStateUnknownError: Z does not know its position. Nothing
-                was driven.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, Z or another. Nothing was driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command; or Z did not arrive and is UNKNOWN, the motion
                 monitor's ``'stalled'``, ``'board_lost'``,
@@ -4622,9 +4628,13 @@ class ScopeSession:
         Raises:
             ProtocolRunRefusedError: ``'positions_unreachable'`` -- this scope
                 has no Z axis. Nothing is written.
-            AxisStateUnknownError: Z lost its reference. Nothing is written.
+            AxisStateUnknownError: ``'position_unknown'``, Z is homing or lost
+                its reference. Nothing is written.
             AxisMovingError: ``'axis_moving'``, Z is moving, so its number is a
                 place it is passing through. Nothing is written.
+            HardwareCommandRefusedError: ``'scope_disconnected'`` or
+                ``'not_connected'``, Z's motor controller is out of reach.
+                Nothing is written.
             PositionOutOfRangeError: the live Z lies outside Z's travel (an
                 in-process move past the limits), so no step could be born
                 at it. Nothing is written.
@@ -4658,12 +4668,16 @@ class ScopeSession:
         Raises:
             ProtocolRunRefusedError: ``'positions_unreachable'`` -- this scope
                 has no Z axis. Nothing is written.
-            AxisStateUnknownError: Z lost its reference. Nothing is written.
+            AxisStateUnknownError: ``'position_unknown'``, Z is homing or lost
+                its reference. Nothing is written.
             AxisMovingError: ``'axis_moving'``, Z is moving, so its number is a
                 place it is passing through. Nothing is written.
+            PositionOutOfRangeError: the live Z lies outside Z's travel (an
+                in-process move past the limits). Nothing is written.
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a channel.
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope has
-                no ``channel``.
+                no ``channel``; ``'scope_disconnected'`` or ``'not_connected'``,
+                Z's motor controller is out of reach. Nothing is written.
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's channels
                 could not be resolved. Nothing is written.
         """
@@ -5105,8 +5119,8 @@ class ScopeSession:
                 gain above its maximum. Nothing changes.
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's
                 channels could not be resolved. Nothing changes.
-            AxisStateUnknownError: an axis the step moves does not know
-                its position. Nothing changes.
+            AxisStateUnknownError: an axis of the scope does not know its
+                position, whichever the step moves. Nothing changes.
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope
                 has no channel of the step's color; ``'not_connected'``, this
                 scope's motor controller or camera is not connected, or its
@@ -7967,7 +7981,8 @@ class ScopeSession:
                 holds the scope (``'scope_held'``), nothing
                 written or moved; or the turret move's own refusal,
                 ``'not_connected'`` or ``'axis_absent'``, nothing moved.
-            AxisStateUnknownError: The turret has not been homed.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, the turret or another.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or the Z park, the turret move or the Z restore did
                 not arrive and its axis is UNKNOWN, the motion monitor's
@@ -8011,11 +8026,8 @@ class ScopeSession:
 
         Returns:
             The pick's ``Operation``: its ``result()`` is the objective
-            selected, as ``objective_id`` reads it, or raises as
-            ``move_turret`` does --
-            ``AxisStateUnknownError``, ``MoveFaultError``,
-            ``MoveStoppedError``, ``MoveSupersededError`` -- the slot
-            unknown afterwards, and after a stop Z where the stop left it.
+            selected, as ``objective_id`` reads it, or raises what the
+            turret change ended with (below).
 
         Raises:
             CatalogNameRefusedError: ``'objective_not_in_catalog'``,
@@ -8027,6 +8039,21 @@ class ScopeSession:
                 recording holds the scope (``'scope_held'``),
                 nothing written or moved; or ``'not_connected'`` or
                 ``'axis_absent'``, as ``MotionAPI.start_move_turret``.
+            AxisStateUnknownError: ``'position_unknown'``, an axis of the
+                scope does not know its position; the operation raises it,
+                never the call.
+            MoveFaultError: ``'driver_failed'``, ``'stalled'``, ``'board_lost'``,
+                ``'position_unread_after_move'``, ``'status_unread'``,
+                ``'monitor_ended_mid_move'`` or ``'faulted'``, as
+                ``select_objective``; the slot is unknown afterwards. The
+                operation raises it, never the call.
+            MoveStoppedError: ``'stopped'`` or ``'lid_open_mid_move'``, as
+                ``select_objective``; the slot is unknown afterwards and Z
+                stays where the stop left it. The operation raises it,
+                never the call.
+            MoveSupersededError: ``'superseded'``, as ``select_objective``;
+                the slot is unknown afterwards. The operation raises it,
+                never the call.
         """
         if not self._objective_changes(objective_id, 'start_select_objective'):
             return Operation.all_of((), result=objective_id)
