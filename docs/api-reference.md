@@ -444,6 +444,7 @@ Session things are its members; hardware is `scope`
 | [`engineering_mode`](#ScopeSession.engineering_mode) | Whether the session runs in engineering mode, as `create` began it or `set_engineering_mode` last set it. |
 | [`firmware_offer`](#ScopeSession.firmware_offer) | What an update of `board`'s firmware would install, and whether it may be asked for now. |
 | [`firmware_update_at_start`](#ScopeSession.firmware_update_at_start) | What the firmware install at this session's start ended in; None when none ran. |
+| [`folder_to_load_protocol_from`](#ScopeSession.folder_to_load_protocol_from) | Where a window opens its question for the protocol to load: the remembered protocol's folder, else the live folder. |
 | [`folder_to_open`](#ScopeSession.folder_to_open) | The folder a person asking to see their saves is shown: the last save's, else the live folder. |
 | [`go_to_step`](#ScopeSession.go_to_step) | Go to step `step_index` of `protocol`; return once the camera holds the step's channel and the stage has arrived. |
 | [`start_go_to_step`](#ScopeSession.start_go_to_step) | Start going to step `step_index` of `protocol` (the window's click on a step). |
@@ -1720,6 +1721,28 @@ An update asked for in an earlier session (`request_firmware_update`)
 is installed as the scope is built, before any board connects, and
 its outcome is reported then; this keeps it for the session's life,
 for a client that connects afterwards.
+
+<a id="ScopeSession.folder_to_load_protocol_from"></a>
+### `ScopeSession.folder_to_load_protocol_from`
+
+```python
+folder_to_load_protocol_from: Path  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/folder_to_load_protocol_from`.  
+Raises nothing.
+
+Where a window opens its question for the protocol to load: the remembered protocol's folder, else the live folder.
+
+The folder of `protocol.filepath`, the protocol the next start
+opens, so a person loads from where they last opened or saved one.
+The `live_folder` setting when none is remembered (after a
+person's New), when the one remembered is the shipped
+template's own default protocol (a fresh install, where no folder
+was chosen), or when its folder is gone: a file picker handed a
+missing folder opens somewhere else without a word. Either made
+absolute.
 
 <a id="ScopeSession.folder_to_open"></a>
 ### `ScopeSession.folder_to_open`
@@ -18967,6 +18990,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `PUT` | `/api/v1/engineering_mode` | [`ScopeSession.set_engineering_mode`](#ScopeSession.set_engineering_mode) |
 | `GET` | `/api/v1/firmware_offer` | [`ScopeSession.firmware_offer`](#ScopeSession.firmware_offer) |
 | `GET` | `/api/v1/firmware_update_at_start` | [`ScopeSession.firmware_update_at_start`](#ScopeSession.firmware_update_at_start) |
+| `GET` | `/api/v1/folder_to_load_protocol_from` | [`ScopeSession.folder_to_load_protocol_from`](#ScopeSession.folder_to_load_protocol_from) |
 | `GET` | `/api/v1/folder_to_open` | [`ScopeSession.folder_to_open`](#ScopeSession.folder_to_open) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/channel_settings` | [`Protocol.channel_settings`](#Protocol.channel_settings) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/duration_s` | [`Protocol.duration_s`](#Protocol.duration_s) |

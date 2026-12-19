@@ -592,7 +592,10 @@ class ProtocolPanel(Panel):
 
     def _choose_and_load(self) -> None:
         path, _filter = QFileDialog.getOpenFileName(
-            self, 'Load Protocol', str(self.session.setting('live_folder')), 'Protocol (*.tsv)'
+            self,
+            'Load Protocol',
+            str(self.session.folder_to_load_protocol_from),
+            'Protocol (*.tsv)',
         )
         if not path:
             gui_logger.select('FILE_CHOOSE', 'context=load_protocol canceled')
