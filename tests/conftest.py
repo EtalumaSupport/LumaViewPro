@@ -1482,8 +1482,19 @@ def pytest_unconfigure(config):
 _bench_reports = []
 
 
+# Each xdist worker's tests in the order it began them, kept by the controller
+# from the reports it receives, so a worker that dies names what ran before
+# it: a crash in C (a segfault, an abort) is often another test's damage, and
+# the worker that took it can report nothing itself.
+_worker_tests: dict[str, list[str]] = {}
+
+
 def pytest_runtest_logreport(report):
-    """A bench run keeps each test's outcome and what it printed, for its results file."""
+    """The controller keeps each worker's order of tests; a bench run keeps each test's
+    outcome and what it printed, for its results file."""
+    worker = getattr(report, 'node', None)
+    if worker is not None and report.when == 'setup':
+        _worker_tests.setdefault(worker.gateway.id, []).append(report.nodeid)
     if not BENCH_RUN:
         return
     if report.when != 'call' and report.passed:
@@ -1553,6 +1564,27 @@ def pytest_sessionfinish(session, exitstatus):
                 flush=True,
             )
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_handlecrashitem(crashitem, report, sched):
+    """A worker that died leaves a failure file naming every test it ran, in order, up to the one it died in.
+
+    An xdist hook: optional, so a run without xdist loads this conftest.
+    """
+    worker = report.node.gateway.id
+    folder, commit = _failure_run(report.node.config)
+    folder.mkdir(parents=True, exist_ok=True)
+    ran = _worker_tests.get(worker, [])
+    if not ran or ran[-1] != crashitem:
+        ran = [*ran, crashitem]
+    lines = [
+        f'worker {worker} died while running {crashitem}, commit {commit}',
+        f'the {len(ran)} tests it began, in order, the last the one it died in:',
+        '',
+        *ran,
+    ]
+    (folder / f'worker_{worker}_crashed.txt').write_text('\n'.join(lines), encoding='utf-8')
 
 
 @pytest.hookimpl(optionalhook=True)
