@@ -128,11 +128,11 @@ def main() -> None:
             wheel(False, FOCUS_MODIFIER)
             settled()
             z_down = at('Z')
-            zoom_before = live_view._zoom
+            zoom_before = live_view.zoom
             placed_before, width_before = len(placed), live_view.image_rect().width()
             wheel(True, Qt.KeyboardModifier.NoModifier)
             settled()
-            zoomed = live_view._zoom
+            zoomed = live_view.zoom
             placement = [len(placed) - placed_before, width_before, live_view.image_rect().width()]
             live_view.fit()
             x0, y0 = at('X'), at('Y')
@@ -146,7 +146,7 @@ def main() -> None:
                 'xy_after': [at('X'), at('Y')],
                 'records': recorded[records_before:],
                 'view': [live_view.width(), live_view.height()],
-                'image': list(live_view._image_wh),
+                'image': list(live_view.image_size),
             }
             coarse = FOCUS_MODIFIER | Qt.KeyboardModifier.ShiftModifier
             z_before_coarse = at('Z')
@@ -185,13 +185,22 @@ def main() -> None:
             ),
         )
         middle = QPointF(live_view.width() / 2, live_view.height() / 2)
-        steps = [[live_view.zoom, live_view._fraction_at(middle)]]
+
+        def fraction_at(point: QPointF) -> list[float]:
+            # Where the point falls on the image as drawn, from its top left.
+            drawn = live_view.image_rect()
+            return [
+                (point.x() - drawn.left()) / drawn.width(),
+                (point.y() - drawn.top()) / drawn.height(),
+            ]
+
+        steps = [[live_view.zoom, fraction_at(middle)]]
         for zoom_in in (True, True, False):
             live_view.zoom_step(zoom_in)
-            steps.append([live_view.zoom, live_view._fraction_at(middle)])
+            steps.append([live_view.zoom, fraction_at(middle)])
         for _step in range(5):
             live_view.zoom_step(False)
-        steps.append([live_view.zoom, live_view._fraction_at(middle)])
+        steps.append([live_view.zoom, fraction_at(middle)])
         report['zoom_steps'] = steps
         live_view.fit()
         # A trackpad swipe: one notch's angle sent in eight parts, each its own event.
