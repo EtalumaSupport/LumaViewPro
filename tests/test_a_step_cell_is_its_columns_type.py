@@ -139,7 +139,7 @@ def test_a_protocol_built_from_a_mistyped_frame_is_refused(column, value):
     with pytest.raises(ProtocolFormatError) as refused:
         _build_protocol([_make_step(), {**_make_step(name='A2_BF', well='A2'), column: value}])
 
-    assert 'step 2' in str(refused.value)
+    assert 'Step 2' in str(refused.value)
     assert column in str(refused.value)
 
 
@@ -156,7 +156,7 @@ def test_a_frame_refusal_shows_the_cell_as_the_frame_holds_it():
         )
 
     assert str(refused.value) == (
-        'step 2 (A2_BF) has Illumination np.float64(inf), which is not a number.'
+        'Step 2 (A2_BF) has Illumination np.float64(inf), which is not a number.'
     )
 
 
@@ -170,7 +170,7 @@ def test_a_refused_cell_names_its_step_by_position_not_by_the_frames_index():
     with pytest.raises(ProtocolFormatError) as refused:
         _build_protocol(frame)
 
-    assert str(refused.value).startswith("step 2 (A2_BF) has Exposure 'ten'"), refused.value
+    assert str(refused.value).startswith("Step 2 (A2_BF) has Exposure 'ten'"), refused.value
 
 
 WRITES = {

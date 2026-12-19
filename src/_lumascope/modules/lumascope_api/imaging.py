@@ -1675,7 +1675,7 @@ class ImagingAPI:
             + settle_s
         )
         # Each time in range, a long sum can still make a wait no host holds.
-        refuse_unless_wait_s(wait_s, 'the wait for the capture and every frame of its sum')
+        refuse_unless_wait_s(wait_s, 'The wait for the capture and every frame of its sum')
         return wait_s
 
     # A pixel at or above this fraction of full scale is saturated; how many
@@ -2214,7 +2214,7 @@ class ImagingAPI:
             timeout_s + new_capture_timeout_s + sum_delay_s
         )
         # Each time in range, a long sum can still make a wait no host holds.
-        refuse_unless_wait_s(wait_s, 'the wait for every frame of the sum')
+        refuse_unless_wait_s(wait_s, 'The wait for every frame of the sum')
         grabbed = self._camera._dispatch_camera(
             self._get_image_impl,
             'capture_image',
@@ -2794,7 +2794,7 @@ class ImagingAPI:
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
                 ``wait_s`` is not a wait every host can hold.
         """
-        refuse_unless_wait_s(wait_s, 'the wait for a measured delivered rate')
+        refuse_unless_wait_s(wait_s, 'The wait for a measured delivered rate')
         deadline = time.monotonic() + wait_s
         with self._delivered_rate_published:
             while True:

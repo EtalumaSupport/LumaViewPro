@@ -51,8 +51,7 @@ class TestAFileThatIsNotAProtocol:
         assert isinstance(refused.value, Refusal)
         assert refused.value.file == junk
         assert str(refused.value) == (
-            f"{junk} was not loaded: Invalid 'Version' value in protocol file: "
-            'must be a whole number'
+            f"{junk} was not loaded: its 'Version' value must be a whole number."
         )
 
     def test_it_is_logged_once_with_no_traceback_and_shown_in_its_words(self, junk, caplog):

@@ -5860,6 +5860,19 @@ def sentence_start(clause: str) -> str:
     return clause[:1].upper() + clause[1:]
 
 
+def sentence_end(words: str) -> str:
+    """*words* ending a sentence: a full stop added unless one already ends them.
+
+    Args:
+        words: A sentence, or the clause that ends one.
+
+    Returns:
+        str: e.g. 'it is not a text file.'; words ending in '.', '?' or '!'
+            unchanged.
+    """
+    return words if words.endswith(('.', '?', '!')) else f'{words}.'
+
+
 # The end of an unknown-position refusal whose caller names no next step:
 # "Home the scope, then try again." One default for the refusal and every
 # read that raises it.
@@ -6881,8 +6894,8 @@ class OperationWaitExpiredError(Quiet, TimeoutError):
 
     def __init__(self, operation, timeout_s: float):
         super().__init__(
-            f'the operation was still going when the wait ran out after {_figures(timeout_s)} s; '
-            "it goes on, held by this error's operation"
+            f'The operation was still going when the wait ran out after {_figures(timeout_s)} s; '
+            "it goes on, held by this error's operation."
         )
         self.operation = operation
         self.timeout_s = timeout_s

@@ -543,7 +543,7 @@ class StackBuilder(ProtocolPostProcessor):
                     # reinterpret (float into an integer) -- wrong data under
                     # a success status.
                     raise InputFramesUnusableError(
-                        f'hyperstack input frame {row["Filepath"]} is {image.dtype} but '
+                        f'Hyperstack input frame {row["Filepath"]} is {image.dtype} but '
                         f'this stack is {stack_dtype}: mixed pixel types cannot share one '
                         f'hyperstack. Re-capture the well at one bit depth or build each '
                         f'capture group separately.',

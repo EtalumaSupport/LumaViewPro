@@ -166,7 +166,7 @@ def test_a_malformed_file_is_still_refused(tmp_path):
     junk = tmp_path / 'junk.tsv'
     junk.write_text('this is not a protocol\n')
 
-    with pytest.raises(ProtocolFormatError, match='Not a valid LumaViewPro Protocol'):
+    with pytest.raises(ProtocolFormatError, match='it is not a valid LumaViewPro protocol'):
         protocol_from_file(
             file_path=junk,
         )

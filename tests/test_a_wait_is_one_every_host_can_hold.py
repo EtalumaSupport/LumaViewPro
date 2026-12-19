@@ -97,6 +97,10 @@ def test_a_capture_whose_sum_would_wait_past_the_range_is_refused(session):
     )
 
     assert (refused.reason, refused.limits) == ('out_of_range', Limits(*WAIT_S))
+    # A refusal read whole is a sentence: the computed wait's phrase opens it.
+    assert str(refused).startswith(
+        'The wait for the capture and every frame of its sum must be from 0 to '
+    ), refused
 
 
 def test_a_wait_is_said_in_figures():

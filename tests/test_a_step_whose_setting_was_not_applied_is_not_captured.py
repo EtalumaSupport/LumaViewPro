@@ -144,6 +144,8 @@ def test_three_steps_in_a_row_end_the_run_naming_the_last(tmp_path):
     assert 'The last: The camera rejected the exposure change to 2.5 ms.' in outcome.message, (
         outcome.message
     )
+    # One sentence: the last cause's clause ends it, with one full stop.
+    assert outcome.message.endswith('.') and not outcome.message.endswith('..'), outcome.message
     assert _images(tmp_path / 'runs') == []
 
 

@@ -27,7 +27,7 @@ def binning_size_str_to_int(text: str) -> int:
     """
 
     def refused() -> ArgumentRefusedError:
-        return ArgumentRefusedError('binning_size_invalid', argument='the binning size', value=text)
+        return ArgumentRefusedError('binning_size_invalid', argument='binning.size', value=text)
 
     if not isinstance(text, str):
         raise refused()

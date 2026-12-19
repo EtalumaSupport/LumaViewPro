@@ -31,6 +31,8 @@ from _lumascope.modules.exceptions import (
     Refusal,
     RefusalCause,
     SettingRefusedError,
+    sentence_end,
+    sentence_start,
 )
 from _lumascope.modules.notification_center import notifications
 
@@ -542,8 +544,14 @@ class ProtocolFormatError(Refusal, ProtocolError):
     and, for a file, name it, so the one report -- a warning in these words,
     one log line -- needs no log line of its own beside each check.
 
+    The message is a sentence a person reads whole: "<file> was not
+    loaded: <problem>." with a file, the problem alone, capitalized,
+    without one. ``problem`` is the clause alone, lowercase, for words
+    that put it after words of their own (a setting's refusal does).
+
     Attributes:
         reason: ``'protocol_invalid'``.
+        problem: What is wrong, as a clause.
         file: The file refused, or None for a protocol built in memory.
     """
 
@@ -551,7 +559,9 @@ class ProtocolFormatError(Refusal, ProtocolError):
     title = 'Protocol Refused'
 
     def __init__(self, problem: str, file=None):
-        super().__init__(problem if file is None else f'{file} was not loaded: {problem}')
+        whole = sentence_start(problem) if file is None else f'{file} was not loaded: {problem}'
+        super().__init__(sentence_end(whole))
+        self.problem = problem
         self.file = file
 
 
@@ -606,7 +616,7 @@ class StepListChangedError(Quiet, ProtocolError):
 
     def __init__(self, index: int):
         super().__init__(
-            f'the step list changed after step {index + 1} was chosen; nothing was done.'
+            f'The step list changed after step {index + 1} was chosen; nothing was done.'
         )
         self.index = index
 
@@ -1433,7 +1443,7 @@ def _refuse_a_header_row_with_no_value(row: list[str], file_path: object) -> Non
     reader instead of saying which row is wrong.
     """
     if len(row) < 2:
-        raise ProtocolFormatError(f"The '{row[0]}' row has no value.", file=file_path)
+        raise ProtocolFormatError(f"the '{row[0]}' row has no value.", file=file_path)
 
 
 def schedule_from_units(
@@ -2738,7 +2748,7 @@ class Protocol:
             if missing:
                 named = ', '.join(repr(column) for column in missing)
                 raise ProtocolFormatError(
-                    f"The protocol's steps lack the columns {named}, which every step needs."
+                    f"the protocol's steps lack the columns {named}, which every step needs."
                 )
             if self._runnable:
                 df = self._typed_steps(df)
@@ -2796,7 +2806,7 @@ class Protocol:
         try:
             return _STEP_CELLS[column](value)
         except ValueError as e:
-            raise StepEditRefusedError(f'a step {column} of {value!r} {e}') from None
+            raise StepEditRefusedError(f'A step {column} of {value!r} {e}.') from None
 
     @staticmethod
     def _measured_z(value: object) -> float:
@@ -2811,7 +2821,7 @@ class Protocol:
         try:
             return _float_cell(value)
         except ValueError as e:
-            raise StepEditRefusedError(f'a step Z of {value!r} {e}') from None
+            raise StepEditRefusedError(f'A step Z of {value!r} {e}.') from None
 
     def steps(self) -> pd.DataFrame:
         """A copy of the steps frame.
@@ -3344,7 +3354,7 @@ class Protocol:
             and channel != steps.at[step_index, 'channel']
         ):
             raise StepEditRefusedError(
-                f'step {step_index + 1} is a slice of a z-stack of {steps.at[step_index, "channel"]}, '
+                f'Step {step_index + 1} is a slice of a z-stack of {steps.at[step_index, "channel"]}, '
                 f'so it cannot become {channel}. Change the channel of the step before it is '
                 'stacked, then stack it again.'
             )
@@ -3421,11 +3431,11 @@ class Protocol:
 
         def _validate_inputs():
             if (before_step_index is None) and (after_step_index is None):
-                raise StepEditRefusedError('Must specify after_step_index or before_step_index')
+                raise StepEditRefusedError('Must specify after_step_index or before_step_index.')
 
             if (before_step_index is not None) and (after_step_index is not None):
                 raise StepEditRefusedError(
-                    'Must specify only after_step_index or before_step_index, not both'
+                    'Must specify only after_step_index or before_step_index, not both.'
                 )
 
             if before_step_index is not None:
@@ -4180,7 +4190,7 @@ class Protocol:
         validation_errors = protocol.validate_steps(objective_helper.objectives)
         if validation_errors:
             raise ProtocolFormatError(
-                f'Protocol has {len(validation_errors)} validation error(s): {validation_errors[0]}'
+                f'the protocol has {len(validation_errors)} validation error(s): {validation_errors[0]}'
             )
 
         return protocol
@@ -4456,22 +4466,22 @@ class Protocol:
                 verify = next(csvreader)
             except StopIteration:
                 raise ProtocolFormatError(
-                    'Protocol file is empty or invalid.', file=file_path
+                    'the protocol file is empty or invalid.', file=file_path
                 ) from None
 
             if not (verify[0] == cls.PROTOCOL_FILE_HEADER):
-                raise ProtocolFormatError('Not a valid LumaViewPro Protocol', file=file_path)
+                raise ProtocolFormatError('it is not a valid LumaViewPro protocol.', file=file_path)
 
             try:
                 version_row = next(csvreader)
             except StopIteration:
                 raise ProtocolFormatError(
-                    'Protocol file is missing version information.', file=file_path
+                    'the protocol file is missing version information.', file=file_path
                 ) from None
 
             if version_row[0] != 'Version':
                 raise ProtocolFormatError(
-                    "Protocol format is missing 'Version' row.", file=file_path
+                    "the protocol format is missing its 'Version' row.", file=file_path
                 )
             _refuse_a_header_row_with_no_value(version_row, file_path)
 
@@ -4479,7 +4489,7 @@ class Protocol:
                 config['version'] = int(version_row[1])
             except ValueError as ve:
                 raise ProtocolFormatError(
-                    "Invalid 'Version' value in protocol file: must be a whole number",
+                    "its 'Version' value must be a whole number",
                     file=file_path,
                 ) from ve
 
@@ -4509,7 +4519,7 @@ class Protocol:
                 period_row = next(csvreader)
                 if period_row[0] != 'Period':
                     raise ProtocolFormatError(
-                        "Missing 'Period' row in protocol file", file=file_path
+                        "missing 'Period' row in protocol file", file=file_path
                     )
                 _refuse_a_header_row_with_no_value(period_row, file_path)
 
@@ -4523,7 +4533,7 @@ class Protocol:
 
             except StopIteration:
                 raise ProtocolFormatError(
-                    "Missing 'Period' row in protocol file", file=file_path
+                    "missing 'Period' row in protocol file", file=file_path
                 ) from None
 
             except ProtocolFormatError as pfe:
@@ -4534,7 +4544,7 @@ class Protocol:
                 duration = next(csvreader)
                 if duration[0] != 'Duration':
                     raise ProtocolFormatError(
-                        "Missing 'Duration' row in protocol file", file=file_path
+                        "missing 'Duration' row in protocol file", file=file_path
                     )
                 _refuse_a_header_row_with_no_value(duration, file_path)
 
@@ -4548,7 +4558,7 @@ class Protocol:
 
             except StopIteration:
                 raise ProtocolFormatError(
-                    "Missing 'Duration' row in protocol file", file=file_path
+                    "missing 'Duration' row in protocol file", file=file_path
                 ) from None
 
             except ProtocolFormatError as pfe:
@@ -4558,9 +4568,7 @@ class Protocol:
             try:
                 labware = next(csvreader)
                 if labware[0] != 'Labware':
-                    raise ProtocolFormatError(
-                        "Invalid 'Labware' row in protocol file", file=file_path
-                    )
+                    raise ProtocolFormatError("its 'Labware' row is not valid", file=file_path)
                 _refuse_a_header_row_with_no_value(labware, file_path)
 
                 # Stored in the catalogue's spelling whatever the file carried:
@@ -4580,7 +4588,7 @@ class Protocol:
 
             except StopIteration:
                 raise ProtocolFormatError(
-                    "Missing 'Labware' row in protocol file", file=file_path
+                    "missing 'Labware' row in protocol file", file=file_path
                 ) from None
 
             except ProtocolFormatError as pfe:
@@ -4599,7 +4607,9 @@ class Protocol:
                 else:
                     config['file_name_prefix'] = ''
             except StopIteration:
-                raise ProtocolFormatError('Protocol file is incomplete.', file=file_path) from None
+                raise ProtocolFormatError(
+                    'the protocol file is incomplete.', file=file_path
+                ) from None
 
             # Search for "Steps" to indicate start of steps. Along the way,
             # optionally capture a v6 'Layer Settings' block -- a header row
@@ -4654,7 +4664,7 @@ class Protocol:
                                 block_rows[channel_name] = row_dict
                 except StopIteration:
                     raise ProtocolFormatError(
-                        "Missing 'Steps' section in protocol file", file=file_path
+                        "missing 'Steps' section in protocol file", file=file_path
                     ) from None
                 # The writer never writes a block with no rows; one that has none
                 # would turn every channel off at a restore.
@@ -4691,7 +4701,7 @@ class Protocol:
         missing = required_columns - actual_cols
         if missing:
             raise ProtocolFormatError(
-                f'Protocol missing required columns: {missing}', file=file_path
+                f'the protocol is missing required columns: {missing}', file=file_path
             )
 
         # The file names the channel column 'Color', the oldest files
@@ -4717,7 +4727,7 @@ class Protocol:
                         dtype=object,
                     ).infer_objects()
                 except ProtocolFormatError as e:
-                    raise ProtocolFormatError(str(e), file=file_path) from None
+                    raise ProtocolFormatError(e.problem, file=file_path) from None
 
         # A runnable protocol's Z-Slice is read with its other cells, and a
         # blank one refuses the file (no shipped writer left one blank). The
@@ -4892,7 +4902,7 @@ class Protocol:
                 runnable=runnable,
             )
         except ProtocolFormatError as e:
-            raise ProtocolFormatError(str(e), file=file_path) from None
+            raise ProtocolFormatError(e.problem, file=file_path) from None
 
         # Name is a derived rendering of the structured columns; re-render it
         # so a stale or hand-edited Name cannot disagree with the fields it
@@ -4911,7 +4921,7 @@ class Protocol:
                     name: _channel_settings(row) for name, row in block_rows.items()
                 }
             except ProtocolFormatError as e:
-                raise ProtocolFormatError(str(e), file=file_path) from None
+                raise ProtocolFormatError(e.problem, file=file_path) from None
 
         # Warn -- do not reject -- when steps would render the same capture
         # filename (#636's harm class). The file must stay loadable so the

@@ -55,7 +55,11 @@ from _lumascope.modules.lumascope_api._constants import (
     refuse_inverted_gain_range,
     refuse_pwm_fan_pct,
 )
-from _lumascope.modules.protocol import ProtocolScheduleRefusedError, schedule_from_units
+from _lumascope.modules.protocol import (
+    ProtocolFormatError,
+    ProtocolScheduleRefusedError,
+    schedule_from_units,
+)
 from _lumascope.modules.zstack_config import ZStackReference
 from _lumascope.modules.python_values import python_values
 from _lumascope.modules.tiling_config import (
@@ -635,7 +639,10 @@ def _judged(
         judge(value)
     except refused as e:
         reason = 'wrong_kind' if getattr(e, 'reason', None) == 'wrong_kind' else 'out_of_range'
-        raise SettingRefusedError(reason, path, str(e), limits=limits, takes=takes) from e
+        # A protocol's refusal is a sentence of its own; its clause follows
+        # this one's colon.
+        detail = e.problem if isinstance(e, ProtocolFormatError) else str(e)
+        raise SettingRefusedError(reason, path, detail, limits=limits, takes=takes) from e
 
 
 def _or_none(rule: typing.Callable[[str, typing.Any], None], path: str, value: object) -> None:

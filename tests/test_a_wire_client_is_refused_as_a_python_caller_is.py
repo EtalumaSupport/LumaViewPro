@@ -219,8 +219,8 @@ def test_a_quiet_outcome_answers_by_its_cause_and_says_it_is_quiet(client, sessi
     assert (body['kind'], body['reason'], body['detail']) == (
         'quiet',
         'still_running',
-        'the operation was still going when the wait ran out after 5 s; '
-        "it goes on, held by this error's operation",
+        'The operation was still going when the wait ran out after 5 s; '
+        "it goes on, held by this error's operation.",
     )
 
 

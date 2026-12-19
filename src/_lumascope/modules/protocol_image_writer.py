@@ -37,6 +37,7 @@ from _lumascope.modules.exceptions import (
     RunFailedError,
     RunFilesNotWrittenError,
     RunWriteRefusedError,
+    sentence_end,
 )
 from _lumascope.modules.image_mode import RecordingFormat
 from _lumascope.modules.image_save import save_image
@@ -1309,7 +1310,7 @@ class ProtocolImageWriter:
                     RunStatus.FAILED,
                     'steps_failed',
                     f'{failed} steps in a row failed '
-                    f'({"; ".join(self._failed_in_a_row)}). The last: {message}',
+                    f'({"; ".join(self._failed_in_a_row)}). The last: {sentence_end(message)}',
                 ),
                 'Protocol',
             )

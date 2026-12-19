@@ -17933,9 +17933,15 @@ and the answer is to fix or choose another. The words say what is wrong
 and, for a file, name it, so the one report -- a warning in these words,
 one log line -- needs no log line of its own beside each check.
 
+The message is a sentence a person reads whole: "&lt;file> was not
+loaded: &lt;problem>." with a file, the problem alone, capitalized,
+without one. `problem` is the clause alone, lowercase, for words
+that put it after words of their own (a setting's refusal does).
+
 **Attributes**
 
 - `reason`: `'protocol_invalid'`.
+- `problem`: What is wrong, as a clause.
 - `file`: The file refused, or None for a protocol built in memory.
 
 Reason `protocol_invalid`: cause request, REST 422.

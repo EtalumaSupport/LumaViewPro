@@ -417,8 +417,8 @@ class ChannelIdentity:
         if not self.channels:
             raise ConfigurationDefectError(
                 'channels_unresolved',
-                f"this scope's channels could not be resolved (model {self.model}), "
-                f'so {consequence}',
+                f"This scope's channels could not be resolved (model {self.model}), "
+                f'so {consequence}.',
             )
 
     def unit_key(self, name: str) -> str:
