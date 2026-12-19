@@ -10,10 +10,7 @@ runs the panel in the real window on the native platform.
 """
 
 import json
-import os
 import pathlib
-import subprocess
-import sys
 
 import pytest
 
@@ -24,20 +21,11 @@ pytestmark = pytest.mark.slow
 
 
 def _drive(installation) -> dict:
-    environment = dict(os.environ)
-    environment.pop('PYTHONPATH', None)
-    done = subprocess.run(
-        [
-            sys.executable,
-            str(installation.root / 'qt' / 'tests' / 'post_processing_drive.py'),
-            str(installation.root),
-            str(installation.root / 'panel.png'),
-        ],
-        cwd=installation.root,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=400,
+    done = installation.run_drive(
+        'post_processing_drive',
+        str(installation.root),
+        str(installation.root / 'panel.png'),
+        timeout_s=400,
     )
     assert done.returncode == 0, done.stderr[-4000:]
     return json.loads(done.stdout.strip().splitlines()[-1])

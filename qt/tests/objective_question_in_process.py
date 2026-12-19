@@ -6,7 +6,7 @@ light path assigned and every other slot empty, so nothing is owed until a
 check makes it owed. The asker is told by ``add_objective_question_listener``;
 a box is answered by its own buttons. The module enters an installation at
 import, so it runs in a pytest process of its own, started by
-``test_objective_question``.
+``test_in_process_checks``.
 """
 
 import qt.testing as testing  # before the API's first import, so its logs go to the installation
@@ -15,32 +15,28 @@ _INSTALLATION = testing.make_installation(microscope='LS850T', prefix='lvp_qt_ob
 testing.enter(_INSTALLATION)
 
 import contextlib  # noqa: E402
+import dataclasses  # noqa: E402
 import threading  # noqa: E402
 
 import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QPushButton  # noqa: E402
 
 from qt import modality  # noqa: E402
-from qt.dispatch import install_ui_dispatcher  # noqa: E402
-from qt.tests.in_process import pump_until  # noqa: E402
+from qt.tests.in_process import (  # noqa: E402
+    box_window,
+    drain_redraws,
+    panel_context,
+    pump_until,
+    started_session,
+)
 
 
 @pytest.fixture(scope='module')
 def started():
-    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
-    from _lumascope.modules.scope_session import ScopeSession
-
-    try:
-        with testing.isolated_session(_INSTALLATION) as session:
-            install_ui_dispatcher()
-            try:
-                yield app, session
-            finally:
-                ScopeSession.set_ui_dispatcher(None)
-    finally:
-        _INSTALLATION.remove()
+    with started_session(_INSTALLATION) as started:
+        yield started
 
 
 def _nothing_owed(session) -> None:
@@ -59,7 +55,6 @@ class _Window:
 
     def __init__(self, app, session) -> None:
         from qt.objective_question import ObjectiveAsker
-        from qt.tests.in_process import box_window
 
         self.asker = ObjectiveAsker(session, box_window())
         self.settled: list[bool] = []
@@ -128,7 +123,6 @@ def _an_empty_slot(session) -> int:
 def test_a_question_told_before_the_start_ends_waits_for_it(started):
     app, session = started
     from qt.objective_question import ObjectiveAsker
-    from qt.tests.in_process import box_window
 
     _nothing_owed(session)
     waiting = ObjectiveAsker(session, box_window())
@@ -264,25 +258,9 @@ def test_none_told_while_the_box_is_open_closes_it_and_settles(started, window, 
 
 
 def _motion_panel(session, asker):
-    from qt.dispatch import QtScheduler
-    from _lumascope.rest.served import ServedBeside
-    from qt.panels import PanelContext
     from qt.panels.motion import MotionPanel
-    from qt.panels.motion_stage_map import StageMap
-    from qt.tests.in_process import LiveViewStandIn
 
-    return MotionPanel(
-        PanelContext(
-            session=session,
-            live_view=LiveViewStandIn(),
-            scheduler=QtScheduler(),
-            objective=asker,
-            stage_map=StageMap(session, protocol=lambda: None),
-            open_channel_panel=lambda: None,
-            protocol_editor=lambda: None,
-            rest=ServedBeside(lambda session: session.shutdown()),
-        )
-    )
+    return MotionPanel(dataclasses.replace(panel_context(session), objective=asker))
 
 
 def test_reset_turret_objective_is_followed_by_the_box_and_cancel_keeps_the_slot_empty(
@@ -299,6 +277,7 @@ def test_reset_turret_objective_is_followed_by_the_box_and_cancel_keeps_the_slot
         assert session.turret_objectives[slot] is None
     finally:
         panel.close_panel()
+        drain_redraws(app)
 
 
 def test_assign_objective_on_a_turret_scope_asks_about_the_slot_in_the_light_path(started, window):
@@ -316,3 +295,4 @@ def test_assign_objective_on_a_turret_scope_asks_about_the_slot_in_the_light_pat
         _cancel(app, window.box)
     finally:
         panel.close_panel()
+        drain_redraws(app)

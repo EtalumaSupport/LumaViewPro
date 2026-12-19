@@ -9,7 +9,7 @@ during a recording changes nothing; Object Analysis stays live; once the
 recording ends, the panel and the editor are live again.
 
 The module enters an installation at import, so it runs in a pytest
-process of its own, started by ``test_controls_lock``.
+process of its own, started by ``test_in_process_checks``.
 """
 
 import qt.testing as testing  # before the API's first import, so its logs go to the installation
@@ -22,27 +22,15 @@ import concurrent.futures  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QVBoxLayout, QWidget  # noqa: E402
 
-from qt.dispatch import install_ui_dispatcher  # noqa: E402
-from qt.tests.in_process import panel_context, pump_until  # noqa: E402
+from qt.tests.in_process import drain_redraws, panel_context, pump_until, started_session  # noqa: E402
 
 
 @pytest.fixture(scope='module')
 def session():
-    installation = _INSTALLATION
-    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
-    from _lumascope.modules.scope_session import ScopeSession
-
-    try:
-        with testing.isolated_session(installation) as session:
-            install_ui_dispatcher()
-            try:
-                yield app, session
-            finally:
-                ScopeSession.set_ui_dispatcher(None)
-    finally:
-        installation.remove()
+    with started_session(_INSTALLATION) as started:
+        yield started
 
 
 def _press(app, root, widget, inside: QPoint | None = None) -> None:
@@ -108,6 +96,7 @@ def test_a_recording_locks_the_channel_panel_and_the_protocol_editor_and_not_obj
         # Each panel stops hearing the session before its widgets go.
         for panel in (channels, protocol, counting):
             panel.close_panel()
+        drain_redraws(app)
         root.close()
 
 
@@ -118,7 +107,7 @@ def test_a_control_session_held_is_recorded_on_each_run_button(session, monkeypa
     button is drawn held, its words unchanged; Kivy's record names the
     change, and so must Qt's.
     """
-    _app, session = session
+    app, session = session
     from _lumascope.modules import gui_logger
     from qt.panels.protocol import ProtocolPanel
 
@@ -144,3 +133,4 @@ def test_a_control_session_held_is_recorded_on_each_run_button(session, monkeypa
         assert freed[-1] == 'Run One Scan held=False'
     finally:
         protocol.close_panel()
+        drain_redraws(app)

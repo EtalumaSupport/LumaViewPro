@@ -12,13 +12,10 @@ objective, which the turret scope only has once a slot is assigned.
 from __future__ import annotations
 
 import functools
-import json
-import subprocess
-import sys
 
 import pytest
 
-from qt.testing import REPO, make_installation
+from qt.testing import REPO, drive_report, make_installation
 
 # Each microscope's tests run on one worker, so its one cached drive is built once a run, not once
 # on every worker that draws one of its tests (`--dist loadgroup`, in the pytest addopts).
@@ -32,25 +29,10 @@ def _drive(microscope: str) -> tuple[dict, str]:
     installation = make_installation(microscope=microscope, prefix='lvp_qt_motion_test_')
     try:
         shot = _SHOTS / f'motion_panel_{microscope.lower()}.png'
-        done = subprocess.run(
-            [
-                sys.executable,
-                '-m',
-                'qt.tests.motion_panel_drive',
-                str(installation.root),
-                str(shot),
-            ],
-            cwd=installation.root,
-            capture_output=True,
-            text=True,
-            timeout=400,
+        done = installation.run_drive(
+            'motion_panel_drive', str(installation.root), str(shot), timeout_s=400
         )
-        line = next(
-            (row for row in done.stdout.splitlines() if row.startswith('MOTION_PANEL_REPORT ')),
-            None,
-        )
-        assert done.returncode == 0 and line is not None, done.stdout[-3000:] + done.stderr[-3000:]
-        return json.loads(line.removeprefix('MOTION_PANEL_REPORT ')), installation.errors_log()
+        return drive_report(done, 'MOTION_PANEL_REPORT '), installation.errors_log()
     finally:
         installation.remove()
 

@@ -12,14 +12,9 @@ own, from an installation of its own, in a native window: the GL live view
 does not paint offscreen.
 """
 
-import json
-import os
-import subprocess
-import sys
-
 import pytest
 
-from qt.testing import make_installation
+from qt.testing import drive_report, make_installation
 
 pytestmark = [pytest.mark.slow, pytest.mark.native_windows]
 
@@ -34,19 +29,8 @@ RING_SPACING_PX = 600 / 8
 def report() -> dict:
     installation = make_installation(prefix='lvp_qt_live_crosshairs_')
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.live_view_crosshairs_drive', str(installation.root)],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=600,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        line = next(line for line in done.stdout.splitlines() if line.startswith(REPORT_MARK))
-        return json.loads(line[len(REPORT_MARK) :])
+        done = installation.run_drive('live_view_crosshairs_drive', str(installation.root))
+        return drive_report(done, REPORT_MARK)
     finally:
         installation.remove()
 

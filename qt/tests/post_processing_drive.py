@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Drive the Post-processing panel over a simulated z-stack, in an installation of its own; print what it showed.
 
-Run as ``python qt/tests/post_processing_drive.py <installation root> <screenshot.png>``
+Run as ``python -m qt.tests.post_processing_drive <installation root> <screenshot.png>``
 from the installation's folder (``test_post_processing_panel.py`` does). It
 brings a simulated session up in this process, saves a five-slice z-stack on
 brightfield, builds the panel on the offscreen platform, and presses its

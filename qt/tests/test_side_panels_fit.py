@@ -6,14 +6,9 @@ simulator, with the platform's own style and fonts, since a page's width is
 the style's buttons, spacing and font; so it opens windows on the screen.
 """
 
-import json
-import os
-import subprocess
-import sys
-
 import pytest
 
-from qt.testing import make_installation
+from qt.testing import drive_report, make_installation
 
 pytestmark = [pytest.mark.slow, pytest.mark.native_windows]
 
@@ -22,20 +17,8 @@ def test_every_side_panel_page_fits_the_panels_width():
     """Each left section, each Post Processing tool and each channel's drawer: no page is wider than its room."""
     installation = make_installation(prefix='lvp_qt_width_test_')
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.side_panel_width_drive'],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'SIDE_PANEL_WIDTH_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        report = json.loads(line[len(mark) :])
+        done = installation.run_drive('side_panel_width_drive', timeout_s=300)
+        report = drive_report(done, 'SIDE_PANEL_WIDTH_REPORT ')
     finally:
         installation.remove()
     assert report['exit'] == 0 and 'raised' not in report, report

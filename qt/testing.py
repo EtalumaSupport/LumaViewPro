@@ -16,7 +16,9 @@ Two ways to use one:
 - ``Installation.run_host(...)`` runs the Qt window (``lumaviewpro_qt.py``)
   from the folder, in a process of its own, and returns when it exits; with
   ``--quit-after``, ``--screenshot``, ``--stats`` and ``--show-panel`` it is a
-  check that needs nobody at the screen.
+  check that needs nobody at the screen. ``Installation.run_drive(...)`` runs
+  a drive (``qt/tests/*_drive.py``) the same way, and ``drive_report`` reads
+  the line it reports on.
 - ``isolated_session(installation)`` brings a simulated session up in this
   process, for a check of what a panel asks the API, with no window. It must
   be the first import of the API in the process (``enter`` says why when it
@@ -100,6 +102,21 @@ def window_application(name: str, *, background: bool):
     return app
 
 
+def _environment(env: dict | None) -> dict:
+    """This process's environment with no ``PYTHONPATH``, so a child imports from its own folder; ``env`` set over it."""
+    environment = dict(os.environ)
+    environment.pop('PYTHONPATH', None)
+    environment.update(env or {})
+    return environment
+
+
+def drive_report(done: subprocess.CompletedProcess, mark: str) -> dict:
+    """The JSON a drive printed on the line starting ``mark``; fails, with the drive's output, when it did not exit 0 or print one."""
+    lines = [line for line in done.stdout.splitlines() if line.startswith(mark)]
+    assert done.returncode == 0 and lines, done.stdout[-3000:] + done.stderr[-4000:]
+    return json.loads(lines[0][len(mark) :])
+
+
 def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
@@ -145,14 +162,35 @@ class Installation:
                 taking nobody's focus; False puts it in front, for a person
                 watching.
         """
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        if env:
-            environment.update(env)
         return subprocess.run(
             [sys.executable, str(self.root / 'lumaviewpro_qt.py'), *_host_flags(flags, background)],
             cwd=self.root,
-            env=environment,
+            env=_environment(env),
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+        )
+
+    def run_drive(
+        self,
+        drive: str,
+        *args: str,
+        timeout_s: float = 600.0,
+        env: dict | None = None,
+    ) -> subprocess.CompletedProcess:
+        """Run the drive ``qt.tests.<drive>`` from this folder with ``args``; returns when it exits.
+
+        The interpreter is this one, its path the folder's alone, so the
+        drive imports the API from the installation. Its output is captured,
+        as text.
+
+        Args:
+            env: Variables set over this process's environment.
+        """
+        return subprocess.run(
+            [sys.executable, '-m', f'qt.tests.{drive}', *args],
+            cwd=self.root,
+            env=_environment(env),
             capture_output=True,
             text=True,
             timeout=timeout_s,

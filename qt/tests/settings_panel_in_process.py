@@ -9,7 +9,7 @@ the offscreen platform carries the event loop, and the live view is a
 stand-in that only records the crosshair.
 
 The module enters an installation at import, so it runs in a pytest process
-of its own, started by ``test_settings_panel``: collected beside a test
+of its own, started by ``test_in_process_checks``: collected beside a test
 that imports the API from the checkout, its import would be refused.
 """
 
@@ -20,21 +20,29 @@ import qt.testing as testing  # before the API's first import, so its logs go to
 _INSTALLATION = testing.make_installation(prefix='lvp_qt_settings_')
 testing.enter(_INSTALLATION)
 
+import dataclasses  # noqa: E402
 import sys  # noqa: E402
-import time  # noqa: E402
 
 import pytest  # noqa: E402
 import shiboken6  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
 
-from _lumascope.modules.ui_queue import ui_backlog  # noqa: E402
-from qt.dispatch import QtScheduler, install_ui_dispatcher  # noqa: E402
+from qt.tests.in_process import (  # noqa: E402
+    LiveViewStandIn,
+    box_window,
+    drain_redraws,
+    panel_context,
+    pump_until,
+    started_session,
+)
 
 # Each test's windows, kept until its queued redraws have run (``_windows_outlive_their_redraws``).
 _WINDOWS: list[QMainWindow] = []
 
 
-class _LiveViewStandIn:
+class _LiveViewStandIn(LiveViewStandIn):
+    """A stand-in by design: the subject is the panel's request, and each crosshair it asks for is recorded."""
+
     def __init__(self) -> None:
         self.crosshairs: list[bool] = []
 
@@ -42,29 +50,16 @@ class _LiveViewStandIn:
         self.crosshairs.append(shown)
 
 
-def _pump_until(app, done, seconds: float = 20.0) -> None:
-    """Run the loop until ``done()`` is true; fail when it is not within ``seconds``."""
-    deadline = time.monotonic() + seconds
-    while not done():
-        assert time.monotonic() < deadline, 'condition not met in time'
-        app.processEvents()
-        time.sleep(0.01)
-
-
 @pytest.fixture(autouse=True)
 def _windows_outlive_their_redraws():
-    """Delete a test's windows only once the UI queue is empty.
+    """Delete a test's windows only once the UI queue is empty (``drain_redraws``).
 
-    A redraw a panel posted before its ``close_panel`` still runs, as in the
-    window, where the panels close before the session and the widgets are
-    deleted only after the loop returns (``QtHost.dispose``). Here the loop
-    runs on into the next test, so a window dropped at the test's end would
-    leave that redraw to run on deleted widgets, and its raise would hold back
-    the next panel's first redraw.
+    The loop runs on into the next test, where a redraw's raise on a deleted
+    widget would hold back the next panel's first redraw.
     """
     yield
     if _WINDOWS:
-        _pump_until(QApplication.instance(), lambda: ui_backlog() == 0)
+        drain_redraws(QApplication.instance())
         for window in _WINDOWS:
             shiboken6.delete(window)
         _WINDOWS.clear()
@@ -72,48 +67,16 @@ def _windows_outlive_their_redraws():
 
 @pytest.fixture(scope='module')
 def session():
-    installation = _INSTALLATION
-    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
-    from _lumascope.modules.scope_session import ScopeSession
-
-    try:
-        with testing.isolated_session(installation) as session:
-            install_ui_dispatcher()
-            try:
-                yield app, session
-            finally:
-                ScopeSession.set_ui_dispatcher(None)
-        # The refusal the test asks for is logged as a warning; nothing failed.
-        failed = [
-            line
-            for line in installation.errors_log().splitlines()
-            if '[ERROR]' in line or '[CRITICAL]' in line
-        ]
-        assert failed == []
-    finally:
-        installation.remove()
+    with started_session(_INSTALLATION) as started:
+        yield started
 
 
 def _panel(session, live_view):
     """The settings panel over ``session``, in a main window of its own, as its boxes open over its window."""
-    from _lumascope.rest.served import ServedBeside
-    from qt.panels import PanelContext
-    from qt.objective_question import ObjectiveAsker
-    from qt.tests.in_process import box_window
-    from qt.panels.motion_stage_map import StageMap
     from qt.panels.settings import MicroscopeSettingsPanel
 
     panel = MicroscopeSettingsPanel(
-        PanelContext(
-            session=session,
-            live_view=live_view,
-            scheduler=QtScheduler(),
-            objective=ObjectiveAsker(session, box_window()),
-            stage_map=StageMap(session, protocol=lambda: None),
-            open_channel_panel=lambda: None,
-            protocol_editor=lambda: None,
-            rest=ServedBeside(lambda session: session.shutdown()),
-        )
+        dataclasses.replace(panel_context(session), live_view=live_view)
     )
     window = QMainWindow()
     window.setCentralWidget(panel)
@@ -133,7 +96,7 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
     live_view = _LiveViewStandIn()
     panel, window = _panel(session, live_view)
     try:
-        _pump_until(app, lambda: panel._frame_width.text() != '')
+        pump_until(app, lambda: panel._frame_width.text() != '')
         assert panel._frame_width.text() == str(session.scope.camera.frame_size.width)
         assert panel._model.text().startswith(session.scope.channel_identity.model)
         assert (
@@ -144,16 +107,16 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
         # A format pick is stored, and the JPG quality row shows with JPG.
         live_format = panel._rows.widget(LIVE_IMAGE_FORMAT)
         live_format.activated.emit(live_format.findText('JPG'))
-        _pump_until(app, lambda: session.setting('image_output_format.live') == 'JPG')
-        _pump_until(app, lambda: panel._jpg_quality_row.isVisibleTo(panel))
+        pump_until(app, lambda: session.setting('image_output_format.live') == 'JPG')
+        pump_until(app, lambda: panel._jpg_quality_row.isVisibleTo(panel))
 
         # A binning pick goes to the camera; the boxes show the frame it gives.
         binned = panel._binning.findText('2x2')
         assert binned >= 0
         unbinned_width = session.scope.camera.frame_size.width
         panel._binning.activated.emit(binned)
-        _pump_until(app, lambda: session.scope.camera.binning == 2)
-        _pump_until(
+        pump_until(app, lambda: session.scope.camera.binning == 2)
+        pump_until(
             app, lambda: panel._frame_width.text() == str(session.scope.camera.frame_size.width)
         )
         assert session.scope.camera.frame_size.width < unbinned_width
@@ -162,8 +125,8 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
         panel._frame_width.setText('400')
         panel._frame_width.setModified(True)
         panel._frame_width.editingFinished.emit()
-        _pump_until(app, lambda: session.scope.camera.frame_size.width == 400)
-        _pump_until(app, lambda: panel._frame_width.text() == '400')
+        pump_until(app, lambda: session.scope.camera.frame_size.width == 400)
+        pump_until(app, lambda: panel._frame_width.text() == '400')
 
         # The crosshair is the live view's own preference, the click recorded once.
         from _lumascope.modules import gui_logger
@@ -182,27 +145,27 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
         # refused and reported, and the box goes back to the stored limit.
         panel.open_advanced_settings()
         dialog = panel._advanced
-        _pump_until(app, lambda: dialog._video_limit.text() != '')
+        pump_until(app, lambda: dialog._video_limit.text() != '')
         stored_limit = session.setting('video.max_duration_s')
         dialog._video_limit.setText('999999')
         dialog._video_limit.setModified(True)
         dialog._video_limit.editingFinished.emit()
-        _pump_until(app, lambda: any(n.kind == OutcomeKind.REFUSAL for n in outcomes))
+        pump_until(app, lambda: any(n.kind == OutcomeKind.REFUSAL for n in outcomes))
         assert session.setting('video.max_duration_s') == stored_limit
-        _pump_until(app, lambda: dialog._video_limit.text() == str(stored_limit))
+        pump_until(app, lambda: dialog._video_limit.text() == str(stored_limit))
 
         # A limit inside it is stored.
         dialog._video_limit.setText('120')
         dialog._video_limit.setModified(True)
         dialog._video_limit.editingFinished.emit()
-        _pump_until(app, lambda: session.setting('video.max_duration_s') == 120)
+        pump_until(app, lambda: session.setting('video.max_duration_s') == 120)
         dialog.close()
 
         # A client's control session grays the panel; its end frees it.
         session.take_control('a test client')
-        _pump_until(app, lambda: not panel._settings_box.isEnabled())
+        pump_until(app, lambda: not panel._settings_box.isEnabled())
         session.take_back_control()
-        _pump_until(app, lambda: panel._settings_box.isEnabled())
+        pump_until(app, lambda: panel._settings_box.isEnabled())
     finally:
         panel.close_panel()
         window.close()
@@ -246,7 +209,7 @@ def _end_the_applies(app, panel, release) -> None:
     held would otherwise leave its apply answering into the next test.
     """
     release.set()
-    _pump_until(app, lambda: not panel._frame_edits.busy)
+    pump_until(app, lambda: not panel._frame_edits.busy)
 
 
 def _frames_recorded(monkeypatch) -> list[tuple[int, int]]:
@@ -277,16 +240,16 @@ def test_a_width_then_a_height_typed_during_a_slow_reframe_is_the_frame_applied(
     asked, release = _held_reframes(camera, monkeypatch)
     panel, window = _panel(session, _LiveViewStandIn())
     try:
-        _pump_until(app, lambda: panel._frame_width.text() == str(camera.frame_size.width))
+        pump_until(app, lambda: panel._frame_width.text() == str(camera.frame_size.width))
         start_height = camera.frame_size.height
         recorded = _frames_recorded(monkeypatch)
         _commit_frame_box(app, panel._frame_width, '400')
-        _pump_until(app, lambda: len(asked) == 1)
+        pump_until(app, lambda: len(asked) == 1)
         panel.redraw()
         assert panel._frame_width.text() == '400'
         _commit_frame_box(app, panel._frame_height, '300')
         release.set()
-        _pump_until(app, lambda: bool(recorded))
+        pump_until(app, lambda: bool(recorded))
         assert recorded == [(400, 300)]
         assert asked == [(400, start_height), (400, 300)]
         assert (camera.frame_size.width, camera.frame_size.height) == (400, 300)
@@ -311,7 +274,7 @@ def test_a_box_emptied_during_a_slow_reframe_shows_and_records_the_cameras_side(
     asked, release = _held_reframes(camera, monkeypatch)
     panel, window = _panel(session, _LiveViewStandIn())
     try:
-        _pump_until(app, lambda: panel._frame_width.text() == str(camera.frame_size.width))
+        pump_until(app, lambda: panel._frame_width.text() == str(camera.frame_size.width))
         start_height = camera.frame_size.height
         recorded = _frames_recorded(monkeypatch)
         inputs: list[tuple[str, str]] = []
@@ -323,13 +286,13 @@ def test_a_box_emptied_during_a_slow_reframe_shows_and_records_the_cameras_side(
 
         monkeypatch.setattr(gui_logger, 'text_input', text_input)
         _commit_frame_box(app, panel._frame_width, '400')
-        _pump_until(app, lambda: len(asked) == 1)
+        pump_until(app, lambda: len(asked) == 1)
         _commit_frame_box(app, panel._frame_height, '')
         assert panel._frame_height.text() == str(start_height)
         assert inputs[-1] == ('FRAME_HEIGHT_APPLIED', str(start_height))
         assert panel._frame_width.text() == '400'
         release.set()
-        _pump_until(app, lambda: bool(recorded))
+        pump_until(app, lambda: bool(recorded))
         assert asked == [(400, start_height)]
     finally:
         _end_the_applies(app, panel, release)
@@ -348,13 +311,13 @@ def test_a_width_past_the_limit_then_a_height_is_clamped_and_told_once(session, 
     asked, release = _held_reframes(camera, monkeypatch)
     panel, window = _panel(session, _LiveViewStandIn())
     try:
-        _pump_until(app, lambda: panel._frame_width.text() == str(camera.frame_size.width))
+        pump_until(app, lambda: panel._frame_width.text() == str(camera.frame_size.width))
         recorded = _frames_recorded(monkeypatch)
         _commit_frame_box(app, panel._frame_width, '99998')
-        _pump_until(app, lambda: len(asked) == 1)
+        pump_until(app, lambda: len(asked) == 1)
         _commit_frame_box(app, panel._frame_height, '320')
         release.set()
-        _pump_until(app, lambda: bool(recorded))
+        pump_until(app, lambda: bool(recorded))
         clamped_width = camera.frame_size.width
         assert clamped_width < 99998
         assert recorded == [(clamped_width, 320)]
@@ -405,11 +368,11 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
     try:
         watch = PopupWatch()
         press_zip()
-        _pump_until(app, watch.sample, 120)
+        pump_until(app, watch.sample, 120)
         assert watch.title == 'Zipping Logs...' and watch.holds is True
         # Opened with no words, as Kivy's, then the zip's own.
         assert watch.words[0] == '' and len(watch.words) > 1
-        _pump_until(app, lambda: bool(boxes()), 30)
+        pump_until(app, lambda: bool(boxes()), 30)
         zips = sorted(tmp_path.glob('*.zip'))
         assert len(zips) == 1
         assert zips[0].name in boxes()[0].informativeText()
@@ -423,7 +386,7 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
         press_zip()
         open_popup().findChild(QPushButton).click()
         assert open_popup() is None
-        _pump_until(app, lambda: bool(boxes()), 120)
+        pump_until(app, lambda: bool(boxes()), 120)
         zips = sorted(tmp_path.glob('*.zip'))
         assert len(zips) == 1
         assert zips[0].name in boxes()[0].informativeText()
@@ -510,10 +473,10 @@ def test_each_field_keeps_its_own_width_and_a_slider_row_fills_its_row(session):
         window.resize(420, 1200)
         # As the window starts each panel: its first redraw lays out its rows.
         panel.started()
-        _pump_until(app, lambda: panel._frame_width.text() != '')
+        pump_until(app, lambda: panel._frame_width.text() != '')
         live_format = panel._rows.widget(LIVE_IMAGE_FORMAT)
         live_format.activated.emit(live_format.findText('JPG'))
-        _pump_until(app, lambda: panel._jpg_quality_row.isVisibleTo(panel))
+        pump_until(app, lambda: panel._jpg_quality_row.isVisibleTo(panel))
         app.processEvents()
 
         # A drop-down is no wider than its own hints ask: its words, or its
@@ -684,7 +647,7 @@ def test_advanced_settings_closed_by_escape_records_one_close(session, monkeypat
     try:
         panel.open_advanced_settings()
         dialog = panel._advanced
-        _pump_until(app, lambda: dialog.isVisible())
+        pump_until(app, lambda: dialog.isVisible())
 
         QTest.keyClick(dialog, Qt.Key.Key_Escape)
         app.processEvents()
@@ -763,13 +726,13 @@ def test_the_macos_application_menu_is_greyed_while_a_box_holds_and_settings_whi
         # The start waits on the encoder and the disk, off the UI thread as the Record button sends it.
         with concurrent.futures.ThreadPoolExecutor(1) as pool:
             pool.submit(recording.start).result(timeout=30)
-        _pump_until(app, lambda: not panel._advanced_button.isEnabled())
+        pump_until(app, lambda: not panel._advanced_button.isEnabled())
         assert not settings.isEnabled()
         assert about.isEnabled()
 
         with concurrent.futures.ThreadPoolExecutor(1) as pool:
             pool.submit(recording.stop).result(timeout=60)
-        _pump_until(app, lambda: panel._advanced_button.isEnabled(), 60)
+        pump_until(app, lambda: panel._advanced_button.isEnabled(), 60)
         assert settings.isEnabled()
 
         panel.close_panel()
@@ -796,7 +759,7 @@ def test_the_image_modes_name_the_depth_the_api_states_a_full_depth_mode_keeps(s
     panel, window = _panel(session, _LiveViewStandIn())
     try:
         # The panel's first redraw is queued: shown once the queue has run.
-        _pump_until(app, lambda: ui_backlog() == 0)
+        drain_redraws(app)
         shown = [panel._image_mode.itemText(i) for i in range(panel._image_mode.count())]
         assert shown[: len(available_modes())] == [
             '8-bit',

@@ -9,10 +9,11 @@ isolation under test as much as the window is. The window needs a display
 
 import concurrent.futures
 import json
+import sys
 
 import pytest
 
-from qt.testing import make_installation
+from qt.testing import drive_report, make_installation
 
 pytestmark = [pytest.mark.slow, pytest.mark.native_windows]
 
@@ -95,26 +96,10 @@ def test_a_take_back_that_raises_at_the_close_is_shown_and_the_window_still_clos
     still listens, so a refusal reaches the person as Kivy's does; the close
     then goes on and the window exits.
     """
-    import os
-    import subprocess
-    import sys
-
     installation = make_installation(prefix='lvp_qt_close_test_')
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.close_drive'],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'CLOSE_DRIVE_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        report = json.loads(line[len(mark) :])
+        done = installation.run_drive('close_drive', timeout_s=300)
+        report = drive_report(done, 'CLOSE_DRIVE_REPORT ')
         assert report['exit'] == 0
         (post,) = [p for p in report['posts'] if p['category'] == 'UI:CLOSE_TAKE_BACK_CONTROL']
         assert post['shown'] is True
@@ -166,28 +151,12 @@ def _plugins_read(*flags: str, mount_plugin: bool = False) -> dict:
     ``mount_plugin`` installs a plugin that registers a panel at the Kivy
     window's mount first.
     """
-    import os
-    import subprocess
-    import sys
-
     installation = make_installation(prefix='lvp_qt_plugins_test_')
     try:
         if mount_plugin:
             _install_the_mount_plugin(installation.root)
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.plugins_drive', *flags],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'PLUGINS_DRIVE_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        report = json.loads(line[len(mark) :])
+        done = installation.run_drive('plugins_drive', *flags, timeout_s=300)
+        report = drive_report(done, 'PLUGINS_DRIVE_REPORT ')
         assert report['exit'] == 0, report
         return report
     finally:
@@ -247,26 +216,10 @@ def test_the_closing_box_holds_the_window_until_the_close_ends():
     recorded as Kivy's (``CLOSE_PROGRESS``). The close then ends and the
     window exits.
     """
-    import os
-    import subprocess
-    import sys
-
     installation = make_installation(prefix='lvp_qt_close_box_test_')
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.close_box_drive'],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'CLOSE_BOX_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        report = json.loads(line[len(mark) :])
+        done = installation.run_drive('close_box_drive', timeout_s=300)
+        report = drive_report(done, 'CLOSE_BOX_REPORT ')
         assert 'raised' not in report, report
         assert report['box_shown'] is True
         assert report['holds'] is True
@@ -290,10 +243,6 @@ def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved
     or Cancel: for a protocol with no file, a Save whose Save As is
     cancelled stops it, and Don't Save closes.
     """
-    import os
-    import subprocess
-    import sys
-
     installation = make_installation(prefix='lvp_qt_close_q_test_')
     # No remembered protocol: the panel's has no file, so the close's Save is a Save As.
     settings_path = installation.root / 'data' / 'settings.json'
@@ -301,20 +250,8 @@ def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved
     settings['protocol']['filepath'] = ''
     settings_path.write_text(json.dumps(settings, indent=2))
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.close_question_drive'],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'CLOSE_QUESTION_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        report = json.loads(line[len(mark) :])
+        done = installation.run_drive('close_question_drive', timeout_s=300)
+        report = drive_report(done, 'CLOSE_QUESTION_REPORT ')
         assert 'raised' not in report, report['raised']
         # The drive's own premise: the interval is the window's focus widget, as a person's typing leaves it.
         assert report['focused'][0] is True
@@ -360,10 +297,6 @@ def test_a_turreted_start_with_the_slot_unknown_asks_nothing_and_opens_the_proto
     and opens the saved protocol, as Kivy's. The failed home is reported as
     itself, never again as an "Objective Unknown" notice.
     """
-    import os
-    import subprocess
-    import sys
-
     installation = make_installation(microscope='LS850T', prefix='lvp_qt_objective_start_')
     # Never confirmed on this install: with the slot unknown, the Session owes nothing yet.
     settings_path = installation.root / 'data' / 'settings.json'
@@ -371,20 +304,8 @@ def test_a_turreted_start_with_the_slot_unknown_asks_nothing_and_opens_the_proto
     settings['objective_confirmed'] = None
     settings_path.write_text(json.dumps(settings, indent=2))
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.objective_start_drive'],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'OBJECTIVE_START_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        report = json.loads(line[len(mark) :])
+        done = installation.run_drive('objective_start_drive', timeout_s=300)
+        report = drive_report(done, 'OBJECTIVE_START_REPORT ')
     finally:
         installation.remove()
     assert report['exit'] == 0, report
@@ -399,26 +320,10 @@ def test_the_window_opens_maximized_over_kivys_splash_with_its_icon_the_platform
     as the window is. No menus, as Kivy has none, except on macOS: Settings... and About in the
     application menu, where a Mac user looks for them.
     """
-    import os
-    import subprocess
-    import sys
-
     installation = make_installation(prefix='lvp_qt_chrome_test_')
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.window_chrome_drive'],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'WINDOW_CHROME_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        report = json.loads(line[len(mark) :])
+        done = installation.run_drive('window_chrome_drive', timeout_s=300)
+        report = drive_report(done, 'WINDOW_CHROME_REPORT ')
     finally:
         installation.remove()
     assert report == {
@@ -448,26 +353,10 @@ def test_the_window_opens_maximized_over_kivys_splash_with_its_icon_the_platform
 
 def test_the_window_is_laid_out_as_kivys_image_under_two_fold_tab_panels_and_the_camera_row():
     """The image fills the client area; Kivy's left sections in Kivy's order, the plate map in the open one; both tabs fold."""
-    import os
-    import subprocess
-    import sys
-
     installation = make_installation(prefix='lvp_qt_layout_test_')
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.window_layout_drive'],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'WINDOW_LAYOUT_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        report = json.loads(line[len(mark) :])
+        done = installation.run_drive('window_layout_drive', timeout_s=300)
+        report = drive_report(done, 'WINDOW_LAYOUT_REPORT ')
         interactions = (installation.log_dir / 'gui_interactions.log').read_text()
     finally:
         installation.remove()
@@ -518,26 +407,10 @@ def test_the_window_is_drawn_in_kivys_colours_whatever_the_platforms_theme():
     one too: under a section's stylesheet a palette set on the list was put
     back, and the list's words were black on the dark panel.
     """
-    import os
-    import subprocess
-    import sys
-
     installation = make_installation(prefix='lvp_qt_colours_test_')
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.window_colours_drive'],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'WINDOW_COLOURS_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        report = json.loads(line[len(mark) :])
+        done = installation.run_drive('window_colours_drive', timeout_s=300)
+        report = drive_report(done, 'WINDOW_COLOURS_REPORT ')
     finally:
         installation.remove()
     open_lists = report.pop('open_lists')
@@ -567,26 +440,10 @@ def test_the_window_is_drawn_in_kivys_colours_whatever_the_platforms_theme():
 
 def _run_start_fails_drive(*flags: str) -> dict:
     """Run ``qt.tests.start_fails_drive`` with ``flags`` in an installation of its own; its report."""
-    import os
-    import subprocess
-    import sys
-
     installation = make_installation(prefix='lvp_qt_start_fails_test_')
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.start_fails_drive', *flags],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'START_FAILS_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        return json.loads(line[len(mark) :])
+        done = installation.run_drive('start_fails_drive', *flags, timeout_s=300)
+        return drive_report(done, 'START_FAILS_REPORT ')
     finally:
         installation.remove()
 
@@ -620,26 +477,10 @@ def test_a_close_asked_during_bring_up_shows_bring_ups_step_in_the_closing_box()
     again at each step (``_closing_once_up``); the close ends once the
     scope is up.
     """
-    import os
-    import subprocess
-    import sys
-
     installation = make_installation(prefix='lvp_qt_close_during_bring_up_test_')
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.close_during_bring_up_drive'],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'CLOSE_DURING_BRING_UP_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        report = json.loads(line[len(mark) :])
+        done = installation.run_drive('close_during_bring_up_drive', timeout_s=300)
+        report = drive_report(done, 'CLOSE_DURING_BRING_UP_REPORT ')
     finally:
         installation.remove()
     waiting, after = report['step_while_waiting'], report['step_after_next_step']
@@ -650,26 +491,10 @@ def test_a_close_asked_during_bring_up_shows_bring_ups_step_in_the_closing_box()
 
 
 def _close_again(mode: str) -> dict:
-    import os
-    import subprocess
-    import sys
-
     installation = make_installation(prefix='lvp_qt_close_again_test_')
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.close_again_drive', mode],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'CLOSE_AGAIN_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        return json.loads(line[len(mark) :])
+        done = installation.run_drive('close_again_drive', mode, timeout_s=300)
+        return drive_report(done, 'CLOSE_AGAIN_REPORT ')
     finally:
         installation.remove()
 
@@ -698,26 +523,10 @@ def test_a_loop_that_ends_during_bring_up_stops_it_rather_than_waiting_it_out():
     next step instead of waiting for the scope, which a held bring-up would
     otherwise make it wait out.
     """
-    import os
-    import subprocess
-    import sys
-
     installation = make_installation(prefix='lvp_qt_quit_during_bring_up_test_')
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.quit_during_bring_up_drive'],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'QUIT_DURING_BRING_UP_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        report = json.loads(line[len(mark) :])
+        done = installation.run_drive('quit_during_bring_up_drive', timeout_s=300)
+        report = drive_report(done, 'QUIT_DURING_BRING_UP_REPORT ')
     finally:
         installation.remove()
     assert report == {
@@ -730,29 +539,13 @@ def test_a_loop_that_ends_during_bring_up_stops_it_rather_than_waiting_it_out():
 
 def _run_rest_beside_drive(installation, port: int) -> dict:
     """Turn REST on at ``port`` in ``installation``'s settings, run ``rest_beside_drive`` there and return its report."""
-    import os
-    import subprocess
-    import sys
-
     settings_path = installation.root / 'data' / 'settings.json'
     settings = json.loads(settings_path.read_text())
     settings['rest_api']['enabled'] = True
     settings['rest_api']['port'] = port
     settings_path.write_text(json.dumps(settings, indent=2))
-    environment = dict(os.environ)
-    environment.pop('PYTHONPATH', None)
-    done = subprocess.run(
-        [sys.executable, '-m', 'qt.tests.rest_beside_drive'],
-        cwd=installation.root,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
-    assert done.returncode == 0, done.stderr[-4000:]
-    mark = 'REST_BESIDE_REPORT '
-    line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-    return json.loads(line[len(mark) :])
+    done = installation.run_drive('rest_beside_drive', timeout_s=300)
+    return drive_report(done, 'REST_BESIDE_REPORT ')
 
 
 def test_with_rest_on_a_client_reaches_the_scope_beside_the_window_and_the_close_ends_the_server():

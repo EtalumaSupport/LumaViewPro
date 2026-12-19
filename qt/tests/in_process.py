@@ -1,13 +1,17 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""What an in-process Qt check shares: panels over a session with no window's live view, and the loop run until a condition holds.
+"""What an in-process Qt check shares: its started session, panels over it with no window's live view, and the loop run.
 
 Imports nothing from the API at import, so a check module may import it
-before it enters its installation (``qt.testing.enter``).
+before it enters its installation (``qt.testing.enter``). Each module that
+enters an installation at import runs in a pytest process of its own,
+started by ``test_in_process_checks``.
 """
 
 from __future__ import annotations
 
+import contextlib
 import time
+from collections.abc import Iterator
 
 
 class LiveViewStandIn:
@@ -68,6 +72,69 @@ def panel_context(session):
         protocol_editor=lambda: None,
         rest=ServedBeside(lambda session: session.shutdown()),
     )
+
+
+@contextlib.contextmanager
+def started_session(installation, *, faults_injected: bool = False) -> Iterator[tuple]:
+    """The application and a simulated session on ``installation``, its callbacks run on Qt's loop; the folder removed after.
+
+    The application is the one this process has, else an offscreen one; a
+    check whose subject is the native platform makes its own first
+    (``qt.testing.window_application``). On leaving, the session is shut down,
+    nothing it logged is at ERROR or CRITICAL (a refusal a check asks for is
+    a warning), and the installation is removed.
+
+    Args:
+        faults_injected: The check makes the API raise on purpose (a spy, a
+            stop that raises), and each raise is reported as an internal
+            fault, at ERROR; nothing logged is judged.
+    """
+    from PySide6.QtWidgets import QApplication
+
+    import qt.testing as testing
+    from qt.dispatch import install_ui_dispatcher
+
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    from _lumascope.modules.scope_session import ScopeSession
+
+    try:
+        with testing.isolated_session(installation) as session:
+            install_ui_dispatcher()
+            try:
+                yield app, session
+            finally:
+                ScopeSession.set_ui_dispatcher(None)
+        if not faults_injected:
+            failed = [
+                line
+                for line in installation.errors_log().splitlines()
+                if '[ERROR]' in line or '[CRITICAL]' in line
+            ]
+            assert not failed, '\n'.join(failed)
+    finally:
+        installation.remove()
+
+
+def pump_for(app, seconds: float) -> None:
+    """Run the loop for ``seconds``: for a check that something does not happen in that time."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+
+
+def drain_redraws(app) -> None:
+    """Run the loop until the UI queue is empty: before a check drops the widgets its closed panels drew.
+
+    A redraw a panel posted before its ``close_panel`` still runs, as in the
+    window, where the panels close before the session and the widgets are
+    deleted only after the loop returns (``QtHost.dispose``). A check's loop
+    runs on past its widgets, so one dropped first would leave that redraw to
+    run on deleted widgets.
+    """
+    from _lumascope.modules.ui_queue import ui_backlog
+
+    pump_until(app, lambda: ui_backlog() == 0)
 
 
 def pump_until(app, done, seconds: float = 20.0) -> None:

@@ -15,9 +15,6 @@ graphics driver.
 
 from __future__ import annotations
 
-import json
-import os
-import subprocess
 import sys
 
 import pytest
@@ -27,7 +24,7 @@ from PySide6.QtWidgets import QApplication
 import qt.host
 from qt.host import OpenGlNotAvailableError, drawing_gpu
 from qt.live_view import GL_VERSION_NEEDED
-from qt.testing import make_installation
+from qt.testing import drive_report, make_installation
 
 
 class _Functions:
@@ -92,21 +89,10 @@ def test_a_context_at_the_version_needed_names_the_gpu(monkeypatch):
 def test_the_launch_on_a_pc_with_no_opengl_shows_why_releases_the_lock_and_exits_1():
     installation = make_installation(prefix='lvp_qt_no_opengl_test_')
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        environment['QT_QPA_PLATFORM'] = 'offscreen'
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.no_opengl_drive'],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
+        done = installation.run_drive(
+            'no_opengl_drive', timeout_s=300, env={'QT_QPA_PLATFORM': 'offscreen'}
         )
-        assert done.returncode == 0, done.stderr[-4000:]
-        mark = 'NO_OPENGL_REPORT '
-        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
-        report = json.loads(line[len(mark) :])
+        report = drive_report(done, 'NO_OPENGL_REPORT ')
         assert report['exit'] == 1
         (box,) = report['boxes']
         assert box['heading'] == 'OpenGL Not Available'

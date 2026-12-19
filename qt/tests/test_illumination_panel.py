@@ -8,9 +8,6 @@ installation's and nothing here imports the API.
 """
 
 import json
-import os
-import subprocess
-import sys
 
 import pytest
 
@@ -26,22 +23,9 @@ def driven():
     """What each gesture did, and the errors log's error lines, from one driven panel."""
     installation = make_installation(prefix='lvp_qt_illumination_test_')
     result = installation.root / 'result.json'
-    environment = dict(os.environ)
-    environment.pop('PYTHONPATH', None)
     try:
-        done = subprocess.run(
-            [
-                sys.executable,
-                '-m',
-                'qt.tests.illumination_drive',
-                str(installation.root),
-                str(result),
-            ],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
+        done = installation.run_drive(
+            'illumination_drive', str(installation.root), str(result), timeout_s=300
         )
         assert done.returncode == 0, done.stderr[-4000:]
         errors = [

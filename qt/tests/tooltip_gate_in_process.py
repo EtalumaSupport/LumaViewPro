@@ -11,7 +11,7 @@ have, so it runs only with ``--native-windows``; this check runs in a plain
 run.
 
 The module enters an installation at import, so it runs in a pytest
-process of its own, started by ``test_tooltip_gate``.
+process of its own, started by ``test_in_process_checks``.
 """
 
 import qt.testing as testing  # before the API's first import, so its logs go to the installation
@@ -19,45 +19,39 @@ import qt.testing as testing  # before the API's first import, so its logs go to
 _INSTALLATION = testing.make_installation(prefix='lvp_qt_tooltip_gate_')
 testing.enter(_INSTALLATION)
 
-import time  # noqa: E402
-
 import pytest  # noqa: E402
 from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtGui import QHelpEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QToolTip, QWidget  # noqa: E402
 
-from qt.tests.in_process import panel_context  # noqa: E402
+from qt.tests.in_process import panel_context, pump_until, started_session  # noqa: E402
 
 
 @pytest.fixture(scope='module')
 def window():
     """The two panels in one shown window, the gate installed over the session; the hinted controls."""
-    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
     from qt.panels.capture import CapturePanel
     from qt.panels.illumination import IlluminationPanel
     from qt.tooltips import TooltipGate
 
-    try:
-        with testing.isolated_session(_INSTALLATION) as session:
-            gate = TooltipGate(session)
-            shown = QWidget()
-            row = QHBoxLayout(shown)
-            panels = [
-                IlluminationPanel(panel_context(session)),
-                CapturePanel(panel_context(session)),
-            ]
-            for panel in panels:
-                row.addWidget(panel)
-            shown.resize(1600, 900)
-            shown.show()
-            app.processEvents()
-            try:
-                yield app, session, shown
-            finally:
-                gate.release()
-                shown.close()
-    finally:
-        _INSTALLATION.remove()
+    with started_session(_INSTALLATION) as (app, session):
+        gate = TooltipGate(session)
+        shown = QWidget()
+        row = QHBoxLayout(shown)
+        panels = [
+            IlluminationPanel(panel_context(session)),
+            CapturePanel(panel_context(session)),
+        ]
+        for panel in panels:
+            row.addWidget(panel)
+        shown.resize(1600, 900)
+        shown.show()
+        app.processEvents()
+        try:
+            yield app, session, shown
+        finally:
+            gate.release()
+            shown.close()
 
 
 def _hinted(shown: QWidget) -> list[QWidget]:
@@ -69,11 +63,7 @@ def _hinted(shown: QWidget) -> list[QWidget]:
 def _hide(app) -> None:
     # Qt hides a shown hint on a timer of its own; the next ask waits it out.
     QToolTip.hideText()
-    deadline = time.monotonic() + 5.0
-    while QToolTip.isVisible():
-        assert time.monotonic() < deadline, f'the hint {QToolTip.text()!r} did not hide'
-        app.processEvents()
-        time.sleep(0.01)
+    pump_until(app, lambda: not QToolTip.isVisible(), 5.0)
 
 
 def _shown_hints(app, shown: QWidget) -> list[str]:

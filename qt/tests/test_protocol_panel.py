@@ -8,14 +8,9 @@ recorder, so what is pinned is what the session built, saved, ran and
 refused, and what the panel drew from it, never pixels on a screen.
 """
 
-import json
-import os
-import subprocess
-import sys
-
 import pytest
 
-from qt.testing import make_installation
+from qt.testing import drive_report, make_installation
 
 # The title a refused path is shown under, the refusal's type's.
 PATH_REFUSED_TITLE = 'Path Not Available'
@@ -26,25 +21,10 @@ REPORT_MARK = 'PROTOCOL_PANEL_REPORT '
 
 
 def _drive(installation) -> dict:
-    environment = dict(os.environ)
-    environment.pop('PYTHONPATH', None)
-    done = subprocess.run(
-        [
-            sys.executable,
-            '-m',
-            'qt.tests.protocol_panel_drive',
-            str(installation.root),
-            str(installation.root),
-        ],
-        cwd=installation.root,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=600,
+    done = installation.run_drive(
+        'protocol_panel_drive', str(installation.root), str(installation.root)
     )
-    assert done.returncode == 0, done.stderr[-4000:]
-    line = next(line for line in done.stdout.splitlines() if line.startswith(REPORT_MARK))
-    return json.loads(line[len(REPORT_MARK) :])
+    return drive_report(done, REPORT_MARK)
 
 
 def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():

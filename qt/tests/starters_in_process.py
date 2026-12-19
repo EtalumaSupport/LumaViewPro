@@ -13,7 +13,7 @@ which reach the window's input count; the ``QWidget`` overloads do not.
 The API members the starters call are spies that raise: a stand-in by
 design, since the subject is whether the panel sends the request, not the
 work the API would do. The module enters an installation at import,
-so it runs in a pytest process of its own, started by ``test_starters``.
+so it runs in a pytest process of its own, started by ``test_in_process_checks``.
 """
 
 import qt.testing as testing  # before the API's first import, so its logs go to the installation
@@ -26,27 +26,15 @@ import dataclasses  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QHBoxLayout, QWidget  # noqa: E402
 
-from qt.dispatch import install_ui_dispatcher  # noqa: E402
-from qt.tests.in_process import panel_context, pump_until  # noqa: E402
+from qt.tests.in_process import panel_context, pump_until, started_session  # noqa: E402
 
 
 @pytest.fixture(scope='module')
 def session():
-    installation = _INSTALLATION
-    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
-    from _lumascope.modules.scope_session import ScopeSession
-
-    try:
-        with testing.isolated_session(installation) as session:
-            install_ui_dispatcher()
-            try:
-                yield app, session
-            finally:
-                ScopeSession.set_ui_dispatcher(None)
-    finally:
-        installation.remove()
+    with started_session(_INSTALLATION, faults_injected=True) as started:
+        yield started
 
 
 class _Spied:

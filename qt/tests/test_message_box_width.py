@@ -23,6 +23,8 @@ import pathlib
 import subprocess
 import sys
 
+from qt.testing import drive_report
+
 CHECKOUT = pathlib.Path(__file__).resolve().parents[2]
 
 REPORT_MARK = 'MESSAGE_BOX_WIDTH_REPORT '
@@ -67,9 +69,7 @@ def _report(screen_width: int, tmp_path) -> dict:
         text=True,
         timeout=120,
     )
-    assert done.returncode == 0, done.stderr[-4000:]
-    line = next(line for line in done.stdout.splitlines() if line.startswith(REPORT_MARK))
-    return json.loads(line[len(REPORT_MARK) :])
+    return drive_report(done, REPORT_MARK)
 
 
 def test_a_message_box_is_a_share_of_its_window(tmp_path):

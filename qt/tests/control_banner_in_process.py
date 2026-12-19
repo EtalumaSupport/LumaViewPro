@@ -3,7 +3,7 @@
 
 The banner is built over a plain widget standing where the window's image
 is, offscreen. The module enters an installation at import, so it runs in a
-pytest process of its own, started by ``test_control_banner``.
+pytest process of its own, started by ``test_in_process_checks``.
 """
 
 import qt.testing as testing  # before the API's first import, so its logs go to the installation
@@ -12,26 +12,15 @@ _INSTALLATION = testing.make_installation(prefix='lvp_qt_banner_')
 testing.enter(_INSTALLATION)
 
 import pytest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QVBoxLayout, QWidget  # noqa: E402
 
-from qt.dispatch import install_ui_dispatcher  # noqa: E402
-from qt.tests.in_process import pump_until  # noqa: E402
+from qt.tests.in_process import pump_until, started_session  # noqa: E402
 
 
 @pytest.fixture(scope='module')
 def started():
-    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
-    from _lumascope.modules.scope_session import ScopeSession
-
-    try:
-        with testing.isolated_session(_INSTALLATION) as session:
-            install_ui_dispatcher()
-            try:
-                yield app, session
-            finally:
-                ScopeSession.set_ui_dispatcher(None)
-    finally:
-        _INSTALLATION.remove()
+    with started_session(_INSTALLATION) as started:
+        yield started
 
 
 def test_a_held_scope_shows_the_banner_over_the_image_top_center_and_take_back_ends_it(started):

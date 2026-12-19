@@ -8,15 +8,11 @@ recorder, so what is pinned is what the panel hands the live view and what
 the API saved and refused, never pixels on a screen.
 """
 
-import json
-import os
 import pathlib
-import subprocess
-import sys
 
 import pytest
 
-from qt.testing import make_installation
+from qt.testing import drive_report, make_installation
 
 pytestmark = pytest.mark.slow
 
@@ -24,25 +20,10 @@ REPORT_MARK = 'CAPTURE_PANEL_REPORT '
 
 
 def _drive(installation) -> dict:
-    environment = dict(os.environ)
-    environment.pop('PYTHONPATH', None)
-    done = subprocess.run(
-        [
-            sys.executable,
-            '-m',
-            'qt.tests.capture_panel_drive',
-            str(installation.root),
-            str(installation.root / 'capture_panel.png'),
-        ],
-        cwd=installation.root,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=600,
+    done = installation.run_drive(
+        'capture_panel_drive', str(installation.root), str(installation.root / 'capture_panel.png')
     )
-    assert done.returncode == 0, done.stderr[-4000:]
-    line = next(line for line in done.stdout.splitlines() if line.startswith(REPORT_MARK))
-    return json.loads(line[len(REPORT_MARK) :])
+    return drive_report(done, REPORT_MARK)
 
 
 def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_session():

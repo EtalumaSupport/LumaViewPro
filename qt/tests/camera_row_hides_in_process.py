@@ -10,7 +10,7 @@ a simulated session in a window of its own, offscreen, the mouse and keys
 sent to the window as the platform sends them.
 
 The module enters an installation at import, so it runs in a pytest process
-of its own, started by ``test_camera_row_hides``.
+of its own, started by ``test_in_process_checks``.
 """
 
 import qt.testing as testing  # before the API's first import, so its logs go to the installation
@@ -19,16 +19,21 @@ _INSTALLATION = testing.make_installation(prefix='lvp_qt_camera_row_hides_')
 testing.enter(_INSTALLATION)
 
 import dataclasses  # noqa: E402
-import time  # noqa: E402
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QAbstractButton, QApplication, QMainWindow, QWidget  # noqa: E402
+from PySide6.QtWidgets import QAbstractButton, QMainWindow, QWidget  # noqa: E402
 
 import qt.panels.capture as capture  # noqa: E402
-from qt.dispatch import install_ui_dispatcher  # noqa: E402
-from qt.tests.in_process import LiveViewStandIn, panel_context, pump_until  # noqa: E402
+from qt.tests.in_process import (  # noqa: E402
+    LiveViewStandIn,
+    drain_redraws,
+    panel_context,
+    pump_for,
+    pump_until,
+    started_session,
+)
 
 # Short, so a hide is seen without waiting Kivy's 3 s; the panel reads it as it is built.
 IDLE_S = 0.15
@@ -46,40 +51,33 @@ class _CountingLiveView(LiveViewStandIn):
 
 @pytest.fixture(scope='module')
 def row():
-    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
-    from _lumascope.modules.scope_session import ScopeSession
-
-    try:
-        with testing.isolated_session(_INSTALLATION) as session:
-            install_ui_dispatcher()
-            capture.ROW_IDLE_S = IDLE_S
-            live_view = _CountingLiveView()
-            context = dataclasses.replace(panel_context(session), live_view=live_view)
-            window = QMainWindow()
-            canvas = QWidget()
-            window.setCentralWidget(canvas)
-            window.resize(1000, 700)
-            panel = capture.CapturePanel(context)
-            panel.setParent(canvas)
-            window.show()
-            hint = panel.sizeHint()
-            panel.setGeometry(
-                (canvas.width() - hint.width()) // 2,
-                canvas.height() - hint.height(),
-                hint.width(),
-                hint.height(),
-            )
-            panel.show()
-            window.activateWindow()
-            app.processEvents()
-            try:
-                yield app, session, window, panel, live_view
-            finally:
-                panel.close_panel()
-                window.close()
-                ScopeSession.set_ui_dispatcher(None)
-    finally:
-        _INSTALLATION.remove()
+    with started_session(_INSTALLATION) as (app, session):
+        capture.ROW_IDLE_S = IDLE_S
+        live_view = _CountingLiveView()
+        context = dataclasses.replace(panel_context(session), live_view=live_view)
+        window = QMainWindow()
+        canvas = QWidget()
+        window.setCentralWidget(canvas)
+        window.resize(1000, 700)
+        panel = capture.CapturePanel(context)
+        panel.setParent(canvas)
+        window.show()
+        hint = panel.sizeHint()
+        panel.setGeometry(
+            (canvas.width() - hint.width()) // 2,
+            canvas.height() - hint.height(),
+            hint.width(),
+            hint.height(),
+        )
+        panel.show()
+        window.activateWindow()
+        app.processEvents()
+        try:
+            yield app, session, window, panel, live_view
+        finally:
+            panel.close_panel()
+            drain_redraws(app)
+            window.close()
 
 
 def _stop(panel) -> QAbstractButton:
@@ -121,13 +119,6 @@ def _rest_until_hidden(app, window, panel) -> None:
     pump_until(app, lambda: _row_hidden(panel), 10)
 
 
-def _held_for(app, seconds: float) -> None:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        app.processEvents()
-        time.sleep(0.01)
-
-
 def test_the_row_hides_once_the_mouse_rests_and_a_move_brings_it_back(row):
     app, _session, window, panel, _live_view = row
     _rest_until_hidden(app, window, panel)
@@ -143,7 +134,7 @@ def test_the_row_hides_once_the_mouse_rests_and_a_move_brings_it_back(row):
 def test_the_row_stays_while_the_mouse_is_on_it(row):
     app, _session, window, panel, _live_view = row
     _move(app, window, _at(window, _control(panel, 'Snap live image')))
-    _held_for(app, IDLE_S * 5)
+    pump_for(app, IDLE_S * 5)
     assert _row_shown(panel)
 
     _rest_until_hidden(app, window, panel)
@@ -158,7 +149,7 @@ def test_the_row_stays_while_a_recording_runs(row):
         # A move away from the row, to a spot the mouse is not already on:
         # the platform sends no move to the position the mouse holds.
         _move(app, window, QPoint(window.width() // 2, 60))
-        _held_for(app, IDLE_S * 5)
+        pump_for(app, IDLE_S * 5)
         assert _row_shown(panel)
     finally:
         recording.stop()

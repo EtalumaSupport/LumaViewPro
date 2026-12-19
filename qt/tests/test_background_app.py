@@ -8,15 +8,11 @@ taken off the screen. On the offscreen platform it does nothing; on any other
 platform it refuses.
 """
 
-import json
-import os
-import subprocess
-import sys
 import types
 
 import pytest
 
-from qt.testing import make_installation
+from qt.testing import drive_report, make_installation
 
 REPORT_MARK = 'BACKGROUND_APP_REPORT '
 
@@ -31,21 +27,10 @@ def test_a_background_apps_lone_window_draws_at_the_redraw_rate():
     """
     installation = make_installation(prefix='lvp_qt_background_')
     try:
-        environment = dict(os.environ)
-        environment.pop('PYTHONPATH', None)
-        done = subprocess.run(
-            [sys.executable, '-m', 'qt.tests.background_app_drive', str(installation.root)],
-            cwd=installation.root,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+        done = installation.run_drive('background_app_drive', str(installation.root), timeout_s=60)
     finally:
         installation.remove()
-    assert done.returncode == 0, done.stderr[-4000:]
-    line = next(line for line in done.stdout.splitlines() if line.startswith(REPORT_MARK))
-    report = json.loads(line[len(REPORT_MARK) :])
+    report = drive_report(done, REPORT_MARK)
     assert report['platform'] == 'cocoa', report
     assert report['background'] is True, report
     assert report['exposed'] is True, report

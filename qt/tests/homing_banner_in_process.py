@@ -3,7 +3,7 @@
 
 The banner is built over a plain widget standing where the window's client
 area is, offscreen. The module enters an installation at import, so it runs
-in a pytest process of its own, started by ``test_homing_banner``.
+in a pytest process of its own, started by ``test_in_process_checks``.
 """
 
 import qt.testing as testing  # before the API's first import, so its logs go to the installation
@@ -14,26 +14,15 @@ testing.enter(_INSTALLATION)
 import pathlib  # noqa: E402
 
 import pytest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QVBoxLayout, QWidget  # noqa: E402
 
-from qt.dispatch import install_ui_dispatcher  # noqa: E402
-from qt.tests.in_process import pump_until  # noqa: E402
+from qt.tests.in_process import pump_until, started_session  # noqa: E402
 
 
 @pytest.fixture(scope='module')
 def started():
-    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
-    from _lumascope.modules.scope_session import ScopeSession
-
-    try:
-        with testing.isolated_session(_INSTALLATION) as session:
-            install_ui_dispatcher()
-            try:
-                yield app, session
-            finally:
-                ScopeSession.set_ui_dispatcher(None)
-    finally:
-        _INSTALLATION.remove()
+    with started_session(_INSTALLATION) as started:
+        yield started
 
 
 def test_a_home_shows_the_turning_banner_over_the_middle_and_its_end_hides_it(started):

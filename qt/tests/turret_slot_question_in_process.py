@@ -6,7 +6,7 @@ objective: the box shows ``TurretSlotQuestion.message`` as the Session
 reads it, and a slot chosen there points the step at it, leaving nothing
 asked. The scope is a simulated LS850T, which has a turret. The module
 enters an installation at import, so it runs in a pytest process of its
-own, started by ``test_turret_slot_question``.
+own, started by ``test_in_process_checks``.
 """
 
 import qt.testing as testing  # before the API's first import, so its logs go to the installation
@@ -19,26 +19,21 @@ import threading  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
-from qt.dispatch import install_ui_dispatcher  # noqa: E402
-from qt.tests.in_process import box_window, panel_context, pump_until  # noqa: E402
+from qt.tests.in_process import (  # noqa: E402
+    box_window,
+    drain_redraws,
+    panel_context,
+    pump_until,
+    started_session,
+)
 
 DOUBLED = '10x Oly'
 
 
 @pytest.fixture(scope='module')
 def started():
-    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
-    from _lumascope.modules.scope_session import ScopeSession
-
-    try:
-        with testing.isolated_session(_INSTALLATION) as session:
-            install_ui_dispatcher()
-            try:
-                yield app, session
-            finally:
-                ScopeSession.set_ui_dispatcher(None)
-    finally:
-        _INSTALLATION.remove()
+    with started_session(_INSTALLATION) as started:
+        yield started
 
 
 def _turret_slot_box():
@@ -97,3 +92,4 @@ def test_the_box_asks_in_the_sessions_words_and_a_slot_chosen_there_is_the_steps
         assert _turret_slot_box() is None
     finally:
         panel.close_panel()
+        drain_redraws(app)

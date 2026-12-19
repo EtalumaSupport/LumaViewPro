@@ -11,7 +11,7 @@ mouse takes (the window system, then the window, then the widget): the
 passes while the window is wrong. Typing alone goes to the field itself.
 
 The platform is the process's (``QT_QPA_PLATFORM``, set by
-``test_input_count``; unset is the native one). The module enters an
+``test_in_process_checks``; unset is the native one). The module enters an
 installation at import, so it runs in a pytest process of its own.
 """
 
@@ -32,8 +32,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 )
 
 from qt.armed_slider import ArmedSlider  # noqa: E402
-from qt.dispatch import install_ui_dispatcher  # noqa: E402
-from qt.tests.in_process import panel_context  # noqa: E402
+from qt.tests.in_process import panel_context, started_session  # noqa: E402
 
 
 class _Window:
@@ -103,27 +102,19 @@ class _Window:
         self.app.processEvents()
 
     def close(self) -> None:
+        # As the window closes its panels before their widgets go, so a redraw still queued draws nothing.
+        self.panel.close_panel()
         self.root.close()
         self.root.deleteLater()
 
 
 @pytest.fixture(scope='module')
 def session():
-    installation = _INSTALLATION
     # In front: these checks are what Qt's focus-out does in the active
     # window, and a background app's window is never active.
-    app = QApplication.instance() or testing.window_application('test', background=False)
-    from _lumascope.modules.scope_session import ScopeSession
-
-    try:
-        with testing.isolated_session(installation) as session:
-            install_ui_dispatcher()
-            try:
-                yield app, session
-            finally:
-                ScopeSession.set_ui_dispatcher(None)
-    finally:
-        installation.remove()
+    QApplication.instance() or testing.window_application('test', background=False)
+    with started_session(_INSTALLATION) as started:
+        yield started
 
 
 @pytest.fixture
