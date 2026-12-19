@@ -164,6 +164,7 @@ def _drive(host, arguments) -> None:
             return True
         shown = [line for line in host.window.findChildren(NoticeLine) if line.isVisible()]
         for line in shown:
+            _report.setdefault('start_notices_closed', []).append(line.heading())
             line.close_button.click()
         return bool(shown)
 

@@ -336,9 +336,15 @@ def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved
         after = report['after_background']
         assert len(after['asked']) == 1
         assert after['closing'] is True
-        # The answers recorded in Kivy's words, as its confirmation popup records them.
+        # The answers recorded in Kivy's words, as its confirmation popup records them,
+        # with each box and notice the drive dismissed: the start's notice when this PC's
+        # reading owed one, and the refusal's box.
+        closed_at_start = [f'{heading}=CLOSE' for heading in report.get('start_notices_closed', [])]
         assert report['responses'] == [
+            *closed_at_start,
             'Confirm Exit=CANCEL:Cancel',
+            # The refused interval's box, read and dismissed as a person dismisses it.
+            'Protocol Refused=OK',
             'Confirm Exit=CONFIRM:Save',
             "Confirm Exit=CONFIRM:Don't Save",
         ]
