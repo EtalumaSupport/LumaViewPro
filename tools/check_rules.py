@@ -73,8 +73,8 @@ Firmware-only (doc_status family):
     handover_length -- a live docs/SESSION_HANDOVER_*.md a commit grows is
                 at most 300 words (WARN, diff-aware)
     next_file_tiers -- every row of a docs/NEXT_*.md a commit touches
-                starts with its tier, (before 4.0), (after 4.0) or
-                (internal), and the rows run in that order (BLOCK)
+                starts with its tier, (user-facing) or (internal), and
+                the user-facing rows come first (BLOCK)
     next_row_length -- every row of a docs/NEXT_*.md a commit touches is
                 at most 300 words (WARN)
 
@@ -1099,9 +1099,10 @@ def _check_handover_length(content: str, path: str, added: set[int] | None) -> l
 
 _NEXT_FILE_RE = re.compile(r'(?:^|/)docs/NEXT_[^/]+\.md$')
 _NEXT_ROW_RE = re.compile(r'^- \[[ x]\] ')
-# A row's tier, in the order a Next file ranks them: the user-facing rows
-# needed before 4.0, the other user-facing rows, then the internal ones.
-_NEXT_TIERS = ('before 4.0', 'after 4.0', 'internal')
+# A row's tier, in the order a Next file ranks them: the user-facing rows,
+# then the internal ones. No tier names a release, so none goes stale when
+# one ships.
+_NEXT_TIERS = ('user-facing', 'internal')
 _NEXT_TIER_RE = re.compile(r'^- \[[ x]\] \((' + '|'.join(map(re.escape, _NEXT_TIERS)) + r')\) ')
 
 
@@ -1110,8 +1111,8 @@ def _check_next_file_tiers(content: str, path: str, added: set[int] | None) -> l
 
     Each row starts ``- [ ] (<tier>) `` with a tier from ``_NEXT_TIERS``,
     and no row sits above a row of an earlier tier, so a catchup reading
-    the file top to bottom never reaches an after-4.0 row while a
-    before-4.0 row remains. The order within a tier is the writer's
+    the file top to bottom never reaches an internal row while a
+    user-facing row remains. The order within a tier is the writer's
     judgment and is not checked. Checked whole on any commit that touches
     the file, since a row moved or added anywhere can break the order;
     an untouched file stays silent.
