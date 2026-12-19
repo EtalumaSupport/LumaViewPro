@@ -45,12 +45,12 @@ class SupportActions(QObject):
             widget.close()
 
     def generate_support_report(self) -> None:
-        """Ask before a support report: it homes and moves the stage on a scope with axes."""
+        """Ask before a support report, telling a person to clear the stage only when the report will move it."""
         gui_logger.button('GENERATE_SUPPORT_REPORT')
         moves = (
             'The stage will be homed and moved during testing.\n'
             'Please remove any samples from the stage.\n\n'
-            if self._session.scope.capabilities.axes
+            if self._session.support_report_moves_the_stage
             else ''
         )
         body = (

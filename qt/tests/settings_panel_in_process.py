@@ -846,3 +846,42 @@ def test_a_full_depth_label_names_its_depth_only_past_8_bits():
     assert wrong == {}
     assert "camera's 12-bit pixels" in image_mode_tip(12)
     assert '8-bit pixels' not in image_mode_tip(8)
+
+
+def test_the_support_reports_question_asks_to_clear_the_stage_only_when_the_report_moves_it(
+    session,
+):
+    """Generate Support Report asks to clear the stage from the session's read, as the report decides.
+
+    With nothing holding the scope the report homes, and the box says so;
+    while a diagnostic holds it the report skips its hardware steps, and the
+    box does not ask a person to clear a stage that will not move.
+    """
+    app, session = session
+    from PySide6.QtWidgets import QMessageBox, QPushButton
+
+    panel, window = _panel(session, _LiveViewStandIn())
+
+    def asked() -> str:
+        next(
+            b for b in panel.findChildren(QPushButton) if b.text() == 'Generate Support Report...'
+        ).click()
+        pump_until(app, lambda: bool(_shown_boxes()), 30)
+        (box,) = _shown_boxes()
+        words = box.informativeText()
+        next(b for b in box.buttons() if b.text() == 'Cancel').click()
+        pump_until(app, lambda: not _shown_boxes(), 30)
+        return words
+
+    def _shown_boxes() -> list[QMessageBox]:
+        return [
+            w for w in QApplication.allWidgets() if isinstance(w, QMessageBox) and w.isVisible()
+        ]
+
+    try:
+        assert 'remove any samples' in asked()
+        with session.diagnostic_claim():
+            assert 'remove any samples' not in asked()
+    finally:
+        panel.close_panel()
+        window.close()
