@@ -73,6 +73,8 @@ CONDITIONS = {
 # Seconds past the window's end before the host closes itself, so the
 # picture and the close are never inside the measured window.
 _CLOSE_AFTER_S = 3.0
+# How long a host asked to stop has before it is killed.
+_END_GRACE_S = 10.0
 # py-spy's rate, W3c's.
 PY_SPY_RATE_HZ = 100
 
@@ -205,6 +207,18 @@ def _sample_the_window(
     ).returncode
 
 
+def _end(host: subprocess.Popen) -> None:
+    """End a host still running: asked to stop, then killed after ``_END_GRACE_S``."""
+    if host.poll() is not None:
+        return
+    host.terminate()
+    try:
+        host.wait(timeout=_END_GRACE_S)
+    except subprocess.TimeoutExpired:
+        host.kill()
+        host.wait()
+
+
 def run_one(
     condition: str,
     label: str,
@@ -242,30 +256,38 @@ def run_one(
     environment.pop('PYTHONPATH', None)
     began = time.monotonic()
     stdout_path = out_dir / f'{label}.stdout.txt'
-    with stdout_path.open('w', encoding='utf-8') as stdout:
-        host = subprocess.Popen(
-            command, cwd=root, env=environment, stdout=stdout, stderr=subprocess.STDOUT
-        )
-        sample = out_dir / f'{label}.pyspy.txt'
-        sampler_returncode = (
-            _sample_the_window(py_spy, host, out, sample, seconds) if py_spy is not None else None
-        )
-        returncode = host.wait(timeout=seconds + 300)
-    wall = time.monotonic() - began
-    errors = installation.errors_log()
-    if errors:
-        (out_dir / f'{label}.errors.log').write_text(errors, encoding='utf-8')
-    if real:
-        (root / 'bench_walk.json').unlink(missing_ok=True)
+    sample = out_dir / f'{label}.pyspy.txt'
+    host = None
+    # Whatever ends the run (a host past its time, a sampler that cannot
+    # start), the host is ended and its files removed here, before the
+    # bench's own end puts a real scope's settings back.
+    try:
+        with stdout_path.open('w', encoding='utf-8') as stdout:
+            host = subprocess.Popen(
+                command, cwd=root, env=environment, stdout=stdout, stderr=subprocess.STDOUT
+            )
+            sampler_returncode = (
+                _sample_the_window(py_spy, host, out, sample, seconds)
+                if py_spy is not None
+                else None
+            )
+            returncode = host.wait(timeout=seconds + 300)
+        wall = time.monotonic() - began
+        errors = installation.errors_log()
+        if errors:
+            (out_dir / f'{label}.errors.log').write_text(errors, encoding='utf-8')
         if shot.parent == root and shot.exists():
-            shutil.move(shot, SHOTS / shot.name)
-    else:
-        if shot.parent == root and shot.exists():
-            shutil.copy2(shot, SHOTS / shot.name)
-        if installation.log_dir.is_dir():
+            (shutil.move if real else shutil.copy2)(shot, SHOTS / shot.name)
+        if not real and installation.log_dir.is_dir():
             shutil.copytree(installation.log_dir, out_dir / f'{label}_logs', dirs_exist_ok=True)
-        installation.remove()
-    out.with_suffix('.open').unlink(missing_ok=True)
+    finally:
+        if host is not None:
+            _end(host)
+        if real:
+            (root / 'bench_walk.json').unlink(missing_ok=True)
+        else:
+            installation.remove()
+        out.with_suffix('.open').unlink(missing_ok=True)
     figures = json.loads(out.read_text(encoding='utf-8')) if out.exists() else {'missing': True}
     figures['condition'] = condition
     figures['returncode'] = returncode

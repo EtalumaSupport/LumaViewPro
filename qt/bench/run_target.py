@@ -65,12 +65,14 @@ def _headless(probe, seconds: float, simulate: bool) -> None:
             simulate=simulate,
             settings_file=ScopeSession.user_settings_file(root),
         )
-        # The startup motion's end starts the session's metrics and the
-        # probe's window, SETTLE_S on, by when the light is on.
-        session.startup_motion()
-        session.light_shown_channel(True)
-        probe.wait(seconds + 60.0)
-        session.shutdown()
+        try:
+            # The startup motion's end starts the session's metrics and the
+            # probe's window, SETTLE_S on, by when the light is on.
+            session.startup_motion()
+            session.light_shown_channel(True)
+            probe.wait(seconds + 60.0)
+        finally:
+            session.shutdown()
 
 
 def main(argv: list[str]) -> None:
