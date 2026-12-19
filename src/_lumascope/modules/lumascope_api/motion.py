@@ -2154,7 +2154,10 @@ class MotionAPI:
         Use as ``with scope.motion.held_run_current('X', 5): ...``. The
         level is written on the motor board's lane before the block runs;
         when the block ends, however it ends, the axis's normal is written
-        back (``run_current_normal``). The hold current and its delay are
+        back (``run_current_normal``), after a level write that failed too,
+        which the board may have taken. A failure of the block or of the
+        level's write is the one raised, the normal's failing to be written
+        back noted on it. The hold current and its delay are
         the board's and are not changed. For a bench measurement of an
         axis's margin over a stall: the moves inside the block are the
         caller's.
@@ -2188,11 +2191,24 @@ class MotionAPI:
         self._run_current_driver('held_run_current', axis)
         refuse_run_current_level(level)
         normal = self._driver.run_current_normal(axis)
-        self._write_run_current(axis, level)
+        # The level's own write inside the try: a write the board took
+        # but did not answer still leaves the level set.
         try:
+            self._write_run_current(axis, level)
             yield
-        finally:
-            self._write_run_current(axis, normal)
+        except BaseException as failure:
+            try:
+                self._write_run_current(axis, normal)
+            except Exception as not_restored:
+                # The failure that ended the block is the one raised; the
+                # restore's is carried on it, not put in its place.
+                failure.add_note(
+                    f"{axis}'s normal run current {normal} was not written back "
+                    f'({type(not_restored).__name__}: {not_restored}); it is '
+                    'written at the next connect to the board.'
+                )
+            raise
+        self._write_run_current(axis, normal)
 
     def _write_run_current(self, axis: Axis, level: int) -> None:
         """Write ``axis``'s run current on the motor board's lane, and wait for it."""

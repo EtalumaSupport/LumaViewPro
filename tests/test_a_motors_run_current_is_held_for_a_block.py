@@ -16,12 +16,13 @@ import functools
 import pytest
 
 from _lumascope.drivers.sim_wire import backend as sim_backend
+from _lumascope.drivers.exceptions import BoardNoReplyError
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     ControlSessionRefusedError,
     HardwareCommandRefusedError,
 )
-from _lumascope.modules.scope_parts import Part
+from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
@@ -87,6 +88,38 @@ def test_the_level_holds_inside_the_block_and_the_normal_is_back_however_it_ends
     assert (inside, after_the_block) == ([4], [normal])
     assert after_a_raise == [6, normal]
     assert normal != 4
+
+
+@pytest.mark.firmware_tier
+def test_a_level_write_the_board_took_unanswered_is_undone_and_its_failure_raised(five_o):
+    """The board takes the level and its reply is lost: the write raises, and
+    the normal is still written back, since the level may be set."""
+    session, board = five_o
+    motion = session.scope.motion
+    normal = motion.run_current_normal('Y')
+    entered = []
+
+    session.scope.simulation.drop_replies(Board.MOTOR)
+    with pytest.raises(BoardNoReplyError), motion.held_run_current('Y', 4):
+        entered.append(True)
+
+    assert entered == []
+    assert _levels(board, 'Y') == [4, normal]
+
+
+@pytest.mark.firmware_tier
+def test_a_block_failure_is_raised_when_the_normal_is_not_written_back(five_o):
+    """The block's failure is what the caller catches; the normal's lost
+    write is noted on it, not raised in its place."""
+    session, _board = five_o
+    motion = session.scope.motion
+
+    with pytest.raises(RuntimeError) as raised, motion.held_run_current('Y', 4):
+        session.scope.simulation.drop_replies(Board.MOTOR)
+        raise RuntimeError('the measurement failed')
+
+    assert str(raised.value) == 'the measurement failed'
+    assert any("Y's normal run current" in note for note in raised.value.__notes__)
 
 
 @pytest.mark.firmware_tier
