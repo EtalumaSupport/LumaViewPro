@@ -19,9 +19,10 @@ the contract.
 """
 
 import re
-from pathlib import Path
 
-KV = Path(__file__).resolve().parents[2] / 'ui' / 'lumaviewpro.kv'
+from tests.ast_seams import REPO_ROOT
+
+KV = REPO_ROOT / 'ui' / 'lumaviewpro.kv'
 _WIDGET = re.compile(r'^[A-Z]\w*:$')
 
 
