@@ -62,6 +62,7 @@ from _lumascope.modules.protocol import (
 )
 from _lumascope.modules.zstack_config import ZStackReference
 from _lumascope.modules.python_values import python_values
+from _lumascope.modules.settings_init import LOCK_PORT_TAKES, judge_lock_port
 from _lumascope.modules.tiling_config import (
     OVERLAP_PERCENT_RANGE,
     TILING_OVERLAP_CHOICES,
@@ -695,6 +696,15 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
     # A label is arithmetic (a positive square ``NxN``), judged here before
     # bring-up parses it: parsed there, one malformed label dropped the
     # whole file for the shipped template.
+    # Judged where the launch reads it, before the settings are prepared,
+    # by the same judge (``read_before_preparation``).
+    'lvp_lock_port': functools.partial(
+        _judged,
+        judge_lock_port,
+        ArgumentRefusedError,
+        takes=LOCK_PORT_TAKES,
+        limits=Limits(0, 65535),
+    ),
     'binning.size': functools.partial(
         _judged,
         binning.binning_size_str_to_int,

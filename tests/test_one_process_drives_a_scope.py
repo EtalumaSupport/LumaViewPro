@@ -166,6 +166,45 @@ def test_a_host_take_is_answered_none_and_logs_the_port_and_its_holder(caplog):
     taken.close()
 
 
+def test_a_stored_port_the_setting_does_not_take_is_answered_by_the_shipped_port_and_told():
+    """A hand-edited ``lvp_lock_port`` crashed the launch (TypeError,
+    OverflowError) or bound a port it never named; it is judged by the
+    setting's one rule where the lock reads it, so the launch takes the
+    shipped port, and preparation replaces the stored value and tells it."""
+
+    from _lumascope.modules import settings_init
+
+    answered = {}
+    for stored in ('abc', 70000, -1, 43101.5):
+        root = installation_of_its_own()
+        shipped_port = _free_port()
+        template = json.loads((root / 'data' / 'settings.json').read_text())
+        template['lvp_lock_port'] = shipped_port
+        (root / 'data' / 'settings.json').write_text(json.dumps(template))
+        (root / 'data' / 'current.json').write_text(
+            json.dumps({**template, 'lvp_lock_port': stored})
+        )
+
+        taken = take_instance_lock(root)
+        try:
+            bound = taken.port
+        finally:
+            taken.close()
+        prepared = settings_init.prepare_settings(
+            logging.getLogger(__name__), str(root), fall_back_to_template=False
+        )
+        told = [
+            (old, new == shipped_port)
+            for path, old, new in settings_init.take_stored_replacements(prepared)
+            if path == 'lvp_lock_port'
+        ]
+        answered[stored] = (bound == shipped_port, prepared['lvp_lock_port'] == shipped_port, told)
+
+    assert answered == {
+        stored: (True, True, [(stored, True)]) for stored in ('abc', 70000, -1, 43101.5)
+    }
+
+
 # Windows lets a same-user program on the wildcard share the port with a
 # bind on 127.0.0.1, so there the take succeeds.
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows binds beside a wildcard holder')

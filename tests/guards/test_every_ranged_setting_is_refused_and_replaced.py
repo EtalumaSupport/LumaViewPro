@@ -64,6 +64,7 @@ _OUT_OF_RANGE = {
     'auto_gain.max_gain_db': -2,
     'profiling.metrics_interval_s': 0,
     'memory_profile_interval_s': 0,
+    'lvp_lock_port': 70000,
     'auto_gain.max_exposure_ms.transmitted': 0.0,
     'auto_gain.max_exposure_ms.fluorescence': -5.0,
     '*.acquire': 'stack',

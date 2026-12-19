@@ -5,6 +5,7 @@ import json
 import logging
 import pathlib
 import time
+from collections.abc import Callable
 from typing import ClassVar
 
 from _lumascope.lib.real_numbers import is_integer_number
@@ -1310,7 +1311,42 @@ def handed_installation_template(installation_path: str | os.PathLike | None) ->
     return path
 
 
-def read_before_preparation(directory: str, key: str) -> tuple[object, str]:
+# ``lvp_lock_port``'s range: a port, 0 taking an ephemeral one (the test
+# fixtures' "hold no fixed port").
+LOCK_PORT_TAKES = 'a whole number from 0 to 65535'
+
+
+def lock_port_taken(port: object) -> bool:
+    """``lvp_lock_port``'s one rule: whether ``port`` is a whole number from 0 to 65535.
+
+    Here, not in ``settings_paths``, so the launch judges the port before
+    its window without loading what that module loads; its ``_RANGES`` row
+    holds a write and a load to it through ``judge_lock_port``.
+    """
+    return is_integer_number(port) and 0 <= port <= 65535
+
+
+def judge_lock_port(port: object) -> None:
+    """Refuse a port ``lock_port_taken`` does not take: the rule as the writer's table holds it.
+
+    Raises:
+        ArgumentRefusedError: ``'wrong_kind'``, not a whole number;
+            ``'out_of_range'``, outside 0 to 65535.
+    """
+    if lock_port_taken(port):
+        return
+    reason = 'out_of_range' if is_integer_number(port) else 'wrong_kind'
+    raise ArgumentRefusedError(reason, argument='lvp_lock_port', value=port, takes=LOCK_PORT_TAKES)
+
+
+def is_true_or_false(value: object) -> bool:
+    """``debug_mode``'s kind, as preparation holds it to the shipped value's: a ``bool``."""
+    return isinstance(value, bool)
+
+
+def read_before_preparation(
+    directory: str, key: str, takes: Callable[[object], bool]
+) -> tuple[object, str]:
     """One installation-only setting, read before the settings are prepared.
 
     For what a process needs before ``prepare_settings`` can run: the
@@ -1318,9 +1354,16 @@ def read_before_preparation(directory: str, key: str) -> tuple[object, str]:
     and the logger configured before anything logs.
     Read only, by preparation's own rule: ``current.json`` is live, and the
     shipped ``settings.json`` answers when ``current.json`` is missing,
-    unusable (preparation reports that once it runs), or lacks the key (a
-    key a later release added). Every other reader indexes the prepared
-    store.
+    unusable (preparation reports that once it runs), lacks the key (a
+    key a later release added), or holds a value ``takes`` refuses, which
+    preparation replaces with the shipped one and tells once
+    (``StoredSettingReplacedNotice``). The shipped file is read only then,
+    so a launch whose ``current.json`` holds a good value needs none. Every
+    other reader indexes the prepared store.
+
+    Args:
+        takes: The key's rule, whether the setting takes a value: the
+            rule the writer holds it to.
 
     Returns:
         The value, and the basename of the file it came from.
@@ -1336,7 +1379,7 @@ def read_before_preparation(directory: str, key: str) -> tuple[object, str]:
         live, _duplicates = read_settings_json(current_json_path(directory))
     except (FileNotFoundError, SettingsFileError):
         live = {}
-    if key in live:
+    if key in live and takes(live[key]):
         return live[key], 'current.json'
     template_path = template_path_for(directory)
     template = read_installation_file(template_path)
@@ -1347,5 +1390,7 @@ def read_before_preparation(directory: str, key: str) -> tuple[object, str]:
 
 def load_debug_setting(directory: str) -> bool:
     global debug_setting, debug_setting_source
-    debug_setting, debug_setting_source = read_before_preparation(directory, 'debug_mode')
+    debug_setting, debug_setting_source = read_before_preparation(
+        directory, 'debug_mode', is_true_or_false
+    )
     return debug_setting

@@ -714,3 +714,18 @@ class TestTheDebugBannerTellsTheTruth:
 
         assert settings_init.load_debug_setting(str(tmp_path)) is True
         assert settings_init.debug_setting_source == 'current.json'
+
+    def test_a_stored_debug_mode_that_is_not_true_or_false_starts_no_debug_logging(
+        self, tmp_path, monkeypatch
+    ):
+        """A hand edit's ``"false"`` is a non-empty string, and was read as
+        on; preparation replaces it with the shipped value and tells it, so
+        the logger takes the shipped value too, and names that file."""
+        data = tmp_path / 'data'
+        data.mkdir()
+        (data / 'current.json').write_text(json.dumps({'debug_mode': 'false'}))
+        (data / 'settings.json').write_text(json.dumps({'debug_mode': False}))
+        monkeypatch.setattr(settings_init, 'debug_setting_source', None)
+
+        assert settings_init.load_debug_setting(str(tmp_path)) is False
+        assert settings_init.debug_setting_source == 'settings.json'
