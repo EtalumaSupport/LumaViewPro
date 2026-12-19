@@ -2597,7 +2597,7 @@ class FX2Camera(Camera):
 
     # -- Connection --------------------------------------------------------
 
-    def connect(self) -> bool:
+    def _connect(self) -> bool:
         """Called by Camera base class during construction.
 
         Initializes the MT9P031 sensor, creates the frame handler, loads

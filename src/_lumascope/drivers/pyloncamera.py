@@ -497,7 +497,7 @@ class PylonCamera(Camera):
         not communicate with the device.
         """
         try:
-            if self.active is not None:
+            if self.found:
                 device_removed = False
                 try:
                     device_removed = self.is_device_removed()
@@ -1216,7 +1216,7 @@ class PylonCamera(Camera):
         except genicam.GenericException as e:
             raise CameraReadFailedError(f'The camera did not answer its grab state: {e}') from e
 
-    def connect(self) -> bool:
+    def _connect(self) -> bool:
         """Try to connect to the first available basler camera"""
         self._reset_at_this_connect = False
         self._clock_before_reset: int | CameraReadFailedError | None = None
@@ -1463,8 +1463,8 @@ class PylonCamera(Camera):
             return True
 
         except Exception as ex:
-            self.active = None
-            self._stop_image_grab_worker()
+            # What the connect opened is released by connect() around this,
+            # through _disconnect, once the raise below leaves.
             if not (_created or _devs):
                 # No Basler is not a fault: the registry tries the next driver
                 # and owns the absence verdict, and the enumeration line above

@@ -864,7 +864,7 @@ class TestCameraStateLock:
 
         # Create a minimal concrete Camera subclass
         class StubCamera(Camera):
-            def connect(self):
+            def _connect(self):
                 self.active = True
                 return True
 
@@ -969,7 +969,7 @@ class TestCameraStateLock:
         from _lumascope.drivers.camera import Camera
 
         class StubCamera(Camera):
-            def connect(self):
+            def _connect(self):
                 self.active = True
                 return True
 
@@ -1070,7 +1070,7 @@ class TestCameraStateLock:
         from _lumascope.drivers.camera import Camera
 
         class StubCamera(Camera):
-            def connect(self):
+            def _connect(self):
                 self.active = True
                 return True
 

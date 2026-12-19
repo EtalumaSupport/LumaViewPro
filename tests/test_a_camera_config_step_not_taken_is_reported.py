@@ -186,7 +186,7 @@ def test_an_ids_connect_whose_configuration_cannot_read_the_grab_state_fails_nam
     """Through ``connect``: the guard's read reaches connect's own handler, a
     camera found whose configuration could not read its grab state, raised
     to the registry as that camera's with the step and the read in its
-    words, and no step run. Pylon's connect reads the grab state raw before
+    words, no step run, and the opened camera released. Pylon's connect reads the grab state raw before
     its configuration and fails there (its own handler); its configuration
     guard is the case above."""
     import pytest
@@ -210,7 +210,6 @@ def test_an_ids_connect_whose_configuration_cannot_read_the_grab_state_fails_nam
         '_load_profile',
         '_query_dynamic_capabilities',
         '_reapply_frame_callbacks',
-        '_cleanup_partial_connect',
         'set_pixel_format',
         'exposure_t',
         'set_frame_size',
@@ -224,4 +223,6 @@ def test_an_ids_connect_whose_configuration_cannot_read_the_grab_state_fails_nam
     assert isinstance(raised.value.__cause__, CameraReadFailedError)
     assert 'grab state' in str(raised.value)
     cam.set_frame_size.assert_not_called()
-    cam._cleanup_partial_connect.assert_called_once()
+    # The camera the connect opened is released before the raise reaches the registry.
+    assert cam.active is None
+    assert cam.cam_image_handler is None

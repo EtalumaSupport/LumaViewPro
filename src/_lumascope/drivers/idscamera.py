@@ -472,7 +472,7 @@ class IDSCamera(Camera):
 
         super().__init__()
 
-    def connect(self) -> bool:
+    def _connect(self) -> bool:
         # Idempotent: a second connect on a live camera would collide with our
         # own exclusive Control handle (BAD_ACCESS "open already"), and the
         # failure path would then tear down a perfectly healthy connection.
@@ -497,7 +497,6 @@ class IDSCamera(Camera):
             # and owns the absence verdict. This line is the driver's one
             # report of it, with the SDK's reason.
             _cam_log.info(f'[CAM Class ] IDS camera connect failed: {er}')
-            self._cleanup_partial_connect()
             return False
         # A camera is on the bus from here on: a failure is that camera's,
         # raised to the registry, never told as no camera.
@@ -568,7 +567,8 @@ class IDSCamera(Camera):
         except Exception as ex:
             failure = f'IDS camera found, {step} failed: {type(ex).__name__}: {ex}'
             _cam_log.error(f'[CAM Class ] {failure}')
-            self._cleanup_partial_connect()
+            # What the connect opened is released by connect() around this,
+            # through _disconnect, once the raise below leaves.
             fault = CameraSetupFailedError if opened else CameraUsbOpenFailedError
             raise fault(failure) from ex
 
@@ -605,26 +605,6 @@ class IDSCamera(Camera):
         for _i, _d in enumerate(devices):
             logger.info(f'[CAM Class ]   device[{_i}]: {describe_device_descriptor(_d)}')
         return descriptor
-
-    def _cleanup_partial_connect(self) -> None:
-        """Undo a failed/partial connect(): both failure branches route here so a
-        removal signal or a stream binding never survives an aborted bring-up.
-
-        Unregisters the DeviceLost callback FIRST, while device_manager is still
-        valid: if registration succeeded before a later step threw, the self-bound
-        callback would otherwise outlive this aborted connect and fire a spurious
-        teardown on the next removal event of any device. Then drops the opened
-        handles -- including cam_image_handler, which pins the just-opened data
-        stream (leaving it set keeps the USB3 endpoint bound so a retry rebinds
-        the same stream). Idempotent: safe when nothing was opened or registered
-        (the no-device path runs it before any handle exists).
-        """
-        self._unregister_device_callbacks()
-        self.active = None
-        self.remote_nodemap = None
-        self.data_stream = None
-        self._pixel_format_cache = None
-        self.cam_image_handler = None
 
     def _open_device_with_retry(self, descriptor, refresh=None):
         """OpenDevice(Control) with a short bounded retry on an access denial.

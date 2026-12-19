@@ -719,7 +719,7 @@ class SimulatedCamera(Camera):
     # ------------------------------------------------------------------
     # Connection
     # ------------------------------------------------------------------
-    def connect(self) -> bool:
+    def _connect(self) -> bool:
         """Mark the simulated camera as active and load its profile.
 
         Returns:
@@ -728,7 +728,7 @@ class SimulatedCamera(Camera):
 
         Raises:
             CameraSetupFailedError: The simulated body's set-up failed (an
-                injected node fault), the camera left inactive.
+                injected node fault); connect() then releases it.
         """
         if not self._on_bus:
             logger.info('[CAM Sim   ] No camera on the bus')
@@ -746,7 +746,6 @@ class SimulatedCamera(Camera):
                 self._load_profile()
                 self.init_camera_config()
             except HardwareError as e:
-                self.active = None
                 raise CameraSetupFailedError(
                     f'simulated camera found, its set-up failed: {type(e).__name__}: {e}'
                 ) from e

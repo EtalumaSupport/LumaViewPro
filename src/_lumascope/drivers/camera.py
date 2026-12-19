@@ -987,19 +987,24 @@ class Camera(ABC):
                 failed.append(name)
         return tuple(failed)
 
-    @abstractmethod
     def connect(self) -> bool:
         """Connect to the camera hardware.
 
         False only when no camera of this driver's kind is reachable, with
         ``self._active`` left False or None: the registry reads ``self.found``
         and tries the next driver. A camera that is found and cannot be
-        opened or set up is not an absence: the subclass releases what it
-        opened and raises a typed driver fault, which the registry ranks
-        above every driver that found nothing and the bring-up tells as that
-        camera's failure: ``CameraUsbOpenFailedError`` (or its own) up to the
-        open, ``CameraSetupFailedError`` for anything that fails after it,
-        so the person is never sent to the cable for a camera that answered.
+        opened or set up is not an absence: the driver raises a typed fault,
+        which the registry ranks above every driver that found nothing and
+        the bring-up tells as that camera's failure:
+        ``CameraUsbOpenFailedError`` (or its own) up to the open,
+        ``CameraSetupFailedError`` for anything that fails after it, so the
+        person is never sent to the cable for a camera that answered.
+
+        What the driver opened before it raised is released here, by its own
+        teardown, before the raise goes on: the constructor connects, so a
+        connect that raises leaves its caller no instance to release, and
+        the bring-up keeps the raise (with the driver and its opened camera
+        in its traceback) for the rest of the session.
 
         Returns:
             bool: True on success; False when no camera is reachable.
@@ -1009,6 +1014,21 @@ class Camera(ABC):
                 opened (or the driver's own typed fault).
             CameraSetupFailedError: A camera was found and opened, and
                 setting it up failed.
+        """
+        try:
+            return self._connect()
+        except BaseException:
+            self.disconnect()
+            raise
+
+    @abstractmethod
+    def _connect(self) -> bool:
+        """The driver's own connect, run by connect(), which releases what it
+        opened when it raises: the driver's failure path raises, and leaves
+        the release to its ``_disconnect``.
+
+        Returns:
+            bool: True on success; False when no camera is reachable.
         """
         pass
 

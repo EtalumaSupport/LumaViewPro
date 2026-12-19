@@ -15,6 +15,7 @@ configuration starts, by a scripted ``IsGrabbing`` failure, so the camera
 connect goes on with is the one it opened.
 """
 
+import logging
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -156,12 +157,16 @@ def test_a_usb_camera_without_device_reset_connects_as_created(monkeypatch):
     with pytest.raises(CameraSetupFailedError, match=_SCRIPTED_END):
         _connect(monkeypatch, bus, {'created': first})
 
-    first.DestroyDevice.assert_not_called()
     assert bus.recreated_from is None
     first.RegisterConfiguration.assert_called()
+    # Never reset, and released by the failed connect: closed, then destroyed once.
+    first.Close.assert_called()
+    first.DestroyDevice.assert_called_once()
 
 
-def test_a_usb_camera_whose_open_before_its_reset_fails_raises_the_open(monkeypatch):
+def test_a_usb_camera_whose_open_before_its_reset_fails_raises_the_open(monkeypatch, caplog):
+    """The open fails before the driver holds the camera, so the release after
+    the raise finds nothing held: no teardown warning, no 'Disconnected' line."""
     from _lumascope.drivers import pyloncamera
 
     created = _info()
@@ -170,8 +175,13 @@ def test_a_usb_camera_whose_open_before_its_reset_fails_raises_the_open(monkeypa
         'The device is controlled by another application'
     )
 
+    cam = _driver(monkeypatch, _Bus([created]), {'created': first})
+    # As constructed: a driver that has never held a camera.
+    cam.active = False
     with pytest.raises(CameraUsbOpenFailedError, match='the open before its reset failed'):
-        _connect(monkeypatch, _Bus([created]), {'created': first})
+        cam.connect()
+    assert not [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert 'Disconnected from Pylon camera' not in caplog.text
 
 
 def test_a_usb_camera_whose_reset_fails_raises_its_set_up(monkeypatch):

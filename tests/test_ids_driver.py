@@ -1774,17 +1774,16 @@ class TestConnectFailureUnregistersCallback:
         dm.UnregisterDeviceLostCallback.assert_called_once()
         assert cam._device_lost_callback_handle is None
 
-    def test_no_device_returns_false_and_clears_handles(self, monkeypatch):
-        # No device present -> ConnectionError before registration. Cleanup runs
-        # (idempotent, nothing to unregister) and leaves no opened handles behind.
+    def test_no_device_returns_false_and_registers_nothing(self, monkeypatch):
+        # No device present: the camera is absent, before anything is opened or
+        # registered, so the connect answers False and leaves no callback.
         dm = MagicMock()
         cam = self._drive_connect(monkeypatch, dm)
         dm.Devices.return_value.empty.return_value = True  # no camera found
 
         assert cam.connect() is False
+        assert cam.found is False
         assert cam._device_lost_callback_handle is None
-        assert cam.active is None
-        assert cam.data_stream is None
 
 
 class TestOpenControlRetry:
