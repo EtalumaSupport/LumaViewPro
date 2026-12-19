@@ -20,9 +20,10 @@ from the checkout's root. The conditions:
 Each run is a fresh installation (``qt.testing.make_installation``, plus the
 Kivy window's files), on the simulated scope the template names, the shown
 channel (BF) lit by the window's own light button. A run waits up to ten
-minutes for the machine's one-minute load average to fall under
-``--load-limit``, and one that starts over it is marked so; a run whose
-median load during its window was over it, or that measured nothing (no
+minutes for the whole machine's CPU busy to fall under ``--cpu-limit``
+(percent, psutil's system-wide figure), and one that starts over it is
+marked so; a run whose median during its window was over it, or that
+measured nothing (no
 figures written, or written incomplete), is run again once. ``plan.json``
 records each run's state and its redo's, and the table names every run it
 leaves out, redid or started over the limit. Each run's figures, its raw samples, any errors log and a picture of
@@ -73,6 +74,8 @@ CONDITIONS = {
 # Seconds past the window's end before the host closes itself, so the
 # picture and the close are never inside the measured window.
 _CLOSE_AFTER_S = 3.0
+# The span the machine's CPU is read over before a run starts.
+_QUIET_SAMPLE_S = 5.0
 # How long a host asked to stop has before it is killed.
 _END_GRACE_S = 10.0
 # py-spy's rate, W3c's.
@@ -159,14 +162,14 @@ def _host_flags(
 
 
 def _wait_for_quiet(limit: float, most_s: float) -> float:
-    """Wait until the one-minute load average is under ``limit``, at most ``most_s``; the load then."""
+    """Wait until the machine's CPU busy over ``_QUIET_SAMPLE_S`` is under ``limit`` percent, at most ``most_s``; the figure then."""
     deadline = time.monotonic() + most_s
-    load = psutil.getloadavg()[0]
-    while load >= limit and time.monotonic() < deadline:
-        print(f'  load {load:.1f} >= {limit:g}, waiting', flush=True)
-        time.sleep(15)
-        load = psutil.getloadavg()[0]
-    return load
+    busy = psutil.cpu_percent(interval=_QUIET_SAMPLE_S)
+    while busy >= limit and time.monotonic() < deadline:
+        print(f'  CPU {busy:.0f} % >= {limit:g} %, waiting', flush=True)
+        time.sleep(10)
+        busy = psutil.cpu_percent(interval=_QUIET_SAMPLE_S)
+    return busy
 
 
 def _sample_the_window(
@@ -313,7 +316,12 @@ def main(argv: list[str]) -> int:
     parser.add_argument('--seconds', type=float, default=60.0)
     parser.add_argument('--conditions', default='qt,kivy30,qtsmall,kivymax,headless')
     parser.add_argument('--bare', action='store_true', help='also run the probe alone once, first')
-    parser.add_argument('--load-limit', type=float, default=(os.cpu_count() or 2) / 2)
+    parser.add_argument(
+        '--cpu-limit',
+        type=float,
+        default=50.0,
+        help='the whole machine CPU busy, in percent, over which a run waits or is run again',
+    )
     parser.add_argument(
         '--real', action='store_true', help='a real scope: this checkout, no --simulate'
     )
@@ -342,7 +350,7 @@ def main(argv: list[str]) -> int:
     record = {
         'started': datetime.datetime.now().isoformat(timespec='seconds'),
         'cpu_count': os.cpu_count(),
-        'load_limit': arguments.load_limit,
+        'cpu_limit': arguments.cpu_limit,
         'runs': [],
     }
     live_settings = REPO / 'data' / 'current.json'
@@ -358,13 +366,13 @@ def main(argv: list[str]) -> int:
     return 0
 
 
-def run_state(figures: dict, load_before: float, load_limit: float) -> dict:
+def run_state(figures: dict, cpu_before: float, cpu_limit: float) -> dict:
     """One run's state as ``plan.json`` records it: how it started and whether it measured."""
     return {
-        'load_before': round(load_before, 2),
-        'started_over_limit': load_before >= load_limit,
+        'cpu_before': round(cpu_before, 1),
+        'started_over_limit': cpu_before >= cpu_limit,
         'returncode': figures['returncode'],
-        'busy': (figures.get('loadavg_1min') or {}).get('p50', 0) >= load_limit,
+        'busy': (figures.get('system_cpu_percent') or {}).get('p50', 0) >= cpu_limit,
         'missing': bool(figures.get('missing')),
         'incomplete': figures.get('incomplete'),
     }
@@ -376,25 +384,25 @@ def needs_redo(state: dict) -> bool:
 
 def _run_plan(plan: list[tuple[str, str]], out_dir: pathlib.Path, record: dict, arguments) -> None:
     for condition, label in plan:
-        load = _wait_for_quiet(arguments.load_limit, 600)
-        print(f'{label}: load before {load:.1f}', flush=True)
+        busy = _wait_for_quiet(arguments.cpu_limit, 600)
+        print(f'{label}: CPU before {busy:.0f} %', flush=True)
         figures = run_one(
             condition, label, out_dir, arguments.seconds, arguments.real, arguments.py_spy
         )
-        state = run_state(figures, load, arguments.load_limit)
+        state = run_state(figures, busy, arguments.cpu_limit)
         entry = {'label': label, **state, 'redone': None}
         if needs_redo(state):
             print(f'  {label}: {state} - running it again', flush=True)
             for path in out_dir.glob(f'{label}*'):
                 target = path.with_name(path.name.replace(label, f'{label}_discarded', 1))
                 path.rename(target)
-            load = _wait_for_quiet(arguments.load_limit, 600)
+            busy = _wait_for_quiet(arguments.cpu_limit, 600)
             figures = run_one(
                 condition, label, out_dir, arguments.seconds, arguments.real, arguments.py_spy
             )
             # The redo's own state: a redo that measured nothing is left
             # out by the aggregate, which reads it here and in its figures.
-            entry['redone'] = run_state(figures, load, arguments.load_limit)
+            entry['redone'] = run_state(figures, busy, arguments.cpu_limit)
         print(
             f'  {label}: rc={figures["returncode"]} cam={figures.get("camera_fps")} disp={figures.get("display_fps")} '
             f'gil={figures.get("gil_late_ms")} f2s={figures.get("frame_to_screen_ms")} in={figures.get("input_ms")}',

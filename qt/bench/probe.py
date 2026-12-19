@@ -36,9 +36,12 @@ The figures:
 - Input latency: a thread posts a callback through ``ui_queue.schedule_ui``
   every ``INPUT_POST_INTERVAL_S``, the path every API event takes to the UI
   thread, and records the time from the post to the callback's start.
-- The process: CPU (percent of one core), RSS, threads, and the machine's
-  load average, every second; the host's own display and camera rates
-  beside the probe's.
+- The process: CPU (percent of one core), RSS and threads, and the whole
+  machine's CPU busy (psutil's system-wide percent, 100 every core busy, as
+  Task Manager counts it; the bench's judge of a busy run), every second
+  from the probe's start; the host's own display and camera rates beside
+  the probe's. Not the load average: Windows has none, and psutil's
+  emulation reads 0 in a fresh process and climbs from there.
 - Startup: seconds from the process's creation to the session created, the
   first frame heard, the first frame drawn and the start finished.
 """
@@ -282,7 +285,6 @@ class Probe:
     def _open_window_after(self, delay: float) -> None:
         def run():
             time.sleep(delay)
-            self._notes['load_at_open'] = psutil.getloadavg()
             if self.target in ('qt', 'kivy'):
                 sys.modules['_lumascope.modules.ui_queue'].schedule_ui(
                     lambda dt: self._note_sizes()
@@ -466,9 +468,11 @@ class Probe:
 
     def _sample_loop(self) -> None:
         self._process.cpu_percent(None)
+        psutil.cpu_percent(None)
         while not self._finished.is_set():
             time.sleep(SAMPLE_INTERVAL_S)
             cpu = self._process.cpu_percent(None)
+            system_cpu = psutil.cpu_percent(None)
             if not self._recording:
                 continue
             sample = {
@@ -476,7 +480,7 @@ class Probe:
                 'cpu_percent': cpu,
                 'rss_mb': round(self._process.memory_info().rss / 1e6, 1),
                 'threads': self._process.num_threads(),
-                'loadavg': psutil.getloadavg(),
+                'system_cpu_percent': system_cpu,
             }
             session = self._session
             if session is not None:
@@ -491,7 +495,7 @@ class Probe:
         seconds = self.seconds
         cpu = [s['cpu_percent'] for s in self._samples]
         rss = [s['rss_mb'] for s in self._samples]
-        load = [s['loadavg'][0] for s in self._samples]
+        system_cpu = [s['system_cpu_percent'] for s in self._samples]
         host_display = [s['host_display_fps'] for s in self._samples if 'host_display_fps' in s]
         host_camera = [
             s['host_camera_fps'] for s in self._samples if s.get('host_camera_fps') is not None
@@ -520,7 +524,7 @@ class Probe:
             'input_ms': _percentiles(self._input_ms),
             'cpu_percent': _percentiles(cpu),
             'rss_mb': _percentiles(rss),
-            'loadavg_1min': _percentiles(load),
+            'system_cpu_percent': _percentiles(system_cpu),
             'host_display_fps': _percentiles(host_display),
             'host_camera_fps': _percentiles(host_camera),
         }

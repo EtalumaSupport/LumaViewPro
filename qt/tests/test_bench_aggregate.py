@@ -10,7 +10,7 @@ import json
 
 from qt.bench import aggregate, bench
 
-LIMIT = 4.0
+LIMIT = 50.0
 
 
 def _figures(**facts) -> dict:
@@ -26,7 +26,7 @@ def test_a_run_that_measured_nothing_is_left_out_and_every_doubt_is_named(tmp_pa
     }
     for label, figures in runs.items():
         (tmp_path / f'{label}.json').write_text(json.dumps(figures), encoding='utf-8')
-    busy = _figures(loadavg_1min={'p50': LIMIT + 1})
+    busy = _figures(system_cpu_percent={'p50': LIMIT + 1})
     plan = [
         {
             'label': 'qt_r1',
@@ -52,7 +52,7 @@ def test_a_run_that_measured_nothing_is_left_out_and_every_doubt_is_named(tmp_pa
             'qt_r3': 'no figures written',
         },
         'Redone (the first run, discarded)': {'qt_r1': 'busy'},
-        'Started over the load limit': {'qt_r1': ''},
+        'Started over the CPU limit': {'qt_r1': ''},
         'Sampled, no sample written': {'qt_r4': 'py-spy returned 1'},
     }
     for heading, runs_named in named.items():

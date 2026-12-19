@@ -39,9 +39,9 @@ From the worktree root, with the Qt venv:
 
 About 25 minutes. Each run is an installation of its own in the system's
 temporary folder, so it can run beside other simulator work, but the
-machine's load moves the numbers: a run is started only under
-`--load-limit` (default half the cores) and re-run once when its window's
-median load was over it.
+machine's load moves the numbers: a run waits for the whole machine's CPU
+busy to fall under `--cpu-limit` (percent, default 50) and is re-run once
+when its window's median was over it.
 
 ## The upload paths, on a slow Windows laptop
 

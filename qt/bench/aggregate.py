@@ -10,7 +10,7 @@ those across the runs, and ``[low-high]`` their range, so one odd run shows
 as a wide range rather than moving the median. A discarded run (taken under
 load and run again) is left out, and so is a run that measured nothing (its
 figures missing, or written incomplete): each is named under the table, with
-the runs ``plan.json`` records as redone or started over the load limit and
+the runs ``plan.json`` records as redone or started over the CPU limit and
 every sampled run that left no sample.
 """
 
@@ -50,7 +50,7 @@ ROWS: tuple[tuple[str, tuple[str, ...] | None], ...] = (
     ('Start: first frame heard (s)', ('marks_s', 'first_frame_heard')),
     ('Start: first frame drawn (s)', ('marks_s', 'first_frame_drawn')),
     ('Start: start finished (s)', ('marks_s', 'start_finished')),
-    ('Load average 1 min, median in window', ('loadavg_1min', 'p50')),
+    ('Machine CPU busy, median in window (%)', ('system_cpu_percent', 'p50')),
     ("The GUI's own display fps (median)", ('host_display_fps', 'p50')),
     ('Qt window code (digest)', None),
     ('Window (device px)', None),
@@ -133,7 +133,7 @@ def _row_cell(label: str, path, runs: list[tuple[pathlib.Path, dict]]) -> tuple[
 
 
 def _plan_notes(folder: pathlib.Path) -> tuple[dict[str, str], list[str]]:
-    """From ``plan.json``: each redone run with its first run's state, and each kept run started over the load limit."""
+    """From ``plan.json``: each redone run with its first run's state, and each kept run started over the CPU limit."""
     plan = folder / 'plan.json'
     if not plan.exists():
         return {}, []
@@ -240,7 +240,7 @@ def summarize(folder: pathlib.Path) -> tuple[str, dict]:
     for heading, named in (
         ('Left out (measured nothing)', left_out),
         ('Redone (the first run, discarded)', redone),
-        ('Started over the load limit', dict.fromkeys(over_limit, '')),
+        ('Started over the CPU limit', dict.fromkeys(over_limit, '')),
         ('Sampled, no sample written', unsampled),
     ):
         summary[heading] = named
