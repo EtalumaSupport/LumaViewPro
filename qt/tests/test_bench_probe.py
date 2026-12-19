@@ -30,7 +30,6 @@ def test_a_qt_window_run_hears_frames_and_times_them_to_the_screen(tmp_path):
     try:
         environment = dict(os.environ)
         environment.pop('PYTHONPATH', None)
-        environment.pop('QT_QPA_PLATFORM', None)
         done = subprocess.run(
             [
                 sys.executable,

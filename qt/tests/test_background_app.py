@@ -33,7 +33,6 @@ def test_a_background_apps_lone_window_draws_at_the_redraw_rate():
     try:
         environment = dict(os.environ)
         environment.pop('PYTHONPATH', None)
-        environment.pop('QT_QPA_PLATFORM', None)
         done = subprocess.run(
             [sys.executable, '-m', 'qt.tests.background_app_drive', str(installation.root)],
             cwd=installation.root,

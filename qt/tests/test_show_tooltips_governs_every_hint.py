@@ -30,7 +30,6 @@ def test_a_hint_shows_only_while_show_tooltips_is_on():
     try:
         environment = dict(os.environ)
         environment.pop('PYTHONPATH', None)
-        environment.pop('QT_QPA_PLATFORM', None)
         done = subprocess.run(
             [sys.executable, '-m', 'qt.tests.tooltips_drive'],
             cwd=installation.root,

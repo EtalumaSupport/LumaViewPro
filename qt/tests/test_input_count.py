@@ -25,7 +25,6 @@ def test_one_press_is_one_input_and_commits_the_field_it_leaves(platform):
     # parametrize-justified: each platform is its own process, its own window system.
     environment = dict(os.environ)
     environment.pop('PYTHONPATH', None)
-    environment.pop('QT_QPA_PLATFORM', None)
     if platform != 'native':
         environment['QT_QPA_PLATFORM'] = platform
     done = subprocess.run(
