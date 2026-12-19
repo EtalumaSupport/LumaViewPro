@@ -658,6 +658,92 @@ def test_each_picker_offers_and_each_slider_spans_what_the_session_says_the_sett
         panel.close_panel()
 
 
+def test_each_advanced_settings_row_a_person_sets_is_stored_through_the_session(session):
+    """Each row's press goes to its API writer, and the row then shows what is held.
+
+    The model picked is the one saved for the next start; the acceleration
+    slider's step is the motors' limit; each rate cap's top is Max, stored as
+    no cap, and its bottom 1; the capture shown time is the slider's. High
+    Conversion Gain and Line Noise Reduction are not offered by a camera that
+    answers it has neither, as the simulated camera does, so their presses
+    wait on a simulated camera that has them.
+    """
+    app, session = session
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    def held_after(done) -> bool:
+        pump_until(app, done)
+        return bool(done())
+
+    def paged_to(slider, end: int) -> None:
+        """Page ``slider`` to ``end`` by key, as a person holding Page Up or Page Down; each press a write."""
+        key = Qt.Key.Key_PageUp if end > slider.value() else Qt.Key.Key_PageDown
+        for _ in range(slider.maximum() - slider.minimum() + 1):
+            if slider.value() == end:
+                return
+            QTest.keyClick(slider, key)
+        assert slider.value() == end
+
+    model_before = session.selected_model
+    acceleration_before = session.acceleration_limit_pct
+    caps = ('video.max_fps', 'live_view_fps')
+    settings_before = {path: session.setting(path) for path in (*caps, 'capture_shown_s')}
+    panel, _window = _panel(session, _LiveViewStandIn())
+    try:
+        panel.open_advanced_settings()
+        dialog = panel._advanced
+        pump_until(app, lambda: dialog._model.count() > 0)
+
+        # The simulated scope's board names no model, so the picker is offered.
+        assert not session.scope.channel_identity.model_named_by_board
+        assert dialog._model.isEnabled()
+        other = next(
+            i for i in range(dialog._model.count()) if dialog._model.itemText(i) != model_before
+        )
+        picked = dialog._model.itemText(other)
+        dialog._model.activated.emit(other)
+        assert held_after(lambda: session.selected_model == picked)
+        assert held_after(lambda: dialog._model.currentText() == picked)
+
+        # The acceleration slider stepped one down by its arrow.
+        accel = dialog._accel_slider
+        assert accel.isVisibleTo(dialog)
+        stepped_to = accel.value() - accel.singleStep()
+        QTest.keyClick(accel, Qt.Key.Key_Left)
+        assert held_after(lambda: session.acceleration_limit_pct == stepped_to)
+        assert held_after(lambda: dialog._accel_text.text() == str(stepped_to))
+
+        # The camera's two modes: the simulated camera answers it has neither, so neither is offered.
+        capabilities = session.scope.capabilities
+        assert capabilities.camera_supports_high_conversion_gain is False
+        assert capabilities.camera_supports_line_noise_reduction is False
+        assert not dialog._hcg.isVisibleTo(dialog)
+        assert not dialog._lnr.isVisibleTo(dialog)
+
+        # Each rate cap at its top is Max, no cap, stored 0; at its bottom, 1.
+        for path, cap in zip(caps, (dialog._recording_fps, dialog._display_fps), strict=True):
+            paged_to(cap.slider, cap.slider.maximum())
+            assert held_after(lambda path=path: session.setting(path) == 0), path
+            assert cap.value_label.text() == 'Max'
+            paged_to(cap.slider, cap.slider.minimum())
+            assert held_after(lambda path=path: session.setting(path) == 1), path
+            assert cap.value_label.text() == '1'
+
+        # The capture shown time at the slider's top.
+        shown = dialog._capture_shown
+        paged_to(shown, shown.maximum())
+        assert held_after(lambda: session.setting('capture_shown_s') == shown.maximum())
+        assert dialog._capture_shown_value.text() == str(shown.maximum())
+    finally:
+        panel._advanced.close()
+        panel.close_panel()
+        session.select_model(model_before)
+        session.set_acceleration_limit_pct(acceleration_before)
+        for path, value in settings_before.items():
+            session.set_setting(path, value)
+
+
 def test_advanced_settings_closed_maximized_opens_again_fitted_to_its_rows(session):
     """A person who maximized Advanced Settings and closed it finds it fitted to its rows the next time, not maximized.
 
