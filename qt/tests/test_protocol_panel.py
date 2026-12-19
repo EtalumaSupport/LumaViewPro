@@ -179,9 +179,10 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['files_after_unsaved_scan'] == 2
         # A scan whose saves are held counts its own files left after it ends,
         # read from its run's progress, then names the writer stalled once a
-        # write is stuck, and is idle when they land.
+        # write is stuck, and is idle when they land; the person is told of the stall once.
         assert report['draining_text'].startswith('Writing Files... (')
         assert report['stalled_text'] == 'File writer stalled'
+        assert report['stall_told'] == ['File Writer Stalled']
         assert report['drained_text'] == 'Run One Scan'
         # Autofocus All Steps: each step's Z is the focus found, near the sample's
         # plane and away from where it was, and the table shows the Z written.
@@ -279,16 +280,19 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['new_on_blank'] == {'steps': 0, 'outcomes': []}
         assert report['typed_on_empty'] == ['No Such Step']
 
-        # Nothing was refused but what the pass asked to be.
+        # Nothing was refused or told but what the pass asked to be.
         assert sorted(titles) == sorted(
             [
                 'No Channel Set to Acquire',
                 'Protocol Refused',
+                'File Writer Stalled',
                 'No Such Step',
                 PATH_REFUSED_TITLE,
                 'No Such Step',
             ]
         ), report['outcomes']
-        assert installation.errors_log().count('[ERROR]') == 0, installation.errors_log()[-4000:]
+        # The one fault logged is the stall the pass made, told by the writer's watch.
+        errors = [line for line in installation.errors_log().splitlines() if '[ERROR]' in line]
+        assert len(errors) == 1 and 'FileWriterStalledError' in errors[0], errors
     finally:
         installation.remove()

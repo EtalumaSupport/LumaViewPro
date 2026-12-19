@@ -397,10 +397,15 @@ def main() -> None:
             pump_until(lambda: 'Writing Files' in panel.runs._buttons['scan'].text(), 60)
             report['draining_text'] = panel.runs._buttons['scan'].text()
             # Any write in flight is stuck past a zero threshold.
+            stall_outcomes_before = len(report['outcomes'])
             for home in stall_homes:
                 home.WRITE_STALL_FATAL_S = 0.0
             pump_until(lambda: panel.runs._buttons['scan'].text() == 'File writer stalled', 10)
             report['stalled_text'] = panel.runs._buttons['scan'].text()
+            # The session's watch of a finished run's writer tells the person
+            # of the stall, on its own second's tick.
+            pump_until(lambda: len(report['outcomes']) > stall_outcomes_before, 10)
+            report['stall_told'] = [o['title'] for o in report['outcomes'][stall_outcomes_before:]]
         finally:
             for home in stall_homes:
                 home.WRITE_STALL_FATAL_S = real_stall_s
