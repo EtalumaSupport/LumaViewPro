@@ -177,8 +177,8 @@ def declared(
     The entries are the member's own, those of each door in
     ``admitted_by`` (``DOORS``), and ``server_refusals``, the
     ``ServerRefusedError`` reasons the route answers before the member runs,
-    which no member raises and so no ``Raises:`` states. Each class an entry names is described
-    under the status each of its reasons answers -- a refusal's cause per
+    which no member raises and so no ``Raises:`` states. Each class an entry
+    names is described under the status each of its reasons answers -- a refusal's cause per
     reason, a fault 500 -- with the reasons the entry quotes, or every
     reason the class can carry when it quotes none. Each status carries
     ``x-outcomes``, class to reasons. ``on_the_wire``: what a route answers,

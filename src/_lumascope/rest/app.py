@@ -1422,8 +1422,6 @@ def _add(
     member = route.member
     on_handle = route.root is not ScopeSession
     path, name, tag = served(route)
-    # Declared on the route whichever way this installation sets it, so its
-    # description is the same on every scope.
     switch = member.wire_allowed_by
     switched_off = switch is not None and switch not in app.state.served.switched_on
     if member.returns_job:
@@ -1470,6 +1468,8 @@ def _add(
         'status_code': 202 if member.returns_job else 200,
         'responses': {
             **answered,
+            # The switch's refusal is declared whichever way this
+            # installation sets it, so the route reads the same on every scope.
             **problems.declared(
                 doc,
                 classes,

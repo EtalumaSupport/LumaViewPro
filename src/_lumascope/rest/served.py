@@ -38,6 +38,13 @@ _log = logging.getLogger('LVP.rest')
 _PORT_RANGE = (1024, 65535)
 """The REST server's port, inclusive: above the ones the system reserves."""
 
+WIRE_SWITCHES: typing.Final[tuple[str, ...]] = ('allow_firmware_update',)
+"""The ``rest_api`` keys a member's ``wire_allowed_by`` mark may name: each true or false, and while false the server refuses that member's route.
+
+The installation decides them, never a client: every ``rest_api`` value is
+set only in the settings file.
+"""
+
 TAKES: typing.Final[dict[str, str]] = {
     'rest_api.enabled': 'true or false',
     'rest_api.port': f'a whole number from {_PORT_RANGE[0]} to {_PORT_RANGE[1]}',
@@ -49,16 +56,9 @@ TAKES: typing.Final[dict[str, str]] = {
         "addresses, and networks such as 192.168.10.0/24, of the address's IP family; "
         'empty on a loopback address'
     ),
-    'rest_api.allow_firmware_update': 'true or false',
+    **{f'rest_api.{key}': 'true or false' for key in WIRE_SWITCHES},
 }
 """What each ``rest_api`` value takes, in words, as ``judged`` reads it."""
-
-WIRE_SWITCHES: typing.Final[tuple[str, ...]] = ('allow_firmware_update',)
-"""The ``rest_api`` keys a member's ``wire_allowed_by`` mark may name: each true or false, and while false the server refuses that member's route.
-
-The installation decides them, never a client: every ``rest_api`` value is
-set only in the settings file.
-"""
 
 _Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 _Network = ipaddress.IPv4Network | ipaddress.IPv6Network
