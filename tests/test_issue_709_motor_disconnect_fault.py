@@ -33,8 +33,10 @@ def test_disconnect_mid_move_faults_axis_and_notifies(centre_posts):
     # Simulate the board vanishing mid-move.
     scope._motion_driver.is_connected = lambda: False
 
-    # Drive an axis MOVING; the monitor wakes and now sees the disconnect.
+    # Drive an axis MOVING and arm it, as every drive is armed once sent
+    # (here a withheld one); the monitor wakes and now sees the disconnect.
     assert motion._begin_move('Z', motion._stop_generation)
+    motion._publish_drive('Z', False, None, after_leg=False)
 
     assert _wait_until(lambda: not motion.is_any_axis_moving()), (
         'a disconnected axis must leave MOVING within the fault deadline, not hang forever'

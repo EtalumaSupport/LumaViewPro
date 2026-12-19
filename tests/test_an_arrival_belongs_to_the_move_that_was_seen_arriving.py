@@ -127,59 +127,68 @@ def test_a_move_landing_inside_the_arrival_read_is_not_stamped_by_it(session, mo
     assert a_out == 'superseded'
 
 
-def test_the_previous_targets_bit_read_during_the_send_is_no_arrival(session, monkeypatch):
-    """The monitor's status read is forced into the window between move
-    B's driver call and its MOVING write, while A's target still reads
-    reached. Neither move is stamped arrived by that read."""
+def test_the_previous_targets_bit_is_never_read_during_the_send(session, monkeypatch):
+    """Move B is held inside its driver call, MOVING and not yet armed,
+    while the monitor polls a held Y move. No round listed after B went
+    MOVING reads X until B is armed, so the bit of A's target, which the
+    board still holds, is never read as B's; A is superseded and B
+    arrives.
+
+    A round reads its axes in order, X before Y, so an X read after a Y
+    read since B entered its driver call is a round listed after B's
+    MOVING write."""
     motion = session.scope.motion
     driver = motion._driver
-    motion.move_xy(x_um=10000.0)
+    motion.move_xy(x_um=10000.0, y_um=10000.0)
     real_drive = driver.move_abs_pos
     real_status = motion._read_target_status
     b_in_driver = threading.Event()
-    status_seen = threading.Event()
-    b_started = threading.Event()
+    release_b = threading.Event()
+    rounds_seen = threading.Event()
+    lock = threading.Lock()
+    read_while_b_sends = []
     b = {}
 
-    def drive_held_until_the_monitor_read(axis, pos, **kw):
+    def drive_held_until_two_rounds_pass(axis, pos, **kw):
         if axis == 'X' and pos == 13000.0:
             b_in_driver.set()
-            status_seen.wait(5.0)
+            release_b.wait(5.0)
         return real_drive(axis, pos, **kw)
 
-    def status_held_until_b_is_marked_moving(axis):
-        reached = real_status(axis)
-        if (
-            reached
-            and axis == 'X'
-            and _on_monitor()
-            and b_in_driver.is_set()
-            and not status_seen.is_set()
-        ):
-            status_seen.set()
-            b_started.wait(5.0)
-        return reached
+    def recorded_status(axis):
+        if _on_monitor() and b_in_driver.is_set() and not release_b.is_set():
+            with lock:
+                read_while_b_sends.append(axis)
+                if read_while_b_sends.count('Y') >= 2:
+                    rounds_seen.set()
+        return real_status(axis)
 
-    monkeypatch.setattr(driver, 'move_abs_pos', drive_held_until_the_monitor_read)
-    monkeypatch.setattr(motion, '_read_target_status', status_held_until_b_is_marked_moving)
+    monkeypatch.setattr(driver, 'move_abs_pos', drive_held_until_two_rounds_pass)
+    monkeypatch.setattr(motion, '_read_target_status', recorded_status)
 
-    # A stands part of the way until B is inside its driver call, so A
-    # arrives only then, however late any thread runs.
-    held = session.scope.simulation.start_hold_axis('X')
+    # A and a Y move stand part of the way, so the monitor polls round
+    # after round, and A is still under way when B takes X.
+    held = [session.scope.simulation.start_hold_axis(ax) for ax in ('X', 'Y')]
     a = motion.start_move_xy(x_um=10200.0)
-    held.result(_HOLD_WAIT_S)
+    y = motion.start_move_xy(y_um=10200.0)
+    for h in held:
+        h.result(_HOLD_WAIT_S)
 
     def start_b():
         b['h'] = motion.start_move_xy(x_um=13000.0)
-        b_started.set()
 
-    _start_in_thread(start_b)
+    t = _start_in_thread(start_b)
     assert b_in_driver.wait(5.0), 'B never reached its driver call'
+    assert rounds_seen.wait(5.0), 'the monitor ran no round while B was sending'
+    release_b.set()
+    t.join()
     session.scope.simulation.clear()
     a_out = _outcome(a)
-    assert b_started.wait(5.0)
     b_out = _outcome(b['h'])
+    _outcome(y)
 
+    after_first_y = read_while_b_sends[read_while_b_sends.index('Y') :]
+    assert 'X' not in after_first_y
     assert b_out == 'arrived'
     assert abs(driver.current_pos('X') - 13000.0) <= _MICROSTEP_UM
     assert a_out == 'superseded'

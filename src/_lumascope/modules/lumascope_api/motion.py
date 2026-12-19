@@ -241,8 +241,8 @@ class _Move:
             board's reached bit is this move's -- its backlash leg's while
             ``pending`` is set, else its final target's: set by
             ``_publish_drive``. Until then a reached bit is the previous
-            target's, and the monitor neither judges the move nor runs its
-            stall clock.
+            target's, so the monitor does not read the axis, and the arming
+            wakes it.
         pending: The final target still to write after the move's backlash
             leg, which the monitor writes once the leg arrives
             (``_finish_leg``); None for a move with no leg. Set only while
@@ -435,7 +435,7 @@ class MotionAPI:
     ``stop_motion`` stops every axis and ends the live run.
     """
 
-    _MOTION_POLL_INTERVAL = 0.02  # the sleep between polls, not their period
+    _MOTION_POLL_INTERVAL = 0.02  # the wait between polls, not their period
     # How long an axis may sit MOVING with the motor board disconnected
     # before the monitor faults it to a terminal state. Well above a
     # transient USB blip, well below the 120s motion timeout.
@@ -5368,10 +5368,11 @@ class MotionAPI:
                     recording_id=profile_trace.NO_RECORDING,
                 )
 
-            if state in (AxisState.MOVING, AxisState.HOMING):
-                # Wake the motion monitor to start polling
+            # A move wakes the monitor where it is armed (_publish_drive):
+            # until then its axis has nothing to read.
+            if state == AxisState.HOMING:
                 self._motion_wake.set()
-            else:
+            elif state != AxisState.MOVING:
                 # Inside a command this arrival stamps nothing; its close
                 # does, and needs the read.
                 if moving_seen_ns is not None:
@@ -5613,9 +5614,8 @@ class MotionAPI:
         leg included. ``send`` writes the move's first target: the final
         one, or the leg's, whose arrival the monitor answers with the final
         write (``_finish_leg``). Until ``_publish_drive`` arms the axis, the
-        board's reached bit is the previous target's, and the monitor
-        writes nothing for the axis: it polls and refreshes the position,
-        and runs no stall clock. A raise makes the axis UNKNOWN
+        board's reached bit is the previous target's, and the monitor does
+        not read the axis. A raise makes the axis UNKNOWN
         (``_fail_drive``), or, for the interlock's refusal before anything
         moved, gives the axis back the state it had
         (``_refuse_for_interlock``), so no exit ends MOVING and disarmed.
@@ -5652,7 +5652,7 @@ class MotionAPI:
     def _publish_drive(
         self, axis: str, written: bool, target_pos: float | None, *, after_leg: bool
     ) -> None:
-        """Publish a sent drive's target, then arm ``axis``: its verdicts may land.
+        """Publish a sent drive's target, then arm ``axis`` and wake the monitor: its verdicts may land.
 
         The target is the move's own (``_Move.target``), so it stays the
         move's after the move ends; it is written in the hold that arms the
@@ -5679,6 +5679,7 @@ class MotionAPI:
             elif written and self._stop_generation == move.stop_generation:
                 move.pending = target_pos
             move.armed = True
+        self._motion_wake.set()
 
     def _give_axis_up(
         self,
@@ -5758,11 +5759,16 @@ class MotionAPI:
     def _judge_moves(self):
         """Poll firmware for axis arrival, ``_MOTION_POLL_INTERVAL`` apart.
 
-        Sleeps on ``_motion_wake`` when all axes are IDLE. Wakes when any
-        axis transitions to MOVING. Polls ``_read_target_status()`` per
-        MOVING axis -- the board's answer, refused by nothing, so it reads
-        through the close until ``_disconnect`` stops it -- and transitions
-        them to IDLE on arrival. This is the
+        Sleeps on ``_motion_wake`` when no move is armed. Wakes when a move
+        is armed (``_publish_drive``), and between polls waits on the same
+        wake, so a move armed then is polled at once. Polls
+        ``_read_target_status()`` per armed MOVING axis -- the board's
+        answer, refused by nothing, so it reads through the close until
+        ``_disconnect`` stops it -- and transitions them to IDLE on
+        arrival. An axis MOVING and not yet armed is not read: its target
+        write is in flight, so the board's reached bit is the previous
+        target's, and a read then waited behind the write and was thrown
+        away, costing the move a poll. This is the
         single place where firmware target-status queries happen during
         normal operation -- all other code reads the in-memory axis state.
 
@@ -5783,31 +5789,30 @@ class MotionAPI:
 
             # Poll moving axes until all arrive
             while not self._motion_monitor_stop.is_set():
-                moving_axes = []
                 with self._axis_state_lock:
-                    moving_axes = [
-                        ax for ax, st in self._axis_state.items() if st == AxisState.MOVING
-                    ]
-                    # Cleared in the hold that found every axis at rest: a
-                    # move goes MOVING in this lock and sets the wake after
-                    # it, so a move that starts once the lock is let go
-                    # wakes the sleep below. Cleared after the lock, that
-                    # move's wake was erased and it was never judged.
-                    if not moving_axes:
-                        self._motion_wake.clear()
+                    moving = [ax for ax, st in self._axis_state.items() if st == AxisState.MOVING]
+                    moving_axes = [ax for ax in moving if self._current_move[ax].armed]
+                    # Cleared in the hold that lists the armed axes: a move
+                    # is armed in this lock and sets the wake after it, so a
+                    # move armed once the lock is let go wakes the wait
+                    # below. Cleared after the lock, that move's wake was
+                    # erased and it waited out the interval, or, with no
+                    # axis armed here, was never judged.
+                    self._motion_wake.clear()
 
                 # A stall clock left over from a finished move would fault
                 # the axis's NEXT move at whatever time the old entry says,
                 # so the clock tracks only axes moving RIGHT NOW.
                 for ax in list(self._moving_since):
-                    if ax not in moving_axes:
+                    if ax not in moving:
                         self._moving_since.pop(ax, None)
                 for ax in list(self._moving_seen_ns):
-                    if ax not in moving_axes:
+                    if ax not in moving:
                         self._moving_seen_ns.pop(ax, None)
 
                 if not moving_axes:
-                    # All axes arrived -- go back to sleep
+                    # Every axis arrived, or a move is still being armed,
+                    # which wakes the sleep
                     break
 
                 # Query firmware for each MOVING axis
@@ -5978,4 +5983,4 @@ class MotionAPI:
 
                 for ax in read_this_poll:
                     self._fire_position_listeners(ax)
-                time.sleep(self._MOTION_POLL_INTERVAL)
+                self._motion_wake.wait(self._MOTION_POLL_INTERVAL)
