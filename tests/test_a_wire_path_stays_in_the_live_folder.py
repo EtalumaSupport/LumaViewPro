@@ -6,7 +6,10 @@ The REST server passes every path a caller gives through one member,
 on a drive, on a network share -- or that climbs out through ``..`` or a
 link, would reach the rest of the machine; each is refused, on every host,
 in the forms either operating system writes. A missing live folder is
-refused and never created.
+refused and never created. A live folder that is LumaViewPro's
+installation folder, or holds it, reaches none of the installation's own
+files (``inside_installation``), however the live folder is spelled; one
+inside the installation is served whole.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ import pytest
 
 from _lumascope.modules.exceptions import PathRefusedError, Refusal
 from _lumascope.modules.scope_session import ScopeSession
-from tests.settings_fixtures import complete_settings
+from tests.settings_fixtures import complete_settings, installation_of_its_own
 
 
 def _session(live_folder):
@@ -114,3 +117,71 @@ def test_a_missing_live_folder_is_refused_and_not_created(session, live):
 
     assert refused.value.reason == 'capture_location_unusable'
     assert not live.exists()
+
+
+def _over_an_installation(live_folder, installation) -> ScopeSession:
+    return ScopeSession.create(
+        complete_settings(live_folder=str(live_folder)),
+        installation_path=str(installation),
+        simulate=True,
+    )
+
+
+@pytest.fixture
+def installation():
+    return installation_of_its_own()
+
+
+@pytest.mark.parametrize('held_by', ['itself', 'its parent'])
+def test_a_live_folder_that_holds_the_installation_reaches_none_of_its_files(installation, held_by):
+    # parametrize-justified: the live folder that is the installation and
+    # one above it are two conditions of the rule, each its own session.
+    if held_by == 'itself':
+        live_folder, name = installation, 'firmware_update_request.json'
+    else:
+        live_folder = installation.parent
+        name = f'{installation.name}/firmware_update_request.json'
+    s = _over_an_installation(live_folder, installation)
+    try:
+        with pytest.raises(PathRefusedError) as refused:
+            s.live_folder_path(name)
+    finally:
+        s.shutdown()
+
+    assert refused.value.reason == 'inside_installation'
+
+
+def test_a_live_folder_above_the_installation_still_reaches_its_other_files(installation):
+    s = _over_an_installation(installation.parent, installation)
+    try:
+        assert s.live_folder_path('elsewhere/a.tiff') == (
+            installation.parent.resolve() / 'elsewhere' / 'a.tiff'
+        )
+    finally:
+        s.shutdown()
+
+
+def test_a_live_folder_spelled_in_another_case_is_the_same_folder(installation):
+    """On a file system that ignores case, the parent spelled otherwise still holds the installation."""
+    parent = installation.parent
+    respelled = parent.with_name(parent.name.swapcase())
+    if not respelled.exists() or not os.path.samefile(respelled, parent):
+        pytest.skip('this file system tells the two spellings apart')
+    s = _over_an_installation(respelled, installation)
+    try:
+        with pytest.raises(PathRefusedError) as refused:
+            s.live_folder_path(f'{installation.name}/firmware_update_request.json')
+    finally:
+        s.shutdown()
+
+    assert refused.value.reason == 'inside_installation'
+
+
+def test_a_live_folder_inside_the_installation_is_served_whole(installation):
+    capture = installation / 'capture'
+    capture.mkdir()
+    s = _over_an_installation(capture, installation)
+    try:
+        assert s.live_folder_path('x.tiff') == capture.resolve() / 'x.tiff'
+    finally:
+        s.shutdown()

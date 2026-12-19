@@ -309,6 +309,32 @@ def resolves_inside(root: str | pathlib.Path, path: str | pathlib.Path) -> bool:
     return pathlib.Path(path).resolve().is_relative_to(pathlib.Path(root).resolve())
 
 
+def lies_in(folder: str | pathlib.Path, path: str | pathlib.Path) -> bool:
+    """Whether ``path`` is ``folder`` or under it, judged by the file system's identity of the folder, not its spelling.
+
+    For a check that refuses what is inside: ``resolves_inside`` compares
+    resolved text, and a case-insensitive file system (macOS, Windows)
+    keeps the case a path was typed in, so another spelling of the same
+    folder reads as outside it. Here each existing folder on ``path``'s way
+    is compared with ``folder`` as the system identifies it; the parts of
+    ``path`` not yet made are skipped.
+
+    Raises:
+        OSError: ``folder``, or a part of ``path`` that is there, cannot be
+            read.
+    """
+    target = os.stat(folder)
+    resolved = pathlib.Path(path).resolve()
+    for candidate in (resolved, *resolved.parents):
+        try:
+            if os.path.samestat(os.stat(candidate), target):
+                return True
+        except (FileNotFoundError, NotADirectoryError):
+            # Not made yet: a new file or folder an upload would create.
+            continue
+    return False
+
+
 def allocate_directory(desired: pathlib.Path) -> pathlib.Path:
     """Reserve a new directory at ``desired``, or the next free name after it.
 

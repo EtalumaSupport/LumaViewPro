@@ -6758,7 +6758,10 @@ class ScopeSession:
                 empty, absolute, carries a drive (``C:x``, ``C:\\x``) or a
                 network share, is no file system's name (a NUL byte), or
                 resolves outside the live folder through
-                ``..`` or a link; ``'capture_location_unusable'``, the live
+                ``..`` or a link; ``'inside_installation'``, the live
+                folder is LumaViewPro's installation folder or holds it, and
+                ``name`` leads into it, whose files no caller over REST
+                reaches; ``'capture_location_unusable'``, the live
                 folder is missing or is not a folder.
         """
         try:
@@ -6783,7 +6786,20 @@ class ScopeSession:
                 f'{name!r} does not name a place inside the live folder {root}. Give a '
                 'name relative to the live folder, such as ProtocolData/run1.',
             )
-        return (root / name).resolve()
+        path = (root / name).resolve()
+        installation = self.scope.installation_path
+        # Only a live folder that holds the installation reaches its files; one
+        # inside it, the shipped ./capture, is the installation's own place
+        # for captures and is served whole.
+        if path_utils.lies_in(root, installation) and path_utils.lies_in(installation, path):
+            raise PathRefusedError(
+                'inside_installation',
+                name,
+                f"{name!r} is inside LumaViewPro's installation folder {installation}, which "
+                f'the live folder {root} holds. Over REST only the files outside it are '
+                'reached; choose a live folder of its own to reach every file in it.',
+            )
+        return path
 
     @api(in_process=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write

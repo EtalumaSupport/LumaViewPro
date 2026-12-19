@@ -2130,11 +2130,11 @@ or a stale setting.
 
 **Raises**
 
-- `PathRefusedError`: `'outside_live_folder'`, `name` is empty, absolute, carries a drive (`C:x`, `C:\x`) or a network share, is no file system's name (a NUL byte), or resolves outside the live folder through `..` or a link; `'capture_location_unusable'`, the live folder is missing or is not a folder.
+- `PathRefusedError`: `'outside_live_folder'`, `name` is empty, absolute, carries a drive (`C:x`, `C:\x`) or a network share, is no file system's name (a NUL byte), or resolves outside the live folder through `..` or a link; `'inside_installation'`, the live folder is LumaViewPro's installation folder or holds it, and `name` leads into it, whose files no caller over REST reaches; `'capture_location_unusable'`, the live folder is missing or is not a folder.
 
 **Outcomes**
 
-- [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder)
+- [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder), [`inside_installation`](#reason-inside_installation)
 
 <a id="ScopeSession.live_work"></a>
 ### `ScopeSession.live_work`
@@ -17669,13 +17669,14 @@ wrong kind, before the member reads or writes it.
 
 **Attributes**
 
-- `reason`: `'outside_live_folder'` -- the name is empty, absolute, carries a drive or a network share, or leads outside the live folder through `..` or a link. `'capture_location_unusable'` -- the live folder itself is missing or not a folder. `'path_not_found'` -- nothing is at the path. `'not_a_file'` -- a folder is where a file is expected. `'not_a_folder'` -- a file is where a folder is expected. `'wrong_extension'` -- a file to write is named without its kind's extension (a protocol's `.tsv`); the name given is the name written, so nothing adds it. `'file_exists'` -- a file to create is already there; an upload never replaces a file.
+- `reason`: `'outside_live_folder'` -- the name is empty, absolute, carries a drive or a network share, or leads outside the live folder through `..` or a link. `'inside_installation'` -- the live folder is LumaViewPro's installation folder or holds it, and the name leads into it, whose files a wire caller never reaches. `'capture_location_unusable'` -- the live folder itself is missing or not a folder. `'path_not_found'` -- nothing is at the path. `'not_a_file'` -- a folder is where a file is expected. `'not_a_folder'` -- a file is where a folder is expected. `'wrong_extension'` -- a file to write is named without its kind's extension (a protocol's `.tsv`); the name given is the name written, so nothing adds it. `'file_exists'` -- a file to create is already there; an upload never replaces a file.
 - `name`: The name or path that was given.
 
 | Reason | Cause | REST status |
 |---|---|---|
 | `capture_location_unusable` | state | 409 |
 | `file_exists` | request | 422 |
+| `inside_installation` | request | 422 |
 | `not_a_file` | request | 422 |
 | `not_a_folder` | request | 422 |
 | `outside_live_folder` | request | 422 |
@@ -18611,6 +18612,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-image_unreadable"></a>`image_unreadable` | refusal | request | REST 422 | Image Not Readable | -- | [`InputFramesUnusableError`](#InputFramesUnusableError), [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-images_not_one_shape"></a>`images_not_one_shape` | refusal | request | REST 422 | Images Not One Shape | -- | [`InputFramesUnusableError`](#InputFramesUnusableError) |
 | <a id="reason-input_frames_not_one_size"></a>`input_frames_not_one_size` | fault | -- | reported, never an answer | Hyperstack Not Built | -- | -- |
+| <a id="reason-inside_installation"></a>`inside_installation` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-install_failed"></a>`install_failed` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-installation_file_unusable"></a>`installation_file_unusable` | fault | -- | REST 500 | Installation File Unusable | -- | [`InstallationFileError`](#InstallationFileError) |
 | <a id="reason-installation_only"></a>`installation_only` | refusal | request | REST 422 | Setting Not Changed | -- | [`SettingRefusedError`](#SettingRefusedError) |

@@ -189,7 +189,10 @@ class PathRefusedError(Refusal, ValueError):
     Attributes:
         reason: ``'outside_live_folder'`` -- the name is empty, absolute,
             carries a drive or a network share, or leads outside the live
-            folder through ``..`` or a link. ``'capture_location_unusable'``
+            folder through ``..`` or a link. ``'inside_installation'`` -- the
+            live folder is LumaViewPro's installation folder or holds it, and
+            the name leads into it, whose files a wire caller never reaches.
+            ``'capture_location_unusable'``
             -- the live folder itself is missing or not a folder.
             ``'path_not_found'`` -- nothing is at the path. ``'not_a_file'`` --
             a folder is where a file is expected. ``'not_a_folder'`` -- a
@@ -208,6 +211,7 @@ class PathRefusedError(Refusal, ValueError):
     # a new name.
     causes: ClassVar[dict[str, RefusalCause]] = {
         'outside_live_folder': RefusalCause.REQUEST,
+        'inside_installation': RefusalCause.REQUEST,
         'capture_location_unusable': RefusalCause.STATE,
         'path_not_found': RefusalCause.REQUEST,
         'not_a_file': RefusalCause.REQUEST,

@@ -20,7 +20,7 @@ from _lumascope.modules import path_utils
 from _lumascope.modules.caller import Caller, current_caller
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
-from tests.settings_fixtures import complete_settings
+from tests.settings_fixtures import complete_settings, installation_of_its_own
 
 
 @pytest.fixture
@@ -152,3 +152,29 @@ def test_a_write_the_disk_refuses_is_a_fault_naming_the_file_and_leaves_nothing(
     assert failed.json()['reason'] == 'live_folder_file_not_written', failed.json()
     assert 'locked/notes.txt' in failed.json()['detail']
     assert not (live / 'locked' / 'notes.txt').exists()
+
+
+def test_an_upload_into_the_installation_through_a_live_folder_that_holds_it_is_refused():
+    """A firmware update's request is a file in the installation, which the next start installs.
+
+    A live folder at the installation reaches it by name: refused, and
+    nothing is written, so no client asks for an update by writing its
+    record.
+    """
+    installation = installation_of_its_own()
+    s = ScopeSession.create(
+        complete_settings(live_folder=str(installation)),
+        installation_path=str(installation),
+        simulate=True,
+    )
+    try:
+        with TestClient(build_app(s)) as client:
+            answer = client.put(
+                '/api/v1/files/firmware_update_request_simulated.json', content=b'{}'
+            )
+    finally:
+        s.shutdown()
+
+    assert answer.status_code == 422, answer.text
+    assert answer.json()['reason'] == 'inside_installation'
+    assert not (installation / 'firmware_update_request_simulated.json').exists()
