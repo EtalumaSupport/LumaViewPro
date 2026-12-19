@@ -112,7 +112,13 @@ def _arguments(argv: list[str]):
         simulated = take_simulated_scope(argv, simulate='--simulate' in argv)
     except SimLaunchFlagError as error:
         sys.exit(str(error))
-    return parser.parse_args(argv), simulated
+    arguments = parser.parse_args(argv)
+    # Each acts only in the automatic close's run, so alone it would do nothing.
+    if arguments.quit_after is None:
+        for flag in ('light', 'show_panel', 'screenshot', 'stats'):
+            if getattr(arguments, flag):
+                parser.error(f'--{flag.replace("_", "-")} acts only with --quit-after')
+    return arguments, simulated
 
 
 def _finish_automatically(host, arguments: argparse.Namespace) -> None:

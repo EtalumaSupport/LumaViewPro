@@ -75,6 +75,32 @@ def test_a_simulator_flag_the_shared_parse_refuses_stops_the_launch_in_its_words
         installation.remove()
 
 
+def test_a_flag_that_acts_only_at_the_automatic_close_is_refused_without_quit_after():
+    """``--light``, ``--show-panel``, ``--screenshot`` and ``--stats`` without ``--quit-after`` stop the launch, named.
+
+    Each acts only in the automatic close's run (``_finish_automatically``),
+    so given alone it would do nothing and say nothing. The parse refuses it
+    before a window opens: argparse's usage exit, naming the flag and
+    ``--quit-after``.
+    """
+    installation = make_installation(prefix='lvp_qt_quit_after_')
+    try:
+        unrefused = {}
+        for flag in ('--light', '--show-panel=Image', '--screenshot=shot.png', '--stats=s.json'):
+            # Unrefused, the window opens and runs on: the bound ends it, red.
+            done = installation.run_host('--simulate', flag, background=True, timeout_s=60)
+            name = flag.split('=')[0]
+            if not (
+                done.returncode == 2
+                and 'Traceback' not in done.stderr
+                and f'{name} acts only with --quit-after' in done.stderr
+            ):
+                unrefused[flag] = (done.returncode, done.stderr[-800:])
+        assert unrefused == {}
+    finally:
+        installation.remove()
+
+
 def test_two_windows_run_at_once_each_in_its_own_installation():
     """Two windows on two installations run together: neither is refused by the other's instance lock, and both draw."""
     installations = [make_installation(prefix=f'lvp_qt_pair{n}_') for n in (1, 2)]
