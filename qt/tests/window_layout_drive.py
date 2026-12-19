@@ -64,7 +64,8 @@ def _drive(host, arguments) -> None:
         def map_in(title: str) -> bool:
             return stage_map.isVisible() and stage_map.parentWidget() is holder_of(title)
 
-        # A person's open of a section, as a press on its title.
+        # A section opened by setting its index, as the toolbox's own pick does;
+        # the press on its title that leads there is not made.
         def open_section(title: str) -> None:
             index = next(i for i in range(sections.count()) if sections.itemText(i) == title)
             sections.setCurrentIndex(index)

@@ -476,8 +476,9 @@ def main() -> None:
         report['find_focus']['autofocus_enabled_after'] = autofocus_button.isEnabled()
         report['find_focus']['records'] = [r for r in recorded[records_before:] if r[0] == 'button']
 
-        # A click on the plate map at well C4's center: the stage goes there,
-        # and the panel names the well.
+        # The plate map's click signal at well C4's center, as a click on the
+        # map sends it (the mouse press itself is not made): the stage goes
+        # there, and the panel names the well.
         labware = scope.labware(session.labware_id)
         well_x, well_y = labware.well_position(3, 2)
         panel._stage_map.plate_clicked.emit(well_x, well_y)

@@ -522,8 +522,8 @@ def main() -> None:
             landed.append([expected, stored(field)])
         results['slider_drags'][field] = landed
 
-    # A write from outside the panel (as a REST client's) is drawn.
-    with calling(Caller.GUI):
+    # A write from outside the panel, a REST client's, is drawn.
+    with calling(Caller.REST):
         session.set_channel_settings(fluorescence.key_name, gain_db=7.0)
     settle(0.5)
     results['outside_write_box'] = rows['gain_db']._box.text()

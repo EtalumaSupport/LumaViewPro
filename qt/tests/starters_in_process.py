@@ -144,7 +144,8 @@ def test_every_starter_pressed_off_a_refused_edit_starts_nothing(session, monkey
         field.setFocus(Qt.FocusReason.MouseFocusReason)
         app.processEvents()
         field.selectAll()
-        QTest.keyClicks(field, '-1')
+        for character in '-1':
+            QTest.keyClick(window, character)
         app.processEvents()
 
     try:
