@@ -11034,7 +11034,7 @@ size filter, so an image that states none is counted in pixels.
 
 - <a id="CellCountMethod.filters"></a>`filters`: `CellCountFilters = CellCountFilters()` -- Which regions are kept.
 - <a id="CellCountMethod.fluorescent_mode"></a>`fluorescent_mode`: `bool = True` -- Bright cells on a dark field; False inverts the image first.
-- <a id="CellCountMethod.pixels_per_um"></a>`pixels_per_um`: `float | None = None` -- The scale every image is counted at, in camera pixels per um; None counts each image at its own scale.
+- <a id="CellCountMethod.pixels_per_um"></a>`pixels_per_um`: `float | None = None` -- The scale every image is counted at, in image pixels per um: on a binned image, the sensor's figure divided by the binning. None counts each image at its own scale.
 - <a id="CellCountMethod.threshold_pct"></a>`threshold_pct`: `float = 20` -- The brightness that separates a cell from the field, in percent of full scale.
 
 <a id="CellCountPreview"></a>

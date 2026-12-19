@@ -242,8 +242,9 @@ method on one example image, then apply it to a folder:
 
 The controls:
 
-- [Pixel Ratio]{.guilabel}: the number of camera pixels per micrometer of
-  sample. Leave it blank ("image") to measure each image at the scale saved
+- [Pixel Ratio]{.guilabel}: the number of image pixels per micrometer of
+  sample; on a binned image, the camera sensor's figure divided by the
+  binning (half of it at 2x2). Leave it blank ("image") to measure each image at the scale saved
   in its own file; every image LumaViewPro takes on a Lumascope with known
   optics records one. Type a value only for images with no saved scale, or
   to override it. An image with no scale and no Pixel Ratio is measured in
