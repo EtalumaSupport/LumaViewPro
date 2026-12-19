@@ -1376,6 +1376,29 @@ class ScopeSession:
                     held.release()
 
     @api
+    @property
+    def support_report_moves_the_stage(self) -> bool:
+        """Whether a support report started now would home and move the stage.
+
+        What a client asks before a report, to tell a person to clear the
+        stage only when it will move. The report homes the axes this scope
+        has, on a connected motor board, under its diagnostic claim; a
+        report started while anything holds the scope (``diagnostic_claim``
+        refused: a run, a recording, a home, another diagnostic, someone
+        else's control session) skips its hardware steps and says so in the
+        ZIP. A read of now: what holds the scope can change before the
+        report takes its claim.
+
+        Raises:
+            Nothing.
+        """
+        scope = self.scope
+        if not (scope.motor_connected and scope.capabilities.axes):
+            return False
+        claim = self._activity_claim
+        return claim.holder is None and claim.refusing_control(current_taking()) is None
+
+    @api
     def take_control(self, name: str) -> ControlTaken:
         """Take the one control session: from now on only work in it writes to the scope.
 

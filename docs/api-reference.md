@@ -522,6 +522,7 @@ Session things are its members; hardware is `scope`
 | [`startup_motion`](#ScopeSession.startup_motion) | Run the standard startup motion, and wait for it. |
 | [`start_startup_motion`](#ScopeSession.start_startup_motion) | Start the standard startup motion without waiting for it; returns its `Operation`. |
 | [`status`](#ScopeSession.status) | What the scope is doing: its work, its axes and its camera, in one read. |
+| [`support_report_moves_the_stage`](#ScopeSession.support_report_moves_the_stage) | Whether a support report started now would home and move the stage. |
 | [`take_back_control`](#ScopeSession.take_back_control) | End whatever control session is held, and stop the run or recording taken in it, as `end_control`. |
 | [`take_control`](#ScopeSession.take_control) | Take the one control session: from now on only work in it writes to the scope. |
 | [`tiling_config`](#ScopeSession.tiling_config) | The tiling grids this installation offers: the scope's copy, read at bring-up. |
@@ -4483,6 +4484,28 @@ field comes from its owner, one after another rather than under one
 lock (`Status`); no field does serial I/O. The parts not connected
 now are `Lumascope.unconnected_parts`; what bring-up found of each,
 `bring_up_record`.
+
+<a id="ScopeSession.support_report_moves_the_stage"></a>
+### `ScopeSession.support_report_moves_the_stage`
+
+```python
+support_report_moves_the_stage: bool  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/support_report_moves_the_stage`.  
+Raises nothing.
+
+Whether a support report started now would home and move the stage.
+
+What a client asks before a report, to tell a person to clear the
+stage only when it will move. The report homes the axes this scope
+has, on a connected motor board, under its diagnostic claim; a
+report started while anything holds the scope (`diagnostic_claim`
+refused: a run, a recording, a home, another diagnostic, someone
+else's control session) skips its hardware steps and says so in the
+ZIP. A read of now: what holds the scope can change before the
+report takes its claim.
 
 <a id="ScopeSession.take_back_control"></a>
 ### `ScopeSession.take_back_control`
@@ -19030,6 +19053,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/start_make_support_report` | [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report) |
 | `POST` | `/api/v1/start_select_objective` | [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective) |
 | `GET` | `/api/v1/status` | [`ScopeSession.status`](#ScopeSession.status) |
+| `GET` | `/api/v1/support_report_moves_the_stage` | [`ScopeSession.support_report_moves_the_stage`](#ScopeSession.support_report_moves_the_stage) |
 | `POST` | `/api/v1/take_control` | [`ScopeSession.take_control`](#ScopeSession.take_control) |
 | `GET` | `/api/v1/tiling_config` | [`ScopeSession.tiling_config`](#ScopeSession.tiling_config) |
 | `GET` | `/api/v1/turret_objective` | [`ScopeSession.turret_objective`](#ScopeSession.turret_objective) |

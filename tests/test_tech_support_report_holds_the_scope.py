@@ -169,3 +169,80 @@ def test_under_another_hold_the_bandwidth_test_is_skipped_and_the_report_saved(
         summary = next(n for n in report.namelist() if n.endswith('bandwidth_test/summary.txt'))
         text = report.read(summary).decode()
     assert 'SKIPPED' in text and 'diagnostic' in text, text
+
+
+def test_the_session_says_the_report_moves_the_stage_exactly_when_it_homes(
+    report_and_calls, tmp_path
+):
+    """``support_report_moves_the_stage`` is the report's own rule, read before it starts.
+
+    A window tells a person to clear the stage from this read. Under each
+    hold that makes the report skip its hardware steps (a recording, a
+    diagnostic, someone else's control session) it says the stage stays,
+    and the report then does not home; with nothing holding the scope it
+    says the stage moves, and the report homes.
+    """
+    import contextlib
+
+    session, report, calls = report_and_calls
+
+    @contextlib.contextmanager
+    def _claimed(kind):
+        held = session._activity_claim.try_claim(kind)
+        try:
+            yield
+        finally:
+            held.release()
+
+    @contextlib.contextmanager
+    def _controlled():
+        with calling(Caller.REST):
+            controller = session._activity_claim.take_control(
+                'plate reader', finishing=lambda: None
+            )
+        try:
+            yield
+        finally:
+            session._activity_claim.end_control(controller.id)
+
+    holds = {
+        'nothing': contextlib.nullcontext,
+        'a recording': lambda: _claimed('recording'),
+        'a diagnostic': session.diagnostic_claim,
+        'a control session': _controlled,
+    }
+    disagreements = {}
+    for name, hold in holds.items():
+        calls.clear()
+        with hold():
+            said = session.support_report_moves_the_stage
+            folder = tmp_path / name.replace(' ', '_')
+            folder.mkdir()
+            report._run_scope_steps(folder, lambda pct, msg: None, include_bw=False)
+        homed = '_step_homing_test' in {step for step, _ in calls}
+        if said != homed or said != (name == 'nothing'):
+            disagreements[name] = {'said': said, 'homed': homed}
+    assert disagreements == {}
+
+
+@pytest.mark.parametrize('sim_session', [{'microscope': 'LS620'}], indirect=True)
+def test_a_scope_with_no_motor_board_is_told_its_stage_stays(sim_session):
+    """An LS620 has no stage to home: the report's homing writes that it does not apply."""
+    assert sim_session.scope.capabilities.axes == ()
+    assert sim_session.support_report_moves_the_stage is False
+
+
+def test_a_scope_whose_motor_board_is_lost_is_told_its_stage_stays(sim_session):
+    """A board lost since bring-up leaves the axes declared, and the report homes nothing on it."""
+    from _lumascope.modules.exceptions import HardwareCommandRefusedError
+    from tests.scope_fakes import home_sim_scope
+
+    scope = sim_session.scope
+    home_sim_scope(scope)
+    assert sim_session.support_report_moves_the_stage is True
+    scope.simulation.unplug('motor')
+    # The pulled cable is found by the next exchange with the board.
+    with pytest.raises(HardwareCommandRefusedError):
+        scope.motion.move_z(1000.0)
+    assert scope.capabilities.axes
+    assert sim_session.support_report_moves_the_stage is False
