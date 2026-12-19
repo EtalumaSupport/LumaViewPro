@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, NamedTuple
 from matplotlib.figure import Figure
 import numpy as np
 import pandas as pd
-from scipy.optimize import curve_fit
 
 from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.lvp_logger import logger
@@ -245,6 +244,10 @@ def focus_of_the_final_pass(
     # The optimizer starts inside its bounds: a score below zero would put
     # the floor's start outside them.
     start = np.clip([s.min(), s.max() - s.min(), raw, span / 6], lower, upper)
+    # Imported at its one use: the API's class table loads this module in
+    # every process, and scipy is a heavy import that no launch uses.
+    from scipy.optimize import curve_fit
+
     try:
         (floor, height, mu, sigma), _ = curve_fit(
             _floor_gaussian, z, s, p0=start, bounds=(lower, upper), maxfev=5000

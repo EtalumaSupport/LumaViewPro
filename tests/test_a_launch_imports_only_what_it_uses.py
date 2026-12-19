@@ -1,9 +1,12 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""A launch imports nothing it does not use: the REST server's packages.
+"""A launch imports nothing it does not use: the REST server's packages, and a package one function needs.
 
 A window imports ``ServedBeside`` from ``_lumascope.rest.served``, which
 imports no third-party package; uvicorn and FastAPI load when the server
-starts serving.
+starts serving. scipy is imported inside the one function that fits a
+curve with it (``autofocus_runner.focus_of_the_final_pass``), so the API's
+class table, which imports every module under ``src/_lumascope/modules/``
+at a session's bring-up, does not load it.
 
 Run in a fresh interpreter: ``sys.modules`` in the test process holds
 whatever earlier tests imported.
@@ -18,7 +21,7 @@ import sys
 from tests.bench_results import launched_from, linked_checkout
 
 # Packages a window's launch with REST off does not use.
-_UNUSED_AT_LAUNCH = ('uvicorn', 'fastapi')
+_UNUSED_AT_LAUNCH = ('uvicorn', 'fastapi', 'scipy')
 
 # The Qt host's import, then a simulated session brought up and closed:
 # what is loaded after each.
@@ -39,10 +42,10 @@ print(json.dumps({'import': at_import, 'up': up}))
 """
 
 
-def test_a_window_launch_with_rest_off_loads_no_server(tmp_path):
-    # Loaded on any launch: the window's REST holder, so an empty answer for
-    # the rest is the instrument's, not a failed run's.
-    present = ('_lumascope.rest.served',)
+def test_a_window_launch_with_rest_off_loads_neither_the_server_nor_scipy(tmp_path):
+    # Loaded on any launch: the user of scipy and the window's REST holder,
+    # so an empty answer for the rest is the instrument's, not a failed run's.
+    present = ('_lumascope.modules.autofocus_runner', '_lumascope.rest.served')
     folder = linked_checkout(tmp_path)
     child = subprocess.run(
         [sys.executable, '-c', _CHILD, json.dumps([*_UNUSED_AT_LAUNCH, *present])],
