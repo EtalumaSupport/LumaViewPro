@@ -6,7 +6,8 @@ grab that finds no device, a run of failed grabs), never on one failed
 write. What the code cannot show is that a real unplug still produces one of
 those signals in each state the camera can be in:
 
-    idle       streaming stopped: only the SDK's removal callback can see it
+    idle       streaming stopped: the SDK's removal callback (Basler), or the
+               driver's idle presence check (IDS), sees it
     streaming  live frames: the grab path sees it as well
     writes     gain writes back to back: the write that meets the unplug is
                rejected or refused, and the camera is declared removed
@@ -23,16 +24,18 @@ On hardware the probe prints `UNPLUG NOW` and watches for up to WINDOW_S;
 the camera's own USB cable is pulled at any moment in that window. On the
 simulator `simulation.remove_camera()` stands in for the hand.
 
-On an IDS camera the run also records how the removal reached the driver,
-which decides whether the driver's presence probe is needed: the probe
-(`_probe_device_presence`, run on a stalled grab) calls
-`DeviceManager.Update()`, and on 2026-11-30 DeviceLost arrived 8.6 s after
-the unplug, which fits the SDK delivering the callback only inside that
-`Update()`. Each call into the driver's removal handler is recorded with its
-thread, its time after the prompt, whether it came through the DeviceLost
-callback, and whether a presence probe was on the stack; each presence probe
-call with its time and answer. A DeviceLost callback with no presence probe
-under it shows the SDK delivers removal on its own.
+On an IDS camera the run also records how the removal reached the driver.
+The driver's presence probe (`_probe_device_presence`) calls
+`DeviceManager.Update()`, inside which the SDK delivers DeviceLost (seen on
+2026-12-07); it runs every few seconds on the `IDSPresence` thread while
+the camera is not grabbing, and on the poll thread once a grab has stalled.
+Each call into the driver's removal handler is recorded with its thread,
+its time after the prompt, whether it came through the DeviceLost callback,
+and whether a presence probe was on the stack; each presence probe call
+with its time, how long it took (the whole process stops for it: Update
+holds the GIL) and its answer. A removal with no DeviceLost under it came
+from the probe finding the device absent; a DeviceLost callback with no
+presence probe under it shows the SDK delivers removal on its own.
 """
 
 import contextlib

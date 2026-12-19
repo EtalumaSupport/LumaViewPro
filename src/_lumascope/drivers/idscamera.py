@@ -103,6 +103,12 @@ def ids_peak_version() -> str | None:
 # Defer to atexit so it only runs once at process exit.
 _ids_library_initialized = False
 
+# Held by the presence check around its DeviceManager.Update() and by the
+# library's close around Library.Close(), so no presence check refreshes the
+# device list on a library that is closing or closed: the idle check is a
+# daemon thread, and daemon threads still run while atexit hooks do.
+_update_lock = threading.Lock()
+
 # The longest the IDS library's close at exit may take before the process is
 # ended without it. By the time this hook runs the scope's disconnect has
 # stopped the grab and joined its threads (atexit runs the scope's hook first),
@@ -128,23 +134,32 @@ _DEVICE_UPDATE_TIMEOUT_MS = 5000
 _OPEN_CONTROL_RETRIES = 3
 _OPEN_CONTROL_BACKOFF_S = 0.4
 
-# Active device-presence probe on a SUSTAINED poll stall. DeviceLost never
-# fires on a USB unplug for the U3-34L, so a real removal otherwise looks
-# identical to a wedged-but-present stall -- both just time out forever. After
-# the stream has been stalled this long, actively check the device is still
-# enumerated (rate-limited so a wedged-but-present camera isn't hammered with
-# DeviceManager.Update calls). A short update timeout keeps the probe from
-# blocking the poll thread (and thus teardown) -- a present USB3 device
-# re-enumerates well within it; an absent one never appears regardless.
+# The presence check. The SDK delivers DeviceLost only on the thread that calls
+# DeviceManager.Update() (on the bench, 2026-12-07, an unplug's DeviceLost
+# arrived inside the check's Update on the poll thread), so a removal is seen
+# only when something calls it, and the check is that caller: it refreshes the
+# device list, which delivers DeviceLost, and looks for our serial in it. Update
+# holds the GIL for its whole run, stopping every Python thread, so the check
+# never runs while frames flow: while the camera is not grabbing an idle thread
+# runs it every _PRESENCE_PROBE_INTERVAL_S; while it is grabbing, the poll
+# thread runs it once the stream has stalled for _PRESENCE_PROBE_STALL_S, when
+# no frames are flowing anyway. A short update timeout bounds the stop -- a
+# present USB3 device re-enumerates well within it; an absent one never
+# appears regardless.
 _PRESENCE_PROBE_STALL_S = 6.0
 _PRESENCE_PROBE_INTERVAL_S = 5.0
 _PRESENCE_PROBE_UPDATE_TIMEOUT_MS = 500
+# How long a disconnect waits for the idle presence thread to end: one probe's
+# Update (bounded by its update timeout, 0.67 s measured on an absent device)
+# with room to spare.
+_PRESENCE_TICK_JOIN_S = 2.0
 # Require this many CONSECUTIVE absent probes (each a separate Update, spaced by
 # _PRESENCE_PROBE_INTERVAL_S) before concluding removal. A single truncated
 # Update on a busy/slow-to-enumerate but still-present USB3 stack can omit the
 # device; confirming across probes prevents a transient enumeration hiccup from
 # permanently tearing down a connected camera. A present (or inconclusive)
-# reading resets the count.
+# reading resets the count. The list is read at all because an unplug has
+# been seen to deliver no DeviceLost (one of two on 3.93 / IDS peak 2.21).
 _PRESENCE_PROBE_CONFIRMATIONS = 2
 # FLOOR of the hard ceiling on a sustained stall, independent of what the
 # presence probe reads: the producer can keep a PHANTOM entry enumerated after
@@ -212,7 +227,6 @@ def _ids_library_cleanup():
     global _ids_library_initialized
     if not _ids_library_initialized:
         return
-    _ids_library_initialized = False
     logger.info(
         f'[CAM Class ] Closing the IDS library; past {_LIBRARY_CLOSE_BOUND_S:g} s the '
         'process is ended without it'
@@ -227,7 +241,11 @@ def _ids_library_cleanup():
         logger.info(f'[CAM Class ] The IDS library closes unbounded: {e}')
     started = time.monotonic()
     try:
-        ids_peak.Library.Close()
+        # Taken under the watchdog, so a presence check's update the close
+        # waits for is inside the bound too.
+        with _update_lock:
+            _ids_library_initialized = False
+            ids_peak.Library.Close()
     finally:
         faulthandler.cancel_dump_traceback_later()
     logger.info(f'[CAM Class ] IDS library closed in {time.monotonic() - started:.3f} s')
@@ -432,6 +450,15 @@ class IDSCamera(Camera):
         self._device_key = None
         self._device_lost_callback = None
         self._device_lost_callback_handle = None
+        # The presence check's own state, under _state_lock: when it last
+        # probed (its rate limit, shared by its two callers) and how many
+        # probes in a row found the device absent. Reset at connect.
+        self._last_presence_probe = 0.0
+        self._absence_confirmations = 0
+        # The idle presence thread and its stop, alive from the end of a
+        # successful connect to the start of the disconnect.
+        self._presence_tick: threading.Thread | None = None
+        self._presence_tick_stop = threading.Event()
         # Capability values resolved live from the nodemap at connect, not
         # hardcoded per model: the analog GainSelector enum entry this body
         # actually exposes, and its maximum square binning factor. Defaults are
@@ -494,6 +521,9 @@ class IDSCamera(Camera):
             opened = True
             self._device_removed = False
             self._async_teardown_started = False
+            with self._state_lock:
+                self._last_presence_probe = 0.0
+                self._absence_confirmations = 0
 
             # Register the terminal removal signal now that our device is open --
             # events only transmit from registration time, and we cannot lose a
@@ -530,6 +560,8 @@ class IDSCamera(Camera):
             # connect() returns CONFIGURED but NOT grabbing; the single
             # start fires later via open_and_start() (the start gate).
 
+            # Last, so a connect that fails leaves no thread behind.
+            self._start_presence_tick()
             logger.info('[CAM Class ] Connected to IDS camera')
             return True
 
@@ -661,6 +693,10 @@ class IDSCamera(Camera):
 
     def _disconnect(self) -> bool:
         try:
+            # The idle presence thread first: its Update would deliver
+            # DeviceLost to the callback unregistered next, and it reads the
+            # device manager dropped below.
+            self._stop_presence_tick()
             # Unregister the DeviceLost callback first, while device_manager is
             # still set -- a stale registration would outlive the camera.
             self._unregister_device_callbacks()
@@ -813,10 +849,11 @@ class IDSCamera(Camera):
         the disconnected flag (cheap, thread-safe) and schedule the
         close/destroy off the callback thread.
 
-        Triggered by the DeviceLost callback (SDK thread); by a typed
-        DeviceLostException in the poll loop; by the sustained-stall presence
-        probe; and by every dead-stream ceiling -- the invalid-handle wedge
-        classifiers (wait + buffer paths), the only-bad-frames ceiling, and
+        Triggered by the DeviceLost callback (delivered inside the presence
+        check's Update); by a typed DeviceLostException in the poll loop; by
+        the presence check's confirmed absence; and by every dead-stream
+        ceiling -- the invalid-handle wedge classifiers (wait + buffer
+        paths), the only-bad-frames ceiling, and
         the hard stall ceiling. A wedge deliberately exits here as a clean
         disconnect the user recovers by reconnecting. All idempotent via the
         _device_removed and _async_teardown_started guards; a removal during a
@@ -829,16 +866,16 @@ class IDSCamera(Camera):
     def _probe_device_presence(self):
         """Actively check whether our device is still enumerated. PURE query:
         returns True (present), False (absent), or None (inconclusive) -- it
-        never latches removal or tears down. The caller (the poll thread) owns
-        the confirm-twice debounce and the routing to the single removal owner.
+        never latches removal or tears down. Its caller, ``_check_presence``,
+        owns the confirm-twice debounce and the routing to the single removal
+        owner.
 
-        Called on a SUSTAINED stall, because DeviceLost does not fire on a USB
-        unplug for the U3-34L -- without this a real removal is indistinguishable
-        from a wedged-but-present stall and the live view hangs until the next
-        explicit op. This is the USB-unplug fallback; it does NOT replace
-        DeviceLost (still the owner when it fires). The producer can also keep a
-        PHANTOM entry enumerated after an unplug, so a present reading is not
-        proof of life either -- the hard stall ceiling owns that case.
+        Its ``Update()`` is what delivers DeviceLost, which the SDK does only
+        on the thread that calls it, and the serial walk after it is the
+        fallback for an unplug that delivers none. The producer can also keep
+        a PHANTOM entry enumerated after an unplug, so a present reading is not
+        proof of life either -- while grabbing, the hard stall ceiling owns
+        that case.
 
         Returns None (inconclusive, NOT proof of removal) when a
         teardown/disconnect has begun, when there is no device manager / serial
@@ -886,6 +923,92 @@ class IDSCamera(Camera):
             # An Update/enumeration fault is not proof of removal; inconclusive.
             logger.debug(f'[CAM Class ] presence probe inconclusive: {e}')
             return None
+
+    def _check_presence(self) -> bool:
+        """Probe for the device at most once an interval, and route a confirmed absence.
+
+        The one presence check, run by the idle presence thread while the
+        camera is not grabbing and by the poll thread on a sustained stall
+        while it is. The probe runs under ``_update_lock``, so it never
+        refreshes the device list of a library that is closing or closed; a
+        DeviceLost it delivers reaches ``_handle_device_lost`` on its own.
+        ``_PRESENCE_PROBE_CONFIRMATIONS`` absent answers in a row route to
+        ``_handle_device_lost``; a present or inconclusive one resets the
+        count. No lock of the camera is held across the probe: the teardown a
+        removal schedules joins the idle thread.
+
+        Returns:
+            bool: True when this call routed a removal, False otherwise
+                (probed or not).
+        """
+        now = time.monotonic()
+        with self._state_lock:
+            if now - self._last_presence_probe < _PRESENCE_PROBE_INTERVAL_S:
+                return False
+            self._last_presence_probe = now
+        with _update_lock:
+            if not _ids_library_initialized:
+                return False
+            present = self._probe_device_presence()
+        with self._state_lock:
+            self._absence_confirmations = self._absence_confirmations + 1 if present is False else 0
+            absences = self._absence_confirmations
+        if absences < _PRESENCE_PROBE_CONFIRMATIONS:
+            return False
+        _cam_log.warning(
+            f'[CAM Class ] Device absent from enumeration on {absences} consecutive '
+            'probes with no DeviceLost delivered; treating as USB removal'
+        )
+        self._handle_device_lost()
+        return True
+
+    def _reset_presence_streak(self) -> None:
+        """Forget earlier absent probes: the device has delivered frames since."""
+        with self._state_lock:
+            self._absence_confirmations = 0
+
+    def _start_presence_tick(self) -> None:
+        """Start the idle presence thread for this connection."""
+        stop = threading.Event()
+        self._presence_tick_stop = stop
+        self._presence_tick = threading.Thread(
+            target=self._presence_tick_loop, args=(stop,), name='IDSPresence', daemon=True
+        )
+        self._presence_tick.start()
+
+    def _presence_tick_loop(self, stop: threading.Event) -> None:
+        """Run the presence check every interval while the camera is not grabbing.
+
+        A running poll thread means a grab, whose stall path runs the check
+        when frames stop; probing beside flowing frames would stop them, since
+        the probe's Update holds the GIL. The poll thread's state is read
+        rather than the SDK's grab state, which an unplugged camera may not
+        answer. Ends at the stop, at a removal, or once the library is closed.
+        ``_check_presence`` is looked up on each pass, so an instance attribute
+        set in front of it (camera P07's record) sees every call.
+        """
+        while not stop.wait(_PRESENCE_PROBE_INTERVAL_S):
+            if not _ids_library_initialized or self.is_device_removed():
+                return
+            handler = self.cam_image_handler
+            if handler is not None and not handler.threads_quiesced():
+                continue
+            if self._check_presence():
+                return
+
+    def _stop_presence_tick(self) -> None:
+        """Stop the idle presence thread and wait for it, bounded."""
+        tick = self._presence_tick
+        if tick is None:
+            return
+        self._presence_tick_stop.set()
+        tick.join(_PRESENCE_TICK_JOIN_S)
+        if tick.is_alive():
+            _cam_log.warning(
+                f'[CAM Class ] The IDS presence thread did not end within '
+                f'{_PRESENCE_TICK_JOIN_S:g} s; the disconnect goes on without it'
+            )
+        self._presence_tick = None
 
     def _find_descriptor_by_serial(self, serial):
         """Walk the enumerated devices for one whose serial matches.
@@ -3173,15 +3296,10 @@ class ImageHandler(ImageHandlerBase):
         # QueueBuffer raced this poll/worker pair on the same stream, stealing
         # finished buffers and re-queueing outside _requeue_lock, and the SDK
         # does not promise QueueBuffer is concurrency-safe.
-        # Sustained-stall tracking for the active device-presence probe. Touched
-        # only by the poll thread: _stall_started is the monotonic time of the
-        # first timeout in the current no-frame run (None once a frame arrives);
-        # _last_presence_probe rate-limits the probe across timeouts;
-        # _absence_confirmations counts consecutive absent probes toward removal
-        # (reset by a frame, a present/inconclusive probe, or a restart).
+        # Sustained-stall tracking for the presence check. Touched only by the
+        # poll thread: the monotonic time of the first timeout in the current
+        # no-frame run (None once a frame arrives).
         self._stall_started = None
-        self._last_presence_probe = 0.0
-        self._absence_confirmations = 0
         # Bad-frame run toward the wedge-escalation ceiling: frames that ARRIVED
         # but yielded no usable image (incomplete, or an unreadable handle).
         # Distinct from the presence-probe stall above: a bad frame still arrives
@@ -3210,8 +3328,6 @@ class ImageHandler(ImageHandlerBase):
         # window immediately and probe (a poll-thread hitch) instead of waiting
         # out the intended debounce.
         self._stall_started = None
-        self._last_presence_probe = 0.0
-        self._absence_confirmations = 0
         self._bad_frames_since_complete = 0
         self._slot = _LatestBufferSlot(self._requeue)
         # Clear any KillWait left pending by a previous stop() so the first
@@ -3303,11 +3419,9 @@ class ImageHandler(ImageHandlerBase):
                 continue
 
             # A finished buffer arrived -> the device is delivering frames, so
-            # any sustained-stall accrual toward the presence probe is cleared
-            # (including a partial absent-confirmation streak from an earlier
-            # stall in this same session).
+            # the stall clock is cleared; the next stall starts the presence
+            # check's absence count afresh (_check_sustained_stall).
             self._stall_started = None
-            self._absence_confirmations = 0
 
             if self._stop_event.is_set():
                 self._requeue(buffer)
@@ -3420,8 +3534,8 @@ class ImageHandler(ImageHandlerBase):
         if _exc_is(e, 'TimeoutException', 'timeout'):
             # A timeout is a STALL, not a removal: no frame arrived within the
             # (exposure-scaled) window -- a host stall, a throughput hiccup, or a
-            # wedged-but-present camera. Keep polling unless the sustained-stall
-            # probe has confirmed a USB removal (DeviceLost never fires for it),
+            # wedged-but-present camera. Keep polling unless the presence check
+            # this stall runs has confirmed a removal by the device's absence,
             # in which case stop the loop promptly like the typed-removal path
             # below rather than spin against a device already routed to teardown.
             logger.debug(f'[CAM Class ] poll timeout (stall, not removal): {e!r}')
@@ -3512,30 +3626,25 @@ class ImageHandler(ImageHandlerBase):
         return time.monotonic() - started
 
     def _check_sustained_stall(self) -> bool:
-        """On a poll timeout, escalate a SUSTAINED stall to an active presence
-        probe -- the USB-unplug fallback for the DeviceLost callback that never
-        fires on the U3-34L. Returns True iff it concluded a removal (so the
-        caller stops the poll loop, like the typed-removal path); False to keep
-        polling.
+        """On a poll timeout, run the presence check once the stall is sustained.
+        Returns True iff a removal was routed (so the caller stops the poll
+        loop, like the typed-removal path); False to keep polling.
 
         A single timeout is just a stall (host hiccup, wedged-but-present
         camera); only when the stream has produced no frame for
-        _PRESENCE_PROBE_STALL_S do we ask the parent to actively check the device
-        is still enumerated, and then no more than once per
-        _PRESENCE_PROBE_INTERVAL_S so a long wedge isn't hammered with
-        DeviceManager.Update calls.
+        _PRESENCE_PROBE_STALL_S does it ask the camera's presence check
+        (``_check_presence``), which probes no more than once per
+        _PRESENCE_PROBE_INTERVAL_S and owns the confirm-twice debounce. While
+        frames flow it never probes: the probe's Update holds the GIL.
 
-        The parent's probe is a pure present/absent/inconclusive query; this
-        method owns the debounce. Only after _PRESENCE_PROBE_CONFIRMATIONS
-        CONSECUTIVE absent probes does it route to the single removal owner --
-        a present or inconclusive reading resets the streak -- so a transient
-        enumeration hiccup can't tear down a still-connected camera.
-        _stall_started and the streak are reset by the poll loop the moment a
-        frame arrives.
+        The first timeout of a stall starts the check's absence count afresh,
+        since the device has delivered frames since any earlier absent reading.
+        _stall_started is reset by the poll loop the moment a frame arrives.
         """
         now = time.monotonic()
         if self._stall_started is None:
             self._stall_started = now
+            self._parent._reset_presence_streak()
             return False
         if now - self._stall_started < _PRESENCE_PROBE_STALL_S:
             return False
@@ -3556,26 +3665,7 @@ class ImageHandler(ImageHandlerBase):
             )
             self._parent._handle_device_lost()
             return True
-        if now - self._last_presence_probe < _PRESENCE_PROBE_INTERVAL_S:
-            return False
-        self._last_presence_probe = now
-        present = self._parent._probe_device_presence()
-        if present is False:
-            self._absence_confirmations += 1
-            if self._absence_confirmations >= _PRESENCE_PROBE_CONFIRMATIONS:
-                _cam_log.warning(
-                    f'[CAM Class ] Device absent from enumeration on '
-                    f'{self._absence_confirmations} consecutive probes after a '
-                    'sustained poll stall; treating as USB removal (DeviceLost '
-                    'did not fire)'
-                )
-                self._parent._handle_device_lost()
-                return True
-        else:
-            # Present (True) or inconclusive (None): the device is not confirmed
-            # gone, so break any absence streak rather than carry it forward.
-            self._absence_confirmations = 0
-        return False
+        return self._parent._check_presence()
 
     def _requeue(self, buffer):
         """Return a buffer to the SDK pool, serialized across threads.

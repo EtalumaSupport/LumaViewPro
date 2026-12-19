@@ -517,6 +517,12 @@ def bare_ids_camera():
     cam.device_manager = None
     cam._device_lost_callback = None
     cam._device_lost_callback_handle = None
+    # The presence check's state and its idle thread, as __init__ starts them;
+    # disconnect stops the thread first.
+    cam._last_presence_probe = 0.0
+    cam._absence_confirmations = 0
+    cam._presence_tick = None
+    cam._presence_tick_stop = threading.Event()
     # Capability values __init__ resolves from the nodemap at connect: the
     # analog gain selector entry and the max binning factor. Seeded so gain() /
     # set_binning_size run against real state on a __new__-built fake.

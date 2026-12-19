@@ -532,8 +532,6 @@ def _ids_handler(data_stream):
     handler._worker_thread = None
     handler._started_at = None
     handler._stall_started = None
-    handler._last_presence_probe = 0.0
-    handler._absence_confirmations = 0
     handler._bad_frames_since_complete = 0
     return handler
 
@@ -602,21 +600,22 @@ class TestStallNotRemoval:
 
 
 class TestSustainedStallPresenceProbe:
-    """DeviceLost never fires on a USB unplug for the U3-34L, so a real removal
-    is indistinguishable from a wedged-but-present stall -- both just time out
-    forever. The poll loop escalates a SUSTAINED stall to an active presence
-    probe; these pin WHEN it probes and the confirm-twice debounce. A single
-    timeout must not probe; only sustained no-frame time does, rate-limited; and
-    removal needs repeated absent confirmations, not one truncated Update."""
+    """While the camera grabs, the presence check runs only on a SUSTAINED
+    stall: its probe's Update holds the GIL, so it never runs while frames
+    flow. A single timeout arms the stall clock and starts the check's
+    absence count afresh; past _PRESENCE_PROBE_STALL_S each timeout asks the
+    camera's check (``_check_presence``, which owns the rate limit and the
+    confirm-twice debounce); past the ceiling the stall is routed to the
+    removal drop whatever enumeration says."""
 
-    def _stalled(self, base, *, probe_returns=None):
+    def _stalled(self, base, *, check_returns=False):
         ds = MagicMock()
         h = _ids_handler(ds)
-        h._parent._probe_device_presence.return_value = probe_returns
+        h._parent._check_presence.return_value = check_returns
         with patch('_lumascope.drivers.idscamera.time', _time_at(base)):
             h._handle_wait_error(RuntimeError('WaitForFinishedBuffer timeout'))
-        # First timeout only arms the stall clock; it never probes.
-        h._parent._probe_device_presence.assert_not_called()
+        # First timeout only arms the stall clock; it never checks.
+        h._parent._check_presence.assert_not_called()
         assert h._stall_started == base
         return h
 
@@ -624,68 +623,31 @@ class TestSustainedStallPresenceProbe:
         with patch('_lumascope.drivers.idscamera.time', _time_at(when)):
             return h._handle_wait_error(RuntimeError('timeout'))
 
-    def test_first_timeout_arms_without_probing(self):
-        self._stalled(100.0)
+    def test_first_timeout_arms_and_starts_the_absence_count_afresh(self):
+        h = self._stalled(100.0)
+        h._parent._reset_presence_streak.assert_called_once()
 
-    def test_short_stall_does_not_probe(self):
+    def test_short_stall_does_not_check(self):
         from _lumascope.drivers import idscamera
 
         h = self._stalled(100.0)
         self._timeout_at(h, 100.0 + idscamera._PRESENCE_PROBE_STALL_S - 0.5)
-        h._parent._probe_device_presence.assert_not_called()
+        h._parent._check_presence.assert_not_called()
 
-    def test_sustained_stall_probes_once(self):
+    def test_sustained_stall_asks_the_presence_check(self):
         from _lumascope.drivers import idscamera
 
-        h = self._stalled(100.0, probe_returns=True)  # present -> no teardown
-        self._timeout_at(h, 100.0 + idscamera._PRESENCE_PROBE_STALL_S + 0.1)
-        h._parent._probe_device_presence.assert_called_once()
-        h._parent._handle_device_lost.assert_not_called()
-
-    def test_probe_is_rate_limited_then_repeats(self):
-        from _lumascope.drivers import idscamera
-
-        h = self._stalled(100.0, probe_returns=True)
-        first = 100.0 + idscamera._PRESENCE_PROBE_STALL_S + 0.1
-        self._timeout_at(h, first)
-        # A timeout within the probe interval does NOT re-probe.
-        self._timeout_at(h, first + idscamera._PRESENCE_PROBE_INTERVAL_S - 0.5)
-        assert h._parent._probe_device_presence.call_count == 1
-        # ...but once the interval has elapsed it probes again.
-        self._timeout_at(h, first + idscamera._PRESENCE_PROBE_INTERVAL_S + 0.1)
-        assert h._parent._probe_device_presence.call_count == 2
-
-    def test_one_absent_probe_does_not_tear_down(self):
-        # A single absent reading is not enough -- a truncated Update on a busy
-        # but present USB3 stack must not remove a connected camera.
-        from _lumascope.drivers import idscamera
-
-        h = self._stalled(100.0, probe_returns=False)
-        self._timeout_at(h, 100.0 + idscamera._PRESENCE_PROBE_STALL_S + 0.1)
-        assert h._absence_confirmations == 1
-        h._parent._handle_device_lost.assert_not_called()
-
-    def test_consecutive_absent_probes_route_to_removal(self):
-        from _lumascope.drivers import idscamera
-
-        h = self._stalled(100.0, probe_returns=False)
-        t = 100.0 + idscamera._PRESENCE_PROBE_STALL_S + 0.1
-        stop = False
-        for _ in range(idscamera._PRESENCE_PROBE_CONFIRMATIONS):
-            stop = self._timeout_at(h, t)
-            t += idscamera._PRESENCE_PROBE_INTERVAL_S + 0.1
-        h._parent._handle_device_lost.assert_called_once()
-        # The confirmed removal stops the poll loop, like the typed-removal path.
-        assert stop is True
-
-    def test_inconclusive_probe_does_not_advance_streak(self):
-        from _lumascope.drivers import idscamera
-
-        h = self._stalled(100.0, probe_returns=None)  # inconclusive (e.g. read fault)
+        h = self._stalled(100.0)
         stop = self._timeout_at(h, 100.0 + idscamera._PRESENCE_PROBE_STALL_S + 0.1)
-        assert h._absence_confirmations == 0
+        h._parent._check_presence.assert_called_once()
         assert stop is False
-        h._parent._handle_device_lost.assert_not_called()
+
+    def test_a_removal_the_check_routes_stops_the_poll_loop(self):
+        from _lumascope.drivers import idscamera
+
+        h = self._stalled(100.0, check_returns=True)
+        stop = self._timeout_at(h, 100.0 + idscamera._PRESENCE_PROBE_STALL_S + 0.1)
+        assert stop is True
 
     def test_ghost_present_stall_escalates_at_the_hard_ceiling(self):
         # The producer can keep a PHANTOM entry enumerated after a physical
@@ -695,9 +657,9 @@ class TestSustainedStallPresenceProbe:
         # drop regardless of what enumeration claims.
         from _lumascope.drivers import idscamera
 
-        h = self._stalled(100.0, probe_returns=True)
+        h = self._stalled(100.0)
         stop = self._timeout_at(h, 100.0 + idscamera._PRESENCE_PROBE_STALL_S + 0.1)
-        assert stop is False  # probe says present -> keep polling (pre-ceiling)
+        assert stop is False  # the check routed nothing -> keep polling (pre-ceiling)
         stop = self._timeout_at(h, 100.0 + idscamera._STALL_ESCALATION_CEILING_S + 0.1)
         assert stop is True
         h._parent._handle_device_lost.assert_called_once()
@@ -705,7 +667,7 @@ class TestSustainedStallPresenceProbe:
     def test_present_stall_below_the_ceiling_keeps_polling(self):
         from _lumascope.drivers import idscamera
 
-        h = self._stalled(100.0, probe_returns=True)
+        h = self._stalled(100.0)
         stop = self._timeout_at(h, 100.0 + idscamera._STALL_ESCALATION_CEILING_S - 1.0)
         assert stop is False
         h._parent._handle_device_lost.assert_not_called()
@@ -716,7 +678,7 @@ class TestSustainedStallPresenceProbe:
         # floor after two waits on a long exposure must NOT escalate yet.
         from _lumascope.drivers import idscamera
 
-        h = self._stalled(100.0, probe_returns=True)
+        h = self._stalled(100.0)
         h.timeout_ms = 40000  # very long exposure -> effective ceiling 200s
         stop = self._timeout_at(h, 100.0 + idscamera._STALL_ESCALATION_CEILING_S + 10.0)
         assert stop is False  # past the floor but not the scaled ceiling
@@ -742,33 +704,13 @@ class TestSustainedStallPresenceProbe:
         with patch('_lumascope.drivers.idscamera.time', _time_at(112.0)):
             assert h.stall_age_s() == 12.0
 
-    def test_a_present_reading_resets_the_absence_streak(self):
-        # Absent, then present (transient hiccup recovered), then absent again
-        # must NOT reach the 2-confirmation threshold on the trailing absent.
-        from _lumascope.drivers import idscamera
-
-        h = self._stalled(100.0, probe_returns=False)
-        t = 100.0 + idscamera._PRESENCE_PROBE_STALL_S + 0.1
-        self._timeout_at(h, t)  # absent #1 -> streak 1
-        assert h._absence_confirmations == 1
-        h._parent._probe_device_presence.return_value = True  # present
-        t += idscamera._PRESENCE_PROBE_INTERVAL_S + 0.1
-        self._timeout_at(h, t)  # present -> streak resets to 0
-        assert h._absence_confirmations == 0
-        h._parent._probe_device_presence.return_value = False  # absent again
-        t += idscamera._PRESENCE_PROBE_INTERVAL_S + 0.1
-        self._timeout_at(h, t)  # absent #1 of a fresh streak
-        assert h._absence_confirmations == 1
-        h._parent._handle_device_lost.assert_not_called()
-
-    def test_frame_arrival_resets_stall_and_streak(self):
+    def test_frame_arrival_resets_the_stall_clock(self):
         # A finished buffer means the device is delivering: the poll loop clears
-        # the stall clock AND any partial absence streak, so a later isolated
-        # timeout starts fresh rather than inheriting stale accrual.
+        # the stall clock, so a later isolated timeout starts fresh rather than
+        # inheriting stale accrual.
         ds = MagicMock()
         h = _ids_handler(ds)
         h._stall_started = 999.0  # as if mid-stall
-        h._absence_confirmations = 1
 
         buf = _FakeBuffer('f1', complete=True)
 
@@ -779,25 +721,20 @@ class TestSustainedStallPresenceProbe:
         ds.WaitForFinishedBuffer.side_effect = _wait
         h._poll_loop()
         assert h._stall_started is None
-        assert h._absence_confirmations == 0
 
     def test_start_resets_a_stale_stall_clock(self):
         # The handler is reused across stop/start; a stale stall clock would make
-        # the first post-restart timeout probe immediately. start() clears it.
+        # the first post-restart timeout check immediately. start() clears it.
         # The poll/worker loops are no-oped so start() only spawns instantly-
         # returning threads -- this exercises the field reset, not live polling.
         ds = MagicMock()
         h = _ids_handler(ds)
         h._stall_started = 12345.0
-        h._last_presence_probe = 12345.0
-        h._absence_confirmations = 1
         h._poll_loop = lambda: None
         h._worker_loop = lambda: None
         h.start()
         try:
             assert h._stall_started is None
-            assert h._last_presence_probe == 0.0
-            assert h._absence_confirmations == 0
         finally:
             h.stop()
 
@@ -882,6 +819,206 @@ class TestProbeDevicePresence:
         cam.device_manager.Update.side_effect = RuntimeError('GenTL update failed')
         assert cam._probe_device_presence() is None
         cam._handle_device_lost.assert_not_called()
+
+
+class TestCheckPresence:
+    """The camera's one presence check, which both the idle thread and a
+    grab's sustained stall run: it probes at most once per
+    _PRESENCE_PROBE_INTERVAL_S, routes to the single removal owner only after
+    _PRESENCE_PROBE_CONFIRMATIONS absent answers in a row (a truncated Update
+    on a present USB3 stack can omit the device once), resets the count on a
+    present or inconclusive answer, and never probes a closed library."""
+
+    @pytest.fixture(autouse=True)
+    def _library_open(self, monkeypatch):
+        from _lumascope.drivers import idscamera
+
+        monkeypatch.setattr(idscamera, '_ids_library_initialized', True)
+
+    def _cam(self, *answers):
+        cam = bare_ids_camera()
+        # a stand-in by design: the IDS SDK is not simulated, so the probe's
+        # answers are given.
+        cam._probe_device_presence = MagicMock(side_effect=list(answers))
+        cam._handle_device_lost = MagicMock()
+        return cam
+
+    def _check_at(self, cam, when):
+        with patch('_lumascope.drivers.idscamera.time', _time_at(when)):
+            return cam._check_presence()
+
+    def test_one_absent_answer_does_not_route(self):
+        cam = self._cam(False)
+        assert self._check_at(cam, 100.0) is False
+        cam._handle_device_lost.assert_not_called()
+
+    def test_consecutive_absent_answers_route_to_removal(self):
+        from _lumascope.drivers import idscamera
+
+        cam = self._cam(*[False] * idscamera._PRESENCE_PROBE_CONFIRMATIONS)
+        t = 100.0
+        routed = []
+        for _ in range(idscamera._PRESENCE_PROBE_CONFIRMATIONS):
+            routed.append(self._check_at(cam, t))
+            t += idscamera._PRESENCE_PROBE_INTERVAL_S + 0.1
+        assert routed[-1] is True and not any(routed[:-1])
+        cam._handle_device_lost.assert_called_once()
+
+    def test_a_check_within_the_interval_does_not_probe(self):
+        from _lumascope.drivers import idscamera
+
+        cam = self._cam(True, True)
+        self._check_at(cam, 100.0)
+        self._check_at(cam, 100.0 + idscamera._PRESENCE_PROBE_INTERVAL_S - 0.5)
+        assert cam._probe_device_presence.call_count == 1
+        self._check_at(cam, 100.0 + idscamera._PRESENCE_PROBE_INTERVAL_S + 0.1)
+        assert cam._probe_device_presence.call_count == 2
+
+    @pytest.mark.parametrize('between', [True, None], ids=['present', 'inconclusive'])
+    def test_a_present_or_inconclusive_answer_restarts_the_count(self, between):
+        # parametrize-justified: the two answers are two clauses of the reset.
+        from _lumascope.drivers import idscamera
+
+        cam = self._cam(False, between, False)
+        step = idscamera._PRESENCE_PROBE_INTERVAL_S + 0.1
+        for i in range(3):
+            assert self._check_at(cam, 100.0 + i * step) is False
+        cam._handle_device_lost.assert_not_called()
+
+    def test_a_stall_after_frames_starts_the_count_afresh(self):
+        from _lumascope.drivers import idscamera
+
+        cam = self._cam(False, False)
+        self._check_at(cam, 100.0)
+        cam._reset_presence_streak()
+        assert self._check_at(cam, 100.0 + idscamera._PRESENCE_PROBE_INTERVAL_S + 0.1) is False
+        cam._handle_device_lost.assert_not_called()
+
+    def test_a_closed_library_is_never_probed(self, monkeypatch):
+        from _lumascope.drivers import idscamera
+
+        monkeypatch.setattr(idscamera, '_ids_library_initialized', False)
+        cam = self._cam(False)
+        assert self._check_at(cam, 100.0) is False
+        cam._probe_device_presence.assert_not_called()
+
+
+class TestIdlePresenceThread:
+    """A camera that is not grabbing never stalls, so only the idle presence
+    thread calls DeviceManager.Update() for it, and the SDK delivers DeviceLost
+    only inside that call: without the thread an idle camera's unplug is
+    never declared (camera P07 `idle` on the U3-34L, 2026-11-30 and
+    2026-12-07). The thread starts at a connect's end and ends at the
+    disconnect, a removal or the library's close; it skips its probe while
+    the grab's poll thread runs."""
+
+    @pytest.fixture(autouse=True)
+    def _fast_and_open(self, monkeypatch):
+        from _lumascope.drivers import idscamera
+
+        monkeypatch.setattr(idscamera, '_PRESENCE_PROBE_INTERVAL_S', 0.01)
+        monkeypatch.setattr(idscamera, '_ids_library_initialized', True)
+
+    def _cam(self, *, listed):
+        """An idle connected camera, its device list holding it when ``listed``."""
+        # a stand-in by design: the IDS SDK is not simulated, so the device
+        # manager is a mock whose Update stands for the SDK's.
+        cam = bare_ids_camera()
+        del cam._mark_disconnected  # the real latch, which the test reads
+        cam.cam_image_handler = None
+        cam._device_serial = 'SN123'
+        cam._device_key = 'key-ours'
+        cam.device_manager = MagicMock()
+        descriptor = MagicMock()
+        descriptor.SerialNumber.return_value = 'SN123'
+        cam.device_manager.Devices.return_value = [descriptor] if listed else []
+        torn_down = threading.Event()
+        # the removal's teardown is the base's own, pinned with it; here it
+        # only signals that a removal was routed.
+        cam._schedule_async_teardown = MagicMock(side_effect=lambda: torn_down.set())
+        return cam, torn_down
+
+    def _updates_reach(self, cam, n):
+        """An Event set once the device manager's Update has run ``n`` times."""
+        reached = threading.Event()
+        calls = []
+
+        def _update():
+            calls.append(1)
+            if len(calls) >= n:
+                reached.set()
+
+        cam.device_manager.Update.side_effect = _update
+        return reached
+
+    def test_an_idle_unplug_delivered_as_device_lost_is_declared(self):
+        cam, torn_down = self._cam(listed=True)
+        # The SDK delivers DeviceLost inside Update, on the caller's thread.
+        cam.device_manager.Update.side_effect = lambda: cam._on_device_lost('key-ours')
+        cam._start_presence_tick()
+        assert torn_down.wait(5.0)
+        assert cam.is_device_removed()
+
+    def test_an_idle_unplug_with_no_device_lost_is_declared_by_its_absence(self):
+        from _lumascope.drivers import idscamera
+
+        cam, torn_down = self._cam(listed=False)
+        cam._start_presence_tick()
+        assert torn_down.wait(5.0)
+        assert cam.is_device_removed()
+        assert cam.device_manager.Update.call_count == idscamera._PRESENCE_PROBE_CONFIRMATIONS
+
+    def test_a_present_idle_camera_is_kept(self):
+        cam, _torn_down = self._cam(listed=True)
+        reached = self._updates_reach(cam, 4)
+        cam._start_presence_tick()
+        assert reached.wait(5.0)
+        assert not cam.is_device_removed()
+
+    def test_a_grabbing_camera_is_not_probed(self):
+        cam, _torn_down = self._cam(listed=False)
+        passes = threading.Event()
+        seen = []
+
+        def _grabbing():
+            seen.append(1)
+            if len(seen) >= 4:
+                passes.set()
+            return False  # the poll thread is alive
+
+        cam.cam_image_handler = MagicMock()
+        cam.cam_image_handler.threads_quiesced.side_effect = _grabbing
+        cam._start_presence_tick()
+        assert passes.wait(5.0)
+        cam.device_manager.Update.assert_not_called()
+
+    def test_the_disconnect_ends_the_thread(self):
+        cam, _torn_down = self._cam(listed=True)
+        reached = self._updates_reach(cam, 1)
+        cam._start_presence_tick()
+        tick = cam._presence_tick
+        assert reached.wait(5.0)
+        cam.disconnect()
+        assert not tick.is_alive()
+
+    def test_the_library_close_ends_the_thread(self, monkeypatch):
+        from _lumascope.drivers import idscamera
+
+        cam, _torn_down = self._cam(listed=True)
+        monkeypatch.setattr(idscamera, '_ids_library_initialized', False)
+        cam._start_presence_tick()
+        cam._presence_tick.join(5.0)
+        assert not cam._presence_tick.is_alive()
+        cam.device_manager.Update.assert_not_called()
+
+    def test_a_probe_set_in_front_after_the_start_is_the_one_run(self):
+        # Camera P07 records the probes by an instance attribute it sets after
+        # the scope is up, so the thread must look the probe up on each pass.
+        cam, _torn_down = self._cam(listed=True)
+        called = threading.Event()
+        cam._start_presence_tick()
+        cam._probe_device_presence = MagicMock(side_effect=lambda: (called.set(), True)[1])
+        assert called.wait(5.0)
 
 
 class TestWedgedBufferBreaksLoop:
