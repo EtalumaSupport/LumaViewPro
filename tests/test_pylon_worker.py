@@ -567,3 +567,26 @@ def test_a_burst_still_open_when_the_worker_stops_is_summarized_there(caplog):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_a_stop_answers_whether_the_worker_ended():
+    """A worker held in a grab result past the stop's bound is reported still
+    running, so the teardown does not close the device under it; once the
+    result is let go, the next stop reports it ended."""
+    worker, _, base = _make_worker()
+    holding, let_go = threading.Event(), threading.Event()
+
+    def hold_the_grab_result():
+        holding.set()
+        let_go.wait(5.0)
+        return False
+
+    base._record_failure.side_effect = hold_the_grab_result
+    worker.start()
+    try:
+        worker.enqueue('fail', _FakeGrabResult(), None)
+        assert holding.wait(2.0)
+        assert worker.stop(timeout=0.05) is False
+    finally:
+        let_go.set()
+    assert worker.stop(timeout=2.0) is True

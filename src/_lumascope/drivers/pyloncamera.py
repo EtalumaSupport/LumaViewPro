@@ -277,6 +277,11 @@ _DEFAULT_MAX_TRANSFER_SIZE = 1024 * 1024  # 1 MB
 # 10000 it streamed. Written, not inherited, so the next pin cannot move it.
 _GIGE_FIREWALL_TRAVERSAL_MS = 10000
 
+# How long a teardown waits for the frame worker to end. Bounded so a frame
+# callback that never returns cannot stop the scope's close; a worker still
+# running past it may hold a grab result, so the device is then not closed.
+_GRAB_WORKER_STOP_S = 1.0
+
 # Whether this host is Windows, where pylon carries a GigE stream on its
 # filter driver when the matching pylon Suite installed it, else on its
 # socket driver.
@@ -523,7 +528,7 @@ class PylonCamera(Camera):
                     # input queue won't underrun on teardown). Inverting
                     # this order silently drops grabResults without release
                     # per `class_pylon_1_1_c_grab_result_ptr.html`.
-                    self._stop_image_grab_worker()
+                    worker_ended = self._stop_image_grab_worker()
                     # Each teardown step is independently guarded so a failure on
                     # one (e.g. Close on an already-removed device) does not
                     # prevent the others from running. The behaviour the caller
@@ -536,6 +541,16 @@ class PylonCamera(Camera):
                         _log_safely(
                             'disconnect: device removed during the teardown -- '
                             'skipping Close (pypylon #225 hazard)'
+                        )
+                    elif not worker_ended:
+                        # The worker may still hold a grab result: closing or
+                        # destroying the device under it risks a native abort,
+                        # which ends the process with no record. The device is
+                        # left to the process instead, and said so.
+                        _cam_log.error(
+                            '[CAM Class ] disconnect: the frame worker did not stop '
+                            f'within {_GRAB_WORKER_STOP_S:.1f} s; the camera is not '
+                            'closed and stays held until LumaViewPro exits'
                         )
                     else:
                         try:
@@ -555,7 +570,7 @@ class PylonCamera(Camera):
                     # touches only its own queue + thread, not the SDK
                     # handle. Run it before DetachDevice/DestroyDevice so
                     # any in-flight grabResults are released cleanly.
-                    self._stop_image_grab_worker()
+                    worker_ended = self._stop_image_grab_worker()
                 # Explicit DetachDevice + DestroyDevice releases the SDK-side
                 # device handle immediately rather than relying on CPython
                 # refcount-driven cleanup. pypylon issues #547 and #792
@@ -572,13 +587,14 @@ class PylonCamera(Camera):
                         f'[CAM Class ] DetachDevice() during disconnect raised: {e}; '
                         f'continuing teardown'
                     )
-                try:
-                    self.active.DestroyDevice()
-                except Exception as e:
-                    _cam_log.warning(
-                        f'[CAM Class ] DestroyDevice() during disconnect raised: {e}; '
-                        f'continuing teardown'
-                    )
+                if worker_ended:
+                    try:
+                        self.active.DestroyDevice()
+                    except Exception as e:
+                        _cam_log.warning(
+                            f'[CAM Class ] DestroyDevice() during disconnect raised: {e}; '
+                            f'continuing teardown'
+                        )
                 self.active = None
                 # Invalidate the PixelFormat cache; the next connect
                 # repopulates it via init_camera_config -> set_pixel_format.
@@ -1553,26 +1569,32 @@ class PylonCamera(Camera):
             f'in the {self._RESET_RETURN_S:.0f} s waited'
         )
 
-    def _stop_image_grab_worker(self) -> None:
-        """Stop the Stage B worker if it was started during connect().
+    def _stop_image_grab_worker(self) -> bool:
+        """Stop the Stage B worker if it was started during connect(); whether it ended.
 
         Tolerant of partial-construct states: a connect() failure before
         `cam_image_handler` is set, or before its `_worker` was attached,
         is a no-op. Idempotent on the success path -- `disconnect()`
         calls this explicitly before SDK teardown.
+
+        Returns:
+            bool: True when no worker runs any more; False when it did not
+                stop within its bound, or its stop raised, so it may still
+                hold a grab result.
         """
         handler = getattr(self, 'cam_image_handler', None)
         if handler is None:
-            return
+            return True
         worker = getattr(handler, '_worker', None)
         if worker is None:
-            return
+            return True
         try:
-            worker.stop(timeout=1.0)
+            return worker.stop(timeout=_GRAB_WORKER_STOP_S)
         except Exception as e:
             _cam_log.warning(
                 f'[CAM Class ] _stop_image_grab_worker raised: {e}; continuing teardown'
             )
+            return False
 
     def get_all_temperatures(self) -> dict:
         """Return {selector: degC, ...} per DeviceTemperatureSelector entry.
@@ -4356,8 +4378,8 @@ class _PylonImageGrabWorker:
             )
         self._drop_burst.add(kind, error_code, now)
 
-    def stop(self, timeout: float = 1.0) -> None:
-        """Signal stop, wake the worker, join with bounded timeout.
+    def stop(self, timeout: float = 1.0) -> bool:
+        """Signal stop, wake the worker, join with bounded timeout; whether it ended.
 
         Ordering contract: the caller MUST invoke `camera.StopGrabbing()`
         BEFORE this so the SDK stops firing callbacks, and MUST invoke
@@ -4372,6 +4394,11 @@ class _PylonImageGrabWorker:
             timeout: Maximum seconds to wait for the worker thread to
                 exit. Bounded so a wedged worker can't deadlock
                 disconnect.
+
+        Returns:
+            bool: True when the worker thread has ended or never started;
+                False when it is still running past the timeout, and may
+                still hold a grab result.
         """
         # StopGrabbing has returned (the contract above), so Stage A no
         # longer writes the burst: one still open is summarized here.
@@ -4381,8 +4408,10 @@ class _PylonImageGrabWorker:
         with self._cond:
             self._stop_event.set()
             self._cond.notify_all()
-        if self._thread is not None:
-            self._thread.join(timeout=timeout)
+        if self._thread is None:
+            return True
+        self._thread.join(timeout=timeout)
+        return not self._thread.is_alive()
 
     def _run(self) -> None:
         # Loop structure: always take a pending item before checking the

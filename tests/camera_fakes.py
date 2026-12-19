@@ -165,7 +165,7 @@ def disconnectable_pylon_camera():
     cam.is_grabbing = lambda: False
     cam.stop_grabbing = MagicMock()
     cam._wait_for_acquisition_idle = MagicMock(return_value=True)
-    cam._stop_image_grab_worker = MagicMock()
+    cam._stop_image_grab_worker = MagicMock(return_value=True)
     return cam
 
 
