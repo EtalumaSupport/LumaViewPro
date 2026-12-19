@@ -149,13 +149,16 @@ def test_disconnect_motion_failure_raises_after_resetting_the_slot(sim_scope, mo
 
 def test_disconnect_camera_failure_raises(sim_scope):
     """A camera whose disconnect raises still has its slot cleared, and the
-    failure is raised naming the camera's disconnect."""
+    failure is raised naming the camera's disconnect in words true of a camera
+    on any cable, USB or GigE."""
     sim_scope._camera_driver.disconnect = MagicMock(side_effect=RuntimeError('boom'))
     with pytest.raises(ScopeDisconnectFailedError) as excinfo:
         sim_scope.disconnect()
     assert [(f.board, f.step) for f in excinfo.value.failures] == [
         (Board.CAMERA, DisconnectStep.DISCONNECT)
     ]
+    assert 'The camera did not shut down cleanly; it may stay held until' in str(excinfo.value)
+    assert 'USB' not in str(excinfo.value)
     assert sim_scope._camera_driver is None, (
         'disconnect must reset self.camera even when teardown raises'
     )

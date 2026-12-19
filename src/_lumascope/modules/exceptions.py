@@ -6130,8 +6130,8 @@ class DisconnectStep(StrEnum):
 
 
 # Each step a board's teardown takes, and what the person at the scope is
-# told when it fails. A board's disconnect leaves its port or its USB
-# resources held; the LEDs' off and the motor STOP leave the sample lit or
+# told when it fails. A board's disconnect leaves its serial port or the
+# camera held; the LEDs' off and the motor STOP leave the sample lit or
 # the stage moving, so each names the power-cycle.
 _DISCONNECT_WORDS: dict[tuple[Board, DisconnectStep], str] = {
     (Board.LED, DisconnectStep.LEDS_OFF): (
@@ -6150,8 +6150,7 @@ _DISCONNECT_WORDS: dict[tuple[Board, DisconnectStep], str] = {
         'left open, and reconnecting may require a restart.'
     ),
     (Board.CAMERA, DisconnectStep.DISCONNECT): (
-        'The camera did not shut down cleanly; its USB resources may not be '
-        'released until LumaViewPro restarts.'
+        'The camera did not shut down cleanly; it may stay held until LumaViewPro restarts.'
     ),
 }
 

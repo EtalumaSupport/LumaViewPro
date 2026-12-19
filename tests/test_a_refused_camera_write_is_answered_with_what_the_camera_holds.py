@@ -53,7 +53,7 @@ def test_a_refused_binning_is_answered_with_the_binning_the_camera_holds(sim_sco
     assert refused.value.in_effect == 1 == camera.binning
     assert str(refused.value) == (
         'The camera did not accept 2x2 binning. It is at 1x1 binning. '
-        'Try again, or check the USB connection if this repeats.'
+        "Try again, or check the camera's cable if this repeats."
     )
 
 
