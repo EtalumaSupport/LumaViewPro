@@ -224,12 +224,6 @@ class RunEndReason(enum.StrEnum):
         EndingKind.FAILURE,
         "the camera was found disconnected, as a recording's is",
     )
-    CONSECUTIVE_SCAN_FAILURES = (
-        'consecutive_scan_failures',
-        'Run Failed',
-        EndingKind.FAILURE,
-        'the scan failed too many times in a row with the hardware still present',
-    )
     INTERLOCK = (
         'interlock',
         'Run Failed -- Stage Interlock',
@@ -266,11 +260,11 @@ class RunEndReason(enum.StrEnum):
         EndingKind.FAILURE,
         'the writer of a video step failed',
     )
-    CAMERA_FAILURE = (
-        'camera_failure',
-        'Camera Failure',
+    STEPS_FAILED = (
+        'steps_failed',
+        'Run Failed',
         EndingKind.FAILURE,
-        'the camera failed too many steps in a row',
+        'steps failed too many times in a row, whatever failed in them',
     )
     AUTOFOCUS_FAILED = (
         'autofocus_failed',
@@ -625,9 +619,9 @@ class FocusFailure:
 class CaptureTally:
     """The captures a run was asked for, and what became of each.
 
-    Counted once per (scan, step): a scan that is run again after a
-    transient failure re-captures its earlier steps in place of the first
-    attempt's, so a retry never counts a capture twice. A blown or a dark
+    Counted once per (scan, step): a step is taken at most once in a scan,
+    a step that met a fault being tried once more before it is counted
+    failed. A blown or a dark
     frame is captured -- the camera delivered it -- and is counted again,
     by its step, among ``saturated`` or ``dark``.
 
@@ -754,8 +748,8 @@ class RunOutcome:
             however many scans it did not focus in, in
             the order of the scan it first did not, then of the step: a
             capture protocol captured it at its fallback focus, an autofocus
-            scan left its focus as it was. A scan run again that focuses the
-            step clears that scan's failure. Empty when every autofocus
+            scan left its focus as it was. A step tried again that focuses
+            clears that scan's failure. Empty when every autofocus
             focused, and for a run with none.
         video_save_wait_s: Seconds the run's end waited for its video steps
             to finish saving, when every step finished having written every

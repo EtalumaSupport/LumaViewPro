@@ -8315,8 +8315,9 @@ class TestSequentialIOExecutorDocstringSingleWorker:
 
 
 class TestPS11VideoCancelledRecordsRow:
-    """A cancelled / zero-frame video step must leave an execution-record row,
-    matching the image path which records a 'capture_failed' row (PS-11)."""
+    """A zero-frame video step's capture fails with nothing recorded, for the
+    step runner to try again; the failure it records once the step fails is
+    the image path's 'capture_failed' row and a strike (PS-11)."""
 
     def test_video_no_frames_records_capture_failed_row(self, monkeypatch, tmp_path):
         from unittest.mock import MagicMock
@@ -8341,7 +8342,7 @@ class TestPS11VideoCancelledRecordsRow:
         protocol = MagicMock()
         protocol.file_name_prefix = ''
         step = _protocol_step(Acquire='video', **{'Video Config': {'duration': 1}})
-        writer.capture(
+        outcome = writer.capture(
             save_folder=str(tmp_path),
             step=step,
             output_format='TIFF',
@@ -8350,16 +8351,16 @@ class TestPS11VideoCancelledRecordsRow:
             curr_step=0,
         )
 
-        assert submitted, 'a frame-less video step must submit its failure-record task'
+        assert outcome == piw.CaptureFailed('the video step received no camera frames')
+        assert submitted == [], 'a failed capture records nothing; the step may be tried again'
+
+        writer.record_failed_step(step=step, curr_step=0, scan_count=0, cause=outcome.cause)
         # Run the submitted write task the way the file thread would; the
         # row it leaves is the record's evidence of the failed step.
-        task = submitted[0]
+        (task,) = submitted
         task.action(**task.kwargs)
-        assert record.add_step.called, 'a frame-less video step must leave a record row'
         assert record.add_step.call_args.kwargs['capture_result_file_name'] == 'capture_failed'
-        assert writer._consecutive_capture_failures == 1, (
-            'a frame-less video step must feed the 3-strike camera counter'
-        )
+        assert len(writer._failed_in_a_row) == 1, 'a failed step is a strike on the step limit'
 
 
 class TestVideoCameraLostFeedsStrikeCounter:
@@ -8382,7 +8383,7 @@ class TestVideoCameraLostFeedsStrikeCounter:
             execution_record=record, write_batch=RunWriteBatch(file_io_executor)
         )
         writer._scope.capabilities.has_turret = False
-        writer._consecutive_capture_failures = preset_failures
+        writer._failed_in_a_row = [f'step {i}' for i in range(preset_failures)]
 
         fake_recorder = MagicMock()
         fake_recorder.run_blocking.return_value = outcome
@@ -8407,7 +8408,7 @@ class TestVideoCameraLostFeedsStrikeCounter:
         writer, submitted = self._capture_with_outcome(
             monkeypatch, tmp_path, piw.protocol_recording.CAMERA_LOST, preset_failures=1
         )
-        assert writer._consecutive_capture_failures == 2, (
+        assert len(writer._failed_in_a_row) == 2, (
             'a camera-lost video step must strike without resetting the counter'
         )
         assert submitted == [], (
@@ -8421,7 +8422,7 @@ class TestVideoCameraLostFeedsStrikeCounter:
         writer, _submitted = self._capture_with_outcome(
             monkeypatch, tmp_path, piw.protocol_recording.COMPLETED, preset_failures=2
         )
-        assert writer._consecutive_capture_failures == 0, (
+        assert writer._failed_in_a_row == [], (
             'a genuinely completed video step must clear the strike counter'
         )
 
@@ -8521,16 +8522,16 @@ class TestRemainingScansAtomicSnapshot:
 
 
 class TestCaptureFailureAbortNotificationOrdering:
-    """On the consecutive-failure abort, the user-facing 'Camera Failure'
-    notification must fire BEFORE the cleanup side effects (queuing the
-    failed-step record, leds_off), so the cause leads the effects instead of
-    trailing them -- and the ABORT plus the sample-darkening force_off come
+    """At the step limit, the user-facing 'Run Failed' notification must
+    fire BEFORE the failed step's record is queued, so the cause leads the
+    effects instead of trailing them -- and the ABORT plus the
+    sample-darkening force_off come
     before all of it: a fatal abort must close the step-lighting gates and
     darken the sample before anything that could block (a record write
     against a failing disk) gets a chance to run.
     """
 
-    def test_abort_notification_precedes_record_and_leds_off(self, centre_posts):
+    def test_abort_notification_precedes_the_failed_step_s_record(self, centre_posts):
         from unittest.mock import MagicMock
 
         # Each event records how many posts had been made when it happened.
@@ -8545,41 +8546,27 @@ class TestCaptureFailureAbortNotificationOrdering:
         file_io_executor.put.side_effect = lambda *a, **k: at('record') or True
         writer = _bare_protocol_writer(
             write_batch=RunWriteBatch(file_io_executor),
-            leds_off_fn=lambda: at('leds_off'),
             abort_fn=lambda: at('abort'),
         )
         scope = writer._scope
-        # The objective the frame is taken with, read at capture.
-        scope.runtime_state.resolve_current_objective.return_value = ('4x Oly', {})
         scope.led_connected = False
-        scope.capabilities.has_turret = False
-        # Force the capture to fail (returns no frame) so the failure branch runs.
-        scope.imaging.capture_still.side_effect = CaptureFailedError('no_frame')
-        protocol = MagicMock()
-        protocol.file_name_prefix = ''
+        scope.unconnected_parts = ()
 
-        # Two prior failures so this call crosses the 3-strike abort threshold.
-        writer._consecutive_capture_failures = 2
+        # Two prior failed steps, so this one crosses the step limit.
+        writer._failed_in_a_row = ['step 1', 'step 2']
 
-        result = writer.capture(
-            save_folder='/tmp',
+        writer.record_failed_step(
             step=_protocol_step(),
-            output_format='TIFF',
-            protocol=protocol,
-            enable_image_saving=True,
             curr_step=0,
             scan_count=0,
+            cause=str(CaptureFailedError('no_frame')),
         )
 
-        assert result is False
         criticals = [i for i, n in enumerate(centre_posts) if n.severity == Severity.CRITICAL]
-        assert criticals, 'abort notification must fire on the 3rd consecutive failure'
+        assert criticals, 'abort notification must fire on the third failed step in a row'
         notify = criticals[0]
         assert posts_at['record'] > notify, (
             f'notification must precede the failed-step record queue; posts_at={posts_at}'
-        )
-        assert posts_at['leds_off'] > notify, (
-            f'notification must precede leds_off; posts_at={posts_at}'
         )
         assert posts_at['abort'] <= notify, (
             f'the abort must precede everything -- it is a free Event.set '
@@ -8602,10 +8589,14 @@ class TestTransientClassificationLogIsHonest:
         import re
 
         src = (
-            pathlib.Path(__file__).resolve().parent.parent
-            / 'src/_lumascope/modules'
-            / 'protocol_run_loop.py'
-        ).read_text()
+            (
+                pathlib.Path(__file__).resolve().parent.parent
+                / 'src/_lumascope/modules'
+                / 'protocol_run_loop.py'
+            )
+            .read_text()
+            .lower()
+        )
         assert 'handle-state' in src, (
             'the transient classification must be documented as handle-state only'
         )

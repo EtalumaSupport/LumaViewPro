@@ -11357,9 +11357,9 @@ Held in: [`RunOutcome.captures`](#RunOutcome.captures).
 
 The captures a run was asked for, and what became of each.
 
-Counted once per (scan, step): a scan that is run again after a
-transient failure re-captures its earlier steps in place of the first
-attempt's, so a retry never counts a capture twice. A blown or a dark
+Counted once per (scan, step): a step is taken at most once in a scan,
+a step that met a fault being tried once more before it is counted
+failed. A blown or a dark
 frame is captured -- the camera delivered it -- and is counted again,
 by its step, among `saturated` or `dark`.
 
@@ -13903,7 +13903,7 @@ it does not apply, so a caller reads one shape.
 - <a id="RunOutcome.axes_without_position"></a>`axes_without_position`: `dict[Axis, AxisState]` -- The axes found without a position when the run ended `'position_lost'`, each mapped to its `AxisState`; empty for every other reason.
 - <a id="RunOutcome.captures"></a>`captures`: `CaptureTally | None` -- What the run captured of what it was asked for. None only for a run settled before its cleanup counted -- a run torn down by a shutdown before it ended.
 - <a id="RunOutcome.cleanup_failures"></a>`cleanup_failures`: `tuple[str, ...] | None` -- The steps putting the scope back after the run that did not finish ('Restore LED states', 'Return to position', ...); empty when every one did, so the camera settings and stage are as the run found them, and so are the LEDs after a Z-stack, composite or autofocus. A run over the plate (a scan, an autofocus scan, a protocol) leaves every LED off by design, since it may end with nobody there to turn them off. None only for a run settled before its cleanup ran. A host's own display work at the run's end is its `run_ended` handler's, never a step here.
-- <a id="RunOutcome.focus_failures"></a>`focus_failures`: `tuple[FocusFailure, ...]` -- Each step whose autofocus did not focus (no usable focus score, a window past Z's travel, a sweep that raised), once however many scans it did not focus in, in the order of the scan it first did not, then of the step: a capture protocol captured it at its fallback focus, an autofocus scan left its focus as it was. A scan run again that focuses the step clears that scan's failure. Empty when every autofocus focused, and for a run with none.
+- <a id="RunOutcome.focus_failures"></a>`focus_failures`: `tuple[FocusFailure, ...]` -- Each step whose autofocus did not focus (no usable focus score, a window past Z's travel, a sweep that raised), once however many scans it did not focus in, in the order of the scan it first did not, then of the step: a capture protocol captured it at its fallback focus, an autofocus scan left its focus as it was. A step tried again that focuses clears that scan's failure. Empty when every autofocus focused, and for a run with none.
 - <a id="RunOutcome.focus_written"></a>`focus_written`: `bool | None` -- Whether the focus the run found was saved where it was asked to save it: an autofocus scan's into the protocol the caller named, a standalone autofocus's as the focus of the channel it focused. None for a run asked to save no focus, which includes a standalone autofocus lent a diagnostic's claim. False when it was asked and saved none, and the protocol or the channel's focus is unchanged: the scan focused no step, or the protocol's steps changed during it (reported once, as 'Focus Not Saved'); the standalone autofocus chose no Z, or its save was refused (reported once, as the refusal).
 - <a id="RunOutcome.merge_failure"></a>`merge_failure`: `str | None` -- The reason of the outcome the merge failed with (`'write_batch_timeout'`, ...), its own class's word, for `MERGE_RAISED` when it had one; None otherwise.
 - <a id="RunOutcome.merge_reason"></a>`merge_reason`: `MergeReason | None` -- Why the merge produced no file. None on success and on every run that has no merge, so a caller can branch on artifact_path and still log one field.
@@ -13930,7 +13930,7 @@ Where one run has got, read in one hold of the run lock: every field is that run
 - <a id="RunProgress.is_live"></a>`is_live`: `bool` -- The run holds the scope: started and not yet torn down. False once its teardown has finished, while its `run_ended` may still be on its way, so a run can be not live and its operation not yet done.
 - <a id="RunProgress.is_scanning"></a>`is_scanning`: `bool` -- A scan is running: from the start of its first step's move until it ends or fails. False between scans, and once the run is not live or has an ending (a Stop accepted, a failure).
 - <a id="RunProgress.is_stopping"></a>`is_stopping`: `bool` -- Live, and a Stop of it accepted: True until its teardown finishes.
-- <a id="RunProgress.next_scan_at"></a>`next_scan_at`: `datetime | None` -- When the run's schedule starts its next scan, local time with its offset, to the whole second; None when no scan is left to start after the one running, and once the run is not live or has an ending. Scans are a period apart start to start, the first anchored at its first capture. A past instant means at once: the scan before it ran past its period, or the run is about to start, or retry, its first scan. It names when the schedule fires however the wall clock is set meanwhile.
+- <a id="RunProgress.next_scan_at"></a>`next_scan_at`: `datetime | None` -- When the run's schedule starts its next scan, local time with its offset, to the whole second; None when no scan is left to start after the one running, and once the run is not live or has an ending. Scans are a period apart start to start, the first anchored at its first capture. A past instant means at once: the scan before it ran past its period, or the run is about to start its first scan. It names when the schedule fires however the wall clock is set meanwhile.
 - <a id="RunProgress.num_steps"></a>`num_steps`: `int | None` -- The run's step count; None once it is not live.
 - <a id="RunProgress.period_s"></a>`period_s`: `float | None` -- The run's scan period in seconds; None for a run of one scan, whatever its protocol's schedule, and once it is not live.
 - <a id="RunProgress.run_dir"></a>`run_dir`: `Path | None` -- The run's folder; None for a run that saves nothing or never started.
@@ -15968,14 +15968,13 @@ and nothing else.
 - `run_loop_crashed` -- the run loop raised, or stopped without saying how the run ended.
 - `hardware_disconnected` -- a part the run needs other than the camera, or several, was found disconnected.
 - `camera_disconnected` -- the camera was found disconnected, as a recording's is.
-- `consecutive_scan_failures` -- the scan failed too many times in a row with the hardware still present.
 - `interlock` -- the stage's interlock refused a move during a scan.
 - `position_lost` -- an axis lost its position during a scan, and nothing in a run homes it again.
 - `disk_space_critical` -- free disk at the save location fell below what the run needs, so the run stopped to save what it has.
 - `write_failed` -- the save location refused two frames in a row of a video step, so the run stopped, since its later steps write there too.
 - `file_writer_stalled` -- saving stopped making progress, so the run stopped before it lost more captures.
 - `video_writer_died` -- the writer of a video step failed.
-- `camera_failure` -- the camera failed too many steps in a row.
+- `steps_failed` -- steps failed too many times in a row, whatever failed in them.
 - `autofocus_failed` -- a single-autofocus run's autofocus did not find focus.
 - `autofocus_not_started` -- a single-autofocus run's autofocus was refused before the stage moved, its first window reaching past Z's travel.
 
@@ -18457,7 +18456,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-camera_driver_repaired"></a>`camera_driver_repaired` | notice | -- | reported, never an answer | Camera Driver Repaired | none | -- |
 | <a id="reason-camera_driver_unavailable"></a>`camera_driver_unavailable` | fault | -- | reported, never an answer | Not Found on USB | -- | -- |
 | <a id="reason-camera_driver_unusable"></a>`camera_driver_unusable` | fault | -- | reported, never an answer | Camera Driver Not Usable | -- | -- |
-| <a id="reason-camera_failure"></a>`camera_failure` | fault | -- | reported, never an answer | Camera Failure | -- | -- |
 | <a id="reason-camera_feature_absent"></a>`camera_feature_absent` | notice | -- | reported, never an answer | Saved Camera Feature Not Available | caution | -- |
 | <a id="reason-camera_firmware_missing"></a>`camera_firmware_missing` | fault | -- | reported, never an answer | Camera Firmware File Missing | -- | -- |
 | <a id="reason-camera_holds_another_channel"></a>`camera_holds_another_channel` | refusal | state | REST 409 | Camera on Another Channel | -- | [`RecordingRefusedError`](#RecordingRefusedError) |
@@ -18511,7 +18509,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-composite_video_channel"></a>`composite_video_channel` | refusal | request | REST 422 | No Video in a Composite | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-config_unread"></a>`config_unread` | fault | -- | reported, never an answer | Board Config Not Read | -- | -- |
 | <a id="reason-connect_failed"></a>`connect_failed` | fault | -- | reported, never an answer | Connection Failed | -- | -- |
-| <a id="reason-consecutive_scan_failures"></a>`consecutive_scan_failures` | fault | -- | reported, never an answer | Run Failed | -- | -- |
 | <a id="reason-control_session_ended"></a>`control_session_ended` | refusal | request | REST 422 | Control Session Ended | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError) |
 | <a id="reason-control_session_held"></a>`control_session_held` | refusal | state | REST 409 | Under Remote Control | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError) |
 | <a id="reason-controls_not_offered"></a>`controls_not_offered` | refusal | request | REST 422 | Protocol Controls Not Offered | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
@@ -18776,6 +18773,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-step_list_changed"></a>`step_list_changed` | quiet outcome | state | REST 409 | Step List Changed | -- | [`StepListChangedError`](#StepListChangedError) |
 | <a id="reason-step_position_missing"></a>`step_position_missing` | refusal | request | REST 422 | Step Has No Position | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-step_value_refused"></a>`step_value_refused` | refusal | request | REST 422 | Step Not Changed | -- | [`StepEditRefusedError`](#StepEditRefusedError) |
+| <a id="reason-steps_failed"></a>`steps_failed` | fault | -- | reported, never an answer | Run Failed | -- | -- |
 | <a id="reason-still_moving"></a>`still_moving` | quiet outcome | state | REST 409 | Still Moving | -- | [`MoveWaitExpiredError`](#MoveWaitExpiredError) |
 | <a id="reason-still_running"></a>`still_running` | quiet outcome | state | REST 409 | Still Going | -- | [`OperationWaitExpiredError`](#OperationWaitExpiredError) |
 | <a id="reason-stimulation_not_performed"></a>`stimulation_not_performed` | refusal | request | REST 422 | Protocol Refused | -- | [`ProtocolAsksForStimulationError`](#ProtocolAsksForStimulationError) |

@@ -189,17 +189,6 @@ class TestTheFunnelTellsAsTheLatchSays:
         assert _logged(caplog, 'disk_space_critical') == []
         assert force_off.call_count == 0, 'the run let go of the scope; its LEDs are not its'
 
-    def test_the_strike_ceiling_is_told_as_a_fault_is_without_the_darkening(self, centre_posts):
-        writer, latch, fatal, force_off = _writer()
-
-        writer._end_run_failed(
-            _failed('consecutive_scan_failures', 'failed 3 times in a row'), 'Protocol'
-        )
-
-        assert _failed_posts(centre_posts) == [(ENDING_TITLES['consecutive_scan_failures'], True)]
-        assert latch.get().reason == 'consecutive_scan_failures'
-        assert not fatal.is_set() and force_off.call_count == 0
-
 
 # --- On the simulated scope --------------------------------------------------------
 

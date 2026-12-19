@@ -36,10 +36,9 @@ def _observed_run(clock, fail_scans=(), **parent_kwargs):
     The stand-in parent by design: the subject is the schedule over many
     periods of fake time, which the simulated runner's real-time scans
     cannot give. Read as a scan's steps begin (after its first step's
-    move), after its first capture, and at its end (counted, or failed),
-    and before and after the run; *fail_scans* are the
-    scan attempts, by index from 0, that fail after their capture as a
-    camera read would.
+    move), after its first capture, and at its end, and before and after
+    the run; *fail_scans* are the scans, by index from 0, that a fault
+    outside any step cuts after their capture.
     """
     p = _make_parent(clock, period_s=_PERIOD_S, **parent_kwargs)
     p._scope.motion.axes_without_position = ()
@@ -48,7 +47,7 @@ def _observed_run(clock, fail_scans=(), **parent_kwargs):
     first_scan_lead_s = parent_kwargs.get('first_scan_lead_s', 30.0)
     long_scans = parent_kwargs.get('long_scans', {})
 
-    def _scan_loop():
+    def _scan_loop(*, at_first_step):
         attempt = len(attempts)
         attempts.append(clock.t)
         seen.append((f'attempt {attempt} starts', clock.t, p._scan_schedule()))
@@ -99,20 +98,14 @@ def test_a_scan_that_overran_names_a_past_start_and_the_spacing_resumes():
     assert by_name['attempt 2 starts'] == (335.0, (True, 435.0))
 
 
-def test_a_failed_scan_names_the_start_the_gate_retries_it_at():
-    # The first attempt of scan 1 fails, and its re-run starts at once; the
-    # first attempt of scan 2 fails, and is retried a period after its due.
-    seen, attempts = _observed_run(FakeClock(), n_scans=2, fail_scans={0, 2})
+def test_a_scan_a_fault_left_is_counted_and_the_next_is_due_a_period_after_its_capture():
+    # Scan 1's run is cut by a fault after its capture: it is counted as it
+    # stands, never run again, so scan 2 is due a period after that capture.
+    seen, attempts = _observed_run(FakeClock(), n_scans=2, fail_scans={0})
 
     by_name = {at: (t, schedule) for at, t, schedule in seen}
-    assert by_name['attempt 0 ended'] == (40.0, (False, 0.0))
-    assert attempts[1] == 40.0
-    # The re-run states no capture of the attempt that failed.
-    assert by_name['attempt 1 starts'] == (40.0, (True, 100.0))
-    assert by_name['attempt 1 captured'] == (45.0, (True, 145.0))
-    assert attempts[2] == 145.0
-    assert by_name['attempt 2 ended'] == (160.0, (False, 245.0))
-    assert attempts[3] == 245.0
+    assert by_name['attempt 0 ended'] == (40.0, (False, 130.0))
+    assert attempts == [0.0, 130.0]
 
 
 def test_the_published_instant_is_a_whole_second_and_holds_across_reads():

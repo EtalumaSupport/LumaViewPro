@@ -256,12 +256,12 @@ def test_a_fault_that_ended_the_run_first_keeps_its_ending(session, tmp_path):
         protocol=_build_real_protocol(_steps(60.0)), parent_dir=str(tmp_path)
     )
     held.result(_HOLD_WAIT_S)
-    fault_the_live_run(session, 'camera_failure', 'The camera failed.')
+    fault_the_live_run(session, 'steps_failed', 'Three steps failed.')
 
     session.scope.motion.stop_motion()
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
 
-    assert (outcome.status, outcome.reason) == ('failed', 'camera_failure')
+    assert (outcome.status, outcome.reason) == ('failed', 'steps_failed')
 
 
 def test_a_stop_the_board_fails_still_ends_the_run(session, tmp_path, monkeypatch):

@@ -79,10 +79,10 @@ def test_an_autofocus_run_a_fault_ends_mid_sweep_puts_z_back(session, z_asked, c
     run = start_an_autofocus_held_mid_sweep(session)
     held_at = len(z_asked)
 
-    fault_the_live_run(session, 'camera_failure', 'The camera failed.')
+    fault_the_live_run(session, 'steps_failed', 'Three steps failed.')
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
 
-    assert (outcome.status, outcome.reason) == ('failed', 'camera_failure')
+    assert (outcome.status, outcome.reason) == ('failed', 'steps_failed')
     assert ('move_z', 5000.0) in z_asked[held_at:], f'Z asked {z_asked}'
     # Asked is not arrived: a put-back the run's halt withheld is asked too.
     assert session.scope.motion.get_current_position('Z') == pytest.approx(5000.0, abs=0.5)
@@ -122,11 +122,11 @@ def test_the_runs_own_halt_of_a_sweep_move_is_not_a_stop_of_the_sweep(
 
     monkeypatch.setattr(SequencedCaptureRunner, '_write_focus', write_focus_once_the_sweep_moved_on)
     monkeypatch.setattr(session.scope.motion, 'start_move_z', watch)
-    fault_the_live_run(session, 'camera_failure', 'The camera failed.')
+    fault_the_live_run(session, 'steps_failed', 'Three steps failed.')
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
 
     assert moved_on.is_set(), "the sweep ended on its run's own halt"
-    assert (outcome.status, outcome.reason) == ('failed', 'camera_failure')
+    assert (outcome.status, outcome.reason) == ('failed', 'steps_failed')
     assert ('move_z', 5000.0) in z_asked[held_at:], f'Z asked {z_asked}'
     assert 'stopped' not in [n.reason for n in centre_posts if n.shown]
 

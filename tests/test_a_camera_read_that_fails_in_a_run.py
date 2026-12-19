@@ -3,9 +3,10 @@
 
 Two reads a run makes can fail. Inside a step, the frame's record reads the
 camera's black level (and, on cameras without chunk data, its gain and
-exposure); a failed read is a failed capture, a strike on the writer's
-counter with its cause in ``captures.failed``, and three in a row end the
-run ``failed`` / ``camera_failure``. At run start, the snapshot the run
+exposure); a failed read fails the capture, the step is tried once more,
+and a second failed read is that step's failed capture, a strike with its
+cause in ``captures.failed``; three steps failing in a row end the run
+``failed`` / ``steps_failed``. At run start, the snapshot the run
 restores at its end reads the frame size, binning, pixel format and black
 level; a failed read there means the run did not begin, ``failed_at_start``
 / ``camera_read_failed``, with the scope left as it was. Before this, the
@@ -80,8 +81,8 @@ def _four_steps():
 def _armed_at_scan_start(session, node, count):
     """Events that arm the read fault once the run has taken the camera.
 
-    Armed at the first scan's start only: a scan that fails is run again, and
-    its start must not arm a second fault.
+    Armed at the first scan's start only, so ``count`` is every failed read
+    the run meets.
     """
     armed = []
 
@@ -139,11 +140,21 @@ class TestTheSimulatorsOwnFeed:
 
 
 class TestInsideAStep:
-    def test_one_failed_record_read_is_that_step_s_failed_capture(self, run_session):
+    def test_one_failed_record_read_is_recovered_by_the_step_tried_again(self, run_session):
         session, runner, run_parent = run_session
 
         outcome = _run(
             runner, run_parent, _four_steps(), _armed_at_scan_start(session, 'black_level', 1)
+        )
+
+        assert outcome.status == 'completed', outcome
+        assert (outcome.captures.captured, outcome.captures.failed) == (4, ()), outcome.captures
+
+    def test_two_failed_record_reads_are_that_step_s_failed_capture(self, run_session):
+        session, runner, run_parent = run_session
+
+        outcome = _run(
+            runner, run_parent, _four_steps(), _armed_at_scan_start(session, 'black_level', 2)
         )
 
         assert outcome.status == 'incomplete', outcome
@@ -151,7 +162,7 @@ class TestInsideAStep:
         (failed,) = outcome.captures.failed
         assert failed.message == str(CaptureFailedError('record_read_failed')), failed
 
-    def test_record_reads_that_keep_failing_end_the_run_as_a_camera_failure(self, run_session):
+    def test_record_reads_that_keep_failing_end_the_run_at_the_step_limit(self, run_session):
         session, runner, run_parent = run_session
 
         outcome = _run(
@@ -161,7 +172,7 @@ class TestInsideAStep:
             _armed_at_scan_start(session, 'black_level', EVERY_TIME),
         )
 
-        assert (outcome.status, outcome.reason) == ('failed', 'camera_failure'), outcome
+        assert (outcome.status, outcome.reason) == ('failed', 'steps_failed'), outcome
         assert len(outcome.captures.failed) == 3, outcome.captures
         assert str(CaptureFailedError('record_read_failed')) in outcome.message, outcome.message
         # The run-end restore reads the camera too; its failure is cleanup's

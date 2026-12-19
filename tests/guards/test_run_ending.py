@@ -347,8 +347,8 @@ class TestAStartFailureCarriesItsCause:
         from _lumascope.modules.scope_parts import Board
 
         RunEnding('failed_at_start', 'camera_read_failed', 'The camera did not answer.')
-        with pytest.raises(TypeError, match="'camera_failure'"):
-            RunEnding('failed_at_start', 'camera_failure', 'The camera failed three steps.')
+        with pytest.raises(TypeError, match="'steps_failed'"):
+            RunEnding('failed_at_start', 'steps_failed', 'Three steps failed.')
         # The one reason both meet: the camera leaving mid-run is a failure too.
         RunEnding('failed', 'camera_disconnected', 'M', unconnected_parts=(Board.CAMERA,))
 
@@ -356,7 +356,7 @@ class TestAStartFailureCarriesItsCause:
         """The start failure's reasons are the start's; a running run's are the rest and the disconnect.
 
         A REST client maps a fault by the reasons its class publishes: a
-        start failure built with ``camera_failure``, a running run's failure
+        start failure built with ``steps_failed``, a running run's failure
         with ``dispatch_refused``, or the setup's own failure with
         ``camera_lane_stalled`` (the run loop's, never raised) is refused as
         a reason its class does not declare.
@@ -371,8 +371,8 @@ class TestAStartFailureCarriesItsCause:
         RunFailedError(reason='camera_disconnected', message='m')
         _RunStartError('run_dir_init_failed', 'm')
         wrong = {
-            'RunFailedToStartError camera_failure': lambda: RunFailedToStartError(
-                reason='camera_failure', message='m'
+            'RunFailedToStartError steps_failed': lambda: RunFailedToStartError(
+                reason='steps_failed', message='m'
             ),
             'RunFailedError dispatch_refused': lambda: RunFailedError(
                 reason='dispatch_refused', message='m'

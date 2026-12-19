@@ -77,8 +77,8 @@ def test_a_scans_logged_duration_does_not_take_a_wall_clock_step(wall, monkeypat
     parent = _make_parent(clock, n_scans=1, period_s=0.0)
     scan = parent._step_executor.scan_loop.side_effect
 
-    def scan_across_a_step():
-        scan()
+    def scan_across_a_step(*, at_first_step):
+        scan(at_first_step=at_first_step)
         wall.step(_AN_HOUR_S)
 
     parent._step_executor.scan_loop.side_effect = scan_across_a_step

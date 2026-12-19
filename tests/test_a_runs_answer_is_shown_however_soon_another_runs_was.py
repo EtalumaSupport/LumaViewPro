@@ -182,7 +182,7 @@ def _failed_mid_run(session, tmp_path, *, faults=1):
     )
     held.result(_HOLD_WAIT_S)
     for _ in range(faults):
-        fault_the_live_run(session, 'camera_failure', 'The camera failed.')
+        fault_the_live_run(session, 'steps_failed', 'Three steps failed.')
     session.scope.motion.stop_motion()
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
     session.scope.simulation.clear()
@@ -192,16 +192,16 @@ def _failed_mid_run(session, tmp_path, *, faults=1):
 def test_two_runs_that_failed_mid_run_both_say_so(session, tmp_path, centre_posts):
     endings = [_failed_mid_run(session, tmp_path / name) for name in ('first', 'second')]
 
-    assert [(e.status, e.reason) for e in endings] == [('failed', 'camera_failure')] * 2
-    assert len(_shown(centre_posts, reason='camera_failure')) == 2
+    assert [(e.status, e.reason) for e in endings] == [('failed', 'steps_failed')] * 2
+    assert len(_shown(centre_posts, reason='steps_failed')) == 2
 
 
 def test_one_run_whose_fault_repeats_says_so_once(session, tmp_path, centre_posts):
     """The run's latch, not the window, holds one run's failure to one popup."""
     ending = _failed_mid_run(session, tmp_path, faults=5)
 
-    assert (ending.status, ending.reason) == ('failed', 'camera_failure')
-    assert len(_shown(centre_posts, reason='camera_failure')) == 1
+    assert (ending.status, ending.reason) == ('failed', 'steps_failed')
+    assert len(_shown(centre_posts, reason='steps_failed')) == 1
 
 
 def test_two_recordings_stopped_by_a_full_disk_both_say_so(

@@ -222,7 +222,7 @@ def test_nonfatal_cleanup_keeps_the_configured_end_policy():
 
 def test_step_boundary_gate_keys_on_fatal_not_aborted():
     src = (_MODULES_DIR / 'protocol_step_runner.py').read_text()
-    assert 'if completed and not p._fatal_abort_event.is_set():' in src, (
+    assert 'if not self._p._fatal_abort_event.is_set():' in src, (
         'the STEP_BOUNDARY apply must be gated on the fatal flag; gating on '
         'the abort flag would skip the boundary EXTINGUISH on a user Stop '
         'and lengthen sample illumination'

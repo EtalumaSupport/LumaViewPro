@@ -1,49 +1,28 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Regression tests for the fatal-vs-transient classification at the
-protocol run-loop level.
+"""The one judge of a run's faults, ``ending_of_a_run_fault``, and the run loop that ends a run on it.
 
-Before this fix:
-- ``scan_loop`` caught every exception and fired a
-  ``notifications.error("Protocol scan stopped", ...)`` popup, then
-  cleared ``_scan_in_progress`` and returned normally.
-- The outer ``_run_loop_inner`` saw the clean return, incremented
-  ``_scan_count``, waited the protocol period, and re-ran the scan.
-  Same failure -> same popup -> same retry, every period.
+Disconnected hardware, a lost position, the stage's interlock and a STOP
+end the run, through one notification path; anything else with the
+hardware present is transient, which inside a step is the step's to try
+again (``tests/test_a_step_that_meets_a_fault_is_tried_once_more.py``, end
+to end on the simulator). A non-``LumascopeError`` is our own defect and
+ends the run at once as a crash.
 
-Symptom: bench session showed identical "Protocol scan stopped"
-notifications ~5 min apart on the same protocol -- the periodic
-scan scheduler kept restarting on a fault that wasn't transient.
-
-After this fix:
-- ``scan_loop`` no longer catches exceptions; they propagate to
-  ``_run_loop_inner``'s outer except.
-- The outer except classifies via ``scope.unconnected_parts``:
-    * disconnected -> fatal, fire "Run Failed" + cleanup + break
-    * connected   -> transient, log warning only, do not increment
-      ``_scan_count``, do not break; outer loop's next iteration
-      waits the protocol period and retries the same scan number.
-- The "Protocol scan stopped" notification text is retired entirely.
-  Transients are silent; fatals route through one "Hardware
-  disconnected" notification path.
-
-These tests pin the source-level shape so a future cleanup that
-re-introduces the broad except or the spurious notification text
-fires the regression.
+Before this, ``scan_loop`` caught every exception and fired a
+"Protocol scan stopped" popup, then returned normally, and the outer loop
+counted the scan and re-ran it every period on the same fault.
 """
 
 from __future__ import annotations
 
 from _lumascope.drivers.exceptions import BoardPortFailedError
 from _lumascope.modules.exceptions import INTERNAL_FAULT_SENTENCE
-from _lumascope.modules.notification_center import cause_in_words
 from _lumascope.modules.scope_parts import Board
 
 
 class TestRunLoopInnerClassifiesByConnection:
-    """The outer ``_run_loop_inner`` exception handler must classify
-    failures by hardware connection state: disconnected = fatal (abort +
-    notify), still-connected = transient (silent retry on next period,
-    bounded by the consecutive-failure ceiling)."""
+    """A fault met with a part disconnected ends the run, aborted once, told
+    through the fatal funnel alone."""
 
     def _drive_failing_run_loop(self, centre_posts, *, connected):
         """run_loop on a runner whose every scan raises; classification
@@ -52,12 +31,10 @@ class TestRunLoopInnerClassifiesByConnection:
         from _lumascope.modules.notification_center import Severity
         from tests.protocol_drives import protocol_step, run_loop_ready_runner
 
-        # Both channels, because the two classifications notify through
-        # different ones and "exactly one popup" has to count them all: a
-        # fatal abort goes through the fatal-abort funnel, which posts at
-        # critical severity, while the consecutive-failure ceiling notifies
-        # itself at error. Capturing one channel would let a second popup on
-        # the other slip past unseen.
+        # Both channels, so "exactly one popup" counts them all: the fatal
+        # funnel posts at critical severity, a run's other failures at error.
+        # Capturing one channel would let a second popup on the other slip
+        # past unseen.
         runner = run_loop_ready_runner(protocol_step())
         runner._protocol.step_row.side_effect = BoardPortFailedError('serial dropped mid-step')
         runner._scope.unconnected_parts = () if connected else (Board.CAMERA,)
@@ -101,30 +78,6 @@ class TestRunLoopInnerClassifiesByConnection:
         )
         assert runner._cleanup.called
 
-    def test_transient_failure_retries_then_escalates(self, centre_posts):
-        runner, captured = self._drive_failing_run_loop(centre_posts, connected=True)
-        assert runner._protocol.step_row.call_count == 3, (
-            'transient (still-connected) failures must retry on the next '
-            f'period up to the ceiling; got {runner._protocol.step_row.call_count} attempts'
-        )
-        assert runner._scan_count == 0, 'failed scans must not count as completed'
-        # Told by the run's latch, as a fault is, through the writer this
-        # harness holds as a mock: the observable is the one call, carrying
-        # the cause. The post it makes is pinned where the writer is real
-        # (tests/test_a_run_tells_each_fatal_fact_once.py).
-        assert captured == [], f'transients are silent; the ceiling tells once: {captured}'
-        ((ending, domain),) = [c.args for c in runner._image_writer._end_run_failed.call_args_list]
-        assert (ending.reason, domain) == ('consecutive_scan_failures', 'Protocol')
-        assert '3 times' in ending.message and 'in a row' in ending.message, ending.message
-        # The last scan's cause, as a person reads it; nothing is left to the log.
-        last = cause_in_words(BoardPortFailedError('serial dropped mid-step')).rstrip('.')
-        assert f'the last: {last}.' in ending.message, ending.message
-        assert 'log' not in ending.message, ending.message
-        assert runner._image_writer._abort_run_fatal.call_args_list == [], (
-            'the strike ceiling stops a run the instrument could not complete; '
-            'it must not force-darken the sample the way a fault does'
-        )
-
 
 class TestOurOwnDefectEndsTheRunAtOnce:
     """An exception that is not a ``LumascopeError`` is LumaViewPro's own
@@ -159,20 +112,25 @@ class TestOurOwnDefectEndsTheRunAtOnce:
         assert INTERNAL_FAULT_SENTENCE in ending.message
         assert runner._protocol.step_row.call_count == 1, 'a defect is not retried'
 
-    def test_the_apis_routine_failures_are_still_retried(self):
+    def test_the_apis_routine_failures_are_transient(self):
+        """A step that meets one is tried again, never the run ended."""
         from _lumascope.modules.exceptions import HardwareCommandRefusedError, MoveWaitExpiredError
+        from _lumascope.modules.protocol_run_loop import ending_of_a_run_fault
 
-        for raised in (
-            HardwareCommandRefusedError('position_unread', 'move_z'),
-            MoveWaitExpiredError('Z', 'still_moving'),
-        ):
-            runner = self._run(raised)
+        from tests.protocol_drives import protocol_step, run_loop_ready_runner
 
-            assert runner._protocol.step_row.call_count == 3, raised
-            ((ending, _domain),) = [
-                c.args for c in runner._image_writer._end_run_failed.call_args_list
-            ]
-            assert ending.reason == 'consecutive_scan_failures', raised
+        runner = run_loop_ready_runner(protocol_step())
+        runner._scope.unconnected_parts = ()
+        runner._scope.motion.axes_without_position = {}
+        endings = {
+            type(raised).__name__: ending_of_a_run_fault(runner, raised)
+            for raised in (
+                HardwareCommandRefusedError('position_unread', 'move_z'),
+                MoveWaitExpiredError('Z', 'still_moving'),
+            )
+        }
+
+        assert endings == dict.fromkeys(endings), endings
 
 
 class TestScanLoopBehaviorPreserved:
@@ -182,7 +140,7 @@ class TestScanLoopBehaviorPreserved:
         from tests.protocol_drives import protocol_step, scan_ready_runner
 
         runner = scan_ready_runner(protocol_step())
-        runner._step_executor.scan_loop()
+        runner._step_executor.scan_loop(at_first_step=True)
         assert runner._protocol.step_row.called, (
             'scan_loop must drive scan_iterate (which fetches the step row)'
         )

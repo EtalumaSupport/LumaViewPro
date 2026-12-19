@@ -292,7 +292,7 @@ _REASON_OF = {
     'completed': 'completed',
     'incomplete': 'captures_failed',
     'aborted': 'stopped',
-    'failed': 'camera_failure',
+    'failed': 'steps_failed',
     'failed_at_start': 'start_failed',
 }
 
@@ -313,8 +313,9 @@ class TestTheScanWritesWhatItFoundHoweverItEnded:
             scanned.modify_step_z_height(idx, z)
         engine._protocol = scanned
         engine._write_focus_to = protocol
-        # As the step runner counts each focus it writes into the copy.
-        engine._steps_focused = focused
+        # As the step runner records each focus it writes into the copy: by
+        # the step that focused, the slices it placed.
+        engine._steps_focused = dict.fromkeys(range(focused), 1)
         return engine
 
     @staticmethod

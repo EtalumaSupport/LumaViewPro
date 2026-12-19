@@ -310,7 +310,7 @@ def make_session(name='probe', *, home=False, settings_file=None, **overrides):
     `home` runs `ScopeSession.startup_motion()`, the one bring-up
     seam, and waits for the queued home to drain. Without it every protocol
     move is refused with `AxisStateUnknownError` and the run dies at
-    `consecutive_scan_failures`, so a protocol probe MUST ask for it.
+    `position_lost`, so a protocol probe MUST ask for it.
     """
     from _lumascope.modules.scope_session import ScopeSession
 

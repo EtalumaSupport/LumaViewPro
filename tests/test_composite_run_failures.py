@@ -281,7 +281,7 @@ class TestTheThreeStrikeFatalAbort:
             # what a merge failure said -- so an abort and a bad merge were
             # indistinguishable to anyone deciding what to retry.
             assert settled.status == 'failed', f'the outcome reported the run as {settled.status!r}'
-            assert settled.reason == 'camera_failure', (
+            assert settled.reason == 'steps_failed', (
                 f'the outcome named the cause {settled.reason!r}; a caller '
                 f'cannot tell a dead camera from a failed merge that way'
             )

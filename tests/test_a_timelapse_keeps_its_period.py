@@ -128,7 +128,6 @@ def _make_parent(
         'advance_scan_count',
         '_begin_scan',
         '_note_first_capture',
-        '_end_failed_scan',
         '_scan_schedule',
         '_protocol_period_s',
     ):
@@ -139,7 +138,7 @@ def _make_parent(
         p._af_future = None
         p._scan_first_capture_t = None
 
-    def _scan_loop():
+    def _scan_loop(*, at_first_step):
         lead = first_scan_lead_s if not p.capture_times else later_scan_lead_s
         clock.t += lead
         p.capture_times.append(clock.t)

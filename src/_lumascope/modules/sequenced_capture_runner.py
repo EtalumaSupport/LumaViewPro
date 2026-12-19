@@ -285,7 +285,7 @@ class RunProgress:
             live or has an ending. Scans are a period apart start to start,
             the first anchored at its first capture. A past instant means
             at once: the scan before it ran past its period, or the run is
-            about to start, or retry, its first scan. It names when the
+            about to start its first scan. It names when the
             schedule fires however the wall clock is set meanwhile.
         files_left: The run's writes handed to the disk and not yet landed
             -- its images and the rows of its record -- counted from the
@@ -699,9 +699,17 @@ class SequencedCaptureRunner:
         # both from another thread.
         with self._protocol_state_lock:
             self._scan_first_capture_t = None
+        self._reset_step_state()
+
+    def _reset_step_state(self) -> None:
+        """Reset what one attempt of a step started, at each scan start and before a step is tried again.
+
+        A step tried again runs whole, from its move: its autofocus, its
+        z-stack placement and its Auto Gain arm all happen again.
+        """
         # Per-step AF state pointer; None means AF has not been kicked off for
         # the current step. Set by scan_iterate when AF starts; cleared at step
-        # transition and at scan start.
+        # transition, at scan start and before a step is tried again.
         self._af_future = None
         # One-shot latch: the resolved AF future is consumed exactly once, even
         # if the stage is still settling on the polls that follow. Travels with
@@ -714,6 +722,13 @@ class SequencedCaptureRunner:
         # settle poll would starve the step of its capture. Every scan focuses
         # afresh, so this clears with the rest of the per-scan state.
         self._focus_placed_step = -1
+        # The step for which Auto_Gain was already armed (camera.apply ...
+        # auto_gain=CONTINUOUS in scan_iterate); -1 means none yet, so each
+        # scan, and each attempt of a step, arms once per step.
+        self._auto_gain_armed_step = -1
+        # The rejection of the current Auto_Gain step's arm, None when it
+        # armed: written at each arm, read by that step's capture.
+        self._auto_gain_arm_refused: CameraSettingFailedError | None = None
 
     def _reset_vars(self):
         self._run_dir = None
@@ -753,18 +768,11 @@ class SequencedCaptureRunner:
         self._scan_in_progress.clear()
         self._autofocus_count = 0
         # The steps that took a focus the run found, written into the run's
-        # copy: the one count of them, since a found focus can equal the Z it
-        # replaced. Read by the focus write at the run's end.
-        self._steps_focused = 0
-        # Tracks the curr_step value for which Auto_Gain was already
-        # armed (camera.apply ... auto_gain=True fired in scan_iterate).
-        # -1 means "no AG armed yet this scan."
-        # Reset at each scan start in protocol_run_loop so each scan
-        # arms once per step.
-        self._auto_gain_armed_step = -1
-        # The rejection of the current Auto_Gain step's arm, None when it
-        # armed: written at each arm, read by that step's capture.
-        self._auto_gain_arm_refused: CameraSettingFailedError | None = None
+        # copy, by the step that focused them: a step's own focus counts 1, a
+        # z-stack's placement every slice it placed. The one count of them,
+        # since a found focus can equal the Z it replaced; keyed, so a step
+        # tried again counts once. Read by the focus write at the run's end.
+        self._steps_focused: dict[int, int] = {}
         self._grease_redistribution_event.set()
         self._captures_taken = 0
         self._protocol_execution_record = None
@@ -859,8 +867,7 @@ class SequencedCaptureRunner:
         re-established from acquisition on later scans: their due-time
         anchor keeps start-to-start cadence fixed instead of drifting by the
         per-scan lead-in. The run's start remains the anchor only when the
-        opening scan completed no capture at all. A scan 1 that fails
-        never reaches here, so its re-run keeps the run's start.
+        opening scan completed no capture at all.
         """
         with self._protocol_state_lock:
             if self._scan_count == 0 and self._scan_first_capture_t is not None:
@@ -902,19 +909,13 @@ class SequencedCaptureRunner:
             if self._scan_first_capture_t is None:
                 self._scan_first_capture_t = t
 
-    def _end_failed_scan(self) -> None:
-        """A scan failed and will be re-run: it is not running, and the count stays."""
-        with self._protocol_state_lock:
-            self._is_scanning = False
-
     def _scan_schedule(self) -> tuple[bool, float | None]:
         """(is a scan running, the monotonic time the next scan is due), read in one hold.
 
         The due time is None when no scan is left to start after the one
         running. It is the schedule's own: past after a scan that overran
-        its period, and the run's start (past) before the first scan or a
-        re-run of a failed first one, both of which the gate starts at
-        once. While scan 1 runs it is a period after scan 1's first capture
+        its period, and the run's start (past) before the first scan, which
+        the gate starts at once. While scan 1 runs it is a period after scan 1's first capture
         once that has landed, as the anchor will be when scan 1 ends. The
         gate decides its wait from this one answer.
         """
@@ -2456,15 +2457,6 @@ class SequencedCaptureRunner:
         """
         self._image_writer._abort_run_fatal(ending, 'Protocol')
 
-    def end_run_failed(self, ending: RunEnding) -> None:
-        """Record and tell a run the instrument could not complete, its LEDs left be.
-
-        The run loop's one non-fault failure, the strike ceiling: told as a
-        fault is, without the abort and the darkening a fault takes. The
-        loop returns the ending itself.
-        """
-        self._image_writer._end_run_failed(ending, 'Protocol')
-
     def end_scan(self) -> None:
         """A scan's end: SCANNING back to RUNNING, if the run is still scanning.
 
@@ -2652,7 +2644,9 @@ class SequencedCaptureRunner:
             from _lumascope.modules.notification_center import notifications
 
             notifications.report_outcome(
-                FocusKeptNotice(focused=self._steps_focused, steps=self._protocol.num_steps),
+                FocusKeptNotice(
+                    focused=sum(self._steps_focused.values()), steps=self._protocol.num_steps
+                ),
                 solicited=False,
                 category='Protocol',
                 once_per_run=True,

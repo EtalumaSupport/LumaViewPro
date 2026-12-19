@@ -153,7 +153,7 @@ def test_writer_capture_paces_to_full_queue_without_drop_row(tmp_path, monkeypat
 
         release.set()
         assert done.wait(10), 'capture never completed after the backlog drained'
-        assert results == [True]
+        assert results == [piw.CaptureTaken(lit=True)]
         assert saved.wait(10), 'the paced write never reached save_image'
         dropped_rows = [
             c
@@ -244,7 +244,7 @@ def test_wedged_writer_declares_stall_notifies_and_aborts(tmp_path, monkeypatch)
             protocol=protocol,
         )
 
-        assert result is False, 'a wedged writer must fail the capture, not fake success'
+        assert result is piw.CAPTURE_ENDED, 'a wedged writer ends the capture, never fakes success'
         assert aborts == [1], 'a wedged writer must abort the run'
         stall_notes = [n for n in fired if n.title == 'File Writer Stalled']
         assert len(stall_notes) == 1, f'expected one fatal stall notification, saw {fired}'

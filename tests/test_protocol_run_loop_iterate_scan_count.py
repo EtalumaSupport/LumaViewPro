@@ -65,7 +65,6 @@ def _make_two_scan_parent():
     for member in (
         'advance_scan_count',
         '_begin_scan',
-        '_end_failed_scan',
         '_scan_schedule',
         '_protocol_period_s',
     ):

@@ -23,7 +23,6 @@ import pandas as pd
 import pytest
 
 import _lumascope.modules.protocol_recording as protocol_recording
-from _lumascope.modules.exceptions import MoveWaitExpiredError
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.protocol_recording import ProtocolVideoStep
 from _lumascope.modules.run_events import RunEvents
@@ -210,40 +209,3 @@ def test_a_video_step_that_lost_a_frame_is_on_the_runs_end_after_it_finished(tmp
     assert held.end_waits.is_set()
     assert outcome.status == 'completed', outcome
     assert outcome.video_save_wait_s is None, outcome
-
-
-def test_a_scan_run_again_counts_each_capture_once(tmp_path, monkeypatch):
-    """A transient fault mid-scan re-runs the scan from its first step: the
-    steps it captured before the fault are taken again, and counted once."""
-    attempts = []
-    faulted = threading.Event()
-
-    def scan_started(started):
-        attempts.append(started.scan_index)
-
-    with open_composite_session(headless_settings(tmp_path)) as (session, runner):
-        protocols = session.scope.protocols
-        real_targets = protocols.step_targets
-
-        def step_targets(protocol, step_index, **kwargs):
-            # A stand-in by design: the simulator cannot fail a scan and leave
-            # every axis positioned and every board connected, the transient
-            # case; a move's wait running out is one such fault.
-            if len(attempts) == 2 and step_index == 2 and not faulted.is_set():
-                faulted.set()
-                raise MoveWaitExpiredError('X', 'still_moving')
-            return real_targets(protocol, step_index, **kwargs)
-
-        monkeypatch.setattr(protocols, 'step_targets', step_targets)
-        outcome = _run(
-            runner,
-            tmp_path,
-            _protocol(_stills(3), 2),
-            RunEvents(scan_started=scan_started),
-        )
-
-    assert faulted.is_set()
-    assert attempts == [0, 1, 1], attempts
-    assert outcome.status == 'completed', outcome
-    assert (outcome.captures.asked, outcome.captures.captured) == (6, 6), outcome.captures
-    assert outcome.captures.failed == (), outcome.captures

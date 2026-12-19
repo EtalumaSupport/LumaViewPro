@@ -24,6 +24,7 @@ import _lumascope.modules.wall_time as wall_time
 import _lumascope.modules.protocol_recording as protocol_recording
 import _lumascope.modules.write_size as write_size
 from _lumascope.lib import profile_trace
+from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.lvp_logger import protocol_logger as logger
 from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.modules.acquire_mode import AcquireMode
@@ -81,6 +82,12 @@ if TYPE_CHECKING:
 # frozen-looking run. A running task that declared a longer
 # slow_task_threshold_sec raises the bar for itself. Bench-tunable.
 WRITE_STALL_FATAL_S = 30.0
+
+# Steps that fail one after another before the run ends 'steps_failed', per
+# PERFORMANCE_BUDGETS.md row protocol_consecutive_capture_failures. A step
+# that meets a fault is tried once more before it fails, so a blip that
+# clears is no strike, and a fault that recurs reaches this in three steps.
+STEPS_FAILED_IN_A_ROW_LIMIT = 3
 
 # How many of a run's writes may wait on the disk before a capture waits for
 # room. The run paces to the disk instead of holding an unbounded backlog of
@@ -721,6 +728,40 @@ def _by_first_scan(entries: dict) -> tuple:
     return tuple(sorted(entries.values(), key=lambda e: (e.first_scan_index, e.step_index)))
 
 
+@dataclasses.dataclass(frozen=True)
+class CaptureTaken:
+    """The step's file or recording exists and its row is the writer's: the step is never taken again.
+
+    Attributes:
+        lit: Whether the step's channel was left lit, so the step-boundary
+            LED decision is the caller's to drive; False when the capture
+            turned the light off itself (a video step).
+        after_fault: A fault met after the step was taken (the light turned
+            off after a recording), for the caller to tell; None when there
+            was none.
+    """
+
+    lit: bool
+    after_fault: LumascopeError | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class CaptureFailed:
+    """The step produced no file and no row; ``cause`` says why, in words a person reads."""
+
+    cause: str
+
+
+@dataclasses.dataclass(frozen=True)
+class CaptureEnded:
+    """The run was stopped or ended while the step captured: nothing is tried again."""
+
+
+CAPTURE_ENDED = CaptureEnded()
+
+CaptureOutcome = CaptureTaken | CaptureFailed | CaptureEnded
+
+
 class ProtocolImageWriter:
     """Handles image/video capture and file writing during protocol runs.
 
@@ -836,16 +877,17 @@ class ProtocolImageWriter:
         # thread walks a list no one changes.
         self._video_steps: list[ProtocolVideoStep] = []
         self._dropped_videos_end = VideoStepEnd()
-        self._consecutive_capture_failures = 0
-        self._MAX_CONSECUTIVE_CAPTURE_FAILURES = 3
+        # The steps that failed one after another, oldest first, each named
+        # by where it failed: the step limit's one count, emptied by a step
+        # that ends with no strike. Written on the protocol thread alone.
+        self._failed_in_a_row: list[str] = []
         self._captures_asked = captures_asked
         # The scan in progress, by step: each capture's _Taken or
         # FailedCapture, and each autofocus that did not focus. A slot, not a
-        # count, so a scan run again after a transient failure overwrites its
-        # earlier steps instead of counting them twice; only the scan in
-        # progress can be run again, so a write for a later scan settles it
-        # into _settled. Written on the protocol thread, read by cleanup on
-        # whichever thread ended the run, under the lock.
+        # count, so a step's autofocus that focuses when the step is tried
+        # again replaces its failure; a write for a later scan settles the
+        # scan in progress into _settled. Written on the protocol thread,
+        # read by cleanup on whichever thread ended the run, under the lock.
         self._scan_held: int | None = None
         self._scan_captures: dict[int, _Taken | FailedCapture] = {}
         self._scan_unfocused: dict[int, _Unfocused] = {}
@@ -895,18 +937,6 @@ class ProtocolImageWriter:
         if told is FatalTold.SETTLED:
             return
         self._scope.illumination.force_off()
-        self._tell_failed(told, ending, domain)
-
-    def _end_run_failed(self, ending: RunEnding, domain: str) -> None:
-        """Record a run the instrument could not complete, and tell it, leaving its LEDs be.
-
-        A policy ceiling on a scope that still answers -- the scan failed
-        too many times in a row -- is no fault that wedges the hardware: the
-        run ends 'failed' in the configured LED end state, not forced dark.
-        Told as the funnel tells a fault, by the run's latch, so it is shown
-        once, and logged when a fault was shown first.
-        """
-        told = self._ending.record_fatal(ending)
         self._tell_failed(told, ending, domain)
 
     @staticmethod
@@ -1092,51 +1122,56 @@ class ProtocolImageWriter:
         except Exception as ex:
             logger.error(f'[Protocol-Writer] Failed to record dropped capture: {ex}')
 
-    def _note_capture_failure(
-        self,
-        *,
-        step,
-        curr_step,
-        scan_count,
-        name,
-        enable_image_saving,
-        separate_folder_per_channel,
-        cause: str,
+    def record_failed_step(
+        self, *, step: pd.Series | dict, curr_step: int, scan_count: int, cause: str
     ) -> None:
-        """One home for a step-level capture failure: the strike counter,
-        the 3-strike fatal abort, the capture_failed row, and LED cleanup.
+        """Record a step that failed: its ``FailedCapture`` slot, a strike, and its capture_failed row.
 
-        Shared by the stills leg (no frame drained) and the video leg (no
-        frames delivered for the whole step) so the two capture paths
-        cannot drift on failure accounting. A camera-lost video step with
-        kept frames takes _note_capture_strike instead: its finish thread
+        The one recorder of a failed step, called by the step runner once
+        the step's second attempt has failed, whatever failed in it: a
+        capture that came back ``CaptureFailed`` or a fault the step raised.
+        The step's light is the caller's. A camera-lost video step with kept
+        frames takes ``_note_capture_strike`` instead: its finish thread
         owns the step's row (measured, truncated truth), so the
         capture_failed row here would contradict it.
         """
         self._note_capture_strike(
             step=step, curr_step=curr_step, scan_count=scan_count, message=cause
         )
-        # Still record the step with "capture_failed" so the
-        # record isn't silently missing this step.
+        # The record names the step even though it has no file, so the step
+        # is never silently missing from it.
         self._submit_write(
-            kwargs={
-                'enable_image_saving': enable_image_saving,
-                'separate_folder_per_channel': separate_folder_per_channel,
-            },
+            kwargs={'enable_image_saving': True},
             step=step,
             step_index=curr_step,
             scan_count=scan_count,
             capture_time=wall_time.now(),
-            name=name,
+            name=_recorded_step_name(step),
         )
-        self._leds_off()
+
+    def record_failed_focus(
+        self, *, step: pd.Series | dict, curr_step: int, scan_count: int, cause: str
+    ) -> None:
+        """Record a step of a run that captures nothing whose second attempt failed: its focus failure, and a strike.
+
+        Such a step has no capture to fail and no row, so what it was there
+        for, its autofocus, is what did not happen; the strike lands on the
+        one step limit.
+        """
+        with self._tally_lock:
+            self._hold_scan_locked(scan_count)
+            self._scan_unfocused[curr_step] = _Unfocused(str(step.get('Name', '?')), cause)
+        self._strike(step=step, curr_step=curr_step, scan_count=scan_count, message=cause)
+
+    def clear_strikes(self) -> None:
+        """A step ended with no strike, so the steps that failed before it are no longer in a row."""
+        self._failed_in_a_row = []
 
     def _hold_scan_locked(self, scan_count: int) -> None:
         """Make ``scan_count`` the scan in progress, settling the one before it.
 
-        Under the tally lock. A scan only ever rises, and a scan run again
-        is the same scan, so a write for a later scan means the held one
-        can no longer change.
+        Under the tally lock. A scan only ever rises, so a write for a later
+        scan means the held one can no longer change.
         """
         if scan_count == self._scan_held:
             return
@@ -1198,7 +1233,7 @@ class ProtocolImageWriter:
 
         A blown or dark frame is kept and saved, so it is a fact to count,
         not a failure; one line per step says so, and the run's end gives
-        the count. Told once a run, whatever scan is run again.
+        the count. Told once a run.
         """
         captured = _Taken(
             step_name=str(step.get('Name', '?')),
@@ -1230,12 +1265,7 @@ class ProtocolImageWriter:
             )
 
     def _note_capture_strike(self, *, step, curr_step, scan_count, message: str) -> None:
-        """The strike counter + the 3-strike fatal abort, row-free.
-
-        A failure with a part of the scope gone ends the run at once instead
-        of counting: no later capture can succeed, and a short run would
-        otherwise step through to a normal ending before a third strike.
-        """
+        """The step's ``FailedCapture`` slot and its strike, row-free."""
         with self._tally_lock:
             self._hold_scan_locked(scan_count)
             self._scan_captures[curr_step] = FailedCapture(
@@ -1244,34 +1274,42 @@ class ProtocolImageWriter:
                 step_name=str(step.get('Name', '?')),
                 message=message,
             )
+        self._strike(step=step, curr_step=curr_step, scan_count=scan_count, message=message)
+
+    def _strike(self, *, step, curr_step, scan_count, message: str) -> None:
+        """One step failed: the step limit's count, and the run's end once the limit is reached.
+
+        A failure with a part of the scope gone ends the run at once instead
+        of counting: no later capture can succeed, and a short run would
+        otherwise step through to a normal ending before a third strike.
+        The ending names every step of the streak and the last one's cause,
+        whatever failed: the camera, the light or a move.
+        """
+        where = f'step {curr_step + 1} ({step.get("Name", "?")}) of scan {scan_count + 1}'
         ending = lost_parts_ending(self._scope, at_start=False)
         if ending is not None:
-            logger.error(
-                f'[PROTOCOL] Capture failed for step {curr_step + 1} ({step.get("Name", "?")}), '
-                f'scan {scan_count + 1} -- {ending.message}'
-            )
+            logger.error(f'[PROTOCOL] {where} failed -- {ending.message}')
             self._end_run_fatally(ending)
             return
-        self._consecutive_capture_failures += 1
+        self._failed_in_a_row.append(where)
+        failed = len(self._failed_in_a_row)
         logger.error(
-            f'[PROTOCOL] Capture failed for step {curr_step + 1} ({step.get("Name", "?")}), '
-            f'scan {scan_count + 1} -- {message} (failure '
-            f'{self._consecutive_capture_failures}/{self._MAX_CONSECUTIVE_CAPTURE_FAILURES})'
+            f'[PROTOCOL] {where} failed -- {message} '
+            f'(failure {failed}/{STEPS_FAILED_IN_A_ROW_LIMIT})'
         )
-        aborting = self._consecutive_capture_failures >= self._MAX_CONSECUTIVE_CAPTURE_FAILURES
         # The fatal funnel runs BEFORE the cleanup side effects
         # (recording the failed step, leds_off): abort + dark +
         # popup must not wait on a record write that can block
         # against a failing disk. In the queue-full case this
         # means the capture_failed row below is cancelled where
         # it previously waited for a slot -- accepted.
-        if aborting:
+        if failed >= STEPS_FAILED_IN_A_ROW_LIMIT:
             self._abort_run_fatal(
                 RunEnding(
                     RunStatus.FAILED,
-                    'camera_failure',
-                    f'The camera failed {self._consecutive_capture_failures} steps in a row; '
-                    f'the last: {message}',
+                    'steps_failed',
+                    f'{failed} steps in a row failed '
+                    f'({"; ".join(self._failed_in_a_row)}). The last: {message}',
                 ),
                 'Protocol',
             )
@@ -1373,7 +1411,7 @@ class ProtocolImageWriter:
         recording_format: RecordingFormat = RecordingFormat.MP4,
         separate_folder_per_channel: bool = False,
         arm_refused: CameraSettingFailedError | None = None,
-    ) -> bool:
+    ) -> CaptureOutcome:
         """Orchestrate image/video acquisition for a single protocol step.
 
         Runs on the protocol-executor thread. Capture depth and save
@@ -1386,10 +1424,13 @@ class ProtocolImageWriter:
         is saved at a setting the step did not ask for. A manual step's gain
         or exposure write, an Auto_Gain step's arm (``arm_refused``, handed
         over from the tick that armed it) and a video step's disarm or
-        one-shot each make the step a failed capture -- a strike, its
-        ``FailedCapture`` row naming the setting in the rejection's words. A
-        run that saves no images captures nothing to fail, so there each is
-        reported instead.
+        one-shot each make the capture fail, the rejection's words its
+        cause. A run that saves no images captures nothing to fail, so
+        there each is reported instead.
+
+        A capture that fails records nothing: the step runner tries the step
+        once more, and records the failure itself if that fails too
+        (``record_failed_step``).
 
         Args:
             arm_refused: The rejection of this Auto_Gain step's arm, or None
@@ -1397,24 +1438,23 @@ class ProtocolImageWriter:
                 that was not taken does not stop its capture.
 
         Returns:
-            True if the capture completed normally and left the step channel
-            lit, so the caller should drive the step-boundary LED decision
-            through the authority. False if the capture returned early
-            (aborted, failed, canceled, or a fatal fault -- stalled writer,
-            3-strike camera, disk floor -- which aborts the run); the caller
-            must not apply a boundary hold in that case. Failure paths turn
-            the LED off themselves; fatal faults route through
-            _abort_run_fatal, which force-darkens immediately, and cleanup
-            re-asserts dark as the run's terminal LED state.
+            ``CaptureTaken`` when the step's file or recording exists and its
+            row is the writer's (its ``lit`` says whether the caller drives
+            the step-boundary LED decision); ``CaptureFailed`` when there is
+            no file and no row, with the cause; ``CAPTURE_ENDED`` when the
+            run was stopped or ended (a stalled writer, the disk floor), whose
+            fatal faults route through _abort_run_fatal, which force-darkens
+            immediately, and cleanup re-asserts dark as the run's terminal
+            LED state.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, the camera left
                 during the still's capture; the run loop ends the run on it.
         """
         if self._aborted.is_set():
-            return False
+            return CAPTURE_ENDED
         if not self._is_run_in_progress():
-            return False
+            return CAPTURE_ENDED
 
         # Proto-state trace: tells a stall inside a capture from the pause
         # between steps, which looked alike in the profile timeline.
@@ -1568,17 +1608,8 @@ class ProtocolImageWriter:
 
             if not_applied:
                 if enable_image_saving:
-                    self._note_capture_failure(
-                        step=step,
-                        curr_step=curr_step,
-                        scan_count=scan_count,
-                        name=name,
-                        enable_image_saving=enable_image_saving,
-                        separate_folder_per_channel=separate_folder_per_channel,
-                        cause=' '.join(str(rejected) for rejected in not_applied),
-                    )
                     _proto_outcome = 'setting_not_applied'
-                    return False
+                    return CaptureFailed(' '.join(str(rejected) for rejected in not_applied))
                 for rejected in not_applied:
                     notifications.report_outcome(rejected, solicited=False, category='Camera')
 
@@ -1635,34 +1666,28 @@ class ProtocolImageWriter:
                     except CameraSettingFailedError as rejected:
                         # The disarm or the one-shot before the recording
                         # starts was not applied: nothing was recorded.
-                        self._note_capture_failure(
-                            step=step,
-                            curr_step=curr_step,
-                            scan_count=scan_count,
-                            name=name,
-                            enable_image_saving=enable_image_saving,
-                            separate_folder_per_channel=separate_folder_per_channel,
-                            cause=str(rejected),
-                        )
                         _proto_outcome = 'setting_not_applied'
-                        return False
-                    self._leds_off()
+                        return CaptureFailed(str(rejected))
 
                     if outcome == protocol_recording.NO_FRAMES:
-                        self._note_capture_failure(
-                            step=step,
-                            curr_step=curr_step,
-                            scan_count=scan_count,
-                            name=name,
-                            enable_image_saving=enable_image_saving,
-                            separate_folder_per_channel=separate_folder_per_channel,
-                            cause='the video step received no camera frames',
-                        )
                         _proto_outcome = 'video_no_frames'
-                        return False
+                        return CaptureFailed('the video step received no camera frames')
                     if outcome == protocol_recording.ABORTED:
+                        # Ended by the fatal funnel (the disk floor, a refused
+                        # write), which has already turned the light off.
                         _proto_outcome = 'video_disk_abort'
-                        return False
+                        return CAPTURE_ENDED
+
+                    # Video always extinguishes. The recording is taken from
+                    # here, its row the finish thread's, so a light that does
+                    # not go off is a fault after the step, the caller's to
+                    # tell, never the step's to try again.
+                    after_fault = None
+                    try:
+                        self._leds_off()
+                    except LumascopeError as fault:
+                        after_fault = fault
+
                     if outcome == protocol_recording.CAMERA_LOST:
                         # Kept frames drain and the finish thread records
                         # the step's measured (truncated) row; the strike
@@ -1676,33 +1701,23 @@ class ProtocolImageWriter:
                             message='camera went inactive mid-video-step; kept frames are on disk',
                         )
                         _proto_outcome = 'video_camera_lost'
-                        return False
+                        return CaptureTaken(lit=False, after_fault=after_fault)
 
-                    self._consecutive_capture_failures = 0
+                    self.clear_strikes()
                     self._note_captured(
                         step=step, curr_step=curr_step, scan_count=scan_count, record=None
                     )
                     # The drain and the execution-record row finish on the
-                    # step's own thread; the run moves on. Video always
-                    # extinguishes -- leds_off called above.
+                    # step's own thread; the run moves on.
                     _proto_outcome = f'video_{outcome}'
-                    return False
+                    return CaptureTaken(lit=False, after_fault=after_fault)
 
                 else:
                     # Unknown means no true scale for the frame, so the step
                     # fails here, before any capture.
                     if objective_unknown is not None:
-                        self._note_capture_failure(
-                            step=step,
-                            curr_step=curr_step,
-                            scan_count=scan_count,
-                            name=name,
-                            enable_image_saving=enable_image_saving,
-                            separate_folder_per_channel=separate_folder_per_channel,
-                            cause=str(objective_unknown),
-                        )
                         _proto_outcome = 'capture_failed'
-                        return False
+                        return CaptureFailed(str(objective_unknown))
                     # Frame validity drains stale frames, then grabs a valid
                     # one. The dark-floor expectation is derived inside the
                     # capture from commanded LED state -- the writer commands
@@ -1710,8 +1725,8 @@ class ProtocolImageWriter:
                     # that delivers a black frame fails loudly while an
                     # illumination-0 or luminescence step stays dark by
                     # design.
-                    # A capture that got no frame is a strike, named by its
-                    # own reason. A camera that is gone is refused, and the
+                    # A capture that got no frame fails, named by its own
+                    # reason. A camera that is gone is refused, and the
                     # refusal leaves this step: the run loop ends the run
                     # on it, as for any hardware that left.
                     # The camera as the step set it (``camera.apply`` above):
@@ -1727,17 +1742,8 @@ class ProtocolImageWriter:
                             sum_iteration_callback=sum_iteration_callback,
                         )
                     except CaptureFailedError as failed:
-                        self._note_capture_failure(
-                            step=step,
-                            curr_step=curr_step,
-                            scan_count=scan_count,
-                            name=name,
-                            enable_image_saving=enable_image_saving,
-                            separate_folder_per_channel=separate_folder_per_channel,
-                            cause=str(failed),
-                        )
                         _proto_outcome = 'capture_failed'
-                        return False
+                        return CaptureFailed(str(failed))
 
                     # A frame arrived, so this is not a failure -- but a frame
                     # the API marked dark is not proof the light path works
@@ -1758,7 +1764,7 @@ class ProtocolImageWriter:
                     # asynchronous save never re-derives either.
                     frame_record = still.record
                     if not frame_record.dark:
-                        self._consecutive_capture_failures = 0
+                        self.clear_strikes()
                     self._note_captured(
                         step=step, curr_step=curr_step, scan_count=scan_count, record=frame_record
                     )
@@ -1793,7 +1799,7 @@ class ProtocolImageWriter:
                         name=name,
                     ):
                         _proto_outcome = 'write_aborted'
-                        return False
+                        return CAPTURE_ENDED
                     _proto_outcome = 'success'
                     # Once the write is the batch's, which under write
                     # backpressure is once the batch had room; a frame whose
@@ -1824,16 +1830,16 @@ class ProtocolImageWriter:
                     name=name,
                 ):
                     _proto_outcome = 'not_saving_write_aborted'
-                    return False
+                    return CAPTURE_ENDED
+                self.clear_strikes()
                 _proto_outcome = 'not_saving'
 
             # Completed normally with the step channel still lit. The
             # step-boundary LED decision -- hold within a z-stack or across a
             # same-color move, or go dark -- belongs to the LED authority and
-            # is driven by the caller, so the leaf no longer turns the LED off
-            # here. The failure paths above keep their own offs: those are
-            # error cleanup, not the boundary decision.
-            return True
+            # is driven by the caller, so the leaf does not turn the LED off
+            # here.
+            return CaptureTaken(lit=True)
         except Exception:
             _proto_outcome = 'exception'
             raise

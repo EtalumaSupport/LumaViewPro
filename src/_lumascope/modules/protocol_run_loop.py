@@ -18,7 +18,7 @@ from _lumascope.lvp_logger import logger
 
 from _lumascope.modules.common_utils import room_to_write
 from _lumascope.modules.lumascope_api.illumination import LedTransition, LedTransitionCtx
-from _lumascope.modules.notification_center import cause_in_words
+from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.protocol_state_machine import ProtocolState
 from _lumascope.modules.exceptions import (
     INTERLOCK_REASONS,
@@ -36,22 +36,70 @@ if TYPE_CHECKING:
 # --- Hardware health check ---
 HW_CHECK_INTERVAL_S = 30  # Seconds between hardware connection checks
 
-# --- Persistent-failure escalation ---
-# Transient scan failures (one bad LED ack, one frame timeout) are retried
-# on the next period by design -- a periodic protocol should ride out a
-# blip. But "transient" failures that recur every period are not transient:
-# without a ceiling, a persistently-failing overnight run retries forever,
-# producing an empty dataset with only warning-level log lines. After this
-# many CONSECUTIVE failed scans (no successful scan between), the run
-# aborts loudly instead. Per PERFORMANCE_BUDGETS.md row
-# protocol_consecutive_scan_failures.
-MAX_CONSECUTIVE_SCAN_FAILURES = 3
-
 # One object, because a normal ending is one fact: the loop reaches its end
 # either having run every scan or having been told to stop, and both exits
 # report through the same record.
 RUN_COMPLETED = RunEnding(RunStatus.COMPLETED, 'completed', 'The run finished normally.')
 RUN_STOPPED = RunEnding(RunStatus.ABORTED, 'stopped', 'The run was stopped.')
+
+
+def ending_of_a_run_fault(p: SequencedCaptureRunner, ex: LumascopeError) -> RunEnding | None:
+    """How a fault a run met ends it, or None when it is transient: the one judge of a run's faults.
+
+    Asked by the step runner of a fault inside a step, which a transient
+    one does not end (the step is tried again, then fails), and by the run
+    loop, which ends the run on the answer; it only reads, so asking it
+    twice is the same answer. ``RUN_STOPPED`` is a STOP's, which the run
+    loop ends as a person's Stop.
+
+    A part lost, a position lost, the stage's interlock and a STOP each end
+    the run, because no attempt again can succeed until someone acts: a
+    lid stays open until it is closed, nothing in a run homes an axis
+    again, and a STOP was someone's. Anything else with every part
+    connected and every axis positioned (one bad LED ack, one frame
+    timeout) is transient.
+    """
+    # Handle-state check only (cached connected flags), NOT a liveness
+    # round-trip: a camera whose handle is valid but whose grab has died
+    # reads connected=True and so classifies as transient. The step limit
+    # bounds that case; a true liveness probe (a hardware round-trip) is
+    # deferred -- it needs bench validation before it can change
+    # classification.
+    ending = lost_parts_ending(p._scope, at_start=False)
+    if ending is not None:
+        return ending
+    # A move the stage's interlock refused, or one it stopped while it
+    # moved, is not transient: the lid stays open until someone closes it,
+    # so every attempt again is refused the same way, and the step limit
+    # would end the run later blaming the step. Nor is a stopped one a
+    # person's Stop. Decided by the error's type and reason; the axis keeps
+    # its position, so the lost-position check below would not see it.
+    if (isinstance(ex, HardwareCommandRefusedError) and ex.reason in INTERLOCK_REASONS) or (
+        isinstance(ex, MoveStoppedError) and ex.reason in STOPPED_MID_MOVE.values()
+    ):
+        return RunEnding(RunStatus.FAILED, 'interlock', f'The run stopped. {ex}')
+    # A lost axis position is not transient: nothing in a run re-homes, so
+    # every attempt again is refused the same way. Asked of the axis state
+    # rather than the exception, because the fault arrives as the move's own
+    # error first and as the position refusal only after.
+    lost_axes = p._scope.motion.axes_without_position
+    if lost_axes:
+        return RunEnding(
+            RunStatus.FAILED,
+            'position_lost',
+            f'The run stopped: {describe_unknown_positions(lost_axes)}. '
+            'Home the scope before running the protocol again.',
+            axes_without_position=lost_axes,
+        )
+    # A move of the run that a STOP cut is not transient either: the STOP
+    # was someone's, heard by the run or not (a client's stop of its own
+    # move, a press whose tell found no run yet), and the run ends as a
+    # person's Stop ends it. Decided by the error's type and after the
+    # lost-position check: a stall's own STOP ends every other moving axis
+    # 'stopped', and that run ended on the lost position.
+    if isinstance(ex, MoveStoppedError) and ex.reason == 'stopped':
+        return RUN_STOPPED
+    return None
 
 
 class ProtocolRunLoop:
@@ -118,18 +166,18 @@ class ProtocolRunLoop:
         The dark-idle guarantee lives HERE, at the one owner of the idle,
         rather than on the step machinery's success path: any path into the
         wait -- a normal scan end, a final-step write drop that skipped the
-        step-boundary decision, or a mid-scan exception riding the
-        transient retry -- passes through this epilogue, so no new early
-        return or exception path in the step flow can leave a channel lit
-        on the sample for a full period. The authority's diff makes it a
+        step-boundary decision, or a fault in the move back to the first
+        step -- passes through this epilogue, so no new early return or
+        exception path in the step flow can leave a channel lit on the
+        sample for a full period. The authority's diff makes it a
         no-op on a scan that already went dark (no blink, no extra serial
         traffic).
 
         A raise from the apply is contained here by design, not propagated:
-        one call site is the transient-retry branch, where a propagated
-        raise would escalate a single failed off-command into aborting a
-        healthy multi-day timelapse -- the opposite of the ride-out-a-blip
-        contract that branch implements. The failure is not silent: it is
+        one call site is the transient branch, where a propagated raise
+        would escalate a single failed off-command into aborting a healthy
+        multi-day timelapse -- the opposite of the ride-out-a-blip contract
+        that branch implements. The failure is not silent: it is
         logged at error level, the LED driver's own command-failure path
         fires the user-facing sample-safety notification, and the channel
         is re-asserted exclusive by the next scan's step illumination.
@@ -142,6 +190,48 @@ class ProtocolRunLoop:
         except Exception as ex:
             logger.error(f'[PROTOCOL] Scan-idle LED-off failed entering the idle wait: {ex}')
 
+    def _end_the_scan(self) -> None:
+        """Count the scan that ran and tell its end: it is never run again, however it ended."""
+        p = self._p
+        scan_aborted = p._aborted.is_set()
+        # Counted, no longer running, and scan 1's period re-anchored at
+        # its first acquisition, in one hold (advance_scan_count).
+        new_count = p.advance_scan_count()
+        logger.debug(
+            f'[{p.LOGGER_NAME}] Scan {new_count}/{p._n_scans} '
+            f'{"aborted" if scan_aborted else "completed"}'
+        )
+
+        deliver(
+            p._events,
+            'scan_ended',
+            # The scan that ended, by its index: the count has
+            # already been advanced past it.
+            ScanEnded(new_count - 1, p._remaining_scans(), p._protocol_period_s()),
+        )
+
+        p._scan_in_progress.clear()
+        p.end_scan()
+
+    def _move_to_the_first_step(self) -> bool:
+        """Move to the scan's first step; whether the stage is on its way there.
+
+        A transient fault here is no step's: nothing has been captured. It
+        is told, and the first step's attempt moves the stage again
+        (``ProtocolStepRunner.scan_loop``). A fault that ends the run is
+        raised, for the loop's classification.
+        """
+        p = self._p
+        try:
+            p._step_executor.go_to_step(step_index=p._curr_step)
+        except LumascopeError as ex:
+            if ending_of_a_run_fault(p, ex) is not None:
+                raise
+            logger.warning(f'[Protocol] The move to the first step failed: {ex}', exc_info=True)
+            notifications.report_outcome(ex, solicited=False, category='Protocol')
+            return False
+        return True
+
     def _return_to_first_step_between_scans(self):
         """Pre-position the stage at the first step during the inter-scan wait.
 
@@ -152,10 +242,11 @@ class ProtocolRunLoop:
         step's LED during the idle wait. No-op on the final scan, so the stage
         is left where the last scan ended.
 
-        A failure propagates to the run loop's classification like any scan
-        failure: a refusal of the command at once, and a failure while it
-        travels (a motor board lost, a position lost, a STOP) when the move
-        ends, waited for here, not at the next scan. Caught or left unjudged,
+        A failure propagates to the run loop's classification: a refusal of
+        the command at once, and a failure while it travels (a motor board
+        lost, a position lost, a STOP) when the move ends, waited for here,
+        not at the next scan. A transient one is told, and the next scan's
+        first step moves the stage again. Caught or left unjudged,
         a move that lost its axis position would leave the run waiting out a
         whole period before the next scan found it -- and this move queues
         behind the end-of-scan grease routine on the same lane, so it is also
@@ -173,8 +264,6 @@ class ProtocolRunLoop:
         """The run loop body; returns how the run ended, for run_loop to unwind."""
         p = self._p
         last_connection_check = time.monotonic()
-
-        consecutive_scan_failures = 0
 
         # The per-step write estimate is a per-run invariant -- the protocol
         # steps and the recording format do not change mid-run -- so compute
@@ -258,8 +347,7 @@ class ProtocolRunLoop:
                 # Initialize per-scan state (curr_step, AF pointer).
                 p._reset_scan_state()
                 # Running from here, the first step's move included; a later
-                # scan anchored at its due time. After the reset, so a re-run
-                # of scan 1 states no capture of the attempt that failed.
+                # scan anchored at its due time.
                 p._begin_scan(started_due)
 
                 # Check disk space once per scan, against one scan's estimate,
@@ -295,19 +383,16 @@ class ProtocolRunLoop:
                 # WITHOUT clearing the LED-state cache. Clearing the cache here
                 # forced the following same-color led_on to re-fire, blinking
                 # the LED off->on at the start of every scan.
-                p._step_executor.go_to_step(step_index=p._curr_step)
+                at_first_step = self._move_to_the_first_step()
                 # A Stop that landed during the step move ends the run here,
                 # before the scan starts.
                 if p._aborted.is_set():
                     break
                 p._scan_in_progress.set()
                 p._set_state(ProtocolState.SCANNING)
-                # Reset the per-step Auto_Gain arm guard so each scan arms AG
-                # once per step (scan_iterate keys the one-shot on curr_step).
-                p._auto_gain_armed_step = -1
 
                 start_scan_ns = host_clock.steady_ns()
-                p._step_executor.scan_loop()
+                p._step_executor.scan_loop(at_first_step=at_first_step)
                 scan_duration_s = (host_clock.steady_ns() - start_scan_ns) / 1e9
 
                 scan_aborted = p._aborted.is_set()
@@ -315,29 +400,7 @@ class ProtocolRunLoop:
                 logger.info(
                     f'Protocol scan {p._scan_count + 1} {scan_outcome} {scan_duration_s:.2f} seconds'
                 )
-
-                # Counted, no longer running, and scan 1's period re-anchored at
-                # its first acquisition, in one hold (advance_scan_count).
-                new_count = p.advance_scan_count()
-                # A scan that ran clears the strike count here, before the
-                # between-scan move below: that move can now fail into the
-                # classification, and a scan that captured is not a strike.
-                consecutive_scan_failures = 0
-                logger.debug(
-                    f'[{p.LOGGER_NAME}] Scan {new_count}/{p._n_scans} '
-                    f'{"aborted" if scan_aborted else "completed"}'
-                )
-
-                deliver(
-                    p._events,
-                    'scan_ended',
-                    # The scan that ended, by its index: the count has
-                    # already been advanced past it.
-                    ScanEnded(new_count - 1, p._remaining_scans(), p._protocol_period_s()),
-                )
-
-                p._scan_in_progress.clear()
-                p.end_scan()
+                self._end_the_scan()
 
                 # Dark before (and during) the pre-positioning move and the
                 # period wait -- one of the two entries into the idle.
@@ -353,118 +416,36 @@ class ProtocolRunLoop:
                 # the classification below.
                 if not isinstance(ex, LumascopeError):
                     raise
-                # Classify: hardware disconnected = fatal (abort +
-                # notify); everything else = transient (silent log,
-                # retry on next period). Only loss of one of the
-                # connected boards (camera, LED, motor) blocks
-                # the protocol from making progress; transient errors
-                # (one bad LED ack, one frame timeout, etc.) are
-                # exactly what a periodic protocol is supposed to ride
-                # out. The 30s periodic unconnected_parts check
-                # earlier in this loop covers between-scan
-                # disconnects; this branch covers during-scan ones.
-                # Handle-state check only (cached connected flags), NOT a
-                # liveness round-trip: a camera whose handle is valid but whose
-                # grab has died reads connected=True and so classifies as
-                # transient. The consecutive-failure cap below bounds that case;
-                # a true liveness probe (a hardware round-trip) is deferred --
-                # it needs bench validation before it can change classification.
-                ending = lost_parts_ending(p._scope, at_start=False)
-                if ending is not None:
-                    logger.error(
-                        f'[Protocol] Hardware disconnect during scan: {ex}',
-                        exc_info=True,
-                    )
-                    p.end_run_fatally(ending)
-                    return ending
-
-                # A move the stage's interlock refused, or one it stopped
-                # while it moved, is not transient: the lid stays open until
-                # someone closes it, so every retry is refused the same way,
-                # and the strike ceiling would end the run three periods
-                # later blaming the cable. Nor is a stopped one a person's
-                # Stop. Decided by the error's type and reason; the axis
-                # keeps its position, so the lost-position check below would
-                # not see it.
-                if (
-                    isinstance(ex, HardwareCommandRefusedError) and ex.reason in INTERLOCK_REASONS
-                ) or (isinstance(ex, MoveStoppedError) and ex.reason in STOPPED_MID_MOVE.values()):
-                    logger.error(f'[Protocol] Stage interlock ended a move during scan: {ex}')
-                    ending = RunEnding(
-                        RunStatus.FAILED,
-                        'interlock',
-                        f'The run stopped. {ex}',
-                    )
-                    p.end_run_fatally(ending)
-                    return ending
-
-                # A lost axis position is not transient: nothing in a run
-                # re-homes, so every retry is refused the same way, and the
-                # strike ceiling would end it three periods later in a
-                # disconnect's words. Asked of the axis state rather than the
-                # exception, because the fault arrives as the move's own
-                # error first and as the position refusal only after.
-                lost_axes = p._scope.motion.axes_without_position
-                if lost_axes:
-                    logger.error(
-                        f'[Protocol] Axis position lost during scan: {ex}',
-                        exc_info=True,
-                    )
-                    ending = RunEnding(
-                        RunStatus.FAILED,
-                        'position_lost',
-                        f'The run stopped: {describe_unknown_positions(lost_axes)}. '
-                        'Home the scope before running the protocol again.',
-                        axes_without_position=lost_axes,
-                    )
-                    p.end_run_fatally(ending)
-                    return ending
-
-                # A move of the run that a STOP cut is not transient either:
-                # the STOP was someone's, heard by the run or not (a client's
-                # stop of its own move, a press whose tell found no run yet),
-                # and the run ends as a person's Stop ends it. Decided by the
-                # error's type and after the lost-position check: a stall's
-                # own STOP ends every other moving axis 'stopped', and that
-                # run ended on the lost position.
-                if isinstance(ex, MoveStoppedError) and ex.reason == 'stopped':
+                # The 30s periodic unconnected_parts check earlier in this
+                # loop covers between-scan disconnects; this branch covers
+                # the faults a scan or the move between scans raises.
+                ending = ending_of_a_run_fault(p, ex)
+                if ending is RUN_STOPPED:
                     logger.info(f'[Protocol] A move of the run was stopped: {ex}')
                     p._end_the_live_run_for_stop()
                     return p._ending.get()
-
-                # Transient: log warning, do NOT increment scan_count,
-                # do NOT break. The outer while loop's next iteration
-                # waits the protocol period and re-runs the scan.
-                logger.warning(
-                    f'[Protocol] Scan failure with hardware handles still '
-                    f'present (handle-state check, not a confirmed liveness '
-                    f'probe); retrying on next period: {ex}',
-                    exc_info=True,
-                )
-                p._scan_in_progress.clear()
-                p._end_failed_scan()
-                p.end_scan()
-
-                consecutive_scan_failures += 1
-                if consecutive_scan_failures >= MAX_CONSECUTIVE_SCAN_FAILURES:
-                    message = (
-                        f'The scan failed {consecutive_scan_failures} times '
-                        f'in a row; the last: {cause_in_words(ex).rstrip(".")}. '
-                        'Check the cables and power connections, save the '
-                        'protocol, then restart LumaViewPro and the protocol.'
+                if ending is not None:
+                    logger.error(
+                        f'[Protocol] The run ended during a scan ({ending.reason}): {ex}',
+                        exc_info=True,
                     )
-                    ending = RunEnding(RunStatus.FAILED, 'consecutive_scan_failures', message)
-                    p.end_run_failed(ending)
+                    p.end_run_fatally(ending)
                     return ending
 
-                # The failed scan may have died with a channel lit (an
-                # exception between the step's illuminate and its boundary
-                # decision) -- the other entry into the idle. Dark before
-                # the period wait, or the sample stays lit for the full
-                # period per retry. After the strike escalation above, so
-                # the final strike goes straight to cleanup's run-end
-                # decision without an extra darken that the restore-original
-                # end state would immediately reverse (an off-then-on blink).
+                # Transient. A step's own fault is the step's
+                # (ProtocolStepRunner.scan_loop), so what reaches here is the
+                # move back to the first step between scans, after the scan
+                # was counted, or a fault the scan's own bookkeeping raised.
+                # Either way no step is taken again: a scan it left is
+                # counted as it stands, and the next scan's first step moves
+                # the stage again. It is told.
+                logger.warning(f'[Protocol] A fault outside any step: {ex}', exc_info=True)
+                notifications.report_outcome(ex, solicited=False, category='Protocol')
+                if p._scan_in_progress.is_set():
+                    self._end_the_scan()
+
+                # The move may have been refused with a channel lit -- the
+                # other entry into the idle. Dark before the period wait.
                 self._enter_inter_scan_idle()
 
         # The while condition goes false on an abort (aborted set) or when

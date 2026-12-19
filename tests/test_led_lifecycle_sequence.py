@@ -1123,14 +1123,13 @@ def test_s11_wedged_writer_aborts_run_and_goes_dark(scope, runner, tmp_path, mon
     assert sub.final_lit() == set(), f'wedge abort left the sample lit\n{sub.render()}'
 
 
-def test_s12_transient_scan_failure_goes_dark_before_retry(scope, runner, tmp_path, monkeypatch):
-    """A refusal from the grab mid-scan propagates to the run loop, which
-    classifies it transient and retries a full period later; the failed scan
-    died between the step's illuminate and its boundary decision, so only the
-    SCAN_IDLE epilogue on the transient branch darkens the sample for that
-    wait. Assert the channel goes OFF after the raise and BEFORE the retry's
-    ON. Fails without the epilogue: the channel then rides the retry wait
-    lit, and the retry's idempotent re-light emits nothing."""
+def test_s12_a_step_tried_again_after_a_refused_grab_relights_nothing(
+    scope, runner, tmp_path, monkeypatch
+):
+    """A refusal from the grab mid-step is the step's: it is tried again at
+    once, from its move, its channel still lit, so the second attempt's
+    light emits nothing, and the scan is never run again. The channel is
+    on once a scan and off at each scan's end."""
     ill = scope.illumination
     sub = LedSubstream()
     ill.add_led_listener(sub)
@@ -1142,9 +1141,9 @@ def test_s12_transient_scan_failure_goes_dark_before_retry(scope, runner, tmp_pa
         if not raised.is_set():
             raised.set()
             # a stand-in by design: a camera not streaming yet, a refusal
-            # that leaves the step and that the run loop retries; an
-            # exception that is not the API's own ends the run at once as
-            # LumaViewPro's defect
+            # that leaves the step, which tries it again; an exception that
+            # is not the API's own ends the run at once as LumaViewPro's
+            # defect
             raise HardwareCommandRefusedError('camera_not_streaming', 'capture_still')
         return real_capture(*args, **kwargs)
 
@@ -1160,11 +1159,10 @@ def test_s12_transient_scan_failure_goes_dark_before_retry(scope, runner, tmp_pa
     assert completed, f'protocol did not complete in time\n{sub.render()}'
     assert raised.is_set(), 'failure injection never fired'
 
-    # Failed attempt ON -> SCAN_IDLE OFF (the transient-branch epilogue) ->
-    # retry ON (a real re-light proving the off landed before the retry) ->
-    # scan-boundary OFF -> scan 2 ON -> run-end OFF.
-    assert sub.on_events() == [(LED1, 250.0)] * 3, sub.render()
-    assert sub.lit_transitions(LED1) == [True, False, True, False, True, False], sub.render()
+    # Scan 1 ON (the failed attempt's, held by the second) -> scan-boundary
+    # OFF -> scan 2 ON -> run-end OFF.
+    assert sub.on_events() == [(LED1, 250.0)] * 2, sub.render()
+    assert sub.lit_transitions(LED1) == [True, False, True, False], sub.render()
     _assert_only_lit(sub, LED1)
     assert sub.lit_at_most_one(), f'double illumination\n{sub.render()}'
     assert sub.final_lit() == set(), sub.render()

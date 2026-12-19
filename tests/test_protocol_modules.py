@@ -22,7 +22,7 @@ from _lumascope.modules.lumascope_api.illumination import LedEndPolicy, LedReadi
 
 from tests.protocol_drives import lent_run_claim
 from tests.frame_records import plate
-from _lumascope.modules.protocol_image_writer import RunWriteBatch
+from _lumascope.modules.protocol_image_writer import CaptureTaken, RunWriteBatch
 from _lumascope.modules.sequential_io_executor import ENQUEUED
 from _lumascope.modules.protocol_recording import VideoStepEnd
 from _lumascope.modules.protocol_state_machine import (
@@ -711,6 +711,8 @@ class TestFinalStepKeepsLedWhenCleanupRestoresIt:
         runner._scope.illumination.led_address_of.side_effect = {'BF': 3}.get
 
         runner._step_executor.apply_led_transition = _spy
+        # The step taken with its channel left lit: the boundary is the runner's.
+        runner._image_writer.capture.return_value = CaptureTaken(lit=True)
         runner._step_executor.scan_iterate()
         assert runner._image_writer.capture.called, 'the step must reach capture'
         assert 'ctx' in captured, 'the runner must drive the STEP_BOUNDARY decision'

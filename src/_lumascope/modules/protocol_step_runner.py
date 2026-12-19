@@ -15,8 +15,10 @@ Thread ownership:
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.lvp_logger import logger
 
 import _lumascope.modules.common_utils as common_utils
@@ -36,7 +38,9 @@ from _lumascope.modules.lumascope_api.illumination import (
     LedTransitionCtx,
     resolve_end_state,
 )
-from _lumascope.modules.notification_center import notifications
+from _lumascope.modules.notification_center import cause_in_words, notifications
+from _lumascope.modules.protocol_image_writer import CaptureFailed, CaptureTaken
+from _lumascope.modules.protocol_run_loop import ending_of_a_run_fault
 from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
 from _lumascope.modules.run_outcome import RunEnding, RunStatus, lost_parts_ending
 from _lumascope.modules.sequential_io_executor import IOTask, PROTOCOL_ENQUEUED
@@ -87,17 +91,28 @@ class ProtocolStepRunner:
     # Scan loop
     # ------------------------------------------------------------------
 
-    def scan_loop(self) -> None:
-        """Iterate through all protocol steps until scan completes.
+    def scan_loop(self, *, at_first_step: bool) -> None:
+        """Take every step of the scan, each at most once, until the scan completes.
 
-        Blocks until the scan is done (all steps executed or aborted).
-        Exceptions propagate to the outer run-loop so it can classify
-        the failure as fatal (hardware disconnected -> abort + notify)
-        or transient (everything else -> silent retry on next period).
-        Catching exceptions here at the inner layer fires a
-        notification at the wrong level and turns transient faults
-        into protocol-halting popups.
+        Blocks until the scan is done (all steps executed or aborted). A
+        step is attempted from its move; a transient fault in it (one the
+        run's judge, ``ending_of_a_run_fault``, does not end the run on) or
+        a capture that failed is the step's, never the scan's: the step is
+        tried once more, right away, and if that fails too it is the step's
+        failed capture, and the scan goes on to the next step. So no step is
+        ever taken twice, and a blip that clears keeps its timepoint. A
+        fault that ends the run is raised to the run loop, which ends it on
+        the same judge's answer; a non-``LumascopeError`` is our own defect
+        and goes up unjudged.
+
+        Args:
+            at_first_step: Whether the stage was sent to the first step
+                before the scan; when not, its first attempt moves it.
         """
+        p = self._p
+        step_index = p._curr_step
+        moved = at_first_step
+        tried_once = False
         # `_aborted` is a threading.Event read here and at every
         # `p._aborted.is_set()` site below WITHOUT holding `_state_lock`.
         # Intentional: Event.is_set() is atomic by contract, and the lock on
@@ -105,30 +120,156 @@ class ProtocolStepRunner:
         # aborted publication atomic against a concurrent abort -- not for
         # readers. The worst-case race window for a reader to miss the abort
         # signal is one step-body tick.
-        while self._p._scan_in_progress.is_set() and not self._p._aborted.is_set():
-            # Run one step iteration. Exceptions propagate to the
-            # outer run loop for fatal/transient classification.
-            self.scan_iterate()
+        while p._scan_in_progress.is_set() and not p._aborted.is_set():
+            if p._curr_step != step_index:
+                step_index, moved, tried_once = p._curr_step, False, False
+            try:
+                if not moved:
+                    moved = True
+                    self.go_to_step(step_index=step_index)
+                failed = self.scan_iterate()
+            except LumascopeError as fault:
+                if ending_of_a_run_fault(p, fault) is not None:
+                    raise
+                logger.warning(
+                    f'[PROTOCOL] Step {step_index + 1}, scan {p._scan_count + 1}: {fault}',
+                    exc_info=True,
+                )
+                failed = CaptureFailed(cause_in_words(fault))
+            if failed is not None:
+                if tried_once:
+                    self._fail_step(failed.cause)
+                else:
+                    tried_once, moved = True, False
+                    self._try_step_again(failed.cause)
 
             # Small delay to prevent CPU throttling
             time.sleep(0.001)
+
+    def _try_step_again(self, cause: str) -> None:
+        """Ready the step that failed for its second attempt, made from its move on the next tick.
+
+        Everything the step started is undone first: its autofocus, its
+        placement and its Auto Gain arm, so the attempt runs whole, and a
+        fault that may have cut the focus is focused again.
+        """
+        p = self._p
+        logger.warning(
+            f'[PROTOCOL] Step {p._curr_step + 1}, scan {p._scan_count + 1} failed '
+            f'({cause}); trying the step once more'
+        )
+        step = p._protocol.step_row(step_index=p._curr_step)
+        self._told_after_the_step(lambda: self._disarm_auto_gain(step))
+        p._reset_step_state()
+
+    def _fail_step(self, cause: str) -> None:
+        """Record the step whose second attempt failed, then leave it dark for the next step."""
+        p = self._p
+        step = p._protocol.step_row(step_index=p._curr_step)
+        if p._disable_saving_artifacts:
+            p._image_writer.record_failed_focus(
+                step=step, curr_step=p._curr_step, scan_count=p._scan_count, cause=cause
+            )
+        else:
+            p._image_writer.record_failed_step(
+                step=step, curr_step=p._curr_step, scan_count=p._scan_count, cause=cause
+            )
+        self._leave_step(step, settle_light=self.leds_off)
+
+    def _leave_step(self, step, *, settle_light: Callable[[], None] | None) -> None:
+        """The step's tail, however it ended: its light settled, Auto Gain off, and the scan on to the next step.
+
+        Runs once the step is taken, recorded failed, or met a fault after it
+        was taken. A transient fault here is told, never struck or tried
+        again: the step's file and row stand, and the next step's light
+        makes its own channel the only one lit in any case. A fault that
+        ends the run is raised.
+
+        Args:
+            settle_light: Settles the step's light (the step-boundary
+                decision, or turning it off), or None when the capture
+                already turned it off.
+        """
+        p = self._p
+        if settle_light is not None:
+            self._told_after_the_step(settle_light)
+        self._told_after_the_step(lambda: self._disarm_auto_gain(step))
+
+        logger.debug(
+            f'[TIMING] Step {p._curr_step + 1} total: {(time.monotonic() - p._step_start_time) * 1000:.1f}ms'
+        )
+
+        num_steps = p._protocol.num_steps
+        if p._curr_step < num_steps - 1:
+            with p._protocol_state_lock:
+                p._curr_step = min(p._curr_step + 1, num_steps - 1)
+                p._af_future = None
+                # The handled-latch travels with the future pointer: the next
+                # step starts a fresh AF run whose outcome must be consumed anew.
+                p._af_result_consumed = False
+            return
+
+        # End of scan -- grease redistribution if needed
+        if p._autofocus_count >= 100:
+            self.perform_grease_redistribution()
+            p._autofocus_count = 0
+
+        p._scan_in_progress.clear()
+
+    def _disarm_auto_gain(self, step) -> None:
+        """Turn camera Auto Gain off after an Auto_Gain step, so the next manual step's capture does not run under it.
+
+        After the step however it ended, and before it is tried again. A
+        refused disarm is reported and the run goes on: the next step writes
+        its own values.
+        """
+        if not step['Auto_Gain']:
+            return
+        try:
+            self._p._scope.camera.set_auto_gain(CameraAutoMode.OFF)
+        except CameraSettingFailedError as rejected:
+            notifications.report_outcome(rejected, solicited=False, category='Camera')
+
+    def _told_after_the_step(self, action: Callable[[], None]) -> None:
+        """Run part of a step's tail; a transient fault in it is told, and the step stands as it ended."""
+        try:
+            action()
+        except LumascopeError as fault:
+            if ending_of_a_run_fault(self._p, fault) is not None:
+                raise
+            self._tell_a_fault_after_the_step(fault)
+
+    def _tell_a_fault_after_the_step(self, fault: LumascopeError) -> None:
+        """Tell a fault met in a step's tail: no strike, and the step is not taken again."""
+        p = self._p
+        logger.warning(
+            f'[PROTOCOL] Step {p._curr_step + 1}, scan {p._scan_count + 1} stands as it '
+            f'ended; after it: {fault}',
+            exc_info=True,
+        )
+        notifications.report_outcome(fault, solicited=False, category='Protocol')
 
     # ------------------------------------------------------------------
     # Single step iteration
     # ------------------------------------------------------------------
 
-    def scan_iterate(self, dt: float | None = None) -> None:
-        """Execute one iteration of the scan state machine."""
+    def scan_iterate(self, dt: float | None = None) -> CaptureFailed | None:
+        """Execute one iteration of the scan state machine.
+
+        Returns:
+            The step's capture when it failed, with nothing recorded, for
+            ``scan_loop`` to try the step again or record it; None otherwise.
+        """
         p = self._p  # shorthand
 
         if p._aborted.is_set():
-            return
+            return None
         # Video encoding runs on FILE_WORKER in background -- do NOT block
         # the next step waiting for it. Frames are already captured and queued.
         if not p._scan_in_progress.is_set():
-            return
+            return None
         if not p._is_run_live():
-            return
+            return None
         # A part lost ends the run on the tick that finds it, before the
         # autofocus gate: a failure a step keeps for itself (a sweep's
         # refusal recorded as a focus that failed) would otherwise carry the
@@ -137,9 +278,9 @@ class ProtocolStepRunner:
         if lost is not None:
             logger.error(f'[PROTOCOL] {lost.message}')
             p.end_run_fatally(lost)
-            return
+            return None
         if p._af_future is not None and not p._af_future.done():
-            return
+            return None
 
         if p._af_future is not None and not p._af_result_consumed:
             # The autofocus run has resolved (we passed the not-done gate above).
@@ -209,19 +350,19 @@ class ProtocolStepRunner:
 
         remaining_scans = p._remaining_scans()
         if remaining_scans <= 0:
-            return
+            return None
 
         # The step waits while the stage moves. The move is judged by the
         # motion monitor, which gives an axis up once it stops progressing;
         # an axis given up ends the run at its position check.
         if p._scope.motion.is_any_axis_moving():
-            return
+            return None
 
         if not p._grease_redistribution_event.is_set():
-            return
+            return None
 
         if p._aborted.is_set() or not p._scan_in_progress.is_set():
-            return
+            return None
 
         # Fetch the step row only after the early-return gates above.
         # scan_iterate polls at up to ~1 kHz while motion is in flight,
@@ -248,11 +389,11 @@ class ProtocolStepRunner:
         # protocol_image_writer.capture() right before the actual frame grab.
         # Setting them here would duplicate the commands.
         if p._aborted.is_set() or not p._scan_in_progress.is_set():
-            return
+            return None
 
         if wants_af and p._af_future is None:
             if p._aborted.is_set() or not p._scan_in_progress.is_set():
-                return
+                return None
 
             # A group's sweep runs in its reference slice's light, centred on
             # its Z, the user's focus. The first slice fires it, and may be
@@ -285,16 +426,16 @@ class ProtocolStepRunner:
                 ends_its_run=p._run_mode is SequencedCaptureRunMode.SINGLE_AUTOFOCUS,
                 run_ending=p._ending,
             )
-            return
+            return None
 
         if wants_af and p._af_future is not None and not p._af_future.done():
-            return
+            return None
 
         # Place the whole z-stack group the moment its focus is known, then move
         # THIS slice to where the placement put it.
         #
-        # A step's move is issued at the END of the previous step, from the
-        # stored frame. So the sweep's result arrives too late for the very
+        # A step's move is issued as its attempt begins, before its first
+        # tick, from the stored frame. So the sweep's result arrives too late for the very
         # slice that produced it: placement reaches slices 2..N (their moves
         # have not gone out yet) and can never reach this one, which would
         # otherwise capture wherever autofocus parked the stage and put the
@@ -312,10 +453,12 @@ class ProtocolStepRunner:
         if wants_af and in_zstack and p._focus_placed_step != p._curr_step:
             found_z = p._autofocus_runner.best_focus_position()
             if found_z is not None:
-                moved = p._protocol.apply_zstack_group_focus(
+                # By the step that placed them, so a placement made again
+                # when the step is tried again counts its slices once.
+                p._steps_focused[p._curr_step] = p._protocol.apply_zstack_group_focus(
                     reference_step_idx=sweep_step_index, z=found_z
                 )
-                p._steps_focused += moved
+                moved = p._steps_focused[p._curr_step]
                 logger.info(
                     f'[Capture   ] Z-stack group placed around Z={found_z} ({moved} slices)'
                 )
@@ -329,7 +472,7 @@ class ProtocolStepRunner:
                 # Let the next poll's motion gate settle the stage before the
                 # capture. That poll also re-reads the step row, so the frame
                 # this slice is saved with carries the placed Z.
-                return
+                return None
 
         # Light the channel LED, then arm continuous Auto_Gain against the lit
         # scene. Hardware AG converges on whatever the camera is grabbing; if
@@ -371,7 +514,7 @@ class ProtocolStepRunner:
             p._auto_gain_armed_step = p._curr_step
             # Return after arming; the next tick falls through to capture, where
             # the auto_gain settle drain runs against the now-lit scene.
-            return
+            return None
 
         # The step commits from here on: its autofocus result is written into
         # the protocol and its frame is saved with this position. Neither may
@@ -398,113 +541,101 @@ class ProtocolStepRunner:
                 logger.warning('[Capture   ] Autofocus returned no position -- keeping current Z')
             elif not in_zstack:
                 p._protocol.modify_step_z_height(step_index=p._curr_step, z=new_z_pos)
-                p._steps_focused += 1
+                p._steps_focused[p._curr_step] = 1
 
         if wants_af:
             p._autofocus_count += 1
 
         # --- Capture ---
-        if remaining_scans > 0:
-            captures = not p._disable_saving_artifacts
-            boundary_ctx = self._step_boundary_ctx(step, captures=captures)
-            if captures:
-                if p._separate_folder_per_channel:
-                    save_folder = p._run_dir / step['channel']
-                    save_folder.mkdir(parents=True, exist_ok=True)
-                else:
-                    save_folder = p._run_dir
+        captures = not p._disable_saving_artifacts
+        boundary_ctx = self._step_boundary_ctx(step, captures=captures)
+        if not captures:
+            # A step that captures nothing (an autofocus run's) settles its
+            # light by the same decision; it declares no hold, so the light
+            # goes dark unless the run end lights this channel again, where
+            # an off and that relight would be a blink.
+            p._image_writer.clear_strikes()
+            self._leave_step(step, settle_light=self._boundary_unless_fatal(boundary_ctx))
+            return None
 
-                output_format = p._image_capture_config.output_format_run
-                if output_format == image_mode.OutputFormat.HYPERSTACK:
-                    output_format = image_mode.OutputFormat.TIFF
+        if p._separate_folder_per_channel:
+            save_folder = p._run_dir / step['channel']
+            save_folder.mkdir(parents=True, exist_ok=True)
+        else:
+            save_folder = p._run_dir
 
-                # Video encoding runs on FILE_WORKER after capture -- no gate needed
+        output_format = p._image_capture_config.output_format_run
+        if output_format == image_mode.OutputFormat.HYPERSTACK:
+            output_format = image_mode.OutputFormat.TIFF
 
-                # Illuminate the step's channel and confirm it on BEFORE the
-                # grab. The capture leaf no longer drives the LED -- it is a pure
-                # grab+save -- so the run-lifecycle illuminate lives here on the
-                # authority, the symmetric twin of the STEP_BOUNDARY off applied
-                # after capture. Idempotent on an AG step (already lit when AG
-                # armed) and on a held same-color channel.
-                self._apply_step_light(step)
+        # Video encoding runs on FILE_WORKER after capture -- no gate needed
 
-                _t_capture_start = time.monotonic()
-                completed = p._image_writer.capture(
-                    save_folder=save_folder,
-                    step=step,
-                    output_format=output_format,
-                    protocol=p._protocol,
-                    scan_count=p._scan_count,
-                    sum_count=step['Sum'],
-                    enable_image_saving=p._enable_image_saving,
-                    autogain_settings=self._step_auto_gain_settings(step),
-                    recording_format=p._recording_format,
-                    separate_folder_per_channel=p._separate_folder_per_channel,
-                    curr_step=p._curr_step,
-                    # Set by this step's own arm, the tick before; every
-                    # Auto_Gain step arms before it captures.
-                    arm_refused=p._auto_gain_arm_refused if step['Auto_Gain'] else None,
-                )
-                _t_capture_done = time.monotonic()
-                logger.debug(
-                    f'[TIMING] Step {p._curr_step + 1} capture+save: {(_t_capture_done - _t_capture_start) * 1000:.1f}ms'
-                )
-                # Record the scan's first completed acquisition; scan 1's
-                # timelapse period is anchored on it (a scan whose every
-                # capture fails keeps the run-start fallback anchor).
-                if completed:
-                    p._note_first_capture(_t_capture_start)
-                # Drive the step-boundary LED decision through the authority,
-                # but only when the capture completed with the LED left lit. A
-                # failed or aborted capture has already turned the LED off as
-                # cleanup, so applying a hold target here would re-light it.
-                # The fatal gate closes the cross-thread race: a fatal abort
-                # raised from the file-IO thread (disk floor) can land while
-                # this capture is completing, and its force_off must not be
-                # undone by a boundary HOLD here. Keyed on the fatal flag,
-                # NOT the abort flag -- on a user Stop the boundary's common
-                # case is an EXTINGUISH, and skipping that would lengthen
-                # sample illumination; Stop behavior stays exactly as it was.
-                if completed and not p._fatal_abort_event.is_set():
-                    self.apply_led_transition(LedTransition.STEP_BOUNDARY, boundary_ctx)
+        # Illuminate the step's channel and confirm it on BEFORE the
+        # grab. The capture leaf no longer drives the LED -- it is a pure
+        # grab+save -- so the run-lifecycle illuminate lives here on the
+        # authority, the symmetric twin of the STEP_BOUNDARY off applied
+        # after capture. Idempotent on an AG step (already lit when AG
+        # armed) and on a held same-color channel.
+        self._apply_step_light(step)
 
-            elif not p._fatal_abort_event.is_set():
-                # A step that captures nothing (an autofocus run's) settles
-                # its light by the same decision; it declares no hold, so the
-                # light goes dark unless the run end lights this channel again,
-                # where an off and that relight would be a blink.
+        _t_capture_start = time.monotonic()
+        outcome = p._image_writer.capture(
+            save_folder=save_folder,
+            step=step,
+            output_format=output_format,
+            protocol=p._protocol,
+            scan_count=p._scan_count,
+            sum_count=step['Sum'],
+            enable_image_saving=p._enable_image_saving,
+            autogain_settings=self._step_auto_gain_settings(step),
+            recording_format=p._recording_format,
+            separate_folder_per_channel=p._separate_folder_per_channel,
+            curr_step=p._curr_step,
+            # Set by this step's own arm, the tick before; every
+            # Auto_Gain step arms before it captures.
+            arm_refused=p._auto_gain_arm_refused if step['Auto_Gain'] else None,
+        )
+        _t_capture_done = time.monotonic()
+        logger.debug(
+            f'[TIMING] Step {p._curr_step + 1} capture+save: {(_t_capture_done - _t_capture_start) * 1000:.1f}ms'
+        )
+        if isinstance(outcome, CaptureFailed):
+            return outcome
+        if not isinstance(outcome, CaptureTaken):
+            # Ended: the run was stopped or ended while the step captured,
+            # and its teardown settles the light.
+            return None
+        # Record the scan's first completed acquisition; scan 1's
+        # timelapse period is anchored on it (a scan whose every
+        # capture fails keeps the run-start fallback anchor).
+        p._note_first_capture(_t_capture_start)
+        if outcome.after_fault is not None:
+            self._tell_a_fault_after_the_step(outcome.after_fault)
+        # Drive the step-boundary LED decision through the authority, but
+        # only when the capture left the LED lit: a video step has already
+        # turned it off, so applying a hold target here would re-light it.
+        self._leave_step(
+            step,
+            settle_light=self._boundary_unless_fatal(boundary_ctx) if outcome.lit else None,
+        )
+        return None
+
+    def _boundary_unless_fatal(self, boundary_ctx: LedTransitionCtx) -> Callable[[], None]:
+        """The step-boundary LED decision, skipped once a fatal fault has ended the run.
+
+        The fatal gate closes the cross-thread race: a fatal abort raised
+        from the file-IO thread (disk floor) can land while this capture is
+        completing, and its force_off must not be undone by a boundary HOLD
+        here. Keyed on the fatal flag, NOT the abort flag -- on a user Stop
+        the boundary's common case is an EXTINGUISH, and skipping that would
+        lengthen sample illumination.
+        """
+
+        def settle() -> None:
+            if not self._p._fatal_abort_event.is_set():
                 self.apply_led_transition(LedTransition.STEP_BOUNDARY, boundary_ctx)
 
-        # Disable autogain when moving between steps. A refused disarm is
-        # reported and the run goes on: the next step writes its own values.
-        if step['Auto_Gain']:
-            try:
-                p._scope.camera.set_auto_gain(CameraAutoMode.OFF)
-            except CameraSettingFailedError as rejected:
-                notifications.report_outcome(rejected, solicited=False, category='Camera')
-
-        logger.debug(
-            f'[TIMING] Step {p._curr_step + 1} total: {(time.monotonic() - p._step_start_time) * 1000:.1f}ms'
-        )
-
-        num_steps = p._protocol.num_steps
-        if p._curr_step < num_steps - 1:
-            with p._protocol_state_lock:
-                p._curr_step = min(p._curr_step + 1, num_steps - 1)
-                p._af_future = None
-                # The handled-latch travels with the future pointer: the next
-                # step starts a fresh AF run whose outcome must be consumed anew.
-                p._af_result_consumed = False
-
-            self.go_to_step(step_index=p._curr_step)
-            return
-
-        # End of scan -- grease redistribution if needed
-        if p._autofocus_count >= 100:
-            self.perform_grease_redistribution()
-            p._autofocus_count = 0
-
-        p._scan_in_progress.clear()
+        return settle
 
     # ------------------------------------------------------------------
     # Motion

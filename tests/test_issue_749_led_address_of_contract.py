@@ -33,7 +33,6 @@ import numpy as np
 import pytest
 
 from _lumascope.modules import common_utils
-from _lumascope.modules.exceptions import CaptureFailedError
 from tests.scope_fakes import build_scope
 from tests.stock_channels import LED0
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill
@@ -244,37 +243,3 @@ class TestDarkFloorKeysOnLedDrivability:
         assert (
             "layer in common_utils.get_channels_with_led() and channel_configs[layer]['illumination_ma'] > 0"
         ) not in src, 'the settings-store dark-floor predicate must stay retired'
-
-
-class TestCaptureAbortWording:
-    """The consecutive-failure abort names the camera: a channel this scope
-    cannot light is refused before a run starts, so three failed captures in
-    a row are the camera's."""
-
-    def test_the_abort_names_the_camera(self, centre_posts):
-        from unittest.mock import MagicMock
-
-        from _lumascope.modules.notification_center import Severity
-        from tests.test_audit_fixes import _bare_protocol_writer, _protocol_step
-
-        writer = _bare_protocol_writer()
-        scope = writer._scope
-        # The objective the frame is taken with, read at capture.
-        scope.runtime_state.resolve_current_objective.return_value = ('4x Oly', {})
-        scope.capabilities.has_turret = False
-        scope.imaging.capture_still.side_effect = CaptureFailedError('no_frame')
-        writer._consecutive_capture_failures = writer._MAX_CONSECUTIVE_CAPTURE_FAILURES - 1
-        protocol = MagicMock()
-        protocol.file_name_prefix = ''
-        writer.capture(
-            scan_count=0,
-            curr_step=0,
-            save_folder='/tmp',
-            step=_protocol_step(channel='BF'),
-            output_format='TIFF',
-            protocol=protocol,
-            enable_image_saving=True,
-        )
-        criticals = [n.detail for n in centre_posts if n.severity == Severity.CRITICAL]
-        assert len(criticals) == 1, criticals
-        assert criticals[0].startswith('The camera failed 3 steps in a row; the last: ')

@@ -383,7 +383,7 @@ class TestWhatASubscriberHears:
         remedy = Remedy('recover_file_writer', 'Discard and unlock', 'Keep waiting')
         # A fault whose type says fatal, given a remedy as every outcome
         # takes one: per instance, on the field the root declares.
-        fault = RunFailedError(reason='camera_failure', message='The camera stopped.')
+        fault = RunFailedError(reason='steps_failed', message='The camera stopped.')
         fault.remedy = remedy
 
         heard = _listening(session)
