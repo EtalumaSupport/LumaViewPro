@@ -592,6 +592,7 @@ class TestTheRunLoopsOwnEndings:
         # start() always sets these from the run's plan; the bare harness
         # does not, and the run loop reads them to size the run.
         runner._video_sizing_fps = 30.0
+        runner._has_video = False
         runner._frame_sizing = a_frame_sizing()
         free_space_is(monkeypatch, 12.0)
 

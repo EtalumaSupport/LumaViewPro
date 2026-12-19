@@ -211,8 +211,8 @@ class RunEvents:
             before or after its ``files_written``.
         files_written: Handed a ``FilesWritten`` once the run's last image
             write has landed.
-        on_ui_thread: Whether the handlers above but ``frame_captured``
-            run on the UI dispatcher's thread. A GUI sets it for handlers
+        on_ui_thread: Whether every handler but ``frame_captured`` runs
+            on the UI dispatcher's thread. A GUI sets it for handlers
             that draw; the default runs each on the sending thread.
 
     Each handler field declares its event's record (``ScanStarted``, ...),

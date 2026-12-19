@@ -63,6 +63,7 @@ import ast
 import dataclasses
 import datetime
 import enum
+import functools
 import importlib
 import inspect
 import math
@@ -278,12 +279,32 @@ def project_classes() -> dict[str, type]:
         NameError: as ``closure`` says.
         TypeError: as ``closure`` says.
     """
-    defined = _defined_under_modules()
-    return closure(defined, {cls.__name__: cls for cls in defined} | project_type_aliases())
+    return dict(_project_classes())
 
 
 def project_type_aliases() -> dict[str, typing.TypeAliasType]:
     """Every ``type`` alias defined under ``src/_lumascope/modules/``, by name, as the alias itself."""
+    return dict(_project_type_aliases())
+
+
+def project_aliases() -> dict[str, str]:
+    """Every ``type`` alias defined under ``src/_lumascope/modules/``, by name, as the text of its value."""
+    return dict(_project_aliases())
+
+
+# The three tables are built once a process: every module under
+# ``_lumascope.modules`` is imported by the first build, and none is added
+# after it. A REST server's build asks for each dozens of times, and each
+# build re-walks the package and the closure. Each public function hands out
+# a copy, so no caller changes the one table.
+@functools.cache
+def _project_classes() -> dict[str, type]:
+    defined = _defined_under_modules()
+    return closure(defined, {cls.__name__: cls for cls in defined} | _project_type_aliases())
+
+
+@functools.cache
+def _project_type_aliases() -> dict[str, typing.TypeAliasType]:
     _import_modules()
     found = {}
     for name, module in list(importlib.sys.modules.items()):
@@ -295,10 +316,10 @@ def project_type_aliases() -> dict[str, typing.TypeAliasType]:
     return found
 
 
-def project_aliases() -> dict[str, str]:
-    """Every ``type`` alias defined under ``src/_lumascope/modules/``, by name, as the text of its value."""
+@functools.cache
+def _project_aliases() -> dict[str, str]:
     return {
-        name: annotation_text(alias.__value__) for name, alias in project_type_aliases().items()
+        name: annotation_text(alias.__value__) for name, alias in _project_type_aliases().items()
     }
 
 

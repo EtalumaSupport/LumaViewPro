@@ -991,9 +991,11 @@ class ScopeSession:
         # the teardown stops the rest before the scheduler goes down.
         self._fan_watches: set[_FanWatch] = set()
         # The one store for "metrics are running"; _start_metrics and
-        # _stop_metrics are its only writers. Ordered without a lock: the
-        # start runs at the startup motion's end, and the close stops them
-        # only once it has waited for that motion.
+        # _stop_metrics are its only writers, each under the lock. The start
+        # runs on the diagnostics lane, which the close does not wait for, so
+        # the lock and the start's ask of the lifecycle are what keep a start
+        # from landing after the close's stop.
+        self._metrics_lock = threading.Lock()
         self._metrics_started = False
         # The host's read at create's entry, until the startup motion's end
         # takes it for the session's one reading; the reading once taken.
@@ -1064,6 +1066,7 @@ class ScopeSession:
                 before
             ),
             on_saved=self._saved,
+            claim=lambda: self._activity_claim,
         )
         # Run-state listeners: zero-argument callables notified on every
         # run-state transition edge (claim grant/release, a run's return
@@ -3647,7 +3650,9 @@ class ScopeSession:
             ProtocolAsksForStimulationError: ``'stimulation_not_performed'``,
                 a ``ProtocolFormatError``: the file asks for stimulation,
                 which this release does not perform.
-            ProtocolRunRefusedError: ``'objective_not_mounted'``,
+            ProtocolRunRefusedError: ``'validation_failed'``, a step names an
+                objective this installation's catalog lacks;
+                ``'objective_not_mounted'``,
                 ``'objectives_require_turret'``,
                 ``'turret_objectives_unassigned'`` or
                 ``'not_on_this_scope'``: the file holds a step this scope
@@ -4633,12 +4638,16 @@ class ScopeSession:
         Raises:
             ProtocolRunRefusedError: ``'positions_unreachable'`` -- this scope
                 has no Z axis. Nothing is written.
-            AxisStateUnknownError: Z lost its reference. Nothing is written.
+            AxisStateUnknownError: ``'position_unknown'``, Z is homing or lost
+                its reference. Nothing is written.
             AxisMovingError: ``'axis_moving'``, Z is moving, so its number is a
                 place it is passing through. Nothing is written.
+            PositionOutOfRangeError: the live Z lies outside Z's travel (an
+                in-process move past the limits). Nothing is written.
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a channel.
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope has
-                no ``channel``.
+                no ``channel``; ``'scope_disconnected'`` or ``'not_connected'``,
+                Z's motor controller is out of reach. Nothing is written.
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's channels
                 could not be resolved. Nothing is written.
         """
@@ -4747,8 +4756,9 @@ class ScopeSession:
                 Any move already started is stopped.
             PositionOutOfRangeError: The bookmark is outside what this
                 stage can reach. Any move already started is stopped.
-            AxisStateUnknownError: An axis given does not know its
-                position. Any move already started is stopped.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, whichever axes are named. Any move already
+                started is stopped.
             MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
@@ -4799,8 +4809,9 @@ class ScopeSession:
                 ``start_go_to_bookmark``. Any move already started is stopped.
             PositionOutOfRangeError: The bookmark is outside what this
                 stage can reach. Any move already started is stopped.
-            AxisStateUnknownError: An axis given does not know its
-                position. Any move already started is stopped.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, whichever axes are named. Any move already
+                started is stopped.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or an axis did not arrive and is UNKNOWN, the motion
                 monitor's ``'stalled'``, ``'board_lost'``,
@@ -4844,8 +4855,8 @@ class ScopeSession:
                 was driven.
             PositionOutOfRangeError: The focus is outside Z's travel.
                 Nothing was driven.
-            AxisStateUnknownError: Z does not know its position. Nothing
-                was driven.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, Z or another. Nothing was driven.
             MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
@@ -4881,8 +4892,8 @@ class ScopeSession:
                 was driven.
             PositionOutOfRangeError: The focus is outside Z's travel.
                 Nothing was driven.
-            AxisStateUnknownError: Z does not know its position. Nothing
-                was driven.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, Z or another. Nothing was driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command; or Z did not arrive and is UNKNOWN, the motion
                 monitor's ``'stalled'``, ``'board_lost'``,
@@ -4911,9 +4922,13 @@ class ScopeSession:
         Raises:
             ProtocolRunRefusedError: ``'positions_unreachable'`` -- this scope
                 has no Z axis. Nothing is written.
-            AxisStateUnknownError: Z lost its reference. Nothing is written.
+            AxisStateUnknownError: ``'position_unknown'``, Z is homing or lost
+                its reference. Nothing is written.
             AxisMovingError: ``'axis_moving'``, Z is moving, so its number is a
                 place it is passing through. Nothing is written.
+            HardwareCommandRefusedError: ``'scope_disconnected'`` or
+                ``'not_connected'``, Z's motor controller is out of reach.
+                Nothing is written.
             PositionOutOfRangeError: the live Z lies outside Z's travel (an
                 in-process move past the limits), so no step could be born
                 at it. Nothing is written.
@@ -4947,12 +4962,16 @@ class ScopeSession:
         Raises:
             ProtocolRunRefusedError: ``'positions_unreachable'`` -- this scope
                 has no Z axis. Nothing is written.
-            AxisStateUnknownError: Z lost its reference. Nothing is written.
+            AxisStateUnknownError: ``'position_unknown'``, Z is homing or lost
+                its reference. Nothing is written.
             AxisMovingError: ``'axis_moving'``, Z is moving, so its number is a
                 place it is passing through. Nothing is written.
+            PositionOutOfRangeError: the live Z lies outside Z's travel (an
+                in-process move past the limits). Nothing is written.
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a channel.
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope has
-                no ``channel``.
+                no ``channel``; ``'scope_disconnected'`` or ``'not_connected'``,
+                Z's motor controller is out of reach. Nothing is written.
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's channels
                 could not be resolved. Nothing is written.
         """
@@ -5271,6 +5290,7 @@ class ScopeSession:
                 ``start_go_to_step``. Nothing changes.
             StepNotFoundError: as ``start_go_to_step``. Nothing changes.
             ProtocolRunRefusedError: ``'step_position_missing'``,
+                ``'validation_failed'``,
                 ``'turret_objectives_unassigned'``, ``'turret_slot_reassigned'``,
                 ``'objective_in_several_slots'``, ``'objective_not_mounted'`` or
                 ``'values_out_of_range'``, as ``start_go_to_step``. Nothing
@@ -5374,7 +5394,9 @@ class ScopeSession:
             StepNotFoundError: ``step_index`` is not a step of ``protocol``.
                 Nothing changes.
             ProtocolRunRefusedError: ``'step_position_missing'``, the step
-                has no position on an axis the scope drives. This scope cannot
+                has no position on an axis the scope drives.
+                ``'validation_failed'``, the step names an objective this
+                installation's catalog lacks. This scope cannot
                 put the step's objective in the light path: on a turret scope
                 ``'turret_objectives_unassigned'``, no slot carries it, or
                 ``'turret_slot_reassigned'`` or ``'objective_in_several_slots'``,
@@ -5391,8 +5413,8 @@ class ScopeSession:
                 gain above its maximum. Nothing changes.
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's
                 channels could not be resolved. Nothing changes.
-            AxisStateUnknownError: an axis the step moves does not know
-                its position. Nothing changes.
+            AxisStateUnknownError: an axis of the scope does not know its
+                position, whichever the step moves. Nothing changes.
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope
                 has no channel of the step's color; ``'not_connected'``, this
                 scope's motor controller or camera is not connected, or its
@@ -6904,7 +6926,8 @@ class ScopeSession:
                 ``file_path``; ``'not_a_file'``, a folder is.
             ProtocolNotLoadedError: As ``load_protocol``.
             ProtocolFormatError: As ``load_protocol``.
-            ProtocolRunRefusedError: ``'objective_not_mounted'``,
+            ProtocolRunRefusedError: ``'validation_failed'``,
+                ``'objective_not_mounted'``,
                 ``'objectives_require_turret'``,
                 ``'turret_objectives_unassigned'`` or
                 ``'not_on_this_scope'``: the file holds a step this scope
@@ -8277,7 +8300,8 @@ class ScopeSession:
                 holds the scope (``'scope_held'``), nothing
                 written or moved; or the turret move's own refusal,
                 ``'not_connected'`` or ``'axis_absent'``, nothing moved.
-            AxisStateUnknownError: The turret has not been homed.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, the turret or another.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or the Z park, the turret move or the Z restore did
                 not arrive and its axis is UNKNOWN, the motion monitor's
@@ -8321,11 +8345,8 @@ class ScopeSession:
 
         Returns:
             The pick's ``Operation``: its ``result()`` is the objective
-            selected, as ``objective_id`` reads it, or raises as
-            ``move_turret`` does --
-            ``AxisStateUnknownError``, ``MoveFaultError``,
-            ``MoveStoppedError``, ``MoveSupersededError`` -- the slot
-            unknown afterwards, and after a stop Z where the stop left it.
+            selected, as ``objective_id`` reads it, or raises what the
+            turret change ended with (below).
 
         Raises:
             CatalogNameRefusedError: ``'objective_not_in_catalog'``,
@@ -8337,6 +8358,21 @@ class ScopeSession:
                 recording holds the scope (``'scope_held'``),
                 nothing written or moved; or ``'not_connected'`` or
                 ``'axis_absent'``, as ``MotionAPI.start_move_turret``.
+            AxisStateUnknownError: ``'position_unknown'``, an axis of the
+                scope does not know its position; the operation raises it,
+                never the call.
+            MoveFaultError: ``'driver_failed'``, ``'stalled'``, ``'board_lost'``,
+                ``'position_unread_after_move'``, ``'status_unread'``,
+                ``'monitor_ended_mid_move'`` or ``'faulted'``, as
+                ``select_objective``; the slot is unknown afterwards. The
+                operation raises it, never the call.
+            MoveStoppedError: ``'stopped'`` or ``'lid_open_mid_move'``, as
+                ``select_objective``; the slot is unknown afterwards and Z
+                stays where the stop left it. The operation raises it,
+                never the call.
+            MoveSupersededError: ``'superseded'``, as ``select_objective``;
+                the slot is unknown afterwards. The operation raises it,
+                never the call.
         """
         if not self._objective_changes(objective_id, 'start_select_objective'):
             return Operation.all_of((), result=objective_id)
@@ -8783,12 +8819,12 @@ class ScopeSession:
         self.metrics_logger.attach_display(display)
 
     def _start_metrics(self) -> None:
-        """Start the session's periodic metrics logging, at its startup motion's end, once a session.
+        """Start the session's periodic metrics logging, on the diagnostics lane after its startup motion's end, once a session.
 
         Logs the host's environment fingerprint (``[ENV METRICS]``) first,
         once a process, then schedules the periodic ticks on the session's
         scheduler, at the ``settings.profiling.metrics_interval_s`` cadence
-        when it is set.
+        when it is set. A session whose close has begun starts no ticks.
         """
         # Cadence resolution, in precedence order: an explicit setting wins
         # everywhere (a bench operator asking for a specific interval must be
@@ -8811,27 +8847,31 @@ class ScopeSession:
         # head the series they explain, so a post-mortem can read any tick
         # against the exact host state without the ticks repeating them.
         log_environment_once()
-        self.metrics_logger.start(self._scheduler, **start_kwargs)
-        self._metrics_started = True
-        # The settled startup footprint, on the session's timer so every
-        # session that starts metrics takes it; a shutdown before it fires
-        # cancels it.
-        from _lumascope.lib import memory_profile
+        with self._metrics_lock:
+            if self._activity_claim.lifecycle != SessionLifecycle.OPEN:
+                return
+            self.metrics_logger.start(self._scheduler, **start_kwargs)
+            self._metrics_started = True
+            # The settled startup footprint, on the session's timer so every
+            # session that starts metrics takes it; a shutdown before it fires
+            # cancels it.
+            from _lumascope.lib import memory_profile
 
-        if memory_profile.is_enabled():
-            self._scheduler.schedule_once(
-                lambda: memory_profile.snapshot('cold_start_done'), COLD_START_SNAPSHOT_DELAY_S
-            )
+            if memory_profile.is_enabled():
+                self._scheduler.schedule_once(
+                    lambda: memory_profile.snapshot('cold_start_done'), COLD_START_SNAPSHOT_DELAY_S
+                )
 
     def _stop_metrics(self) -> None:
         """Stop the session's periodic metrics logging, at the close. Idempotent.
 
         Never shuts the scheduler itself down; the teardown does.
         """
-        if not self._metrics_started:
-            return
-        self._metrics_started = False
-        self.metrics_logger.stop()
+        with self._metrics_lock:
+            if not self._metrics_started:
+                return
+            self._metrics_started = False
+            self.metrics_logger.stop()
 
     @api(in_process=True)
     def shutdown(self) -> None:
@@ -8956,10 +8996,9 @@ class ScopeSession:
                 f'[Session  ] shutdown: the session finished its work after '
                 f'{time.monotonic() - started:.1f} s'
             )
-        # After the wait, which waits for the startup motion that starts the
-        # metrics, so a close begun as they start still stops them; before
-        # the teardown, or their ticks would outlive the executors they
-        # snapshot.
+        # Before the teardown, or their ticks would outlive the executors
+        # they snapshot. A start still queued on the diagnostics lane finds
+        # the close begun and starts nothing.
         self._stop_metrics()
 
     def _save_at_close(self) -> None:
@@ -9205,10 +9244,10 @@ class ScopeSession:
         return Operation.following(waiter, stop=stop, first=release_if_unrun)
 
     def _take_the_host_reading(self) -> None:
-        """At the startup motion's end, start the metrics, read the host once, keep it, log it and tell what is past its line.
+        """At the startup motion's end, queue the metrics' start, read the host once, keep it, log it and tell what is past its line.
 
         The motion's last step on its lane, so its operation is done only once
-        the metrics run and the reading is kept. Taken only at a motion that
+        the reading is kept. Taken only at a motion that
         ended as the motion's (homed, a reported failed home, a skip, STOP),
         never a defect's, which raises before it, and only once a session, for
         a session ``create`` brought up: a later startup motion's end starts
@@ -9216,8 +9255,9 @@ class ScopeSession:
 
         A read Windows refuses (``OSError``, its GPUs not listed) is reported
         and leaves no reading: the reading observes the PC, so the motion's
-        end stands. Windows Update's reach is read once at the same moment,
-        as a task of its own after the motion's, whatever this reading finds.
+        end stands. The metrics start, Windows Update's reach and the GigE
+        camera's adapter are each a diagnostics-lane task of their own,
+        queued at the same moment, whatever this reading finds.
 
         Raises:
             SessionClosingError: the session's close has begun, before the
@@ -9230,7 +9270,7 @@ class ScopeSession:
         if opened is None:
             return
         # Before the read, so a host whose read Windows refuses runs them too.
-        self._start_metrics()
+        self._start_metrics_later()
         self._read_windows_update_later(solicited=False, category='Host')
         self._read_camera_adapter_later()
         live_folder = self.setting('live_folder')
@@ -9257,6 +9297,17 @@ class ScopeSession:
             # Solicited: it answers the person's start, and an unattended
             # run's scope holds back only what nobody asked for.
             self._read_windows_update_later(solicited=True, category='Protocol')
+
+    def _start_metrics_later(self) -> None:
+        """The metrics started on the diagnostics lane, so the startup motion's end does not wait on them.
+
+        A task of its own, as Windows Update's reach is: the environment line
+        it logs first reads Defender's state through PowerShell on Windows, up
+        to 15 s, which inside the motion held the scope and kept every control
+        locked after the stage stopped. Queued with ``put``, which reports a
+        task that raises.
+        """
+        self.executor_bundle.diagnostics_executor.put(IOTask(action=self._start_metrics))
 
     def _read_windows_update_later(self, *, solicited: bool, category: str) -> None:
         """Windows Update's reach read and told on the diagnostics lane, so nothing waits on the read.

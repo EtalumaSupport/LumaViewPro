@@ -96,7 +96,8 @@ def _check_method(
     if pixels_per_um is not None and (not is_finite_number(pixels_per_um) or pixels_per_um <= 0):
         _refuse_method(
             source,
-            f'pixels_per_um must be a positive number of camera pixels per micron, '
+            f'pixels_per_um must be a positive number of image pixels per micron '
+            f"(on a binned image, the sensor's figure divided by the binning), "
             f"or null to use each image's own scale, not {pixels_per_um!r}",
         )
     if not isinstance(fluorescent_mode, bool):
@@ -216,8 +217,9 @@ class CellCountMethod:
     size filter, so an image that states none is counted in pixels.
 
     Attributes:
-        pixels_per_um: The scale every image is counted at, in camera
-            pixels per um; None counts each image at its own scale.
+        pixels_per_um: The scale every image is counted at, in image
+            pixels per um: on a binned image, the sensor's figure divided
+            by the binning. None counts each image at its own scale.
         fluorescent_mode: Bright cells on a dark field; False inverts the
             image first.
         threshold_pct: The brightness that separates a cell from the field,

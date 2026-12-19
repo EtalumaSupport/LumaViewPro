@@ -95,13 +95,13 @@ def test_a_build_keeps_the_slow_task_budget_it_declares(session, monkeypatch, tm
     monkeypatch.setattr(PostProcessing, 'apply_cell_count_to_folder', count)
     lane = session.post_processing.lane
     seen = []
-    real_call = lane.call
+    real_submit = lane.submit
 
-    def call(task, *args, **kwargs):
+    def submit(task, *args, **kwargs):
         seen.append(task.declared_slow_task_budget())
-        return real_call(task, *args, **kwargs)
+        return real_submit(task, *args, **kwargs)
 
-    monkeypatch.setattr(lane, 'call', call)
+    monkeypatch.setattr(lane, 'submit', submit)
 
     session.post_processing.count_cells(tmp_path, method=CellCountMethod())
 

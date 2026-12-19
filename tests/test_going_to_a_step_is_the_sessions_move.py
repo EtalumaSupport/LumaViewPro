@@ -307,12 +307,14 @@ class TestTheRefusals:
         self, turret_session, monkeypatch
     ):
         moves = _spy_moves(monkeypatch, turret_session)
-        assert '40x Oly' not in TEST_TURRET_OBJECTIVES.values()
-        protocol = _protocol('6 well microplate', _step(30.0, 20.0, 4000.0, '40x Oly'))
+        assert '40x Meiji' in turret_session.scope.objectives
+        assert '40x Meiji' not in TEST_TURRET_OBJECTIVES.values()
+        protocol = _protocol('6 well microplate', _step(30.0, 20.0, 4000.0, '40x Meiji'))
 
-        with pytest.raises(ProtocolRunRefusedError):
+        with pytest.raises(ProtocolRunRefusedError) as refused:
             turret_session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
 
+        assert refused.value.reason == 'turret_objectives_unassigned'
         assert moves == []
 
     def test_a_slot_cleared_after_the_protocol_loaded_refuses_going_to_its_step(
@@ -685,8 +687,11 @@ class TestTheLedsWhileTheTurretTurns:
         """
         built = turret_session
         protocol = self._a_step_in_another_slot(built)
-        assert '40x Oly' not in TEST_TURRET_OBJECTIVES.values()
-        refused_step = _protocol('6 well microplate', _step(30.0, 20.0, 4000.0, '40x Oly'))
+        # Glass the catalog has and the turret does not carry: one the
+        # catalog lacks is refused as no glass at all, not as this.
+        assert '40x Meiji' in built.scope.objectives
+        assert '40x Meiji' not in TEST_TURRET_OBJECTIVES.values()
+        refused_step = _protocol('6 well microplate', _step(30.0, 20.0, 4000.0, '40x Meiji'))
         ended, outcome = self._go_held(built, protocol, 0)
         second = []
         second_ended = threading.Event()

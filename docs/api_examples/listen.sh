@@ -53,6 +53,10 @@ call -H 'Prefer: wait=60' $API/jobs/$MOVE | jq -c "$COMPLETED"   # 200
 call --json "{\"protocol\": \"$PROTOCOL\", \"channels\": [\"BF\"]}" $API/add_step   # 200
 
 JOB=$(call --json "{\"protocol\": \"$PROTOCOL\"}" $API/protocol_runner/start_single_scan | jq -r .id)   # 202
+# The run holds its protocol, so its handle is forgotten here: the server
+# holds a handle until a client forgets it, and refuses a new one at 1000.
+# Forgetting lets go of the id, never of the protocol or the run.
+call -X DELETE $API/handles/Protocol/$PROTOCOL   # 204
 # A poll reads where the run has got: the job at once, its progress the run's.
 for _ in {1..600}; do
     READ=$(call -H 'Prefer: respond-async' $API/jobs/$JOB)   # 200: the job as it stands

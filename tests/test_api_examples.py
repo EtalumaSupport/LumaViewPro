@@ -125,7 +125,8 @@ def served(prepared_settings, tmp_path):
     it, ``bash <twin>`` in a folder of its own with ``LVP_PORT`` naming the
     port, and exits 0: each of its curls ends the script on an answer it did
     not expect, and each refusal it shows on purpose is checked to be that
-    refusal. What it downloads is in the folder answered.
+    refusal; it leaves no handle held. What it downloads is in the folder
+    answered.
     """
     import httpx
 
@@ -180,6 +181,9 @@ def served(prepared_settings, tmp_path):
                 f'{path.name} exited {ran.returncode}: an answer it did not expect.\n'
                 f'stdout tail:\n{ran.stdout[-2000:]}\nstderr tail:\n{ran.stderr[-2000:]}'
             )
+            # The server holds a handle until a client forgets it, so a twin
+            # run over and over would reach the handle limit.
+            assert client.get('/api/v1/handles').json() == [], f'{path.name} left handles held'
             return client, folder
 
         with httpx.Client(base_url=f'http://127.0.0.1:{port}', timeout=60) as client:

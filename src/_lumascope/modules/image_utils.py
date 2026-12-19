@@ -3456,7 +3456,10 @@ def _compute_scale_bar_overlay(height, width, objective, pixel_size_um):
     font_face = cv2.FONT_HERSHEY_SIMPLEX
     font_thickness = 1
 
-    scale_bar_text = f'{scale_bar_length_um}um, {objective.magnification}x'
+    # Each number in its shortest form (125um, 12.5um, 1.25x): the length is a
+    # numpy float, which formats as 125.0, and the label is burned into the
+    # saved pixels.
+    scale_bar_text = f'{scale_bar_length_um:g}um, {objective.magnification:g}x'
 
     # Never smaller than the recording timestamp's text (add_timestamp's
     # floor), whatever the binning: the label is sized to the frame, not to

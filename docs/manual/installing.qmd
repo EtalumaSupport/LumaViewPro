@@ -138,6 +138,21 @@ if it's open, unplug the microscope's USB cable and its power, wait a few
 seconds, plug both back in, and restart LumaViewPro. If the message comes
 back, restart the computer.
 
+### "Camera Driver Not Usable" {#sec-classic-driver}
+
+*LS460, LS560, LS620 and LS720 only.*
+
+Windows has the camera on another program's driver, such as LumaView's or
+one installed with Zadig, which LumaViewPro can't use. Click "Install the
+driver (needs an administrator)" in the message: Windows asks an
+administrator to approve it, then whether to install software from
+Etaluma. Answer yes to both, then restart LumaViewPro. Installing it removes
+the other driver for this microscope, so LumaView no longer reaches it.
+
+If the message says LumaViewPro installs the driver only from a complete
+installation, run the setup program again (@sec-download), then
+restart LumaViewPro.
+
 ### LumaViewPro says it's already running {#sec-already-running}
 
 Only one LumaViewPro, or one REST server, runs on a computer at a time. A

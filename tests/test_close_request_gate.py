@@ -343,3 +343,63 @@ def test_the_close_stops_the_window_listening_before_the_scope_goes():
     assert listener_handed_to(prepare, 'remove_status_listener') == listener_handed_to(
         _method(class_node, '_fit'), 'add_status_listener'
     ), 'the close removes a different run-state listener from the one the window added'
+
+
+def test_a_second_close_request_while_the_question_is_up_asks_nothing():
+    """Two X presses (or Alt-F4 twice) with work live ask Confirm Exit once.
+
+    The question is posted to the next frame, so the second request lands
+    before any popup exists; it stacked a second question, needing two
+    Cancels. A Cancel, a close the person stopped, puts the question back
+    for the next request. The real ``on_request_close`` and
+    ``_close_stopped`` bodies run here, compiled out of the file, with the
+    Clock held between the two requests as Kivy holds it.
+    """
+    import types
+
+    app_class = _app_class(_module_tree())
+    handlers = [_method(app_class, name) for name in ('on_request_close', '_close_stopped')]
+    posted, asked = [], []
+    fitted = object()
+    panel = types.SimpleNamespace(
+        commit_typed_edits=lambda: True, unsaved_changes_text=lambda: None
+    )
+    # a stand-in by design: the window, its context and the Kivy Clock are
+    # the handler's collaborators, and lumaviewpro.py builds a widget tree
+    # at import
+    namespace = {
+        '_Phase': types.SimpleNamespace(FITTED=fitted),
+        'logger': types.SimpleNamespace(info=lambda *a, **k: None),
+        'gui_logger': types.SimpleNamespace(window_event=lambda *a, **k: None),
+        'ctx': types.SimpleNamespace(
+            session=types.SimpleNamespace(
+                live_work=types.SimpleNamespace(
+                    work=[types.SimpleNamespace(kind='run', text='a protocol run')]
+                ),
+                controls_lock=types.SimpleNamespace(named=None),
+            ),
+            motion_settings=types.SimpleNamespace(ids={'protocol_settings_id': panel}),
+        ),
+        'Clock': types.SimpleNamespace(schedule_once=posted.append),
+        'show_confirmation_popup': lambda **question: asked.append(question),
+    }
+    exec(compile(ast.Module(body=handlers, type_ignores=[]), _ENTRY_POINT, 'exec'), namespace)
+    window = types.SimpleNamespace(
+        _phase=fitted, _close=None, _exit_asked=False, restart_after_close=False
+    )
+    window._close_stopped = lambda why: namespace['_close_stopped'](window, why)
+
+    def press_x_twice_then_draw():
+        assert namespace['on_request_close'](window) is True
+        assert namespace['on_request_close'](window) is True
+        while posted:
+            posted.pop(0)(0)
+
+    press_x_twice_then_draw()
+    assert [question['title'] for question in asked] == ['Confirm Exit'], asked
+
+    asked.pop()['on_cancel']()
+    press_x_twice_then_draw()
+    assert [question['title'] for question in asked] == ['Confirm Exit'], (
+        'after a Cancel the next close request asks again, once'
+    )

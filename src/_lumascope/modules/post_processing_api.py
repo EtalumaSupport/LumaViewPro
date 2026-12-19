@@ -25,6 +25,7 @@ callers.
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import dataclasses
 import functools
 import math
@@ -41,7 +42,12 @@ from matplotlib.figure import Figure
 from _lumascope.lib.real_numbers import is_integer_number, is_real_number
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import channel_record, common_utils, graph_analysis, live_work, path_utils
-from _lumascope.modules.activity_claim import ActivityHolder, the_holder_named
+from _lumascope.modules.activity_claim import (
+    ActivityHolder,
+    a_guarded_write,
+    guarded_write,
+    the_holder_named,
+)
 from _lumascope.modules.cell_count_method import (
     CELL_COUNT_LIMITS,
     CellCountLimits,
@@ -61,7 +67,11 @@ from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.live_work import WorkItem
 from _lumascope.modules.notification_center import cause_in_words
 from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread
-from _lumascope.modules.sequential_io_executor import IOTask
+from _lumascope.modules.sequential_io_executor import (
+    IOTask,
+    refuse_blocking_inline,
+    refuse_blocking_on_a_lane_worker,
+)
 from _lumascope.modules.stitch_mode import StitchAlgorithm, StitchMode
 from _lumascope.modules.zproject_method import ZProjectMethod
 from _lumascope.modules.api_surface import (
@@ -76,6 +86,7 @@ from _lumascope.modules.api_surface import (
 if TYPE_CHECKING:
     import pandas as pd
 
+    from _lumascope.modules.activity_claim import ActivityClaim
     from _lumascope.modules.api_surface import ProgressCallback
     from _lumascope.modules.channel_record import ChannelColors
     from _lumascope.modules.post_processing import CellCountImage
@@ -83,6 +94,11 @@ if TYPE_CHECKING:
     from _lumascope.modules.sequenced_capture_runner import FilesStillWriting
     from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
     from _lumascope.modules.tiling_config import TilingGrids
+
+
+# A write of a caller's file, refused while another client holds the control
+# session: the session's claim, read as each write starts.
+_guarded_write = guarded_write(lambda api: api._claim())
 
 
 @api_fields('path', 'algorithm', 'fallback_from', 'fallback_message')
@@ -535,6 +551,15 @@ def _build_named(member: str, folder) -> str:
     return f'{_BUILD_WORDS[member]} in {pathlib.Path(folder).name}'
 
 
+def _the_runs_own() -> contextlib.AbstractContextManager[None]:
+    """The entry of a run's or a recording's own build, which no control session refuses.
+
+    It is put on the lane by the run or the recording that holds the
+    scope, which a control session admits only for its holder.
+    """
+    return contextlib.nullcontext()
+
+
 def _a_waiter() -> concurrent.futures.Future:
     """A future for a build put on the lane, marked running so only the lane settles it."""
     waiter = concurrent.futures.Future()
@@ -662,6 +687,7 @@ class PostProcessingAPI:
         scope_holder: Callable[[], ActivityHolder | None],
         files_still_writing: Callable[[str], FilesStillWriting | None],
         on_saved: Callable[[pathlib.Path], None],
+        claim: Callable[[], ActivityClaim | None],
     ):
         """
         Args:
@@ -684,8 +710,12 @@ class PostProcessingAPI:
                 lane, before the build answers: of a complete build, of a
                 build that failed part way, and of each build ``build``
                 chains as it lands.
+            claim: The session's activity claim, whose control session
+                admits a caller's build and file write, or None for a
+                scope no session composes; asked as each one starts.
         """
         self._on_saved = on_saved
+        self._claim = claim
         self.lane = lane
         self._tiling_grids = tiling_grids
         self._has_turret = has_turret
@@ -942,7 +972,7 @@ class PostProcessingAPI:
             on_progress=on_progress,
         )
 
-    @api(in_process=True, admitted_by=(Admission.POST_PROCESSING,))
+    @api(in_process=True, admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
     def build(
         self,
         folder: ExistingPath,
@@ -1034,7 +1064,7 @@ class PostProcessingAPI:
             waiter=None,
         )
 
-    @api(admitted_by=(Admission.POST_PROCESSING,))
+    @api(admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
     def start_build(
         self,
         folder: ExistingPath,
@@ -1052,7 +1082,8 @@ class PostProcessingAPI:
         have returned or raised. A build has no stop: once started it runs to
         its end. The admission's refusals (``'scope_held'``,
         ``'files_writing'`` and the rest) are judged on the lane, so the
-        operation raises them, never the call.
+        operation raises them, never the call. A control session another
+        client holds refuses the call itself, before anything is queued.
 
         Args:
             folder: As for ``build``.
@@ -1226,6 +1257,7 @@ class PostProcessingAPI:
             run_dir,
             admit=written,
             reads=path_utils.existing_folder,
+            entry=_the_runs_own,
             said=lambda answer: answer['message'],
             waiter=_a_waiter(),
         )
@@ -1259,6 +1291,7 @@ class PostProcessingAPI:
             run_dir,
             admit=written,
             reads=path_utils.existing_folder,
+            entry=_the_runs_own,
             said=lambda answer: answer['message'],
             waiter=_a_waiter(),
         )
@@ -1299,6 +1332,7 @@ class PostProcessingAPI:
             folder,
             admit=lambda: None,
             reads=path_utils.existing_folder,
+            entry=_the_runs_own,
             said=lambda answer: 'built' if answer['status'] else answer['error'],
         )
 
@@ -1370,7 +1404,7 @@ class PostProcessingAPI:
             channel_colors=self._channel_colors(),
         )
 
-    @api(in_process=True, admitted_by=(Admission.POST_PROCESSING,))
+    @api(in_process=True, admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
     def enhance(
         self,
         target: ExistingPath,
@@ -1423,7 +1457,7 @@ class PostProcessingAPI:
             target, on_progress=on_progress, on_derived_image=on_derived_image, waiter=None
         )
 
-    @api(admitted_by=(Admission.POST_PROCESSING,))
+    @api(admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
     def start_enhance(
         self,
         target: ExistingPath,
@@ -1438,7 +1472,8 @@ class PostProcessingAPI:
         would have returned or raised. An enhance has no stop: once started
         it runs to its end. The admission's refusals (``'scope_held'``,
         ``'files_writing'`` and the rest) are judged on the lane, so the
-        operation raises them, never the call.
+        operation raises them, never the call. A control session another
+        client holds refuses the call itself, before anything is queued.
 
         Args:
             target: As for ``enhance``.
@@ -1542,7 +1577,8 @@ class PostProcessingAPI:
 
         return load_cell_count_method(file_path)
 
-    @api
+    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @_guarded_write
     def save_cell_count_method(self, method: CellCountMethod, file_path: FilePath) -> None:
         """Write ``method`` to ``file_path`` as a cell-count method file, which
         ``load_cell_count_method`` reads back.
@@ -1569,9 +1605,9 @@ class PostProcessingAPI:
                 ``OSError``, and the words give the system's reason. A
                 method saved there before is kept.
         """
-        from _lumascope.modules.post_processing import save_cell_count_method
+        from _lumascope.modules import post_processing
 
-        save_cell_count_method(method, file_path)
+        post_processing.save_cell_count_method(method, file_path)
 
     @api
     def with_pixels_per_um(
@@ -1744,7 +1780,7 @@ class PostProcessingAPI:
             ),
         )
 
-    @api(in_process=True, admitted_by=(Admission.POST_PROCESSING,))
+    @api(in_process=True, admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
     def count_cells(
         self,
         folder: ExistingPath,
@@ -1814,7 +1850,7 @@ class PostProcessingAPI:
             folder, method=method, channel=channel, on_progress=on_progress, waiter=None
         )
 
-    @api(admitted_by=(Admission.POST_PROCESSING,))
+    @api(admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
     def start_count_cells(
         self,
         folder: ExistingPath,
@@ -1830,7 +1866,8 @@ class PostProcessingAPI:
         raised. A count has no stop: once started it runs to its end. The
         admission's refusals (``'scope_held'``, ``'files_writing'`` and the
         rest) are judged on the lane, so the operation raises them, never the
-        call.
+        call. A control session another client holds refuses the call
+        itself, before anything is queued.
 
         Args:
             folder: As for ``count_cells``.
@@ -1968,7 +2005,7 @@ class PostProcessingAPI:
         table = None if results is None else _results_table(results)
         return _figure(table, x, y, trendline, x_label, y_label, title)
 
-    @api(admitted_by=(Admission.POST_PROCESSING,))
+    @api(admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
     def graph(
         self,
         results: ExistingPath | None,
@@ -2139,6 +2176,11 @@ class PostProcessingAPI:
         that failed part way did write, is told to ``on_saved`` on the lane
         before the build answers, so a caller that reads the session's last
         save after its answer reads its own.
+        The build is a guarded write from its entry until it is on the
+        lane, on the caller's thread: refused ``'control_session_held'``
+        while another client holds the control session, before anything
+        is queued. Once it is on the lane a take is refused for it
+        (``has_work``), so no take falls between the two.
         """
 
         @functools.wraps(action)
@@ -2164,6 +2206,7 @@ class PostProcessingAPI:
                 self._refuse_while_busy, operation, folder if writes_beside else None
             ),
             reads=reads,
+            entry=lambda: a_guarded_write(self._claim()),
             waiter=waiter,
             **kwargs,
         )
@@ -2176,6 +2219,7 @@ class PostProcessingAPI:
         *args,
         admit: Callable[[], None],
         reads,
+        entry: Callable[[], contextlib.AbstractContextManager[None]],
         said: Callable[[object], str] = lambda result: result.message,
         waiter: concurrent.futures.Future | None = None,
         **kwargs,
@@ -2185,10 +2229,14 @@ class PostProcessingAPI:
         *admit* is asked on the lane once *reads* has found the folder
         there: it raises when the build may not start, and may wait until
         it can. A folder that is not there is refused as that, whatever
-        else would refuse the build. *said* is what the end of the
+        else would refuse the build. *entry* is held on the caller's thread
+        from before the build is queued until it is on the lane, never
+        while it is waited for. *said* is what the end of the
         build's log line says of its answer. Given a *waiter*, the build is
         put on the lane without waiting and *waiter* is returned, settled
         with its answer or its raise; without one, the answer is returned.
+        A build asked without one from a task the lane is running is part
+        of that task, admitted with it: it runs inline, as a call there does.
         """
         caller_progress = kwargs.get('on_progress')
 
@@ -2234,16 +2282,27 @@ class PostProcessingAPI:
                 del self._builds[task]
             self._answered.add(task)
 
-        if waiter is None:
+        name = f'post_processing.{member}'
+        if waiter is None and self.lane.on_its_worker():
             try:
-                return self.lane.call(task, f'post_processing.{member}', None)
+                return self.lane.call(task, name, None)
             finally:
                 forget()
+        if waiter is None:
+            refuse_blocking_on_a_lane_worker(name)
+            refuse_blocking_inline(name)
+        told = waiter if waiter is not None else _a_waiter()
         try:
-            self.lane.submit(task, f'post_processing.{member}', waiter=waiter)
+            with entry():
+                self.lane.submit(task, name, waiter=told)
         except BaseException:
             forget()
             raise
+        if waiter is None:
+            try:
+                return told.result()
+            finally:
+                forget()
         waiter.add_done_callback(forget)
         return waiter
 

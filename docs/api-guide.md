@@ -115,8 +115,8 @@ interactive reference at `/docs`, both served by the server itself.
 
 - **Python and REST are one API**: `scope.motion.start_move_z` is
   `POST /api/v1/scope/motion/start_move_z`, with the same refusals, faults and
-  events; the form that waits, `move_z`, is in-process, and a REST client reads
-  the start form's job instead. Each part's commands, from every caller, run one at a time, in order.
+  events; the waiting form, `move_z`, is in-process, and a REST client reads
+  the `start_` form's job instead. Each part's commands, from every caller, run one at a time, in order.
 - **A call that works returns its value; every other outcome is a typed
   exception** with a `reason`. It is raised to the caller or reported to
   listeners. It is a refusal (nothing was done), a fault (something broke), a

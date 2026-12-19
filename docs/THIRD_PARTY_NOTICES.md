@@ -2,9 +2,9 @@
 
 LumaViewPro is distributed under the MIT License (see `docs/LICENSE`). It bundles and uses software from the third parties listed below. Each entry identifies the component, the license under which it is distributed, and the upstream source. License texts for the common license families are provided in `docs/licenses/`.
 
-This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §4(d) and comparable attribution requirements from BSD, LGPL, GPL, and GPL-with-Classpath-Exception licenses that apply to bundled components.
+This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §4(d) and comparable attribution requirements from BSD, LGPL, GPL and the other licenses that apply to bundled components.
 
-**Last updated**: 2026-12-17 (for LumaViewPro 4.0.0). The list is every package the 4.0.0 Windows build installs from `requirements-build.txt`, except the build tools (PyInstaller, pyinstaller-hooks-contrib, altgraph, pefile, pywin32-ctypes, macholib). Versions are not listed: each installed package's exact version and its own license files are in its `<name>-<version>.dist-info` folder in the installation folder.
+**Last updated**: 2026-12-18 (for LumaViewPro 4.0.1). The package list is every package the Windows build installs from `requirements-build.txt`, except the build tools (PyInstaller, pyinstaller-hooks-contrib, altgraph, pefile, pywin32-ctypes, macholib). Versions are not listed: each installed package's exact version and its own license files are in its `<name>-<version>.dist-info` folder in the installation folder.
 **Regenerating**: For each package `requirements-build.txt` pins for Windows, read the license its Windows wheel declares (`pip download --no-deps --platform win_amd64 --only-binary=:all: <name>==<pin>`, then the wheel's `METADATA` and its license files).
 
 ---
@@ -130,6 +130,9 @@ These ship inside the application folder after PyInstaller builds the Windows in
 | Basler pylon runtime (`PylonBase`, `PylonUtility`, the USB and GigE transport layers, the GenICam `GenApi` / `GCBase` libraries) | Proprietary, Basler's: the wheel's metadata declares Other/Proprietary and it carries no license text for them | https://www.baslerweb.com/pylon | Shipped inside the pypylon wheel and collected with it. |
 | IDS peak libraries (`ids_peak.dll`, `ids_peak_ipl.dll`, their GenICam libraries and TBB) | IDS license terms (proprietary); the open-source components' licenses as each wheel lists them | https://en.ids-imaging.com/ids-peak.html | Shipped inside the two ids-peak wheels, each collected whole. |
 | libusb-1.0 (`libusb-1.0.dll` / `.dylib` / `.so`) | LGPL-2.1-or-later | https://libusb.info/ | The USB library the Lumascope Classic (LS460, LS560, LS620, LS720) drivers run on, through pyusb and python-libusb1. libusb 1.0.30 modified by Etaluma, Inc. on 2026-11-25: libusb PR #1967 applied, which makes the Windows isochronous path report every transfer's end to its caller, and the build named `-etaluma.1`. Shipped in the application's `_lumascope/drivers/libusb_windows/` folder and loaded at run time, so it is user-replaceable per LGPL §6; its source is libusb's `v1.0.30` tag with the two patch files in the installation's `docs/licenses/` applied. |
+| The Python runtime (`python313.dll` and the standard library) | PSF-2.0, with the licenses of the libraries its Windows build links (bzip2, libffi, OpenSSL), as its license file states them | https://www.python.org/ | The interpreter the build runs on, collected by PyInstaller. Its own license file, copied whole at each build, is `docs/licenses/LICENSE.Python.txt`. |
+| Tcl/Tk 8.6 (its libraries and script library) | Tcl/Tk license (BSD-style) | https://www.tcl-lang.org/ | Part of the Python runtime, collected with tkinter (the file pickers and the start-up splash). Its terms are in `docs/licenses/LICENSE.Python.txt`. |
+| Microsoft Visual C++ runtime (`vcruntime140.dll`, `vcruntime140_1.dll`) | Microsoft Distributable Code | https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files | Copied at the build from the build host's System32, where the Visual C++ Redistributable installs them; the runtime's other libraries come from the Redistributable the installer runs. The terms the Python runtime carries it under are in `docs/licenses/LICENSE.Python.txt`. |
 
 ## Basler's USB camera driver, carried by the installer
 
@@ -160,7 +163,7 @@ LumaViewPro is Copyright (c) 2023-2026 Etaluma, Inc. and is distributed under th
 
 ## License text files
 
-Full license text for each distinct license used above is provided alongside this file:
+The license texts are in the installation: the families above in `docs/licenses/`, listed here, the Python runtime's in its own file, and every bundled package's in its own `dist-info` folder:
 
 - `docs/licenses/LICENSE.MIT.txt`
 - `docs/licenses/LICENSE.BSD-2-Clause.txt`
@@ -173,6 +176,7 @@ Full license text for each distinct license used above is provided alongside thi
 - `docs/licenses/LICENSE.GPL-2.0.txt`
 - `docs/licenses/LICENSE.GPL-3.0.txt` (which the LGPL-3.0 adds its permissions to)
 - `docs/licenses/LICENSE.CC0-1.0.txt`
+- `docs/licenses/LICENSE.Python.txt` -- the build interpreter's own license file, copied at each build: the PSF license, the Microsoft C runtime's terms, and the bzip2, libffi, OpenSSL, Tcl and Tk licenses its Windows build links.
 - `docs/licenses/LICENSE.swagger-ui-bundle.txt` -- the notices of the components compiled into Swagger UI's bundle, as its release ships them.
-- Each bundled package's own license files are not copied here: the installation carries them where its wheel puts them, in the package's `<name>-<version>.dist-info` folder in the installation folder (the IDS license terms among them), and imagecodecs' codec licenses in `imagecodecs\licenses\`.
+- Each bundled package's own license files are not copied here: the installation carries them where its wheel puts them, in the package's `<name>-<version>.dist-info` folder in the installation folder (the IDS license terms among them, and certifi's MPL-2.0 and Pillow's MIT-CMU), and imagecodecs' codec licenses in `imagecodecs\licenses\`.
 - `docs/licenses/LICENSE.FLAC.txt`, `LICENSE.freetype.txt`, `LICENSE.harfbuzz.txt`, `LICENSE.jpeg.txt`, `LICENSE.modplug.txt`, `LICENSE.mpg123.txt`, `LICENSE.ogg-vorbis.txt`, `LICENSE.opus.txt`, `LICENSE.opusfile.txt`, `LICENSE.png.txt`, `LICENSE.tiff.txt`, `LICENSE.webp.txt`, `LICENSE.zlib.txt` — SDL2 sub-component licenses, pre-existing.

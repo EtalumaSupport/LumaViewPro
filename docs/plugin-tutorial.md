@@ -52,7 +52,12 @@ hello_postproc/
     pyproject.toml
     hello_postproc/
         __init__.py
+    tests/
+        test_hello_postproc.py
 ```
+
+`tests/` is yours to add ([Testing your plugin](#testing-your-plugin)); it goes
+inside the project folder, beside `pyproject.toml`.
 
 ### `hello_postproc/__init__.py`
 
@@ -234,8 +239,12 @@ together, once, each with its reason.
 
 ### Running it
 
-Run a Full Protocol (`start_protocol`; in the window, Run Full Protocol).
-Once the run's images are written, LumaViewPro hands
+Set the protocol to one scan first: Period and Duration 0 in the window, or
+`session.set_protocol_schedule(protocol, period_s=0, duration_s=0)` in a
+script. A new protocol runs the stored schedule, a scan every 20 minutes for
+48 hours, and the folder is handed over only when the whole run ends. Then
+run a Full Protocol (`session.protocol_runner.start_protocol`; in the window,
+Run Full Protocol). Once the run's images are written, LumaViewPro hands
 its folder to `hello_postproc`, which writes
 `<run folder>/hello_postproc/summary.txt`, listing every TIFF the run saved.
 A single scan, an autofocus or a z-stack is handed to no processor
@@ -256,7 +265,8 @@ built-ins. A plugin that does not load is not raised: the test reads why in
 ones, and nothing it writes is saved ([the simulator's
 Tiers](guide/simulator.md#tiers)).
 
-Place this in `tests/test_hello_postproc.py`:
+Place this in `tests/test_hello_postproc.py`, and run pytest from the folder
+holding `pyproject.toml`:
 
 ```python
 """Tests for hello_postproc. Run with: pytest tests/test_hello_postproc.py"""
@@ -496,6 +506,13 @@ What each level holds is in
 ---
 
 ## Common errors
+
+### Startup notification: `The "foo" plugin did not load: it has no module-level PluginSpec` for a plugin that has one
+
+Python was started in the folder above the project, where the project
+folder (the one holding `pyproject.toml`) is imported in place of the
+installed package, as an empty namespace package. Start it in the project
+folder, or in any folder but the one above it.
 
 ### `PluginRegistrationError: Plugin 'foo' already registered in 'post_processing'`
 

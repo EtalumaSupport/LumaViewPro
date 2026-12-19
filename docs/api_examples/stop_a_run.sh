@@ -50,6 +50,10 @@ call --json "{\"protocol\": \"$PROTOCOL\", \"period_s\": 60.0, \"duration_s\": 3
 # Where a poll of the events begins, read before the run starts so none of its events is missed.
 AFTER=$(call $API/events/held | jq -r .next)   # 200
 JOB=$(call --json "{\"protocol\": \"$PROTOCOL\"}" $API/protocol_runner/start_protocol | jq -r .id)   # 202
+# The run holds its protocol, so its handle is forgotten here: the server
+# holds a handle until a client forgets it, and refuses a new one at 1000.
+# Forgetting lets go of the id, never of the protocol or the run.
+call -X DELETE $API/handles/Protocol/$PROTOCOL   # 204
 
 # Poll the events, each poll after the last, until this run's first scan_ended:
 # for a minute at most, then the run is stopped all the same.

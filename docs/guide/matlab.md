@@ -254,7 +254,10 @@ was when it was taken, and the other members, are
 [python.md](python.md)'s and [outside-engines.md](outside-engines.md)'s:
 `led_on`, `set_exposure_ms` and `capture_still` write and read the scope as
 the program sets it, never a channel's stored settings. A record becomes a
-MATLAB struct through its `to_dict()`. A call that is refused raises a
+MATLAB struct through its `to_dict()`. A MATLAB number is a `double`, which
+Python receives as a `float`: a member that takes an `int` (a turret slot, a
+binning, a count) refuses it `'wrong_argument_type'` unless it is given an
+integer, as in `scope.motion.move_turret(int32(2))`. A call that is refused raises a
 Python error, which MATLAB raises as its own, its words the refusal's.
 `session.shutdown()` turns the LEDs off and lets go of the scope; a program
 that ends without it holds the scope until MATLAB's Python ends

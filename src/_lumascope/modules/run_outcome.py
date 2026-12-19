@@ -634,7 +634,8 @@ class CaptureTally:
             ``asked - captured - len(failed)`` were never reached.
         saturated: Each step with a blown frame and how many, in the order
             of the scan they were first in, then of the step.
-        dark: Each step with a dark frame and how many, in the same order.
+        dark: Each step with a dark frame and how many, in the order of
+            the scan they were first in, then of the step.
     """
 
     asked: int

@@ -171,17 +171,24 @@ def test_forgetting_an_id_lets_go_of_the_id(client):
     assert client.get('/api/v1/handles').json() == [kept]
 
 
-def test_a_call_that_would_hand_out_past_the_limit_is_refused_before_it_runs(client, monkeypatch):
+def test_a_call_that_would_hand_out_past_the_limit_is_refused_until_a_handle_is_forgotten(
+    client, monkeypatch
+):
+    # A handle is held until a client forgets it, so no wait lifts the
+    # limit: the refusal sends no Retry-After, and a forget lifts it.
     monkeypatch.setattr(_lumascope.rest.handles, 'LIMIT', 1)
     held = client.post('/api/v1/create_empty_protocol').json()
 
     refused = client.post('/api/v1/create_empty_protocol')
 
-    assert refused.status_code == 503
-    assert refused.headers['Retry-After'] == str(_lumascope.rest.handles.RETRY_AFTER_S)
+    assert (refused.status_code, refused.json()['reason']) == (409, 'too_many_handles')
+    assert 'Retry-After' not in refused.headers
     assert client.get('/api/v1/handles').json() == [held]
     # A call that hands nothing out is not refused.
     assert client.get('/api/v1/status').status_code == 200
+
+    assert client.delete(f'/api/v1/handles/Protocol/{held["handle"]}').status_code == 204
+    assert client.post('/api/v1/create_empty_protocol').status_code == 200
 
 
 def test_a_parameter_no_client_can_fill_is_not_on_the_wire(client):

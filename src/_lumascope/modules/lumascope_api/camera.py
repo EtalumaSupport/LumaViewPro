@@ -774,7 +774,7 @@ _REJECTED_VALUE_WORDS = {
 }
 
 # The advice after a refused geometry write, which a loose cable also refuses.
-_TRY_AGAIN = 'Try again, or check the USB connection if this repeats.'
+_TRY_AGAIN = "Try again, or check the camera's cable if this repeats."
 
 
 def _rejection(
@@ -905,7 +905,7 @@ def _no_answer_rejection(rejected: CameraSettingFailedError) -> CameraSettingFai
         rejected.requested,
         message=(
             f'The camera did not answer the {noun} change, sent twice, so whether '
-            'it took it is not known. Check the USB connection if this repeats.'
+            "it took it is not known. Check the camera's cable if this repeats."
         ),
         reason='camera_no_answer',
     )
@@ -925,7 +925,7 @@ def _read_failed_rejection(setting: str, requested: object) -> CameraSettingFail
         requested,
         message=(
             f'The {noun} change was not made: a read of the camera it needs failed. '
-            'Check the USB connection if this repeats.'
+            "Check the camera's cable if this repeats."
         ),
         reason='camera_read_failed',
     )

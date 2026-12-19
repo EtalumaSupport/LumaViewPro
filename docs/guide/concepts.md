@@ -66,6 +66,11 @@ where it is explained in full.
 - **source** of a change -- what a capture waits out after it, an LED, a gain,
   a move and the rest, each with its own count of frames
   ([Frames and captures](captures-and-files.md#frames-and-captures)).
+- **`start_` form** and **waiting form** -- most work has two members.
+  `start_x` starts it and returns at once with its `Operation` (over REST,
+  its job); the bare name `x` does the same work and returns when it has
+  ended, in-process only. A protocol runner's waiting forms are named `run_x`
+  ([Operations](python.md#operations)).
 - **startup motion** -- every axis homed, then the turret moved to slot 1
   (`session.startup_motion`), run by LumaViewPro and the REST server,
   and by neither `build_server` nor `build_app` ([Bringing a session up](#bringing-a-session-up)).
@@ -111,8 +116,8 @@ static members of `ScopeSession` (`set_ui_dispatcher`, `post_to_ui`,
 `post_state_to_ui`, `report_uncaught`, `load_user_settings`,
 `user_settings_file`), called on the class, not on a session.
 
-A waiting member waits for its work to end, with no bound of its own: its
-bound is the starting form's `Operation`, `start_x(...).result(timeout=...)`.
+A waiting form waits for its work to end, with no bound of its own: its
+bound is the `start_` form's `Operation`, `start_x(...).result(timeout=...)`.
 The six `ProtocolRunner.run_*` members alone also take `timeout_s`, which
 raises `OperationWaitExpiredError` (`'still_running'`) as `result(timeout=)`
 does, the run going on. `MotionAPI.wait_until_finished_moving` waits for
@@ -253,7 +258,7 @@ Every host brings a scope up, and closes it, in one order: LumaViewPro at
 launch, the REST server as it starts, and a script as
 [Bringing a session up in Python](python.md#bringing-a-session-up-in-python)
 shows. A script waits for each step on its own thread. A program with a
-window keeps its UI thread free, so it takes each step in its starting form
+window keeps its UI thread free, so it takes each step in its `start_` form
 and is told on the UI thread when the step ends. On that thread every member
 that waits for the scope is refused (`'wait_on_ui_thread'`); `shutdown` is
 not, and would hold the window ([The UI thread stays

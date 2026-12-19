@@ -43,6 +43,10 @@ call --json "{\"protocol\": \"$PROTOCOL\", \"channels\": [\"BF\"]}" $API/add_ste
 # A run is answered 202 with its job, which ends as the run lets go of the
 # scope; the job's files job ends once the run's images are on disk.
 JOB=$(call --json "{\"protocol\": \"$PROTOCOL\"}" $API/protocol_runner/start_single_scan | jq -r .id)   # 202
+# The run holds its protocol, so its handle is forgotten here: the server
+# holds a handle until a client forgets it, and refuses a new one at 1000.
+# Forgetting lets go of the id, never of the protocol or the run.
+call -X DELETE $API/handles/Protocol/$PROTOCOL   # 204
 FILES=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -r "$COMPLETED | .files.id")   # 200: "result" the RunOutcome
 WRITTEN=$(call -H 'Prefer: wait=60' $API/jobs/$FILES | jq -c "$COMPLETED")   # 200: "result" the RunFiles, once the images are on disk
 printf '%s\n' "$WRITTEN"

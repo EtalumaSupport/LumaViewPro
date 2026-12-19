@@ -3,8 +3,7 @@
 
 The window starts the server on its own session
 (``_lumascope.rest.served.ServedBeside.start``) once the startup motion has
-settled, so after the metrics, which the session starts at the motion's end
-for every host; whether it serves is
+settled; whether it serves is
 ``ServedBeside``'s to decide, and the window reads no ``rest_api`` setting.
 Everything that follows the startup motion is refused by the fact the
 window's close sets first, on the Kivy thread: the session's own closing

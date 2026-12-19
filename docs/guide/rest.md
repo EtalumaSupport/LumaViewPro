@@ -326,9 +326,10 @@ replayed too: retry a `409` with a new key. How long a key is held is
 - **Calls.** At most 256 run at once, an upload counted among them while its
   body arrives; past that a call is refused `503` (`'overloaded'`).
 - **Jobs.** Finished jobs are kept up to 1000 and 24 hours.
-- **Handles.** At most 1000 are held; past that, a call whose answer could
-  carry a new one is refused `503` (`'overloaded'`, `Retry-After: 5`) before
-  it runs.
+- **Handles.** At most 1000 are held, each until a client forgets it; past
+  that, a call whose answer could carry a new one is refused `409`
+  (`'too_many_handles'`) before it runs. Waiting does not lift it: forget the
+  handles no longer needed, then ask again.
 - **Bodies.** A call's JSON body is at most 64 KiB, an upload's 64 MiB, refused
   `413` (`'body_too_large'`) past it: on its `Content-Length` before a byte is
   read, a chunked one at the first byte past it. The server still reads a
@@ -398,7 +399,7 @@ refusal's. Every reason and its status is in the reference's
 
 | Status | Means |
 |---|---|
-| `409` | A refusal the scope's state gave: the same request may succeed later. Also a move or home a stop ended (`kind` `notice`), `'not_stoppable'` and `'job_running'`. |
+| `409` | A refusal the scope's state gave: the same request may succeed later. Also a move or home a stop ended (`kind` `notice`), `'not_stoppable'`, `'job_running'` and `'too_many_handles'`. |
 | `422` | A refusal of the request as sent: change it. Also `'invalid_request'` (among them a handle or a job named in a body or a query that is not held, its `errors` naming the argument) and `'idempotency_key_reused'`. |
 | `403` | `'client_not_allowed'`: a client [`allowed_clients`](#serving-another-computer) does not list; its connection is closed. `'foreign_origin'`: a page from another site sent it ([Serving it](#serving-it)). |
 | `421` | `'wrong_host'`: a request addressed to another server than this one's address and port ([Serving it](#serving-it)). |

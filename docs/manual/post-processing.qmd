@@ -41,7 +41,9 @@ tile, Z-slice and time. The images must
 be TIFF or OME-TIFF. No tool will work on a run saved as JPG, because a
 JPG holds only what the screen showed, none of the capture's details.
 
-Click the tool's button and choose the folder.
+Click the tool's button and choose the folder. No tool starts on a drive
+with less than 2 GB free ("Not Enough Disk Space"): free some space and
+start it again.
 
 While a tool is running, a window shows its progress. When it finishes,
 the window lists what was made and any images it left out.
@@ -100,10 +102,6 @@ Its settings:
   a second. A typed value must be a whole number, 1 or more.
 - [Overlay Timestamp]{.guilabel}: when on, each frame shows the date and
   time it was taken, to the millisecond, in its lower left corner. Default: on.
-
-Create Video won't start on a drive with less than 2 GB free ("Not Enough
-Disk Space"): it can't tell how large a video will be until it's made. Free
-some space and start it again.
 
 Videos are MP4 files (H.264), 8 bits per channel. A protocol run's videos are
 saved in its `Video` folder, or, for images another tool made, in a folder
@@ -242,8 +240,9 @@ method on one example image, then apply it to a folder:
 
 The controls:
 
-- [Pixel Ratio]{.guilabel}: the number of camera pixels per micrometer of
-  sample. Leave it blank ("image") to measure each image at the scale saved
+- [Pixel Ratio]{.guilabel}: the number of image pixels per micrometer of
+  sample; on a binned image, the camera sensor's figure divided by the
+  binning (half of it at 2x2). Leave it blank ("image") to measure each image at the scale saved
   in its own file; every image LumaViewPro takes on a Lumascope with known
   optics records one. Type a value only for images with no saved scale, or
   to override it. An image with no scale and no Pixel Ratio is measured in

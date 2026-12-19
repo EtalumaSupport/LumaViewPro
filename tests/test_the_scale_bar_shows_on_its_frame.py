@@ -294,17 +294,22 @@ def test_a_window_is_given_the_bar_a_capture_of_its_frame_carries(sim_scope, ena
 
 # The simulated LS850's frame at 20x: 1900 px unbinned, 474 at 4x4, where the
 # bar is 83 px. The label's text for it.
-_LS850_LABEL = '125.0um, 20x'
+_LS850_LABEL = '125um, 20x'
 # add_timestamp's font floor: the label is never drawn smaller.
 _TIMESTAMP_FONT = 0.75
 
 
 def _drawn_on_the_ls850_at_20x(sim_scope, shape, binning):
     """Where the bar and its label land on a black 12-bit frame of ``shape`` at ``binning``."""
+    return _drawn_on_the_ls850(sim_scope, shape, binning, '20x Oly')
+
+
+def _drawn_on_the_ls850(sim_scope, shape, binning, objective_id):
+    """Where the bar and its label land on a black 12-bit frame of ``shape`` at ``binning`` through ``objective_id``."""
     image_utils._scale_bar_cache = {}  # module-global cache; isolate each call
     drawn = image_utils.add_scale_bar(
         image=np.zeros(shape, dtype=np.uint16),
-        objective=objective('20x Oly'),
+        objective=objective(objective_id),
         binning_size=binning,
         frames_summed=1,
         frame_bits=12,
@@ -377,6 +382,25 @@ def test_an_unbinned_label_keeps_its_font_and_starts_where_its_bar_starts(sim_sc
 
     assert np.array_equal(_cropped(label), _the_font_draws(_LS850_LABEL, font))
     assert label_cols[0] == bar_cols[0] + _ink_starts_after_the_origin(_LS850_LABEL, font)
+
+
+def test_a_label_names_its_length_and_magnification_in_their_shortest_form(sim_scope):
+    """A fractional length or magnification keeps its decimals, and a whole one has none.
+
+    The label is burned into the saved pixels; 2.3.0 drew "125um, 20x", and
+    the length's numpy float drew "125.0um". The unbinned 20x label is pinned
+    by the test above; here a 1.25x objective's whole length and a 100x
+    objective's fractional one, on frames where the label fits at the frame's
+    own font.
+    """
+    for objective_id, side, label_text in (
+        ('1.25x Oly', 1900, '2000um, 1.25x'),
+        ('100x U Plan Oly', 950, '12.5um, 100x'),
+    ):
+        _, label = _bar_and_label(_drawn_on_the_ls850(sim_scope, (side, side), 1, objective_id))
+        font = max(_TIMESTAMP_FONT, side / 2000)
+
+        assert np.array_equal(_cropped(label), _the_font_draws(label_text, font)), objective_id
 
 
 def test_on_a_frame_too_short_for_the_timestamps_font_the_label_shrinks_whole(sim_scope):

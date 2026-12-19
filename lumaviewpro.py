@@ -490,6 +490,12 @@ class LumaViewProApp(TooltipMixin, App):
     # recorded for the next start.
     restart_after_close = False
 
+    # Whether the close's question is up or about to be, set on the Kivy
+    # thread when it is asked and cleared when it is answered Cancel. The
+    # popup is posted to the next frame, so a second X before it draws
+    # finds no popup to ask about; this is what it reads.
+    _exit_asked = False
+
     # Bring-up's operation (``ScopeSession.start_window_bring_up``), set once, on the
     # Kivy thread; the hand-over, the close and a bring-up popup's remedy all
     # take the session from it, so nothing else holds it before the window's
@@ -941,7 +947,7 @@ class LumaViewProApp(TooltipMixin, App):
         # registry creation) run before one or the other field is wired,
         # so they cannot validly delegate to thread.start().
         ctx.scope_display.start()
-        # The session's metrics, started at the startup motion's end, log
+        # The session's metrics, started after the startup motion's end, log
         # this display's drawn rate beside the camera's.
         ctx.session.attach_metrics_display(ctx.scope_display)
 
@@ -1154,9 +1160,8 @@ class LumaViewProApp(TooltipMixin, App):
             # Objective and LEDs are set by scope.initialize() during load_settings();
             # the shown channel's settings are applied by the Session's bring-up.
 
-            # Served after the metrics, which the session started at the
-            # startup motion's end. A port already taken is reported, and the
-            # window runs on without a server.
+            # A port already taken is reported, and the window runs on
+            # without a server.
             run_unasked(lambda: self.rest.start(ctx.session), 'START_REST_SERVER')
 
             # The atexit emergency-shutdown hook is registered in Lumascope.__init__
@@ -1324,6 +1329,11 @@ class LumaViewProApp(TooltipMixin, App):
             # first.
             logger.info('[LVP Main  ] close already in progress; ignoring the request')
             return True
+        if self._exit_asked:
+            # The question is already up (or posted): a second X or Alt-F4
+            # would stack a second one, needing two Cancels. Logged above.
+            logger.info('[LVP Main  ] the exit question is already up; ignoring the request')
+            return True
 
         # A period, duration, root or step name typed and not yet committed
         # is an edit, so it is committed before the protocol is asked; one the
@@ -1351,6 +1361,8 @@ class LumaViewProApp(TooltipMixin, App):
             )
         if unsaved is not None:
             told.append(f'{unsaved} Exiting discards them.')
+
+        self._exit_asked = True
         Clock.schedule_once(
             lambda dt: show_confirmation_popup(
                 title='Confirm Exit',
@@ -1369,8 +1381,9 @@ class LumaViewProApp(TooltipMixin, App):
         self.on_request_close()
 
     def _close_stopped(self, why: str) -> None:
-        """A close the person stopped: no restart follows, and an update asked for waits for the next start."""
+        """A close the person stopped: the exit question may be asked again, no restart follows, and an update asked for waits for the next start."""
         logger.info(f'[LVP Main  ] close stopped: {why}')
+        self._exit_asked = False
         self.restart_after_close = False
 
     def _close_during_bring_up(self) -> None:

@@ -3777,8 +3777,8 @@ class MotionAPI:
             PositionOutOfRangeError: ``'position_out_of_range'``, an axis
                 given is outside the plate positions this stage can reach,
                 in plate mm. Nothing was driven.
-            AxisStateUnknownError: An axis given does not know its position.
-                Nothing was driven.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, whichever axes the move names. Nothing was driven.
             MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
@@ -4114,8 +4114,9 @@ class MotionAPI:
 
         One request: every axis given is refused before either drives, so
         a refusal of one moves neither. An axis that is None is left as it
-        is, still, traveling or unknown, and is not read. With neither
-        given nothing moves and the move is done at once.
+        is and is not read, though the move is refused while any axis of
+        the scope is unknown. With neither given nothing moves and the
+        move is done at once.
 
         Args:
             x_um: Where X goes, in um on the stage; None leaves X as it is.
@@ -4143,8 +4144,8 @@ class MotionAPI:
             PositionOutOfRangeError: ``'position_out_of_range'``, an axis
                 given is outside its configured travel and ``ignore_limits``
                 is False. Nothing was driven.
-            AxisStateUnknownError: An axis given does not know its position.
-                Nothing was driven.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, whichever axes the move names. Nothing was driven.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command;
                 ``'board_lost'``, the board is no longer connected. When it
@@ -4246,8 +4247,8 @@ class MotionAPI:
             PositionOutOfRangeError: ``'position_out_of_range'``, a distance
                 is beyond the safety limit or its target is outside the
                 axis's travel. Nothing was driven.
-            AxisStateUnknownError: An axis given does not know its position.
-                Nothing was driven.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, whichever axes the move names. Nothing was driven.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command;
                 ``'board_lost'``, the board is no longer connected. When it
@@ -4375,8 +4376,8 @@ class MotionAPI:
             PositionOutOfRangeError: ``'position_out_of_range'``, the target
                 is outside Z's configured travel and ``ignore_limits`` is
                 False. Nothing was driven.
-            AxisStateUnknownError: Z does not know its position. Nothing
-                was driven.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, Z or another. Nothing was driven.
             MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
@@ -4486,8 +4487,8 @@ class MotionAPI:
             PositionOutOfRangeError: ``'position_out_of_range'``, the
                 distance is beyond the safety limit or its target is outside
                 Z's travel. Nothing was driven.
-            AxisStateUnknownError: Z does not know its position. Nothing
-                was driven.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, Z or another. Nothing was driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command;
                 ``'board_lost'``, the board is no longer connected. The operation raises
@@ -5071,7 +5072,8 @@ class MotionAPI:
                 ``'scope_held'``, a run, a diagnostic, a home
                 or a recording holds the scope (a recording's frames carry the
                 pixel size of the objective it started with).
-            AxisStateUnknownError: The turret position is unknown.
+            AxisStateUnknownError: An axis of the scope does not know its
+                position, the turret or another.
             MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
@@ -5127,8 +5129,9 @@ class MotionAPI:
                 or a recording holds the scope. Nothing was driven.
             PositionOutOfRangeError: The slot is not a whole number 1 to 4.
                 Nothing was driven.
-            AxisStateUnknownError: ``'position_unknown'``, the turret's position
-                is unknown; the operation raises it, never the call.
+            AxisStateUnknownError: ``'position_unknown'``, an axis of the scope
+                does not know its position, the turret or another; the
+                operation raises it, never the call.
             MoveFaultError: ``'driver_failed'``, ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'``,
                 ``'monitor_ended_mid_move'`` or ``'faulted'``, as ``move_turret``;
