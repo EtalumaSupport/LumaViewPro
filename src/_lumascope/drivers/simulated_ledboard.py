@@ -69,7 +69,6 @@ class SimulatedLEDBoard:
         timing: str = 'fast',
         firmware_version: str | None = '2.0.1',
         firmware_date: str | None = None,
-        protocol_version: str = 'legacy',  # v3.0 STUB: 'legacy' or 'v3'
         supports_firmware_stim: bool = False,
         fail_on: set | None = None,
         **kwargs,
@@ -85,7 +84,6 @@ class SimulatedLEDBoard:
         self.firmware_date = firmware_date
         # The simulated board always answers INFO, as a connected real one does.
         self.firmware_responding = True
-        self.protocol_version = protocol_version  # v3.0 STUB: for future v3.0 simulation testing
         self._supports_firmware_stim = supports_firmware_stim
 
         # Failure injection
@@ -93,7 +91,6 @@ class SimulatedLEDBoard:
 
         # The timing preset is the one setter of the command delay.
         self.set_timing_mode(timing)
-        self._enabled = True
         self._channel_states = dict.fromkeys(self._ADDRESSES, 0)  # channel -> mA
 
     def set_timing_mode(self, mode: str) -> None:
@@ -275,15 +272,7 @@ class SimulatedLEDBoard:
     # ------------------------------------------------------------------
     def leds_enable(self) -> None:
         """Enable all LED channels (master enable). Sends ``LEDS_ENT``."""
-        self._enabled = True
         self.exchange_command('LEDS_ENT')
-
-    def leds_disable(self) -> None:
-        """Disable all LED channels (master disable) and clear cached state."""
-        self._enabled = False
-        for ch in self._channel_states:
-            self._channel_states[ch] = 0
-        self.exchange_command('LEDS_ENF')
 
     def supports_firmware_stim(self) -> bool:
         """Return the configured firmware-STIM-support flag.
@@ -299,56 +288,6 @@ class SimulatedLEDBoard:
         # Asked on the simulated wire so an injected failure answers as the board's.
         self.exchange_command('STIM 0 0 1 2 1')
         return self._supports_firmware_stim
-
-    def get_status(self) -> str:
-        """Return a synthetic STATUS line describing currently-on channels.
-
-        Note: real LED firmware does not implement STATUS; the simulator
-        provides a useful response for tests that exercise the call.
-
-        Returns:
-            str: ``'RE: STATUS LEDx:ymA ...'`` or ``'RE: STATUS ALL_OFF'``.
-        """
-        on_channels = [ch for ch, ma in self._channel_states.items() if ma > 0]
-        if on_channels:
-            status_str = ' '.join(f'LED{ch}:{self._channel_states[ch]}mA' for ch in on_channels)
-            return f'RE: STATUS {status_str}'
-        return 'RE: STATUS ALL_OFF'
-
-    def wait_until_on(self, timeout_s: float = 5.0) -> bool:
-        """Block until ``get_status()`` reports a STATUS line.
-
-        The simulator answers STATUS on the first call, so this returns
-        almost immediately. It still honors ``timeout_s`` and returns a
-        bool rather than looping forever, because a failure-injected
-        board can withhold STATUS indefinitely.
-
-        The real board's STATUS command is unimplemented in firmware, so
-        it always returns False. A caller must therefore not read a True
-        here as a hardware guarantee -- it says the SIMULATOR confirmed,
-        which is the strongest thing this class can honestly report.
-
-        Args:
-            timeout_s: Maximum wait in seconds.
-
-        Returns:
-            bool: True once a STATUS line is observed, False on timeout.
-        """
-        # Check once before consulting the clock, so timeout_s=0 still
-        # reports the CURRENT state instead of a reflexive False.
-        deadline = time.monotonic() + timeout_s
-        while True:
-            if 'STATUS' in self.get_status():
-                return True
-            if time.monotonic() >= deadline:
-                return False
-            # Yield between polls. `get_status()` takes the state lock, so
-            # a bare spin here would hammer that lock for the whole timeout
-            # on a board that never reports STATUS. Nothing does today --
-            # get_status always contains the word -- but a spin waiting for
-            # a condition that cannot arrive is a trap for whoever changes
-            # it, and 5 ms costs nothing when the answer arrives first try.
-            time.sleep(0.005)
 
     # State-query methods have been retired; see ledboard.py for
     # rationale.
@@ -409,36 +348,6 @@ class SimulatedLEDBoard:
         """
         logger.info('[LED Sim   ] exit_engineering_mode()')
         return True
-
-    def selftest(self, timeout: float = 180) -> list:
-        """Simulated SELFTEST -- returns fake result lines.
-
-        Args:
-            timeout: Accepted for API parity; ignored by the simulator.
-
-        Returns:
-            list: One line per channel plus a final ``'SELFTEST Complete'``.
-        """
-        lines = []
-        for ch in self._ADDRESSES:
-            lines.append(f'LED{ch}: 0.1mA OK  1mA OK  10mA OK  100mA OK  500mA OK')
-        lines.append('SELFTEST Complete')
-        return lines
-
-    def get_info(self) -> dict:
-        """Simulated INFO -- returns version dict.
-
-        Returns:
-            dict: ``{'raw': str, 'version': str}``.
-        """
-        return {
-            'raw': f'Simulated LED Board v{self.firmware_version}',
-            'version': self.firmware_version,
-        }
-
-    def detect_firmware_version(self) -> None:
-        """No-op for simulator -- version is set at construction."""
-        pass
 
     def read_led_current(self, channel: int) -> float | None:
         """Simulated ADC feedback -- returns the set current for the channel.

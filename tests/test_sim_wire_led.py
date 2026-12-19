@@ -705,7 +705,7 @@ class TestWhatTheDacDrives:
     def test_disabling_the_leds_opens_every_enable_switch_and_leaves_the_codes(self, lit):
         board, sim = lit
         board.led_on(1, 50)
-        board.leds_disable()
+        board.exchange_command('LEDS_ENF')
         state = sim.state('DAC')
         assert [enabled for enabled, *_ in state[:6]] == [False] * 6
         assert state[1][2] == 3936  # int(60.936 * 50 + 890)

@@ -28,7 +28,7 @@ class NullLEDBoard:
     """No-op LED board that satisfies the full LEDBoard interface.
 
     Attributes match what ``lumascope_api.py`` and other callers access
-    directly (``driver``, ``found``, ``port``, etc.).
+    directly (``found``, ``port``, etc.).
     """
 
     # No board, so no text wire: the diagnostic door sends it nothing.
@@ -38,7 +38,6 @@ class NullLEDBoard:
     _ADDRESSES: ClassVar[tuple[int, ...]] = tuple(range(8))
 
     def __init__(self):
-        self.driver = True  # truthy sentinel -- satisfies `not self.led.driver`
         self.found = False
         self.port = None
         # No board, so no firmware to state a version or to answer.
@@ -75,14 +74,6 @@ class NullLEDBoard:
     # State-query methods have been retired; see ledboard.py for
     # rationale.
 
-    def get_status(self):
-        """Null implementation: returns sentinel value.
-
-        Returns:
-            None: Always.
-        """
-        return None
-
     def supports_firmware_stim(self) -> bool:
         """Null implementation: no hardware = no firmware STIM support."""
         return False
@@ -101,10 +92,6 @@ class NullLEDBoard:
         """No board, so nothing is commanded. Unreached for the same reason
         as ``max_ma``."""
         return 0.0
-
-    def wait_until_on(self, timeout_s=5.0) -> None:
-        """Null implementation: no-op."""
-        pass
 
     # ------------------------------------------------------------------
     # ADC / calibration (no-ops)

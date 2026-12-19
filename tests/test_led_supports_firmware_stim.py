@@ -18,7 +18,6 @@ from LEDBoard.supports_firmware_stim()). Caller gate is
 """
 
 import logging
-import threading
 from unittest.mock import MagicMock
 
 import pytest
@@ -26,7 +25,11 @@ import pytest
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.sim_wire.backend import SimWireBackend
 from tests.scope_fakes import capabilities_of
+from tests.scripted_port import ScriptedBackend, ScriptedLink
 from tests.wire_boards import led_on_the_wire
+
+
+_PROBE = 'STIM 0 0 1 2 1'
 
 
 def _stim_probes(caplog):
@@ -42,31 +45,17 @@ class TestSupportsFirmwareStimProbe:
     a v3.0.8+ reply has no emulated firmware yet (an LED image built from the
     STIM branch is a stage 12 gap), so those cases script the port."""
 
-    def _make_led(self, readline_responses):
-        """Build a real LEDBoard with the driver attribute mocked.
-
-        readline_responses is a list of bytes (or callables) that mock
-        what `self.driver.readline()` returns, one per call. Empty bytes
-        keeps the probe-loop polling; non-empty bytes is parsed.
-        """
-        from _lumascope.drivers.ledboard import LEDBoard
-
-        led = LEDBoard.__new__(LEDBoard)
-        led._lock = threading.RLock()
-        led._label = '[LED Class ]'
-        led.driver = MagicMock()
-        led.driver.timeout = 0.1
-        responses = list(readline_responses)
-        led.driver.readline = MagicMock(side_effect=lambda: responses.pop(0) if responses else b'')
-        led.driver.reset_input_buffer = MagicMock()
-        led.driver.write = MagicMock()
-        led.driver.in_waiting = 0
-        led.driver.read = MagicMock(return_value=b'')
-        return led
+    def _make_led(self, stim_answer):
+        """The real LEDBoard, connected over a scripted port whose board
+        answers the probe with ``stim_answer``, one line each."""
+        link = ScriptedLink({'INFO': ['Firmware:     2024-06-05ESWEA'], _PROBE: list(stim_answer)})
+        led = LEDBoard(backend=ScriptedBackend(link))
+        assert led.is_connected()
+        return led, link
 
     def test_v308_plus_firmware_returns_true(self):
         """Modern firmware reply (`STIM: mA must be > 0`) -> probe True."""
-        led = self._make_led([b'STIM: mA must be > 0\r\n'])
+        led, _link = self._make_led(['STIM: mA must be > 0'])
         assert led.supports_firmware_stim() is True
 
     @pytest.mark.firmware_tier
@@ -78,16 +67,16 @@ class TestSupportsFirmwareStimProbe:
 
     def test_stim_diag_response_also_recognized(self):
         """STIM_DIAG: prefix (alternate parser-recognized form) -> True."""
-        led = self._make_led([b'STIM_DIAG: probe ok\r\n'])
+        led, _link = self._make_led(['STIM_DIAG: probe ok'])
         assert led.supports_firmware_stim() is True
 
     def test_command_echo_then_recognized_response(self):
         """Some firmware echoes the command first, then replies. The
         probe loop should ignore the echo + accept the second line."""
-        led = self._make_led(
+        led, _link = self._make_led(
             [
-                b'STIM 0 0 1 2 1\r\n',  # command echo -- neither STIM: nor "not recognized"
-                b'STIM: mA must be > 0\r\n',  # parser recognition
+                'STIM 0 0 1 2 1',  # command echo -- neither STIM: nor "not recognized"
+                'STIM: mA must be > 0',  # parser recognition
             ]
         )
         assert led.supports_firmware_stim() is True
@@ -116,22 +105,23 @@ class TestSupportsFirmwareStimProbe:
         pinned in ``test_a_stopped_firmware_is_never_the_boards_reply.py``.)"""
         from _lumascope.drivers.exceptions import BoardReplyUnreadableError
 
-        led = self._make_led(
-            [b'Version:      EL-0925 Gen3 LED Controller\r\n', b'Calibration:  Std\r\n']
+        led, link = self._make_led(
+            ['Version:      EL-0925 Gen3 LED Controller', 'Calibration:  Std']
         )
         with pytest.raises(BoardReplyUnreadableError, match=r'^STIM 0 0 1 2 1: the board answered'):
             led.supports_firmware_stim()
-        assert not hasattr(led, '_supports_stim_cached')
+        # Nothing was cached: the next call asks the board, which answers.
+        link.answers[_PROBE] = ['Command not recognized']
+        assert led.supports_firmware_stim() is False
+        assert link.commands().count(_PROBE) == 2
 
     def test_a_port_that_fails_after_the_probe_is_sent_is_no_reply_and_closes_it(self):
-        # a stand-in by design: the simulated wire has no member that fails
-        # the port between the probe's write and its read
         import serial
 
         from _lumascope.drivers.exceptions import BoardNoReplyError
 
-        led = self._make_led([])
-        led.driver.readline = MagicMock(side_effect=serial.SerialException('device gone'))
+        led, link = self._make_led([])
+        link.read_fault = serial.SerialException('device gone')
         with pytest.raises(BoardNoReplyError, match=r'after the probe was sent: device gone$'):
             led.supports_firmware_stim()
         assert led.driver is None, 'a failed port is closed, as the wire closes it'
@@ -159,7 +149,6 @@ class TestSupportsFirmwareStimProbe:
         ):
             led.supports_firmware_stim()
         assert _stim_probes(caplog) == []
-        assert not hasattr(led, '_supports_stim_cached')
 
 
 class TestSimulatedLEDBoardParityStub:

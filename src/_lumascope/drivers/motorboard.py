@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from _lumascope.lib.log_helpers import logger
 from _lumascope.lib.real_numbers import whole_number_in
 
-from _lumascope.drivers.serialboard import CONNECT_FAILURES, SerialBoard
+from _lumascope.drivers.serialboard import SerialBoard
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
 from _lumascope.drivers.registry import motor_registry
 from _lumascope.drivers.exceptions import (
@@ -250,53 +250,20 @@ class MotorBoard(SerialBoard):
         self._accel_cache = None
         logger.info('[XYZ Class ] Motor state cache cleared on disconnect')
 
-    def connect(self) -> None:
-        """Try to connect to the motor controller based on the known VID/PID.
+    def _open_serial(self):
+        """Open the port, then close and reopen it to flush USB CDC buffers
+        on Windows, as the motor board's connect always has."""
+        super()._open_serial()
+        self.driver.close()
+        logger.debug('[XYZ Class ] connect() port closed for reset')
+        time.sleep(0.05)  # brief pause for Windows to release port
+        self.driver.open()
+        logger.debug('[XYZ Class ] connect() port reopened after reset')
 
-        Idempotent: returns immediately if already connected. Performs
-        a legacy port reset (close/reopen) on Windows and primes the
-        FULLINFO cache after connecting.
-        """
-        # Note: _lock is an RLock (from SerialBoard), so re-entrant acquisition
-        # by _open_serial, _reset_firmware, exchange_command etc. is safe.
-        with self._lock:
-            self.unanswered = None
-            try:
-                # Skip if already connected
-                if self.driver is not None and self.driver.is_open:
-                    logger.debug(
-                        f'[XYZ Class ] connect() skipped -- already connected on {self.port}'
-                    )
-                    return
-
-                logger.info(f'[XYZ Class ] connect() starting on {self.port}')
-                self._open_serial()
-                logger.info(f'[XYZ Class ] connect() port opened: {self.port}')
-
-                # Legacy port reset: close and reopen to flush USB CDC
-                # buffers on Windows. Has existed since original code.
-                self.driver.close()
-                logger.debug('[XYZ Class ] connect() port closed for reset')
-                time.sleep(0.05)  # brief pause for Windows to release port
-                self.driver.open()
-                logger.debug('[XYZ Class ] connect() port reopened after reset')
-
-                self._reset_firmware()
-                if self._closed_unanswered() or self._passed_on_a_5_0_board():
-                    return
-                self._record_board()
-
-                logger.info('[XYZ Class ] Connected to motor controller')
-            except CONNECT_FAILURES as e:
-                self._connect_failed(e)
-
-    # v3.0 STUB: Motor command builders for JSON Lines protocol
-    # When v3.0 is active, commands will use structured JSON format:
-    #   {"cmd": "HOME", "axes": ["X", "Y", "Z"]}
-    #   {"cmd": "MOVE", "axis": "Z", "target": 12345}
-    #   {"cmd": "STATUS", "axis": "Z"}
-    #   {"cmd": "SPI", "axis": "Z", "addr": "0x6A", "payload": "0x00"}
-    # Currently all commands use the legacy text format.
+    def _after_answered(self) -> None:
+        """Keep the board's record (``_record_board``) once its firmware
+        has answered the connect."""
+        self._record_board()
 
     # Firmware 1-14-2023 commands include
     # 'QUIT'
@@ -1014,7 +981,7 @@ class MotorBoard(SerialBoard):
             logger.info(
                 f'[XYZ Class ] {command} not implemented by connected '
                 f'firmware (firmware date '
-                f'{getattr(self, "firmware_date", "unknown")}); caching '
+                f'{self.firmware_date}); caching '
                 'as unsupported -- future sends skip the wire.'
             )
         return supported
@@ -1062,7 +1029,7 @@ class MotorBoard(SerialBoard):
                 write of the per-axis halt. It may have taken part of it,
                 so the stage may be stopping or still moving.
         """
-        if getattr(self, '_supports_stop_cached', None) is not False:
+        if self._supports_stop_cached is not False:
             # expect_unsupported=True suppresses the FIRMWARE ERROR warning
             # when this send turns out to be the first-contact probe of
             # legacy firmware; _record_support logs that case at INFO.

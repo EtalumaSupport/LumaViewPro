@@ -66,7 +66,7 @@ def test_after_a_selftest_an_led_lights_again(monkeypatch):
         # output disabled behind a light the API holds, is written to the
         # board directly.
         monkeypatch.setattr(type(session.scope._led_driver), 'is_v2', property(lambda self: True))
-        session.scope._led_driver.leds_disable()
+        session.scope._led_driver.exchange_command('LEDS_ENF')
 
         session.scope.diagnostics.run_led_selftest(timeout_s=1)
 

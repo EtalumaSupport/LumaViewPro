@@ -436,25 +436,6 @@ class TestLvpLock:
         )
 
 
-class TestSerialRateLimiting:
-    """Verify serial command rate limiting infrastructure."""
-
-    def test_default_no_rate_limit(self):
-        """Default _min_command_interval should be 0 (no limit)."""
-        from _lumascope.drivers.serialboard import SerialBoard
-
-        board = SerialBoard(vid=0, pid=0, label='TEST', port='test-port')
-        assert board._min_command_interval == 0.0
-
-    def test_rate_limit_attributes_exist(self):
-        """Rate limit attributes should be set in __init__."""
-        from _lumascope.drivers.serialboard import SerialBoard
-
-        board = SerialBoard(vid=0, pid=0, label='TEST', port='test-port')
-        assert hasattr(board, '_min_command_interval')
-        assert hasattr(board, '_last_command_time')
-
-
 class TestSerialDebugTruncation:
     """Verify serial debug log truncation."""
 

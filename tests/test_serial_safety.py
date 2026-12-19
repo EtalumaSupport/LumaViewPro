@@ -21,7 +21,6 @@ import threading
 import time
 from contextlib import contextmanager
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 import serial
@@ -174,19 +173,6 @@ class TestTheMotorExchange:
 
 @pytest.mark.firmware_tier
 class TestTheLedWrites:
-    def test_get_status_is_none_and_asks_the_board_nothing(self, led):
-        # The LED firmware has no STATUS command.
-        board, _sim = led
-        board.driver.wrote.clear()
-        assert board.get_status() is None
-        assert not board.driver.wrote.is_set()
-
-    def test_wait_until_on_is_false_and_asks_the_board_nothing(self, led):
-        board, _sim = led
-        board.driver.wrote.clear()
-        assert board.wait_until_on() is False
-        assert not board.driver.wrote.is_set()
-
     def test_a_blocking_led_on_polls_past_an_answer_that_came_late(self, led):
         board, sim = led
         board.led_on(channel=3, mA=100)
@@ -200,7 +186,6 @@ class TestTheLedWrites:
         'command,call',
         [
             ('LEDS_ENT', lambda b: b.leds_enable()),
-            ('LEDS_ENF', lambda b: b.leds_disable()),
             ('LED3_5', lambda b: b.led_on(channel=3, mA=5)),
             ('LED3_OFF', lambda b: b.led_off(channel=3)),
             ('LEDS_OFF', lambda b: b.leds_off()),
@@ -675,26 +660,6 @@ class TestTheDurationsSerialLogStates:
         }
         assert not wrong, f'durations off the true one: {wrong}'
 
-    def test_the_command_gap_is_kept_on_a_coarse_clock(self, monkeypatch):
-        """The coarse clock ticks between two commands sent microseconds
-        apart; the gap a board sets is still kept."""
-        now = [100.0]
-        monkeypatch.setattr(
-            serialboard, 'time', SimpleNamespace(monotonic=lambda: now[0], sleep=time.sleep)
-        )
-        board = _connected(link := ScriptedLink(_ANSWERING))
-        # A board sets its gap here; no shipped board sets one yet.
-        board._min_command_interval = 0.05
-        # The gap runs from inside the first exchange to the second send, so
-        # the span from before the first exchange to the second write is
-        # never less than it, however loaded the host; a driver that kept no
-        # gap sends the second about one exchange (25 ms) after the first.
-        began = time.perf_counter()
-        board.exchange_command('PING')
-        now[0] += 1.0
-        board.exchange_command('PING')
-        assert link.written_at[-1] - began >= 0.05
-
 
 # ---------------------------------------------------------------------------
 # Left on scripted replies: an LED firmware that reports a version (the
@@ -702,112 +667,23 @@ class TestTheDurationsSerialLogStates:
 # ---------------------------------------------------------------------------
 
 
-def _make_mock_serial(**overrides):
-    """A mock serial.Serial that behaves like a connected port."""
-    mock = MagicMock(spec=serial.Serial)
-    mock.readline.return_value = b'OK\r\n'
-    mock.write.return_value = None
-    mock.close.return_value = None
-    mock.in_waiting = 0
-    mock.read.return_value = b''
-    for k, v in overrides.items():
-        setattr(mock, k, v)
-    return mock
-
-
 class TestLEDFirmwareVersion:
-    """An LED firmware that reports a version: the emulation carries only
-    the field LED firmware, which reports none."""
+    """An LED firmware that reports a version, read at connect: the
+    emulation carries only the field LED firmware, which reports none."""
 
-    def _make_board(self):
-        board = LEDBoard.__new__(LEDBoard)
-        board.found = False
-        board._lock = threading.RLock()
-        board._label = '[LED Class ]'
-        board.port = '/dev/fake'
-        board.baudrate = 115200
-        board.bytesize = serial.EIGHTBITS
-        board.parity = serial.PARITY_NONE
-        board.stopbits = serial.STOPBITS_ONE
-        board.timeout = 0.1
-        board.write_timeout = 0.1
-        board.driver = _make_mock_serial()
-        board.firmware_version = None
-        board.firmware_date = None
-        board.firmware_responding = False
-        board.protocol_version = None
-        board._last_error_log_time = 0.0
-        board._error_log_interval = 2.0
-        return board
-
-    def test_detect_v2_firmware(self):
-        """Should parse v2.0.1 from INFO response."""
-        board = self._make_board()
-        # exchange_command('INFO', response_numlines=6) reads up to 6 lines;
-        # first line is echo (RE: prefix), rest are content or empty (timeout).
-        board.driver.readline.side_effect = [
-            b'RE: INFO\r\n',
-            b'Firmware:     2026-03-06 v2.0.1\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-        ]
-        board._detect_firmware_version()
-        assert board.firmware_version == '2.0.1'
-        assert board.is_v2 is True
-
-    def test_detect_v2_0_0(self):
-        """Should parse v2.0.0."""
-        board = self._make_board()
-        board.driver.readline.side_effect = [
-            b'RE: INFO\r\n',
-            b'Firmware:     2026-01-15 v2.0.0\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-        ]
-        board._detect_firmware_version()
-        assert board.firmware_version == '2.0.0'
-        assert board.is_v2 is True
-
-    def test_detect_v1_firmware(self):
-        """Hypothetical v1.x firmware should not be is_v2."""
-        board = self._make_board()
-        board.driver.readline.side_effect = [
-            b'RE: INFO\r\n',
-            b'Firmware: v1.5.0\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-        ]
-        board._detect_firmware_version()
-        assert board.firmware_version == '1.5.0'
-        assert board.is_v2 is False
-
-    def test_detect_no_echo_firmware(self):
-        """Future firmware without RE: echo should still parse version."""
-        board = self._make_board()
-        board.driver.readline.side_effect = [
-            b'Firmware:     2027-01-01 v3.0.0\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-            b'\r\n',
-        ]
-        board._detect_firmware_version()
-        assert board.firmware_version == '3.0.0'
-        assert board.is_v2 is True
+    @pytest.mark.parametrize(
+        'info,version,is_v2',
+        [
+            (['RE: INFO', 'Firmware:     2026-03-06 v2.0.1'], '2.0.1', True),
+            (['RE: INFO', 'Firmware:     2026-01-15 v2.0.0'], '2.0.0', True),
+            (['RE: INFO', 'Firmware: v1.5.0'], '1.5.0', False),
+            # A firmware that does not echo the command.
+            (['Firmware:     2027-01-01 v3.0.0'], '3.0.0', True),
+        ],
+    )
+    def test_the_version_the_info_answer_states(self, info, version, is_v2):
+        board = _connected(ScriptedLink({'INFO': info}), LEDBoard)
+        assert (board.firmware_version, board.is_v2) == (version, is_v2)
 
 
 class TestSimulatorFirmwareVersion:

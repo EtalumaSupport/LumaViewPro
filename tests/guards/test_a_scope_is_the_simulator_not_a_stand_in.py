@@ -171,7 +171,7 @@ def _entries_with_a_site() -> set[str]:
 
 # Seeded at LVP dev/4.0.0 b17419cc (2026-10-09) with 237 entries. Only shrinks: a
 # commit that takes a stand-in to the simulator deletes its entry and lowers this.
-ALLOWED_ENTRIES = 75
+ALLOWED_ENTRIES = 73
 ALLOWED = frozenset(
     {
         'tests/camera_fakes.py::bare_ids_camera',
@@ -220,7 +220,6 @@ ALLOWED = frozenset(
         'tests/test_led_ack_and_tsr_filename.py::TestTsrLedEngineeringRoutesThroughDriver.test_enter_engineering_answers_the_refusals_words_when_led_absent',
         'tests/test_led_ack_and_tsr_filename.py::TestTsrLedEngineeringRoutesThroughDriver.test_enter_engineering_calls_sub_api',
         'tests/test_led_ack_and_tsr_filename.py::TestTsrLedEngineeringRoutesThroughDriver.test_exit_engineering_calls_sub_api',
-        'tests/test_led_supports_firmware_stim.py::TestSupportsFirmwareStimProbe._make_led',
         'tests/test_manual_capture_overlay_save.py::capture_ctx',
         'tests/test_motorboard_fullinfo_legacy_firmware.py::_make_board',
         'tests/test_motorconfig_provenance.py::TestLoaderRecordsProvenance._board_with_config',
@@ -238,7 +237,6 @@ ALLOWED = frozenset(
         'tests/test_run_outcome_reports_autofocus_data.py::TestTheSweepDoesNotReturnBeforeItsWriteLands._bare_runner',
         'tests/test_start_zstack_entry_point.py::_runner',
         'tests/test_scope_api.py::TestGetCurrentPlatePosition.test_an_expected_motor_board_that_is_absent_is_refused',
-        'tests/test_serial_safety.py::TestLEDFirmwareVersion._make_board',
         'tests/test_still_pending_writes.py::_writer',
         'tests/test_the_camera_holds_a_layer_from_the_session.py::TestBringUp.test_a_scope_whose_layers_are_unresolved_still_comes_up',
         'tests/test_the_claim_names_the_holding_run.py::TestTheRunnerReadsTheClaim.test_a_runner_cannot_be_built_without_a_claim',

@@ -114,23 +114,6 @@ def test_an_acceleration_read_with_no_reply_raises_and_the_next_asks_again(motor
     assert board.set_acceleration_limit_pct('X', 'acceleration', 50) is None
 
 
-def test_a_version_query_with_no_reply_is_recorded_as_not_responding(motor):
-    board, sim = motor
-    assert board.firmware_responding
-    sim.drop_next_reply()
-    board.detect_firmware_version()
-    assert (board.firmware_responding, board.firmware_version) == (False, None)
-
-
-def test_a_version_query_on_a_closed_port_is_the_port_s_failure(motor):
-    from _lumascope.drivers.exceptions import BoardPortFailedError
-
-    board, _sim = motor
-    board._close_driver()
-    with pytest.raises(BoardPortFailedError, match=r'^INFO: the port is closed$'):
-        board.detect_firmware_version()
-
-
 def test_leaving_engineering_mode_answers_whether_it_happened(led):
     board, _ = led
     assert board.enter_engineering_mode(timeout=5)

@@ -107,11 +107,6 @@ def _describe_port(port) -> str:
     return f'{port.device} (VID:PID {usb_id}, {port.description!r}, SN {port.serial_number})'
 
 
-class ProtocolVersion(Enum):
-    LEGACY = 'legacy'  # All pre-v3.0 firmware (including v2.0 dev builds)
-    V3 = 'v3'  # v3.0 JSON Lines protocol
-
-
 class SerialBoard:
     # Whether the diagnostic door may send it text commands.
     takes_text_commands: ClassVar[bool] = True
@@ -161,15 +156,12 @@ class SerialBoard:
         self.driver = None
         self._last_error_log_time = 0.0
         self._error_log_interval = 2.0  # seconds between repeated error logs
-        self._min_command_interval = 0.0  # seconds; 0 = no rate limit (subclass can override)
-        self._last_command_time = 0  # host_clock.steady_ns() of the last command
         self.baudrate = 115200
         self.bytesize = serial.EIGHTBITS
         self.parity = serial.PARITY_NONE
         self.stopbits = serial.STOPBITS_ONE
         self.timeout = timeout
         self.write_timeout = write_timeout
-        self.protocol_version = ProtocolVersion.LEGACY
         # Whether the board answered INFO in the 5.0 language: such a board
         # answers none of this driver's other commands.
         self.speaks_5_0 = False
@@ -405,13 +397,6 @@ class SerialBoard:
         # it tells MicroPython "soft-reset" -> main.py restarts ->
         # normal operation resumes.
         #
-        # The recovery sequence Ctrl-C / Ctrl-C / Ctrl-B / Ctrl-D
-        # handles multiple possible pre-startup states:
-        #
-        #   - Ctrl-C interrupts any in-flight REPL input
-        #   - Ctrl-B exits raw REPL back to friendly REPL
-        #   - Ctrl-D soft-resets MicroPython -> restarts main.py
-        #
         # On a board that's truly silent / hung (the in-house bench
         # brick case from #619), this step still fires and costs
         # ~5 extra seconds before we fall through to step 6 and
@@ -429,14 +414,7 @@ class SerialBoard:
         )
         _serial_log.info(f'{self._label} RESET step4 soft-reset recovery begin')
         t0 = host_clock.steady_ns()
-        self._safe_write(b'\x03', context='RESET step4 Ctrl-C #1')
-        time.sleep(0.2)
-        self._safe_write(b'\x03', context='RESET step4 Ctrl-C #2')
-        time.sleep(0.2)
-        self._safe_write(b'\x02', context='RESET step4 Ctrl-B (raw REPL exit)')
-        time.sleep(0.2)
-        self._safe_write(b'\x04', context='RESET step4 Ctrl-D (soft reset)')
-        time.sleep(5.0)  # Wait for firmware to fully boot
+        self._soft_reset('RESET step4')
 
         # Drain all boot output (motor firmware prints SPI init, etc.)
         drained = self._drain_serial()
@@ -524,6 +502,32 @@ class SerialBoard:
             f'micropython_heard={micropython_heard}'
         )
 
+    def _soft_reset(self, context: str) -> None:
+        """MicroPython's soft reset, from whatever state the board is in,
+        and the wait for its firmware to boot.
+
+        The sequence handles each state a board can be left in:
+
+          - Ctrl-C interrupts any in-flight REPL input
+          - Ctrl-B exits raw REPL back to friendly REPL
+          - Ctrl-D soft-resets MicroPython -> restarts main.py
+
+        Held under ``self._lock`` like every other write. What the board
+        prints as it boots is left for the caller to drain.
+
+        Args:
+            context: Who resets, named on each write's serial.log line.
+        """
+        with self._lock:
+            self._safe_write(b'\x03', context=f'{context} Ctrl-C #1')
+            time.sleep(0.2)
+            self._safe_write(b'\x03', context=f'{context} Ctrl-C #2')
+            time.sleep(0.2)
+            self._safe_write(b'\x02', context=f'{context} Ctrl-B (raw REPL exit)')
+            time.sleep(0.2)
+            self._safe_write(b'\x04', context=f'{context} Ctrl-D (soft reset)')
+            time.sleep(5.0)  # Wait for firmware to fully boot
+
     def _safe_write(self, data: bytes, context: str) -> int:
         """Write raw bytes and log the outcome.
 
@@ -587,6 +591,7 @@ class SerialBoard:
                 self._reset_firmware()
                 if self._closed_unanswered() or self._passed_on_a_5_0_board():
                     return
+                self._after_answered()
                 if self.firmware_version is not None:
                     logger.info(f'{self._label} Connected (firmware v{self.firmware_version})')
                 elif self.firmware_date is not None:
@@ -600,6 +605,14 @@ class SerialBoard:
                     )
             except CONNECT_FAILURES as e:
                 self._connect_failed(e)
+
+    def _after_answered(self) -> None:
+        """What a driver asks its board once its firmware has answered the
+        connect and is this driver's; nothing by default.
+
+        Called under ``self._lock``. A ``HardwareError`` it raises fails
+        the connect, as the reset's own do.
+        """
 
     def _closed_unanswered(self) -> bool:
         """Close the port after the reset when no firmware answered it.
@@ -740,9 +753,6 @@ class SerialBoard:
         Uses a short per-read timeout (0.5s) to avoid wasting time when
         the board sends fewer lines than requested.
 
-        Also detects protocol version: if INFO response starts with '{'
-        it's v3.0 JSON Lines; otherwise LEGACY.
-
         Sets:
             firmware_version: Parsed version string (e.g. "3.0.3") or None,
                 None for a board answering in the 5.0 language
@@ -790,7 +800,7 @@ class SerialBoard:
             # the connect heard: its marks make the reset's verdict no
             # firmware, where a board that answered from its REPL alone would
             # be judged one not responding.
-            self._detect_heard = [*getattr(self, '_detect_heard', ()), *e.written]
+            self._detect_heard = [*self._detect_heard, *e.written]
             self._no_firmware_answered()
             logger.info(f'{self._label} INFO was answered by MicroPython, not a firmware')
             _serial_log.warning(f'{self._label} DETECT MicroPython answered, no firmware')
@@ -826,27 +836,18 @@ class SerialBoard:
 
         # Keep the non-empty lines for _reset_firmware's verdict; empty
         # strings are readline timeouts, not the board.
-        # getattr default for the __new__ test-construction path.
         heard_now = [line for line in resp_lines if line]
-        self._detect_heard = [*getattr(self, '_detect_heard', ()), *heard_now]
-        resp_stripped = resp.strip()
+        self._detect_heard = [*self._detect_heard, *heard_now]
 
         # Board is responding -- mark it even if we can't parse a version
         self.firmware_responding = True
         self.speaks_5_0 = any(is_a_line_of_this_language(line) for line in resp_lines)
         if self.speaks_5_0:
             # The answer is in the 5.0 driver's language, not this one's: it
-            # is read for no version, date or protocol, and the connect passes
+            # is read for no version or date, and the connect passes
             # the board on, saying so.
             self.firmware_version = None
             return
-
-        # v3.0 STUB: JSON Lines protocol detection
-        if resp_stripped.startswith('{'):
-            self.protocol_version = ProtocolVersion.V3
-            logger.info(f'{self._label} Detected v3.0 JSON Lines protocol')
-        else:
-            self.protocol_version = ProtocolVersion.LEGACY
 
         # A version is stated by the 3.0 firmware on; a date by every format.
         # A date this answer does not state leaves the one read before.
@@ -869,16 +870,6 @@ class SerialBoard:
         self.firmware_version = None
         self.firmware_responding = False
         self.speaks_5_0 = False
-        self.protocol_version = ProtocolVersion.LEGACY
-
-    def detect_firmware_version(self):
-        """Re-detect firmware version from the connected board.
-
-        Useful after firmware updates when the version may have changed
-        without a full reconnect cycle. Updates firmware_version,
-        firmware_date, and firmware_responding attributes.
-        """
-        self._detect_firmware_version()
 
     @property
     def is_v2(self) -> bool:
@@ -890,22 +881,6 @@ class SerialBoard:
             return major >= 2
         except (ValueError, IndexError):
             return False
-
-    def _build_command(self, cmd):
-        """Build command string for current protocol version."""
-        # v3.0 STUB: JSON command format
-        # if self.protocol_version == ProtocolVersion.V3:
-        #     import json
-        #     return json.dumps({"cmd": cmd}) + "\n"
-        return cmd + '\n'
-
-    def _parse_response(self, response):
-        """Parse response for current protocol version."""
-        # v3.0 STUB: JSON Lines response parsing
-        # if self.protocol_version == ProtocolVersion.V3:
-        #     import json
-        #     return json.loads(response)
-        return response
 
     # ------------------------------------------------------------------
     # Serial communication
@@ -1027,14 +1002,6 @@ class SerialBoard:
             if self.driver is None:
                 raise BoardPortFailedError(f'{command}: the port is closed')
 
-            # Rate limiting: enforce minimum interval between commands
-            min_interval = getattr(self, '_min_command_interval', 0)
-            if min_interval > 0:
-                elapsed = (host_clock.steady_ns() - self._last_command_time) / 1e9
-                if elapsed < min_interval:
-                    time.sleep(min_interval - elapsed)
-                self._last_command_time = host_clock.steady_ns()
-
             # Per-call timeout override
             saved_timeout = None
             if timeout is not None and self.driver is not None:
@@ -1137,9 +1104,7 @@ class SerialBoard:
             except serial.SerialTimeoutException as e:
                 elapsed_ms = (host_clock.steady_ns() - t_start) / 1e6
                 now = time.monotonic()
-                last = getattr(self, '_last_error_log_time', 0.0)
-                interval = getattr(self, '_error_log_interval', 2.0)
-                if now - last >= interval:
+                if now - self._last_error_log_time >= self._error_log_interval:
                     _serial_log.warning(f'{self._label} {command} -> TIMEOUT ({elapsed_ms:.1f}ms)')
                     self._last_error_log_time = now
                 raise BoardNoReplyError(f'{command}: the write to the board timed out') from e
@@ -1147,9 +1112,7 @@ class SerialBoard:
             except (serial.SerialException, OSError) as e:
                 elapsed_ms = (host_clock.steady_ns() - t_start) / 1e6
                 now = time.monotonic()
-                last = getattr(self, '_last_error_log_time', 0.0)
-                interval = getattr(self, '_error_log_interval', 2.0)
-                if now - last >= interval:
+                if now - self._last_error_log_time >= self._error_log_interval:
                     _serial_log.error(
                         f'{self._label} {command} -> EXCEPTION: {e} ({elapsed_ms:.1f}ms)'
                     )

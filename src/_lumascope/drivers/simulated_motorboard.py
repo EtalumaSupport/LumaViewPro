@@ -141,7 +141,6 @@ class SimulatedMotorBoard:
         timing: str = 'fast',
         firmware_version: str | None = '2.0.1',
         firmware_date: str | None = None,
-        protocol_version: str = 'legacy',  # v3.0 STUB: 'legacy' or 'v3'
         *,
         motorconfig_defaults: Mapping,
         fail_on: set | None = None,
@@ -187,7 +186,6 @@ class SimulatedMotorBoard:
         self.firmware_date = firmware_date
         # The simulated board always answers INFO, as a connected real one does.
         self.firmware_responding = True
-        self.protocol_version = protocol_version  # v3.0 STUB: for future v3.0 simulation testing
 
         # The timing preset is the one setter of the command and move delays.
         self.set_timing_mode(timing)
@@ -1227,7 +1225,3 @@ class SimulatedMotorBoard:
     def read_register(self, chip: str, address: int) -> int:
         """Simulated TMC5072 register read -- returns 0, as the DRV_STATUS read does."""
         return 0
-
-    def detect_firmware_version(self) -> None:
-        """No-op for simulator -- version is set at construction."""
-        pass

@@ -61,6 +61,8 @@ class LEDBoard(SerialBoard):
         # write in about 150 ms; the motor board's 0.1 s would give up first.
         vid, pid = EL0940_LED_USB_ID
         super().__init__(vid=vid, pid=pid, label='[LED Class ]', timeout=0.3, backend=backend)
+        # The board's answer to the STIM probe, None until it has given one.
+        self._supports_stim_cached: bool | None = None
 
         # A board the port search did not find, or whose connect failed, is
         # sent nothing: the registry judges it and bring-up reports it once.
@@ -90,15 +92,6 @@ class LEDBoard(SerialBoard):
     #                and MA is numerical representation of mA
     # LED off:      'LED' channel '_OFF' where channel is numbers 0 through 7, or S (plural/all)
 
-    # v3.0 STUB: LED command builders for JSON Lines protocol
-    # When v3.0 is active, commands will use structured JSON format:
-    #   {"cmd": "LED_ON", "ch": 0, "mA": 100}
-    #   {"cmd": "LED_OFF", "ch": 0}
-    #   {"cmd": "LEDS_OFF"}
-    #   {"cmd": "LED_ENABLE"}
-    #   {"cmd": "LED_DISABLE"}
-    # Currently all commands use the legacy text format.
-
     def leds_enable(self) -> None:
         """Enable all LED channels (master enable).
 
@@ -108,17 +101,6 @@ class LEDBoard(SerialBoard):
             HardwareError: the board did not answer, or its port failed.
         """
         self.exchange_command('LEDS_ENT')
-
-    def leds_disable(self) -> None:
-        """Disable all LED channels (master disable).
-
-        Sends ``LEDS_ENF``.
-
-        Raises:
-            HardwareError: the board did not answer, or its port failed; a
-                stuck-enabled board can still emit light.
-        """
-        self.exchange_command('LEDS_ENF')
 
     def serial_identity(self) -> SerialIdentity | None:
         """The port the board is on; None once disconnected. The field and
@@ -163,7 +145,7 @@ class LEDBoard(SerialBoard):
             BoardPortFailedError: the port is closed, or failed before the
                 probe was sent, which closes it.
         """
-        if hasattr(self, '_supports_stim_cached'):
+        if self._supports_stim_cached is not None:
             return self._supports_stim_cached
         _probe_cmd = 'STIM 0 0 1 2 1'
         with self._lock:
@@ -235,34 +217,6 @@ class LEDBoard(SerialBoard):
         self._supports_stim_cached = got_stim
         logger.info(f'{self._label} firmware STIM support: {got_stim}')
         return got_stim
-
-    def get_status(self) -> None:
-        """Stub -- LED firmware does not implement a STATUS command.
-
-        Returns:
-            None: Always. Logs a warning to flag the call site.
-        """
-        # NOTE: LED firmware does not implement a STATUS command.
-        # This always returns "Command not recognized". Do not use.
-        logger.warning('[LED Class ] get_status() called but LED firmware has no STATUS command')
-        return None
-
-    def wait_until_on(self, timeout_s: float = 5.0) -> bool:
-        """Stub -- depends on STATUS command which the firmware lacks.
-
-        Args:
-            timeout_s: Maximum wait time in seconds (currently unused).
-
-        Returns:
-            bool: True if LED confirmed on, False on timeout / unsupported.
-            Currently always False until v3.1 firmware ships STATUS.
-        """
-        # NOTE: Relies on get_status() which is not implemented in LED firmware.
-        # This always returns False. Do not use.
-        logger.warning(
-            '[LED Class ] wait_until_on() called but STATUS command not implemented in firmware'
-        )
-        return False
 
     # The driver holds no LED state: which address is lit is
     # IlluminationAPI's store.
@@ -477,23 +431,14 @@ class LEDBoard(SerialBoard):
             logger.info('[LED Class ] Exited engineering mode')
             return True
 
-        # Wedged inside factory(). Run the Ctrl-C/B/D soft-reset
-        # recovery sequence inline. Same shape as SerialBoard
-        # _reset_firmware step 4; this narrower version skips the
+        # Wedged inside factory(). The connect's soft reset, without the
         # boot-state detection that doesn't apply mid-session.
         logger.warning(
             f'[LED Class ] exit_engineering_mode: INFO returned '
             f'{info_resp!r}; firmware appears wedged in factory() -- '
             f'attempting Ctrl-D recovery'
         )
-        self._safe_write(b'\x03', context='eng-mode recovery Ctrl-C #1')
-        time.sleep(0.2)
-        self._safe_write(b'\x03', context='eng-mode recovery Ctrl-C #2')
-        time.sleep(0.2)
-        self._safe_write(b'\x02', context='eng-mode recovery Ctrl-B raw-REPL exit')
-        time.sleep(0.2)
-        self._safe_write(b'\x04', context='eng-mode recovery Ctrl-D soft reset')
-        time.sleep(5.0)  # firmware boot
+        self._soft_reset('eng-mode recovery')
         # Drain boot output
         with self._lock:
             if self.driver is not None:
@@ -519,63 +464,6 @@ class LEDBoard(SerialBoard):
             'LED firmware wedged in engineering mode and did not '
             'recover after a Ctrl-D soft reset. Power-cycle the unit.'
         )
-
-    def selftest(self, timeout: float = 180) -> list:
-        """Run LED SELFTEST and return parsed results.
-
-        Sends SELFTEST, collects the multiline response (one line per
-        channel with settle delays between), and returns the result lines.
-        The response ends with a 'Complete' marker.
-
-        Args:
-            timeout: Maximum wait time in seconds (the firmware can take
-                a while since it sweeps every channel).
-
-        Returns:
-            list: One stripped line per row of the firmware response.
-
-        Raises:
-            HardwareError: the board did not answer, or its port failed.
-        """
-        resp = self.exchange_multiline(
-            'SELFTEST', timeout=timeout, end_markers=['Complete', 'COMPLETE', 'DONE', 'ERROR']
-        )
-        lines = [line.strip() for line in resp.split('\n') if line.strip()]
-        logger.info(f'[LED Class ] selftest(): {len(lines)} lines')
-        return lines
-
-    def get_info(self) -> dict:
-        """Send INFO and return parsed dict.
-
-        No caller on the 4.0 line; the connect-latency bench harness on
-        the 4.1 development line registers this as a bench callable. Not
-        dead code -- a caller search in this branch alone is misleading.
-
-        Returns:
-            dict: Parsed fields including ``version``, ``date``,
-                ``cal_status``, and ``raw`` (full response text).
-
-        Raises:
-            HardwareError: the board did not answer, or its port failed.
-        """
-        resp = self.exchange_command('INFO', response_numlines=6, timeout=2)
-        if isinstance(resp, list):
-            raw = '\n'.join(resp)
-        else:
-            raw = resp
-        result = {'raw': raw}
-        # Parse version
-        import re as _re
-
-        ver_match = _re.search(r'v(\d+\.\d+(?:\.\d+)?)', raw)
-        if ver_match:
-            result['version'] = ver_match.group(1)
-        date_match = _re.search(r'(\d{4}-\d{2}-\d{2})', raw)
-        if date_match:
-            result['date'] = date_match.group(1)
-        if 'Cal:' in raw or 'Calibrated' in raw:
-            result['cal_status'] = 'calibrated' if 'Calibrated' in raw else 'default'
-        return result
 
     def read_led_current(self, channel: int) -> float | None:
         """Read measured LED current (mA) from ADC feedback.
