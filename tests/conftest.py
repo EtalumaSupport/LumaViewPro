@@ -1868,6 +1868,36 @@ def scale_capabilities():
 
 
 @pytest.fixture
+def mounts(monkeypatch):
+    """The mounted volumes the bootloader driver lists, as the list of
+    folders this returns; each call to the listing reads it then, so a
+    test changes it as a board would (a folder, or a callable answering
+    one or None)."""
+    from collections import namedtuple
+
+    from _lumascope.drivers import bootloader
+
+    partition = namedtuple('partition', 'device mountpoint fstype opts')
+    listed: list = []
+
+    def disk_partitions(all=False):
+        return [
+            partition('disk', str(folder), 'msdos', '')
+            for folder in (f() if callable(f) else f for f in listed)
+            if folder is not None
+        ]
+
+    monkeypatch.setattr(bootloader.psutil, 'disk_partitions', disk_partitions)
+    # Each bound a test waits out to its failure is shortened; BOOTLOADER_S
+    # keeps its own, since every test that reaches it ends with the drive
+    # the board's MicroPython leaves, a process the bound would race.
+    for bound in ('BY_HAND_S', 'LEAVE_S', 'RETURN_S'):
+        monkeypatch.setattr(bootloader, bound, 1.0)
+    monkeypatch.setattr(bootloader, '_POLL_S', 0.01)
+    return listed
+
+
+@pytest.fixture
 def file_ports(monkeypatch):
     """The test ports of ``tests/board_file_ports``, reachable by name
     through pyserial for this test: the table of what stands behind each

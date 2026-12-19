@@ -15,9 +15,10 @@ Usage:
     python -m tools.firmware_tools bring-up <unit folder> --runtime <uf2>
                                                         # a motor board to the 5.0 build with
                                                         # the unit's file, its own files kept
-    python -m tools.firmware_tools erase --erase-image <uf2>
+    python -m tools.firmware_tools erase --erase-image <uf2> [--without-backup]
                                                         # recovery only: backed up, erased,
-                                                        # left unprovisioned
+                                                        # left unprovisioned; a board with
+                                                        # no backup only with the flag
     python -m tools.firmware_tools backup [--board led] # backup every file on the board
     python -m tools.firmware_tools restore <folder> [--board led]
                                                         # the board backed up, then a backup
@@ -226,17 +227,36 @@ def cmd_restore(args):
 # ---------------------------------------------------------------------------
 
 
+# What a person reads when the erase stops for want of a backup.
+NO_BACKUP_WORDS = (
+    "Nothing was erased: no backup of the board's files was taken, and an erase takes "
+    'every file the board holds. The board is waiting in its bootloader at {drive}; power '
+    'it off and on to return it to its firmware. To erase it with no backup, run erase '
+    'again with --without-backup.'
+)
+
+
 def erase(
-    backend: SerialBackend, erase_image: Path, backup_to: Path, told: Callable[[str], None]
-) -> tuple[Path, list[str] | None]:
+    backend: SerialBackend,
+    erase_image: Path,
+    backup_to: Path,
+    told: Callable[[str], None],
+    *,
+    without_backup: bool = False,
+) -> Path | None:
     """The motor board backed up when a session enters it, then erased, and
     left waiting in its bootloader: unprovisioned. A recovery, for a board
     no bring-up can reach; never a step of one, since it takes every file
     the board holds of its own.
 
+    A board no backup could be taken of (one already in its bootloader, or
+    one no session entered) is left in its bootloader unerased, unless
+    ``without_backup``: the erase is the one step that loses the board's
+    files.
+
     Returns:
-        Its drive, and each file's path backed up; None when no backup was
-        taken.
+        Its drive, erased; None when it stopped with nothing erased, for
+        want of a backup.
 
     Raises:
         BoardBootloaderError: the erase image refused before anything is
@@ -252,10 +272,23 @@ def erase(
     done = _step(told, 'To the bootloader')
     drive, backed_up = bootloader.to_the_bootloader(backend, backup_to, told)
     done(f'in its bootloader at {drive}')
+    if backed_up is None and not without_backup:
+        told(NO_BACKUP_WORDS.format(drive=drive))
+        return None
     done = _step(told, f'Erasing with {erase_image.name}')
     drive = bootloader.copy_erase_image(image, drive)
     done(f'erased, waiting in its bootloader at {drive}')
-    return drive, backed_up
+    return drive
+
+
+def _backup_line(backup_to: Path) -> str:
+    """Whether a backup exists and where, read from the folder itself, so
+    it is true however the command ended."""
+    files = backup_to / 'files'
+    if not files.is_dir():
+        return 'No backup was taken.'
+    count = sum(1 for path in files.rglob('*') if path.is_file())
+    return f'Backup: {backup_to} ({count} files)'
 
 
 def bring_up(
@@ -311,19 +344,36 @@ def bring_up(
     return motors
 
 
-def _run_on_the_board(step: Callable[[], object]) -> None:
-    """Run a bring-up or an erase; a failure is printed and exits 1."""
+def _run_on_the_board[T](step: Callable[[], T]) -> T:
+    """Run a bring-up or an erase, and return what it returns; a failure is
+    printed and exits 1."""
     try:
-        step()
+        return step()
     except (BoardBootloaderError, FirmwareUpdateFailedError, HardwareError, OSError) as e:
         print(f'ERROR: {e}')
         sys.exit(1)
 
 
 def cmd_erase(args):
-    """Back up the motor board, erase it and leave it in its bootloader."""
+    """Back up the motor board, erase it and leave it in its bootloader.
+
+    Exits 1 when it fails or stops with nothing erased; its last line, on
+    every end, says whether a backup exists and where."""
     backup_to = Path(args.output) if args.output else _timestamped('board_backup')
-    _run_on_the_board(lambda: erase(PYSERIAL, Path(args.erase_image), backup_to, print))
+    try:
+        erased = _run_on_the_board(
+            lambda: erase(
+                PYSERIAL,
+                Path(args.erase_image),
+                backup_to,
+                print,
+                without_backup=args.without_backup,
+            )
+        )
+        if erased is None:
+            sys.exit(1)
+    finally:
+        print(_backup_line(backup_to))
 
 
 def cmd_bring_up(args):
@@ -614,6 +664,12 @@ def main():
         help='Recovery only: back up the motor board, erase it and leave it in its bootloader',
     )
     p_erase.add_argument('--erase-image', required=True, help='The erase .uf2')
+    p_erase.add_argument(
+        '--without-backup',
+        action='store_true',
+        help='Erase a board no backup could be taken of (already in its bootloader, or '
+        'no session let in)',
+    )
     p_erase.add_argument(
         '--output', '-o', default=None, help='Backup folder (default: build/board_backup_<time>)'
     )

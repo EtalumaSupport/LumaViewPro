@@ -11,7 +11,6 @@ listing reads; a port that fails at its open is scripted (``scripted://``).
 """
 
 import json
-from collections import namedtuple
 
 import pytest
 import serial
@@ -22,11 +21,15 @@ from _lumascope.drivers.exceptions import BoardBootloaderError
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID, PYSERIAL
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.protocol_scripted import ScriptedBoard
-from tests.uf2_images import RP2350, erase_image, runtime_banner, runtime_image, uf2
+from tests.uf2_images import (
+    RP2350,
+    bootloader_drive,
+    erase_image,
+    runtime_banner,
+    runtime_image,
+    uf2,
+)
 
-_Partition = namedtuple('_Partition', 'device mountpoint fstype opts')
-
-INFO_RP2040 = 'UF2 Bootloader v3.0\nModel: Raspberry Pi RP2\nBoard-ID: RPI-RP2\n'
 INFO_RP2350 = 'UF2 Bootloader v1.0\nModel: Raspberry Pi RP2350\nBoard-ID: RP2350\n'
 
 # A firmware no session enters: it catches the Ctrl-C the entry sends, as
@@ -64,36 +67,6 @@ class _Listed:
 
 
 @pytest.fixture
-def mounts(monkeypatch, tmp_path):
-    """The mounted volumes, as the list of folders this returns; each call
-    to the listing reads it then, so a test changes it as a board would."""
-    listed: list = []
-
-    def disk_partitions(all=False):
-        return [
-            _Partition('disk', str(folder), 'msdos', '')
-            for folder in (f() if callable(f) else f for f in listed)
-            if folder is not None
-        ]
-
-    monkeypatch.setattr(bootloader.psutil, 'disk_partitions', disk_partitions)
-    # Each bound a test waits out to its failure is shortened; BOOTLOADER_S
-    # keeps its own, since every test that reaches it ends with the drive
-    # the board's MicroPython leaves, a process the bound would race.
-    for bound in ('BY_HAND_S', 'LEAVE_S', 'RETURN_S'):
-        monkeypatch.setattr(bootloader, bound, 1.0)
-    monkeypatch.setattr(bootloader, '_POLL_S', 0.01)
-    return listed
-
-
-def _drive(folder, info=INFO_RP2040):
-    folder.mkdir()
-    if info is not None:
-        (folder / 'INFO_UF2.TXT').write_text(info)
-    return folder
-
-
-@pytest.fixture
 def motor_board(file_ports, monkeypatch, tmp_path):
     """A real MicroPython as the motor board, its files in ``board``; its
     bootloader leaves ``bootloader`` beside them."""
@@ -111,19 +84,19 @@ def motor_board(file_ports, monkeypatch, tmp_path):
 def test_a_drive_is_an_rp2040s_bootloader_by_its_board_id_alone(mounts, tmp_path):
     """Neither the label nor another board's bootloader makes a drive the
     RP2040's: only the Board-ID its INFO_UF2.TXT states."""
-    rp2040 = _drive(tmp_path / 'A')
+    rp2040 = bootloader_drive(tmp_path / 'A')
     mounts += [
         rp2040,
-        _drive(tmp_path / 'RPI-RP2', info=None),
-        _drive(tmp_path / 'RP2350', info=INFO_RP2350),
-        _drive(tmp_path / 'Data', info='a text file of no bootloader\n'),
+        bootloader_drive(tmp_path / 'RPI-RP2', info=None),
+        bootloader_drive(tmp_path / 'RP2350', info=INFO_RP2350),
+        bootloader_drive(tmp_path / 'Data', info='a text file of no bootloader\n'),
     ]
 
     assert bootloader.bootloader_drives() == [rp2040]
 
 
 def test_two_bootloader_drives_are_refused_before_anything_is_opened(mounts, file_ports, tmp_path):
-    mounts += [_drive(tmp_path / 'A'), _drive(tmp_path / 'B')]
+    mounts += [bootloader_drive(tmp_path / 'A'), bootloader_drive(tmp_path / 'B')]
     file_ports['held'] = ScriptedBoard()
 
     with pytest.raises(BoardBootloaderError) as told:
@@ -141,7 +114,7 @@ def test_two_bootloader_drives_are_refused_before_anything_is_opened(mounts, fil
 def test_a_board_in_its_bootloader_already_is_taken_with_nothing_opened(
     mounts, file_ports, tmp_path
 ):
-    drive = _drive(tmp_path / 'A')
+    drive = bootloader_drive(tmp_path / 'A')
     mounts.append(drive)
     file_ports['held'] = ScriptedBoard(open_fault=serial.SerialException('would be opened'))
 
@@ -157,7 +130,7 @@ def test_a_board_a_session_enters_is_backed_up_and_then_sent_to_its_bootloader(
 ):
     (motor_board / 'main.py').write_bytes(b'pass\n')
     (motor_board / 'motorconfig.json').write_text(json.dumps({'Axis Present': 'Z'}))
-    drive = _drive(tmp_path / 'A')
+    drive = bootloader_drive(tmp_path / 'A')
     mounts.append(lambda: drive if (tmp_path / 'bootloader').exists() else None)
 
     taken = bootloader.to_the_bootloader(_Listed('mpy://motor'), tmp_path / 'b', print)
@@ -239,7 +212,7 @@ def test_a_board_no_session_enters_is_put_there_by_hand_with_no_backup(
     mounts, motor_board, tmp_path
 ):
     (motor_board / 'main.py').write_bytes(CATCHES_CTRL_C)
-    drive = _drive(tmp_path / 'A')
+    drive = bootloader_drive(tmp_path / 'A')
     said = []
     mounts.append(lambda: drive if any('TP_BOOT' in line for line in said) else None)
 
@@ -320,7 +293,7 @@ def test_an_image_is_judged_from_the_file_alone(tmp_path):
 def test_a_runtime_copied_ends_with_the_boards_port(mounts, file_ports, tmp_path):
     """The bootrom leaves as it takes the image, and the board lists its
     port once MicroPython runs."""
-    drive = _drive(tmp_path / 'A')
+    drive = bootloader_drive(tmp_path / 'A')
     uf2 = _image(tmp_path, 'v1.29.0')
     taken = drive / uf2.path.name
     mounts.append(lambda: None if taken.exists() else drive)
@@ -336,7 +309,7 @@ def test_a_drive_leaving_is_its_mount_leaving_with_no_file_on_it_read(mounts, tm
     """The bootrom leaves as it takes the image, and a drive on its way out
     can still be listed while its files fail to read: the wait for it to
     leave watches the mount alone. The info file here refuses every read."""
-    drive = _drive(tmp_path / 'A')
+    drive = bootloader_drive(tmp_path / 'A')
     uf2 = _image(tmp_path, 'v1.29.0')
     polls = []
 
@@ -358,7 +331,7 @@ def test_a_drive_leaving_is_its_mount_leaving_with_no_file_on_it_read(mounts, tm
 
 
 def test_an_image_the_drive_stays_after_is_not_taken(mounts, tmp_path):
-    drive = _drive(tmp_path / 'A')
+    drive = bootloader_drive(tmp_path / 'A')
     mounts.append(drive)
 
     with pytest.raises(BoardBootloaderError) as told:
@@ -368,7 +341,7 @@ def test_an_image_the_drive_stays_after_is_not_taken(mounts, tmp_path):
 
 
 def test_an_erase_image_whose_drive_never_returns_fails_as_such(mounts, tmp_path):
-    drive = _drive(tmp_path / 'A')
+    drive = bootloader_drive(tmp_path / 'A')
     uf2 = _image(tmp_path)
     mounts.append(lambda: None if (drive / uf2.path.name).exists() else drive)
 

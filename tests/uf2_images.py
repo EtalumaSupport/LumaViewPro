@@ -1,10 +1,13 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """UF2 images a test builds, in the format the RP2040's bootrom takes
 (microsoft/uf2, README, "File format"): a few blocks each, enough for what
-`bootloader.judge_image` reads, a chip's family and a MicroPython banner."""
+`bootloader.judge_image` reads, a chip's family and a MicroPython banner;
+and the drive a bootrom serves, a folder the ``mounts`` fixture lists."""
 
 import pathlib
 import struct
+
+INFO_RP2040 = 'UF2 Bootloader v3.0\nModel: Raspberry Pi RP2\nBoard-ID: RPI-RP2\n'
 
 RP2040 = 0xE48BFF56
 ABSOLUTE = 0xE48BFF57
@@ -51,3 +54,11 @@ def erase_image(path: pathlib.Path) -> pathlib.Path:
 def runtime_image(path: pathlib.Path, tag: str) -> pathlib.Path:
     """A MicroPython runtime for the RP2040 stating ``tag``."""
     return uf2(path, text=runtime_banner(tag))
+
+
+def bootloader_drive(folder: pathlib.Path, info: str | None = INFO_RP2040) -> pathlib.Path:
+    """A bootrom's drive: ``folder``, holding the ``INFO_UF2.TXT`` ``info``."""
+    folder.mkdir()
+    if info is not None:
+        (folder / 'INFO_UF2.TXT').write_text(info)
+    return folder

@@ -1,7 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The firmware tool's bring-up and erase refuse what they cannot finish,
 an image among it, before they touch a board (`tools.firmware_tools.bring_up`,
-`tools.firmware_tools.erase`), its INI push keeps a
+`tools.firmware_tools.erase`), its erase stops with nothing erased when no
+backup could be taken unless told to go on, its INI push keeps a
 backup of what it overwrites (`tools.firmware_tools.cmd_push_ini`), and
 it refuses a board whose firmware reads no INI file, and
 its ``info`` and ``homing-test`` reach the board through the scope a
@@ -22,7 +23,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.stub_builds import stub_package
 from tests.settings_fixtures import complete_settings, installation_of_its_own
-from tests.uf2_images import erase_image, runtime_image
+from tests.uf2_images import bootloader_drive, erase_image, runtime_image
 from tools import firmware_tools
 
 # A motor firmware enough for a file session's ends: it answers INFO.
@@ -104,6 +105,70 @@ def test_erase_given_a_runtime_as_its_erase_image_is_refused_before_any_board_is
     assert told.value.reason == 'not_an_erase_image'
     assert said == []
     assert not (tmp_path / 'b').exists()
+
+
+def _erase(tmp_path, *, without_backup):
+    firmware_tools.cmd_erase(
+        argparse.Namespace(
+            erase_image=str(erase_image(tmp_path / 'nuke.uf2')),
+            output=str(tmp_path / 'b'),
+            without_backup=without_backup,
+        )
+    )
+
+
+def test_erase_of_a_board_no_backup_could_be_taken_of_stops_with_nothing_erased(
+    mounts, tmp_path, capsys
+):
+    # A board already in its bootloader: no session can back it up.
+    drive = bootloader_drive(tmp_path / 'RPI-RP2')
+    mounts.append(drive)
+
+    with pytest.raises(SystemExit) as ended:
+        _erase(tmp_path, without_backup=False)
+
+    assert ended.value.code == 1
+    assert not (drive / 'nuke.uf2').exists()
+    out = capsys.readouterr().out.splitlines()
+    assert any(line.startswith('Nothing was erased') for line in out)
+    assert out[-1] == 'No backup was taken.'
+
+
+def test_erase_without_backup_erases_and_says_none_was_taken(mounts, tmp_path, capsys):
+    drive = bootloader_drive(tmp_path / 'RPI-RP2')
+    gone = []
+
+    def leaves_once_the_image_lands():
+        # The bootrom leaves as it takes the image, and the erased board
+        # comes back as its drive.
+        if (drive / 'nuke.uf2').exists() and not gone:
+            gone.append(True)
+            return None
+        return drive
+
+    mounts.append(leaves_once_the_image_lands)
+
+    _erase(tmp_path, without_backup=True)
+
+    assert gone
+    out = capsys.readouterr().out.splitlines()
+    assert any(line.startswith('  erased, waiting in its bootloader') for line in out)
+    assert out[-1] == 'No backup was taken.'
+
+
+def test_an_erase_that_fails_still_ends_saying_whether_a_backup_exists(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        firmware_tools.cmd_erase(
+            argparse.Namespace(
+                erase_image=str(tmp_path / 'mistyped.uf2'),
+                output=str(tmp_path / 'b'),
+                without_backup=False,
+            )
+        )
+
+    out = capsys.readouterr().out.splitlines()
+    assert out[-2].startswith('ERROR: ')
+    assert out[-1] == 'No backup was taken.'
 
 
 @pytest.fixture
