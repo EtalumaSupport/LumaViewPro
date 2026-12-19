@@ -469,11 +469,7 @@ def _refuse_motor_verb(command: str) -> None:
         or any(v in verb for v in _MOTOR_VERBS_ANYWHERE)
         or ('SPI' in verb and not _SPI_READ.fullmatch(verb))
     ):
-        raise ValueError(
-            f'{command!r} moves, stops or repositions a motor and is not carried by '
-            f'the diagnostics channel: use the motion API (home, move_turret, '
-            f'move_xy, move_z, stop_motion), which keeps the axis and turret record'
-        )
+        raise ArgumentRefusedError('command_moves_a_motor', argument='command', value=command)
 
 
 def _refuse_led_verb(command: str) -> None:
@@ -482,11 +478,7 @@ def _refuse_led_verb(command: str) -> None:
     if verb in _LED_VERBS_WHOLE or (
         any(v in verb for v in _LED_VERBS_ANYWHERE) and not _LED_READ.fullmatch(verb)
     ):
-        raise ValueError(
-            f'{command!r} changes what an LED emits and is not carried by the '
-            f'diagnostics channel: use the illumination API (led_on, led_off, '
-            f'leds_off) or run_led_selftest, which keep the LED record'
-        )
+        raise ArgumentRefusedError('command_changes_an_led', argument='command', value=command)
 
 
 class DiagnosticsAPI:
@@ -1126,11 +1118,13 @@ class DiagnosticsAPI:
                 line is a reply.
 
         Raises:
-            ValueError: A motor command that moves, stops or repositions a
-                motor, which the motion API carries; an LED command that
-                changes what an LED emits, which the illumination API and
-                ``run_led_selftest`` carry; or a target that is neither
-                ``'led'`` nor ``'motor'``. Nothing was sent.
+            ArgumentRefusedError: ``'command_moves_a_motor'``, a motor
+                command that moves, stops or repositions a motor, which the
+                motion API carries; ``'command_changes_an_led'``, an LED
+                command that changes what an LED emits, which the
+                illumination API and ``run_led_selftest`` carry; or
+                ``'not_offered'``, a target that is neither ``'led'`` nor
+                ``'motor'``. Nothing was sent.
             HardwareCommandRefusedError: a run, a diagnostic or a home holds the
                 scope and this call is not made under its taking. Or the
                 board is not there, as every command for it is refused:
@@ -1197,9 +1191,9 @@ class DiagnosticsAPI:
             as it sent it: a firmware ``ERROR:`` line is a reply.
 
         Raises:
-            ValueError: As ``send_diagnostic_command``: a motor command that
-                moves a motor, an LED command that changes what an LED
-                emits, or a target that is neither ``'led'`` nor
+            ArgumentRefusedError: As ``send_diagnostic_command``: a motor
+                command that moves a motor, an LED command that changes what
+                an LED emits, or a target that is neither ``'led'`` nor
                 ``'motor'``. Nothing was sent.
             HardwareCommandRefusedError: as ``send_diagnostic_command``: the
                 scope held by another activity, the board not there, or a
@@ -1655,9 +1649,9 @@ class DiagnosticsAPI:
         a port that is closed.
 
         Raises:
-            ValueError: a motor command that moves a motor, an LED command
-                that changes what an LED emits, or a target that is neither
-                ``'led'`` nor ``'motor'``.
+            ArgumentRefusedError: a motor command that moves a motor, an LED
+                command that changes what an LED emits, or a target that is
+                neither ``'led'`` nor ``'motor'``.
             HardwareCommandRefusedError: the board is not there, or takes
                 no text commands.
         """
@@ -1669,7 +1663,9 @@ class DiagnosticsAPI:
             _refuse_motor_verb(command)
             self._scope.motion.refuse_absent(member)
             return Board.MOTOR, self._text_board(self._scope._motion_driver, member)
-        raise ValueError(f"{member}: unknown target {target!r} (expected 'led' or 'motor')")
+        raise ArgumentRefusedError(
+            'not_offered', argument='target', value=target, offered=('led', 'motor')
+        )
 
     def _led_text_board(self, member: str):
         """The LED board, once a command may be sent to it: connected, and taking text.

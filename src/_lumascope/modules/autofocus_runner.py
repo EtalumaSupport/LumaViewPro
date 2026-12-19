@@ -23,6 +23,7 @@ import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.lumascope_api as lumascope_api
 from _lumascope.modules.activity_claim import activity_taking, current_taking
 from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
     AutofocusAborted,
     AutofocusFailedError,
     AutofocusLedsHeldError,
@@ -33,7 +34,9 @@ from _lumascope.modules.exceptions import (
     CameraSettingFailedError,
     CaptureFailedError,
     FileWriterReplacedError,
+    Holder,
     MoveStoppedError,
+    ProtocolRunRefusedError,
     SessionClosingError,
 )
 from _lumascope.modules.lumascope_api.illumination import (
@@ -161,8 +164,8 @@ def sweep_passes(
     these and the time estimator counts them, so the two cannot disagree.
 
     Raises:
-        ValueError: a number that is not positive, which sweeps no window or
-            never reaches the fine step.
+        ArgumentRefusedError: ``'out_of_range'``, a number that is not
+            positive, which sweeps no window or never reaches the fine step.
     """
     for name, value in (
         ('AF_range', half_range_um),
@@ -170,7 +173,7 @@ def sweep_passes(
         ('AF_min', step_min_um),
     ):
         if value <= 0:
-            raise ValueError(f'{name} must be positive, got {value}')
+            raise ArgumentRefusedError('out_of_range', argument=name, value=value, takes='above 0')
     passes = [SweepPass(half_range_um, step_max_um)]
     step = step_max_um
     while True:
@@ -399,9 +402,9 @@ class AutofocusRunner:
         results_dir: pathlib.Path | None = None,
         camera_gain: float | None = None,
         camera_exposure: float | None = None,
-        abort_event: threading.Event | None = None,
         keep_led_on: bool = False,
         *,
+        abort_event: threading.Event,
         center_um: float,
         from_the_floor: bool,
         stay_put: threading.Event | None = None,
@@ -438,7 +441,7 @@ class AutofocusRunner:
                 a live-view auto-gain arm the sweep scans at the values
                 the lock read from the camera instead of camera_gain /
                 camera_exposure (see _apply_sweep_camera_targets).
-            abort_event: signaled by caller to abort the run. Required.
+            abort_event: signaled by caller to abort the run.
             stay_put: set with an abort that is a person's stop; the sweep
                 then leaves Z where the stop left it.
             led_lease: the LED lease of the run AF executes inside -- AF
@@ -483,24 +486,17 @@ class AutofocusRunner:
             CaptureFailedError, HardwareCommandRefusedError: a capture that
                 got no frame after its retries, or a command the hardware
                 refused, raised as itself.
+            ProtocolRunRefusedError: ``'autofocus_running'``, a sweep already
+                running on this runner.
+            ArgumentRefusedError: ``'missing_key'``, ``results_dir`` or
+                ``write_batch`` not given with ``save_results_to_file``.
 
-            Every failure is reported once (only logged when its run had
-            already ended) and puts the stage back at the pre-AF Z.
+            The two refusals are raised before anything is done and are not
+            reported here: the caller that asked tells them. Every failure is
+            reported once (only logged when its run had already ended) and
+            puts the stage back at the pre-AF Z.
         """
-        if self._af_in_progress.is_set():
-            raise RuntimeError('Autofocus already in progress')
-
-        if abort_event is None:
-            raise ValueError('abort_event is required')
-
-        if save_results_to_file and results_dir is None:
-            raise ValueError('Cannot save autofocus results to file if results_dir is None')
-
-        if save_results_to_file and write_batch is None:
-            raise ValueError(
-                "Cannot save autofocus results without the run's write batch: a save "
-                'that belongs to no run could land after its run said its files were written'
-            )
+        self._refuse_a_sweep_that_cannot_start(save_results_to_file, results_dir, write_batch)
 
         self._reset_state()
         self._abort_event = abort_event
@@ -1371,6 +1367,34 @@ class AutofocusRunner:
         finally:
             fig.clear()
             del fig
+
+    def _refuse_a_sweep_that_cannot_start(
+        self,
+        save_results_to_file: bool,
+        results_dir: pathlib.Path | None,
+        write_batch: 'RunWriteBatch | None',
+    ) -> None:
+        """Raise the refusal of a sweep asked for while one runs, or a save with nowhere to go.
+
+        Raised, never reported: the caller that asked tells it.
+
+        Raises:
+            ProtocolRunRefusedError: ``'autofocus_running'``.
+            ArgumentRefusedError: ``'missing_key'``, naming ``results_dir``
+                or ``write_batch``.
+        """
+        if self._af_in_progress.is_set():
+            raise ProtocolRunRefusedError(
+                'autofocus_running',
+                'An autofocus sweep is already running; wait for it to end.',
+                holder=Holder.AUTOFOCUS,
+            )
+        if save_results_to_file and results_dir is None:
+            raise ArgumentRefusedError('missing_key', argument='results_dir', value=None)
+        # A save that belongs to no run could land after its run said its
+        # files were written.
+        if save_results_to_file and write_batch is None:
+            raise ArgumentRefusedError('missing_key', argument='write_batch', value=None)
 
     def _reset_state(self):
         self._objective = None

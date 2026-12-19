@@ -27,8 +27,8 @@ Public API:
 
 Concurrency contract: one AF at a time. A second run_autofocus()
 invocation while the first is in flight returns a Future that resolves
-immediately to a RuntimeError ("Autofocus already in progress"); the
-in-flight run is not affected.
+immediately to a ProtocolRunRefusedError (``'autofocus_running'``) naming
+the run the sweep in flight is from; the in-flight run is not affected.
 """
 
 import logging
@@ -40,6 +40,7 @@ from typing import Any
 
 from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.modules.activity_claim import RunIdentity, acting, current_taking, the_run_named
+from _lumascope.modules.exceptions import Holder, ProtocolRunRefusedError
 from _lumascope.modules.sequential_io_executor import asked_at, current_ask
 
 logger = logging.getLogger('LVP.modules.autofocus_thread')
@@ -169,9 +170,12 @@ class AutofocusThread:
             in_flight = self._current_sweep
             if in_flight is not None and not in_flight.future.done():
                 future.set_exception(
-                    RuntimeError(
-                        'Autofocus already in progress, dispatched by '
-                        f'{the_run_named(in_flight.run)}'
+                    ProtocolRunRefusedError(
+                        'autofocus_running',
+                        f'An autofocus sweep from {the_run_named(in_flight.run)} is already '
+                        'running; wait for it to end.',
+                        holder=Holder.AUTOFOCUS,
+                        holder_trigger=in_flight.run.started_by,
                     )
                 )
                 return future
@@ -278,11 +282,13 @@ class AutofocusThread:
                 future.set_result(result)
             except LumascopeError as ex:
                 # An outcome: the runner reported it once, where its flight
-                # stopped, and logged it with it.
+                # stopped, and logged it with it; or a refusal at its entry
+                # (a sweep already running, a missing argument), which the
+                # step that asked records with its step.
                 future.set_exception(ex)
             except Exception as ex:
-                # Raised before the sweep began (a run already in progress,
-                # a missing argument), which nothing else logs.
+                # Raised before the sweep began by something no refusal
+                # covers, which nothing else logs.
                 logger.exception(f'autofocus run raised: {type(ex).__name__}: {ex}')
                 future.set_exception(ex)
             finally:

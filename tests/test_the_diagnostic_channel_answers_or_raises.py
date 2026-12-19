@@ -144,5 +144,10 @@ def test_a_register_read_is_refused_a_chip_or_an_address_the_chip_lacks(scope_of
 
 
 def test_an_unknown_target_is_refused_before_anything_is_sent(scope_of):
-    with pytest.raises(ValueError, match="unknown target 'camera'"):
+    with pytest.raises(ArgumentRefusedError) as refused:
         scope_of('LS850').diagnostics.send_diagnostic_command('camera', 'INFO')
+    assert (refused.value.reason, refused.value.argument, refused.value.offered) == (
+        'not_offered',
+        'target',
+        ('led', 'motor'),
+    )

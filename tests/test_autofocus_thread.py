@@ -26,7 +26,11 @@ import pytest
 
 from _lumascope.modules.autofocus_runner import AutofocusRunner
 from _lumascope.modules.autofocus_thread import AutofocusThread
-from _lumascope.modules.exceptions import AutofocusAborted, AutofocusStopped
+from _lumascope.modules.exceptions import (
+    AutofocusAborted,
+    AutofocusStopped,
+    ProtocolRunRefusedError,
+)
 from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
 from _lumascope.modules.run_outcome import EndingLatch
 from tests.af_drives import FOCUS_TARGET_BF_MA, park_z
@@ -170,8 +174,9 @@ class TestRunAutofocus:
             )
             assert afe.entered_run.wait(timeout=1.0)
             second = thread.run_autofocus(run=run_identity(), objective_id='4x')
-            with pytest.raises(RuntimeError, match='already in progress'):
+            with pytest.raises(ProtocolRunRefusedError) as refused:
                 second.result(timeout=1.0)
+            assert refused.value.reason == 'autofocus_running'
             # The rejection names the run that owns the in-flight sweep,
             # not merely that something is in flight.
             assert 'autofocus run' in str(second.exception(timeout=1.0))

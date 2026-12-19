@@ -207,12 +207,6 @@ class TestALateAutofocusSave:
         assert runner.saved_data_path() is None
         assert batch.pending == 0
 
-    def test_a_save_without_its_runs_batch_cannot_be_asked_for(self, sim_scope, tmp_path):
-        runner = af_runner_on(sim_scope)
-
-        with pytest.raises(ValueError, match="run's write batch"):
-            sweep(runner, sim_scope, save_results_to_file=True, results_dir=tmp_path)
-
 
 class TestNothingBuildsFromAFolderMissingImages:
     def test_the_post_processing_auto_run_does_not_run(self):

@@ -2780,7 +2780,8 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             post-processing lane, and a capture never overlaps one.
             ``'autofocus_running'`` -- an autofocus sweep from a run that
             has ended did not stop, and still occupies the autofocus
-            thread. ``'not_connected'`` -- a part the work needs is not
+            thread; also a sweep asked for while another runs, refused by
+            the autofocus thread. ``'not_connected'`` -- a part the work needs is not
             connected, and none reconnects during a session (its cable,
             then a restart); the boards are
             ``unconnected_parts``.
@@ -5420,6 +5421,13 @@ class ArgumentRefusedError(Refusal, ValueError):
             - ``'gain_range_inverted'`` -- auto-gain settings whose
               ``min_gain_db`` is above their ``max_gain_db``; ``value``
               holds the two.
+            - ``'command_moves_a_motor'`` -- a diagnostic command to the
+              motor board that moves, stops or repositions a motor, which
+              the motion API carries so the axis and turret record stays
+              true.
+            - ``'command_changes_an_led'`` -- a diagnostic command to the LED
+              board that changes what an LED emits, which the illumination
+              API carries so the LED record stays true.
         argument: The name of the argument refused.
         value: What was given, as given.
         offered: The values the argument takes, where it takes a list;
@@ -5577,6 +5585,18 @@ class ArgumentRefusedError(Refusal, ValueError):
         'gain_range_inverted': (
             'Auto-Gain Range Inverted',
             '{argument} sets a minimum gain above its maximum: {value!r}.',
+        ),
+        'command_moves_a_motor': (
+            'Command Moves a Motor',
+            '{argument} {value!r} moves, stops or repositions a motor, which the diagnostics '
+            'channel does not carry: use the motion API (home, move_turret, move_xy, move_z, '
+            'stop_motion), which keeps the axis and turret record.',
+        ),
+        'command_changes_an_led': (
+            'Command Changes an LED',
+            '{argument} {value!r} changes what an LED emits, which the diagnostics channel does '
+            'not carry: use the illumination API (led_on, led_off, leds_off) or '
+            'run_led_selftest, which keep the LED record.',
         ),
         'not_read': (
             'Value Not Used',

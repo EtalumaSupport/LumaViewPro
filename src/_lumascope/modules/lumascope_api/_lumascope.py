@@ -1245,8 +1245,10 @@ class Lumascope:
                 ``'missing_key'`` or ``'wrong_kind'``, a ``sim_unit_config``
                 without the ``Microscope``, ``Axis Present`` or ``IniFiles``
                 the simulator boots it by, or marking no axis present;
-                ``'not_offered'``, a register table its ``IniFiles`` names
-                that the simulated firmware does not carry;
+                ``'not_offered'``, a ``sim_tier`` that is not a
+                ``SimulatorTier``, a ``sim_firmware`` or ``sim_led_firmware``
+                that is not a ``SimulatorFirmware``, or a register table its
+                ``IniFiles`` names that the simulated firmware does not carry;
                 ``'not_injectable_on_board'``, ``sim_camera_usb_bindings``
                 or ``sim_classic_running_lumaview_firmware`` for a model
                 not simulated with an FX2.
@@ -1306,14 +1308,19 @@ class Lumascope:
         # model the catalogue does not list refuses before a lane exists.
         if simulate:
             if sim_tier not in SimulatorTier:
-                raise ValueError(f'sim_tier {sim_tier!r} is not one of {", ".join(SimulatorTier)}')
+                raise ArgumentRefusedError(
+                    'not_offered', argument='sim_tier', value=sim_tier, offered=tuple(SimulatorTier)
+                )
             for argument, value in (
                 ('sim_firmware', sim_firmware),
                 ('sim_led_firmware', sim_led_firmware),
             ):
                 if value not in SimulatorFirmware:
-                    raise ValueError(
-                        f'{argument} {value!r} is not one of {", ".join(SimulatorFirmware)}'
+                    raise ArgumentRefusedError(
+                        'not_offered',
+                        argument=argument,
+                        value=value,
+                        offered=tuple(SimulatorFirmware),
                     )
             default_model = self._settings_template['microscope']
             model = sim_model or configured_model or default_model

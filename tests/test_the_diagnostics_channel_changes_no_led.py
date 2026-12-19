@@ -10,6 +10,7 @@ motor target refuses a command that moves a motor; the reads still pass.
 
 import pytest
 
+from _lumascope.modules.exceptions import ArgumentRefusedError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
@@ -69,9 +70,9 @@ def test_every_command_that_changes_an_led_is_refused_unsent(session, sent):
         for send in (diag.send_diagnostic_command, diag.send_diagnostic_command_multiline):
             try:
                 send('led', command)
-            except ValueError as refused:
-                if 'illumination API' not in str(refused):
-                    carried.append((send.__name__, command, str(refused)))
+            except ArgumentRefusedError as refused:
+                if refused.reason != 'command_changes_an_led':
+                    carried.append((send.__name__, command, refused.reason))
             else:
                 carried.append((send.__name__, command, 'sent'))
     assert not carried, carried

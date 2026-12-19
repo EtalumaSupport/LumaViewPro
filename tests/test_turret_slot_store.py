@@ -21,6 +21,7 @@ import time
 import pytest
 
 from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
     HardwareCommandRefusedError,
     MoveNotCompletedError,
     PositionOutOfRangeError,
@@ -180,10 +181,11 @@ class TestNothingElseMovesTheTurret:
     )
     def test_the_diagnostics_channel_refuses_motor_verbs(self, session, command):
         diag = session.scope.diagnostics
-        with pytest.raises(ValueError, match='motion API'):
-            diag.send_diagnostic_command('motor', command)
-        with pytest.raises(ValueError, match='motion API'):
-            diag.send_diagnostic_command_multiline('motor', command)
+        for send in (diag.send_diagnostic_command, diag.send_diagnostic_command_multiline):
+            with pytest.raises(ArgumentRefusedError) as refused:
+                send('motor', command)
+            assert refused.value.reason == 'command_moves_a_motor'
+            assert 'motion API' in str(refused.value)
 
     @pytest.mark.parametrize('command', ['INFO', 'ACTUAL_RT', 'TARGET_RZ', 'SPIZ0x3500000000'])
     def test_the_diagnostics_channel_still_carries_reads(self, session, command):

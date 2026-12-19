@@ -30,7 +30,7 @@ import pytest
 
 import _lumascope.modules.autofocus_functions as autofocus_functions
 from _lumascope.modules.autofocus_runner import AutofocusRunner
-from _lumascope.modules.exceptions import AutofocusAborted
+from _lumascope.modules.exceptions import ArgumentRefusedError, AutofocusAborted
 from _lumascope.modules.protocol_image_writer import RunWriteBatch
 from _lumascope.modules.executor_registry import session_lane_closed
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
@@ -66,6 +66,28 @@ def _scored_then(monkeypatch, then):
         return score(image)
 
     monkeypatch.setattr('_lumascope.modules.autofocus_functions.autofocus_score', scoring)
+
+
+def test_a_save_with_no_folder_or_no_write_batch_is_refused_before_the_sweep(
+    sim_scope, tmp_path, write_batch
+):
+    """A save needs its folder and its run's write batch; without either the
+    sweep is refused naming the one missing, and the stage does not move."""
+    runner = af_runner_on(sim_scope)
+    z_before = sim_scope.motion.get_current_position('Z')
+    refused = {}
+    for missing, given in (
+        ('results_dir', {'write_batch': write_batch}),
+        ('write_batch', {'results_dir': tmp_path}),
+    ):
+        with pytest.raises(ArgumentRefusedError) as raised:
+            sweep(runner, sim_scope, save_results_to_file=True, **given)
+        refused[missing] = (raised.value.reason, raised.value.argument)
+    assert refused == {
+        'results_dir': ('missing_key', 'results_dir'),
+        'write_batch': ('missing_key', 'write_batch'),
+    }
+    assert sim_scope.motion.get_current_position('Z') == z_before
 
 
 class TestSaveLandsOnEveryExitPath:

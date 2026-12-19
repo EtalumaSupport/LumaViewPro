@@ -28,6 +28,8 @@ import pytest
 
 from _lumascope.modules import protocol_time_estimator
 from _lumascope.modules.protocol_time_estimator import ProtocolTimeEstimator
+from _lumascope.modules.autofocus_runner import sweep_passes
+from _lumascope.modules.exceptions import ArgumentRefusedError
 from tests.af_drives import af_runner_on, park_z, sweep
 from tests.ast_seams import REPO_ROOT
 from tests.scope_fakes import bind_settings_like_a_session, build_scope
@@ -192,3 +194,18 @@ def test_a_first_pass_that_is_no_whole_number_of_steps_stays_in_its_window(sim_s
     assert len(first) == 6, first
     assert max(first) <= top, first
     assert focus == pytest.approx(start, abs=1.0)
+
+
+def test_a_window_or_step_that_is_not_positive_is_refused_naming_it():
+    """A sweep with no window, or a step that never reaches the fine step,
+    is refused naming the objective's number, before any pass is made."""
+    refused = {}
+    for numbers, name in (
+        ((0, 10, 1), 'AF_range'),
+        ((50, -1, 1), 'AF_max'),
+        ((50, 10, 0), 'AF_min'),
+    ):
+        with pytest.raises(ArgumentRefusedError) as raised:
+            sweep_passes(*numbers)
+        refused[name] = (raised.value.reason, raised.value.argument)
+    assert refused == {name: ('out_of_range', name) for name in ('AF_range', 'AF_max', 'AF_min')}

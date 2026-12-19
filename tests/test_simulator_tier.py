@@ -28,6 +28,7 @@ from _lumascope.drivers.tmcm6110 import Tmcm6110Board
 from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
 from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
     CatalogNameRefusedError,
     SettingRefusedError,
     SimulatorTierFallbackNotice,
@@ -85,9 +86,21 @@ def test_the_fast_tier_is_the_default_and_the_python_stand_in():
         scope.disconnect()
 
 
-def test_a_tier_that_is_not_one_of_the_three_is_refused():
-    with pytest.raises(ValueError, match='sim_tier'):
-        _scope(sim_tier='fastest', sim_model='LS850T')
+def test_a_tier_or_firmware_the_simulator_lacks_is_refused_naming_its_argument():
+    refused = {}
+    for argument, value in (
+        ('sim_tier', 'fastest'),
+        ('sim_firmware', '9.9'),
+        ('sim_led_firmware', '9.9'),
+    ):
+        with pytest.raises(ArgumentRefusedError) as raised:
+            _scope(sim_model='LS850T', **{argument: value})
+        refused[argument] = (raised.value.reason, raised.value.argument, raised.value.value)
+    assert refused == {
+        'sim_tier': ('not_offered', 'sim_tier', 'fastest'),
+        'sim_firmware': ('not_offered', 'sim_firmware', '9.9'),
+        'sim_led_firmware': ('not_offered', 'sim_led_firmware', '9.9'),
+    }
 
 
 def test_a_model_the_catalogue_lacks_is_refused_not_answered_axis_less():
