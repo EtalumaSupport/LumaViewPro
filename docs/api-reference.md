@@ -4811,7 +4811,7 @@ def build(
 ) -> BuildsResult
 ```
 
-Marks: in-process; enters: `post_processing`.
+Marks: in-process; enters: `post_processing`, `guarded_write`.
 
 Run the chosen builds over `folder` in one call, in the order that
 keeps the data honest: z-project, stitch, composite, video.
@@ -4861,6 +4861,7 @@ out.
 **Outcomes**
 
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`invalid_setting`](#reason-invalid_setting), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`unsupported_source_format`](#reason-unsupported_source_format), [`output_outside_folder`](#reason-output_outside_folder), [`collision`](#reason-collision), [`excluded_inputs`](#reason-excluded_inputs), [`manifest_unreadable`](#reason-manifest_unreadable)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 - [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
 - [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
@@ -4883,7 +4884,7 @@ def start_build(
 ) -> Operation[BuildsResult]
 ```
 
-Marks: in-process arguments: `on_progress`; enters: `post_processing`.  
+Marks: in-process arguments: `on_progress`; enters: `post_processing`, `guarded_write`.  
 Route: `POST /api/v1/post_processing/start_build`.
 
 Start `build` without waiting for it; returns its `Operation`.
@@ -4893,7 +4894,8 @@ post-processing lane; the operation is done with what `build` would
 have returned or raised. A build has no stop: once started it runs to
 its end. The admission's refusals (`'scope_held'`,
 `'files_writing'` and the rest) are judged on the lane, so the
-operation raises them, never the call.
+operation raises them, never the call. A control session another
+client holds refuses the call itself, before anything is queued.
 
 **Args**
 
@@ -4916,7 +4918,7 @@ operation raises them, never the call.
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
+- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`invalid_setting`](#reason-invalid_setting), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`unsupported_source_format`](#reason-unsupported_source_format), [`output_outside_folder`](#reason-output_outside_folder), [`collision`](#reason-collision), [`excluded_inputs`](#reason-excluded_inputs), [`manifest_unreadable`](#reason-manifest_unreadable); [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
 - 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete); [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -4988,7 +4990,7 @@ def count_cells(
 ) -> CellCountResult
 ```
 
-Marks: in-process; enters: `post_processing`.
+Marks: in-process; enters: `post_processing`, `guarded_write`.
 
 Count the cells in the images directly in `folder` by `method`,
 writing `results.csv` into the folder and `method` beside it as
@@ -5024,6 +5026,7 @@ The results table, the method file, how many images were counted, each image lef
 **Outcomes**
 
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`method_invalid`](#reason-method_invalid), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
 - [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
@@ -5045,7 +5048,7 @@ def start_count_cells(
 ) -> Operation[CellCountResult]
 ```
 
-Marks: in-process arguments: `on_progress`; enters: `post_processing`.  
+Marks: in-process arguments: `on_progress`; enters: `post_processing`, `guarded_write`.  
 Route: `POST /api/v1/post_processing/start_count_cells`.
 
 Start `count_cells` without waiting for it; returns its `Operation`.
@@ -5055,7 +5058,8 @@ operation is done with what `count_cells` would have returned or
 raised. A count has no stop: once started it runs to its end. The
 admission's refusals (`'scope_held'`, `'files_writing'` and the
 rest) are judged on the lane, so the operation raises them, never the
-call.
+call. A control session another client holds refuses the call
+itself, before anything is queued.
 
 **Args**
 
@@ -5077,7 +5081,7 @@ call.
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
+- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
 - 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete); [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -5159,7 +5163,7 @@ def enhance(
 ) -> EnhanceResult
 ```
 
-Marks: in-process; enters: `post_processing`.
+Marks: in-process; enters: `post_processing`, `guarded_write`.
 
 Quick Enhance `target` -- one image, or every image in a folder --
 each to its own derived file beside its source.
@@ -5191,6 +5195,7 @@ Each derived file, the folder they are in, and the outcome in words.
 **Outcomes**
 
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`image_unreadable`](#reason-image_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 - [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found)
 - [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
@@ -5209,7 +5214,7 @@ def start_enhance(
 ) -> Operation[EnhanceResult]
 ```
 
-Marks: in-process arguments: `on_progress`, `on_derived_image`; enters: `post_processing`.  
+Marks: in-process arguments: `on_progress`, `on_derived_image`; enters: `post_processing`, `guarded_write`.  
 Route: `POST /api/v1/post_processing/start_enhance`.
 
 Start `enhance` without waiting for it; returns its `Operation`.
@@ -5219,7 +5224,8 @@ the post-processing lane; the operation is done with what `enhance`
 would have returned or raised. An enhance has no stop: once started
 it runs to its end. The admission's refusals (`'scope_held'`,
 `'files_writing'` and the rest) are judged on the lane, so the
-operation raises them, never the call.
+operation raises them, never the call. A control session another
+client holds refuses the call itself, before anything is queued.
 
 **Args**
 
@@ -5238,7 +5244,7 @@ operation raises them, never the call.
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
+- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`image_unreadable`](#reason-image_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
 - 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -5284,7 +5290,7 @@ def graph(
 ) -> GraphResult
 ```
 
-Marks: enters: `post_processing`.  
+Marks: enters: `post_processing`, `guarded_write`.  
 Route: `POST /api/v1/post_processing/graph`.
 
 Save the graph of column `y` against column `x` of the cell-count
@@ -5314,9 +5320,10 @@ The PNG written and the outcome in words.
 
 **Outcomes by REST status**
 
-- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
+- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`graph_incomplete`](#reason-graph_incomplete), [`results_unreadable`](#reason-results_unreadable), [`axis_not_plottable`](#reason-axis_not_plottable), [`fit_impossible`](#reason-fit_impossible); [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered)
 - 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.graph_options"></a>
 ### `PostProcessingAPI.graph_options`
@@ -5469,6 +5476,7 @@ lane.
 def save_cell_count_method(self, method: CellCountMethod, file_path: FilePath) -> None
 ```
 
+Marks: enters: `guarded_write`.  
 Route: `POST /api/v1/post_processing/save_cell_count_method`.
 
 Write `method` to `file_path` as a cell-count method file, which
@@ -5491,8 +5499,10 @@ was.
 
 **Outcomes by REST status**
 
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`PathRefusedError`](#PathRefusedError): [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid)
 - 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.with_pixels_per_um"></a>
 ### `PostProcessingAPI.with_pixels_per_um`

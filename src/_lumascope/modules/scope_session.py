@@ -988,6 +988,7 @@ class ScopeSession:
                 before
             ),
             on_saved=self._saved,
+            claim=lambda: self._activity_claim,
         )
         # Run-state listeners: zero-argument callables notified on every
         # run-state transition edge (claim grant/release, a run's return

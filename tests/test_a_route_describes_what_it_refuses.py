@@ -163,12 +163,14 @@ def test_a_protocol_is_sized_over_the_wire_through_the_session_alone(described):
     assert protocol_routes.isdisjoint(described['paths'])
 
 
-def test_a_build_on_the_post_processing_lane_names_no_door(described):
-    """The post-processing lane asks no claim, so a build is open to anyone, held session or not."""
+def test_a_build_names_the_held_session_and_no_lane_door(described):
+    """A build writes a caller's files, so a session another client holds refuses it at
+    its entry; the post-processing lane asks no claim, so no lane's refusal is named."""
     refusals = _refusals(described, '/api/v1/post_processing/start_build')
 
-    named = {cls for classes in refusals.values() for cls in classes}
-    assert named.isdisjoint({'ControlSessionRefusedError', 'HardwareCommandRefusedError'}), named
+    named = {cls: reasons for classes in refusals.values() for cls, reasons in classes.items()}
+    assert named['ControlSessionRefusedError'] == ['control_session_held'], named
+    assert 'HardwareCommandRefusedError' not in named, named
 
 
 def test_the_ranges_stay_for_what_no_section_declares(described):

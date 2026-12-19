@@ -765,6 +765,14 @@ class SequentialIOExecutor:
         """
         return self._worker_thread is not None and self._worker_thread.is_alive()
 
+    def on_its_worker(self) -> bool:
+        """Whether this thread is this lane's worker, where a blocking call runs inline.
+
+        Work asked from a task the lane is running is part of that task: it
+        runs inline, never queued behind the task it is part of.
+        """
+        return getattr(_lane_worker, 'executor', None) is self
+
     @running_task.setter
     def running_task(self, value):
         with self._running_task_lock:
@@ -1010,8 +1018,7 @@ class SequentialIOExecutor:
         self, task: IOTask, member: str, timeout_s: float | None, override: object | None
     ) -> object:
         """``call``'s and ``call_overriding``'s one body: submit, or run inline, and wait."""
-        worker = getattr(_lane_worker, 'executor', None)
-        if worker is self:
+        if self.on_its_worker():
             self._stamp(task, override)
             refusal, counted = self._admit(task)
             if refusal is not None:

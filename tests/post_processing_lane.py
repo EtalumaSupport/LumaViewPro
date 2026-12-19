@@ -33,6 +33,7 @@ def a_post_processing_api() -> Iterator[PostProcessingAPI]:
             channel_colors=release_colors,
             scope_holder=lambda: None,
             files_still_writing=lambda before: None,
+            claim=lambda: None,
         )
     finally:
         lane.shutdown()
