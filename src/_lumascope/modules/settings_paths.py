@@ -502,7 +502,7 @@ def _refuse_outside(
     if whole:
         _refuse_unless_int(path, value, (low, high))
     if count:
-        _refuse_non_count(path, value)
+        _refuse_unless_int(path, value, (low, high), whole_by=is_count)
     if low_open:
         if not low < value <= high:
             takes = f'above {low} and at most {high}'
@@ -530,10 +530,17 @@ refuse_outside_target_fraction: typing.Final = functools.partial(
 )
 
 
-def _refuse_unless_int(path: str, value: float, limits: tuple[float, float]) -> None:
+def _refuse_unless_int(
+    path: str,
+    value: float,
+    limits: tuple[float, float],
+    *,
+    whole_by: typing.Callable[[object], bool] = is_integer_number,
+) -> None:
     # A number with a fraction is the wrong kind of number, whatever its
-    # value: told so, with the range a whole number must then be in.
-    if not is_integer_number(value):
+    # value: told so, with the range a whole number must then be in. A count
+    # is whole by value (``is_count``), a ``2.0`` from JSON taken.
+    if not whole_by(value):
         low, high = limits
         takes = f'a whole number between {low} and {high}'
         raise SettingRefusedError(

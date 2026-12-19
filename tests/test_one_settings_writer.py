@@ -315,6 +315,17 @@ def test_a_fraction_where_a_whole_number_is_held_says_the_range_it_must_be_in(se
     assert refused.value.takes == f'a whole number between {low} and {high}'
 
 
+def test_a_count_below_its_range_is_refused_naming_the_range():
+    # A count is judged whole first, then by its range, whose ends the
+    # refusal names: a pulse count of 0 is below 1 to 300, not merely
+    # below 1. Read as a protocol step's values are; no member writes it.
+    low, high = settings_paths.STIM_PULSE_COUNT_RANGE
+    (below,) = settings_paths.refused_channel_values(LED0, {'stim_pulse_count': low - 1})
+    assert (below.reason, below.limits) == ('out_of_range', Limits(low, high))
+    (fraction,) = settings_paths.refused_channel_values(LED0, {'stim_pulse_count': 1.5})
+    assert (fraction.reason, fraction.limits) == ('wrong_kind', Limits(low, high))
+
+
 def test_a_log_level_is_taken_in_any_case(session):
     session.set_setting('logging.default.level', 'debug')
     assert session.setting('logging.default.level') == 'debug'
