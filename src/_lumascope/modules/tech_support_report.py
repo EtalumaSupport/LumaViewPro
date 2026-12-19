@@ -14,10 +14,8 @@ folder, the data and the logs from its installation (``scope.installation_path``
 the logs from this process's own log folder too. A script's session may run
 on an installation that is not the process's.
 
-Config file retrieval:
-  - Uses MicroPython raw REPL to read files directly from the RP2040
-    filesystem (similar to Thonny). No custom firmware command needed.
-    Temporarily interrupts firmware, reads files, then soft-resets.
+A board's config files are not collected: the report says so for each
+board, in ``firmware_configs/<board>_config.txt``.
 """
 
 import contextlib
@@ -104,6 +102,11 @@ RECENT_VIDEO_RECEIPT_COUNT = 20
 # What a section holds in place of what it collects when the live folder is
 # not there to read.
 LIVE_FOLDER_NOT_READ = 'LIVE_FOLDER_NOT_READ.txt'
+
+# A board's config file in the report, for a board that has files.
+_CONFIG_FILES_NOT_COLLECTED = (
+    "Config files: not read. This release of LumaViewPro does not collect a board's config files.\n"
+)
 
 LOG_DELIMITER = (
     '\n'
@@ -1251,16 +1254,6 @@ class FirmwareDiagnostics:
             return _unread_text(unread)
         return self._cmd(self.led_board, 'I2CSCAN')
 
-    def read_config_files(self, board: object, label: str = '') -> dict[str, bytes] | None:
-        """A board's config files as {filename: bytes}; None when they were
-        not read, which is every board today.
-
-        A board's files are read through a file session on its port
-        (`board_files`), which opens the port itself and restarts the
-        firmware; no driver a scope holds has a way to its files.
-        """
-        return None
-
     # -- New hardware diagnostics --
 
     def measure_serial_latency(
@@ -1717,69 +1710,28 @@ class TechSupportReport:
         return sn
 
     def _step_configbackup(self, tmp):
-        """Retrieve config files from BOTH boards via raw REPL."""
+        """Say, for each board, why its config files are not in the report.
+
+        A board's files are read through a file session on its port
+        (`board_files`), which opens the port itself and restarts the
+        firmware; no driver a scope holds has a way to its files, so this
+        release reads none and says so, rather than naming a cause that
+        did not happen.
+        """
         d = tmp / 'firmware_configs'
         d.mkdir()
 
-        # A board that cannot carry the question says so, as the report's
-        # other LED files do: an FX2 scope's LED peripheral has no REPL, and
-        # a read attempted there fails as if the board were stuck.
-        boards = []
+        # A board that has no files to read says so, as the report's other
+        # LED files do: an FX2 scope's LED peripheral has no filesystem.
         unread_led = self.diag._unread_led(needs_v2=False)
         if unread_led is not None and 'not_applicable' in unread_led:
             (d / 'led_config.txt').write_text(f'{unread_led["not_applicable"]}.\n')
         else:
-            boards.append((self.diag.led_board, 'led'))
+            (d / 'led_config.txt').write_text(_CONFIG_FILES_NOT_COLLECTED)
         if self._no_motor_board_on_this_model():
             (d / 'motor_config.txt').write_text(f'{MotorBoardPresence.NOT_ON_THIS_MODEL.value}.\n')
         else:
-            boards.append((self.diag.motor_board, 'motor'))
-
-        for board, label in boards:
-            files = self.diag.read_config_files(board, label)
-            if files is None:
-                with open(d / f'{label}_config_UNAVAILABLE.txt', 'w', encoding='utf-8') as f:
-                    f.write(
-                        f'Could not read config files from {label} board.\n'
-                        f'Board may not be connected or raw REPL entry failed.\n'
-                    )
-                    if label == 'led':
-                        f.write(
-                            'Note: LED board raw REPL may require a power cycle '
-                            'before config files can be read (SPI state issue).\n'
-                        )
-                continue
-
-            board_dir = d / label
-            board_dir.mkdir()
-            for filename, content in files.items():
-                # Sanitize filename (strip path components to prevent traversal)
-                safe_name = pathlib.Path(filename).name
-                if safe_name.lower() in ('main.py', 'boot.py'):
-                    continue
-                filepath = board_dir / safe_name
-                with open(filepath, 'wb') as f:
-                    f.write(content)
-                logger.info(f'  Saved {label}/{safe_name} ({len(content)} bytes)')
-
-                # Validate motorconfig.json
-                if safe_name.lower() == 'motorconfig.json':
-                    validation = validate_motorconfig(content)
-                    with open(
-                        d / f'{label}_motorconfig_validation.txt', 'w', encoding='utf-8'
-                    ) as f:
-                        f.write(f'Motorconfig Validation ({label}/{safe_name})\n')
-                        f.write(f'Valid: {validation["valid"]}\n\n')
-                        if validation['errors']:
-                            f.write('ERRORS:\n')
-                            for e in validation['errors']:
-                                f.write(f'  !! {e}\n')
-                        if validation['warnings']:
-                            f.write('WARNINGS:\n')
-                            for w in validation['warnings']:
-                                f.write(f'  -- {w}\n')
-                        if not validation['errors'] and not validation['warnings']:
-                            f.write('All checks passed.\n')
+            (d / 'motor_config.txt').write_text(_CONFIG_FILES_NOT_COLLECTED)
 
     def _run_scope_steps(self, tmp, cb, *, include_bw):
         """Steps 1-9: every step that talks to the scope. Returns the serial number.
@@ -1816,8 +1768,8 @@ class TechSupportReport:
             cb(1, 'Querying firmware...')
             sn = self._step_firmware_info(tmp, skip)
 
-            # 2. Config files from both boards via raw REPL  (5-10%)
-            cb(6, 'Backing up firmware config files...')
+            # 2. Why each board's config files are not collected  (5-10%)
+            cb(6, 'Noting firmware config files...')
             self._run_or_record_skipped(
                 skip,
                 lambda: self._step_configbackup(tmp),

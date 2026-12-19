@@ -107,6 +107,20 @@ def test_an_fx2_led_boards_config_is_not_read_over_a_repl_it_does_not_have(
         monkeypatch.undo()
 
 
+def test_a_serial_boards_config_files_are_said_not_collected_not_blamed_on_the_board(
+    session, tmp_path
+):
+    # No read is attempted, so the report names no cause: the board was not
+    # disconnected, its REPL was not refused, and no power cycle will help.
+    TechSupportReport(session)._step_configbackup(tmp_path)
+
+    configs = tmp_path / 'firmware_configs'
+    assert sorted(p.name for p in configs.iterdir()) == ['led_config.txt', 'motor_config.txt']
+    for name in ('led_config.txt', 'motor_config.txt'):
+        text = (configs / name).read_text()
+        assert 'This release of LumaViewPro does not collect' in text, (name, text)
+
+
 def test_every_channel_read_and_dark_is_a_pass(session, tmp_path):
     TechSupportReport(session)._step_led_checks(tmp_path)
     text = (tmp_path / 'hardware_checks' / 'led_leakage.txt').read_text()
