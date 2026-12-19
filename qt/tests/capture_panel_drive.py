@@ -382,10 +382,10 @@ def main() -> None:
         refused_before = len(report['outcomes'])
         panel._composite.click()
         pump_until(
-            lambda: len(report['outcomes']) > refused_before and not panel._composite_pending, 30
+            lambda: len(report['outcomes']) > refused_before and panel._composite.isEnabled(), 30
         )
         report['composite_refusal'] = report['outcomes'][refused_before:]
-        report['composite_run_after_refusal'] = panel._composite_run is not None
+        report['composite_run_after_refusal'] = panel._composite_runs.run is not None
 
         # With two channels set to acquire: the run, its frames held briefly, its merge held.
         from _lumascope.modules.acquire_mode import AcquireMode
@@ -397,7 +397,7 @@ def main() -> None:
         panel._composite.click()
         report['composite_live'] = pump_until(panel._composite.isChecked, 30)
         report['composite_settled'] = pump_until(
-            lambda: panel._composite_run is not None and panel._composite_run.done(), 240
+            lambda: panel._composite_runs.run is not None and panel._composite_runs.run.done(), 240
         )
         # The merge is held once the done-callback has read it.
         pump_until(lambda: any(h['channel'] is None for h in live_view.held[held_before:]), 10)
@@ -405,7 +405,7 @@ def main() -> None:
         pump_until(lambda: False, 1.5)
         report['composite_checked_after'] = panel._composite.isChecked()
         report['composite_outcome'] = (
-            repr(panel._composite_run.result()) if report['composite_settled'] else None
+            repr(panel._composite_runs.run.result()) if report['composite_settled'] else None
         )
         report['composite_held'] = live_view.held[held_before:]
         report['composite_files'] = saved('Composites/**/*.tif*')

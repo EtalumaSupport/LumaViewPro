@@ -2,14 +2,12 @@
 """The protocol panel's three runs: Run One Scan, Run Full Protocol, Autofocus All Steps.
 
 Each button starts its run through the runner member a script or REST
-calls (``ScopeSession.protocol_runner``), or stops the run it started.
-Whether a press means Stop is the engine's answer -- is the run this button
-started still live (``Operation.progress()``) -- and every refusal is the
-engine's ``prepare()``, raised and reported by the executor; the buttons
-only show what the engine reports. Four looks, each read from the API at
-each draw: running, stopping, writing the finished run's files, idle. A
-full protocol's scans left and the time to its next scan are a status line
-under its button while it runs.
+calls (``ScopeSession.protocol_runner``), or stops the run it started, as
+every run button does (``RunButton``); every refusal is the engine's
+``prepare()``, raised and reported by the executor. Four looks, each read
+from the API at each draw: running, stopping, writing the finished run's
+files, idle. A full protocol's scans left and the time to its next scan
+are a status line under its button while it runs.
 
 A run's events (``RunEvents``) draw it here: each step it reaches moves the
 panel's step pointer, and each frame it captures is held on the live view
@@ -34,11 +32,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from _lumascope.lib.build_files import build_file
-from _lumascope.modules import gui_logger, gui_request, wall_time
+from _lumascope.modules import gui_logger, wall_time
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.timedelta_formatter import strfdelta
 from qt.panels.held_frames import hold_brief
 from qt.panels.rows import heading, narrow
+from qt.panels.run_button import Press, RunButton
 from qt.style import kivy_padded
 
 if TYPE_CHECKING:
@@ -55,7 +54,7 @@ _TICK_S = 0.5
 
 
 @dataclasses.dataclass(frozen=True)
-class _RunButton:
+class _RunLook:
     trigger: str
     label: str  # the executor's task label and the outcome's category
     log_start: str  # the protocol_action for a start
@@ -68,7 +67,7 @@ class _RunButton:
 
 # In Kivy's footer order, top to bottom; the Execute Protocol heading goes above Run One Scan.
 _BUTTONS = (
-    _RunButton(
+    _RunLook(
         'autofocus_scan',
         'PROTOCOL_AF_SCAN',
         'AF_SCAN',
@@ -78,7 +77,7 @@ _BUTTONS = (
         'Perform autofocus on all Steps\nand save focus for each Step\nno images are saved ',
         False,
     ),
-    _RunButton(
+    _RunLook(
         'scan',
         'PROTOCOL_SCAN',
         'SCAN',
@@ -88,7 +87,7 @@ _BUTTONS = (
         'Acquire one Interval of data',
         True,
     ),
-    _RunButton(
+    _RunLook(
         'protocol',
         'PROTOCOL_RUN',
         'RUN',
@@ -129,7 +128,7 @@ def _protocol_status_text(run: Operation | None) -> tuple[str, str]:
     return ', '.join(parts), stage
 
 
-def _running_text(run: Operation | None, look: _RunButton) -> str | None:
+def _running_text(run: Operation | None, look: _RunLook) -> str | None:
     """What a button says while its run is live; None when it is not."""
     progress = None if run is None else run.progress()
     if progress is None or not progress.is_live:
@@ -146,22 +145,16 @@ class ProtocolRuns(QWidget):
         super().__init__(panel)
         self._panel = panel
         self.session = panel.session
-        # The handle each button's last start returned: what its Stop names.
-        self._started: dict[str, Operation] = {}
-        # The buttons whose own request is on its way to the engine; each is
-        # disabled until that request's redraw, so a second press cannot race
-        # the first to the pool.
-        self._pending: set[str] = set()
         self._tick = None
         self._closed = False
 
         column = kivy_padded(QVBoxLayout(self))
         self._buttons: dict[str, QPushButton] = {}
+        self._runs: dict[str, RunButton] = {}
         for look in _BUTTONS:
             if look.trigger == 'scan':
                 column.addWidget(heading('Execute Protocol'))
             button = QPushButton(look.idle_text)
-            button.setCheckable(True)
             button.setToolTip(look.tooltip)
             button.setFixedHeight(30)
             if look.abort_background:
@@ -171,6 +164,14 @@ class ProtocolRuns(QWidget):
                 )
             button.clicked.connect(lambda _checked=False, look=look: self._pressed(look))
             self._buttons[look.trigger] = button
+            self._runs[look.trigger] = RunButton(
+                button,
+                self.session,
+                label=look.label,
+                starter=look.idle_text,
+                display=f'RUN_BUTTON_{look.trigger.upper()}',
+                redraw=self.redraw,
+            )
             column.addWidget(narrow(button))
         # Under Run Full Protocol, shown only while it says something.
         self.protocol_status = QLabel()
@@ -181,18 +182,18 @@ class ProtocolRuns(QWidget):
 
     # ---- presses ----
 
-    def _pressed(self, look: _RunButton) -> None:
-        run = self._started.get(look.trigger)
-        progress = None if run is None else run.progress()
-        if progress is not None and progress.is_live:
-            gui_logger.protocol_action(look.log_stop)
-            self._submit(look, run.stop, ahead_of_queue=True)
-            return
-        if gui_request.start_pressed_off_a_refused_edit(look.idle_text, self.redraw):
-            gui_logger.protocol_action(look.log_start, 'not started: the press left a refused edit')
-            return
-        gui_logger.protocol_action(look.log_start, '')
-        self._submit(look, self._start_call(look))
+    def _pressed(self, look: _RunLook) -> None:
+        def record(did: Press) -> None:
+            if did == 'stop':
+                gui_logger.protocol_action(look.log_stop)
+            elif did == 'refused':
+                gui_logger.protocol_action(
+                    look.log_start, 'not started: the press left a refused edit'
+                )
+            else:
+                gui_logger.protocol_action(look.log_start, '')
+
+        self._runs[look.trigger].press(lambda: self._start_call(look), record)
 
     def press(self, trigger: str) -> None:
         """Press the button of ``trigger`` (``'scan'``, ``'protocol'``, ``'autofocus_scan'``), as a click does."""
@@ -202,24 +203,11 @@ class ProtocolRuns(QWidget):
         """Take the button of ``trigger`` off the panel: a run the scope's hardware cannot offer."""
         self._buttons[trigger].parentWidget().hide()
 
-    def _submit(
-        self, look: _RunButton, call: Callable[[], object], *, ahead_of_queue: bool = False
-    ) -> None:
-        self._pending.add(look.trigger)
-        self.redraw()
-        gui_request.submit_reported(
-            call,
-            lambda: self._done(look.trigger),
-            look.label,
-            lane=self.session.executor_bundle.worker_pool,
-            ahead_of_queue=ahead_of_queue,
-        )
+    def run(self, trigger: str) -> Operation | None:
+        """The run the button of ``trigger`` last started; None before one."""
+        return self._runs[trigger].run
 
-    def _done(self, trigger: str) -> None:
-        self._pending.discard(trigger)
-        self.redraw()
-
-    def _start_call(self, look: _RunButton) -> Callable[[], None]:
+    def _start_call(self, look: _RunLook) -> Callable[[], Operation]:
         """Read the run's inputs on the UI thread; return the call the worker runs to start it."""
         panel = self._panel
         runner = self.session.protocol_runner
@@ -229,10 +217,7 @@ class ProtocolRuns(QWidget):
             protocol = panel.protocol
             events = self._events(trigger, protocol)
 
-            def _start_autofocus() -> None:
-                self._started[trigger] = runner.start_autofocus_all_steps(protocol, events=events)
-
-            return _start_autofocus
+            return lambda: runner.start_autofocus_all_steps(protocol, events=events)
 
         # The run's own copy, taken at the press: the run starts on a worker,
         # so it runs what was shown when pressed; the panel's protocol is the
@@ -242,14 +227,7 @@ class ProtocolRuns(QWidget):
         start = runner.start_single_scan if trigger == 'scan' else runner.start_protocol
         enable_image_saving = not panel.saving_disabled
 
-        def _start_run() -> None:
-            self._started[trigger] = start(
-                protocol,
-                enable_image_saving=enable_image_saving,
-                events=events,
-            )
-
-        return _start_run
+        return lambda: start(protocol, enable_image_saving=enable_image_saving, events=events)
 
     # ---- the run's events ----
 
@@ -287,15 +265,12 @@ class ProtocolRuns(QWidget):
         """Show each run as the engine reports it; keep the tick going while one is live or draining."""
         if self._closed:
             return
-        session = self.session
         any_live = False
         draining = False
         for look in _BUTTONS:
-            button = self._buttons[look.trigger]
-            run = self._started.get(look.trigger)
-            held = session.held_by_other(run)
-            running = _running_text(run, look)
-            progress = None if run is None else run.progress()
+            run_button = self._runs[look.trigger]
+            running = _running_text(run_button.run, look)
+            progress = run_button.progress
             if running is not None:
                 any_live = True
                 text = running
@@ -314,16 +289,8 @@ class ProtocolRuns(QWidget):
             else:
                 text = look.idle_text
                 stage = text
-            button.setChecked(running is not None)
-            if button.text() != text:
-                button.setText(text)
-            gui_logger.display(
-                f'RUN_BUTTON_{look.trigger.upper()}',
-                f'{text} held={held}',
-                stage=f'{stage} held={held}',
-            )
-            button.setEnabled(not held and look.trigger not in self._pending)
-        status, stage = _protocol_status_text(self._started.get('protocol'))
+            run_button.draw(text, stage=stage)
+        status, stage = _protocol_status_text(self.run('protocol'))
         if self.protocol_status.text() != status:
             self.protocol_status.setText(status)
             self.protocol_status.setVisible(bool(status))

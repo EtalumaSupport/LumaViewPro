@@ -12,13 +12,14 @@ under ``<NAME>_APPLIED``, as Kivy's ``set_steps``. A stack whose extent is
 (``zstack_slice_count``), from the stored values. A pick of the stored reference writes nothing.
 
 Acquire starts ``ProtocolRunner.start_zstack`` on the shown channel, around
-the stage's position, or stops the run it started; whether a press means
-Stop is the engine's answer, as for the protocol's runs. Its frames are held
-on the live view as every run's are.
+the stage's position, or stops the run it started, as every run button
+does (``RunButton``). Its frames are held on the live view as every run's
+are.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QLocale, Qt
@@ -40,11 +41,13 @@ from _lumascope.modules.zstack_config import ZStackReference
 from qt.commit_box import CommitBox
 from qt.panels.held_frames import hold_brief
 from qt.panels.rows import heading, narrow
+from qt.panels.run_button import RunButton
 from qt.style import kivy_padded
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged
     from _lumascope.modules.operation import Operation
+    from _lumascope.modules.sequenced_capture_runner import RunProgress
     from qt.panels import PanelContext
 
 # The reference picker's words, in its order: where the stage's Z sits in the stack.
@@ -62,8 +65,6 @@ class ZStack(QWidget):
         super().__init__()
         self._context = context
         self.session = context.session
-        self._run: Operation | None = None
-        self._pending = False
         self._closed = False
 
         column = kivy_padded(QVBoxLayout(self))
@@ -95,9 +96,16 @@ class ZStack(QWidget):
         self.reference.activated.connect(self._reference_chosen)
         column.addWidget(self.reference)
         self.acquire = QPushButton('Acquire')
-        self.acquire.setCheckable(True)
         self.acquire.setToolTip('Acquire Z-stack')
         self.acquire.setFixedHeight(30)
+        self._run = RunButton(
+            self.acquire,
+            self.session,
+            label='ZSTACK',
+            starter='ZStack',
+            display='ZSTACK_BUTTON',
+            redraw=self.redraw,
+        )
         self.acquire.clicked.connect(self._acquire_pressed)
         column.addWidget(narrow(self.acquire))
 
@@ -147,45 +155,22 @@ class ZStack(QWidget):
     # ---- the run ----
 
     def _acquire_pressed(self) -> None:
-        gui_logger.button('ZSTACK')
-        run = self._run
-        progress = None if run is None else run.progress()
-        self._pending = True
-        self.redraw()
-        if progress is not None and progress.is_live:
-            gui_request.submit_reported(
-                run.stop,
-                self._request_done,
-                'ZSTACK',
-                lane=self.session.executor_bundle.worker_pool,
-                ahead_of_queue=True,
+        def prepare() -> Callable[[], Operation]:
+            runner = self.session.protocol_runner
+            channel = self.session.shown_channel.channel
+            # The protocol section's engineering switch, as Kivy's z-stack reads it.
+            enable_image_saving = not self._context.protocol_editor().saving_disabled
+            events = RunEvents(
+                frame_captured=hold_brief(self._context.live_view),
+                step_started=lambda _started: self.redraw(),
+                run_ended=lambda _ended: self.redraw(),
+                on_ui_thread=True,
             )
-            return
-        if gui_request.start_pressed_off_a_refused_edit('ZStack', self._request_done):
-            return
-        runner = self.session.protocol_runner
-        channel = self.session.shown_channel.channel
-        # The protocol section's engineering switch, as Kivy's z-stack reads it.
-        enable_image_saving = not self._context.protocol_editor().saving_disabled
-        events = RunEvents(
-            frame_captured=hold_brief(self._context.live_view),
-            step_started=lambda _started: self.redraw(),
-            run_ended=lambda _ended: self.redraw(),
-            on_ui_thread=True,
-        )
-
-        def _start() -> None:
-            self._run = runner.start_zstack(
+            return lambda: runner.start_zstack(
                 channel=channel, events=events, enable_image_saving=enable_image_saving
             )
 
-        gui_request.submit_reported(
-            _start, self._request_done, 'ZSTACK', lane=self.session.executor_bundle.worker_pool
-        )
-
-    def _request_done(self) -> None:
-        self._pending = False
-        self.redraw()
+        self._run.press(prepare, lambda _did: gui_logger.button('ZSTACK'))
 
     # ---- drawing ----
 
@@ -199,16 +184,10 @@ class ZStack(QWidget):
         self.reference.setCurrentIndex(self.reference.findData(reference.value))
         self.slices.setText(str(self.session.zstack_slice_count))
 
-        held = self.session.held_by_other(self._run)
-        running = _running_text(self._run)
-        self.acquire.setChecked(running is not None)
-        text = running or 'Acquire'
-        if self.acquire.text() != text:
-            self.acquire.setText(text)
+        text = _running_text(self._run.progress) or 'Acquire'
         # The slice count is progress; the stage is acquiring or stopping.
         stage = text if text in ('Acquire', 'Stopping...') else 'Z running'
-        gui_logger.display('ZSTACK_BUTTON', f'{text} held={held}', stage=f'{stage} held={held}')
-        self.acquire.setEnabled(not held and not self._pending)
+        self._run.draw(text, stage=stage)
         editing = not self.session.controls_lock.controls_locked
         for widget in (self.step_size, self.range, self.reference):
             widget.setEnabled(editing)
@@ -218,9 +197,8 @@ class ZStack(QWidget):
         self.session.remove_settings_listener(self._settings_written)
 
 
-def _running_text(run: Operation | None) -> str | None:
+def _running_text(progress: RunProgress | None) -> str | None:
     """What the button says while its run is live; None when it is not, or has no step yet."""
-    progress = None if run is None else run.progress()
     if progress is None or not progress.is_live:
         return None
     if progress.is_stopping:

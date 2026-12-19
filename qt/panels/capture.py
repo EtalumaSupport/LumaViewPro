@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, QUrl
@@ -72,6 +73,7 @@ from qt import modality
 from qt.icon_button import ICON_SIZE, icon_button
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.held_frames import hold, hold_brief
+from qt.panels.run_button import RunButton
 from qt.style import kivy_font, kivy_padded
 
 if TYPE_CHECKING:
@@ -159,11 +161,6 @@ class CapturePanel(Panel):
 
     def __init__(self, context: PanelContext) -> None:
         super().__init__(context)
-        # The operations this panel's own buttons started: what their Stop
-        # names. The engine answers whether each is still live.
-        self._composite_run: Operation[RunOutcome] | None = None
-        # True from a press until that request's redraw.
-        self._composite_pending = False
 
         self._open_folder = icon_button('photos', 'Open Last Save Folder')
         self._open_folder.clicked.connect(self._open_last_save_folder)
@@ -180,6 +177,15 @@ class CapturePanel(Panel):
             'Acquire composite fluorescence image for channels set to acquire\n'
             'including either bright field or phase contrast',
             toggle=True,
+        )
+        self._composite_runs = RunButton(
+            self._composite,
+            self.session,
+            label='COMPOSITE_CAPTURE',
+            starter='Composite',
+            display='COMPOSITE_BUTTON',
+            redraw=self.redraw,
+            draws_text=False,
         )
         self._composite.clicked.connect(self._composite_pressed)
         self._record = icon_button(
@@ -302,7 +308,7 @@ class CapturePanel(Panel):
         if (
             self._pointer_over_row
             or self.session.manual_recording.is_recording
-            or self._composite_live()
+            or self._composite_runs.live
         ):
             self._row_idle.start()
             return
@@ -392,39 +398,19 @@ class CapturePanel(Panel):
         )
 
     def _composite_pressed(self) -> None:
-        gui_logger.button('COMPOSITE_CAPTURE')
         session = self.session
-        run = self._composite_run
-        self._composite_pending = True
-        self.redraw()
-        if run is not None and run.progress().is_live:
-            gui_request.submit_reported(
-                run.stop,
-                self._composite_done,
-                'COMPOSITE_CAPTURE',
-                lane=session.executor_bundle.worker_pool,
-                ahead_of_queue=True,
-            )
-            return
-        if gui_request.start_pressed_off_a_refused_edit('Composite', self._composite_done):
-            return
-        events = RunEvents(frame_captured=hold_brief(self.context.live_view))
 
-        def start() -> None:
-            started = session.protocol_runner.start_composite(events=events)
-            self._composite_run = started
-            started.add_done_callback(self._show_merged_composite)
+        def prepare() -> Callable[[], Operation[RunOutcome]]:
+            events = RunEvents(frame_captured=hold_brief(self.context.live_view))
 
-        gui_request.submit_reported(
-            start,
-            self._composite_done,
-            'COMPOSITE_CAPTURE',
-            lane=session.executor_bundle.worker_pool,
-        )
+            def start() -> Operation[RunOutcome]:
+                started = session.protocol_runner.start_composite(events=events)
+                started.add_done_callback(self._show_merged_composite)
+                return started
 
-    def _composite_done(self) -> None:
-        self._composite_pending = False
-        self.redraw()
+            return start
+
+        self._composite_runs.press(prepare, lambda _did: gui_logger.button('COMPOSITE_CAPTURE'))
 
     def _record_pressed(self) -> None:
         gui_logger.button('RECORD')
@@ -520,13 +506,7 @@ class CapturePanel(Panel):
         self._capture.setEnabled(not locked)
         self._choose_folder.setEnabled(not locked)
 
-        composite_held = session.held_by_other(self._composite_run)
-        live = self._composite_live()
-        self._composite.setChecked(live)
-        self._composite.setEnabled(not (composite_held or self._composite_pending))
-        gui_logger.display(
-            'COMPOSITE_BUTTON', f'{"Stop" if live else "Composite"} held={composite_held}'
-        )
+        self._composite_runs.draw('Stop' if self._composite_runs.live else 'Composite')
 
         recording = session.manual_recording
         recording_now = recording.is_recording
@@ -540,11 +520,6 @@ class CapturePanel(Panel):
         self._stop.setVisible(self.row_shown or lit)
         self._stop.setEnabled(lit)
         gui_logger.display('STOP_BUTTON', 'lit' if lit else 'grayed')
-
-    def _composite_live(self) -> bool:
-        """Whether the composite this panel's button started is still live."""
-        run = self._composite_run
-        return run is not None and run.progress().is_live
 
     def close_panel(self) -> None:
         QApplication.instance().removeEventFilter(self)

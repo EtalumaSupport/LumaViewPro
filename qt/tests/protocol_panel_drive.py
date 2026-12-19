@@ -364,7 +364,7 @@ def main() -> None:
         report['scan_ended'] = pump_until(
             lambda: panel.runs._buttons['scan'].text() == 'Run One Scan', 120
         )
-        report['scan_status'] = str(panel.runs._started['scan'].result().status)
+        report['scan_status'] = str(panel.runs.run('scan').result().status)
         report['scan_outcomes'] = report['outcomes'][outcomes_before:]
         report['scan_text_after'] = panel.runs._buttons['scan'].text()
         report['held_frames'] = live_view.held
@@ -378,7 +378,7 @@ def main() -> None:
         panel.runs.press('scan')
         pump_until(lambda: 'Abort' in panel.runs._buttons['scan'].text(), 30)
         pump_until(lambda: panel.runs._buttons['scan'].text() == 'Run One Scan', 120)
-        report['unsaved_scan_status'] = str(panel.runs._started['scan'].result().status)
+        report['unsaved_scan_status'] = str(panel.runs.run('scan').result().status)
         report['files_after_unsaved_scan'] = len(list(INSTALLATION.live_folder.rglob('*.tif*')))
         panel.disable_saving.click()
 
@@ -444,7 +444,7 @@ def main() -> None:
         pump_until(lambda: autofocus_button.text() == 'Autofocus All Steps', 180)
         # The table is redrawn from the run's end, posted to the UI thread.
         pump_until(lambda: table_zs() != table_before, 10)
-        autofocused = panel.runs._started['autofocus_scan'].result()
+        autofocused = panel.runs.run('autofocus_scan').result()
         report['autofocus_all'] = {
             'went_live': went_live,
             'status': str(autofocused.status),
@@ -498,7 +498,7 @@ def main() -> None:
         report['protocol_stopped'] = pump_until(
             lambda: panel.runs._buttons['protocol'].text() == 'Run Full Protocol', 120
         )
-        report['protocol_status'] = str(panel.runs._started['protocol'].result().status)
+        report['protocol_status'] = str(panel.runs.run('protocol').result().status)
         report['protocol_status_after_stop'] = [status.text(), status.isVisibleTo(page)]
         report['protocol_outcomes'] = [o['title'] for o in report['outcomes'][outcomes_before:]]
 

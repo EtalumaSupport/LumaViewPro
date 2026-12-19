@@ -6,33 +6,28 @@ block (``ui/lumaviewpro.kv``), with its table of the two (``_FocusButton``
 in ``ui/vertical_control.py``): the run is ``ProtocolRunner.start_autofocus``
 either way, started where the stage stands (Autofocus) or from the stage
 floor (Find Focus). Each frame it captures is held briefly on the live view.
-Whether a press means Stop is the API's answer (is this button's run still
-live), never the button's checked state, which Qt flips on the click. A
-button is disabled from a press until that request's redraw, so a second
-press cannot race the first to the worker, and while another activity holds
-the scope, the other button's run among them; it stays pressable under the
-controls lock otherwise, so its own run can be stopped.
+Its press, Stop and enabling are every run button's (``RunButton``); the
+other button's run holds the scope like any other activity.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QPushButton
 
-from _lumascope.modules import gui_logger, gui_request
+from _lumascope.modules import gui_logger
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.scope_session import ScopeSession
 from qt.panels.held_frames import hold_brief
+from qt.panels.run_button import RunButton
 
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
     from _lumascope.modules.run_outcome import RunOutcome
     from qt.panels import PanelContext
-
-# How often the button redraws from its run: Focusing..., then Stopping....
-REDRAW_TICK_S = 0.2
 
 
 @dataclass(frozen=True)
@@ -68,79 +63,61 @@ class FocusButton(QPushButton):
     def __init__(self, context: PanelContext, kind: FocusKind) -> None:
         super().__init__(kind.idle_text)
         self.kind = kind
-        self.setCheckable(True)
         self.setToolTip(kind.tooltip)
         # As wide as its widest words, so the row does not shift as it changes.
         self.setMinimumWidth(self.fontMetrics().horizontalAdvance('Stopping...') + 32)
         self._context = context
         self._session = context.session
-        self.run: Operation[RunOutcome] | None = None
-        self._pending = False
+        self._run = RunButton(
+            self,
+            self._session,
+            label=kind.record,
+            starter=kind.idle_text,
+            display=f'{kind.record}_BUTTON',
+            redraw=self.redraw,
+        )
         self.clicked.connect(self._pressed)
         self._session.add_status_listener(self._status_edge)
-        self._tick = context.scheduler.schedule_interval(self.redraw, REDRAW_TICK_S)
         self.redraw()
 
+    @property
+    def run(self) -> Operation[RunOutcome] | None:
+        """The run this button last started; None before one."""
+        return self._run.run
+
     def release(self) -> None:
-        """Stop hearing the session and the clock; as the panel closes."""
+        """Stop hearing the session; as the panel closes."""
         self._session.remove_status_listener(self._status_edge)
-        self._context.scheduler.unschedule(self._tick)
 
     def _status_edge(self) -> None:
         ScopeSession.post_state_to_ui((self, 'draw'), lambda: self.redraw())
 
     def _pressed(self) -> None:
         kind = self.kind
-        gui_logger.button(kind.record)
         session = self._session
-        run = self.run
-        self._pending = True
-        self.redraw()
-        if run is not None and run.progress().is_live:
-            gui_request.submit_reported(
-                run.stop,
-                self._done,
-                kind.record,
-                lane=session.executor_bundle.worker_pool,
-                ahead_of_queue=True,
-            )
-            return
-        if gui_request.start_pressed_off_a_refused_edit(kind.idle_text, self._done):
-            return
-        channel = session.shown_channel.channel
-        events = RunEvents(
-            frame_captured=hold_brief(self._context.live_view),
-            run_ended=lambda _ended: self.redraw(),
-            on_ui_thread=True,
-        )
 
-        def start() -> None:
-            self.run = session.protocol_runner.start_autofocus(
+        def prepare() -> Callable[[], Operation[RunOutcome]]:
+            channel = session.shown_channel.channel
+            events = RunEvents(
+                frame_captured=hold_brief(self._context.live_view),
+                run_ended=lambda _ended: self.redraw(),
+                on_ui_thread=True,
+            )
+            return lambda: session.protocol_runner.start_autofocus(
                 channel=channel,
                 from_the_floor=kind.from_the_floor,
                 events=events,
             )
 
-        gui_request.submit_reported(
-            start, self._done, kind.record, lane=session.executor_bundle.worker_pool
-        )
-
-    def _done(self) -> None:
-        self._pending = False
-        self.redraw()
+        self._run.press(prepare, lambda _did: gui_logger.button(kind.record))
 
     def redraw(self) -> None:
         """Draw the button from its run's progress now; on the UI thread."""
-        held = self._session.held_by_other(self.run)
-        progress = None if self.run is None else self.run.progress()
-        focusing = progress is not None and progress.is_live
-        if not focusing:
+        progress = self._run.progress
+        if not self._run.live:
             text = self.kind.idle_text
         elif progress.is_stopping:
             text = 'Stopping...'
         else:
             text = 'Focusing...'
-        self.setChecked(focusing)
-        self.setText(text)
-        self.setEnabled(not (held or self._pending))
-        gui_logger.display(f'{self.kind.record}_BUTTON', f'{text} held={held}')
+        self._run.draw(text)

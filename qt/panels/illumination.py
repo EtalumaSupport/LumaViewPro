@@ -319,9 +319,14 @@ class _Heading(QLabel):
     def __init__(self, title: str, tooltip: str) -> None:
         super().__init__(title)
         self.setToolTip(tooltip)
+        self._tint: tuple[float, float, float] | None = None
         self.tint((0.5, 0.5, 0.5))
 
     def tint(self, color: tuple[float, float, float]) -> None:
+        # Every redraw tints every heading; a style sheet set again re-polishes.
+        if color == self._tint:
+            return
+        self._tint = color
         css = _css(color)
         self.setStyleSheet(
             f'QLabel {{ color: {css}; font-weight: bold; border-bottom: 1px solid {css};'
