@@ -906,9 +906,10 @@ class ProtocolPanel(Panel):
             box.show_text(str(round(0 if seconds is None else seconds / unit, 6)))
         if self._steps_dirty:
             self._steps_dirty = False
-            self.steps_model.show_steps(protocol.step_records)
+            steps = protocol.step_records
+            self.steps_model.show_steps(steps)
             # The plate map marks the steps where they are.
-            self.context.stage_map.update()
+            self.context.stage_map.show_step_places(protocol.labware_id, steps)
             # A run cannot change the panel's protocol, and the estimate
             # would be asked again at every edge of it: it keeps its words.
             if lock.run_named is None:
@@ -937,9 +938,8 @@ class ProtocolPanel(Panel):
             self.labware.setCurrentText(plate)
 
     def _draw_pointer(self) -> None:
-        """Show the step the pointer names: its number, name, focus and row."""
-        protocol = self.protocol
-        num_steps = protocol.num_steps
+        """Show the step the pointer names: its number, name, focus and row, as the table last read them."""
+        num_steps = self.steps_model.rowCount()
         self.step_total.setText(str(num_steps))
         self.step_number.show_text(str(self.curr_step + 1))
         if num_steps <= 0 or not 0 <= self.curr_step < num_steps:
@@ -948,7 +948,7 @@ class ProtocolPanel(Panel):
             self.focus_z.setText('')
             self.steps_view.clearSelection()
             return
-        step = protocol.step_records[self.curr_step]
+        step = self.steps_model.step(self.curr_step)
         if step.auto_named or step.label == '':
             # A step on its auto name shows it as the hint, the field
             # blank, so typing replaces it; blank means keep. The name is

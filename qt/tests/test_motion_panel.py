@@ -290,7 +290,8 @@ def test_find_focus_sweeps_from_the_floor_holds_autofocus_and_stops_on_a_second_
 def test_the_plate_map_is_kivys_marks_the_steps_and_a_right_click_goes_to_the_nearest():
     """Kivy's map: two thirds as tall as wide; the green ring around the well the stage is going
     to (RuntimeState.target_well) and no other; yellow crosses at the protocol's steps with
-    show_step_locations on; a right click goes to the nearest step, or nowhere with none placed."""
+    show_step_locations on, following a step Change moves; a right click goes to the nearest step,
+    or nowhere with none placed."""
     report, _errors = _drive('LS850')
     width, height = report['map_size']
     assert height == pytest.approx(width * 2 / 3, abs=1)
@@ -306,6 +307,8 @@ def test_the_plate_map_is_kivys_marks_the_steps_and_a_right_click_goes_to_the_ne
     assert (kind, name) == ('button', 'STAGE_CLICK')
     assert value.startswith('right plate=(') and value.endswith('step=1')
     assert steps['pointer'] == 1
+    # A step moved by Change is marked where it now is, and not where it was.
+    assert steps['after_change'] == {'at_the_new_place': True, 'at_the_old_place': False}
 
 
 def test_acquire_z_stack_writes_the_stored_stack_and_records_as_kivys():

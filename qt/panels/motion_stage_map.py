@@ -13,7 +13,8 @@ position.
 
 With ``show_step_locations`` on, each placed step of the open protocol is a
 yellow cross, while the protocol is on the map's plate: its positions are in
-its own plate's frame. The protocol is read from ``protocol`` when painted.
+its own plate's frame. The places are the protocol panel's, handed over
+(``show_step_places``) each time it reads its steps again.
 
 A left click is ``plate_clicked`` and a right click ``plate_right_clicked``,
 each with the plate point under the cursor; Objective Control moves there,
@@ -25,7 +26,7 @@ notch) at the top left, as a person looks down at it.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
@@ -38,7 +39,7 @@ from _lumascope.modules.scope_parts import Board
 
 if TYPE_CHECKING:
     from _lumascope.modules.labware import Labware
-    from _lumascope.modules.protocol import Protocol
+    from _lumascope.modules.protocol import StepRecord
     from _lumascope.modules.scope_session import ScopeSession
 
 _PLATE_EDGE = QColor(50, 164, 206)
@@ -84,12 +85,13 @@ class StageMap(QWidget):
         self,
         session: ScopeSession,
         *,
-        protocol: Callable[[], Protocol | None],
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._session = session
-        self._protocol = protocol
+        # The open protocol's plate and its steps' places, each once, as the
+        # protocol panel last read them; none until it has.
+        self._step_places: tuple[str, tuple[tuple[float, float], ...]] = ('', ())
         # The drawn plate (outline, reach, wells), redrawn only when what it
         # was drawn from changes: the key is every input it was drawn from.
         self._plate_key: tuple | None = None
@@ -244,21 +246,28 @@ class StageMap(QWidget):
         """A yellow cross at each placed step, with the setting on and the protocol on this plate."""
         if not self._session.setting('show_step_locations'):
             return
-        protocol = self._protocol()
-        if protocol is None or protocol.labware_id != labware.id or protocol.num_steps <= 0:
+        labware_id, placed = self._step_places
+        if labware_id != labware.id:
             return
-        # Each place once; a step with no X or Y has no place on the map.
-        placed = dict.fromkeys(
-            (step.x_mm, step.y_mm)
-            for step in protocol.step_records
-            if step.x_mm is not None and step.y_mm is not None
-        )
         painter.setPen(QPen(_STEP_MARKER, 1.0))
         half = _STEP_MARKER_HALF_PX
         for x_mm, y_mm in placed:
             center = fit.to_pixel(x_mm, y_mm)
             painter.drawLine(center - QPointF(half, 0), center + QPointF(half, 0))
             painter.drawLine(center - QPointF(0, half), center + QPointF(0, half))
+
+    def show_step_places(self, labware_id: str, steps: Iterable[StepRecord]) -> None:
+        """Mark ``steps``, the open protocol's on plate ``labware_id``, at their next paint.
+
+        Each place once; a step with no X or Y has no place on the map.
+        """
+        placed = dict.fromkeys(
+            (step.x_mm, step.y_mm)
+            for step in steps
+            if step.x_mm is not None and step.y_mm is not None
+        )
+        self._step_places = (labware_id, tuple(placed))
+        self.update()
 
     def plate_point_at(self, point: QPointF) -> tuple[float, float]:
         """The plate position under a widget pixel, in mm, whether or not it is on the plate."""

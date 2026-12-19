@@ -107,14 +107,15 @@ def main() -> None:
         objective = ObjectiveAsker(session, box_window())
         # Shown from here on, as the host starts it at the start's end.
         objective.start_asking(lambda: None)
-        # The window's protocol panel: the map's step markers and its right click are its protocol's.
+        # The window's protocol panel: it hands the map its step markers, and the map's
+        # right click goes to its protocol's steps.
         editors: list[ProtocolPanel] = []
         context = PanelContext(
             session=session,
             live_view=None,
             scheduler=QtScheduler(),
             objective=objective,
-            stage_map=StageMap(session, protocol=lambda: editors[0].protocol),
+            stage_map=StageMap(session),
             open_channel_panel=lambda: None,
             protocol_editor=lambda: editors[0],
             rest=ServedBeside(lambda session: session.shutdown()),
@@ -620,12 +621,16 @@ def main() -> None:
             settle()
 
         def marker_at(x_mm: float, y_mm: float) -> bool:
-            """A step marker's yellow at the plate point, one pixel off its center along its bar."""
+            """A step marker's yellow within a pixel of the plate point: its bars land on whole pixels either side of a fractional center."""
             point = stage_map._fit(labware).to_pixel(x_mm, y_mm)
             image = stage_map.grab().toImage()
             ratio = image.devicePixelRatio()
-            pixel = image.pixelColor(round((point.x() + 1) * ratio), round(point.y() * ratio))
-            return (pixel.red(), pixel.green(), pixel.blue()) == (255, 255, 0)
+            pixels = (
+                image.pixelColor(round((point.x() + dx) * ratio), round((point.y() + dy) * ratio))
+                for dx in (-1, 0, 1)
+                for dy in (-1, 0, 1)
+            )
+            return any((p.red(), p.green(), p.blue()) == (255, 255, 0) for p in pixels)
 
         # A right click with no step placed goes nowhere.
         records_before = len(recorded)
@@ -682,6 +687,19 @@ def main() -> None:
             'after_right_click': [at_plate().x_mm, at_plate().y_mm],
             'records': [r for r in recorded[records_before:] if r[1] == 'STAGE_CLICK'],
             'pointer': editor.curr_step,
+        }
+
+        # Change moves the pointed-at step to well D3, which leaves the step list's revision
+        # as it was: its cross moves with it.
+        go_to_well(3, 2)
+        editor.change_button.click()
+        pump_until(lambda: editor.protocol.step_row(1)['X'] != steps_at[1][0], 30)
+        settle()
+        # The stage away, so its own crosshair is not drawn over the step's.
+        go_to_well(7, 5)
+        report['map_steps']['after_change'] = {
+            'at_the_new_place': marker_at(*tuple(editor.protocol.step_row(1)[['X', 'Y']])),
+            'at_the_old_place': marker_at(*steps_at[1]),
         }
 
         # Back over a well for the screenshot.

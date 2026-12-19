@@ -50,6 +50,10 @@ class StepTableModel(QAbstractTableModel):
         self._steps = steps
         self.endResetModel()
 
+    def step(self, row: int) -> StepRecord:
+        """The record of the step at ``row``, as the table shows it."""
+        return self._steps[row]
+
     def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
         return 0 if parent.isValid() else len(self._steps)
 

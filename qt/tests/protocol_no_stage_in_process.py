@@ -103,7 +103,7 @@ def test_the_plate_map_draws_the_default_travel_with_no_stage_as_kivy(started):
     x_band = sorted((one.x_mm, other.x_mm))
     y_band = sorted((one.y_mm, other.y_mm))
     width, height = 600, 400
-    stage_map = StageMap(session, protocol=lambda: None)
+    stage_map = StageMap(session)
     stage_map.resize(width, height)
     stage_map.show()
     app.processEvents()

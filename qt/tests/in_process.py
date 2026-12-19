@@ -67,7 +67,7 @@ def panel_context(session):
         live_view=LiveViewStandIn(),
         scheduler=QtScheduler(),
         objective=ObjectiveAsker(session, box_window()),
-        stage_map=StageMap(session, protocol=lambda: None),
+        stage_map=StageMap(session),
         open_channel_panel=lambda: None,
         protocol_editor=lambda: None,
         rest=ServedBeside(lambda session: session.shutdown()),

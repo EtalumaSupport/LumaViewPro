@@ -417,8 +417,8 @@ class MainWindow(QMainWindow):
         live_view.start()
 
         self.objective = ObjectiveAsker(session, self)
-        # The map's step markers are the open protocol's, read as it paints.
-        stage_map = StageMap(session, protocol=lambda: self._protocol_editor().protocol)
+        # The map's step markers are the open protocol's, handed over by its panel.
+        stage_map = StageMap(session)
         context = PanelContext(
             session=session,
             live_view=live_view,
