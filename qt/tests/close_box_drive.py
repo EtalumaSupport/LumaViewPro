@@ -15,7 +15,10 @@ close event as the window system's close would, presses Escape, closes every win
 quit does, and
 presses a panel button on the main window the way the window system
 delivers a press, and records the close's progress lines (``CLOSE_PROGRESS``).
-Then it lets the close end. It prints, on one line after
+Then it lets the close end. With ``discard``
+(``python -m qt.tests.close_box_drive discard``) it presses Record, closes
+once the recording owes frames, confirms the close, and presses the Closing
+box's Discard once the box offers it. It prints, on one line after
 the mark, what it read.
 """
 
@@ -24,6 +27,7 @@ from __future__ import annotations
 import json
 import sys
 import threading
+import time
 
 import lumaviewpro_qt
 from qt import modality
@@ -141,8 +145,94 @@ def _drive(host, arguments) -> None:
     host.run_when_started(started)
 
 
+def _drive_discard(host, arguments) -> None:
+    """Close while a recording's frames are still owed, confirm, and press the Closing box's Discard."""
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    from _lumascope.modules import gui_logger
+    from qt.host import ClosingBox
+    from qt.panels.capture import CapturePanel
+    from qt.tests.host_drive import Steps
+
+    steps = Steps(host, _report)
+    responses: list[str] = []
+    real_response = gui_logger.popup_response
+
+    def popup_response(title, response) -> None:
+        responses.append(f'{title}={response}')
+        real_response(title, response)
+
+    gui_logger.popup_response = popup_response
+    _report['responses'] = responses
+
+    @steps.closing_on_raise
+    def started(session) -> None:
+        outcomes: list[str] = []
+        _report['outcomes'] = outcomes
+        session.add_outcome_listener(lambda n: outcomes.append(n.category))
+        discards: list[bool] = []
+        _report['discards'] = discards
+        real_discard = session.discard_pending_video
+
+        # A spy, the real member called: the press is the subject, the
+        # frames it drops the API's own check (test_the_close_finishes_the_sessions_work).
+        def discard_pending_video() -> None:
+            discards.append(True)
+            real_discard()
+
+        session.discard_pending_video = discard_pending_video
+        recording = session.manual_recording
+        write = recording._write_mp4_frame
+
+        # A stand-in by design, a simulator gap: the simulated disk writes
+        # a frame as fast as the camera makes one, so no frame is ever owed
+        # at the close; a slow disk is what leaves the frames Discard drops.
+        def slow_write(*args, **kwargs):
+            time.sleep(0.2)
+            return write(*args, **kwargs)
+
+        recording._write_mp4_frame = slow_write
+        panel = next(p for p in host.window.panels if isinstance(p, CapturePanel))
+        panel._record.click()
+
+        def closing_box():
+            shown = [box for box in host.window.findChildren(ClosingBox) if box.isVisible()]
+            return shown[0] if shown else None
+
+        def press_discard(offered: bool) -> None:
+            _report['discard_offered'] = offered
+            if offered:
+                closing_box()._discard.click()
+                QApplication.instance().processEvents()
+
+        def confirm(_met: bool) -> None:
+            (question,) = [
+                box
+                for box in host.window.findChildren(QMessageBox)
+                if box.isVisible() and box.text() == 'Confirm Exit'
+            ]
+            next(b for b in question.buttons() if b.text() == 'Confirm Exit').click()
+            steps.wait(
+                lambda: closing_box() is not None and closing_box()._discard.isVisible(),
+                press_discard,
+                seconds=60,
+            )
+
+        def close(recorded: bool) -> None:
+            _report['recorded'] = recorded
+            host.request_close()
+            steps.later(lambda: confirm(True))
+
+        # Enough frames owed that the close's drain outlasts the press.
+        steps.wait(
+            lambda: recording.is_recording and recording.pending_writes >= 10, close, seconds=30
+        )
+
+    host.run_when_started(started)
+
+
 if __name__ == '__main__':
-    lumaviewpro_qt._finish_automatically = _drive
+    lumaviewpro_qt._finish_automatically = _drive_discard if sys.argv[1:] == ['discard'] else _drive
     code = start_host_here(['--simulate', '--quit-after=0'], background=True)
     print(REPORT_MARK + json.dumps({'exit': code, **_report}))
     sys.exit(0)

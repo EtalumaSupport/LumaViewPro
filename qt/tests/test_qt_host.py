@@ -235,6 +235,29 @@ def test_the_closing_box_holds_the_window_until_the_close_ends():
         installation.remove()
 
 
+def test_the_closing_boxs_discard_drops_a_recordings_owed_frames_through_the_session():
+    """A close confirmed while a recording's frames are still owed: the Closing box offers Discard, and its press reaches the API.
+
+    The press is recorded once as the box's answer, as Kivy's popup records
+    it, and calls ``discard_pending_video`` once, outside the request door
+    the close itself is running in, so nothing refuses it; the close then
+    ends and the window exits.
+    """
+    installation = make_installation(prefix='lvp_qt_close_discard_test_')
+    try:
+        done = installation.run_drive('close_box_drive', 'discard', timeout_s=300)
+        report = drive_report(done, 'CLOSE_BOX_REPORT ')
+        assert 'raised' not in report, report
+        assert report['recorded'] is True
+        assert report['discard_offered'] is True
+        assert report['discards'] == [True]
+        assert report['responses'].count('Closing=ACTION:Discard Remaining Video Frames') == 1
+        assert 'UI:DISCARD_REMAINING_VIDEO' not in report['outcomes']
+        assert report['exit'] == 0
+    finally:
+        installation.remove()
+
+
 def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved_changes():
     """A typed interval is committed before the close asks, and the question names the unsaved protocol.
 
