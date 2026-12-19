@@ -1,12 +1,14 @@
 name: nightly
 
-# The full suite, every test on both supported Pythons, on the dev/4.1
-# trunk once a day. A trunk push gets only the fast check (tests.yml's
-# header says why); this is where the slow tests and a slow, shared runner's
-# timing races are still looked for every day.
+# The full suite, every test on each Python from 3.12 to 3.14, once a day
+# on each live line: the 4.0.1 patch line and the dev/4.1 trunk. A push gets
+# only the fast check (tests.yml's header says why); this is where the slow
+# tests and a slow, shared runner's timing races are still looked for every
+# day. A line that is cut or released is added or removed here by name:
+# `uses:` takes no expression.
 #
 # It lives here because GitHub runs a schedule only from the default branch.
-# The job itself is the trunk's tests.yml, called with the trunk to check
+# Each job is that line's own tests.yml, called with the line to check
 # out, so there is one definition of what the suite runs. A failed run emails
 # whoever last changed the schedule below.
 
@@ -17,6 +19,11 @@ on:
   workflow_dispatch:
 
 jobs:
+  patch:
+    uses: EtalumaSupport/LumaViewPro/.github/workflows/tests.yml@4.0.1
+    with:
+      ref: 4.0.1
+
   trunk:
     uses: EtalumaSupport/LumaViewPro/.github/workflows/tests.yml@dev/4.1
     with:
