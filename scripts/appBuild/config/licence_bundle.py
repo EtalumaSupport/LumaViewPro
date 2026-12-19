@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import os
+import shutil
 import sysconfig
 from collections.abc import Iterable
 
@@ -68,3 +69,50 @@ def bundled_distributions(
             f'{unclaimed[0]}; their licence cannot be found.'
         )
     return sorted(owners)
+
+
+# Where the build interpreter's licence ships, relative to the dist root.
+INTERPRETER_LICENCE = os.path.join('docs', 'licenses', 'LICENSE.Python.txt')
+
+# CPython's Windows build writes its LICENSE.txt as the PSF licence followed
+# by the Microsoft C runtime's terms (PC/crtlicense.txt), bzip2's, libffi's,
+# OpenSSL's, and Tcl's and Tk's licence terms (PCbuild/regen.targets,
+# _RegenLicense): the licences of the runtime PyInstaller collects from the
+# interpreter, which no wheel's dist-info carries. Each phrase is one the
+# section states; the notices' CPython, C runtime and Tcl/Tk rows name this
+# file for their texts.
+INTERPRETER_LICENCE_SECTIONS = {
+    'the PSF licence': 'PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2',
+    "the Microsoft C runtime's terms": 'Microsoft Distributable Code',
+    "Tcl's and Tk's licence terms": 'Regents of the University of California',
+}
+
+
+def ship_interpreter_licence(dist_root: str, base_prefix: str) -> str:
+    """Copy the build interpreter's LICENSE.txt into the dist tree; return where it went.
+
+    Copied whole from the interpreter the build ran on, so the installation
+    states that build's runtime, whatever its version bundles. A licence
+    file that is missing, or lacks one of ``INTERPRETER_LICENCE_SECTIONS``
+    (an interpreter not built as python.org's Windows installer is),
+    refuses the build, naming what it lacks.
+    """
+    source = os.path.join(base_prefix, 'LICENSE.txt')
+    if not os.path.isfile(source):
+        raise SystemExit(
+            f'FATAL: interpreter licence: {source} is missing; the installation '
+            f'cannot state the licence of the Python runtime it carries.'
+        )
+    # Read for its phrases only: the file ships as the bytes it is.
+    with open(source, 'rb') as handle:
+        words = ' '.join(handle.read().decode('utf-8', errors='replace').split())
+    lacking = [name for name, phrase in INTERPRETER_LICENCE_SECTIONS.items() if phrase not in words]
+    if lacking:
+        raise SystemExit(
+            f'FATAL: interpreter licence: {source} lacks {", ".join(lacking)}; build '
+            f"with python.org's Windows Python, whose LICENSE.txt carries them."
+        )
+    target = os.path.join(dist_root, INTERPRETER_LICENCE)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    shutil.copyfile(source, target)
+    return target

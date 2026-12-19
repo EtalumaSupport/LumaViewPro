@@ -90,7 +90,7 @@ datas += collect_data_files('imagecodecs', includes=['licenses/*'])
 # (fx2_bundle.py says where and why).
 _sys.path.insert(0, _os.path.join(SPECPATH, 'scripts', 'appBuild', 'config'))
 from fx2_bundle import check_fx2_dist, fx2_bundle_entries
-from licence_bundle import bundled_distributions
+from licence_bundle import bundled_distributions, ship_interpreter_licence
 
 _fx2_datas, binaries = fx2_bundle_entries(SPECPATH)
 datas += _fx2_datas
@@ -462,5 +462,11 @@ if _licence_missing:
     )
 print(f'Licence gate: {len(_licence_sources)} dist-info and codec licence files of '
       f'{len(_bundled_dist_infos)} distributions present in the dist tree')
+
+# The interpreter's licence: the runtime PyInstaller collects from it
+# (python3xx.dll, the standard library, Tcl/Tk) and the C runtime it links
+# have no dist-info, so their licence texts come from the build
+# interpreter's own LICENSE.txt, copied whole (licence_bundle).
+print(f'Interpreter licence: {ship_interpreter_licence(_dist_root, _sys.base_prefix)}')
 
 check_fx2_dist(_dist_root, SPECPATH)

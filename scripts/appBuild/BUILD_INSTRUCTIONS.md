@@ -267,9 +267,11 @@ verify. Its receipt says
 
 A Windows binary the repository commits into the app (today the Classic's
 `src\_lumascope\drivers\libusb_windows\libusb-1.0.dll`, which Etaluma
-builds from libusb's source) is signed once and committed signed, since
-Smart App Control refuses to load an unsigned file only Etaluma ships.
-When one is committed or rebuilt, `.\build.ps1 -SignCommittedBinaries`
+builds from libusb's source) ships unsigned today, and a signed build does
+not sign it: it is loaded only for a Classic. It is signed once, and
+committed signed, when Smart App Control is found refusing an unsigned
+file only Etaluma ships, which no host has yet been checked for. To sign
+one, `.\build.ps1 -SignCommittedBinaries`
 clones the branch as a build does, finds every Windows binary under its
 `src\` by header (`scripts\appBuild\config\committed_binaries.py`), signs
 each one not already carrying Etaluma's timestamped signature, one

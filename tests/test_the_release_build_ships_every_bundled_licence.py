@@ -109,3 +109,71 @@ def test_a_bundled_file_outside_site_packages_is_no_distribution_s(tmp_path):
     )
 
     assert owners == ['numpy']
+
+
+# The phrases of the sections CPython's Windows build writes into its
+# LICENSE.txt, laid out as that file lays them (a phrase may break a line).
+_WINDOWS_PYTHON_LICENCE = (
+    'A. HISTORY OF THE SOFTWARE\n\n'
+    'PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2\n--------------------------------------------\n\n'
+    'Additional Conditions for this Windows binary build\n'
+    'This program is linked with and uses Microsoft Distributable Code,\n\n'
+    'This software is copyrighted by the Regents of the University of\n'
+    'California, Sun Microsystems, Inc.\n'
+)
+
+
+def _interpreter(tmp_path, licence: str | None) -> pathlib.Path:
+    base_prefix = tmp_path / 'Python313'
+    base_prefix.mkdir()
+    if licence is not None:
+        (base_prefix / 'LICENSE.txt').write_text(licence, encoding='utf-8')
+    return base_prefix
+
+
+def test_the_interpreters_licence_file_ships_whole(tmp_path):
+    # The runtime the build collects from the interpreter (python313.dll,
+    # the standard library, Tcl/Tk) and the C runtime it links have no
+    # dist-info; their licences are the interpreter's own LICENSE.txt.
+    base_prefix = _interpreter(tmp_path, _WINDOWS_PYTHON_LICENCE)
+    dist_root = tmp_path / 'dist' / 'LumaViewPro'
+
+    shipped = licence_bundle.ship_interpreter_licence(str(dist_root), str(base_prefix))
+
+    assert pathlib.Path(shipped) == dist_root / 'docs' / 'licenses' / 'LICENSE.Python.txt'
+    assert pathlib.Path(shipped).read_bytes() == (base_prefix / 'LICENSE.txt').read_bytes()
+
+
+def test_an_interpreter_licence_lacking_a_section_refuses_the_build(tmp_path):
+    # As this Mac's python.org Python's does: the PSF licence alone, no C
+    # runtime or Tcl/Tk terms, which only the Windows build appends.
+    base_prefix = _interpreter(tmp_path, 'PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2\n')
+
+    with pytest.raises(
+        SystemExit, match=r"lacks the Microsoft C runtime's terms, Tcl's and Tk's licence terms"
+    ):
+        licence_bundle.ship_interpreter_licence(str(tmp_path / 'dist'), str(base_prefix))
+    assert not (tmp_path / 'dist').exists(), 'nothing ships when the build is refused'
+
+
+def test_an_interpreter_with_no_licence_file_refuses_the_build(tmp_path):
+    base_prefix = _interpreter(tmp_path, None)
+
+    with pytest.raises(SystemExit, match=r'LICENSE\.txt is missing'):
+        licence_bundle.ship_interpreter_licence(str(tmp_path / 'dist'), str(base_prefix))
+
+
+def test_the_notices_name_the_runtime_and_the_build_ships_its_licence():
+    # The notices listed every wheel and none of what the interpreter
+    # brings: the Python runtime, Tcl/Tk and the Microsoft C runtime.
+    repo = CONFIG.parent.parent.parent
+    notices = (repo / 'docs' / 'THIRD_PARTY_NOTICES.md').read_text(encoding='utf-8')
+    rows = [line for line in notices.splitlines() if line.startswith('| ')]
+    for runtime in ('The Python runtime', 'Tcl/Tk', 'Microsoft Visual C++ runtime'):
+        named = [row for row in rows if row.startswith(f'| {runtime}')]
+        assert len(named) == 1 and 'docs/licenses/LICENSE.Python.txt' in named[0], (
+            runtime,
+            named,
+        )
+    spec = (CONFIG / 'lumaviewpro_win_release.spec').read_text(encoding='utf-8')
+    assert 'ship_interpreter_licence(_dist_root, _sys.base_prefix)' in spec
