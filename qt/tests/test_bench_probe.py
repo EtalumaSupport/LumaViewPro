@@ -57,7 +57,7 @@ def test_a_qt_window_run_hears_frames_and_times_them_to_the_screen(tmp_path):
     finally:
         installation.remove()
     assert 'incomplete' not in figures, figures['incomplete']
-    assert 'session_created' in figures['marks_s']
+    assert {'session_created', 'first_frame_drawn'} <= figures['marks_s'].keys()
     assert figures['frames_heard'] > 0
     assert figures['frame_to_screen_ms']['n'] > 0
     assert figures['host_camera_fps'] is not None

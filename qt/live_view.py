@@ -566,6 +566,16 @@ class LiveView(QOpenGLWidget):
         return self._image_wh
 
     @property
+    def shown_frame_seq(self) -> int | None:
+        """The ``seq`` of the live frame the view's picture holds; None while a held frame, or nothing, is drawn.
+
+        Read on the UI thread; after ``frameSwapped``, the frame that swap
+        put on the screen. Frozen, it stays the frame drawn last.
+        """
+        key = self._uploaded_key
+        return key[1] if isinstance(key, tuple) and key[0] == 'live' else None
+
+    @property
     def cursor_fraction(self) -> tuple[float, float] | None:
         """The cursor as fractions of the shown frame, row 0 at the top; None off the image."""
         return self._cursor_fraction

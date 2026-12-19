@@ -330,17 +330,17 @@ class Probe:
             self._latency_ms.append((swapped_ns - arrived_ns) / 1e6)
 
     def _attach_qt(self, session, display) -> None:
-        """Count the Qt live view's swaps; the frame on screen is the one its paint last uploaded."""
+        """Count the Qt live view's swaps; the frame on screen is its ``shown_frame_seq``."""
         last = [None]
 
         def swapped():
-            key = display._uploaded_key
-            if key is None or key == last[0] or key[0] != 'live':
+            seq = display.shown_frame_seq
+            if seq is None or seq == last[0]:
                 return
-            last[0] = key
+            last[0] = seq
             now = session.host_steady_ns()
             with self._arrivals_lock:
-                arrived = self._arrivals.get(key[1])
+                arrived = self._arrivals.get(seq)
             self._shown(arrived, now)
 
         display.frameSwapped.connect(swapped)
@@ -446,7 +446,7 @@ class Probe:
 
     def _first_frame_drawn(self) -> bool:
         if self.target == 'qt':
-            return any(view._frames_drawn > 0 for view in self._live_views)
+            return any(view.stats().frames_drawn > 0 for view in self._live_views)
         if self.target == 'kivy':
             context = sys.modules.get('_lumascope.modules.app_context')
             ctx = getattr(context, 'ctx', None)
