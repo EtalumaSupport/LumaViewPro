@@ -288,6 +288,7 @@ what it ended with kept:
 | move another command superseded | `error`: kind `quiet`, reason `superseded`, title "Move Superseded" |
 | recording | `result`, its `end_reason` `stopped` |
 | run | `result`, its `status` `aborted`, its `reason` `stopped` or `stage_stopped` |
+| post-processing build, enhance, cell count | `error`: kind `notice`, reason `stopped`, its words the count of files made, which stay in the folder |
 
 A move the lid stopped did not end by a command: its job is `failed`. A run
 that ended any other way is `completed`, its `result` saying how it ended. A
@@ -304,7 +305,10 @@ newest first.
 `POST /api/v1/jobs/<id>/stop` stops a job's operation and answers the job,
 `202` while it runs and `200` once it has ended: a stop that lands just after
 the run ended answers the ended job, its result kept. A stop passes any control
-session. A still has no stop, and its job ends as it would have. A call that
+session. A post-processing build's stop lets it finish the image, group or
+frame it is on; a build waiting behind another never starts. A build that had
+already failed in part is `failed`, its words saying it was then stopped. A
+still has no stop, and its job ends as it would have. A call that
 became a job only because it ran past its wait has no operation to stop: its
 stop is refused `409` (`'not_stoppable'`). `DELETE /api/v1/jobs/<id>` forgets
 an ended job (`204`) and refuses a running one, `409` (`'job_running'`). A

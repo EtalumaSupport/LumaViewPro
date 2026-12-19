@@ -7,8 +7,9 @@ an optional callback, and returns what the build made or raises the typed
 outcome (``PathRefusedError`` when nothing is at the folder,
 ``'path_not_found'``, or a file is, ``'not_a_folder'``;
 ``PostProcessingRefusedError`` when the folder is there and cannot yield
-it; ``PostProcessingFailedError`` when the build did not produce
-everything).
+it; ``PostProcessingFailedError`` when it ended short: its child
+``PostProcessingFaultError`` when the build did not produce everything,
+``PostProcessingStoppedError`` when a stop ended it).
 Every caller -- the GUI, a script, REST -- reaches the same member.
 
 The builds run on their own lane, never on the file lane a protocol run
@@ -60,8 +61,10 @@ from _lumascope.modules.exceptions import (
     ExcludedInput,
     LeftOutReason,
     PostProcessingFailedError,
+    PostProcessingFaultError,
     PostProcessingOperation,
     PostProcessingRefusedError,
+    PostProcessingStoppedError,
 )
 from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.live_work import WorkItem
@@ -655,7 +658,7 @@ def _save_graph(results, path, *, x, y, trendline, x_label, y_label, title, on_p
         with path_utils.written_whole(path) as temporary:
             figure.savefig(temporary, format='png')
     except OSError as e:
-        raise PostProcessingFailedError(
+        raise PostProcessingFaultError(
             operation=PostProcessingOperation.GRAPHING,
             missing=f'The graph could not be written to {path} ({system_words(e)}).',
         ) from e
@@ -842,7 +845,7 @@ class PostProcessingAPI:
                 ``'no_images'``, ``'unsupported_source_format'``,
                 ``'output_outside_folder'``, ``'collision'``,
                 ``'excluded_inputs'`` or ``'no_data'``.
-            PostProcessingFailedError: some groups could not be built; the
+            PostProcessingFaultError: some groups could not be built; the
                 files that were are named.
         """
         return self._run(
@@ -875,7 +878,7 @@ class PostProcessingAPI:
                 ``'no_images'``, ``'unsupported_source_format'``,
                 ``'output_outside_folder'``, ``'collision'``,
                 ``'excluded_inputs'`` or ``'no_data'``.
-            PostProcessingFailedError: some groups could not be built; the
+            PostProcessingFaultError: some groups could not be built; the
                 files that were are named.
         """
         return self._run(
@@ -909,7 +912,7 @@ class PostProcessingAPI:
                 ``'protocol_data_unreadable'``, ``'no_images'``,
                 ``'unsupported_source_format'``, ``'output_outside_folder'``,
                 ``'collision'``, ``'excluded_inputs'`` or ``'no_data'``.
-            PostProcessingFailedError: some groups could not be built; the
+            PostProcessingFaultError: some groups could not be built; the
                 files that were are named.
         """
         return self._run(
@@ -955,7 +958,7 @@ class PostProcessingAPI:
                 ``'names_exhausted'``, a manual recording's every numbered
                 video name is taken; or ``'manifest_unreadable'``, a manual
                 recording's details file is there but cannot be read as one.
-            PostProcessingFailedError: some groups could not be built; the
+            PostProcessingFaultError: some groups could not be built; the
                 files that were are named. A protocol recording whose details
                 file cannot be read is one such group.
         """
@@ -999,9 +1002,13 @@ class PostProcessingAPI:
         runs as one task on the post-processing lane, so no other build
         touches the folder between its steps.
 
-        A build with nothing to do in the folder -- video on a single-scan
-        run -- is skipped and named in the answer, and the next build takes
-        what it was given. Any other refusal or failure stops the call and is
+        A call of one build reads, refuses and answers as that build's own
+        member: it takes every image of the folder its member takes, derived
+        ones among them (a stitch stitches the folder's z-projections), and a
+        build with nothing to do refuses ``'no_data'``. Beside other builds, a
+        build with nothing to do in the folder -- video on a single-scan run
+        -- is skipped and named in the answer, and the next build takes what
+        it was given. Any other refusal or failure stops the call and is
         raised as that build's own outcome, unchanged; the files the earlier
         builds made are in the folder and its record, and the same call made
         again rebuilds nothing already made and resumes at the build that
@@ -1020,10 +1027,11 @@ class PostProcessingAPI:
                 composite, its thresholds the user's configuration and its
                 format its channels'; False for no composite.
             video: The video's settings, or None for no video.
-            on_progress: Called with the percentage of the whole call and a
-                line naming the build running (that build's own detail on
-                the line below it), from the thread the builds run on; None
-                for no progress.
+            on_progress: Called with the percentage of the whole call and,
+                for a call of several builds, a line naming the build running
+                (that build's own detail on the line below it); a call of one
+                build passes that build's own words. From the thread the
+                builds run on; None for no progress.
 
         Raises:
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
@@ -1039,10 +1047,10 @@ class PostProcessingAPI:
                 ``'unsupported_source_format'``, ``'output_outside_folder'``,
                 ``'collision'``, ``'excluded_inputs'``,
                 ``'names_exhausted'`` or ``'manifest_unreadable'`` (a
-                recording's details file that cannot be read). A build with
-                nothing to do is
-                skipped, never raised.
-            PostProcessingFailedError: the build that stopped the call did not
+                recording's details file that cannot be read); ``'no_data'``,
+                the one build chosen has nothing to do. Beside other builds, a
+                build with nothing to do is skipped, never raised.
+            PostProcessingFaultError: the build that stopped the call did not
                 produce everything; its ``operation`` names it:
                 ``'post_processing_failed'``, it produced nothing;
                 ``'post_processing_incomplete'``, it produced part, named in
@@ -1064,7 +1072,7 @@ class PostProcessingAPI:
             waiter=None,
         )
 
-    @api(admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
+    @api(stop='Operation.stop', admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
     def start_build(
         self,
         folder: ExistingPath,
@@ -1079,11 +1087,14 @@ class PostProcessingAPI:
 
         The same builds, in the same order, as one task on the
         post-processing lane; the operation is done with what ``build`` would
-        have returned or raised. A build has no stop: once started it runs to
-        its end. The admission's refusals (``'scope_held'``,
-        ``'files_writing'`` and the rest) are judged on the lane, so the
-        operation raises them, never the call. A control session another
-        client holds refuses the call itself, before anything is queued.
+        have returned or raised. Its ``stop()`` ends the call: the build running
+        finishes the unit it is on (an image, a group, a frame) and no later
+        build begins, and the operation raises ``PostProcessingStoppedError``
+        naming what was made; stopped while it waits, it never starts. The
+        admission's refusals (``'scope_held'``, ``'files_writing'`` and the
+        rest) are judged on the lane, so the operation raises them, never the
+        call. A control session another client holds refuses the call itself,
+        before anything is queued.
 
         Args:
             folder: As for ``build``.
@@ -1100,21 +1111,26 @@ class PostProcessingAPI:
                 of the build that stopped it, as ``build``:
                 ``'protocol_data_unreadable'``, ``'no_images'``,
                 ``'unsupported_source_format'``, ``'output_outside_folder'``,
-                ``'collision'``, ``'excluded_inputs'``, ``'names_exhausted'``
-                or ``'manifest_unreadable'``.
+                ``'collision'``, ``'excluded_inputs'``, ``'names_exhausted'``,
+                ``'manifest_unreadable'``, or ``'no_data'`` when the one build
+                chosen has nothing to do.
             PathRefusedError: ``'path_not_found'``, nothing is at ``folder``;
                 ``'not_a_folder'``, a file is; the operation raises it, never
                 the call.
-            PostProcessingFailedError: ``'post_processing_failed'`` or
+            PostProcessingFaultError: ``'post_processing_failed'`` or
                 ``'post_processing_incomplete'``, the build that stopped the
                 call did not produce everything, as ``build``; the operation
                 raises it, never the call.
+            PostProcessingStoppedError: ``'stopped'``, ``stop()`` ended it;
+                ``produced_paths`` names what it made; the operation raises
+                it, never the call.
             SessionClosingError: ``'session_closing'``, the session's close
                 is running or has finished; nothing was started.
             FrameDepthError: ``'frame_depth_exceeded'``, a frame holds a value
                 above the significant bits it states, so it cannot be
                 scaled; a fault in what wrote it; the operation raises it.
         """
+        stop = threading.Event()
         return Operation.following(
             self._build(
                 folder,
@@ -1124,7 +1140,9 @@ class PostProcessingAPI:
                 video=video,
                 on_progress=on_progress,
                 waiter=_a_waiter(),
-            )
+                stop=stop,
+            ),
+            stop=stop.set,
         )
 
     def _build(
@@ -1137,8 +1155,9 @@ class PostProcessingAPI:
         video: Video | None,
         on_progress: ProgressCallback | None,
         waiter: concurrent.futures.Future | None,
+        stop: threading.Event | None = None,
     ):
-        """``build``'s builds put on the lane: answered, or *waiter* returned (``_on_lane``)."""
+        """``build``'s builds put on the lane: answered, or *waiter* returned (``_on_lane``); *stop* ends them."""
         # Each chosen build made now, so every one's settings are checked
         # before any is queued.
         made = (
@@ -1154,15 +1173,19 @@ class PostProcessingAPI:
                 reason='invalid_setting',
                 message='No build was chosen: pass the settings of at least one build.',
             )
+        # A call of one build is refused and stopped as that build, as its own member is.
         return self._run(
             functools.partial(self._chain, folder=pathlib.Path(folder), chosen=chosen),
             'build',
             pathlib.Path(folder),
-            operation=PostProcessingOperation.POST_PROCESSING,
+            operation=(
+                chosen[0][0] if len(chosen) == 1 else PostProcessingOperation.POST_PROCESSING
+            ),
             writes_beside=True,
             saved_in=_chained_folder,
             on_progress=on_progress,
             waiter=waiter,
+            stop=stop,
         )
 
     def _chain(
@@ -1172,27 +1195,47 @@ class PostProcessingAPI:
         folder: pathlib.Path,
         chosen: list[tuple[PostProcessingOperation, Callable[..., dict]]],
         on_progress: ProgressCallback,
+        stop_requested: Callable[[], bool] | None = None,
     ) -> BuildsResult:
-        """The chosen builds, in order, on the lane task ``build`` submitted."""
+        """The chosen builds, in order, on the lane task ``build`` submitted.
+
+        A stop asked of the call (*stop_requested*, None for a call that
+        takes none) ends it before the next build begins, or inside the
+        build running, which ends it as that build's own outcome.
+        """
         from _lumascope.modules.protocol_post_processor import raw_rows
 
         built: list[BuildStep] = []
         skipped: list[SkippedBuild] = []
-        # The first build takes the raw captures: a derived image already in
-        # the folder is no input of this chain's.
-        takes: Callable = raw_rows
+        # Each rule of a chain holds for the builds beside it, so a call of
+        # one build reads, refuses and speaks as that build's own member.
+        several = len(chosen) > 1
+        # When a later build follows, the first takes the raw captures, so the
+        # later one reads this chain's outputs and no derived image already in
+        # the folder.
+        takes: Callable | None = raw_rows if several else None
         for index, (operation, run) in enumerate(chosen):
-            stage = f'Building {index + 1} of {len(chosen)}: {operation.label}'
-            self._name_running_build(f'{stage}, in {pathlib.Path(folder).name}')
+            stage_progress = on_progress
+            if several:
+                stage = f'Building {index + 1} of {len(chosen)}: {operation.label}'
+                self._name_running_build(f'{stage}, in {pathlib.Path(folder).name}')
 
-            def stage_progress(percent: float, detail: str | None = None, index=index, stage=stage):
-                said = stage if detail is None else f'{stage}\n{detail}'
-                on_progress((index + percent / 100) / len(chosen) * 100, said)
+                def stage_progress(
+                    percent: float, detail: str | None = None, index=index, stage=stage
+                ):
+                    said = stage if detail is None else f'{stage}\n{detail}'
+                    on_progress((index + percent / 100) / len(chosen) * 100, said)
 
+            if stop_requested is not None and stop_requested():
+                raise PostProcessingStoppedError(operation=operation)
             try:
-                answer = run(path, select=takes, on_progress=stage_progress)
+                answer = run(
+                    path, select=takes, on_progress=stage_progress, stop_requested=stop_requested
+                )
             except PostProcessingRefusedError as refused:
-                if refused.reason != 'no_data':
+                # A build with nothing to do is skipped only beside others,
+                # so that it never stops the rest.
+                if refused.reason != 'no_data' or not several:
                     raise
                 skipped.append(SkippedBuild(operation=operation, message=str(refused)))
                 continue
@@ -1442,7 +1485,7 @@ class PostProcessingAPI:
                 a file that is not an image Quick Enhance can read;
                 ``'no_images'``, a folder that holds no image file;
                 ``'no_data'``, a folder whose images are none it can read.
-            PostProcessingFailedError: a file could not be enhanced; a
+            PostProcessingFaultError: a file could not be enhanced; a
                 folder's images after it are still tried. The disk had no
                 room for an image, its size and 500 MB more, as a run's
                 write is judged: the enhance stopped there, and no image
@@ -1457,7 +1500,7 @@ class PostProcessingAPI:
             target, on_progress=on_progress, on_derived_image=on_derived_image, waiter=None
         )
 
-    @api(admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
+    @api(stop='Operation.stop', admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
     def start_enhance(
         self,
         target: ExistingPath,
@@ -1469,8 +1512,10 @@ class PostProcessingAPI:
 
         The same enhance, its settings read when it is asked, as one task on
         the post-processing lane; the operation is done with what ``enhance``
-        would have returned or raised. An enhance has no stop: once started
-        it runs to its end. The admission's refusals (``'scope_held'``,
+        would have returned or raised. Its ``stop()`` ends a folder's enhance
+        after the image it is on, and the operation raises
+        ``PostProcessingStoppedError`` naming the copies made; stopped while it
+        waits, it never starts. The admission's refusals (``'scope_held'``,
         ``'files_writing'`` and the rest) are judged on the lane, so the
         operation raises them, never the call. A control session another
         client holds refuses the call itself, before anything is queued.
@@ -1488,17 +1533,23 @@ class PostProcessingAPI:
             PostProcessingRefusedError: ``'image_unreadable'``,
                 ``'no_images'`` or ``'no_data'``, as ``enhance``; the
                 operation raises it, never the call.
-            PostProcessingFailedError: ``'post_processing_failed'`` or
+            PostProcessingFaultError: ``'post_processing_failed'`` or
                 ``'post_processing_incomplete'``, as ``enhance``; the
                 operation raises it, never the call.
+            PostProcessingStoppedError: ``'stopped'``, ``stop()`` ended it;
+                ``produced_paths`` names what it made; the operation raises
+                it, never the call.
         """
+        stop = threading.Event()
         return Operation.following(
             self._enhance_on_lane(
                 target,
                 on_progress=on_progress,
                 on_derived_image=on_derived_image,
                 waiter=_a_waiter(),
-            )
+                stop=stop,
+            ),
+            stop=stop.set,
         )
 
     def _enhance_on_lane(
@@ -1508,8 +1559,9 @@ class PostProcessingAPI:
         on_progress: ProgressCallback | None,
         on_derived_image: Callable[[np.ndarray, int], None] | None,
         waiter: concurrent.futures.Future | None,
+        stop: threading.Event | None = None,
     ):
-        """``enhance`` put on the lane: answered, or *waiter* returned (``_on_lane``)."""
+        """``enhance`` put on the lane: answered, or *waiter* returned (``_on_lane``); *stop* ends it."""
         from _lumascope.modules.quick_enhance import QuickEnhanceSettings
 
         return self._run(
@@ -1525,6 +1577,7 @@ class PostProcessingAPI:
             channel_colors=self._channel_colors(),
             settings=QuickEnhanceSettings(**self._settings_snapshot()['quick_enhance']),
             waiter=waiter,
+            stop=stop,
         )
 
     @api
@@ -1600,7 +1653,7 @@ class PostProcessingAPI:
             PostProcessingRefusedError: ``'method_invalid'``, a
                 ``method`` sent as its fields holds what ``CellCountMethod``
                 refuses. Nothing is written.
-            PostProcessingFailedError: ``'post_processing_failed'``, the
+            PostProcessingFaultError: ``'post_processing_failed'``, the
                 disk refused the folder or the write; chained from its
                 ``OSError``, and the words give the system's reason. A
                 method saved there before is kept.
@@ -1833,7 +1886,7 @@ class PostProcessingAPI:
                 numbered name for the results is taken;
                 ``'no_images'``, the folder holds no image file; or its images
                 hold nothing to count (``'no_data'``).
-            PostProcessingFailedError: ``'post_processing_failed'``, the
+            PostProcessingFaultError: ``'post_processing_failed'``, the
                 results could not be written, or the method before them;
                 ``'post_processing_incomplete'``, the results were written and
                 the method after them was not, or some images could not be
@@ -1850,7 +1903,7 @@ class PostProcessingAPI:
             folder, method=method, channel=channel, on_progress=on_progress, waiter=None
         )
 
-    @api(admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
+    @api(stop='Operation.stop', admitted_by=(Admission.POST_PROCESSING, Admission.GUARDED_WRITE))
     def start_count_cells(
         self,
         folder: ExistingPath,
@@ -1863,11 +1916,13 @@ class PostProcessingAPI:
 
         The same count, as one task on the post-processing lane; the
         operation is done with what ``count_cells`` would have returned or
-        raised. A count has no stop: once started it runs to its end. The
-        admission's refusals (``'scope_held'``, ``'files_writing'`` and the
-        rest) are judged on the lane, so the operation raises them, never the
-        call. A control session another client holds refuses the call
-        itself, before anything is queued.
+        raised. Its ``stop()`` ends the count after the image it is on, and the
+        operation raises ``PostProcessingStoppedError`` with nothing written: a
+        part of a count is never written as the whole; stopped while it waits,
+        it never starts. The admission's refusals (``'scope_held'``,
+        ``'files_writing'`` and the rest) are judged on the lane, so the
+        operation raises them, never the call. A control session another
+        client holds refuses the call itself, before anything is queued.
 
         Args:
             folder: As for ``count_cells``.
@@ -1885,15 +1940,19 @@ class PostProcessingAPI:
                 ``'protocol_data_unreadable'``, ``'names_exhausted'``,
                 ``'no_images'`` or ``'no_data'``, as ``count_cells``; the
                 operation raises it, never the call.
-            PostProcessingFailedError: ``'post_processing_failed'`` or
+            PostProcessingFaultError: ``'post_processing_failed'`` or
                 ``'post_processing_incomplete'``, as ``count_cells``; the
                 operation raises it, never the call.
+            PostProcessingStoppedError: ``'stopped'``, ``stop()`` ended it;
+                ``produced_paths`` names what it made; the operation raises
+                it, never the call.
             SessionClosingError: ``'session_closing'``, the session's close
                 is running or has finished; nothing was started.
             FrameDepthError: ``'frame_depth_exceeded'``, an image holds a value
                 above the significant bits it states, so it cannot be
                 scaled; a fault in what wrote it; the operation raises it.
         """
+        stop = threading.Event()
         return Operation.following(
             self._count_cells_on_lane(
                 folder,
@@ -1901,7 +1960,9 @@ class PostProcessingAPI:
                 channel=channel,
                 on_progress=on_progress,
                 waiter=_a_waiter(),
-            )
+                stop=stop,
+            ),
+            stop=stop.set,
         )
 
     def _count_cells_on_lane(
@@ -1912,8 +1973,9 @@ class PostProcessingAPI:
         channel: str | None,
         on_progress: ProgressCallback | None,
         waiter: concurrent.futures.Future | None,
+        stop: threading.Event | None = None,
     ):
-        """``count_cells`` put on the lane: answered, or *waiter* returned (``_on_lane``)."""
+        """``count_cells`` put on the lane: answered, or *waiter* returned (``_on_lane``); *stop* ends it."""
         from _lumascope.modules.post_processing import PostProcessing
 
         if channel is not None:
@@ -1930,6 +1992,7 @@ class PostProcessingAPI:
             saved_in=lambda result: result.results_path.parent,
             on_progress=on_progress,
             waiter=waiter,
+            stop=stop,
         )
 
     @api(reads=True)
@@ -2051,7 +2114,7 @@ class PostProcessingAPI:
             ArgumentRefusedError: ``'not_offered'``, the ``trendline`` is not
                 one ``x`` and ``y`` take, offering those they take. Nothing is
                 written.
-            PostProcessingFailedError: ``'post_processing_failed'``, the
+            PostProcessingFaultError: ``'post_processing_failed'``, the
                 folder or the file could not be written; the message names the
                 file and the system's reason,
                 and a graph saved there before is left as it was.
@@ -2149,6 +2212,7 @@ class PostProcessingAPI:
         writes_beside: bool,
         reads=path_utils.existing_folder,
         waiter: concurrent.futures.Future | None = None,
+        stop: threading.Event | None = None,
         **kwargs,
     ):
         """Run *action* on the post-processing lane and return its answer, or *waiter* given one (``_on_lane``).
@@ -2208,6 +2272,8 @@ class PostProcessingAPI:
             reads=reads,
             entry=lambda: a_guarded_write(self._claim()),
             waiter=waiter,
+            stop=stop,
+            stopped_as=operation,
             **kwargs,
         )
 
@@ -2222,6 +2288,8 @@ class PostProcessingAPI:
         entry: Callable[[], contextlib.AbstractContextManager[None]],
         said: Callable[[object], str] = lambda result: result.message,
         waiter: concurrent.futures.Future | None = None,
+        stop: threading.Event | None = None,
+        stopped_as: PostProcessingOperation | None = None,
         **kwargs,
     ):
         """Run *action* on the post-processing lane once *admit* lets it start.
@@ -2237,7 +2305,13 @@ class PostProcessingAPI:
         with its answer or its raise; without one, the answer is returned.
         A build asked without one from a task the lane is running is part
         of that task, admitted with it: it runs inline, as a call there does.
+        Given a *stop*, the build polls it as ``stop_requested`` before each
+        unit it begins, and a build stopped while it waits raises
+        ``PostProcessingStoppedError`` for *stopped_as* before it reads the
+        folder; a build given none takes no poll.
         """
+        if stop is not None:
+            kwargs['stop_requested'] = stop.is_set
         caller_progress = kwargs.get('on_progress')
 
         def on_progress(percent: float, detail: str | None = None) -> None:
@@ -2251,6 +2325,9 @@ class PostProcessingAPI:
 
         @functools.wraps(action)
         def build(path, *a, **kw):
+            if stop is not None and stop.is_set():
+                logger.info(f'[PostProc  ] {member} stopped before it started on {folder}')
+                raise PostProcessingStoppedError(operation=stopped_as)
             read = reads(path)
             admit()
             logger.info(f'[PostProc  ] {member} started on {folder}')
@@ -2337,6 +2414,7 @@ class PostProcessingAPI:
         on_derived_image: Callable[[np.ndarray, int], None] | None,
         channel_colors: ChannelColors,
         settings: QuickEnhanceSettings,
+        stop_requested: Callable[[], bool] | None = None,
     ) -> EnhanceResult:
         import cv2
 
@@ -2358,6 +2436,7 @@ class PostProcessingAPI:
                 progress_callback=_progress,
                 display_callback=on_derived_image,
                 channel_colors=channel_colors,
+                stop_requested=stop_requested,
             )
             created = result['created']
         else:
@@ -2382,7 +2461,7 @@ class PostProcessingAPI:
                 # The system's words, never the error's text, which names the
                 # hidden temporary the output was being written to.
                 cause = cause_in_words(e)
-                raise PostProcessingFailedError(
+                raise PostProcessingFaultError(
                     operation=QUICK_ENHANCE_OPERATION,
                     missing=f'{target.name} could not be enhanced: {cause.rstrip(".")}.',
                     errors=[(target.name, cause)],

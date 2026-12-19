@@ -21,7 +21,9 @@ from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     InputFramesUnusableError,
     PathRefusedError,
+    PostProcessingOperation,
     PostProcessingRefusedError,
+    PostProcessingStoppedError,
     Quiet,
     RefusalCause,
     VideoNotFinishedError,
@@ -294,6 +296,7 @@ class VideoBuilder(ProtocolPostProcessor):
                     color=channel_record.output_color(
                         df.iloc[0]['channel'], kwargs['channel_colors']
                     ),
+                    stop_requested=kwargs['stop_requested'],
                 )
                 if not result['status']:
                     raise _NoVideoError(result)
@@ -420,8 +423,13 @@ class VideoBuilder(ProtocolPostProcessor):
         *,
         vfr: bool,
         color: Color,
+        stop_requested: typing.Callable[[], bool] | None,
     ) -> dict:
         """Encode ``df``'s frames into one video, mono frames shown in ``color``.
+
+        ``stop_requested`` is asked before each frame (None for a build
+        that takes no stop): true ends the video, its unfinished file
+        deleted, raising ``PostProcessingStoppedError`` with nothing made.
 
         ``color`` is the caller's: a protocol group's channel color, or a
         manual recording's (gray when it was recorded with false color off).
@@ -459,6 +467,8 @@ class VideoBuilder(ProtocolPostProcessor):
         previous_ts = None
         try:
             for _, row in df.iterrows():
+                if stop_requested is not None and stop_requested():
+                    raise PostProcessingStoppedError(operation=PostProcessingOperation.VIDEO)
                 image_path = path / row['Filepath']
                 handed, frame_ts, cause = self._add_source_frame(
                     video,
@@ -775,6 +785,7 @@ class VideoBuilder(ProtocolPostProcessor):
         frame_rate_fps: float | None,
         enable_timestamp_overlay: bool = False,
         channel_colors: ChannelColors,
+        stop_requested: typing.Callable[[], bool] | None = None,
         **_ignored: dict,
     ) -> dict:
         """Build one video from a manual recording's frames.
@@ -837,6 +848,7 @@ class VideoBuilder(ProtocolPostProcessor):
                 total_groups=1,
                 current_group=1,
                 color=channel_record.image_color(channel_color, channel_colors),
+                stop_requested=stop_requested,
             )
         except FileExistsError as e:
             raise self._refuse(

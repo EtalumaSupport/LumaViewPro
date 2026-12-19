@@ -529,6 +529,7 @@ def test_video_builder_create_video_reports_actual_output_file(tmp_path):
 
     builder = VideoBuilder(has_turret=False)
     result = builder._create_video(
+        stop_requested=None,
         path=frames_dir,
         df=df,
         frame_rate_fps=5,

@@ -580,6 +580,7 @@ def test_a_video_of_summed_frames_shows_them_as_taken(tmp_path):
         rows.append({'Filepath': name, 'Scan Count': scan, 'Timestamp': ''})
 
     VideoBuilder(has_turret=False)._create_video(
+        stop_requested=None,
         path=tmp_path,
         df=pd.DataFrame(rows),
         frame_rate_fps=10,

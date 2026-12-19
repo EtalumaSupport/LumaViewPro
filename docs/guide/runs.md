@@ -322,8 +322,18 @@ refused (`'post_processing_running'`), and so is a recording's.
 `draw_graph(...)` answers the same figure unsaved, for a window to show).
 `build`, `enhance` and `count_cells` each wait for their work. `start_build`,
 `start_enhance` and `start_count_cells` start the same work and return its
-`Operation` at once, the form a REST client calls and reads as a job. None
-has a stop.
+`Operation` at once, the form a REST client calls and reads as a job. The
+operation's `stop()` ends the work: the build finishes the image, group or
+frame it is on and begins no other, and the operation raises
+`PostProcessingStoppedError` (reason `'stopped'`) naming the files it made,
+which stay in the folder and its record; stopped while it waits behind
+another build, it never starts. A stitch, z-projection, composite or video
+run again makes only what is missing; an enhance runs again under fresh
+names, and a stopped count writes no results. A build that had already
+failed in part when it was stopped raises that failure,
+`PostProcessingFaultError`, saying it was then stopped. Both are a
+`PostProcessingFailedError`, so `except PostProcessingFailedError` catches
+every way a build ends short. The waiting forms have no stop.
 
 A form that tunes a cell-count method before it counts a folder previews it
 on one image, in process: `read_cell_count_image(file_path)` reads the image

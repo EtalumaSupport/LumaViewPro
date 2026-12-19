@@ -24,9 +24,10 @@ from _lumascope.modules.common_utils import causes_in_words, room_to_write
 from _lumascope.modules.notification_center import cause_in_words
 from _lumascope.modules.exceptions import (
     InputFramesUnusableError,
-    PostProcessingFailedError,
+    PostProcessingFaultError,
     PostProcessingOperation,
     PostProcessingRefusedError,
+    PostProcessingStoppedError,
 )
 
 
@@ -416,7 +417,7 @@ class QuickEnhancer:
         Raises:
             PostProcessingRefusedError: ``'image_unreadable'``, the source cannot
                 be read as an image.
-            PostProcessingFailedError: the disk has no room for the enhanced
+            PostProcessingFaultError: the disk has no room for the enhanced
                 file (``common_utils.room_to_write``); nothing was written.
                 Its one ``errors`` pair is the source's name and why.
             OSError: the enhanced file or its recipe could not be written.
@@ -478,7 +479,7 @@ class QuickEnhancer:
             output_for_write.nbytes / (1024**2),
         )
         if no_room is not None:
-            raise PostProcessingFailedError(
+            raise PostProcessingFaultError(
                 operation=QUICK_ENHANCE_OPERATION,
                 missing=no_room,
                 errors=[(source_path.name, no_room)],
@@ -527,6 +528,7 @@ class QuickEnhancer:
         display_callback: Callable[[np.ndarray, int], None] | None = None,
         *,
         channel_colors: ChannelColors,
+        stop_requested: Callable[[], bool] | None = None,
     ) -> dict:
         """Enhance every supported image in *folder*, each to its own derived file.
 
@@ -535,16 +537,21 @@ class QuickEnhancer:
 
         Returns only when every image was enhanced. An image that cannot be
         read, enhanced or written is skipped and the next is tried; the first
-        the disk has no room for stops the folder there.
+        the disk has no room for stops the folder there. *stop_requested* is
+        asked before each image (None for an enhance that takes no stop):
+        true ends the folder there.
 
         Raises:
             PostProcessingRefusedError: ``'no_images'``, the folder holds no
                 image file to enhance; ``'no_data'``, none of its images is one this can
                 enhance.
-            PostProcessingFailedError: Some images could not be enhanced, or
+            PostProcessingFaultError: Some images could not be enhanced, or
                 the enhance stopped at an image the disk had no room for,
                 naming it and how many were not reached; what was saved
-                rides along.
+                rides along. An enhance stopped after an image could not be
+                enhanced raises this, saying so.
+            PostProcessingStoppedError: A stop ended the folder's enhance;
+                what was saved rides along.
         """
         folder = pathlib.Path(folder)
         files = sorted(
@@ -561,8 +568,12 @@ class QuickEnhancer:
         created = []
         skipped = []
         stopped = None
+        asked_to_stop = False
         total = len(files)
         for completed, source_path in enumerate(files, start=1):
+            if stop_requested is not None and stop_requested():
+                asked_to_stop = True
+                break
             try:
                 created.append(
                     self.export_file(
@@ -572,7 +583,7 @@ class QuickEnhancer:
                         channel_colors=channel_colors,
                     )
                 )
-            except PostProcessingFailedError as no_room:
+            except PostProcessingFaultError as no_room:
                 # Raised below, after what was saved is gathered.
                 stopped = no_room
                 break
@@ -597,7 +608,7 @@ class QuickEnhancer:
                 if skipped
                 else ''
             )
-            raise PostProcessingFailedError(
+            raise PostProcessingFaultError(
                 operation=QUICK_ENHANCE_OPERATION,
                 missing=(
                     f'{len(created)} of {total} image(s) were enhanced, and it stopped at '
@@ -608,6 +619,25 @@ class QuickEnhancer:
                 output_folder=str(folder),
                 errors=[*failures, *stopped.errors],
             ) from stopped
+        if asked_to_stop:
+            produced = [str(item['output_path']) for item in created]
+            if skipped:
+                # A failure is never told as the quiet stop that followed it.
+                raise PostProcessingFaultError(
+                    operation=QUICK_ENHANCE_OPERATION,
+                    missing=(
+                        f'{len(skipped)} of {total} image(s) could not be enhanced: '
+                        f'{causes_in_words(failures)}. The enhance was then stopped.'
+                    ),
+                    produced_paths=produced,
+                    output_folder=str(folder),
+                    errors=failures,
+                )
+            raise PostProcessingStoppedError(
+                operation=QUICK_ENHANCE_OPERATION,
+                produced_paths=produced,
+                output_folder=str(folder),
+            )
         # Nothing enhanced and nothing failed in the enhance itself: the
         # folder holds no image this can read, as the cell count says of it.
         if not created and all(item['refused'] for item in skipped):
@@ -621,7 +651,7 @@ class QuickEnhancer:
             )
         if skipped:
             produced = [str(item['output_path']) for item in created]
-            raise PostProcessingFailedError(
+            raise PostProcessingFaultError(
                 operation=QUICK_ENHANCE_OPERATION,
                 missing=(
                     f'{len(skipped)} of {total} image(s) could not be enhanced: '

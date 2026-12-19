@@ -510,6 +510,7 @@ def test_a_protocol_video_hands_its_progress_to_the_encoder(tmp_path, monkeypatc
     )
     try:
         VideoBuilder(has_turret=False)._group_algorithm(
+            stop_requested=None,
             path=tmp_path,
             df=df,
             frame_rate_fps=5,

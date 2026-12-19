@@ -360,7 +360,9 @@ NaN stays a NaN, and a key keeps its type.
 - [`PluginRegistrationError`](#PluginRegistrationError)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError)
 - [`PostProcessingFailedError`](#PostProcessingFailedError)
+- [`PostProcessingFaultError`](#PostProcessingFaultError)
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError)
+- [`PostProcessingStoppedError`](#PostProcessingStoppedError)
 - [`ProtocolAsksForStimulationError`](#ProtocolAsksForStimulationError)
 - [`ProtocolError`](#ProtocolError)
 - [`ProtocolFormatError`](#ProtocolFormatError)
@@ -5108,9 +5110,13 @@ build's settings are checked before any build starts, and the call
 runs as one task on the post-processing lane, so no other build
 touches the folder between its steps.
 
-A build with nothing to do in the folder -- video on a single-scan
-run -- is skipped and named in the answer, and the next build takes
-what it was given. Any other refusal or failure stops the call and is
+A call of one build reads, refuses and answers as that build's own
+member: it takes every image of the folder its member takes, derived
+ones among them (a stitch stitches the folder's z-projections), and a
+build with nothing to do refuses `'no_data'`. Beside other builds, a
+build with nothing to do in the folder -- video on a single-scan run
+-- is skipped and named in the answer, and the next build takes what
+it was given. Any other refusal or failure stops the call and is
 raised as that build's own outcome, unchanged; the files the earlier
 builds made are in the folder and its record, and the same call made
 again rebuilds nothing already made and resumes at the build that
@@ -5126,24 +5132,24 @@ out.
 - `stitch`: The stitch's settings, or None for no stitch.
 - `composite`: True to merge each multi-channel position into one composite, its thresholds the user's configuration and its format its channels'; False for no composite.
 - `video`: The video's settings, or None for no video.
-- `on_progress`: Called with the percentage of the whole call and a line naming the build running (that build's own detail on the line below it), from the thread the builds run on; None for no progress.
+- `on_progress`: Called with the percentage of the whole call and, for a call of several builds, a line naming the build running (that build's own detail on the line below it); a call of one build passes that build's own words. From the thread the builds run on; None for no progress.
 
 **Raises**
 
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_build`. Nothing was started.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
-- `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses, before anything is queued; or the refusal of the build that stopped the call, its `operation` naming it: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'` or `'manifest_unreadable'` (a recording's details file that cannot be read). A build with nothing to do is skipped, never raised.
-- `PostProcessingFailedError`: the build that stopped the call did not produce everything; its `operation` names it: `'post_processing_failed'`, it produced nothing; `'post_processing_incomplete'`, it produced part, named in `produced_paths`.
+- `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses, before anything is queued; or the refusal of the build that stopped the call, its `operation` naming it: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'` or `'manifest_unreadable'` (a recording's details file that cannot be read); `'no_data'`, the one build chosen has nothing to do. Beside other builds, a build with nothing to do is skipped, never raised.
+- `PostProcessingFaultError`: the build that stopped the call did not produce everything; its `operation` names it: `'post_processing_failed'`, it produced nothing; `'post_processing_incomplete'`, it produced part, named in `produced_paths`.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 - `FrameDepthError`: `'frame_depth_exceeded'`, a frame holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it.
 
 **Outcomes**
 
-- [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`invalid_setting`](#reason-invalid_setting), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`unsupported_source_format`](#reason-unsupported_source_format), [`output_outside_folder`](#reason-output_outside_folder), [`collision`](#reason-collision), [`excluded_inputs`](#reason-excluded_inputs), [`manifest_unreadable`](#reason-manifest_unreadable)
+- [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`invalid_setting`](#reason-invalid_setting), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`unsupported_source_format`](#reason-unsupported_source_format), [`output_outside_folder`](#reason-output_outside_folder), [`collision`](#reason-collision), [`excluded_inputs`](#reason-excluded_inputs), [`manifest_unreadable`](#reason-manifest_unreadable), [`no_data`](#reason-no_data)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 - [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
-- [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
+- [`PostProcessingFaultError`](#PostProcessingFaultError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -5163,18 +5169,21 @@ def start_build(
 ) -> Operation[BuildsResult]
 ```
 
-Marks: in-process arguments: `on_progress`; enters: `post_processing`, `guarded_write`.  
+Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `on_progress`; enters: `post_processing`, `guarded_write`.  
 Route: `POST /api/v1/post_processing/start_build`.
 
 Start `build` without waiting for it; returns its `Operation`.
 
 The same builds, in the same order, as one task on the
 post-processing lane; the operation is done with what `build` would
-have returned or raised. A build has no stop: once started it runs to
-its end. The admission's refusals (`'scope_held'`,
-`'files_writing'` and the rest) are judged on the lane, so the
-operation raises them, never the call. A control session another
-client holds refuses the call itself, before anything is queued.
+have returned or raised. Its `stop()` ends the call: the build running
+finishes the unit it is on (an image, a group, a frame) and no later
+build begins, and the operation raises `PostProcessingStoppedError`
+naming what was made; stopped while it waits, it never starts. The
+admission's refusals (`'scope_held'`, `'files_writing'` and the
+rest) are judged on the lane, so the operation raises them, never the
+call. A control session another client holds refuses the call itself,
+before anything is queued.
 
 **Args**
 
@@ -5187,9 +5196,10 @@ client holds refuses the call itself, before anything is queued.
 
 **Raises**
 
-- `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses; nothing was queued. The operation raises the refusal of the build that stopped it, as `build`: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'` or `'manifest_unreadable'`.
+- `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses; nothing was queued. The operation raises the refusal of the build that stopped it, as `build`: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'`, `'manifest_unreadable'`, or `'no_data'` when the one build chosen has nothing to do.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is; the operation raises it, never the call.
-- `PostProcessingFailedError`: `'post_processing_failed'` or `'post_processing_incomplete'`, the build that stopped the call did not produce everything, as `build`; the operation raises it, never the call.
+- `PostProcessingFaultError`: `'post_processing_failed'` or `'post_processing_incomplete'`, the build that stopped the call did not produce everything, as `build`; the operation raises it, never the call.
+- `PostProcessingStoppedError`: `'stopped'`, `stop()` ended it; `produced_paths` names what it made; the operation raises it, never the call.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 - `FrameDepthError`: `'frame_depth_exceeded'`, a frame holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it; the operation raises it.
 
@@ -5197,9 +5207,9 @@ client holds refuses the call itself, before anything is queued.
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`invalid_setting`](#reason-invalid_setting), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`unsupported_source_format`](#reason-unsupported_source_format), [`output_outside_folder`](#reason-output_outside_folder), [`collision`](#reason-collision), [`excluded_inputs`](#reason-excluded_inputs), [`manifest_unreadable`](#reason-manifest_unreadable); [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
-- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete); [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
+- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable); [`PostProcessingStoppedError`](#PostProcessingStoppedError): [`stopped`](#reason-stopped); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`invalid_setting`](#reason-invalid_setting), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`unsupported_source_format`](#reason-unsupported_source_format), [`output_outside_folder`](#reason-output_outside_folder), [`collision`](#reason-collision), [`excluded_inputs`](#reason-excluded_inputs), [`manifest_unreadable`](#reason-manifest_unreadable), [`no_data`](#reason-no_data); [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
+- 500: [`PostProcessingFaultError`](#PostProcessingFaultError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete); [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.cell_count_limits"></a>
@@ -5298,7 +5308,7 @@ The results table, the method file, how many images were counted, each image lef
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not one of this release's channels, before the count is queued.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
 - `PostProcessingRefusedError`: `'method_invalid'`, a `method` sent as its fields holds what `CellCountMethod` refuses; `'protocol_data_unreadable'`, the run's record, its protocol or its post-processing record cannot be read, or the protocol is gone; `'names_exhausted'`, every numbered name for the results is taken; `'no_images'`, the folder holds no image file; or its images hold nothing to count (`'no_data'`).
-- `PostProcessingFailedError`: `'post_processing_failed'`, the results could not be written, or the method before them; `'post_processing_incomplete'`, the results were written and the method after them was not, or some images could not be counted: the results hold every image that was, and the error names the rest.
+- `PostProcessingFaultError`: `'post_processing_failed'`, the results could not be written, or the method before them; `'post_processing_incomplete'`, the results were written and the method after them was not, or some images could not be counted: the results hold every image that was, and the error names the rest.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 - `FrameDepthError`: `'frame_depth_exceeded'`, an image holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it.
 
@@ -5309,7 +5319,7 @@ The results table, the method file, how many images were counted, each image lef
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
 - [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
-- [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
+- [`PostProcessingFaultError`](#PostProcessingFaultError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -5327,18 +5337,20 @@ def start_count_cells(
 ) -> Operation[CellCountResult]
 ```
 
-Marks: in-process arguments: `on_progress`; enters: `post_processing`, `guarded_write`.  
+Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `on_progress`; enters: `post_processing`, `guarded_write`.  
 Route: `POST /api/v1/post_processing/start_count_cells`.
 
 Start `count_cells` without waiting for it; returns its `Operation`.
 
 The same count, as one task on the post-processing lane; the
 operation is done with what `count_cells` would have returned or
-raised. A count has no stop: once started it runs to its end. The
-admission's refusals (`'scope_held'`, `'files_writing'` and the
-rest) are judged on the lane, so the operation raises them, never the
-call. A control session another client holds refuses the call
-itself, before anything is queued.
+raised. Its `stop()` ends the count after the image it is on, and the
+operation raises `PostProcessingStoppedError` with nothing written: a
+part of a count is never written as the whole; stopped while it waits,
+it never starts. The admission's refusals (`'scope_held'`,
+`'files_writing'` and the rest) are judged on the lane, so the
+operation raises them, never the call. A control session another
+client holds refuses the call itself, before anything is queued.
 
 **Args**
 
@@ -5352,7 +5364,8 @@ itself, before anything is queued.
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not one of this release's channels; nothing was queued.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is; the operation raises it, never the call.
 - `PostProcessingRefusedError`: `'method_invalid'`, `'protocol_data_unreadable'`, `'names_exhausted'`, `'no_images'` or `'no_data'`, as `count_cells`; the operation raises it, never the call.
-- `PostProcessingFailedError`: `'post_processing_failed'` or `'post_processing_incomplete'`, as `count_cells`; the operation raises it, never the call.
+- `PostProcessingFaultError`: `'post_processing_failed'` or `'post_processing_incomplete'`, as `count_cells`; the operation raises it, never the call.
+- `PostProcessingStoppedError`: `'stopped'`, `stop()` ended it; `produced_paths` names what it made; the operation raises it, never the call.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 - `FrameDepthError`: `'frame_depth_exceeded'`, an image holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it; the operation raises it.
 
@@ -5360,9 +5373,9 @@ itself, before anything is queued.
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable); [`PostProcessingStoppedError`](#PostProcessingStoppedError): [`stopped`](#reason-stopped); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
-- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete); [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
+- 500: [`PostProcessingFaultError`](#PostProcessingFaultError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete); [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.default_cell_count_method"></a>
@@ -5468,7 +5481,7 @@ Each derived file, the folder they are in, and the outcome in words.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_enhance`. Nothing was started.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `target`.
 - `PostProcessingRefusedError`: `'image_unreadable'`, `target` is a file that is not an image Quick Enhance can read; `'no_images'`, a folder that holds no image file; `'no_data'`, a folder whose images are none it can read.
-- `PostProcessingFailedError`: a file could not be enhanced; a folder's images after it are still tried. The disk had no room for an image, its size and 500 MB more, as a run's write is judged: the enhance stopped there, and no image after it was tried. `'post_processing_failed'`, no image was written; `'post_processing_incomplete'`, some of a folder's were, named in `produced_paths`.
+- `PostProcessingFaultError`: a file could not be enhanced; a folder's images after it are still tried. The disk had no room for an image, its size and 500 MB more, as a run's write is judged: the enhance stopped there, and no image after it was tried. `'post_processing_failed'`, no image was written; `'post_processing_incomplete'`, some of a folder's were, named in `produced_paths`.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 
 **Outcomes**
@@ -5477,7 +5490,7 @@ Each derived file, the folder they are in, and the outcome in words.
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 - [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found)
-- [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
+- [`PostProcessingFaultError`](#PostProcessingFaultError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.start_enhance"></a>
@@ -5493,15 +5506,17 @@ def start_enhance(
 ) -> Operation[EnhanceResult]
 ```
 
-Marks: in-process arguments: `on_progress`, `on_derived_image`; enters: `post_processing`, `guarded_write`.  
+Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `on_progress`, `on_derived_image`; enters: `post_processing`, `guarded_write`.  
 Route: `POST /api/v1/post_processing/start_enhance`.
 
 Start `enhance` without waiting for it; returns its `Operation`.
 
 The same enhance, its settings read when it is asked, as one task on
 the post-processing lane; the operation is done with what `enhance`
-would have returned or raised. An enhance has no stop: once started
-it runs to its end. The admission's refusals (`'scope_held'`,
+would have returned or raised. Its `stop()` ends a folder's enhance
+after the image it is on, and the operation raises
+`PostProcessingStoppedError` naming the copies made; stopped while it
+waits, it never starts. The admission's refusals (`'scope_held'`,
 `'files_writing'` and the rest) are judged on the lane, so the
 operation raises them, never the call. A control session another
 client holds refuses the call itself, before anything is queued.
@@ -5517,15 +5532,16 @@ client holds refuses the call itself, before anything is queued.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `target`; the operation raises it, never the call.
 - `PostProcessingRefusedError`: `'image_unreadable'`, `'no_images'` or `'no_data'`, as `enhance`; the operation raises it, never the call.
-- `PostProcessingFailedError`: `'post_processing_failed'` or `'post_processing_incomplete'`, as `enhance`; the operation raises it, never the call.
+- `PostProcessingFaultError`: `'post_processing_failed'` or `'post_processing_incomplete'`, as `enhance`; the operation raises it, never the call.
+- `PostProcessingStoppedError`: `'stopped'`, `stop()` ended it; `produced_paths` names what it made; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`PostProcessingStoppedError`](#PostProcessingStoppedError): [`stopped`](#reason-stopped); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`image_unreadable`](#reason-image_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
-- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
+- 500: [`PostProcessingFaultError`](#PostProcessingFaultError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.folder_to_choose_from"></a>
@@ -5595,13 +5611,13 @@ The PNG written and the outcome in words.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `results`; `'not_a_file'`, a folder is there or at `file_path`; `'wrong_extension'`, `file_path` does not end in `.png` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
 - `PostProcessingRefusedError`: `'graph_incomplete'`, no `results` file or no `x` or `y` is given; `'results_unreadable'`, the file cannot be graphed; `'axis_not_plottable'`, `x` or `y` is not a column that axis can take; `'fit_impossible'`, the values cannot give the `trendline`. Nothing is written.
 - `ArgumentRefusedError`: `'not_offered'`, the `trendline` is not one `x` and `y` take, offering those they take. Nothing is written.
-- `PostProcessingFailedError`: `'post_processing_failed'`, the folder or the file could not be written; the message names the file and the system's reason, and a graph saved there before is left as it was.
+- `PostProcessingFaultError`: `'post_processing_failed'`, the folder or the file could not be written; the message names the file and the system's reason, and a graph saved there before is left as it was.
 
 **Outcomes by REST status**
 
 - 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`graph_incomplete`](#reason-graph_incomplete), [`results_unreadable`](#reason-results_unreadable), [`axis_not_plottable`](#reason-axis_not_plottable), [`fit_impossible`](#reason-fit_impossible); [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered)
-- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed)
+- 500: [`PostProcessingFaultError`](#PostProcessingFaultError): [`post_processing_failed`](#reason-post_processing_failed)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.graph_options"></a>
@@ -5774,13 +5790,13 @@ was.
 
 - `PathRefusedError`: `'not_a_file'`, a folder is at `file_path`; `'wrong_extension'`, its name does not end in `.json` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
 - `PostProcessingRefusedError`: `'method_invalid'`, a `method` sent as its fields holds what `CellCountMethod` refuses. Nothing is written.
-- `PostProcessingFailedError`: `'post_processing_failed'`, the disk refused the folder or the write; chained from its `OSError`, and the words give the system's reason. A method saved there before is kept.
+- `PostProcessingFaultError`: `'post_processing_failed'`, the disk refused the folder or the write; chained from its `OSError`, and the words give the system's reason. A method saved there before is kept.
 
 **Outcomes by REST status**
 
 - 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`PathRefusedError`](#PathRefusedError): [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid)
-- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed)
+- 500: [`PostProcessingFaultError`](#PostProcessingFaultError): [`post_processing_failed`](#reason-post_processing_failed)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.with_pixels_per_um"></a>
@@ -11991,7 +12007,7 @@ One file Quick Enhance derived: its source, the derived image, and its recipe.
 ## `lumascope.ExcludedInput`
 
 A record ([`to_dict()`](#to_dict)).  
-Held in: [`BuildResult.excluded_inputs`](#BuildResult.excluded_inputs), [`PostProcessingFailedError.excluded_inputs`](#PostProcessingFailedError.excluded_inputs).
+Held in: [`BuildResult.excluded_inputs`](#BuildResult.excluded_inputs), [`PostProcessingFaultError.excluded_inputs`](#PostProcessingFaultError.excluded_inputs).
 
 Files of one kind a post-processing build found in the folder and did not take.
 
@@ -17808,28 +17824,45 @@ Reason `position_out_of_range`: cause request, REST 422.
 <a id="PostProcessingFailedError"></a>
 ### `lumascope.PostProcessingFailedError`
 
-A fault; bases `Fault`, `CaptureError`.
+A subject: never raised itself; bases `CaptureError`.
 
-A post-processing build did not produce everything it was asked for.
+A post-processing build ended without producing everything it was asked for.
 
-Raised whether nothing or only part was produced: a group that failed,
-a group refused because its output would share a name with another's,
-or frames a video could not add. What WAS produced rides along on the
-Python exception (`produced_paths`), so a caller that keeps artifacts
-keeps them, and no caller can read an incomplete build as a complete
-one; a REST problem carries only `excluded_inputs`.
+`except PostProcessingFailedError` catches every way a build ends
+short; the child raised says which, and its kind with it:
+`PostProcessingFaultError` when the build failed,
+`PostProcessingStoppedError` when a stop ended it. What WAS produced
+rides along on the Python exception (`produced_paths`), so a caller
+that keeps artifacts keeps them, and no caller can read a short build
+as a complete one.
 
 **Attributes**
 
-- `operation`: The operation that fell short (`STITCH`); its `label` leads the words.
+- `operation`: The operation that ended short (`STITCH`); its `label` leads the words.
 - `produced_paths`: Every artifact that was written.
 - `output_folder`: The folder the artifacts went under, or None.
+- `reason`: The child's code for how the build ended.
+
+<a id="PostProcessingFaultError"></a>
+### `lumascope.PostProcessingFaultError`
+
+A fault; bases `Fault`, `PostProcessingFailedError`.
+
+A post-processing build failed to produce everything it was asked for.
+
+Raised whether nothing or only part was produced: a group that failed,
+a group refused because its output would share a name with another's,
+or frames a video could not add. A REST problem carries only
+`excluded_inputs`.
+
+**Attributes**
+
 - `errors`: Every item that failed and why, in order, as (item, cause) pairs; the message states each cause once.
 - `reason`: `'post_processing_failed'` -- the build produced nothing. `'post_processing_incomplete'` -- the build produced part of what it was asked for, named in `produced_paths`.
 
 **Fields**
 
-- <a id="PostProcessingFailedError.excluded_inputs"></a>`excluded_inputs`: `tuple[ExcludedInput, ...]` -- The files of each kind the build did not take, as a complete build's result names them; empty for an operation that reads no protocol folder (Quick Enhance, a cell count).
+- <a id="PostProcessingFaultError.excluded_inputs"></a>`excluded_inputs`: `tuple[ExcludedInput, ...]` -- The files of each kind the build did not take, as a complete build's result names them; empty for an operation that reads no protocol folder (Quick Enhance, a cell count).
 
 Reasons `post_processing_failed`, `post_processing_incomplete`: no cause, REST 500.
 
@@ -17896,6 +17929,24 @@ carries who holds the scope beside the words, as a run's start does.
 | `results_unreadable` | request | 422 |
 | `scope_held` | state | 409 |
 | `unsupported_source_format` | request | 422 |
+
+<a id="PostProcessingStoppedError"></a>
+### `lumascope.PostProcessingStoppedError`
+
+A notice; bases `Notice`, `PostProcessingFailedError`.
+
+A post-processing build was ended by a stop: nothing failed.
+
+A notice: the person who stopped it is told what it made, as
+information, and a REST caller is answered 409. The build finished the
+unit it was on (an image, a group, a frame) and began no other; what it
+wrote stays in the folder and its record.
+
+**Attributes**
+
+- `reason`: `'stopped'` -- a stop ended the build.
+
+Reason `stopped`: cause state, REST 409.
 
 <a id="ProtocolAsksForStimulationError"></a>
 ### `lumascope.ProtocolAsksForStimulationError`
@@ -18756,8 +18807,8 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-position_unread_after_move"></a>`position_unread_after_move` | fault | -- | REST 500 | Motor Position Unknown | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
 | <a id="reason-positions_outside_travel"></a>`positions_outside_travel` | refusal | request | REST 422 | Positions Outside Stage Travel | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-positions_unreachable"></a>`positions_unreachable` | refusal | request | REST 422 | Position Not Reachable | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
-| <a id="reason-post_processing_failed"></a>`post_processing_failed` | fault | -- | REST 500 | Post-Processing Failed | -- | [`PostProcessingFailedError`](#PostProcessingFailedError) |
-| <a id="reason-post_processing_incomplete"></a>`post_processing_incomplete` | fault | -- | REST 500 | Post-Processing Incomplete | -- | [`PostProcessingFailedError`](#PostProcessingFailedError) |
+| <a id="reason-post_processing_failed"></a>`post_processing_failed` | fault | -- | REST 500 | Post-Processing Failed | -- | [`PostProcessingFaultError`](#PostProcessingFaultError) |
+| <a id="reason-post_processing_incomplete"></a>`post_processing_incomplete` | fault | -- | REST 500 | Post-Processing Incomplete | -- | [`PostProcessingFaultError`](#PostProcessingFaultError) |
 | <a id="reason-post_processing_running"></a>`post_processing_running` | refusal | state | REST 409 | Post-Processing Running | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
 | <a id="reason-processor_skipped"></a>`processor_skipped` | fault | -- | reported, never an answer | Post-Processing Skipped | -- | -- |
 | <a id="reason-protocol_controls_not_offered"></a>`protocol_controls_not_offered` | notice | -- | reported, never an answer | Protocol Controls Turned Off | caution | -- |
@@ -18829,7 +18880,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-still_moving"></a>`still_moving` | quiet outcome | state | REST 409 | Still Moving | -- | [`MoveWaitExpiredError`](#MoveWaitExpiredError) |
 | <a id="reason-still_running"></a>`still_running` | quiet outcome | state | REST 409 | Still Going | -- | [`OperationWaitExpiredError`](#OperationWaitExpiredError) |
 | <a id="reason-stimulation_not_performed"></a>`stimulation_not_performed` | refusal | request | REST 422 | Protocol Refused | -- | [`ProtocolAsksForStimulationError`](#ProtocolAsksForStimulationError) |
-| <a id="reason-stopped"></a>`stopped` | notice | state | REST 409 | Stopped | none | [`HoldEndedError`](#HoldEndedError), [`HomingStoppedError`](#HomingStoppedError), [`MoveStoppedError`](#MoveStoppedError) |
+| <a id="reason-stopped"></a>`stopped` | notice | state | REST 409 | Stopped | none | [`HoldEndedError`](#HoldEndedError), [`HomingStoppedError`](#HomingStoppedError), [`MoveStoppedError`](#MoveStoppedError), [`PostProcessingStoppedError`](#PostProcessingStoppedError) |
 | <a id="reason-stored_setting_replaced"></a>`stored_setting_replaced` | notice | -- | reported, never an answer | Saved Settings Replaced | caution | -- |
 | <a id="reason-superseded"></a>`superseded` | quiet outcome | state | REST 409 | Move Superseded | -- | [`MoveSupersededError`](#MoveSupersededError) |
 | <a id="reason-support_report_not_saved"></a>`support_report_not_saved` | fault | -- | REST 500 | Support Report Not Saved | -- | [`SupportReportNotSavedError`](#SupportReportNotSavedError) |

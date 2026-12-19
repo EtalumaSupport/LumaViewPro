@@ -9,7 +9,7 @@ import json
 import os
 import pathlib
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 import numpy as np
 import pandas as pd
@@ -35,9 +35,10 @@ from _lumascope.modules.exceptions import (
     InputFramesUnusableError,
     LeftOutReason,
     PathRefusedError,
-    PostProcessingFailedError,
+    PostProcessingFaultError,
     PostProcessingOperation,
     PostProcessingRefusedError,
+    PostProcessingStoppedError,
 )
 from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.notification_center import cause_in_words, notifications
@@ -314,7 +315,7 @@ def save_cell_count_method(method: CellCountMethod, path: str | os.PathLike) -> 
             *path*; ``'wrong_extension'``, its name does not end in
             ``.json`` (in any case), which is not added; ``'not_a_folder'``,
             a file is where its folder would be. Nothing is written.
-        PostProcessingFailedError: ``'post_processing_failed'``, the disk
+        PostProcessingFaultError: ``'post_processing_failed'``, the disk
             refused the folder or the write; chained from its ``OSError``,
             and the words give the system's reason. A method saved there
             before is kept.
@@ -325,7 +326,7 @@ def save_cell_count_method(method: CellCountMethod, path: str | os.PathLike) -> 
         with path_utils.written_whole(path) as temporary:
             _write_cell_count_method(method, temporary)
     except OSError as e:
-        raise PostProcessingFailedError(
+        raise PostProcessingFaultError(
             operation=CELL_COUNT_OPERATION,
             missing=f'The method could not be written to {path} ({system_words(e)}).',
         ) from e
@@ -520,6 +521,7 @@ class PostProcessing:
         tiling_grids: TilingGrids,
         channel: str | None = None,
         on_progress: ProgressCallback | None = None,
+        stop_requested: Callable[[], bool] | None = None,
     ) -> dict:
         """Count the cells in the images directly in *path* and write
         ``results.csv`` there, with the method counted by beside it as
@@ -573,12 +575,17 @@ class PostProcessing:
                 image in the folder could be analyzed -- none there, none to
                 count, or none readable; ``names_exhausted``, every numbered
                 name for the results is taken.
-            PostProcessingFailedError: The results or the method could not
+            PostProcessingFaultError: The results or the method could not
                 be written (with the results alone among its produced paths
                 when only the method could not take its place), or some
                 images could not be counted (unreadable, or a size filter on
                 an image with no scale); the results hold every image that
-                was, and the error names the rest.
+                was, and the error names the rest. A count stopped after an
+                image could not be counted raises this with nothing written,
+                saying so.
+            PostProcessingStoppedError: *stop_requested*, asked before each
+                image (None for a count that takes no stop), ended the count:
+                nothing is written, since a part of a count is not the whole.
         """
         listed = sorted(f for f in os.listdir(path) if image_utils.is_image(f))
         try:
@@ -609,6 +616,19 @@ class PostProcessing:
         not_counted = []
 
         for done, filename in enumerate(filenames, start=1):
+            if stop_requested is not None and stop_requested():
+                if not_counted:
+                    # A failure is never told as the quiet stop that followed it.
+                    raise PostProcessingFaultError(
+                        operation=CELL_COUNT_OPERATION,
+                        missing=(
+                            f'{len(not_counted)} of {len(filenames)} image(s) could not be '
+                            f'counted: {causes_in_words(not_counted)}. The count was then '
+                            'stopped, so no results were written.'
+                        ),
+                        errors=not_counted,
+                    )
+                raise PostProcessingStoppedError(operation=CELL_COUNT_OPERATION)
             file_path = os.path.join(path, filename)
             try:
                 image = read_cell_count_image(file_path)
@@ -692,13 +712,13 @@ class PostProcessing:
         # write leaves no results without their method. The results take
         # theirs first, inside the method's block: failing there names
         # nothing new, and leaves the method's move as the one OSError the
-        # outer block can raise (PostProcessingFailedError is not one).
+        # outer block can raise (PostProcessingFaultError is not one).
         try:
             with path_utils.written_whole(method_file_path) as method_temp:
                 try:
                     _write_cell_count_method(method, method_temp)
                 except OSError as e:
-                    raise PostProcessingFailedError(
+                    raise PostProcessingFaultError(
                         operation=CELL_COUNT_OPERATION,
                         missing=f'The method could not be written to {method_file_path} ({system_words(e)}).',
                     ) from e
@@ -712,12 +732,12 @@ class PostProcessing:
                         for record in results:
                             writer.writerow(record[column] for column in RESULTS_COLUMNS)
                 except OSError as e:
-                    raise PostProcessingFailedError(
+                    raise PostProcessingFaultError(
                         operation=CELL_COUNT_OPERATION,
                         missing=f'The results could not be written to {results_file_path} ({system_words(e)}).',
                     ) from e
         except OSError as e:
-            raise PostProcessingFailedError(
+            raise PostProcessingFaultError(
                 operation=CELL_COUNT_OPERATION,
                 missing=(
                     f'The method these results were counted by could not be written to'
@@ -729,7 +749,7 @@ class PostProcessing:
             ) from e
 
         if not_counted:
-            raise PostProcessingFailedError(
+            raise PostProcessingFaultError(
                 operation=CELL_COUNT_OPERATION,
                 missing=f'{uncounted_sentence.lstrip()}{left_out_sentence}',
                 produced_paths=(results_file_path, method_file_path),

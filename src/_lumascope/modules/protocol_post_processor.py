@@ -21,9 +21,10 @@ from _lumascope.modules.exceptions import (
     ExcludedInput,
     InputFramesUnusableError,
     PathRefusedError,
-    PostProcessingFailedError,
+    PostProcessingFaultError,
     PostProcessingOperation,
     PostProcessingRefusedError,
+    PostProcessingStoppedError,
     VideoNotFinishedError,
     sentence_start,
 )
@@ -494,6 +495,7 @@ class ProtocolPostProcessor(abc.ABC):
         tiling_grids: TilingGrids,
         on_progress: ProgressCallback | None = None,
         select: Callable[[pd.DataFrame], pd.Series] | None = None,
+        stop_requested: Callable[[], bool] | None = None,
         **kwargs: dict,
     ) -> dict:
         """Run this operation over a captured folder; return the complete result.
@@ -512,17 +514,24 @@ class ProtocolPostProcessor(abc.ABC):
                 (``carried_forward``): its input with the rows it consumed
                 replaced by what it made from them. A row its own filter
                 drops is carried, not left out.
+            stop_requested: Asked before each group, and by a video between
+                its frames: true ends the build there, the record completed.
+                None for a build that takes no stop.
 
         Raises:
             PostProcessingRefusedError: The folder cannot yield this output.
-            PostProcessingFailedError: The build did not produce everything
-                it was asked for; what it did produce rides along.
+            PostProcessingFaultError: The build did not produce everything
+                it was asked for; what it did produce rides along. A build
+                stopped after a group had failed raises this, saying so.
+            PostProcessingStoppedError: A stop ended the build; what it made
+                rides along.
         """
         return self._load_folder_inner(
             path=path,
             tiling_grids=tiling_grids,
             on_progress=on_progress,
             select=select,
+            stop_requested=stop_requested,
             **kwargs,
         )
 
@@ -544,7 +553,7 @@ class ProtocolPostProcessor(abc.ABC):
         accounting_note: str,
         excluded_inputs: tuple[ExcludedInput, ...],
         stopped: '_Unwritten | None' = None,
-    ) -> PostProcessingFailedError:
+    ) -> PostProcessingFaultError:
         """The outcome of a build that did not produce everything asked of it.
 
         It carries what the build left out as a complete result does, so a
@@ -584,7 +593,7 @@ class ProtocolPostProcessor(abc.ABC):
                 ' The post-processing record could not be updated '
                 f'({system_words(stopped.unrecorded)}).'
             )
-        return PostProcessingFailedError(
+        return PostProcessingFaultError(
             operation=self.operation,
             missing=f'{sentence}.{record_note}{accounting_note}',
             produced_paths=artifact_paths,
@@ -602,6 +611,7 @@ class ProtocolPostProcessor(abc.ABC):
         tiling_grids: TilingGrids,
         on_progress: ProgressCallback | None = None,
         select: Callable[[pd.DataFrame], pd.Series] | None = None,
+        stop_requested: Callable[[], bool] | None = None,
         **kwargs: dict,
     ) -> dict:
         start_ns = host_clock.steady_ns()
@@ -818,8 +828,14 @@ class ProtocolPostProcessor(abc.ABC):
         # The output the build could not write, when it stopped at one, and
         # why: the builds after it would fail the same way on a full disk.
         unwritten = None
+        # Whether a stop ended the build: it finishes the group it is on and
+        # begins no other.
+        stopped = False
 
         for _, group in groups:
+            if stop_requested is not None and stop_requested():
+                stopped = True
+                break
             if len(group) == 0:
                 continue
 
@@ -942,8 +958,13 @@ class ProtocolPostProcessor(abc.ABC):
                     on_progress=on_progress,
                     total_groups=group_count,
                     current_group=current_group,
+                    stop_requested=stop_requested,
                     **kwargs,
                 )
+            except PostProcessingStoppedError:
+                # A video stopped between its frames; its unfinished file is gone.
+                stopped = True
+                break
             except (InputFramesUnusableError, PathRefusedError) as unusable:
                 # Frames this group cannot use -- one that will not decode,
                 # one gone since the folder was listed, sizes or pixel types
@@ -1065,6 +1086,26 @@ class ProtocolPostProcessor(abc.ABC):
                 excluded_inputs=excluded_inputs,
                 stopped=unwritten,
             ) from unwritten.failed
+
+        if stopped:
+            if group_errors or refused_count or dropped_frames:
+                # A failure is never told as the quiet stop that followed it.
+                raise self._incomplete(
+                    group_errors=group_errors,
+                    attempted=len(group_errors) + new_count,
+                    refused_count=refused_count,
+                    colliding_names=colliding_names,
+                    dropped_frames=dropped_frames,
+                    artifact_paths=artifact_paths,
+                    output_folder=str(root_path),
+                    accounting_note=' The build was then stopped.',
+                    excluded_inputs=excluded_inputs,
+                )
+            raise PostProcessingStoppedError(
+                operation=self.operation,
+                produced_paths=artifact_paths,
+                output_folder=str(root_path),
+            )
 
         if skipped_single_paths:
             shown = first_few(skipped_single_paths, separator=', ')

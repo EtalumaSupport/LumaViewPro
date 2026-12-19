@@ -177,16 +177,18 @@ def test_no_umbrella_can_be_raised():
     constructed = []
     for umbrella in UMBRELLAS:
         # Refused before the umbrella reads its arguments, so any of the
-        # right number will do.
+        # right number will do, each passed as it is declared.
         required = [
-            name
+            param
             for name, param in inspect.signature(umbrella.__init__).parameters.items()
             if name != 'self'
             and param.default is param.empty
             and param.kind not in (param.VAR_POSITIONAL, param.VAR_KEYWORD)
         ]
+        positional = ['x' for param in required if param.kind != param.KEYWORD_ONLY]
+        keyword = {param.name: 'x' for param in required if param.kind == param.KEYWORD_ONLY}
         try:
-            umbrella(*('x' for _ in required))
+            umbrella(*positional, **keyword)
         except TypeError as refused:
             if 'never raised' in str(refused):
                 continue

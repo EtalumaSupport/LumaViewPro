@@ -170,6 +170,7 @@ class TestManualFramesTakeTheNumericSortBranch:
         ):
             builder = VideoBuilder(has_turret=False)
             builder._create_video(
+                stop_requested=None,
                 path=tmp_path,
                 df=df,
                 frame_rate_fps=10,

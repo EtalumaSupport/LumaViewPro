@@ -3521,21 +3521,57 @@ class LeftOutReason(StrEnum):
     OTHER_CHANNEL = 'other_channel'
 
 
+class PostProcessingFailedError(CaptureError, _Umbrella):
+    """A post-processing build ended without producing everything it was asked for.
+
+    ``except PostProcessingFailedError`` catches every way a build ends
+    short; the child raised says which, and its kind with it:
+    ``PostProcessingFaultError`` when the build failed,
+    ``PostProcessingStoppedError`` when a stop ended it. What WAS produced
+    rides along on the Python exception (``produced_paths``), so a caller
+    that keeps artifacts keeps them, and no caller can read a short build
+    as a complete one.
+
+    Attributes:
+        operation: The operation that ended short (``STITCH``); its ``label`` leads the words.
+        produced_paths: Every artifact that was written.
+        output_folder: The folder the artifacts went under, or None.
+        reason: The child's code for how the build ended.
+    """
+
+    def __init__(
+        self,
+        words: str,
+        reason: str,
+        *,
+        operation: PostProcessingOperation,
+        produced_paths: tuple[str, ...],
+        output_folder: 'str | None',
+    ):
+        self._refuse_if_bare()
+        super().__init__(words, reason)
+        self.operation = operation
+        self.produced_paths = produced_paths
+        self.output_folder = output_folder
+
+    @staticmethod
+    def _saved(produced_paths: tuple[str, ...], output_folder: 'str | None') -> str:
+        """The sentence saying what the build wrote before it ended."""
+        if produced_paths:
+            return f'{len(produced_paths)} output(s) were saved to {output_folder}.'
+        return 'Nothing was saved.'
+
+
 @api_fields('excluded_inputs')
-class PostProcessingFailedError(Fault, CaptureError):
-    """A post-processing build did not produce everything it was asked for.
+class PostProcessingFaultError(Fault, PostProcessingFailedError):
+    """A post-processing build failed to produce everything it was asked for.
 
     Raised whether nothing or only part was produced: a group that failed,
     a group refused because its output would share a name with another's,
-    or frames a video could not add. What WAS produced rides along on the
-    Python exception (``produced_paths``), so a caller that keeps artifacts
-    keeps them, and no caller can read an incomplete build as a complete
-    one; a REST problem carries only ``excluded_inputs``.
+    or frames a video could not add. A REST problem carries only
+    ``excluded_inputs``.
 
     Attributes:
-        operation: The operation that fell short (``STITCH``); its ``label`` leads the words.
-        produced_paths: Every artifact that was written.
-        output_folder: The folder the artifacts went under, or None.
         errors: Every item that failed and why, in order, as (item, cause)
             pairs; the message states each cause once.
         excluded_inputs: The files of each kind the build did not take, as
@@ -3565,17 +3601,15 @@ class PostProcessingFailedError(Fault, CaptureError):
         excluded_inputs: 'Iterable[ExcludedInput]' = (),
     ):
         produced_paths = tuple(produced_paths)
-        if produced_paths:
-            saved = f'{len(produced_paths)} output(s) were saved to {output_folder}.'
-        else:
-            saved = 'Nothing was saved.'
         operation = PostProcessingOperation(operation)
-        reason = 'post_processing_incomplete' if produced_paths else 'post_processing_failed'
         # The words lead with the operation, which the title does not name.
-        super().__init__(f'{operation.label}: {missing} {saved}', reason)
-        self.operation = operation
-        self.produced_paths = produced_paths
-        self.output_folder = output_folder
+        super().__init__(
+            f'{operation.label}: {missing} {self._saved(produced_paths, output_folder)}',
+            'post_processing_incomplete' if produced_paths else 'post_processing_failed',
+            operation=operation,
+            produced_paths=produced_paths,
+            output_folder=output_folder,
+        )
         self.errors = tuple(errors)
         self.excluded_inputs = tuple(excluded_inputs)
 
@@ -6566,6 +6600,42 @@ class HomingStoppedError(Notice, HomingFailedError):
         if not self.axes:
             return f'{subject} was stopped before it began. The position is as it was.'
         return f'{subject} was stopped. Position is unknown.'
+
+
+# Below MoveStoppedError: a class names in same_fact_as only a carrier already defined.
+class PostProcessingStoppedError(Notice, PostProcessingFailedError):
+    """A post-processing build was ended by a stop: nothing failed.
+
+    A notice: the person who stopped it is told what it made, as
+    information, and a REST caller is answered 409. The build finished the
+    unit it was on (an image, a group, a frame) and began no other; what it
+    wrote stays in the folder and its record.
+
+    Attributes:
+        reason: ``'stopped'`` -- a stop ended the build.
+    """
+
+    title = ENDING_TITLES['stopped']
+    notice_level = NoticeLevel.NONE
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'stopped': RefusalCause.STATE}
+    same_fact_as = (MoveStoppedError,)
+
+    def __init__(
+        self,
+        *,
+        operation: PostProcessingOperation,
+        produced_paths: Iterable[str] = (),
+        output_folder: 'str | None' = None,
+    ):
+        produced_paths = tuple(produced_paths)
+        operation = PostProcessingOperation(operation)
+        super().__init__(
+            f'{operation.label} was stopped. {self._saved(produced_paths, output_folder)}',
+            'stopped',
+            operation=operation,
+            produced_paths=produced_paths,
+            output_folder=output_folder,
+        )
 
 
 class AutofocusAborted(_Umbrella, Exception):  # noqa: N818 -- cancellation/abort signal, not an error; non-Error suffix is intentional

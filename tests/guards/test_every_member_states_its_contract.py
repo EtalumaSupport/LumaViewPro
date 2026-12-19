@@ -181,12 +181,25 @@ def _waiting_pairs(marked: dict[str, Marked]) -> list[tuple[str, str]]:
     return pairs
 
 
+# How a start's entry says its own ``stop()`` ended it: a stop only the
+# start's operation holds, which its waiting form, holding none, never meets.
+_BY_ITS_OWN_STOP = '``stop()`` ended it'
+
+
+def _by_its_own_stop(doc: str) -> set[str]:
+    """The classes *doc*'s section says only its own operation's ``stop()`` raises."""
+    found = _SECTION.search(doc)
+    section = found.group(1) if found else ''
+    return {name for name, words in _ENTRY.findall(section) if _BY_ITS_OWN_STOP in words}
+
+
 def _uncovered(marked: dict[str, Marked]) -> list[str]:
     found = []
     for waiting, start in _waiting_pairs(marked):
         has = _published(_doc(marked[waiting]))
+        own_stop = _by_its_own_stop(_doc(marked[start]))
         for name, reasons in _published(_doc(marked[start])).items():
-            if not reasons:
+            if not reasons or name in own_stop:
                 continue
             lacking = 'the class' if name not in has else sorted(reasons - has[name])
             if lacking:
@@ -367,6 +380,23 @@ class _Planted:
         """
 
     @api(reads=True)
+    def start_stopping(self) -> None:
+        """A start whose operation alone holds a stop.
+
+        Raises:
+            PostProcessingStoppedError: ``'stopped'``, ``stop()`` ended it;
+                what was made rides along.
+        """
+
+    @api(reads=True)
+    def run_stopping(self) -> None:
+        """Waits for ``start_stopping``, holding no stop to meet.
+
+        Raises:
+            Nothing.
+        """
+
+    @api(reads=True)
     def start_handing(self) -> None:
         """Hands its bare form to a lane, whose raises reach the operation, not this call.
 
@@ -402,8 +432,11 @@ def test_the_checks_name_what_they_refuse():
     planted_marked = marked_members({'_Planted': _Planted})
     assert _waiting_pairs(planted_marked) == [
         ('_Planted.run_drift', '_Planted.start_drift'),
+        ('_Planted.run_stopping', '_Planted.start_stopping'),
         ('_Planted.run_whole', '_Planted.start_whole'),
     ]
+    # run_stopping names nothing of start_stopping's stop, which only the
+    # start's own operation can meet: it is not uncovered.
     assert _uncovered(planted_marked) == [
         '_Planted.run_drift lacks what _Planted.start_drift raises: ObjectiveUnknownError the class'
     ]

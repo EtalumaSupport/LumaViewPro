@@ -30,6 +30,7 @@ from _lumascope.modules.exceptions import (
     HyperstackNotBuiltError,
     Notice,
     PostProcessingFailedError,
+    PostProcessingFaultError,
     PostProcessingOperation,
     PostProcessingRefusedError,
 )
@@ -302,7 +303,7 @@ def test_report_outcome_hands_a_faults_operation_key_to_the_popup():
     center.add_listener(shown.append, min_severity=Severity.WARNING)
 
     center.report_outcome(
-        PostProcessingFailedError(
+        PostProcessingFaultError(
             operation=PostProcessingOperation.STITCH, missing='2 of 9 stitch group(s) failed.'
         ),
         solicited=False,
@@ -356,7 +357,7 @@ def test_the_stitcher_plugin_answers_a_typed_failure_in_its_words_with_its_outpu
 ):
     from _lumascope.modules.plugins.builtin import stitcher_plugin
 
-    fault = PostProcessingFailedError(
+    fault = PostProcessingFaultError(
         operation=PostProcessingOperation.STITCH,
         missing='1 of 2 stitch group(s) failed (A1: bad tile).',
         produced_paths=[str(tmp_path / 'B1.tiff')],

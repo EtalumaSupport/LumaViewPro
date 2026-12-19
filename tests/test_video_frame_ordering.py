@@ -50,6 +50,7 @@ def _consumed_order(tmp_path, frame_numbers):
     ):
         builder = VideoBuilder(has_turret=False)
         builder._create_video(
+            stop_requested=None,
             path=tmp_path,
             df=df,
             frame_rate_fps=10,
@@ -80,6 +81,7 @@ def test_unparseable_frame_name_fails_loudly(tmp_path):
     builder = VideoBuilder(has_turret=False)
     with pytest.raises(ValueError, match='frame number'):
         builder._create_video(
+            stop_requested=None,
             path=tmp_path,
             df=df,
             frame_rate_fps=10,

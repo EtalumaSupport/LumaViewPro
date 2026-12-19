@@ -1140,9 +1140,10 @@ def test_every_enrolled_member_answers_as_its_contract_says(scopes, run_folders)
 
 
 def test_build_names_every_refusal_its_builds_pass_on():
-    # ``build`` raises a stopped build's refusal unchanged and skips one with
-    # nothing to do, so its section quotes each build's reasons but
-    # ``no_data``, beside its own ``invalid_setting``.
+    # ``build`` raises a stopped build's refusal unchanged, and a call of one
+    # build refuses ``no_data`` as that build's own member (only beside other
+    # builds is one with nothing to do skipped), so its section quotes every
+    # build's reasons, beside its own ``invalid_setting``.
     def refusals(member: str) -> set[str]:
         doc = inspect.getdoc(_function_of(vars(PostProcessingAPI)[member])) or ''
         return {
@@ -1153,7 +1154,7 @@ def test_build_names_every_refusal_its_builds_pass_on():
         }
 
     passed_on = set().union(*(refusals(m) for m in ('zproject', 'stitch', 'composite', 'video')))
-    assert refusals('build') == (passed_on - {'no_data'}) | {'invalid_setting'}
+    assert refusals('build') == passed_on | {'invalid_setting'}
 
 
 def test_a_build_asked_while_the_scope_is_held_answers_as_its_contract_says(scopes):

@@ -441,6 +441,7 @@ def _overlay_frame(folder, cells, *, overlay=True):
         }
     )
     result = VideoBuilder(has_turret=False)._create_video(
+        stop_requested=None,
         path=folder,
         df=df,
         frame_rate_fps=5,
@@ -506,6 +507,7 @@ def test_create_video_missing_timestamp_no_crash(tmp_path):
     )
     builder = VideoBuilder(has_turret=False)
     result = builder._create_video(
+        stop_requested=None,
         path=folder,
         df=df,
         frame_rate_fps=5,
@@ -538,6 +540,7 @@ def test_a_video_of_composites_builds_from_their_rgb(tmp_path):
         }
     )
     result = VideoBuilder(has_turret=False)._group_algorithm(
+        stop_requested=None,
         path=folder,
         df=df,
         frame_rate_fps=5,
