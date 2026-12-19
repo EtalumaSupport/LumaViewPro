@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import logging as _logging
+import math
 import textwrap
 import threading
 import time
@@ -61,7 +62,6 @@ from _lumascope.modules.lumascope_api.camera import (
     _camera_not_connected,
 )
 from _lumascope.modules.lumascope_api.frame_record import (
-    BLOWN_FRACTION,
     CapturedStill,
     ClockMapping,
     FrameRecord,
@@ -568,8 +568,8 @@ class ImagingAPI:
 
     # The capture bound is wider, and it is a BASE: a dispatched capture
     # legitimately spends time draining stale frames before it returns, and
-    # the dispatcher adds the caller's declared work on top -- the
-    # content-gate retry budget and the summed-frame time -- so a healthy
+    # the dispatcher adds the caller's declared work on top -- the grab's
+    # timeout window and the summed-frame time -- so a healthy
     # long capture is never timed out by its own liveness bound.
     _CAPTURE_WAIT_TIMEOUT_S = 30.0
 
@@ -814,21 +814,22 @@ class ImagingAPI:
             exclude_sources: Sources to ignore for validity, e.g. ``(FrameValiditySource.Z_MOVE,)``.
                 The frame returned can predate an excluded change, so a
                 frame that is measured or recorded never excludes one.
-            measure_saturation: Measure the frame's saturation. A blown frame
-                is grabbed again once and, blown again, kept; the record
-                carries the fraction either way (``FrameRecord``
-                ``saturated_fraction``, ``blown``). Without it both are None.
-            accept_dark: Caller-intent override for the derived dark-floor
-                expectation. The capture derives whether illumination is
+            measure_saturation: Measure the frame's saturation; the record
+                carries the fraction (``FrameRecord`` ``saturated_fraction``,
+                ``blown``). A blown frame is kept like any other. Without it
+                both are None.
+            accept_dark: Caller-intent override for the derived darkness
+                judgment. The capture derives whether illumination is
                 commanded ON from the illumination API itself (a channel
                 counts as lit only at strictly positive current, so an
                 enabled 0 mA channel is dark by design); when a channel is
-                lit, a frame with essentially no lit pixel is retried until
-                ``timeout_s`` and then kept, its record's ``dark`` True.
-                accept_dark=True skips the judgment, the record's ``dark``
-                None -- for callers whose dark frames are legitimate while
-                lit: autofocus sweeps (an out-of-focus fluorescence plane can
-                carry no signal) and benchmark probes.
+                lit, the kept image is judged, its record's ``dark`` True
+                when essentially no pixel is lit. The frame is kept either
+                way: darkness never chooses the frame. accept_dark=True skips
+                the judgment, the record's ``dark`` None -- for callers whose
+                dark frames are legitimate while lit: autofocus sweeps (an
+                out-of-focus fluorescence plane can carry no signal) and
+                benchmark probes.
             timeout_s: Timeout (seconds) for the final capture_image call.
             sum_count: Number of frames to sum for noise reduction.
             sum_delay_s: Delay between summed frames.
@@ -919,10 +920,10 @@ class ImagingAPI:
         # term mirrors the public dispatcher's liveness wait -- a long
         # summed capture legitimately grinds for its whole sum window, and
         # a re-grab repeats that window. The timeout term is the grab's own
-        # retry window for a lit frame, which the dispatcher's wait carries
-        # too: without it, a change landing while the grab waits out dark
-        # frames charges that whole wait to a budget that never held it, and
-        # a capture that would have saved its dark frame is refused as
+        # window for a frame its changes count and its chunks match, which
+        # the dispatcher's wait carries too: without it, a change landing
+        # while the grab passes over such frames charges that wait to a
+        # budget that never held it, and the capture is refused as
         # invalidation churn instead. The settle term is what the changes
         # are owed, the public dispatcher's own (``_settle_budget``), and
         # with the floor it is a recording's whole wait (``_settle_limit``).
@@ -1484,20 +1485,21 @@ class ImagingAPI:
                 the grab, or None for the camera as set.
             force_to_8bit: True for an 8-bit image; False for the camera's
                 own depth, in a uint16 array for a 12- or 16-bit camera.
-            accept_dark: While a channel is lit (at a current above 0 mA), a
-                frame with essentially no lit pixel is taken again until
-                ``timeout_s`` passes, then kept and recorded dark. True skips
-                that judgment, for a caller whose dark frames are legitimate
+            accept_dark: While a channel is lit (at a current above 0 mA), an
+                image with essentially no lit pixel is recorded dark; it is
+                kept either way. True skips that judgment (the record's
+                ``dark`` None), for a caller whose dark frames are legitimate
                 while lit, such as an autofocus sweep.
             exclude_sources: Changes not to wait for, e.g.
                 ``(FrameValiditySource.Z_MOVE,)``. The frame can then predate
                 such a change, so a frame that is measured or saved never
                 excludes one.
-            measure_saturation: Measure the frame's saturation: a blown frame is
-                grabbed again once and, blown again, kept.
+            measure_saturation: Measure the frame's saturation, on its record;
+                a blown frame is kept like any other.
             timeout_s: Seconds the grab, and each summed frame, keeps taking
-                frames for one that passes its checks, once the stale ones are
-                passed over; 0, the default, gives each one try.
+                frames for one that every change counts and whose own
+                exposure and gain match the values set; 0, the default, gives
+                each one try.
             frames_summed: Frames summed into the image, for noise reduction; a
                 sum's array is uint16. Above 1 only on a channel that sums
                 (fluorescence, luminescence): the one named, or the one the
@@ -1648,7 +1650,7 @@ class ImagingAPI:
         for name, value in (('timeout_s', timeout_s), ('sum_delay_s', sum_delay_s)):
             refuse_unless_wait_s(value, name)
         # The executor wait is a liveness bound, not a budget, so it scales
-        # with the work the caller declared: the content-gate retry budget
+        # with the work the caller declared: the grab's timeout window
         # runs inside the body, and each summed frame costs an exposure plus
         # the configured inter-frame delay. A flat bound times out a healthy
         # long capture (large sum_count at long exposure -- luminescence)
@@ -1711,15 +1713,20 @@ class ImagingAPI:
         if arr is None or arr.size == 0:
             return 0.0
         full_scale = (1 << significant_bits) - 1
-        near_max = full_scale * ImagingAPI._SATURATION_NEAR_MAX_FRACTION
+        # The smallest whole count at or above the fraction: the same pixels
+        # as the fractional threshold, compared as integers. Against a float
+        # numpy converts the whole frame first, several times the cost.
+        near_max = math.ceil(full_scale * ImagingAPI._SATURATION_NEAR_MAX_FRACTION)
         return float(np.count_nonzero(arr >= near_max)) / arr.size
 
-    # Symmetric counterpart of the saturation gate: a frame with essentially
-    # no pixel above the dark floor carries no signal. Field causes: a frame
-    # that began integrating before the LED lit, and an external camera
-    # consumer starving the feed so black frames are delivered. The metric is
-    # lit-pixel COUNT, never mean/median -- a sparse fluorescence field (a few
-    # bright cells on a 99%-black background) must pass, and a handful of hot
+    # The saturation measure's counterpart: an image with essentially no
+    # pixel above the dark floor carries no signal, and is recorded dark.
+    # Field causes: an LED that did not light, a genuinely dark sample, and
+    # an external camera consumer starving the feed so black frames are
+    # delivered -- which the pixels cannot tell apart, so darkness is a fact
+    # on the record and never chooses the frame. The metric is lit-pixel
+    # COUNT, never mean/median -- a sparse fluorescence field (a few bright
+    # cells on a 99%-black background) must pass, and a handful of hot
     # pixels must not fake signal (a 3.5 MP frame needs ~350 lit pixels).
     _DARK_FLOOR_FRACTION = 0.03  # pixel <= 3% of full scale carries no signal
     _DARK_MIN_LIT_FRACTION = 1e-4  # < 0.01% of pixels lit = dark frame
@@ -1728,15 +1735,20 @@ class ImagingAPI:
     def _lit_fraction(arr: np.ndarray | None, significant_bits: int) -> float:
         """Fraction of pixels above the dark-floor threshold.
 
-        Measured against the frame's payload depth, not the container
+        Measured against one frame's payload depth, not the container
         dtype -- the same depth rule as ``saturated_fraction``, and the same
-        refusal of a depth no frame has.
+        refusal of a depth no frame has. A sum is measured against one
+        frame's depth too, so a sum whose total clears one frame's floor is
+        lit.
         """
         image_utils.refuse_unusable_depth(significant_bits)
         if arr is None or arr.size == 0:
             return 0.0
         full_scale = (1 << significant_bits) - 1
-        floor = full_scale * ImagingAPI._DARK_FLOOR_FRACTION
+        # The largest whole count at or below the fraction: the same pixels
+        # as the fractional floor, compared as integers (see
+        # ``saturated_fraction``).
+        floor = math.floor(full_scale * ImagingAPI._DARK_FLOOR_FRACTION)
         return float(np.count_nonzero(arr > floor)) / arr.size
 
     def _get_image_impl(
@@ -1766,12 +1778,14 @@ class ImagingAPI:
         Args:
             force_to_8bit: Convert 12-bit images to 8-bit output.
             timeout_s: Max seconds to wait for a valid frame.
-            measure_saturation: Measure each kept frame's saturation; a blown one
-                is grabbed again once, then kept (``_Grabbed.saturated_fraction``).
-            dark_floor_check: Pass over frames with essentially no pixel
-                above the dark floor until a lit frame arrives, and when
-                timeout_s expires keep the dark one (``_Grabbed.dark``).
-                Internal transport of the value
+            measure_saturation: Measure each kept frame's saturation, the
+                most saturated of a sum recorded
+                (``_Grabbed.saturated_fraction``); a blown frame is kept
+                like any other.
+            dark_floor_check: Judge whether the kept image -- the frame, or
+                a sum against one frame's depth -- has essentially no pixel
+                above the dark floor (``_Grabbed.dark``); it is kept either
+                way. Internal transport of the value
                 capture_still derives from commanded LED state; the
                 public capture_image never sets it (probes and diagnostics
                 must see what the camera sees, dark or not).
@@ -1829,11 +1843,10 @@ class ImagingAPI:
         first: Frame | None = None
         last: Frame | None = None
         combined: np.ndarray | None = None
-        # What the kept frames were found to be, for the capture's record:
-        # the most saturated of them, and whether any was kept dark. None
-        # where the check was not asked.
+        # The most saturated of the kept frames, for the capture's record;
+        # None where the check was not asked. Darkness is judged once, on the
+        # image kept, after the loop.
         kept_saturation = 0.0 if measure_saturation else None
-        kept_dark = False if dark_floor_check else None
         # Arrival ordinal of the frame most recently taken into the sum; None
         # until the first one lands. Local by construction: a bound that
         # outlived one capture would reject the next capture's frames.
@@ -1891,82 +1904,6 @@ class ImagingAPI:
                     )
                     continue
 
-                # Saturation measures against the frame's own payload depth,
-                # never the container dtype -- a 12-bit frame in a uint16
-                # container is blown at 4095, not 65535.
-                frame_saturation = (
-                    self.saturated_fraction(frame.image, frame.significant_bits)
-                    if measure_saturation
-                    else None
-                )
-                frame_dark = False
-                if frame_saturation is not None and frame_saturation >= BLOWN_FRACTION:
-                    # Near-fully-saturated frame -- retry once in case it was a
-                    # transient blip, then surface it. A blown frame is usually
-                    # an over-exposure or stale-camera-gain symptom; accepting it
-                    # silently (the prior behavior) hid real data corruption.
-                    retry = self._driver.grab_new_capture(new_capture_timeout_s)
-                    if retry is not None:
-                        self._frame_validity.count_frame(retry, by=Counter.GRAB)
-                    retry_saturation = (
-                        self.saturated_fraction(retry.image, retry.significant_bits)
-                        if retry is not None
-                        else None
-                    )
-                    if retry_saturation is not None and retry_saturation < BLOWN_FRACTION:
-                        frame, frame_saturation = retry, retry_saturation
-                    else:
-                        # Kept, and recorded as blown on the capture's record;
-                        # whoever took the capture tells it (a run once per
-                        # step, a still once), so it is not told here.
-                        logger.debug(
-                            f'[SCOPE API ] capture_image: kept a frame '
-                            f'{frame_saturation * 100.0:.0f}% saturated'
-                        )
-
-                if dark_floor_check:
-                    lit_fraction = self._lit_fraction(frame.image, frame.significant_bits)
-                    if lit_fraction < self._DARK_MIN_LIT_FRACTION:
-                        # The caller declared illumination ON, yet no pixel
-                        # clears the floor: the frame integrated before the
-                        # LED lit, or the camera is delivering black frames.
-                        # Retry first -- the next frame usually integrates
-                        # under the lit LED. When the budget runs out the
-                        # frame is SAVED anyway: a dark frame is an
-                        # observation the operator can see on screen, not a
-                        # failure, and destroying it loses real data (a dim
-                        # transmitted setting, a genuinely dark sample).
-                        # Darkness says nothing about the LED -- only tracked
-                        # illumination state does -- so it decides nothing
-                        # here beyond what gets logged and recorded.
-                        if host_clock.steady_ns() > stop_ns:
-                            # Recorded as dark on the capture's record, and
-                            # told by whoever took the capture, as a blown
-                            # frame is.
-                            logger.debug(
-                                f'[SCOPE API ] capture_image: frame is dark -- '
-                                f'{lit_fraction:.6f} of pixels above '
-                                f'{self._DARK_FLOOR_FRACTION:.0%} of full scale '
-                                f'(minimum {self._DARK_MIN_LIT_FRACTION}) with '
-                                f'illumination expected ON; no lit frame within '
-                                f'{timeout_s:.1f}s. Saving the dark frame.'
-                            )
-                            # Carried out as a FACT about the frame, never a
-                            # failure cause: it rides the frame's record, so
-                            # the writer, the saved file and an in-process
-                            # caller can tell a dark frame from a lit one
-                            # without anyone re-measuring pixels downstream.
-                            frame_dark = True
-                            # No break/continue: the dark frame is this
-                            # capture, so it falls through the remaining
-                            # gates (chunk targets, sum accumulation) on
-                            # exactly the path a lit frame takes.
-                        else:
-                            logger.debug(
-                                '[SCOPE API ] capture_image: dark frame; waiting for a lit frame'
-                            )
-                            continue
-
                 if verify_chunk_targets:
                     # The frame must prove its own settings: its chunk
                     # exposure / gain must match the requested targets.
@@ -2017,10 +1954,17 @@ class ImagingAPI:
                         if combined is None:
                             combined = np.zeros_like(frame.image, dtype=np.uint32)
                         combined += frame.image
-                    if frame_saturation is not None:
-                        kept_saturation = max(kept_saturation, frame_saturation)
-                    if frame_dark:
-                        kept_dark = True
+                    if measure_saturation:
+                        # Against the frame's own payload depth, never the
+                        # container dtype -- a 12-bit frame in a uint16
+                        # container is blown at 4095, not 65535. A blown frame
+                        # is kept like any other, a fact on the record that
+                        # whoever took the capture tells (a run once per
+                        # step, a still once).
+                        kept_saturation = max(
+                            kept_saturation,
+                            self.saturated_fraction(frame.image, frame.significant_bits),
+                        )
                     break
 
                 # The expected path for a buffered camera, not a fault: the
@@ -2066,6 +2010,25 @@ class ImagingAPI:
             # container is where they saturate.
             container_max = np.iinfo(np.uint16).max
             image = np.minimum(combined, container_max).astype(np.uint16)
+
+        # The caller declared illumination ON: whether the image kept carries
+        # any signal is a fact for its record, judged before the scale bar's
+        # white is drawn on it. A sum is judged as summed, against one
+        # frame's full scale, so a dim sample summed for its signal is lit
+        # once its total clears the floor. Darkness says nothing about the
+        # LED -- only tracked illumination state does -- so it chooses no
+        # frame; whoever took the capture tells it, as a blown frame.
+        kept_dark = None
+        if dark_floor_check:
+            lit = self._lit_fraction(first.image if sum_count == 1 else combined, frame_bits)
+            kept_dark = lit < self._DARK_MIN_LIT_FRACTION
+            if kept_dark:
+                logger.debug(
+                    f'[SCOPE API ] capture_image: kept a dark image -- {lit:.6f} of '
+                    f"pixels above {self._DARK_FLOOR_FRACTION:.0%} of one frame's full "
+                    f'scale (minimum {self._DARK_MIN_LIT_FRACTION}) with illumination '
+                    f'expected ON'
+                )
 
         need_8bit = force_to_8bit and image.dtype != np.uint8
 
@@ -2178,7 +2141,6 @@ class ImagingAPI:
         self,
         force_to_8bit: bool = True,
         timeout_s: float = 5.0,
-        measure_saturation: bool = False,
         frames_summed: int = 1,
         sum_delay_s: float = 0.0,
         sum_iteration_callback: Callable[[SumProgress], None] | None = None,
@@ -2187,11 +2149,11 @@ class ImagingAPI:
     ) -> np.ndarray:
         """Grab and return an image from the camera -- the UNGATED primitive.
 
-        Never dark-rejects: liveness probes and diagnostics must see what
-        the camera sees, dark or not. For any frame you will SAVE or
-        MEASURE as truth, call capture_still, which drains the camera
-        pipeline until the validity marker is GREEN and derives the
-        dark-floor expectation from commanded LED state.
+        It judges nothing of the frame's pixels: liveness probes and
+        diagnostics see what the camera sees. For any frame you will SAVE or MEASURE as
+        truth, call capture_still, which drains the camera pipeline until
+        the validity marker is GREEN and records the frame's saturation and,
+        while a channel is lit, its darkness.
 
         Explicit parameters, never a **kwargs forward: the signature is a
         pinned contract (introspected by tests), and a silent kwarg
@@ -2210,8 +2172,6 @@ class ImagingAPI:
             force_to_8bit: True for an 8-bit image; False for the camera's
                 own depth, in a uint16 array for a 12- or 16-bit camera.
             timeout_s: Seconds to wait for a frame.
-            measure_saturation: Measure each frame's saturation: a blown frame is
-                grabbed again once, then kept.
             frames_summed: Frames summed into the image, for noise reduction; a
                 sum's array is uint16.
             sum_delay_s: Seconds between summed frames.
@@ -2249,7 +2209,7 @@ class ImagingAPI:
         ):
             refuse_unless_wait_s(value, name)
         # A liveness bound, not a budget: each frame of a sum may wait out its
-        # retry window and then one last new-capture grab, plus its delay.
+        # timeout window and then its last grab's own wait, plus its delay.
         wait_s = self._CAPTURE_WAIT_TIMEOUT_S + sum_count * (
             timeout_s + new_capture_timeout_s + sum_delay_s
         )
@@ -2261,7 +2221,6 @@ class ImagingAPI:
             kwargs={
                 'force_to_8bit': force_to_8bit,
                 'timeout_s': timeout_s,
-                'measure_saturation': measure_saturation,
                 'sum_count': sum_count,
                 'sum_delay_s': sum_delay_s,
                 'sum_iteration_callback': sum_iteration_callback,

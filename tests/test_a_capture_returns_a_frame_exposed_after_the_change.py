@@ -104,11 +104,12 @@ CASES = (
         lambda s: (s.camera.set_black_level(4.0), s.camera.read_black_level())[1],
         lambda e, level: _same(e.black_level, level),
     ),
-    # From one lit current to another: a dark frame would be refused by the
-    # capture's dark-floor retry, which is not the gate under test.
+    # From off to lit: the frame exposed before the LED lit is the one the
+    # LED's count exists to pass over, and its darkness chooses nothing, so
+    # the count alone keeps it out of the capture.
     Case(
         'led',
-        lambda s: s.illumination.led_on('BF', 50.0),
+        lambda s: s.illumination.led_off('BF'),
         lambda s: s.illumination.led_on('BF', 100.0),
         lambda e, ma: _same(e.illumination_ma, ma),
     ),

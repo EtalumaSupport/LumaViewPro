@@ -2,25 +2,21 @@
 """What the capture path does with a dark frame: measures it, records it,
 and DELIVERS it.
 
-A dark frame is never refused. Pixel content cannot distinguish an LED
-that failed to light from a genuinely dark sample or a deliberately dim
-transmitted setting, so darkness decides nothing about the hardware --
-capture readiness is owned by tracked illumination state
-(``src/_lumascope/modules/frame_validity.py``), never inferred from pixels. Refusing a
-dark frame destroyed real observations; the operator can see a dark
-image perfectly well.
+A dark frame is never refused and never passed over. Pixel content cannot
+distinguish an LED that failed to light from a genuinely dark sample or a
+deliberately dim transmitted setting, so darkness decides nothing about
+the hardware -- capture readiness is owned by tracked illumination state
+(``src/_lumascope/modules/frame_validity.py``), never inferred from pixels.
 
 What survives is the measurement. A capture whose illumination is
-commanded lit (a channel counts as lit only at strictly positive
-current) retries until its budget expires -- which still heals the
-stale pre-LED frame that issue #671 defect B reported -- and then
-returns the frame it has, its record's ``dark`` True, so a writer, an L2
-caller or REST can tell a dark capture from a lit one without re-measuring
-pixels; the capture tells no one, whoever took it does. A nothing-commanded
-capture is dark by design and is not measured at all: ``dark`` is None.
-``accept_dark=True`` skips the measurement for callers that expect dark
-frames (autofocus sweeps, benchmark probes). Public ``capture_image`` is the
-ungated primitive.
+commanded lit (a channel counts as lit only at strictly positive current)
+returns the frame its changes count, its record's ``dark`` True when it
+carries no signal, so a writer, an L2 caller or REST can tell a dark
+capture from a lit one without re-measuring pixels; the capture tells no
+one, whoever took it does. A nothing-commanded capture is dark by design
+and is not measured at all: ``dark`` is None. ``accept_dark=True`` skips
+the measurement for callers that expect dark frames (autofocus sweeps,
+benchmark probes). Public ``capture_image`` is the ungated primitive.
 
 The metric is lit-pixel COUNT against the frame's payload depth -- sparse
 fluorescence (a few bright cells on a black background) must pass, and
@@ -56,19 +52,9 @@ def dark_scope():
 
 
 _DARK = np.full((8, 8), 6, dtype=np.uint8)  # max 2.4% of full scale -- no signal
-_LIT = np.full((8, 8), 120, dtype=np.uint8)
 
 
 class TestDarkFrameDelivery:
-    def test_stale_dark_frame_healed_by_retry(self, dark_scope, monkeypatch):
-        """The #671-B symptom: the first frame integrated before the LED
-        lit; the very next frame is good. Retry must heal the capture."""
-        frames = [_DARK, _LIT, _LIT]
-        frames_carrying(monkeypatch, dark_scope._camera_driver, lambda: frames.pop(0))
-
-        out = dark_scope.imaging._get_image_impl(dark_floor_check=True, timeout_s=2.0).image
-        assert out.max() >= 120, 'the LIT retry frame must be returned, not the dark one'
-
     def test_persistent_dark_frames_are_saved_and_recorded(self, dark_scope, monkeypatch):
         """A channel commanded lit at real current, the camera delivering
         black frames throughout: the frame is DELIVERED, not refused.
@@ -82,8 +68,6 @@ class TestDarkFrameDelivery:
         dark_scope.illumination.led_on('BF', 100)
         frames_carrying(monkeypatch, dark_scope._camera_driver, lambda: _DARK)
 
-        # The shortest retry budget that still takes the save branch: the
-        # branch is reached once the budget is past, however short.
         still = dark_scope.imaging.capture_still(timeout_s=0.05)
 
         assert still.image.max() == _DARK.max(), 'the dark frame itself must come back untouched'

@@ -45,9 +45,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger('LVP.modules.manual_capture')
 
-# How long the capture keeps re-grabbing for a frame that passes the content
-# gate. One budget whether or not an overlay is asked for: the overlay is a
-# copy of the same frame, not a reason to give up on it sooner.
+# How long the capture keeps taking frames for one that every change counts
+# and whose own exposure and gain match the values set. One budget whether or
+# not an overlay is asked for: the overlay is a copy of the same frame, not a
+# reason to give up on it sooner.
 _CAPTURE_RETRY_BUDGET_S = 5.0
 
 _MEMBER = 'manual_capture.start_save_still'

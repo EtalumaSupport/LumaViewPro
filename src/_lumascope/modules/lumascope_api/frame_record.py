@@ -25,11 +25,11 @@ from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.frame_validity import Judgment
 from _lumascope.modules.lumascope_api.camera import AutoGainConvergence
 
-# A frame with at least this fraction of its pixels saturated is blown -- a
-# stale-gain or over-exposure symptom. Set high so a legitimately bright
-# field does not trip it; a true blown-white frame saturates essentially
-# every pixel. The capture retries a blown frame once against it, and a
-# record answers ``blown`` by it.
+# A frame with at least this fraction of its pixels saturated is blown -- an
+# over-exposure symptom. Set high so a legitimately bright field does not
+# trip it; a true blown-white frame saturates essentially every pixel. A
+# record answers ``blown`` by it; the capture keeps a blown frame like any
+# other.
 BLOWN_FRACTION = 0.98
 
 
@@ -250,11 +250,11 @@ class FrameRecord:
             full scale, measured when the
             capture asked for the check (``measure_saturation``); for a summed
             capture, its most saturated frame. None when it did not ask.
-        dark: True when the frame was kept with no pixel above the dark
-            floor while illumination was commanded on, after the capture
-            waited out its budget for a lit one; for a summed capture, when
-            any frame was. None when the capture did not judge it (no LED
-            on, or ``accept_dark``).
+        dark: True when the image kept has essentially no pixel above the
+            dark floor while illumination was commanded on; a summed
+            capture is judged as summed, against one frame's full scale.
+            The frame is kept either way. None when the capture did not
+            judge it (no LED on, or ``accept_dark``).
         held_channel: The channel whose stored settings the camera held for the
             grab; None when it held no
             channel's, after a raw camera write or with the settings a run's

@@ -4243,17 +4243,17 @@ class ScopeSession:
                 as it is set.
             force_to_8bit: Convert the image to 8 bits; False (the default)
                 keeps the camera's depth (``CapturedStill.significant_bits``).
-            accept_dark: Skip the dark-frame judgment: a frame with
-                essentially no lit pixel while a channel is lit is kept at
-                once, its record's ``dark`` None. False (the default) retries
-                such a frame until ``timeout_s`` and then keeps it, its
-                record's ``dark`` True.
-            measure_saturation: Measure the frame's saturation: a blown frame is
-                grabbed again once and, blown again, kept; the record carries
-                the fraction either way. False leaves both None.
+            accept_dark: Skip the dark-frame judgment, the record's ``dark``
+                None. False (the default) judges the image kept while a
+                channel is lit: ``dark`` True when essentially no pixel is
+                lit. The frame is kept either way.
+            measure_saturation: Measure the frame's saturation, on its record
+                (``FrameRecord.saturated_fraction``). A frame at least 98%
+                saturated is kept like any other. False leaves it None.
             timeout_s: Seconds each grab keeps taking frames for one that
-                passes its checks, once the stale frames are passed over, from
-                0 to 30 days; 0, the default, gives each grab one try.
+                every change counts and whose own exposure and gain match the
+                values set, from 0 to 30 days; 0, the default, gives each grab
+                one try.
             frames_summed: How many frames are summed into the image; above
                 100, 100 are, the record's ``frames_summed`` says 100, and the
                 capture, once taken, reports one ``'value_clamped'`` notice.

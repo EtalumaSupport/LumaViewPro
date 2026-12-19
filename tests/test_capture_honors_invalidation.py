@@ -30,7 +30,6 @@ import threading
 import numpy as np
 import pytest
 
-from _lumascope.drivers import host_clock
 from _lumascope.modules.exceptions import CaptureFailedError
 from tests.scope_fakes import build_scope, bind_settings_like_a_session
 
@@ -180,40 +179,6 @@ class TestDrainDeadline:
         assert info['active_s'] <= info['deadline_s'] + 2.0, (
             'expiry must land near the budget, not an open-ended hold'
         )
-
-    def test_a_change_during_the_dark_wait_still_saves_the_dark_frame(
-        self, live_scope, monkeypatch
-    ):
-        """A capture under a lit LED whose frames stay dark waits its retry
-        window for a lit one, then saves the dark frame flagged. A turret
-        move landing during that wait re-runs the grab; the budget holds
-        the grab's own wait, so the re-run ends as the motionless capture
-        does -- saved, flagged dark -- not refused as invalidation churn
-        (#852). The floor is shortened on this instance so the window it
-        must hold is under a second."""
-        monkeypatch.setattr(live_scope.imaging, '_CAPTURE_DEADLINE_FLOOR_S', 0.2)
-        live_scope.illumination.led_on('BF', 67)
-        # Settled before the capture under test, as a lit scope is: frames
-        # still owed to the LED would size its budget past the dark wait.
-        assert live_scope.imaging.capture_still(timeout_s=1.0).image is not None
-        validity = live_scope.imaging._frame_validity
-
-        def a_turret_move_lands():
-            # As the motion API records one: the change, then its in-force
-            # time when the axis settles. A move never in force has no frame
-            # after it, and the capture rightly keeps none.
-            validity.invalidate('turret', began_ns=None)
-            validity.motion_settled('turret', host_clock.steady_ns(), moving_seen_ns=None)
-
-        landed = _during_the_first_grab(live_scope, monkeypatch, a_turret_move_lands, frame=_DARK)
-
-        record = live_scope.imaging.capture_still(timeout_s=0.5).record
-
-        assert landed.is_set(), 'the mid-window write never landed'
-        info = live_scope.imaging.last_capture_info
-        assert info['n_entry'] == 0, 'precondition: nothing owed at entry'
-        assert info['rechecks'] >= 1, 'the dirtied window must be re-run'
-        assert record.dark is True
 
     def test_healthy_capture_records_how_it_waited_and_nothing_of_its_frame(self, live_scope):
         """The per-capture evidence a support bundle reads, on every

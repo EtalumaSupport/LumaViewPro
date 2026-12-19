@@ -90,12 +90,15 @@ channel, show it. After a raw camera write (`scope.camera.set_gain_db` and the
 other setters) the written values stand, and the frame's record says so: its
 `held_channel` is None.
 
-**Dark and saturated frames are returned, not refused.** With an LED lit, a
-frame with no lit pixel is retried until `timeout_s` and then returned, its
-`record.dark` True. With nothing lit, a dark frame is expected and is not judged
-(`dark` None). With `measure_saturation=True` a frame at least 98% saturated is
-taken again once and then returned, its `saturated_fraction` measured. Read the
-record to tell; never re-measure the pixels.
+**Dark and saturated frames are returned, not refused or taken again.** The
+frame a capture keeps is chosen by the changes it waited for, never by its
+pixels. With an LED lit, an image with essentially no lit pixel is returned at
+once, its `record.dark` True; a sum is judged as summed, so a dim sample summed
+for its signal is not dark once its total clears the floor. With nothing lit, a
+dark frame is expected and is not judged (`dark` None). With
+`measure_saturation=True` the frame's `saturated_fraction` is measured, and a
+frame 98% saturated or more is returned like any other. Read the record to
+tell; never re-measure the pixels.
 
 **A saved still.** `session.manual_capture.start_save_still(...)` takes the still
 LumaViewPro's Capture button takes, and saves it: the summing and the format
