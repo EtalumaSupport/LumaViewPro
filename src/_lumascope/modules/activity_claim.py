@@ -22,6 +22,7 @@ from _lumascope.modules.exceptions import (
     Refusal,
     RefusalCause,
     SessionClosingError,
+    sentence_start,
     the_activity_named,
 )
 
@@ -194,14 +195,13 @@ class RunIdentity:
         return self.mode.words
 
 
-def the_run_named(run: RunIdentity | None, *, sentence_start: bool = False) -> str:
+def the_run_named(run: RunIdentity | None) -> str:
     """Name a run for a refusal sentence: 'the Z-stack run', or 'a run'.
 
     One phrasing, one home. 'a run' only where no run is known -- a holder
     that released between a failed take and the read of who held it.
     """
-    named = f'the {run.words} run' if run is not None else 'a run'
-    return named[0].upper() + named[1:] if sentence_start else named
+    return f'the {run.words} run' if run is not None else 'a run'
 
 
 @dataclass(frozen=True)
@@ -249,7 +249,7 @@ def the_holder_named(holder: ActivityHolder | None) -> str:
     between the failed take and this read.
     """
     if holder is not None and holder.run is not None:
-        return the_run_named(holder.run, sentence_start=True)
+        return sentence_start(the_run_named(holder.run))
     return the_activity_named(holder.kind if holder is not None else None)
 
 

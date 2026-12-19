@@ -5845,6 +5845,21 @@ def describe_unknown_positions(axes: dict[str, str]) -> str:
     return '; '.join(parts)
 
 
+def sentence_start(clause: str) -> str:
+    """*clause* as a sentence's start: its first character upper-cased, nothing else.
+
+    Never ``str.capitalize()``, which lower-cases the rest and so changes a
+    name inside the clause ('the Z-stack run' would read 'The z-stack run').
+
+    Args:
+        clause: Words written to follow other words, e.g. 'the Z-stack run'.
+
+    Returns:
+        str: e.g. 'The Z-stack run'; an empty clause unchanged.
+    """
+    return clause[:1].upper() + clause[1:]
+
+
 # The end of an unknown-position refusal whose caller names no next step:
 # "Home the scope, then try again." One default for the refusal and every
 # read that raises it.
@@ -5868,7 +5883,7 @@ def unknown_positions_sentence(axes: dict[str, str], then: str) -> str:
     clause = describe_unknown_positions(axes)
     waiting = all(state == AxisState.HOMING for state in axes.values())
     remedy = 'Wait for the home to finish' if waiting else 'Home the scope'
-    return f'{clause[0].upper()}{clause[1:]}. {remedy}, then {then}.'
+    return f'{sentence_start(clause)}. {remedy}, then {then}.'
 
 
 @api_fields('axes_without_position')

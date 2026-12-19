@@ -79,6 +79,7 @@ from _lumascope.modules.exceptions import (
     _RunStartError,
     SingleScanNotice,
     ValueClampedNotice,
+    sentence_start,
     unknown_positions_sentence,
 )
 from _lumascope.lib.lumascope_error import system_words
@@ -1202,7 +1203,7 @@ class SequencedCaptureRunner:
         return self._refusal(
             reason='already_running',
             message=(
-                f'{the_run_named(holder, sentence_start=True)} is using the microscope. '
+                f'{sentence_start(the_run_named(holder))} is using the microscope. '
                 'Stop it, or let it finish.'
             ),
             holder=Holder.PROTOCOL,
@@ -1449,7 +1450,7 @@ class SequencedCaptureRunner:
             return self._refusal(
                 reason='not_connected',
                 message=(
-                    f'{parts[0].upper()}{parts[1:]} {"is" if len(named) == 1 else "are"} '
+                    f'{sentence_start(parts)} {"is" if len(named) == 1 else "are"} '
                     'not connected. Check the connections, then restart LumaViewPro.'
                 ),
                 unconnected_parts=unconnected,
@@ -2857,7 +2858,7 @@ class SequencedCaptureRunner:
         batch = self._write_batch
         if batch is None or not batch.draining:
             return None
-        run = the_run_named(self._run_identity, sentence_start=True)
+        run = sentence_start(the_run_named(self._run_identity))
         # A stalled writer will not finish on its own, so its refusal
         # carries the recovery that answers it, by name: the Session
         # owns recovery, and this layer cannot reach it.
@@ -2915,7 +2916,7 @@ class SequencedCaptureRunner:
         from _lumascope.modules.notification_center import notifications
 
         stalled = FileWriterStalledError(
-            the_run_named(self._run_identity, sentence_start=True),
+            sentence_start(the_run_named(self._run_identity)),
             batch.describe_stuck_write(),
             batch.pending,
         )

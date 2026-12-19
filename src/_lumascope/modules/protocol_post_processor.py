@@ -25,6 +25,7 @@ from _lumascope.modules.exceptions import (
     PostProcessingOperation,
     PostProcessingRefusedError,
     VideoNotFinishedError,
+    sentence_start,
 )
 from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.objectives_loader import objective_short_name
@@ -576,7 +577,7 @@ class ProtocolPostProcessor(abc.ABC):
                 f'shorter than its source: {causes_in_words(dropped_frames)}'
             )
         # A sentence each: a cause can hold a semicolon of its own.
-        sentence = '. '.join(f'{part[0].upper()}{part[1:]}' for part in missing)
+        sentence = '. '.join(sentence_start(part) for part in missing)
         record_note = ''
         if stopped is not None and stopped.unrecorded is not None:
             record_note = (
@@ -846,7 +847,7 @@ class ProtocolPostProcessor(abc.ABC):
                     _, _, cut_loc = self._planned_output(root_path, whole, **kwargs)
                     cut_loc_rel = cut_loc.relative_to(root_path)
                     last_error = (
-                        f'{subject[0].upper()}{subject[1:]} has no complete scan: the run '
+                        f'{sentence_start(subject)} has no complete scan: the run '
                         f'ended partway through its only scan. Its {len(cut)} image(s) '
                         'are saved.'
                     )
