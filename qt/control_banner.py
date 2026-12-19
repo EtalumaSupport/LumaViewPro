@@ -16,7 +16,7 @@ closes.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from _lumascope.modules import gui_logger, gui_request
@@ -38,7 +38,11 @@ class ControlBanner(QFrame):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(16, 6, 16, 6)
         layout.setSpacing(16)
+        # The holder's name is a client's words: shown as written, and cut
+        # short where it would push Take back control off the image.
         self.words = QLabel()
+        self.words.setTextFormat(Qt.TextFormat.PlainText)
+        self._full_words = ''
         layout.addWidget(self.words)
         self.take_back_button = QPushButton('Take back control')
         self.take_back_button.clicked.connect(self._take_back_control)
@@ -55,7 +59,7 @@ class ControlBanner(QFrame):
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if watched is self._over and event.type() == QEvent.Type.Resize:
-            self._place()
+            self._fit()
         return False
 
     def _status_edge(self) -> None:
@@ -67,12 +71,26 @@ class ControlBanner(QFrame):
         if control is None:
             self.hide()
             return
-        self.words.setText(f'Under remote control: {control.name}')
-        self.adjustSize()
-        self._place()
+        self._full_words = f'Under remote control: {control.name}'
+        self._fit()
         self.show()
 
-    def _place(self) -> None:
+    def _fit(self) -> None:
+        """The words cut to what the image's width leaves beside the button, the box at its top center."""
+        margins = self.layout().contentsMargins()
+        room = (
+            self._over.width()
+            - margins.left()
+            - margins.right()
+            - self.layout().spacing()
+            - self.take_back_button.sizeHint().width()
+        )
+        self.words.setText(
+            self.words.fontMetrics().elidedText(
+                self._full_words, Qt.TextElideMode.ElideRight, max(room, 0)
+            )
+        )
+        self.adjustSize()
         self.move((self._over.width() - self.width()) // 2, 0)
 
     def _take_back_control(self) -> None:

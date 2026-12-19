@@ -10,8 +10,8 @@ lines, as the main window does, on the offscreen platform.
 import time
 
 import pytest
-from PySide6.QtCore import QEvent
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from _lumascope.modules.notification_center import NotificationCenter, Severity
 from _lumascope.modules.scope_session import ScopeSession
@@ -393,3 +393,17 @@ def test_a_caution_line_is_newest_on_top_and_replaced_by_a_newer_outcome_of_its_
         for line in presenter.open_boxes:
             line.close()
         ScopeSession.set_ui_dispatcher(None)
+
+
+def test_a_notice_lines_heading_and_words_are_shown_as_written_never_as_markup(window):
+    """A line's heading and words that look like markup are shown as written, as a box's are."""
+    strip = window.findChild(NoticeStrip)
+    line = strip.add('<b>Heading</b>', 'saved to <folder> & <i>x</i>')
+    try:
+        formats = {label.text(): label.textFormat() for label in line.findChildren(QLabel)}
+        assert formats == {
+            '<b>Heading</b>': Qt.TextFormat.PlainText,
+            'saved to <folder> & <i>x</i>': Qt.TextFormat.PlainText,
+        }
+    finally:
+        line.close()

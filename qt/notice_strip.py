@@ -18,7 +18,7 @@ is as tall as its lines, and hidden while it has none.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -55,12 +55,15 @@ class NoticeLine(QFrame):
         row = QHBoxLayout(self)
         row.setContentsMargins(16, 12, 12, 12)
         row.setSpacing(16)
+        # Shown as written, as a box's are (``questions.headed``).
         head = QLabel(heading)
+        head.setTextFormat(Qt.TextFormat.PlainText)
         font = head.font()
         font.setBold(True)
         head.setFont(font)
         row.addWidget(head)
         body = QLabel(words)
+        body.setTextFormat(Qt.TextFormat.PlainText)
         body.setWordWrap(True)
         row.addWidget(body, 1)
         self.close_button = QPushButton('Close')

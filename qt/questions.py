@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtWidgets import QAbstractButton, QMessageBox, QWidget
+from PySide6.QtWidgets import QAbstractButton, QLabel, QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger
 from qt import modality
@@ -53,8 +53,15 @@ def headed(box: QMessageBox, title: str, body: str) -> QMessageBox:
     icon, buttons and hold stay its own. Its width is ``_SizedAtShow``'s.
     """
     box.setWindowTitle(_BOX_WINDOW_TITLE)
+    # Shown as written: a client's name, a path or an error's text may look
+    # like markup, which Qt's guess would draw as markup or drop.
+    box.setTextFormat(Qt.TextFormat.PlainText)
     box.setText(title)
     box.setInformativeText(body)
+    # Qt gives the words no format of their own; an empty body has no label.
+    words = box.findChild(QLabel, 'qt_msgbox_informativelabel')
+    if words is not None:
+        words.setTextFormat(Qt.TextFormat.PlainText)
     box.installEventFilter(_SizedAtShow(box))
     return box
 

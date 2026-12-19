@@ -59,6 +59,41 @@ def test_a_held_scope_shows_the_banner_over_the_image_top_center_and_take_back_e
         holder.close()
 
 
+def test_a_long_or_marked_up_holders_name_is_shown_as_written_and_never_moves_take_back_off_the_banner(
+    started,
+):
+    """The holder's name is a client's words: shown as written, cut short with an ellipsis where it would push the button off the image."""
+    app, session = started
+    from PySide6.QtCore import Qt
+
+    from qt.control_banner import ControlBanner
+
+    holder = QWidget()
+    holder.resize(900, 600)
+    holder.show()
+    banner = ControlBanner(session, holder)
+    name = '<b>' + 'a client with a very long name ' * 20 + '</b>'
+    try:
+        session.take_control(name)
+        pump_until(app, banner.isVisible, 10)
+        assert banner.words.textFormat() == Qt.TextFormat.PlainText
+        assert banner.words.text().startswith('Under remote control: <b>a client with')
+        assert banner.words.text().endswith('\u2026')
+        button = banner.take_back_button.geometry().translated(banner.pos())
+        assert holder.rect().contains(button)
+
+        # Narrowed, the name is cut shorter; the button stays on the image.
+        holder.resize(600, 600)
+        app.processEvents()
+        button = banner.take_back_button.geometry().translated(banner.pos())
+        assert holder.rect().contains(button)
+    finally:
+        session.take_back_control()
+        pump_until(app, lambda: not banner.isVisible(), 10)
+        banner.release()
+        holder.close()
+
+
 def test_a_banner_shown_while_a_box_holds_the_window_is_drawn_under_the_box_layer(started):
     """The canvas orders its overlays once, the box layer last: a banner showing never comes over a held box's dimmed window."""
     app, session = started

@@ -16,7 +16,7 @@ import pytest
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger
 from qt import modality, questions
@@ -115,6 +115,25 @@ def test_a_confirmation_holds_the_window_and_records_its_answer_in_kivys_words(m
     _pump_until(app, lambda: len(answers) == 2)
     assert answers == ['confirm', 'cancel']
     assert records[1:] == [('Unsaved Changes', 'CANCEL:Cancel'), ('closed', 'Unsaved Changes')]
+
+
+def test_a_box_shows_its_heading_and_words_as_written_never_as_markup(window):
+    """A heading or words that look like markup (a holder's name, a path, an error's text) are shown as written.
+
+    Qt's labels guess rich text from a tag, so ``<b>`` would turn bold and an
+    unknown tag would vanish with the words inside it.
+    """
+    title, body = '<b>Held</b>', 'C:\\<data> & <i>x</i>'
+    box = questions.headed(QMessageBox(window), title, body)
+    try:
+        formats = {
+            label.text(): label.textFormat()
+            for label in box.findChildren(QLabel)
+            if label.text() in (title, body)
+        }
+        assert formats == {title: Qt.TextFormat.PlainText, body: Qt.TextFormat.PlainText}
+    finally:
+        box.deleteLater()
 
 
 def test_a_choice_offers_not_now_and_records_the_choice_in_kivys_words(monkeypatch, window):
