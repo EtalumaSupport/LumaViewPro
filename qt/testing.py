@@ -247,9 +247,13 @@ def make_installation(*, microscope: str | None = None, prefix: str = 'lvp_qt_')
     settings = json.loads(settings_path.read_text())
     if microscope is not None:
         settings['microscope'] = microscope
+    # What an installed scope holds once the objective question is answered:
+    # on a turret model the turret's confirmation (``objectives_loader.
+    # OBJECTIVE_CONFIRMED_ON_A_TURRET``), else the objective it confirmed.
+    # Read from the files, since the API may not be imported before ``enter``.
     models = json.loads((root / 'data' / 'scopes.json').read_text())['Models']
     settings['objective_confirmed'] = (
-        'turret' if models[settings['microscope']]['Turret'] else 'turretless'
+        'turret' if models[settings['microscope']]['Turret'] else settings['objective_id']
     )
     settings['lvp_lock_port'] = _free_port()
     settings['live_folder'] = str(root / 'capture')
