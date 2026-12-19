@@ -348,17 +348,20 @@ def test_the_homing_test_moves_away_and_homes_through_the_api(scope_up, capsys, 
 
 
 @pytest.mark.firmware_tier
-def test_a_failed_home_fails_its_cycle_and_the_test_exits_1(scope_up, capsys):
+def test_a_failed_home_or_move_away_fails_its_cycle_and_the_test_exits_1(scope_up, capsys):
     session = scope_up('5.0')
     session.scope.simulation.fail_home('Z', 'stall')
 
     with pytest.raises(SystemExit) as ended:
-        _homing_test(['Z'], cycles=1)
+        _homing_test(['Z'], cycles=2)
 
     assert ended.value.code == 1
-    out = capsys.readouterr().out
-    assert '[  1/1] FAIL' in out
-    assert 'Home failed' in out
+    out = capsys.readouterr().out.splitlines()
+    first = next(line for line in out if line.startswith('[  1/2]'))
+    second = next(line for line in out if line.startswith('[  2/2]'))
+    assert 'FAIL' in first and 'Home failed' in first
+    # The failed home left Z without a position, so its move-away is refused.
+    assert 'FAIL' in second and 'Z move-away' in second
 
 
 @pytest.mark.firmware_tier
