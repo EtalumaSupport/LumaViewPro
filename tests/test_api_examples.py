@@ -613,6 +613,20 @@ def settings_on_disk():
 settings_before = settings_on_disk()
 
 root = tk.Tk()
+if sys.platform == 'darwin':
+    # macOS's background app (activation policy Prohibited), so a run takes
+    # nobody's focus: set once Tk has made the application, which it must
+    # make itself, and before the loop's first event activates it.
+    import ctypes, ctypes.util
+    objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library('objc'))
+    objc.objc_getClass.restype = objc.sel_registerName.restype = ctypes.c_void_p
+    objc.objc_getClass.argtypes = objc.sel_registerName.argtypes = [ctypes.c_char_p]
+    def send(restype, *argtypes):
+        return ctypes.CFUNCTYPE(restype, ctypes.c_void_p, ctypes.c_void_p, *argtypes)(('objc_msgSend', objc))
+    application = send(ctypes.c_void_p)(
+        objc.objc_getClass(b'NSApplication'), objc.sel_registerName(b'sharedApplication')
+    )
+    assert send(ctypes.c_bool, ctypes.c_long)(application, objc.sel_registerName(b'setActivationPolicy:'), 2)
 root.withdraw()
 window = example['Window'](root)
 destroyed = []
