@@ -630,13 +630,12 @@ class MotionPanel(Panel):
         if gestures.motion_locked(session, axis):
             return
 
-        def start() -> Operation:
-            homing = session.scope.motion.start_home(axis)
-            homing.add_done_callback(lambda _done: ScopeSession.post_to_ui(self.redraw))
-            return homing
-
+        # The home's start and end are status edges, which redraw the panel.
         gui_request.submit_reported(
-            start, self.redraw, label, lane=session.executor_bundle.worker_pool
+            lambda: session.scope.motion.start_home(axis),
+            self.redraw,
+            label,
+            lane=session.executor_bundle.worker_pool,
         )
 
     @debounce(0.5)
