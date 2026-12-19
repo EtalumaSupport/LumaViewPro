@@ -258,15 +258,15 @@ class ProtocolRuns(QWidget):
             frame_captured=hold_brief(self._panel.context.live_view),
             scan_started=lambda _scan: self._run_drawn(),
             scan_ended=lambda _scan: self._run_drawn(),
-            step_started=lambda started: self._step_started(protocol, started.step_index),
+            step_started=lambda started: self._step_started(started.step_index),
             run_ended=lambda _ended: self._run_ended(trigger),
             on_ui_thread=True,
         )
 
-    def _step_started(self, protocol: Protocol, step_index: int) -> None:
+    def _step_started(self, step_index: int) -> None:
         if self._closed:
             return
-        self._panel.show_run_step(protocol, step_index)
+        self._panel.show_run_step(step_index)
         self.redraw()
 
     def _run_drawn(self) -> None:
@@ -337,14 +337,6 @@ class ProtocolRuns(QWidget):
         elif not wanted and self._tick is not None:
             scheduler.unschedule(self._tick)
             self._tick = None
-
-    def live_runs(self) -> list[str]:
-        """The triggers whose run, started here, is live now."""
-        return [
-            trigger
-            for trigger, run in self._started.items()
-            if (progress := run.progress()) is not None and progress.is_live
-        ]
 
     def close_runs(self) -> None:
         """Stop drawing: no tick, and a run's late events draw nothing."""

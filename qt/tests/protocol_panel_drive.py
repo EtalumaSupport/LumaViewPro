@@ -313,16 +313,24 @@ def main() -> None:
         report['duration_s'] = panel.protocol.duration_s
 
         # Save As a file in the live folder; the protocol then has no unsaved changes.
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QFileDialog
+
         saved = INSTALLATION.live_folder / 'qt_protocol.tsv'
-        panel.save(str(saved))
+
+        def choose_and_save() -> None:
+            for dialog in panel.findChildren(QFileDialog):
+                if dialog.isVisible():
+                    dialog.selectFile(str(saved))
+                    dialog.accept()
+
+        QTimer.singleShot(0, choose_and_save)
+        panel.save_as_button.click()
         pump_until(settled, 20)
         report['saved_exists'] = saved.exists()
         report['file_after_save'] = panel.file_name.text()
         report['remembered_after_save'] = session.setting('protocol.filepath')
         # Save As opens on the saved file, its name filled in; cancelled, it saves nothing.
-        from PySide6.QtCore import QTimer
-        from PySide6.QtWidgets import QFileDialog
-
         offered: list[str] = []
 
         def read_and_cancel() -> None:

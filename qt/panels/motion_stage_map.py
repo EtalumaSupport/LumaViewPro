@@ -242,7 +242,7 @@ class StageMap(QWidget):
 
     def _draw_steps(self, painter: QPainter, labware: Labware, fit: _Fit) -> None:
         """A yellow cross at each placed step, with the setting on and the protocol on this plate."""
-        if not self._session.settings['show_step_locations']:
+        if not self._session.setting('show_step_locations'):
             return
         protocol = self._protocol()
         if protocol is None or protocol.labware_id != labware.id or protocol.num_steps <= 0:

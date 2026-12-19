@@ -90,8 +90,18 @@ def test_every_starter_pressed_off_a_refused_edit_starts_nothing(session, monkey
     QTest.qWaitForWindowExposed(root)
     window = root.windowHandle()
 
-    # Saved once for real, so Save writes to the protocol's file without asking for one.
-    protocol.save(str(tmp_path / 'starters.tsv'))
+    # Saved once for real through Save As, so Save writes to the protocol's file without asking for one.
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QFileDialog
+
+    def choose_and_save() -> None:
+        for dialog in protocol.findChildren(QFileDialog):
+            if dialog.isVisible():
+                dialog.selectFile(str(tmp_path / 'starters.tsv'))
+                dialog.accept()
+
+    QTimer.singleShot(0, choose_and_save)
+    protocol.save_as_button.click()
     pump_until(app, lambda: protocol.protocol.file_path is not None)
 
     from _lumascope.modules import gui_request

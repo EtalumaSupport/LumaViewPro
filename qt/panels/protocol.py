@@ -490,7 +490,7 @@ class ProtocolPanel(Panel):
         self._steps_dirty = True
         self.redraw()
 
-    def show_run_step(self, protocol: Protocol, step_index: int) -> None:
+    def show_run_step(self, step_index: int) -> None:
         """A run's ``step_started``: point at the step it is executing; nothing moves."""
         self.curr_step = step_index
         self._draw_pointer()
@@ -701,10 +701,6 @@ class ProtocolPanel(Panel):
         path = dialog.selectedFiles()[0]
         gui_logger.select('FILE_SAVE', f'context=saveas_protocol path={path}')
         return path
-
-    def save(self, path: str) -> None:
-        """Save the panel's protocol to ``path``, as Save As does once a file is chosen."""
-        self._save(self.protocol, path)
 
     def _save(self, protocol: Protocol, path: str) -> None:
         gui_logger.protocol_action('SAVE', path)
