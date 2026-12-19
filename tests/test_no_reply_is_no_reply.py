@@ -21,7 +21,6 @@ from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 from _lumascope.drivers.sim_wire.backend import LedBoardSpec, MotorBoardSpec, SimWireBackend
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
-from tools import firmware_tools
 
 pytestmark = pytest.mark.firmware_tier
 
@@ -126,33 +125,6 @@ def test_a_version_query_on_a_closed_port_is_the_port_s_failure(motor):
     board._close_driver()
     with pytest.raises(BoardPortFailedError, match=r'^INFO: the port is closed$'):
         board.detect_firmware_version()
-
-
-@pytest.mark.slow
-def test_the_tools_move_reports_a_move_with_no_reply(motor):
-    board, sim = motor
-    sim.drop_next_reply()
-    assert firmware_tools._move_to_step(board, 'Z', 1000, timeout=2) == (
-        'TARGET_WZ1000: no reply from the board'
-    )
-
-
-def test_the_tools_homing_cycle_moves_away_and_homes_through_the_driver(monkeypatch, capsys, motor):
-    board, _ = motor
-    monkeypatch.setattr(firmware_tools, '_connect_motor_board', lambda: board)
-    args = firmware_tools.argparse.Namespace(axes=['Z'], cycles=1, move_between=True)
-    firmware_tools.cmd_homing_test(args)
-    assert '[  1/1] OK' in capsys.readouterr().out
-
-
-def test_the_tool_refuses_a_lone_x_or_y_home(monkeypatch, capsys, motor):
-    # Neither firmware has XHOME or YHOME; the tool used to send one anyway.
-    board, _ = motor
-    monkeypatch.setattr(firmware_tools, '_connect_motor_board', lambda: board)
-    args = firmware_tools.argparse.Namespace(axes=['X'], cycles=1, move_between=False)
-    with pytest.raises(SystemExit):
-        firmware_tools.cmd_homing_test(args)
-    assert 'X and Y home only together' in capsys.readouterr().out
 
 
 def test_leaving_engineering_mode_answers_whether_it_happened(led):

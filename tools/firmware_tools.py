@@ -2,8 +2,12 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Firmware management tools -- bring-up, erase, backup, restore, INI push, homing validation.
 
-All tools use the production driver stack (SerialBoard/MotorBoard/LEDBoard,
-BoardFiles for a board's files, and the bootloader driver for a .uf2).
+``info`` and ``homing-test`` bring the scope up as every host does
+(``ScopeSession.create`` on the installation's own settings), so the driver
+that speaks the board's firmware is the one used, field or 5.0; with
+``--simulate field|5.0`` they run on the simulated scope at the firmware
+tier, the setting changed in memory only. The file commands reach a board
+through BoardFiles and the bootloader driver, which serve either firmware.
 A 5.0 build is installed by src/_lumascope/drivers/firmware_updater.py,
 on an LED board by its update and on a motor board by bring-up here.
 
@@ -21,10 +25,13 @@ Usage:
     python -m tools.firmware_tools push-ini [--dry-run] # backup, then push latest INI files
     python -m tools.firmware_tools homing-test          # 50-cycle homing endurance
     python -m tools.firmware_tools homing-test --cycles 100 --axes Z T
-    python -m tools.firmware_tools info                 # show board info
+    python -m tools.firmware_tools info                 # the motor board's identity; no motion
+    python -m tools.firmware_tools info --simulate 5.0  # the same on the simulated scope
 """
 
 import argparse
+import contextlib
+import dataclasses
 import sys
 import time
 from collections.abc import Callable
@@ -49,10 +56,13 @@ from _lumascope.drivers.firmware_updater import (
     read_unit_file,
     restore_board,
 )
-from _lumascope.drivers.motorboard import MotorBoard
-from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
-from _lumascope.modules.motor_defaults import read_motor_defaults
-from _lumascope.modules.path_utils import resolve_data_file
+from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
+from _lumascope.modules.axes import Axis, HomeTarget
+from _lumascope.modules.exceptions import LumascopeError
+from _lumascope.modules.lumascope_api._constants import SimulatorFirmware, SimulatorTier
+from _lumascope.modules.path_utils import get_source_root
+from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.settings_init import current_json_path
 
 
 # ---------------------------------------------------------------------------
@@ -60,20 +70,43 @@ from _lumascope.modules.path_utils import resolve_data_file
 # ---------------------------------------------------------------------------
 
 
-def _connect_motor_board():
-    """Connect to motor board using production MotorBoard driver."""
-    board = MotorBoard(
-        motorconfig_defaults=read_motor_defaults(resolve_data_file('motorconfig_defaults.json'))
-    )
-    if not board.found:
-        vid, pid = EL0940_MOTOR_USB_ID
-        print(f'ERROR: Motor board not found (VID=0x{vid:04X}, PID=0x{pid:04X})')
+@contextlib.contextmanager
+def _session_on_this_scope(simulate: str | None, *, move: bool):
+    """The scope connected to this machine, brought up as every host brings it up.
+
+    The settings are the installation's own ``current.json``; a root
+    without one is refused, because the shipped template would configure a
+    scope that is not the one on the bench. With ``simulate`` the scope is
+    the simulated one at the firmware tier, its motor board on that
+    firmware; nothing is saved (no settings file is given). The startup
+    motion runs only when ``move``: ``info`` reads the identity the board
+    gave at connect and moves nothing. Shut down on leaving. Exits 1,
+    saying why, when the scope cannot be brought up.
+    """
+    root = get_source_root()
+    current = Path(current_json_path(root))
+    if not current.is_file():
+        print(
+            f'ERROR: no {current} -- the session would come up on the shipped template, '
+            'not this installation. Start LumaViewPro once here first.'
+        )
         sys.exit(1)
-    board.connect()
-    if not board.is_connected():
-        print('ERROR: Failed to connect to motor board')
+    settings = ScopeSession.load_user_settings(str(root))
+    if simulate is not None:
+        settings['simulator_tier'] = SimulatorTier.FIRMWARE.value
+        settings['simulator_firmware'] = simulate
+    try:
+        session = ScopeSession.create(
+            settings, installation_path=str(root), simulate=simulate is not None
+        )
+    except LumascopeError as e:
+        print(f'ERROR: The scope did not come up: {e}')
         sys.exit(1)
-    return board
+    try:
+        session.startup_motion(skip_motion=not move)
+        yield session
+    finally:
+        session.shutdown()
 
 
 def _board_port(board):
@@ -108,15 +141,25 @@ def _step(told: Callable[[str], None], words: str):
 
 
 def cmd_info(args):
-    """Show board info via FULLINFO."""
-    board = _connect_motor_board()
-    try:
-        try:
-            print(board.exchange_command('FULLINFO', response_numlines=1))
-        except HardwareError as e:
-            print(f'ERROR: No response from FULLINFO: {e}')
-    finally:
-        board.disconnect()
+    """Print the motor board's identity, as it reported it at connect."""
+    with _session_on_this_scope(args.simulate, move=False) as session:
+        _print_info(session)
+
+
+def _print_info(session) -> None:
+    stated = {
+        name: value
+        for name, value in dataclasses.asdict(session.scope.diagnostics.motor_info).items()
+        if value is not None
+    }
+    if not stated:
+        print('ERROR: No motor board identity: none is connected, or it did not answer')
+        sys.exit(1)
+    for name, value in stated.items():
+        # The motors found are axes; each is printed by its letter.
+        print(f'{name}: {(" ".join(value) or "none") if isinstance(value, tuple) else value}')
+    unhomed = session.scope.motion.axes_without_position
+    print(f'axes without a position: {", ".join(unhomed) or "none"}')
 
 
 # ---------------------------------------------------------------------------
@@ -336,228 +379,144 @@ def cmd_push_ini(args):
 # ---------------------------------------------------------------------------
 
 
-def _get_position_steps(board, axis):
-    """Read raw step position for an axis."""
-    return board.current_pos_steps(axis)
+# How far each linear axis moves off its home between cycles: the step
+# counts the tool has always used, Z 3000 and X/Y 5000 microsteps, at the
+# shipped microsteps per mm (Z 170666, X/Y 20157). The turret goes to
+# another slot.
+_MOVE_AWAY_UM = {Axis.X: 250.0, Axis.Y: 250.0, Axis.Z: 17.6}
 
 
-def _move_to_step(board, axis, position, timeout=30):
-    """Move an axis to an absolute step position through the driver and wait.
-
-    Returns:
-        str | None: What went wrong, or None when the axis arrived.
-    """
-    try:
-        board.move(axis, position)
-        arrived = board.wait_for_position(axis, timeout=timeout)
-    except HardwareError as e:
-        return str(e)
-    if not arrived:
-        return f'{axis} move-away timeout'
-    return None
+def _home_target(axes: list[Axis]) -> HomeTarget:
+    """Z and T home alone; anything else is every axis."""
+    if axes == [Axis.Z]:
+        return HomeTarget.Z
+    if axes == [Axis.T]:
+        return HomeTarget.T
+    return HomeTarget.ALL
 
 
-def _home(board, axes):
-    """Home the axes under test through the driver's own home calls, so
-    the tool waits as long as LumaViewPro does and believes the same
-    replies. Z and T home alone; anything else is a full HOME.
+def _move_away(motion, axes: list[Axis]) -> list[str]:
+    """Move each axis under test off its home through the motion API.
 
     Returns:
-        tuple: (success, response, duration_ms).
+        What went wrong, one line per failed move; empty when all arrived.
     """
-    t0 = time.monotonic()
-    try:
-        if axes == ['Z']:
-            board.zhome()
-        elif axes == ['T']:
-            board.thome()
-        else:
-            board.home()
-    except HardwareError as e:
-        return False, str(e), (time.monotonic() - t0) * 1000
-    return True, 'home complete', (time.monotonic() - t0) * 1000
+    errors = []
+    if Axis.Z in axes:
+        try:
+            motion.move_z_by(_MOVE_AWAY_UM[Axis.Z])
+        except LumascopeError as e:
+            errors.append(f'Z move-away: {e}')
+    stage = [axis for axis in (Axis.X, Axis.Y) if axis in axes]
+    if stage:
+        try:
+            motion.move_xy_by(
+                _MOVE_AWAY_UM[Axis.X] if Axis.X in stage else None,
+                _MOVE_AWAY_UM[Axis.Y] if Axis.Y in stage else None,
+            )
+        except LumascopeError as e:
+            errors.append(f'{"".join(stage)} move-away: {e}')
+    if Axis.T in axes:
+        try:
+            motion.move_turret(2 if motion.turret_status.slot == 1 else 1)
+        except LumascopeError as e:
+            errors.append(f'T move-away: {e}')
+    return errors
 
 
 def cmd_homing_test(args):
-    """Run homing endurance test -- N cycles, check position repeatability."""
-    # Per-axis tolerances (steps). XY Hall effect sensors have inherent
-    # hysteresis; Z/T optical interrupters are very repeatable.
-    TOLERANCE = {
-        'X': 10000,  # ~0.5mm -- XY Hall sensor hysteresis
-        'Y': 10000,
-        'Z': 50,  # very repeatable (optical, slow double-pass)
-        'T': 200,  # turret detent repeatability
-    }
+    """Home the axes N times, each cycle's success and time, and a summary.
 
-    board = _connect_motor_board()
-
-    try:
-        # Detect axes
-        present = board.detect_present_axes()
-        print(f'Present axes: {present}')
-
-        if args.axes:
-            axes = [a.upper() for a in args.axes]
-            missing = [a for a in axes if a not in present]
-            if missing:
-                print(f'WARNING: Requested axes {missing} not present, skipping')
-                axes = [a for a in axes if a in present]
-        else:
-            axes = present
-
-        if not axes:
-            print('ERROR: No axes to test.')
-            sys.exit(1)
-
-        if axes in (['X'], ['Y']):
-            # Neither motor firmware has a single-axis X or Y home; XY
-            # homes only as part of HOME.
-            print('ERROR: X and Y home only together, through HOME. Use --axes X Y.')
-            sys.exit(1)
-
-        n_cycles = args.cycles
-        move_between = args.move_between
-
-        # Initial home to establish reference
-        print('\n--- Initial home (establishing reference) ---')
-        ok, resp, dt = _home(board, axes)
-
-        if not ok:
-            print(f'FAIL: Initial home failed: {resp}')
-            sys.exit(1)
-
-        ref_positions = {}
-        for axis in axes:
-            try:
-                ref_positions[axis] = _get_position_steps(board, axis)
-            except HardwareError as e:
-                print(f'ERROR: Cannot read {axis} position: {e}')
-                sys.exit(1)
-
-        print(f'Reference positions: {ref_positions}')
-        print(f'Initial home took {dt:.0f}ms')
-
-        # Move-away targets
-        move_targets = {}
-        for axis in axes:
-            if axis == 'Z':
-                move_targets[axis] = ref_positions[axis] + 3000
-            elif axis == 'T':
-                move_targets[axis] = ref_positions[axis] + 2000
-            else:  # X, Y
-                move_targets[axis] = ref_positions[axis] + 5000
-
-        print(f'\nStarting {n_cycles} homing cycles on axes {axes}')
-        print(f'Move between cycles: {move_between}')
-        if move_between:
-            print(f'Move-away targets: {move_targets}')
-        print(f'{"=" * 70}')
-
-        results = []
-        for cycle in range(1, n_cycles + 1):
-            cycle_result = {
-                'cycle': cycle,
-                'success': True,
-                'errors': [],
-                'positions': {},
-                'position_deltas': {},
-                'home_time_ms': 0,
-            }
-
-            # Move away from home if requested
-            if move_between:
-                for axis in axes:
-                    error = _move_to_step(board, axis, move_targets[axis], timeout=20)
-                    if error:
-                        cycle_result['errors'].append(error)
-                time.sleep(0.2)
-
-            # Home
-            ok, resp, dt = _home(board, axes)
-
-            cycle_result['home_time_ms'] = dt
-
-            if not ok:
-                cycle_result['success'] = False
-                cycle_result['errors'].append(f'Home failed: {resp}')
-            else:
-                for axis in axes:
-                    try:
-                        pos = _get_position_steps(board, axis)
-                    except HardwareError as e:
-                        cycle_result['success'] = False
-                        cycle_result['errors'].append(f'{axis} position read failed: {e}')
-                        continue
-                    cycle_result['positions'][axis] = pos
-                    delta = pos - ref_positions[axis]
-                    cycle_result['position_deltas'][axis] = delta
-                    tol = TOLERANCE.get(axis, 200)
-                    if abs(delta) > tol:
-                        cycle_result['success'] = False
-                        cycle_result['errors'].append(
-                            f'{axis} position drift: {delta} steps '
-                            f'(ref={ref_positions[axis]}, actual={pos})'
-                        )
-
-            results.append(cycle_result)
-
-            # Print status
-            status = 'OK' if cycle_result['success'] else 'FAIL'
-            deltas = ' '.join(f'{a}={cycle_result["position_deltas"].get(a, "?")}' for a in axes)
-            errors = '; '.join(cycle_result['errors']) if cycle_result['errors'] else ''
-            extra = f'  ** {errors}' if errors else ''
-            print(f'[{cycle:3d}/{n_cycles}] {status}  {dt:6.0f}ms  deltas: {deltas}{extra}')
-
-        # Print summary
-        _print_homing_summary(results, axes)
-
-    finally:
-        board.disconnect()
+    Exits 1 when the scope has no axis to test, the startup home left an
+    axis under test without a position, or any cycle failed.
+    """
+    with _session_on_this_scope(args.simulate, move=True) as session:
+        passed = _homing_test(session.scope.motion, session.scope.capabilities.axes, args)
+    if not passed:
+        sys.exit(1)
 
 
-def _print_homing_summary(results, axes):
-    """Print homing endurance test summary."""
+def _homing_test(motion, present: tuple[Axis, ...], args) -> bool:
+    print(f'Present axes: {" ".join(present) or "none"}')
+    if args.axes:
+        axes = [Axis(a) for a in args.axes]
+        missing = [a for a in axes if a not in present]
+        if missing:
+            print(f'WARNING: Requested axes {" ".join(missing)} not present, skipping')
+            axes = [a for a in axes if a in present]
+    else:
+        axes = list(present)
+
+    if not axes:
+        print('ERROR: No axes to test.')
+        sys.exit(1)
+
+    if axes in ([Axis.X], [Axis.Y]):
+        # Neither motor firmware has a single-axis X or Y home; XY
+        # homes only as part of HOME.
+        print('ERROR: X and Y home only together, through HOME. Use --axes X Y.')
+        sys.exit(1)
+
+    # The startup motion's home is the first; one that failed left its axes
+    # without a position, and every cycle would fail on it.
+    unhomed = [a for a in axes if a in motion.axes_without_position]
+    if unhomed:
+        print(f'FAIL: The startup home left {" ".join(unhomed)} without a position')
+        sys.exit(1)
+
+    target = _home_target(axes)
+    n_cycles = args.cycles
+    print(f'\nStarting {n_cycles} homing cycles on axes {" ".join(axes)} (home {target})')
+    print(f'Move between cycles: {args.move_between}')
+    print(f'{"=" * 70}')
+
+    results = []
+    for cycle in range(1, n_cycles + 1):
+        errors = _move_away(motion, axes) if args.move_between else []
+        t0 = time.monotonic()
+        try:
+            motion.home(target, restore=False)
+        except LumascopeError as e:
+            errors.append(f'Home failed: {e}')
+        dt = (time.monotonic() - t0) * 1000
+        results.append({'cycle': cycle, 'errors': errors, 'home_time_ms': dt})
+        status = 'FAIL' if errors else 'OK'
+        extra = f'  ** {"; ".join(errors)}' if errors else ''
+        print(f'[{cycle:3d}/{n_cycles}] {status}  {dt:6.0f}ms{extra}')
+
+    return _print_homing_summary(results)
+
+
+def _print_homing_summary(results) -> bool:
+    """Print the summary; True when every cycle passed."""
     n = len(results)
     if n == 0:
         print('No results.')
-        return
+        return True
 
-    passed = sum(1 for r in results if r['success'])
-    failed = n - passed
+    failures = [r for r in results if r['errors']]
     times = [r['home_time_ms'] for r in results]
 
     print(f'\n{"=" * 70}')
     print('HOMING ENDURANCE TEST SUMMARY')
     print(f'{"=" * 70}')
     print(f'Cycles: {n}')
-    print(f'Passed: {passed}')
-    print(f'Failed: {failed}')
-    print(f'Pass rate: {100 * passed / n:.1f}%')
+    print(f'Passed: {n - len(failures)}')
+    print(f'Failed: {len(failures)}')
+    print(f'Pass rate: {100 * (n - len(failures)) / n:.1f}%')
     print()
     print('Homing time (ms):')
     print(f'  Min:  {min(times):.0f}')
     print(f'  Max:  {max(times):.0f}')
     print(f'  Mean: {sum(times) / len(times):.0f}')
-    print()
 
-    for axis in axes:
-        deltas = [r['position_deltas'].get(axis, 0) for r in results if r['success']]
-        if deltas:
-            print(f'{axis} position delta (steps from reference):')
-            print(f'  Min:  {min(deltas)}')
-            print(f'  Max:  {max(deltas)}')
-            print(f'  Mean: {sum(deltas) / len(deltas):.1f}')
-        else:
-            print(f'{axis}: no successful cycles')
-
-    if failed:
+    if failures:
         print('\nFAILURES:')
-        for r in results:
-            if not r['success']:
-                print(f'  Cycle {r["cycle"]}: {"; ".join(r["errors"])}')
+        for r in failures:
+            print(f'  Cycle {r["cycle"]}: {"; ".join(r["errors"])}')
 
     print(f'{"=" * 70}')
-    return failed == 0
+    return not failures
 
 
 # ---------------------------------------------------------------------------
@@ -566,8 +525,9 @@ def _print_homing_summary(results, axes):
 
 
 def main():
-    # The tool owns its process and drives the board with no session, so it
-    # starts the logging itself: the board traffic lands in the log folder.
+    # The tool owns its process, and its file commands drive the board with
+    # no session, so it starts the logging itself: the board traffic lands
+    # in the log folder.
     from _lumascope.lvp_logger import start_program_logging
 
     start_program_logging()
@@ -577,7 +537,17 @@ def main():
     sub = parser.add_subparsers(dest='command', help='Available commands')
 
     # info
-    sub.add_parser('info', help='Show motor board info')
+    simulated = argparse.ArgumentParser(add_help=False)
+    simulated.add_argument(
+        '--simulate',
+        choices=[f.value for f in SimulatorFirmware],
+        default=None,
+        help='Run on the simulated scope, its motor board on this firmware',
+    )
+
+    sub.add_parser(
+        'info', parents=[simulated], help="The motor board's identity, the stage not moved"
+    )
 
     # backup
     p_backup = sub.add_parser('backup', help='Backup every file on the board')
@@ -637,12 +607,17 @@ def main():
     )
 
     # homing-test
-    p_home = sub.add_parser('homing-test', help='Homing endurance test')
+    p_home = sub.add_parser('homing-test', parents=[simulated], help='Homing endurance test')
     p_home.add_argument(
         '--cycles', type=int, default=50, help='Number of homing cycles (default: 50)'
     )
     p_home.add_argument(
-        '--axes', nargs='+', default=None, help='Axes to test (default: all present)'
+        '--axes',
+        nargs='+',
+        type=str.upper,
+        choices=[a.value for a in Axis],
+        default=None,
+        help='Axes to test (default: all present)',
     )
     p_home.add_argument(
         '--move-between',

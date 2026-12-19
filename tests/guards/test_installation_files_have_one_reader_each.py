@@ -104,7 +104,6 @@ _OWNERS = {
     ('src/_lumascope/modules/channel_record.py', 'release_channels'): {'scopes.json'},
     ('src/_lumascope/modules/channel_record.py', 'release_old_names'): {'scopes.json'},
     ('src/_lumascope/modules/channel_record.py', 'load_scope_models'): {'scopes.json'},
-    ('tools/firmware_tools.py', '_connect_motor_board'): {'motorconfig_defaults.json'},
 }
 
 

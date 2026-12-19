@@ -1,9 +1,13 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The firmware tool's bring-up refuses what it cannot finish before it
-touches a board (`tools.firmware_tools.bring_up`), and its INI push keeps a
-backup of what it overwrites (`tools.firmware_tools.cmd_push_ini`)."""
+touches a board (`tools.firmware_tools.bring_up`), its INI push keeps a
+backup of what it overwrites (`tools.firmware_tools.cmd_push_ini`), and
+its ``info`` and ``homing-test`` reach the board through the scope a
+Session brings up, whichever firmware the board runs."""
 
 import argparse
+import contextlib
+import json
 
 import pytest
 import serial.tools.list_ports as list_ports
@@ -11,7 +15,10 @@ from serial.tools.list_ports_common import ListPortInfo
 
 from _lumascope.drivers.exceptions import FirmwareUpdateFailedError
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID
+from _lumascope.drivers.firmware_packages import MOTOR_BUILD, read_package
+from _lumascope.modules.scope_session import ScopeSession
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
+from tests.settings_fixtures import complete_settings, installation_of_its_own
 from tools import firmware_tools
 
 # A motor firmware enough for a file session's ends: it answers INFO.
@@ -106,3 +113,98 @@ def test_an_ini_push_dry_run_says_what_it_would_write_and_lists_no_port(
 
     assert 'Would write xymotorconfig.ini' in capsys.readouterr().out
     assert not (tmp_path / 'b').exists()
+
+
+@pytest.mark.firmware_tier
+def test_info_on_a_simulated_5_0_board_prints_its_build_and_moves_nothing(monkeypatch, capsys):
+    root = installation_of_its_own()
+    (root / 'data' / 'current.json').write_text(
+        json.dumps(complete_settings(microscope='LS850T', lvp_lock_port=0))
+    )
+    monkeypatch.setattr(firmware_tools, 'get_source_root', lambda: root)
+
+    firmware_tools.cmd_info(argparse.Namespace(simulate='5.0'))
+
+    out = capsys.readouterr().out
+    assert f'build: {read_package(MOTOR_BUILD).build}' in out
+    # No home ran: every axis is still without a position.
+    assert 'axes without a position: X, Y, Z, T' in out
+
+
+@pytest.fixture
+def scope_up(monkeypatch, tmp_path):
+    """Bring up a simulated LS850T on the given motor firmware, homed, as
+    the tool's session: a test's own session in place of the installation's,
+    so the test can arm a fault after the startup home."""
+    made = []
+
+    def bring_up(firmware, **settings):
+        session = ScopeSession.create(
+            complete_settings(
+                live_folder=str(tmp_path / 'live'),
+                microscope='LS850T',
+                simulator_tier='firmware',
+                simulator_firmware=firmware,
+                **settings,
+            ),
+            simulate=True,
+        )
+        made.append(session)
+        session.startup_motion()
+
+        @contextlib.contextmanager
+        def session_on_this_scope(simulate, *, move):
+            yield session
+
+        monkeypatch.setattr(firmware_tools, '_session_on_this_scope', session_on_this_scope)
+        return session
+
+    yield bring_up
+    for session in made:
+        session.shutdown()
+
+
+def _homing_test(axes, cycles=2):
+    firmware_tools.cmd_homing_test(
+        argparse.Namespace(simulate=None, axes=axes, cycles=cycles, move_between=True)
+    )
+
+
+# parametrize-justified: each firmware is spoken by its own driver.
+@pytest.mark.firmware_tier
+@pytest.mark.parametrize('firmware', ['field', '5.0'])
+def test_the_homing_test_moves_away_and_homes_through_the_api(scope_up, capsys, firmware):
+    # Put back after a home would hide a home that did not end where it parks.
+    scope_up(firmware, motion={'restore_after_home': True})
+
+    _homing_test(['Z', 'T'])
+
+    out = capsys.readouterr().out
+    assert '[  1/2] OK' in out
+    assert '[  2/2] OK' in out
+    assert 'Pass rate: 100.0%' in out
+
+
+@pytest.mark.firmware_tier
+def test_a_failed_home_fails_its_cycle_and_the_test_exits_1(scope_up, capsys):
+    session = scope_up('5.0')
+    session.scope.simulation.fail_home('Z', 'stall')
+
+    with pytest.raises(SystemExit) as ended:
+        _homing_test(['Z'], cycles=1)
+
+    assert ended.value.code == 1
+    out = capsys.readouterr().out
+    assert '[  1/1] FAIL' in out
+    assert 'Home failed' in out
+
+
+@pytest.mark.firmware_tier
+def test_the_tool_refuses_a_lone_x_or_y_home(scope_up, capsys):
+    # Neither firmware has XHOME or YHOME; the tool used to send one anyway.
+    scope_up('field')
+
+    with pytest.raises(SystemExit):
+        _homing_test(['X'])
+
+    assert 'X and Y home only together' in capsys.readouterr().out
