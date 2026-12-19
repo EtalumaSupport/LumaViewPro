@@ -28,10 +28,13 @@ def test_a_frames_arrival_lies_between_two_reads_of_the_sessions_clock():
         arrived.set()
 
     try:
-        # Read before the stream starts, so it precedes every frame's
-        # arrival; a read in an earlier frame's listener would not, since the
-        # camera stamps a frame before it is queued for delivery and the next
-        # can be stamped while that one is still on its way.
+        # Read with the feed stopped, so it precedes every frame's arrival.
+        # The bring-up starts the feed, so a read taken with it running is
+        # not: a frame stamped at its hand-over just before the read can
+        # still be on its way to the store, and reach the listener added
+        # after it. The stop joins the camera's threads, so nothing stamped
+        # before it is stored after it.
+        session.scope.imaging.disable_streaming()
         read_before = session.host_steady_ns()
         session.scope.imaging.enable_streaming()
         session.scope.imaging.add_frame_listener(on_frame, name='arrivals')
@@ -43,4 +46,5 @@ def test_a_frames_arrival_lies_between_two_reads_of_the_sessions_clock():
         session.shutdown()
 
     arrived_ns, read_after = seen[0]
-    assert read_before <= arrived_ns <= read_after
+    assert read_before <= arrived_ns, 'arrived before the read taken before the stream started'
+    assert arrived_ns <= read_after, 'arrived after the read taken on its delivery'
