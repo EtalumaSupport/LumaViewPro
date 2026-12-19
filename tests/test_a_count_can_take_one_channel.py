@@ -109,7 +109,6 @@ def test_an_image_stating_no_channel_is_left_out_of_a_one_channel_count(session,
     ]
 
 
-@pytest.mark.slow
 def test_a_name_that_is_no_channel_is_refused_before_the_folder_is_read(session, tmp_path):
     """Refused for the name, not for a folder that is not there."""
     with pytest.raises(ArgumentRefusedError) as refused:

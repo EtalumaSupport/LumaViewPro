@@ -57,7 +57,6 @@ def test_a_run_folder_counts_its_captures_and_names_what_it_left_out(
     assert copy.output_path.name in result.message and 'stray.tiff' in result.message
 
 
-@pytest.mark.slow
 def test_a_folder_with_no_run_record_counts_all_but_a_quick_enhance_copy(
     count_scope, session, tmp_path
 ):
@@ -108,7 +107,6 @@ def test_a_run_folder_whose_protocol_is_gone_is_refused_saying_so(count_scope, s
     assert 'is not in the run folder' in str(refused.value)
 
 
-@pytest.mark.slow
 def test_a_run_folder_whose_post_record_cannot_be_read_is_refused_and_keeps_it(
     count_scope, session, tmp_path
 ):
@@ -136,7 +134,6 @@ def test_a_count_of_a_run_folder_writes_only_its_results(count_scope, session, t
     assert {name: after[name] for name in before} == before
 
 
-@pytest.mark.slow
 def test_rows_are_in_the_order_their_images_were_taken(session, tmp_path):
     """Names that sort the opposite way from their times come in time order."""
     for name, minute in (('a.tiff', 30), ('b.tiff', 10), ('c.tiff', 20)):

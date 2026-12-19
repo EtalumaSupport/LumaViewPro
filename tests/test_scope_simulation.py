@@ -450,6 +450,7 @@ def test_the_ls720_fails_a_home_by_its_switch_only(ls720):
     assert (refused.reason, refused.board) == ('not_injectable_on_board', 'the simulated TMCM-6110')
 
 
+@pytest.mark.slow
 def test_the_ls720s_broken_home_switch_fails_the_home_until_cleared(ls720, monkeypatch):
     # The driver waits its phase bound for a switch that never closes.
     monkeypatch.setattr(tmcm6110, 'HOME_PHASE_TIMEOUT_S', 0.5)

@@ -102,6 +102,7 @@ def _refused_for(answers: dict, jpg: str) -> dict:
     }
 
 
+@pytest.mark.slow
 def test_a_jpg_run_is_refused_for_its_format_by_every_builder(runs, tmp_path):
     folder = _copy(runs, 'jpg', tmp_path)
     first = sorted(p.name for p in folder.iterdir() if p.suffix == '.jpg')[0]
@@ -109,7 +110,6 @@ def test_a_jpg_run_is_refused_for_its_format_by_every_builder(runs, tmp_path):
     assert _refused_for(_answers(runs[0], folder), first) == {}
 
 
-@pytest.mark.slow
 def test_a_jpg_run_with_a_frames_recording_is_refused_and_its_recording_builds(runs, tmp_path):
     # The recording's frames are TIFF and the still is JPG: the run folder is
     # refused for the still, never built from the recording alone.
@@ -131,9 +131,7 @@ def _drop_images_named_like_frames(folder):
 
 
 # parametrize-justified: each format is its own saved run
-@pytest.mark.parametrize(
-    'run', [pytest.param('tiff_frames', marks=pytest.mark.slow), 'ome_tiff_frames']
-)
+@pytest.mark.parametrize('run', ['tiff_frames', 'ome_tiff_frames'])
 def test_an_image_named_like_a_frame_changes_no_build(run, runs, tmp_path):
     untouched = _copy(runs, run, tmp_path / 'untouched')
     dropped = _copy(runs, run, tmp_path / 'dropped')

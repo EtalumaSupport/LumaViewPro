@@ -47,7 +47,6 @@ def test_a_folder_that_is_not_there_ends_the_started_count(session, tmp_path):
     assert refused.value.reason == 'path_not_found'
 
 
-@pytest.mark.slow
 def test_an_unknown_channel_is_refused_at_the_call(session, tmp_path):
     with pytest.raises(ArgumentRefusedError) as refused:
         session.post_processing.start_count_cells(
