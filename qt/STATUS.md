@@ -1,10 +1,10 @@
 # The Qt window: where it stands
 
-The branch `exp/qt-gui` holds a second window for LumaViewPro, built with Qt
+The trunk holds a second window for LumaViewPro, built with Qt
 (PySide6 6.12.1) in place of Kivy. LumaViewPro moves to it after 4.0; 4.0
 ships Kivy. The Qt window runs on the simulator on macOS and has run on the
 Windows PC with the LS850T. It drives the scope through the Session and
-the API, as any client does, and takes the trunk's API by merge.
+the API, as any client does.
 
 **Headline: of the 398 things Kivy's window does, the Qt window does 336
 the way Kivy does and 21 differently by your ruling. What it still lacks
@@ -13,10 +13,11 @@ and a few wait on a decision.**
 
 ## 1. How to run it
 
-From `/Users/ericweiner/Projects/LumaViewPro-qt`:
+From the checkout, in the repo's own environment (`requirements.txt` pins
+PySide6):
 
 ```
-.venv-qt/bin/python lumaviewpro_qt.py --simulate
+python lumaviewpro_qt.py --simulate
 ```
 
 It opens maximized over Kivy's start-up view, homes, then shows the live
@@ -27,14 +28,16 @@ To run it in a throwaway folder (safe beside other runs) and close it after
 20 s with a screenshot:
 
 ```
-.venv-qt/bin/python -c "from qt.testing import make_installation; i=make_installation(); d=i.run_host('--simulate','--light','--quit-after=20','--screenshot=qt/_shots/x.png',background=False); print(d.returncode); i.remove()"
+python -c "from qt.testing import make_installation; i=make_installation(); d=i.run_host('--simulate','--light','--quit-after=20','--screenshot=qt/_shots/x.png',background=False); print(d.returncode); i.remove()"
 ```
 
-The Qt tests (113 test functions; they need a logged-in Mac, and on Windows
-Developer Mode for the throwaway folders' symlinks):
+The Qt tests run with the rest of the suite, on CI too. They draw
+offscreen; `--native-windows` adds those that open a window, which need a
+logged-in Mac, and on Windows Developer Mode for the throwaway folders'
+symlinks:
 
 ```
-.venv-qt/bin/python -m pytest qt/tests -q
+python -m pytest qt/tests -q
 ```
 
 The other flags: `--skip-startup-motion`, `--no-engineering`,
@@ -106,6 +109,13 @@ Built since that count:
 - Home and End move no slider; PgUp and PgDn move it the larger step.
 - Sum and Auto Gain/Exp are shown where the API offers them, as Kivy's,
   not judged by the channel's modality: a fluorescence channel sums.
+- The Cell Count preview: Load Image and Apply Method to Preview.
+- A typed Pixel Ratio in Cell Count.
+- Contrast stretching, and Bullseye Mode in engineering mode.
+- The macOS menu's Settings... (Cmd+,) and About.
+- Every box recorded once where it opens, in the main log as well as the
+  GUI log; window events and keys recorded as Kivy's are.
+- Each plugin mount the window cannot attach is named in the log.
 - Ten reads moved onto published members: the turret's slots, Save
   Focus, whether the camera is connected, MB/s, the live view's swap time,
   the depth hints, the plate conversion, the nearest step to a click, the
@@ -118,48 +128,38 @@ Built since that count:
 
 Most used first:
 
-1. **Cell Count preview:** Load Image and Apply Method to Preview. The API
-   members they need are published (`read_cell_count_image`,
-   `preview_cell_count`). The preview area shows nothing today.
-2. **Live image extras:** contrast stretching (the row is shown greyed),
-   and Display max FPS, which is stored but changes nothing.
-3. **The common convention's last three:** a macOS menu with Settings...
-   (Cmd+,) and About; Save As opening on the protocol's own folder and name;
-   the plate map in its true proportions, not stretched.
-4. **Microscope and Advanced Settings:** the Labware row comes out (Kivy
+1. **Display max FPS**, which is stored but changes nothing.
+2. **The common convention's last two:** Save As opening on the protocol's
+   own folder and name; the plate map in its true proportions, not
+   stretched.
+3. **Microscope and Advanced Settings:** the Labware row comes out (Kivy
    has none); the binning hint takes Kivy's words; the crosshairs hint says
    a capture also saves a marked copy; Advanced Settings takes Kivy's
    Protocol row order and two hint facts, and Show step locations stays
    live during a run.
-5. **Close:** the image keeps drawing while the close drains; a close
+4. **Close:** the image keeps drawing while the close drains; a close
    during bring-up says which step it waits on; "Quit and repair" quits
    without the exit question; the close's progress is recorded as Kivy
    records it.
-6. **Post Processing:** Analyze, Plot and the tool headers stay live during
+5. **Post Processing:** Analyze, Plot and the tool headers stay live during
    a run or recording (Kivy greys them); the Z-Projection record logs the
    method's value, not its label.
-7. **Image Settings:** the histogram box's outline and Kivy's colour; one
+6. **Image Settings:** the histogram box's outline and Kivy's colour; one
    Log box per channel (Qt has one for all); the "step" record when a
    person goes to a step.
-8. **Records:** every box logged once where it opens, in the main log as
-   well as the GUI log; window events, keys and the settled geometry
-   recorded as Kivy's are.
-9. **Engineering mode:** Bullseye Mode, the frame-validity dot, the
-    reduced preview for slow GPUs.
-10. **A walk driver** for the Qt window, as `ui/walk.py` is for Kivy's. No
-    person sees it.
+7. **Engineering mode:** the frame-validity dot, the reduced preview for
+   slow GPUs.
+8. **A walk driver** for the Qt window, as `ui/walk.py` is for Kivy's. No
+   person sees it.
 
 ### Waits on the API
 
-- **A typed Pixel Ratio** in Cell Count: the typed-text rule
-  (`with_pixels_per_um`) is a module function, not a published member.
 - **Engineering statistics** under the histogram (mean, std dev, focus
   score): `image_statistics` and `focus_function` are not published.
 - **The plate map's TARGET_WELL record:** no published well-label read.
 - **A plugin's tab.** Plugins load and turn engineering mode on, but no
   toolkit-neutral mount exists, and the Qt window drops the engineering
-  plugin's tab without saying so. Until a mount exists, the Qt window
-  should at least report each mount it cannot attach. Plugin crash
+  plugin's tab, naming each such mount in the log. Plugin crash
   attribution is likewise Kivy's host's alone.
 - **A post-processing build's real Stop:** Close takes the popup down and
   the build runs on, as in Kivy, until the builds have a cancel point.
@@ -209,8 +209,6 @@ none. The reads named in section 3 were the first of this kind.
 - **Saving over the first-run template stays allowed.**
 - **The benchmark** (`qt/bench/`, which patches Kivy and API objects at run
   time to measure them) stays until the Windows comparison.
-- **The trunk's freeze** reaches `exp/qt-gui` by merge once it lands on
-  `dev/4.0.0`.
 
 ## 7. Size
 

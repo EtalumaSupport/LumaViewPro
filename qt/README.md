@@ -5,7 +5,7 @@ use. It displays; the API decides. Nothing under `qt/` imports Kivy or
 `ui/`.
 
 ```
-.venv-qt/bin/python lumaviewpro_qt.py --simulate
+python lumaviewpro_qt.py --simulate
 ```
 
 Flags: `--simulate`, `--skip-startup-motion`,
@@ -56,12 +56,16 @@ Flags: `--simulate`, `--skip-startup-motion`,
 5. Reading: on the UI thread, straight from the API, at each redraw. Keep no
    copy of any state the API holds.
 6. Requests: `gui_request.run_reported(call, self.redraw, 'UPPER_CASE')`, or `gui_request.submit_reported(call, self.redraw, 'UPPER_CASE', lane=...)` for a call that waits on a lane: Kivy's routine, each call in the form its Kivy counterpart takes.
-   The call runs off the UI thread as the GUI; the executor reports a raise
-   (refusal, fault) as a message box by itself; `redraw` then runs on the UI
-   thread whatever happened. Pass `lane=session.scope.camera_lane()` style
-   lanes only if every member in the call dispatches to that lane; the
-   default (the session's worker pool) is always right. Never catch an
-   API exception, never check a range or pre-check a refusal in the panel.
+   `run_reported` runs the call here, on the UI thread, before anything
+   else the thread does; a member that waits on a lane raises there, by
+   name. `submit_reported` runs it on the executor its `lane=` names, which
+   is required: the one lane every member in the call dispatches to
+   (`session.scope.camera_lane()` for camera members), or an executor that
+   is not a lane, such as `session.executor_bundle.worker_pool`, for a call
+   that waits on several. Either reports a raise (refusal, fault) as a
+   message box by itself; `redraw` then runs on the UI thread whatever
+   happened. Never catch an API exception, never check a range or
+   pre-check a refusal in the panel.
 7. Events from the API (`session.add_status_listener`,
    `add_settings_listener`, `add_shown_channel_listener`,
    `scope.<api>.add_*_listener`) arrive on whatever thread changed the
@@ -90,6 +94,7 @@ from PySide6.QtWidgets import QPushButton, QVBoxLayout
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.scope_session import ScopeSession
+from lumascope import ShownChannel
 from qt.panels import Panel, PanelContext
 
 
@@ -107,7 +112,7 @@ class LedPanel(Panel):
         self.session.add_status_listener(self._edge)
         self.redraw()
 
-    def _moved(self, channel: str, lit: bool) -> None:
+    def _moved(self, shown: ShownChannel) -> None:
         ScopeSession.post_state_to_ui((self, 'shown'), lambda: self.redraw())
 
     def _edge(self) -> None:
@@ -152,7 +157,7 @@ session up in-process; import `qt.testing` before anything imports
 `_lumascope`. The offscreen Qt platform has no OpenGL: the window itself
 needs the native platform (a logged-in Mac session).
 
-Tests: `.venv-qt/bin/python -m pytest qt/tests` draws offscreen and skips the tests that open a window on the screen; `--native-windows` runs them too (the window on the native platform, and the input checks macOS alone shows), as the run before each commit does. Their windows run as macOS's background app (`qt/background.py`), behind yours, taking no focus, except the input checks', which are the active window's focus and come to the front briefly.
+Tests: `python -m pytest qt/tests` draws offscreen and skips the tests that open a window on the screen; `--native-windows` runs them too (the window on the native platform, and the input checks macOS alone shows), as the run before each commit does. Their windows run as macOS's background app (`qt/background.py`), behind yours, taking no focus, except the input checks', which are the active window's focus and come to the front briefly.
 
 ## The whole window, worked as a person would
 
@@ -165,6 +170,6 @@ protocol steps and one scan, Advanced Settings, the crosshair), saves
 live figures). From an installation's root, with no PYTHONPATH:
 
 ```
-R=$(.venv-qt/bin/python -c "from qt.testing import make_installation; print(make_installation().root)")
-cd $R && env -u PYTHONPATH <worktree>/.venv-qt/bin/python -m qt.tests.full_window_drive <worktree>/qt/_shots report.json 150
+R=$(python -c "from qt.testing import make_installation; print(make_installation().root)")
+cd $R && env -u PYTHONPATH python -m qt.tests.full_window_drive <worktree>/qt/_shots report.json 150
 ```

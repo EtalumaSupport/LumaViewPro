@@ -90,10 +90,11 @@ The code is `qt/bench/`; `README.md` has the commands.
   plus the Kivy window's files), on the template's simulated LS850:
   1900 x 1900 8-bit frames, BF 5 mA, 2 ms exposure, 1 dB gain, the drifting
   cells slide, about 40 frames per second.
-  - The shown channel is lit by each window's own button (Kivy: a walk
-    presses `ChannelDrawer[channel=BF]/control/enable_led_btn`; Qt:
-    `--light`). The logs show `TOGGLE LED_BF ON` and
-    `BUTTON LIGHT_SHOWN_CHANNEL` before the window opened.
+  - The shown channel is lit as each window's LED button lights it (Kivy: a
+    walk presses `ChannelDrawer[channel=BF]/control/enable_led_btn`; Qt:
+    `--light`, the request the LED button makes). The logs show
+    `TOGGLE LED_BF ON` and `BUTTON LIGHT_SHOWN_CHANNEL` before the window
+    opened.
   - The measured window starts 5 s after the start finished (startup motion
     over) and lasts 60 s. The host closes itself 3 s after it ends.
   - The window pictures are taken after the window, so they are outside the
@@ -305,8 +306,10 @@ between runs except for one comment.
 
 For comparison, run2's Qt (the old upload) had GIL p95 / p99 6.5 / 8.0 ms
 and 1,779 wake-ups more than 5 ms late. With the window drawing every frame,
-the GIL tail is now that of the headless session and the bare process in
-run2 (p99 1.05 and 1.04 ms) and of `qtnoframes` (1.13 ms).
+the GIL tail is now near that of the headless session and the bare process in
+run2 (p99 1.05 and 1.04 ms) and of `qtnoframes` (1.13 ms); run3 ran neither,
+so this compares across batches, whose drift is about as large as the
+differences between conditions.
 
 What it says, on this Mac:
 

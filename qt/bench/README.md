@@ -23,8 +23,9 @@ diagnosis `qtnoframes` (the Qt window up, its live view frozen: no frame uploade
 or painted).
 
 Each run: the host brings the scope up and runs the startup motion; the
-shown channel (BF) is lit by the window's own button (Kivy: the walk presses
-`enable_led_btn`; Qt: `--light`; headless: `light_shown_channel`); measuring
+shown channel (BF) is lit (Kivy: the walk presses `enable_led_btn`; Qt:
+`--light`, the request the LED button makes; headless:
+`light_shown_channel`); measuring
 starts 5 s after the start finished and lasts `--seconds`; the host closes
 itself 3 s after.
 
@@ -61,15 +62,14 @@ answer: a QImage path that holds the lock for most of its call gives back
 what the ctypes upload removed. Keep the printed first line too; it names
 the GPU and its driver.
 
-## Monday, on the Windows field box with the LS850T
+## On the Windows field box with the LS850T
 
 Prerequisites, once, in the LVP checkout the box runs from:
 
 ```
 git fetch origin
-git switch exp/qt-gui
+git switch dev/4.1
 python -m pip install -r requirements.txt -r requirements-dev.txt
-python -m pip install PySide6==6.12.1
 ```
 
 `requirements-dev.txt` brings `pytest` (the Kivy walk needs it) and

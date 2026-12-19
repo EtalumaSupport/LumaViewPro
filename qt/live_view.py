@@ -31,9 +31,8 @@ with ``ScopeSession.post_to_ui`` or ``post_state_to_ui``.
 
 What the Kivy display does that this one does not yet: the engineering
 statistics overlay, the
-frame-validity dot, a reduced preview for slow GPUs
-(``preview_host_downscale``), and showing a run's saved frame on its own
-(a panel hands one to ``show_held``). There are no user flips or rotations
+frame-validity dot, and a reduced preview for slow GPUs
+(``preview_host_downscale``). There are no user flips or rotations
 in the Kivy display to port: its only flip is the texture's row order, which
 the quad's texture coordinates take here.
 """
