@@ -11,6 +11,7 @@ one member the hold calls is recorded.
 """
 
 import threading
+from types import SimpleNamespace
 
 import numpy as np
 from PySide6.QtCore import QTimer
@@ -79,5 +80,32 @@ def test_frames_posted_faster_than_the_window_draws_are_held_once_the_newest():
         app.exec()
         worker.join()
         assert shown.held == [(7, 12, BRIEF_HOLD_S, 'BF')]
+    finally:
+        ScopeSession.set_ui_dispatcher(None)
+
+
+def test_a_folder_enhances_images_posted_faster_than_the_window_draws_are_held_once_the_newest():
+    """Quick Enhance's derived images are held as a run's frames are: briefly, unnamed, the newest only."""
+    from qt.panels.post_processing import PostProcessingPanel
+
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    install_ui_dispatcher()
+    shown = _Shown()
+    # A stand-in by design: the subject is what the panel's derived-image
+    # handler posts, which reads only the context's live view.
+    panel = SimpleNamespace(context=SimpleNamespace(live_view=shown))
+
+    def a_folder() -> None:
+        for value in (1, 2, 3):
+            PostProcessingPanel._derived(panel, np.full((2, 2), value, np.uint8), 8)
+        ui_queue.schedule_ui(lambda dt: app.quit())
+
+    try:
+        worker = threading.Thread(target=a_folder)
+        worker.start()
+        worker.join()
+        QTimer.singleShot(5000, app.quit)
+        app.exec()
+        assert shown.held == [(3, 8, BRIEF_HOLD_S, None)]
     finally:
         ScopeSession.set_ui_dispatcher(None)

@@ -58,7 +58,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from qt import modality
 from qt.commit_box import CommitBox
 from qt.logged_sections import LoggedSections
-from qt.panels import Panel, PanelContext, Section, show_kept_dialog
+from qt.panels import Panel, PanelContext, Section, held_frames, show_kept_dialog
 from qt.panels.post_processing_cell_count import CellCountPanel
 from qt.panels.post_processing_graphing import GraphingPanel
 from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
@@ -71,8 +71,6 @@ if TYPE_CHECKING:
 _ANALYSIS_TITLE = 'Post Processing - Object Analysis'
 _PLOTTING_TITLE = 'Post Processing - Object Plotting'
 
-# How long an enhanced image stays in the live view as it is saved.
-_HELD_S = 1.0
 
 # The Quick Enhance switches, in the Kivy panel's order, each with its
 # label and the words its tooltip gives.
@@ -431,14 +429,17 @@ class PostProcessingPanel(Panel):
         )
 
     def _derived(self, image: np.ndarray, significant_bits: int) -> None:
-        # Called on the lane as each enhanced image is saved; the copy is the
-        # view's, since the build may reuse its buffer.
-        shown = image.copy()
-        live_view = self.context.live_view
-        ScopeSession.post_to_ui(
-            lambda: live_view.show_held(
-                shown, significant_bits, seconds=_HELD_S, channel=None, label=None
-            )
+        # Called on the lane as each enhanced image is saved, held as a run's
+        # frame is, the newest only; the copy is the view's, since the build
+        # may reuse its buffer.
+        held_frames.hold(
+            self.context.live_view,
+            image.copy(),
+            significant_bits,
+            held_frames.BRIEF_HOLD_S,
+            None,
+            label=None,
+            reported_as=None,
         )
 
     def _switch(self, step: str, enabled: bool) -> None:

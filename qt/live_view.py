@@ -246,6 +246,9 @@ class _Held:
     channel: str | None
     until: float
     label: str | None
+    # Counted per hold, so a hold replacing another is always uploaded:
+    # the replaced one's id() may be the new one's.
+    number: int
 
 
 class LiveView(QOpenGLWidget):
@@ -280,6 +283,7 @@ class LiveView(QOpenGLWidget):
 
         # The UI thread's own state.
         self._held: _Held | None = None
+        self._holds_shown = 0
         # The person's Freeze, as Kivy's display pause: read by the camera's
         # thread, written here. The color the frozen picture keeps, as
         # Kivy's paused shader does through a channel switch.
@@ -436,14 +440,19 @@ class LiveView(QOpenGLWidget):
                 (``named_hold``), as Kivy's named hold; None for none. A hold
                 replaces the one before it, its label with it.
         """
+        self._holds_shown += 1
         self._held = _Held(
             np.ascontiguousarray(image),
             significant_bits,
             channel,
             time.monotonic() + seconds,
             label,
+            self._holds_shown,
         )
         self.update()
+        # The hold ends at a paint; with no live frame arriving to ask for
+        # one, the hold asks at its own end.
+        QTimer.singleShot(int(seconds * 1000) + 1, self, self.update)
 
     @property
     def named_hold(self) -> tuple[str, float] | None:
@@ -803,7 +812,7 @@ class LiveView(QOpenGLWidget):
             self._held = held = None
         drew_live = False
         if held is not None:
-            key = ('held', id(held))
+            key = ('held', held.number)
             if key != self._uploaded_key:
                 self._upload(held.image, held.significant_bits)
                 self._uploaded_key = key
