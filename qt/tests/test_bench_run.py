@@ -27,11 +27,18 @@ def _bare_installations() -> set[pathlib.Path]:
 def test_a_run_whose_sampler_cannot_start_leaves_no_host_and_no_installation(tmp_path):
     # The bare target runs SETTLE_S plus its window, past the sampler's start.
     before = _bare_installations()
+    # A worker of a parallel run may hold children of its own from earlier tests.
+    children_before = {child.pid for child in psutil.Process().children(recursive=True)}
     with pytest.raises(FileNotFoundError):
         bench.run_one(
             'bare', 'bare_r1', tmp_path, 30.0, real=False, py_spy=str(tmp_path / 'no-py-spy')
         )
-    assert psutil.Process().children(recursive=True) == []
+    left = [
+        child.cmdline()
+        for child in psutil.Process().children(recursive=True)
+        if child.pid not in children_before
+    ]
+    assert left == []
     assert _bare_installations() == before
 
 
