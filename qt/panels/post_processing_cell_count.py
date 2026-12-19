@@ -182,14 +182,18 @@ class CellCountPanel(Panel):
         # The scale the count measures at: the method's, else each image's own.
         self._scale = CommitBox()
         self._scale.setPlaceholderText('image')
-        scale_tip = "Pixels per micron.\nBlank uses each image's own scale"
+        scale_tip = "Image pixels per micron.\nBlank uses each image's own scale"
         self._scale.setToolTip(scale_tip)
         self._scale.committed.connect(self._scale_typed)
         column.addWidget(
             _row(
                 _label('Pixel Ratio', scale_tip, 100),
                 self._scale,
-                _label('pixels/um', 'Camera pixels per micron of sample', 70),
+                _label(
+                    'pixels/um',
+                    "Image pixels per micron of sample.\nBinned: the sensor's figure / binning",
+                    70,
+                ),
                 stretch=1,
             )
         )
