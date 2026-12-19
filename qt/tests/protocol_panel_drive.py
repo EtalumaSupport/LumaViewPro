@@ -416,13 +416,21 @@ def main() -> None:
         camera.set_test_pattern(True, 'focus_target')
         camera.set_focal_z(focal_z)
         zs_before = [record.z_um for record in panel.protocol.step_records]
+
+        def table_zs() -> list[str]:
+            return [
+                panel.steps_model.index(row, Z_COLUMN).data()
+                for row in range(panel.steps_model.rowCount())
+            ]
+
+        table_before = table_zs()
         outcomes_before = len(report['outcomes'])
         autofocus_button = panel.runs._buttons['autofocus_scan']
         panel.runs.press('autofocus_scan')
         went_live = pump_until(lambda: autofocus_button.text() != 'Autofocus All Steps', 30)
         pump_until(lambda: autofocus_button.text() == 'Autofocus All Steps', 180)
         # The table is redrawn from the run's end, posted to the UI thread.
-        pump_until(lambda: False, 0.5)
+        pump_until(lambda: table_zs() != table_before, 10)
         autofocused = panel.runs._started['autofocus_scan'].result()
         report['autofocus_all'] = {
             'went_live': went_live,
@@ -431,10 +439,7 @@ def main() -> None:
             'focal_z': focal_z,
             'before': zs_before,
             'after': [record.z_um for record in panel.protocol.step_records],
-            'table': [
-                panel.steps_model.index(row, Z_COLUMN).data()
-                for row in range(panel.steps_model.rowCount())
-            ],
+            'table': table_zs(),
             'outcomes': [o['title'] for o in report['outcomes'][outcomes_before:]],
         }
         camera.set_test_pattern(False)
