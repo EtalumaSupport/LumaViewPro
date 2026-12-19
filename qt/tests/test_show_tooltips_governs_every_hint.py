@@ -5,9 +5,10 @@ The setting is a person's display choice (``show_tooltips``): while it is
 on, a control's hint shows when the pointer rests on it; while it is off,
 none does, whichever panel the control is in. Driven by ``tooltips_drive``,
 which asks every shown control that has a hint, in the real window on the
-simulator. On the platform's own window system only: on the offscreen
-platform the drive does not finish within its 300 s bound, for a cause not
-yet read.
+simulator. On the platform's own window system only: the window needs
+OpenGL, which the offscreen platform does not have, so there the start is
+refused with a box nobody answers. A plain run checks the gate itself
+offscreen (``test_tooltip_gate``).
 """
 
 import json
