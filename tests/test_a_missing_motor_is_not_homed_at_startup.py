@@ -62,12 +62,16 @@ def test_a_missing_motor_is_reported_once_and_never_homed(
     stand_in_startup_motion(monkeypatch, session, home=_home, turret=turret.append)
     try:
         session.startup_motion()
+        # Read at the startup's end: the close then answers the session's own
+        # background reads still queued (the camera adapter's, under load) as
+        # not done, which is the close's outcome, not the missing motor's.
+        told = [(n.kind, n.title) for n in centre_posts]
     finally:
         session.shutdown()
         session.scope.disconnect()
 
     assert (homed, turret) == ([], [])
-    assert [(n.kind, n.title) for n in centre_posts] == [report]
+    assert told == [report]
 
 
 def test_a_motor_that_came_up_is_homed(monkeypatch, tmp_path, centre_posts):
