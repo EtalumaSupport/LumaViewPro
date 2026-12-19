@@ -465,10 +465,17 @@ def main() -> None:
 
     # Each slider's ends and step are the session's: a drag to the first
     # position, the second and the last stores the published floor, one step
-    # above it and the top.
+    # above it and the top. A row the shown channel does not offer is hidden.
     published = session.channel_sliders(session.shown_channel.channel)
     results['slider_drags'] = {}
-    for field in ('exposure_ms', 'video_duration_s'):
+    for field in (
+        'exposure_ms',
+        'video_duration_s',
+        'frames_summed',
+        'composite_brightness_threshold_pct',
+    ):
+        if not rows[field].isVisibleTo(panel):
+            continue
         span = getattr(published, field)
         slider = rows[field]._slider
         landed = []

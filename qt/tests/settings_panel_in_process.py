@@ -601,6 +601,63 @@ def test_advanced_settings_protocol_rows_are_kivys_and_show_step_locations_stays
         window.close()
 
 
+def test_each_picker_offers_and_each_slider_spans_what_the_session_says_the_setting_takes(session):
+    """A control draws the setting's range as ``setting_range`` answers it, never a table of its own.
+
+    Each picker's items are the session's choices, in their order, labelled;
+    each slider's travel is the setting's limits (a rate cap's one past its
+    top, Max, is its no-cap).
+    """
+    app, session = session
+    from qt.panels.settings_controls import (
+        LIVE_IMAGE_FORMAT,
+        SEQUENCED_IMAGE_FORMAT,
+        STAGE_ROWS,
+        VIDEO_RECORDING_FORMAT,
+        Picker,
+    )
+
+    def ends(path):
+        limits = session.setting_range(path).limits
+        return int(limits.min), int(limits.max)
+
+    panel, _window = _panel(session, _LiveViewStandIn())
+    try:
+        panel.open_advanced_settings()
+        dialog = panel._advanced
+        dialog.redraw()
+        app.processEvents()
+        pickers = (
+            LIVE_IMAGE_FORMAT,
+            SEQUENCED_IMAGE_FORMAT,
+            VIDEO_RECORDING_FORMAT,
+            *(row for row in STAGE_ROWS if isinstance(row, Picker)),
+        )
+        for row in pickers:
+            rows = dialog._rows if row in STAGE_ROWS else panel._rows
+            combo = rows.widget(row)
+            pump_until(app, lambda combo=combo: combo.count() > 0)
+            offered = [row.label(c) for c in session.setting_range(row.path).choices]
+            shown = [combo.itemText(i) for i in range(combo.count())]
+            # A stored value off the choices is shown after them, as itself.
+            assert shown[: len(offered)] == offered, row.path
+        slider_ranges = {
+            'jpg_quality': panel._jpg_quality,
+            'motion.acceleration_max_pct': dialog._accel_slider,
+            'capture_shown_s': dialog._capture_shown,
+        }
+        for path, slider in slider_ranges.items():
+            assert (slider.minimum(), slider.maximum()) == ends(path), path
+        for path, cap in (
+            ('video.max_fps', dialog._recording_fps),
+            ('live_view_fps', dialog._display_fps),
+        ):
+            assert (cap.slider.minimum(), cap.slider.maximum()) == (1, ends(path)[1] + 1), path
+    finally:
+        panel._advanced.close()
+        panel.close_panel()
+
+
 def test_advanced_settings_closed_maximized_opens_again_fitted_to_its_rows(session):
     """A person who maximized Advanced Settings and closed it finds it fitted to its rows the next time, not maximized.
 

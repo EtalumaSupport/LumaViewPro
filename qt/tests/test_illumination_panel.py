@@ -66,9 +66,14 @@ def test_a_typed_fractional_video_duration_is_stored_as_typed(driven):
     assert results['typed_video_box'] == '2.5'
 
 
-def test_the_exposure_and_video_sliders_move_over_the_sessions_span_and_step(driven):
-    """A drag to the first, second and last position stores the floor, a step above it and the top."""
+def test_each_shown_slider_moves_over_the_sessions_span_and_step(driven):
+    """A drag to the first, second and last position stores the floor, a step above it and the top.
+
+    Exposure, video duration and Sum on the shown channel; the composite
+    threshold where the channel has one.
+    """
     results, _errors = driven
+    assert {'exposure_ms', 'video_duration_s', 'frames_summed'} <= results['slider_drags'].keys()
     for field, landed in results['slider_drags'].items():
         assert [stored for _expected, stored in landed] == [
             expected for expected, _stored in landed

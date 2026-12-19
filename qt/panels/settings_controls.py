@@ -2,8 +2,8 @@
 """The settings the Qt panels show as a check box or a picker, one row each, and the one way they are drawn and written.
 
 A row names a setting's dotted path, the record a person's change writes
-(``gui_logger``), and for a picker the values it offers and how a value is
-labeled. ``SettingRows`` makes each row's widget, shows the stored value
+(``gui_logger``), and for a picker how a value is labeled; the values a
+picker offers are the session's (``ScopeSession.setting_range``). ``SettingRows`` makes each row's widget, shows the stored value
 on it at each redraw, and hands a person's change to
 ``ScopeSession.set_setting`` through ``gui_request.run_reported``, on the
 UI thread as Kivy's: the store judges the value, a refusal is reported as the
@@ -25,7 +25,6 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QWidget
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.image_mode import (
-    LIVE_OUTPUT_FORMATS,
     ImageMode,
     OutputFormat,
     RecordingFormat,
@@ -47,16 +46,16 @@ class Toggle:
 
 @dataclasses.dataclass(frozen=True)
 class Picker:
-    """A setting chosen from ``choices``, each shown as ``label(value)``; a pick is recorded as ``SELECT <record>``.
+    """A setting chosen from the choices the session offers for it, each shown as ``label(value)``; a pick is recorded as ``SELECT <record>``.
 
-    ``label`` takes any value the store may hold, a choice or not, so a
-    value another client stored off the choices is shown as itself.
+    The choices are ``ScopeSession.setting_range(path).choices``, in their
+    order. ``label`` takes any value the store may hold, a choice or not, so
+    a value another client stored off the choices is shown as itself.
     """
 
     path: str
     record: str
     text: str
-    choices: tuple[object, ...]
     label: Callable[[object], str]
     tip: str = ''
 
@@ -64,7 +63,7 @@ class Picker:
 SettingRow = Toggle | Picker
 
 
-# The output-format pickers' labels, in picker order.
+# The output-format pickers' labels.
 OUTPUT_FORMAT_LABELS = {
     OutputFormat.TIFF: 'TIFF',
     OutputFormat.OME_TIFF: 'OME-TIFF',
@@ -72,7 +71,7 @@ OUTPUT_FORMAT_LABELS = {
     OutputFormat.JPG: 'JPG',
 }
 
-# The recording format picker's labels, in its order.
+# The recording format picker's labels.
 RECORDING_FORMAT_LABELS = {
     RecordingFormat.MP4: 'MP4',
     RecordingFormat.FRAMES: 'Frames',
@@ -134,7 +133,6 @@ LIVE_IMAGE_FORMAT = Picker(
     'image_output_format.live',
     'LIVE_IMAGE_OUTPUT_FORMAT',
     'Live image format',
-    tuple(fmt for fmt in OUTPUT_FORMAT_LABELS if fmt in LIVE_OUTPUT_FORMATS),
     _label_of(OUTPUT_FORMAT_LABELS),
     'TIFF / OME-TIFF (scientific, full depth) or JPG (8-bit, lossy,\n'
     'displayed color baked in) for a live capture',
@@ -143,7 +141,6 @@ SEQUENCED_IMAGE_FORMAT = Picker(
     'image_output_format.run',
     'SEQUENCED_IMAGE_OUTPUT_FORMAT',
     'Sequenced image format',
-    tuple(OUTPUT_FORMAT_LABELS),
     _label_of(OUTPUT_FORMAT_LABELS),
     "TIFF, OME-TIFF, Hyperstack or JPG for a protocol's captures.\n"
     'Hyperstack saves each well as one OME-TIFF stack after the run.\n'
@@ -154,7 +151,6 @@ VIDEO_RECORDING_FORMAT = Picker(
     'video_recording_format',
     'VIDEO_RECORDING_FORMAT',
     'Video recording format',
-    tuple(RECORDING_FORMAT_LABELS),
     _label_of(RECORDING_FORMAT_LABELS),
 )
 SHOW_TOOLTIPS = Toggle(
@@ -215,7 +211,6 @@ STAGE_ROWS: tuple[SettingRow, ...] = (
         'tiling_overlap_pct',
         'TILING_OVERLAP',
         'Tiling overlap',
-        (0.0, 10.0, 15.0, 20.0),
         _percent,
         'Tile overlap percentage for acquisition tiling',
     ),
@@ -228,6 +223,12 @@ SEPARATE_FOLDERS_ROW = Toggle(
     'Save channels in separate folders',
     "Save each channel's images in a folder of its own",
 )
+
+
+def slider_ends(session: ScopeSession, path: str) -> tuple[int, int]:
+    """A whole-number slider's travel for the setting at ``path``: its range's ends, for display."""
+    limits = session.setting_range(path).limits
+    return int(limits.min), int(limits.max)
 
 
 def show_row(field: QWidget, shown: bool) -> None:
@@ -282,7 +283,7 @@ class SettingRows:
             combo = typing.cast(QComboBox, widget)
             # A stored value off the choices is shown as itself, as an item
             # of its own, so the picker never names a value not stored.
-            values = list(row.choices)
+            values = list(self._session.setting_range(row.path).choices)
             if stored not in values:
                 values.append(stored)
             if values != self._items.get(row):

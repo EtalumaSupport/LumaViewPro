@@ -67,8 +67,6 @@ from PySide6.QtWidgets import (
 from _lumascope.lib.build_files import build_file
 from _lumascope.modules import channel_record, gui_logger, gui_request
 from _lumascope.modules.acquire_mode import AcquireMode
-from _lumascope.modules.finite_number import SUM_COUNT_RANGE
-from _lumascope.modules.settings_paths import COMPOSITE_THRESHOLD_RANGE
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.scope_parts import Board
 from qt import gestures
@@ -237,9 +235,7 @@ _CAMERA_ROWS = (
         False,
         # A channel the API does not sum has no sum to set (a write is refused not_offered).
         lambda shown: shown.settings.frames_summed is not None,
-        lambda session, shown: channel_record.SliderSpan(
-            float(SUM_COUNT_RANGE[0]), float(SUM_COUNT_RANGE[1]), 1.0, 1.0
-        ),
+        _published('frames_summed'),
         {'decimals': 0, 'integer': True},
     ),
 )
@@ -267,12 +263,7 @@ _ACQUIRE_ROWS = (
         False,
         # A channel the API gives no threshold has none to set (a write is refused not_offered).
         lambda shown: shown.settings.composite_brightness_threshold_pct is not None,
-        lambda session, shown: channel_record.SliderSpan(
-            float(COMPOSITE_THRESHOLD_RANGE[0]),
-            float(COMPOSITE_THRESHOLD_RANGE[1]),
-            1.0,
-            1.0,
-        ),
+        _published('composite_brightness_threshold_pct'),
         {'decimals': 1},
         'Minimum Composite Brightness Threshold for Composite acquisition',
     ),
