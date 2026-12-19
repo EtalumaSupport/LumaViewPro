@@ -244,6 +244,23 @@ KIND_IS_THE_RANGE: typing.Final[frozenset[str]] = frozenset(
 # refusal at the move.
 BOUND_AT_USE: typing.Final[frozenset[str]] = frozenset({'stage_offset.x', 'stage_offset.y'})
 
+
+class ShippedByStage(typing.NamedTuple):
+    """A setting a new install gets at one value until its version is released, and at another once it is."""
+
+    before_release: object
+    on_release: object
+
+
+# The settings whose shipped value is the build's stage, not a choice: the
+# template holds ``before_release`` on a line not yet released (the patch line,
+# the trunk) and ``on_release`` on a release, flipped by hand at the release.
+# The one place they are written; the reference states both from here, so
+# neither line's template changes it.
+SHIPPED_BY_STAGE: typing.Final[dict[str, ShippedByStage]] = {
+    'logging.default.level': ShippedByStage(before_release='VERBOSE', on_release='INFO'),
+}
+
 # What a setting no member writes means, in one line with its unit, for the
 # reference's settings table: a member's setting means what its member says.
 # The one place these meanings are written.

@@ -1112,6 +1112,16 @@ def _json(value: object) -> str:
     return f'`{json.dumps(value)}`'
 
 
+def _new_install(path: str, shipped: object) -> str:
+    """A setting's value on a new install: both of a stage's values (``SHIPPED_BY_STAGE``), never the template's one."""
+    staged = settings_paths.SHIPPED_BY_STAGE.get(path)
+    if staged is None:
+        return _json(shipped)
+    return (
+        f'{_json(staged.before_release)} until a release; {_json(staged.on_release)} on a release'
+    )
+
+
 def _settings_table() -> str:
     """Every setting a new install holds: one row a path, and one a channel key for every channel's."""
     channels = common_utils.get_channels()
@@ -1127,7 +1137,7 @@ def _settings_table() -> str:
             continue
         meaning = settings_paths.SETTING_MEANINGS.get(path, '--')
         rows.append(
-            f'| <a id="setting.{path}"></a>`{path}` | {_json(shipped)} | {_setting_kind(path, shipped)} | '
+            f'| <a id="setting.{path}"></a>`{path}` | {_new_install(path, shipped)} | {_setting_kind(path, shipped)} | '
             f'{_setting_takes(path)} | {_written_by(path)} | {_read_by(path)} | {meaning} |'
         )
     for key, held in by_channel_key.items():
