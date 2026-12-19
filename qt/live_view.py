@@ -61,7 +61,6 @@ from PySide6.QtOpenGL import (
 )
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
-from _lumascope.drivers import host_clock
 from _lumascope.modules import capture_overlays, channel_record, gui_logger, image_utils
 from _lumascope.modules.contrast_stretcher import ContrastStretcher
 from _lumascope.modules.scope_session import ScopeSession
@@ -342,7 +341,7 @@ class LiveView(QOpenGLWidget):
         stays the last one drawn and the one drawn when let go is the newest.
         """
         self._latest = frame
-        self._latest_heard_ns = host_clock.steady_ns()
+        self._latest_heard_ns = self._session.host_steady_ns()
         self._frames_heard += 1
         if self._frozen:
             return
@@ -402,10 +401,15 @@ class LiveView(QOpenGLWidget):
         if self._vbo is not None:
             self._vbo.destroy()
             self._vbo = None
+        # The wrappers are the widget's children: deleted here, or each new
+        # context's ``initializeGL`` would leave the last ones behind.
         if self._vao is not None:
             self._vao.destroy()
+            self._vao.deleteLater()
             self._vao = None
-        self._program = None
+        if self._program is not None:
+            self._program.deleteLater()
+            self._program = None
         self.doneCurrent()
 
     # ---- what is drawn ----
@@ -789,7 +793,7 @@ class LiveView(QOpenGLWidget):
         return self._zoom * image_aspect / view_aspect, self._zoom
 
     def paintGL(self) -> None:
-        begun = host_clock.steady_ns()
+        begun = self._session.host_steady_ns()
         self._repaint_asked = False
         frame = self._latest
         heard_ns = self._latest_heard_ns
@@ -855,7 +859,7 @@ class LiveView(QOpenGLWidget):
             self._texture.release()
             program.release()
 
-        ended = host_clock.steady_ns()
+        ended = self._session.host_steady_ns()
         with self._figures_lock:
             self._paint_ms.append((ended - begun) / 1e6)
             if drew_live:
