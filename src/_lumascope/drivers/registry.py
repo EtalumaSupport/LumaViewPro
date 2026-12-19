@@ -356,6 +356,7 @@ class DriverRegistry:
         *,
         simulate: bool = False,
         absence_expected: bool = False,
+        among: tuple[str, ...] | None = None,
         **kwargs,
     ) -> tuple[Any, DriverFallback | None]:
         """Construct a driver instance, and say why it is the null one when it is.
@@ -379,6 +380,11 @@ class DriverRegistry:
                 WARNING. A driver that found hardware and could not use it
                 still warns: on such a scope that hardware is a surprise.
                 Not forwarded to the driver.
+            among: With 'auto', the registered names of the only drivers
+                to try, still in priority order, the null fallback kept:
+                a simulated board's port is handed only to the drivers
+                that take one. None tries every driver. Not forwarded to
+                the driver.
             **kwargs: Forwarded to the driver constructor. Callers can
                 pass driver-specific args like `model='LS850T'` for
                 SimulatedMotorBoard or `pixel_size_func=...` for
@@ -390,7 +396,8 @@ class DriverRegistry:
 
         Raises:
             ValueError: If `name` is not 'auto' and isn't registered,
-                or if 'auto' finds no candidates and declined none.
+                if ``among`` names a driver that isn't, or if 'auto' finds
+                no candidates and declined none.
             _NoLiveDriverError: 'auto' found no live driver and the kind has
                 no null driver, and no driver raised (a driver that raised
                 is raised itself).
@@ -417,9 +424,19 @@ class DriverRegistry:
                 raise DriverNotLiveError(f'{self._kind} driver {cls.__name__} ({name!r}) {why}')
             return instance, None
 
-        # Auto mode -- pick by priority, filtered by simulate flag.
+        # Auto mode -- pick by priority, filtered by simulate flag and, when
+        # named, to the drivers ``among`` lists; the null fallback stays.
+        if among is not None and not set(among) <= set(self._entries):
+            raise ValueError(
+                f'{self._kind} registry has no driver {sorted(set(among) - set(self._entries))}'
+            )
         candidates = sorted(
-            (e for e in self._entries.values() if e.is_simulator == simulate),
+            (
+                e
+                for registered, e in self._entries.items()
+                if e.is_simulator == simulate
+                and (among is None or registered in among or e.priority == 0)
+            ),
             key=lambda e: -e.priority,
         )
 

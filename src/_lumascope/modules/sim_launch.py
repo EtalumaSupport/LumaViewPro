@@ -27,6 +27,7 @@ from _lumascope.modules.lumascope_api.simulation import (
     SimulatedCameraWriteRefusal,
     SimulatedScope,
 )
+from _lumascope.modules.scope_parts import Board
 
 
 class SimLaunchFlagError(Refusal, ValueError):
@@ -105,6 +106,14 @@ def _unit_config(value: str) -> dict[str, object]:
         return {'unit_config': json.load(unit)}
 
 
+def _no_firmware(value: str) -> dict[str, object]:
+    boards = value.split(',')
+    for board in boards:
+        if board not in (Board.LED, Board.MOTOR):
+            raise ValueError(f'{board!r} is not led or motor')
+    return {'boards_without_firmware': frozenset(Board(board) for board in boards)}
+
+
 SIM_LAUNCH_FLAGS: tuple[_SimLaunchFlag, ...] = (
     # Stops the simulated camera's frames AFTER seconds into the session, for
     # FOR seconds, the camera staying connected and grabbing: a stalled
@@ -163,6 +172,11 @@ SIM_LAUNCH_FLAGS: tuple[_SimLaunchFlag, ...] = (
     # file is, an OEM unit's included, on the simulated motor firmware: the
     # unit's name, axes and optics are shown without it.
     _SimLaunchFlag('sim-unit-config', '<file>', _unit_config),
+    # Brings the simulated scope up with the named boards at their
+    # MicroPython and no firmware, as a new board or a cut install is, on
+    # the firmware and realistic tiers: the bring-up's words for it and the
+    # LED board's update offer are shown without a bare board.
+    _SimLaunchFlag('sim-no-firmware', 'led|motor|led,motor', _no_firmware),
 )
 
 

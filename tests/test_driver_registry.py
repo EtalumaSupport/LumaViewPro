@@ -153,6 +153,41 @@ class TestDriverRegistryUnit:
         assert isinstance(instance, Null)
         assert fallback == DriverFallback('port_in_use', ('Unfound', 'Held'))
 
+    def test_auto_among_names_tries_only_those_drivers_in_priority_order(self):
+        """``among`` narrows the try to the drivers it names, in the
+        registry's order, and keeps the null fallback: a driver it leaves
+        out is never constructed, so it can neither raise into the
+        fallback's detail nor read a bus the caller did not hand it."""
+        reg = DriverRegistry('fake')
+        tried = []
+
+        @reg.register('first', priority=90)
+        class First:
+            def __init__(self, **kw):
+                tried.append('first')
+                self.found = False
+
+        @reg.register('left_out', priority=80)
+        class LeftOut:
+            def __init__(self, **kw):
+                tried.append('left_out')
+                raise TypeError('not a driver for this port')
+
+        @reg.register('second', priority=70)
+        class Second:
+            def __init__(self, **kw):
+                tried.append('second')
+                self.found = False
+
+        @reg.register('null', priority=0)
+        class Null:
+            pass
+
+        instance, fallback = reg.create_with_fallback('auto', among=('second', 'first'))
+        assert isinstance(instance, Null)
+        assert tried == ['first', 'second']
+        assert fallback == DriverFallback('not_detected', ('First', 'Second'))
+
     def test_a_driver_that_raised_is_the_fallback_s_detail(self):
         from _lumascope.drivers.registry import DriverFallback
 

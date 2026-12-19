@@ -14,7 +14,6 @@ image in the simulator, and the 1.19.1 prompt scripted from the bench's
 record; nothing here but that record has run on a board.
 """
 
-import dataclasses
 import logging
 import time
 from types import SimpleNamespace
@@ -209,12 +208,7 @@ def test_an_led_board_whose_prompt_answers_and_no_firmware_runs_falls_back_no_fi
     """A runtime whose prompt answers INFO with its traceback (1.28, 1.29,
     the simulator's): the same verdict, never a board taken whose every
     command is answered by a traceback."""
-    image = LedBoardSpec('LS850T').image()
-    no_firmware = dataclasses.replace(
-        image, files={k: v for k, v in image.files.items() if k not in ('main.mpy', 'main.py')}
-    )
-    backend = SimWireBackend(None, led=None)
-    backend.led_board = EmulatedBoard(no_firmware)
+    backend = SimWireBackend(None, led=LedBoardSpec('LS850T', runs_firmware=False))
 
     driver, fallback = led_registry.create_with_fallback('auto', backend=backend)
 

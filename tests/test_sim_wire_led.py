@@ -191,6 +191,35 @@ class TestSpec:
             said[stated] = str(raised.value)
         assert all(words in said[stated] for stated, words in refused.items()), said
 
+    def test_a_board_running_no_firmware_keeps_its_runtime_and_own_files_and_no_firmware(self):
+        """A board with its firmware off is the field board less its
+        firmware, as a new board, a cut install or a lost main.py is: the
+        same runtime, the board's own files kept, no firmware file, and a
+        label that says none runs. Either board, one rule."""
+        boards = {
+            'led': (LED, LedBoardSpec('LS850T', runs_firmware=False)),
+            'motor': (MOTOR, MotorBoardSpec('LS850T', frozenset('XYZT'), runs_firmware=False)),
+        }
+        wrong = []
+        for name, (running, off) in boards.items():
+            whole, bare = running.image(), off.image()
+            kept = set(whole.files) - {'main.mpy'}
+            if bare.runtime != whole.runtime:
+                wrong.append(f'{name}: runtime {bare.runtime}, not {whole.runtime}')
+            if set(bare.files) != kept:
+                wrong.append(f'{name}: files {sorted(bare.files)}, not {sorted(kept)}')
+            if ' fw none ' not in bare.label:
+                wrong.append(f'{name}: label {bare.label!r}')
+        assert not wrong, wrong
+
+    def test_a_board_running_no_firmware_is_on_the_field_runtime_alone(self):
+        """No bare board on record ran another runtime, so a spec naming one
+        with its firmware off is refused rather than guessed."""
+        with pytest.raises(ValueError, match='runs no firmware on the field runtime alone'):
+            LedBoardSpec('LS850T', firmware='5.0', build=FIELD_LED_BUILD, runs_firmware=False)
+        with pytest.raises(ValueError, match='runs no firmware on the field runtime alone'):
+            MotorBoardSpec('LS850T', frozenset('XYZT'), dialect='5.0', runs_firmware=False)
+
 
 # The field firmware's DAC frames (K78): soft reset, CONFIG with DAC6 and
 # DAC7 powered down, gain 1x, and channel n's code at address n + 8.

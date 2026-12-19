@@ -183,14 +183,34 @@ def register_tables(dialect: str) -> frozenset[str]:
     return frozenset(path.name for path in _register_table_dir(dialect).glob('*.ini'))
 
 
-def _firmware(board: str, firmware: str, build: str | None) -> tuple[str, dict[str, bytes], str]:
+def _refuse_no_firmware_off_the_field_runtime(firmware: str, runs_firmware: bool) -> None:
+    """Refuse a board with its firmware off on any runtime but the field one:
+    every bare board on record ran the field runtime (1.19.1), and no other
+    is guessed at.
+
+    Raises:
+        ValueError: ``runs_firmware`` False with ``firmware`` not the field one.
+    """
+    if not runs_firmware and firmware != DEFAULT_DIALECT:
+        raise ValueError(
+            f'a board runs no firmware on the {DEFAULT_DIALECT} runtime alone, not {firmware!r}'
+        )
+
+
+def _firmware(
+    board: str, firmware: str, build: str | None, runs_firmware: bool
+) -> tuple[str, dict[str, bytes], str]:
     """A board's firmware as the simulator holds it: (the runtime its board
     runs, its files by name, what a label calls it).
 
     A 5.0 firmware is one build of its tree, the folder ``build`` names; any
     other is the one compiled file of that board and firmware, and has no
-    build.
+    build. A board whose firmware does not run, as a new board, a cut
+    install or a lost ``main.py`` is, has the runtime and no firmware file,
+    and its label says none runs.
     """
+    if not runs_firmware:
+        return str(runtime_path(firmware)), {}, 'none'
     if firmware != EL0940_DIALECT:
         image = _PACKAGE / 'firmware' / f'{board}-{firmware}.mpy'
         return str(runtime_path(firmware)), {'main.mpy': image.read_bytes()}, firmware
@@ -239,6 +259,9 @@ class MotorBoardSpec:
     # (`register_tables`), so a table the set lacks fails the image build by
     # name.
     unit_config: dict | None = None
+    # Whether the firmware runs. False is the board at its MicroPython with
+    # its own files and no firmware file, on the field runtime alone.
+    runs_firmware: bool = True
 
     @classmethod
     def for_unit(cls, unit_config: Mapping, **spec) -> 'MotorBoardSpec':
@@ -259,6 +282,7 @@ class MotorBoardSpec:
             raise ValueError(
                 f'firmware dialect {self.dialect!r} is not one of {(*DIALECTS, EL0940_DIALECT)}'
             )
+        _refuse_no_firmware_off_the_field_runtime(self.dialect, self.runs_firmware)
         if self.timing not in TIMINGS:
             raise ValueError(f'timing mode {self.timing!r} is not one of {TIMINGS}')
         if self.unit_config is not None:
@@ -307,11 +331,11 @@ class MotorBoardSpec:
         config = self.motorconfig()
         if self.dialect == EL0940_DIALECT:
             runtime, files, firmware = _firmware(
-                'motor', self.dialect, firmware_packages.MOTOR_BUILD
+                'motor', self.dialect, firmware_packages.MOTOR_BUILD, self.runs_firmware
             )
             files['motorconfig2.json'] = json.dumps(self.unit_file()).encode()
         else:
-            runtime, files, firmware = _firmware('motor', self.dialect, None)
+            runtime, files, firmware = _firmware('motor', self.dialect, None, self.runs_firmware)
             ini_dir = _register_table_dir(self.dialect)
             for name in config['IniFiles'].values():
                 files[name] = (ini_dir / name).read_bytes()
@@ -372,10 +396,14 @@ class LedBoardSpec:
     # Which of the 5.0 tree's LED builds the board runs, one of
     # firmware_packages.LED_BUILDS: stated with the 5.0 firmware, and with no other.
     build: str | None = None
+    # Whether the firmware runs. False is the board at its MicroPython with
+    # no firmware file, on the field runtime alone.
+    runs_firmware: bool = True
 
     def __post_init__(self):
         if self.timing not in TIMINGS:
             raise ValueError(f'timing mode {self.timing!r} is not one of {TIMINGS}')
+        _refuse_no_firmware_off_the_field_runtime(self.firmware, self.runs_firmware)
         if self.firmware not in (LED_DIALECT, EL0940_DIALECT):
             raise ValueError(
                 f'LED firmware {self.firmware!r} is not one of {(LED_DIALECT, EL0940_DIALECT)}'
@@ -392,7 +420,7 @@ class LedBoardSpec:
             )
 
     def image(self) -> BoardImage:
-        runtime, files, firmware = _firmware('led', self.firmware, self.build)
+        runtime, files, firmware = _firmware('led', self.firmware, self.build, self.runs_firmware)
         files['sim_board.json'] = json.dumps(led_board_settings(self.timing, self.oracle)).encode()
         return BoardImage(
             runtime=runtime,

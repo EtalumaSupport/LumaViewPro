@@ -2,7 +2,7 @@
 """A GUI launch's ``--sim-*`` flags name the simulated scope, read by one routine.
 
 ``sim_launch.take_simulated_scope`` is every GUI host's one parse of the
-nine flags: it takes each out of ``argv`` and answers the ``SimulatedScope``
+ten flags: it takes each out of ``argv`` and answers the ``SimulatedScope``
 they name, None for a real scope. A value a flag cannot take, a flag
 without ``--simulate``, and a value the record refuses are each one
 ``SimLaunchFlagError``, reason ``sim_launch_flag_refused``, whose words name
@@ -24,6 +24,7 @@ from _lumascope.modules.lumascope_api.simulation import (
     SimulatedCameraWriteRefusal,
     SimulatedScope,
 )
+from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.sim_launch import SimLaunchFlagError, take_simulated_scope
 
 
@@ -71,6 +72,12 @@ def test_each_flag_sets_the_fields_its_spellings_name(tmp_path):
         (('--sim-scene=still',), {'drift': False}),
         (('--sim-scene=drift',), {'drift': True}),
         (('--sim-unit-config=' + str(unit),), {'unit_config': {'name': 'an OEM unit'}}),
+        (('--sim-no-firmware=led',), {'boards_without_firmware': frozenset({Board.LED})}),
+        (('--sim-no-firmware=motor',), {'boards_without_firmware': frozenset({Board.MOTOR})}),
+        (
+            ('--sim-no-firmware=led,motor',),
+            {'boards_without_firmware': frozenset({Board.LED, Board.MOTOR})},
+        ),
     ]
     wrong = []
     for flags, changed in cases:
@@ -104,6 +111,10 @@ def test_a_value_a_flag_cannot_take_is_refused_naming_the_flag_and_its_spellings
         (['--sim-slide=glass'], '--sim-slide=cells|ronchi[:LINES_PER_MM]|images:<folder>: '),
         (['--sim-scene=shaking'], "--sim-scene=still|drift: 'shaking' is not still or drift"),
         ([f'--sim-unit-config={tmp_path / "missing.json"}'], '--sim-unit-config=<file>: '),
+        (
+            ['--sim-no-firmware=camera'],
+            "--sim-no-firmware=led|motor|led,motor: 'camera' is not led or motor",
+        ),
         (
             ['--sim-scene=still', '--sim-scene=drift'],
             '--sim-scene=still|drift: give --sim-scene once',

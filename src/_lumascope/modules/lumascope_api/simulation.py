@@ -235,6 +235,7 @@ type BoardConfigValue = str | int | float | bool | list | dict | None
     'motor_fan',
     'classic_running_lumaview_firmware',
     'unidentified_usb_devices',
+    'boards_without_firmware',
 )
 @dataclasses.dataclass(frozen=True)
 class SimulatedScope:
@@ -352,6 +353,19 @@ class SimulatedScope:
             them. A whole number, 0 or more; a negative one is refused
             ``ArgumentRefusedError`` ``'fault_bound'`` as the record is
             built. 0 is none.
+        boards_without_firmware: The EL-0940 boards, ``LED``, ``MOTOR`` or
+            both, that run their MicroPython and no firmware at bring-up,
+            as a new board, a cut install or a lost ``main.py`` does: the
+            scope comes up without each, its part ``no_firmware`` as on a
+            bench, the LED board still offered its update; a fault aimed at
+            one is refused as at a board the scope lacks. Only the
+            ``firmware`` and ``realistic`` simulator tiers run a board's
+            MicroPython, on a model whose board is an EL-0940, and the
+            board's firmware setting is not read for it; a unit config and
+            a motor fan, which only a firmware reads, are refused beside
+            the motor board. Another part is refused
+            ``ArgumentRefusedError`` ``'fault_bound'`` as the record is
+            built. Empty is every board running its firmware.
     """
 
     model: str | None = None
@@ -392,6 +406,7 @@ class SimulatedScope:
     camera_usb_bindings: tuple[SimulatedUsbBinding, ...] = ()
     classic_running_lumaview_firmware: bool = False
     unidentified_usb_devices: int = 0
+    boards_without_firmware: frozenset[Board] = frozenset()
 
     @property
     def slide_on_stage(self) -> Slide | RonchiRuling | ImageSlide:
@@ -424,6 +439,13 @@ class SimulatedScope:
             'a whole number of devices, 0 or more',
             self.unidentified_usb_devices >= 0,
         )
+        if not self.boards_without_firmware <= {Board.LED, Board.MOTOR}:
+            raise ArgumentRefusedError(
+                'fault_bound',
+                argument='boards_without_firmware',
+                value=self.boards_without_firmware,
+                takes='the LED board, the motor board or both',
+            )
         if self.ronchi_lines_per_mm is not None:
             # No member's argument check stands before a record's build, so
             # a pitch that is not a number is refused before it is compared.

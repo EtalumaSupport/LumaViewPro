@@ -198,6 +198,14 @@ Its fields, each with its reference entry:
   field motor firmware boots the file, so it runs on the `firmware` and
   `realistic` tiers, on a model with an EL-0940 motor board, with
   `simulator_firmware` `field`, and is refused anywhere else.
+- `boards_without_firmware` names the EL-0940 boards, `Board.LED`,
+  `Board.MOTOR` or both, that run their MicroPython and no firmware at
+  bring-up, as a new board or a cut install does. The scope comes up without
+  each, its part in `bring_up_record` `no_firmware`, as a real scope does,
+  and the LED board is still offered its update (`firmware_offer`). Only a
+  board's MicroPython runs it, so it is refused on the `fast` tier, on a model
+  whose board is not an EL-0940, and with a `unit_config` or `motor_fan`
+  beside the motor board, which only its firmware reads.
 
 `python -m lumascope.rest --simulate` takes no `SimulatedScope`, so a REST
 client has none of them; the server reads the tier from its source folder's

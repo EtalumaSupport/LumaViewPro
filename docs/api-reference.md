@@ -14246,6 +14246,7 @@ argument of another type is refused in.
 
 **Fields**
 
+- <a id="SimulatedScope.boards_without_firmware"></a>`boards_without_firmware`: `frozenset[Board] = frozenset()` -- The EL-0940 boards, `LED`, `MOTOR` or both, that run their MicroPython and no firmware at bring-up, as a new board, a cut install or a lost `main.py` does: the scope comes up without each, its part `no_firmware` as on a bench, the LED board still offered its update; a fault aimed at one is refused as at a board the scope lacks. Only the `firmware` and `realistic` simulator tiers run a board's MicroPython, on a model whose board is an EL-0940, and the board's firmware setting is not read for it; a unit config and a motor fan, which only a firmware reads, are refused beside the motor board. Another part is refused `ArgumentRefusedError` `'fault_bound'` as the record is built. Empty is every board running its firmware.
 - <a id="SimulatedScope.camera_present"></a>`camera_present`: `bool = True` -- Whether the camera is on the bus at bring-up. False is a camera unplugged for the session: bring-up finds none, as it finds none on a real scope, and every camera command is refused `not_connected`. On a model simulated with an FX2 the camera is the FX2, so its LED board is missing with it. True is the camera there.
 - <a id="SimulatedScope.camera_supports_high_conversion_gain"></a>`camera_supports_high_conversion_gain`: `bool = False` -- Whether the scope's camera has a switchable conversion gain, as an IDS on firmware 3.95 does, so the Advanced Settings toggle and a run in each mode are shown without one; the simulated camera's alone. False is the stock dart, which has none.
 - <a id="SimulatedScope.classic_running_lumaview_firmware"></a>`classic_running_lumaview_firmware`: `bool = False` -- Whether the simulated FX2 is found still running LumaView's firmware (USB `04B4:1004`, on LumaView's libusbK driver), as a Classic LumaView ran last is until it is power-cycled; a model simulated with an FX2 alone. False is the FX2 at its bootloader.
@@ -15269,7 +15270,7 @@ darkfield is transmitted light on a dark field.
 ### `lumascope.Board`
 
 Returned by: [`Lumascope.unconnected_parts`](#Lumascope.unconnected_parts).  
-Held in: [`DisconnectFailure.board`](#DisconnectFailure.board), [`FirmwareOffer.board`](#FirmwareOffer.board), [`PartStatus.board`](#PartStatus.board), [`ProtocolRunRefusedError.unconnected_parts`](#ProtocolRunRefusedError.unconnected_parts), [`RunOutcome.unconnected_parts`](#RunOutcome.unconnected_parts).  
+Held in: [`DisconnectFailure.board`](#DisconnectFailure.board), [`FirmwareOffer.board`](#FirmwareOffer.board), [`PartStatus.board`](#PartStatus.board), [`ProtocolRunRefusedError.unconnected_parts`](#ProtocolRunRefusedError.unconnected_parts), [`RunOutcome.unconnected_parts`](#RunOutcome.unconnected_parts), [`SimulatedScope.boards_without_firmware`](#SimulatedScope.boards_without_firmware).  
 Taken by: [`ScopeSession.firmware_offer`](#ScopeSession.firmware_offer), [`ScopeSession.request_firmware_update`](#ScopeSession.request_firmware_update), [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies).
 
 A board a scope is brought up from, in the order bring-up connects them.

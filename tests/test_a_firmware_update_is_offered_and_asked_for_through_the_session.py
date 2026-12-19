@@ -20,14 +20,14 @@ the outcome of the install the session's scope ran as it was built.
 Everything here runs against the simulated scope, whose board refuses a
 file session, so a request installed at the next start ends
 ``backup_failed`` (``tests/test_a_firmware_update_is_installed_at_the_next_start.py``
-pins the step itself). The simulator brings no scope up without its LED
-board, so a board gone is one pulled once the scope is up.
+pins the step itself). A board no firmware runs on is the simulated scope's
+``boards_without_firmware``; a board gone is one pulled once the scope is up.
 """
 
 import pytest
 
 from _lumascope.drivers import firmware_packages
-from _lumascope.drivers.null_ledboard import NullLEDBoard
+from _lumascope.drivers.sim_wire.backend import LED_DEVICE
 from _lumascope.modules.exceptions import (
     ControlSessionRefusedError,
     FirmwareUpdateRecordError,
@@ -37,6 +37,7 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.lumascope_api import firmware
 from _lumascope.modules.lumascope_api.firmware import NEEDS_LVP, FirmwareUpdateRequest
+from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings, installation_of_its_own
@@ -140,20 +141,19 @@ def test_a_led_board_pulled_once_the_scope_is_up_is_offered_nothing_and_refused_
     assert refused.value.reason == 'board_absent'
 
 
+@pytest.mark.slow
+@pytest.mark.firmware_tier
 def test_a_led_board_no_firmware_runs_on_is_offered_its_update_and_its_port_recorded(root):
-    """A board the registry fell back from ``no_firmware`` is offered as
-    running no firmware, and a request records its port, so the next start
-    installs there (`test_a_board_at_its_prompt_is_reset_at_connect.py` pins
-    the fallback and its port)."""
-    # a stand-in by design: the simulated scope builds its LED board by name,
-    # so a board no firmware runs on cannot come up through the registry's
-    # fallback in a session (a simulator gap); the bring-up's outcome is set
-    # in its place on a fast-tier scope: the null stand-in, and the port the
-    # bring-up keeps.
-    session = _session(root)
+    """A board the scope came up without because no firmware runs on it is
+    offered as running no firmware, and a request records its port, so the
+    next start installs there."""
+    session = ScopeSession.create(
+        complete_settings(microscope='LS850', simulator_tier='firmware'),
+        installation_path=str(root),
+        simulate=True,
+        simulated_scope=SimulatedScope(boards_without_firmware=frozenset({Board.LED})),
+    )
     try:
-        session.scope._led_driver = NullLEDBoard()
-        session.scope._led_port_without_firmware = '/dev/cu.no-firmware'
         session.set_engineering_mode(True)
 
         offer = session.firmware_offer(Board.LED)
@@ -163,7 +163,7 @@ def test_a_led_board_no_firmware_runs_on_is_offered_its_update_and_its_port_reco
 
     assert offer is not None and offer.installed is None
     assert request == FirmwareUpdateRequest(
-        port='/dev/cu.no-firmware', uid=None, build=firmware.read_led_package().build
+        port=LED_DEVICE, uid=None, build=firmware.read_led_package().build
     )
 
 

@@ -719,9 +719,18 @@ def test_an_axis_driven_into_its_switch_stops_there(sim):
 def test_a_simulated_row_naming_the_6110_gets_the_driver_on_the_simulated_board(tier):
     from _lumascope.modules.lumascope_api._lumascope import Lumascope
 
-    board, simulated = Lumascope._build_simulated_motor_board(
-        'LS720', frozenset('XYZ'), 'TMCM-6110', tier, 'field', SHIPPED_MOTOR_DEFAULTS, None, None
+    board, simulated, fallback = Lumascope._build_simulated_motor_board(
+        'LS720',
+        frozenset('XYZ'),
+        'TMCM-6110',
+        tier,
+        'field',
+        SHIPPED_MOTOR_DEFAULTS,
+        None,
+        None,
+        True,
     )
+    assert fallback is None
     assert isinstance(board, Tmcm6110Board)
     assert isinstance(simulated, SimulatedTmcm6110)
     assert board.found
