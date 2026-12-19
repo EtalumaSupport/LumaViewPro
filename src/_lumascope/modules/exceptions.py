@@ -2660,7 +2660,9 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             no height to search between them.
             ``'empty_protocol'`` -- the protocol has no steps.
             ``'validation_failed'`` -- the protocol's steps fail the
-            pre-run validation; the message names the errors.
+            pre-run validation; the message names the errors. A load or a
+            go-to-step refuses it too, for a step naming an objective the
+            installation's catalogue lacks.
             ``'composite_needs_two_channels'`` -- a composite run has fewer
             than two channels set to capture. ``'tiling_unknown'`` -- the
             tile grid asked for is not one this installation offers.

@@ -3355,7 +3355,9 @@ class ScopeSession:
             ProtocolAsksForStimulationError: ``'stimulation_not_performed'``,
                 a ``ProtocolFormatError``: the file asks for stimulation,
                 which this release does not perform.
-            ProtocolRunRefusedError: ``'objective_not_mounted'``,
+            ProtocolRunRefusedError: ``'validation_failed'``, a step names an
+                objective this installation's catalogue lacks;
+                ``'objective_not_mounted'``,
                 ``'objectives_require_turret'``,
                 ``'turret_objectives_unassigned'`` or
                 ``'not_on_this_scope'``: the file holds a step this scope
@@ -4979,6 +4981,7 @@ class ScopeSession:
                 ``start_go_to_step``. Nothing changes.
             StepNotFoundError: as ``start_go_to_step``. Nothing changes.
             ProtocolRunRefusedError: ``'step_position_missing'``,
+                ``'validation_failed'``,
                 ``'turret_objectives_unassigned'``, ``'turret_slot_reassigned'``,
                 ``'objective_in_several_slots'``, ``'objective_not_mounted'`` or
                 ``'values_out_of_range'``, as ``start_go_to_step``. Nothing
@@ -5082,7 +5085,9 @@ class ScopeSession:
             StepNotFoundError: ``step_index`` is not a step of ``protocol``.
                 Nothing changes.
             ProtocolRunRefusedError: ``'step_position_missing'``, the step
-                has no position on an axis the scope drives. This scope cannot
+                has no position on an axis the scope drives.
+                ``'validation_failed'``, the step names an objective this
+                installation's catalogue lacks. This scope cannot
                 put the step's objective in the light path: on a turret scope
                 ``'turret_objectives_unassigned'``, no slot carries it, or
                 ``'turret_slot_reassigned'`` or ``'objective_in_several_slots'``,
@@ -6588,7 +6593,8 @@ class ScopeSession:
                 ``file_path``; ``'not_a_file'``, a folder is.
             ProtocolNotLoadedError: As ``load_protocol``.
             ProtocolFormatError: As ``load_protocol``.
-            ProtocolRunRefusedError: ``'objective_not_mounted'``,
+            ProtocolRunRefusedError: ``'validation_failed'``,
+                ``'objective_not_mounted'``,
                 ``'objectives_require_turret'``,
                 ``'turret_objectives_unassigned'`` or
                 ``'not_on_this_scope'``: the file holds a step this scope

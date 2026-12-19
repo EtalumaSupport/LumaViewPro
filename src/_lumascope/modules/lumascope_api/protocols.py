@@ -238,7 +238,10 @@ class ProtocolsAPI:
                 scope does not have, with the reason a run would give for
                 the same file. Refused for the same reason the plate is: a
                 caller must not be handed a protocol it can edit, navigate
-                and save but never perform. ``'channel_unknown'``, a step
+                and save but never perform. ``'validation_failed'``, a step
+                names an objective this installation's catalogue lacks (a
+                2.3 file's bare "20x"), asked before the turret's reasons as
+                a run asks it. ``'channel_unknown'``, a step
                 names a channel no release has (``refuse_absent_channels``).
                 ``'values_out_of_range'``, its Layer Settings block holds a
                 value no channel setting takes, each named: applying them
@@ -257,8 +260,14 @@ class ProtocolsAPI:
         read = time.monotonic()
         # After the parse, so a file that is not a protocol at all is
         # answered as that rather than as a turret problem, and before the
-        # return, so no caller ever holds an inadmissible protocol.
-        self.refuse_unaddressable_objectives(protocol.steps()['Objective'].to_list())
+        # return, so no caller ever holds an inadmissible protocol. Whether
+        # each objective is real glass first, then whether this scope can put
+        # it in the light path: the run's order.
+        steps = protocol.steps()
+        self.refuse_uncatalogued_objectives(
+            zip(range(len(steps)), steps['Name'], steps['Objective'], strict=True)
+        )
+        self.refuse_unaddressable_objectives(steps['Objective'].to_list())
         self.refuse_absent_channels(protocol)
         # The file's own block alone: rows inferred from its steps are the
         # steps' values, lenient here and told below.
@@ -931,8 +940,11 @@ class ProtocolsAPI:
             StepNotFoundError: ``step_index`` is not a step of ``protocol``.
             ProtocolRunRefusedError: ``'step_position_missing'``, the step has
                 no position on an axis this scope moves
-                (``refuse_missing_positions``). Or this scope cannot put the step's
-                objective in the light path (``refuse_unaddressable_objectives``):
+                (``refuse_missing_positions``). ``'validation_failed'``, the
+                step names an objective this installation's catalogue lacks
+                (``refuse_uncatalogued_objectives``), asked first. Or this
+                scope cannot put the step's objective in the light path
+                (``refuse_unaddressable_objectives``):
                 ``'turret_objectives_unassigned'``, no turret slot carries it;
                 ``'objective_not_mounted'``, without a turret, it is not the
                 mounted objective. Asked here, so a step whose slot was cleared
@@ -970,6 +982,7 @@ class ProtocolsAPI:
         lacking = [axis for axis in self._driven_axes() if step[axis] is None]
         if lacking:
             self._refuse_missing_positions([step['Name']], lacking, then='go to it')
+        self.refuse_uncatalogued_objectives([(step_index, step['Name'], step['Objective'])])
         self.refuse_unaddressable_objectives([step['Objective']])
         turret_slot = None
         if self._scope.capabilities.has_turret:
@@ -1184,6 +1197,45 @@ class ProtocolsAPI:
                 'or open the protocol in LumaViewPro, which turns them off.'
             ),
         )
+
+    def refuse_uncatalogued_objectives(self, steps: Iterable[tuple[int, object, object]]) -> None:
+        """Refuse a step naming an objective this installation's catalogue lacks.
+
+        Validation's objective question (``uncatalogued_objective_error``),
+        asked by the load and a go-to-step before the turret's, in the order
+        a run asks them, and answered with the run's reason and words, so
+        one file is refused alike at all three.
+
+        A consult seam, not part of the L2 API surface: an L2 caller meets
+        it by loading a protocol or going to one of its steps.
+
+        Args:
+            steps: ``(index, name, objective id)`` of each step to judge, its
+                index the step's position in its protocol.
+
+        Raises:
+            ProtocolRunRefusedError: ``'validation_failed'``, naming each step
+                and its objective.
+        """
+        from _lumascope.modules.protocol import (
+            invalid_steps_message,
+            step_label,
+            uncatalogued_objective_error,
+        )
+
+        objectives = self._scope.objectives
+        errors = [
+            error
+            for index, name, objective_id in steps
+            if (
+                error := uncatalogued_objective_error(
+                    step_label(index, name), objective_id, objectives
+                )
+            )
+            is not None
+        ]
+        if errors:
+            self._refuse(reason='validation_failed', message=invalid_steps_message(errors))
 
     def refuse_unaddressable_objectives(self, objective_ids: Iterable[str]) -> None:
         """Refuse unless this scope can put every objective named here in the light path.

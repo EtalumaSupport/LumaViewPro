@@ -15,7 +15,7 @@ import contextlib
 import copy
 import enum
 import hashlib
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, ClassVar, NoReturn
 
 from _lumascope.lvp_logger import logger
@@ -381,6 +381,52 @@ def rows_by_column(steps: pd.DataFrame) -> Iterator[dict]:
     keys = tuple(columns)
     for values in zip(*columns.values(), strict=True):
         yield dict(zip(keys, values, strict=True))
+
+
+def step_label(index: int, name: object) -> str:
+    """How a validation error names a step: its 1-based position and its name."""
+    return f'Step {index + 1} ({name})'
+
+
+def uncatalogued_objective_error(
+    label: str, objective_id: object, objectives: Mapping[str, 'Objective']
+) -> str | None:
+    """The error for a step naming an objective the catalogue lacks, or None.
+
+    The one judge of whether a step's objective names real glass. Validation
+    asks it of every step; the load and a go-to-step ask it before the
+    turret's question, as a run does, so an uncatalogued id is never answered
+    with "assign the missing objectives", which sends a person to mount glass
+    that does not exist. A 2.3 protocol names objectives by a bare label
+    ("20x"), which says neither the maker nor the line, so it is refused
+    rather than matched to whatever 20x is mounted: a run's scale and
+    autofocus follow the objective named.
+
+    Args:
+        label: The step as the error names it (``step_label``).
+        objective_id: The step's Objective cell.
+        objectives: The scope's catalogue (``scope.objectives``).
+    """
+    if objective_id in objectives:
+        return None
+    return (
+        f"{label}: Objective '{objective_id}' is not in this installation's Objective "
+        "list. Change the protocol file's Objective column to a name the Objective "
+        'list shows.'
+    )
+
+
+def invalid_steps_message(errors: Sequence[str]) -> str:
+    """The words of a ``validation_failed`` refusal: the count, and the first five errors.
+
+    One composer for every refuser of invalid steps (the run, the load, a
+    go-to-step), so the same steps are refused in the same words wherever
+    they are asked.
+    """
+    summary = '\n'.join(f'  - {error}' for error in errors[:5])
+    if len(errors) > 5:
+        summary += f'\n  ... and {len(errors) - 5} more'
+    return f'Protocol has {len(errors)} validation error(s):\n{summary}'
 
 
 def axes_outside_travel(
@@ -2440,7 +2486,6 @@ class Protocol:
         # objective check for every step, and an empty catalogue skipped it
         # the same way -- so the one protocol that most needed refusing
         # validated clean.
-        valid_objectives = set(objectives)
         valid_colors = self.valid_colors()
 
         # Each column read once and each step a dict of them: a Series per
@@ -2449,7 +2494,7 @@ class Protocol:
         columns = {column: steps[column].tolist() for column in steps.columns}
         for idx in range(len(steps)):
             step = {column: values[idx] for column, values in columns.items()}
-            label = f'Step {idx + 1} ({step.get("Name", "?")})'
+            label = step_label(idx, step.get('Name', '?'))
 
             # Color
             color = step.get('channel', '')
@@ -2460,9 +2505,11 @@ class Protocol:
                 )
 
             # Objective
-            obj = step.get('Objective', '')
-            if obj not in valid_objectives:
-                errors.append(f"{label}: Objective '{obj}' not found in objectives.json")
+            objective_error = uncatalogued_objective_error(
+                label, step.get('Objective', ''), objectives
+            )
+            if objective_error is not None:
+                errors.append(objective_error)
 
             # Every cell is already its column's type (_set_steps); what is
             # judged here is whether the value is one the run can use, by the

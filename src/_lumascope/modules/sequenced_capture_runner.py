@@ -83,7 +83,7 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.lib.lumascope_error import system_words
 from _lumascope.lib.stage_interlock import INTERLOCK_WORDS, REFUSED_BEFORE_MOTION
-from _lumascope.modules.protocol import Protocol
+from _lumascope.modules.protocol import Protocol, invalid_steps_message
 import _lumascope.modules.path_utils as path_utils
 from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
 from _lumascope.modules.run_outcome import (
@@ -1672,14 +1672,8 @@ class SequencedCaptureRunner:
         if validation_errors:
             for err in validation_errors:
                 logger.warning(f'[PROTOCOL] Validation: {err}')
-            err_summary = '\n'.join(f'  - {err}' for err in validation_errors[:5])
-            if len(validation_errors) > 5:
-                err_summary += f'\n  ... and {len(validation_errors) - 5} more'
             self._refuse(
-                reason='validation_failed',
-                message=(
-                    f'Protocol has {len(validation_errors)} validation error(s):\n{err_summary}'
-                ),
+                reason='validation_failed', message=invalid_steps_message(validation_errors)
             )
 
         # The rate a video step is sized at for the disk check: the limit,
