@@ -38,6 +38,11 @@ from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 from tests.scripted_port import LED_PID, LED_VID, ScriptedBackend, ScriptedLink
 from tests.wire_boards import led_on_the_wire, motor_on_the_wire
 
+# The module's boards on the wire (`_led_board`, `motor`, `motor_3_0`) are
+# built once a run, on one worker, not again on each worker that draws one of
+# these tests (`--dist loadgroup`, in the pytest addopts).
+pytestmark = pytest.mark.xdist_group('test_serial_safety')
+
 # Past the LED driver's 0.3 s wait for a reply line.
 _LATE_S = 0.6
 

@@ -37,6 +37,11 @@ from tests.count_runs import (
     session,  # noqa: F401 -- a fixture
 )
 
+# The module's simulated runs (`count_scope`) are built once a run, on one
+# worker, not again on each worker that draws one of these tests (`--dist
+# loadgroup`, in the pytest addopts).
+pytestmark = pytest.mark.xdist_group('test_a_count_takes_the_images_its_run_recorded')
+
 
 @pytest.mark.slow
 def test_a_run_folder_counts_its_captures_and_names_what_it_left_out(

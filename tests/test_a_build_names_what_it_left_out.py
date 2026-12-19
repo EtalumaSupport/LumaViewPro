@@ -31,6 +31,11 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.channel_record import release_color
 from tests.stock_channels import LED0, LED1
 
+# The module's recorded runs (`_recorded_runs`) are built once a run, on one
+# worker, not again on each worker that draws one of these tests (`--dist
+# loadgroup`, in the pytest addopts).
+pytestmark = pytest.mark.xdist_group('test_a_build_names_what_it_left_out')
+
 _COLUMNS = [
     'Name', 'X', 'Y', 'Z', 'Auto_Focus', 'Color', 'False_Color', 'Illumination',
     'Gain', 'Auto_Gain', 'Exposure', 'Sum', 'Objective', 'Well', 'Tile', 'Z-Slice',

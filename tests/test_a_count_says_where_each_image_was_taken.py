@@ -33,6 +33,11 @@ from tests.count_runs import (
     session,  # noqa: F401 -- a fixture
 )
 
+# The module's simulated runs (`count_scope`) are built once a run, on one
+# worker, not again on each worker that draws one of these tests (`--dist
+# loadgroup`, in the pytest addopts).
+pytestmark = pytest.mark.xdist_group('test_a_count_says_where_each_image_was_taken')
+
 
 def _stated(path):
     """The well, channel and Z the image at *path* states, as the results write them."""

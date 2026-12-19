@@ -36,6 +36,11 @@ from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import TEST_TURRET_OBJECTIVES
 from tests.settings_fixtures import complete_settings
 
+# The module's realistic simulated session (`realistic_session`) is built once
+# a run, on one worker, not again on each worker that draws one of these tests
+# (`--dist loadgroup`, in the pytest addopts).
+pytestmark = pytest.mark.xdist_group('test_a_capture_returns_a_frame_exposed_after_the_change')
+
 # Frames held between the camera and the host, more than any source's count
 # (3, exposure's): a capture that counted frames as they reached the host,
 # rather than as the driver was handed them, would take one made before the

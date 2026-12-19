@@ -22,6 +22,11 @@ from tests.count_runs import (
     session,  # noqa: F401 -- a fixture
 )
 
+# The module's simulated runs (`count_scope`) are built once a run, on one
+# worker, not again on each worker that draws one of these tests (`--dist
+# loadgroup`, in the pytest addopts).
+pytestmark = pytest.mark.xdist_group('test_a_started_cell_count_ends_as_the_count_does')
+
 
 @pytest.mark.slow
 def test_a_started_count_ends_with_the_answer_the_waiting_count_gives(

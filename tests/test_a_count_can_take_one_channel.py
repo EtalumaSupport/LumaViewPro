@@ -31,6 +31,11 @@ from tests.count_runs import (
 )
 from tests.stock_channels import LED0
 
+# The module's simulated runs (`count_scope`) are built once a run, on one
+# worker, not again on each worker that draws one of these tests (`--dist
+# loadgroup`, in the pytest addopts).
+pytestmark = pytest.mark.xdist_group('test_a_count_can_take_one_channel')
+
 
 def _count(session, folder, channel):
     return session.post_processing.count_cells(folder, method=CellCountMethod(), channel=channel)

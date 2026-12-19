@@ -32,6 +32,11 @@ from _lumascope.rest import problems
 from _lumascope.rest.app import build_app
 from tests.settings_fixtures import complete_settings
 
+# The module's route description (`described`) is built once a run, on one
+# worker, not again on each worker that draws one of these tests (`--dist
+# loadgroup`, in the pytest addopts).
+pytestmark = pytest.mark.xdist_group('test_a_route_describes_what_it_refuses')
+
 
 @pytest.fixture(scope='module')
 def described(tmp_path_factory):

@@ -34,7 +34,13 @@ from tests.af_drives import af_runner_on, park_z, sweep
 from tests.ast_seams import REPO_ROOT
 from tests.scope_fakes import bind_settings_like_a_session, build_scope
 
-pytestmark = pytest.mark.slow
+# The module's sweeps (`swept`) are built once a run, on one worker, not again
+# on each worker that draws one of these tests (`--dist loadgroup`, in the
+# pytest addopts).
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.xdist_group('test_an_autofocus_sweeps_every_target_of_its_passes'),
+]
 
 # A test objective whose AF_max equals its AF_min, added to a copy of
 # the shipped catalogue: the runner sweeps the range, then a final pass.

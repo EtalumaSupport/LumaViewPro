@@ -25,6 +25,11 @@ from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
 from tests.stock_channels import LED0
 
+# The module's simulated runs (`runs`) are built once a run, on one worker, not
+# again on each worker that draws one of these tests (`--dist loadgroup`, in
+# the pytest addopts).
+pytestmark = pytest.mark.xdist_group('test_a_build_takes_tiff_from_a_run_folder')
+
 _BUILDERS = ('zproject', 'stitch', 'composite', 'video')
 
 

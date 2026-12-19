@@ -28,6 +28,11 @@ from _lumascope.drivers.simulated_fx2 import (
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
+# Each model's simulated FX2 scope (`session`) is built once a run, on one
+# worker, not again on each worker that draws one of these tests (`--dist
+# loadgroup`, in the pytest addopts).
+pytestmark = pytest.mark.xdist_group('test_a_simulated_fx2_scope_runs_the_fx2_drivers')
+
 SCOPES = [
     pytest.param((model, tier), id=f'{model}-{tier}')
     for model in ('LS620', 'LS560')
