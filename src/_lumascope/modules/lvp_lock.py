@@ -1,5 +1,6 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 
+import logging
 import os
 import pathlib
 import socket
@@ -10,6 +11,26 @@ import psutil
 
 if TYPE_CHECKING:
     from _lumascope.modules.exceptions import HoldingProcess
+
+logger = logging.getLogger('LVP.modules.lvp_lock')
+
+# What a person is told when a launch's take is refused, by every host and
+# whatever refused it: the one thing they need is that this copy closes. The
+# port, the system's error and the holder are the log's (take_instance_lock).
+ALREADY_RUNNING_TITLE = 'LumaViewPro: already running'
+ALREADY_RUNNING = (
+    'Another copy of LumaViewPro is already running.\n\n'
+    'This copy will now close. Switch to the existing window,\n'
+    'or close the other instance first before launching again.'
+)
+
+# The addresses whose holder refuses a bind on 127.0.0.1 at the same port, as
+# psutil names them: the address itself, the wildcards (a bind on '' is read
+# back as one), and a dual-stack IPv6 socket's mapped loopback, which macOS
+# writes '::127.0.0.1' and Linux '::ffff:127.0.0.1'.
+_ADDRESSES_OVER_LOOPBACK = frozenset(
+    {'127.0.0.1', '0.0.0.0', '::', '::127.0.0.1', '::ffff:127.0.0.1'}
+)
 
 
 class LvpLock:
@@ -30,17 +51,19 @@ class LvpLock:
         # holds no connection and releases the port immediately on process
         # exit, with no TIME_WAIT.
 
-    def lock(self) -> bool:
-        try:
-            self._lock_socket.bind(('127.0.0.1', self._lock_port))
-        except OSError:
-            return False
+    def lock(self) -> None:
+        """Bind and listen on the port.
+
+        Raises:
+            OSError: the system refused the bind, as it said: the port held,
+                reserved or refused to this account.
+        """
+        self._lock_socket.bind(('127.0.0.1', self._lock_port))
         # Listening puts the socket in the socket table every system lists,
         # which a refused second start reads to name the holder
         # (_holding_process): Linux's table lists no socket that is only
         # bound.
         self._lock_socket.listen(1)
-        return True
 
     @property
     def port(self) -> int:
@@ -119,17 +142,22 @@ class InstanceLock:
                 self._held.socket_lock.close()
 
 
-def _take(port: int) -> InstanceLock | None:
-    """A handle on ``port``'s lock, bound now when this process does not hold it; None when another process does.
+def _take(port: int) -> InstanceLock:
+    """A handle on ``port``'s lock, bound now when this process does not hold it.
 
     Called under ``_record_lock``.
+
+    Raises:
+        OSError: the system refused the bind; nothing was taken.
     """
     held = _held.get(port) if port != 0 else None
     if held is None:
         socket_lock = LvpLock(lock_port=port)
-        if not socket_lock.lock():
+        try:
+            socket_lock.lock()
+        except OSError:
             socket_lock.close()
-            return None
+            raise
         held = _HeldPort(socket_lock, port if port != 0 else None)
         if held.key is not None:
             _held[port] = held
@@ -138,7 +166,7 @@ def _take(port: int) -> InstanceLock | None:
 
 
 def take_instance_lock(installation_path: str | pathlib.Path | None) -> InstanceLock | None:
-    """A host's take of this installation's single-instance lock; None when another process holds it.
+    """A host's take of this installation's single-instance lock; None when the system refuses it.
 
     The GUI and the REST server take it before they load anything that
     opens the scope, so a second launch exits before it opens a window or
@@ -146,12 +174,26 @@ def take_instance_lock(installation_path: str | pathlib.Path | None) -> Instance
     The scope the host then builds takes the lock too, as a second handle
     in the host's process (``take_scope_lock``). The returned lock is held
     until its ``close()``.
+
+    A refused take is logged here, once, with what the person is not told:
+    the port, the system's error and the program found holding it. The host
+    shows ``ALREADY_RUNNING`` alone.
     """
     from _lumascope.modules.app_config import get_lvp_lock_port
 
     port = get_lvp_lock_port(installation_path)
-    with _record_lock:
-        return _take(port)
+    try:
+        with _record_lock:
+            return _take(port)
+    except OSError as error:
+        # Searched outside the record lock: the search walks every process,
+        # and another thread's take need not wait on it.
+        holder = _holding_process(port)
+        held_by = 'no process found holding it' if holder is None else f'held by {holder}'
+        logger.error(
+            f'[LVP Lock ] Port {port} was refused ({error}); {held_by}. This launch closes.'
+        )
+        return None
 
 
 def held_by_this_process() -> bool:
@@ -181,38 +223,25 @@ def take_scope_lock(installation_path: str | pathlib.Path | None) -> InstanceLoc
     from _lumascope.modules.exceptions import ScopeInUseError
 
     port = get_lvp_lock_port(installation_path)
-    with _record_lock:
-        if _scope_take is not None:
-            raise ScopeInUseError()
-        taken = _take(port)
-        if taken is not None:
-            _scope_take = taken
-            return taken
-    raise ScopeInUseError(_holding_process(port))
-
-
-def already_running(installation_path: str | pathlib.Path | None) -> str:
-    """The words a host says when its take is refused (``take_instance_lock`` answered None).
-
-    The GUI's and the REST server's one sentence, naming the other process
-    when it is found holding the lock: a person told only that something
-    runs had to find it themselves to close it.
-    """
-    from _lumascope.modules.app_config import get_lvp_lock_port
-
-    holder = _holding_process(get_lvp_lock_port(installation_path))
-    named = '' if holder is None else f': {holder}'
-    return f'Another LumaViewPro or REST server is already running on this computer{named}.'
+    try:
+        with _record_lock:
+            if _scope_take is not None:
+                raise ScopeInUseError()
+            _scope_take = _take(port)
+            return _scope_take
+    except OSError as error:
+        raise ScopeInUseError(_holding_process(port)) from error
 
 
 def _holding_process(port: int) -> 'HoldingProcess | None':
-    """The other process bound to ``port`` on 127.0.0.1, read from its own sockets; None when none is found.
+    """The other process listening on ``port`` where a bind on 127.0.0.1 meets it; None when none is found.
 
     Read process by process: macOS refuses the system-wide socket table
     (``psutil.net_connections``) without root, and a process's own sockets
     are readable when it is the same user's, as a second launch's holder is.
-    A process whose sockets or command line cannot be read is passed over;
-    one that has exited since the refusal finds none.
+    A process whose sockets cannot be read is passed over; one whose command
+    line cannot be read is named by its program's name; one that has exited
+    since the refusal finds none.
     """
     from _lumascope.modules.exceptions import HoldingProcess
 
@@ -221,12 +250,16 @@ def _holding_process(port: int) -> 'HoldingProcess | None':
             continue
         try:
             bound = any(
-                c.laddr and c.laddr.ip == '127.0.0.1' and c.laddr.port == port
+                c.laddr and c.laddr.ip in _ADDRESSES_OVER_LOOPBACK and c.laddr.port == port
                 for c in process.net_connections('tcp')
             )
-            if bound:
-                command = ' '.join(process.cmdline()) or process.name()
-                return HoldingProcess(process.pid, command)
+            if not bound:
+                continue
+            try:
+                command = ' '.join(process.cmdline())
+            except psutil.AccessDenied:
+                command = ''
+            return HoldingProcess(process.pid, command or process.name())
         except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess):
             continue
     return None

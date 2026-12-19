@@ -2,23 +2,27 @@
 """One process drives an installation's scope, and a process drives one real scope.
 
 ``_lumascope.modules.lvp_lock.take_instance_lock`` is a host's take, made before the
-GUI or the REST server loads anything that opens the scope: another
-process's take is answered None, so ``python -m lumascope.rest`` (``_lumascope.rest.headless``)
-refuses to start while one is held. Every real scope takes the same lock
-where its hardware opens (``take_scope_lock``, from ``_init_minimal``),
-however it is built: refused with ``ScopeInUseError`` while another process
-holds it or another real scope in this process is open, with nothing
-opened; given back at the scope's ``disconnect()``, whatever that raised,
-or when its constructor raises. A simulated scope takes none. A refusal for
-another process's take names that process (``held_by``, and the hosts'
-words, ``already_running``), so the person can find it and close it.
+GUI or the REST server loads anything that opens the scope: a take the
+system refuses is answered None, so ``python -m lumascope.rest``
+(``_lumascope.rest.headless``) refuses to start while one is held, saying
+``ALREADY_RUNNING`` and nothing more, and the take's log line names the
+port, the system's error and the program holding it, wherever a bind on
+127.0.0.1 meets it. Every real scope takes the same lock where its hardware
+opens (``take_scope_lock``, from ``_init_minimal``), however it is built:
+refused with ``ScopeInUseError`` while another process holds it or another
+real scope in this process is open, with nothing opened; given back at the
+scope's ``disconnect()``, whatever that raised, or when its constructor
+raises. A simulated scope takes none. A script's refusal names the other
+process (``held_by``).
 
 Each holder is an installation of its own on a free port; another process
 is a subprocess holding the port.
 """
 
 import contextlib
+import errno
 import json
+import logging
 import os
 import pathlib
 import socket
@@ -26,6 +30,7 @@ import subprocess
 import sys
 import threading
 
+import psutil
 import pytest
 
 import _lumascope
@@ -36,7 +41,7 @@ from _lumascope.modules.exceptions import (
     ScopeDisconnectFailedError,
     ScopeInUseError,
 )
-from _lumascope.modules.lvp_lock import take_instance_lock
+from _lumascope.modules.lvp_lock import ALREADY_RUNNING, LvpLock, take_instance_lock
 from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings, installation_of_its_own
@@ -54,8 +59,32 @@ _HOLD = (
     'import sys\n'
     'from _lumascope.modules.lvp_lock import LvpLock\n'
     'lock = LvpLock(int(sys.argv[1]))\n'
-    "print('held' if lock.lock() else 'taken', flush=True)\n"
+    'try:\n'
+    '    lock.lock()\n'
+    "    print('held', flush=True)\n"
+    'except OSError:\n'
+    "    print('taken', flush=True)\n"
     'sys.stdin.read()\n'
+)
+# Listens on the address and port it is given, as a program that is not
+# LumaViewPro might, until its stdin closes; says 'held'. An IPv6 socket is
+# dual-stack, as the system's default makes it on macOS and Linux.
+_LISTEN = (
+    'import socket, sys\n'
+    'address = sys.argv[1]\n'
+    "family = socket.AF_INET6 if ':' in address else socket.AF_INET\n"
+    'listener = socket.socket(family)\n'
+    'if family == socket.AF_INET6:\n'
+    '    listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)\n'
+    'listener.bind((address, int(sys.argv[2])))\n'
+    'listener.listen(1)\n'
+    "print('held', flush=True)\n"
+    'sys.stdin.read()\n'
+)
+# The bind's error for a held address: errno's on macOS and Linux, Winsock's
+# on Windows, where a socket's OSError carries the WSA code.
+_ADDRESS_IN_USE = {errno.EADDRINUSE} | (
+    {errno.WSAEADDRINUSE} if hasattr(errno, 'WSAEADDRINUSE') else set()
 )
 # Where the holder imports _lumascope from: the folder this test imports it from.
 _PACKAGES = str(pathlib.Path(_lumascope.__file__).resolve().parents[1])
@@ -74,9 +103,11 @@ def _installation_on(port: int):
 
 
 @contextlib.contextmanager
-def _held_by_another_process(port: int):
+def _held_by_another_process(port: int, *, listening_on: str | None = None):
+    script = _HOLD if listening_on is None else _LISTEN
+    arguments = [str(port)] if listening_on is None else [listening_on, str(port)]
     holder = subprocess.Popen(
-        [sys.executable, '-c', _HOLD, str(port)],
+        [sys.executable, '-c', script, *arguments],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         env={**os.environ, 'PYTHONPATH': _PACKAGES},
@@ -104,15 +135,73 @@ def _scope_threads() -> set[threading.Thread]:
     }
 
 
-def test_a_host_take_is_answered_none_while_another_process_holds_the_lock():
+def _refusals_logged(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.getMessage().startswith('[LVP Lock ]')]
+
+
+def test_a_second_bind_on_a_held_port_is_refused():
+    """Regression for #559: without SO_REUSEADDR, which on Windows allows a
+    live double-bind, a second lock on a held port is refused by the system."""
+    port = _free_port()
+    with LvpLock(lock_port=port) as first:
+        first.lock()
+        with LvpLock(lock_port=port) as second, pytest.raises(OSError) as refused:
+            second.lock()
+    assert refused.value.errno in _ADDRESS_IN_USE
+
+
+def test_a_host_take_is_answered_none_and_logs_the_port_and_its_holder(caplog):
     port = _free_port()
     root = _installation_on(port)
-    with _held_by_another_process(port):
+    caplog.set_level(logging.ERROR, logger='LVP.modules.lvp_lock')
+    with _held_by_another_process(port) as (said, holder):
+        assert said == 'held'
         assert take_instance_lock(root) is None
 
+    [logged] = _refusals_logged(caplog)
+    assert logged.startswith(f'[LVP Lock ] Port {port} was refused (')
+    assert f'held by process {holder}, ' in logged
     taken = take_instance_lock(root)
     assert taken is not None
     taken.close()
+
+
+# Windows lets a same-user program on the wildcard share the port with a
+# bind on 127.0.0.1, so there the take succeeds.
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows binds beside a wildcard holder')
+def test_a_refused_take_logs_the_program_on_any_address_over_loopback(caplog):
+    port = _free_port()
+    root = _installation_on(port)
+    caplog.set_level(logging.ERROR, logger='LVP.modules.lvp_lock')
+    named = {}
+    for address in ('127.0.0.1', '0.0.0.0', '::'):
+        caplog.clear()
+        with _held_by_another_process(port, listening_on=address) as (said, holder):
+            assert said == 'held'
+            answer = take_instance_lock(root)
+        [logged] = _refusals_logged(caplog)
+        named[address] = (answer, f'held by process {holder}, ' in logged)
+
+    assert named == dict.fromkeys(named, (None, True))
+
+
+def test_a_holder_whose_command_line_cannot_be_read_is_logged_by_its_program(monkeypatch, caplog):
+    port = _free_port()
+    root = _installation_on(port)
+    caplog.set_level(logging.ERROR, logger='LVP.modules.lvp_lock')
+
+    # A stand-in by design: a process of this account always lets its
+    # command line be read; another account's is the case.
+    def refused_command_line(process):
+        raise psutil.AccessDenied(process.pid)
+
+    monkeypatch.setattr(psutil.Process, 'cmdline', refused_command_line)
+    with _held_by_another_process(port) as (said, holder):
+        assert said == 'held'
+        assert take_instance_lock(root) is None
+
+    [logged] = _refusals_logged(caplog)
+    assert f'held by process {holder}, {psutil.Process().name()}.' in logged
 
 
 def test_every_real_scope_is_refused_naming_the_other_process_that_holds_the_lock(no_hardware):
@@ -307,8 +396,8 @@ def test_a_simulated_scope_takes_no_lock(no_hardware):
         scope.disconnect()
 
 
-def test_the_server_does_not_start_beside_a_holder_and_names_it(
-    monkeypatch, capsys, a_host_in_this_process
+def test_the_server_does_not_start_beside_a_holder_says_only_that_and_logs_the_holder(
+    monkeypatch, capsys, caplog, a_host_in_this_process
 ):
     import _lumascope.modules.path_utils
     from _lumascope.rest.headless import main
@@ -317,14 +406,13 @@ def test_the_server_does_not_start_beside_a_holder_and_names_it(
     root = _installation_on(port)
     monkeypatch.setattr(_lumascope.modules.path_utils, 'get_source_root', lambda *_args: root)
 
+    caplog.set_level(logging.ERROR, logger='LVP.modules.lvp_lock')
     with _held_by_another_process(port) as (said, holder):
         assert said == 'held'
         assert main(['--simulate']) == 1
-    # The holder's command line is its own, newlines and all.
-    assert capsys.readouterr().err.startswith(
-        'Another LumaViewPro or REST server is already running on this computer: '
-        f'process {holder}, '
-    )
+    assert capsys.readouterr().err == ALREADY_RUNNING + '\n'
+    [logged] = _refusals_logged(caplog)
+    assert f'held by process {holder}, ' in logged
 
 
 def test_the_server_prints_a_corrupt_current_json_exits_1_and_gives_the_lock_back(

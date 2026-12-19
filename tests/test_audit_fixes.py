@@ -365,7 +365,7 @@ class TestLvpLock:
         from _lumascope.modules.lvp_lock import LvpLock
 
         with LvpLock(lock_port=0) as lock:
-            assert lock.lock() is True
+            lock.lock()
             # OS should have assigned a real port
             assert lock.port > 0
 
@@ -379,7 +379,7 @@ class TestLvpLock:
             s.bind(('127.0.0.1', 0))
             port = s.getsockname()[1]
         with LvpLock(lock_port=port) as lock:
-            assert lock.lock() is True
+            lock.lock()
             assert lock.port == port
 
     def test_context_manager_closes(self):
@@ -390,32 +390,6 @@ class TestLvpLock:
         lock.close()
         # Socket should be closed -- port property still works
         assert isinstance(lock.port, int)
-
-    def test_second_instance_blocked(self):
-        """Regression for #559: two LvpLock instances on the same port must conflict.
-
-        Without this guarantee, a second LumaViewPro launch silently tramples
-        the first's exclusive serial ports on Windows. The bug was an accidental
-        SO_REUSEADDR setsockopt -- on Windows that has SO_REUSEPORT semantics
-        and explicitly allows live double-bind.
-        """
-        from _lumascope.modules.lvp_lock import LvpLock
-        import socket
-
-        # Grab a free port, then release it so we can bind it from LvpLock
-        with socket.socket() as s:
-            s.bind(('127.0.0.1', 0))
-            port = s.getsockname()[1]
-        with LvpLock(lock_port=port) as first:
-            assert first.lock() is True, 'first lock should succeed'
-            second = LvpLock(lock_port=port)
-            try:
-                assert second.lock() is False, (
-                    'second lock on same port MUST fail -- regression of #559 '
-                    '(SO_REUSEADDR reintroduced?)'
-                )
-            finally:
-                second.close()
 
     def test_lock_check_runs_before_kivy_import(self):
         """Issue #559 structural fix: the lock check must run BEFORE
@@ -7001,8 +6975,8 @@ class TestWindowsBuildIsWindowed_559:
         silent anyway; on a console=True build it was the literal
         line the beta tester saw left behind in the orphan terminal."""
         src = self._main_src()
-        # Locate the lock-loser block by its sentinel _msg assignment.
-        msg_idx = src.find('_msg = lvp_lock.already_running(')
+        # Locate the lock-loser block by its refusal window.
+        msg_idx = src.find('show_refusal(lvp_lock.ALREADY_RUNNING_TITLE')
         assert msg_idx >= 0, (
             'Could not find the lock-loser _msg assignment -- test needs '
             'updating if the message is composed elsewhere.'

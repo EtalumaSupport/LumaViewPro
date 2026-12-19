@@ -366,7 +366,7 @@ def test_an_installed_rest_server_captures_them_as_the_gui_does(
     monkeypatch.setattr(tempfile, 'tempdir', str(temp_dir))
 
     held = LvpLock()
-    assert held.lock()
+    held.lock()
     try:
         data = path_utils.get_source_root() / 'data'
         data.mkdir(parents=True)

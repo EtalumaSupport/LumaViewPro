@@ -163,10 +163,9 @@ LumaViewPro REST server: http://127.0.0.1:8000/api/v1 (127.0.0.1:8000, HTTP, thi
 
 It serves until you press Ctrl-C in its terminal (it prints nothing as it
 stops), so leave that terminal open and run your client in another; the two macOS `objc[...]` lines of
-step 2 may come first. `Another LumaViewPro or REST server is already running on this
-computer` means a LumaViewPro window or another server is still open, and
-names its process id and command line when it finds it: close it and start
-again. `The REST server was not started on 127.0.0.1:8000 (Address already in
+step 2 may come first. `Another copy of LumaViewPro is already running` means a LumaViewPro
+window or another server is still open (the log names its process id and
+command line when it finds it): close it and start again. `The REST server was not started on 127.0.0.1:8000 (Address already in
 use ...)` means another program has port 8000: open the copy's
 `data/settings.json` (`/tmp/lvp-sim/data/settings.json`, or
 `%TEMP%\lvp-sim\data\settings.json` on Windows), change `"port": 8000` in its

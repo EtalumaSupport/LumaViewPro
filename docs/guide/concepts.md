@@ -383,7 +383,8 @@ is refused `ScopeInUseError` (`'scope_in_use'`) with nothing opened; its
 command line, when one is found. A
 simulated scope takes no such lock. LumaViewPro and the REST server also run
 one at a time on a computer, simulated or not: a second one says another is
-already running, naming it the same way, and does not start
+already running and does not start; its log names the port, the system's
+error and the program holding it
 ([Serving it](rest.md#serving-it) has the lock's port).
 
 A computer drives one Lumascope: each board is the first of its kind the

@@ -138,20 +138,13 @@ if __name__ == '__main__':
     # tkinter is alive (used above for the Python-version dialog).
     _lvp_lock_singleton = lvp_lock.take_instance_lock(installation_path)
     if _lvp_lock_singleton is None:
-        _msg = lvp_lock.already_running(installation_path)
-        logger.error(f'[LVP Lock ] {_msg}')
         # Previously also printed to stderr; on a windowed PyInstaller
         # build (console=False) that print is dropped silently and the
-        # startup window below is the user-facing signal. The
-        # log line above is the file-side record. Issue #559.
+        # startup window below is the user-facing signal. The take's
+        # log line is the file-side record. Issue #559.
         from ui.startup_window import show_refusal
 
-        _popup_failure = show_refusal(
-            'LumaViewPro: already running',
-            f'{_msg}\n\n'
-            'This copy will now close. Switch to the existing window,\n'
-            'or close the other instance first before launching again.',
-        )
+        _popup_failure = show_refusal(lvp_lock.ALREADY_RUNNING_TITLE, lvp_lock.ALREADY_RUNNING)
         if _popup_failure is not None:
             logger.warning(f'[LVP Lock ] Could not display already-running popup: {_popup_failure}')
         # After the popup dismiss, if our parent process is a console
