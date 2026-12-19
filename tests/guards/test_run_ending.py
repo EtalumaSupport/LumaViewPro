@@ -59,12 +59,16 @@ class TestEndingLatch:
     def test_concurrent_writers_keep_exactly_one_ending(self):
         latch = EndingLatch()
         start = threading.Barrier(8)
-        wins = []
-        reasons = sorted(ENDING_TITLES)[:8]
+        wins, raced = [], []
+        # Eight writers of one reason that names no board, each its own
+        # message: every one builds its ending and races, and the message
+        # says which won.
 
         def race(i):
             start.wait()
-            if latch.set_if_unset(RunEnding('failed', reasons[i], 'm')):
+            ending = RunEnding('failed', 'captures_failed', f'writer {i}')
+            raced.append(i)
+            if latch.set_if_unset(ending):
                 wins.append(i)
 
         threads = [threading.Thread(target=race, args=(i,)) for i in range(8)]
@@ -73,8 +77,9 @@ class TestEndingLatch:
         for t in threads:
             t.join()
 
+        assert sorted(raced) == list(range(8)), f'only writers {sorted(raced)} raced'
         assert len(wins) == 1, f'{len(wins)} writers each believed they were first'
-        assert latch.get().reason == reasons[wins[0]]
+        assert latch.get().message == f'writer {wins[0]}'
 
     def test_a_reason_is_a_member_of_the_published_set_and_any_other_word_is_refused(self):
         # A caller branches on the reason, so it is one closed set the
