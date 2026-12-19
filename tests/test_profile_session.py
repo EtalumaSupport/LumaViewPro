@@ -29,7 +29,7 @@ from tools.profiling.profile_session import (
     _recorded,
     _refused_attach,
     _sampler,
-    _sampler_command,
+    sampler_command,
     _tool_path,
     austin_to_folded,
 )
@@ -234,7 +234,7 @@ def test_the_mac_samples_with_austin_on_cpu_only_and_every_other_host_with_py_sp
 def test_austin_records_on_cpu_stacks_at_the_requested_rate(monkeypatch):
     monkeypatch.setattr('tools.profiling.profile_session._tool_path', lambda name: name)
 
-    command = _sampler_command(AUSTIN, 123, 15, 50, pathlib.Path('/out/stacks.mojo'))
+    command = sampler_command(AUSTIN, 123, 15, 50, pathlib.Path('/out/stacks.mojo'))
 
     assert command == [
         'austin',
@@ -248,6 +248,40 @@ def test_austin_records_on_cpu_stacks_at_the_requested_rate(monkeypatch):
         '-o',
         '/out/stacks.mojo',
     ]
+
+
+def test_py_spy_records_folded_stacks_with_the_options_asked_and_austin_refuses_them():
+    command = sampler_command(
+        PY_SPY,
+        123,
+        60,
+        100,
+        pathlib.Path('/out/stacks.txt'),
+        executable='/opt/py-spy',
+        gil_only=True,
+        native=True,
+        threads=True,
+    )
+
+    assert command == [
+        '/opt/py-spy',
+        'record',
+        '--gil',
+        '--native',
+        '--threads',
+        '--pid',
+        '123',
+        '--format',
+        'raw',
+        '--rate',
+        '100',
+        '--duration',
+        '60',
+        '--output',
+        '/out/stacks.txt',
+    ]
+    with pytest.raises(ValueError, match='py-spy options'):
+        sampler_command(AUSTIN, 123, 60, 100, pathlib.Path('/out/s.mojo'), threads=True)
 
 
 def test_austin_samples_become_one_folded_sample_each_with_py_spy_shaped_frames():

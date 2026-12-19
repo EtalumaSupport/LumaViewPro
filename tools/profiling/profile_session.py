@@ -211,9 +211,38 @@ def _sampler(host: str = sys.platform) -> str:
     return AUSTIN if host == 'darwin' else PY_SPY
 
 
-def _sampler_command(sampler: str, pid: int, duration_s: int, rate_hz: int, out: Path) -> list[str]:
-    """The command that records ``duration_s`` of the process's stacks to ``out``."""
+def sampler_command(
+    sampler: str,
+    pid: int,
+    duration_s: int,
+    rate_hz: int,
+    out: Path,
+    *,
+    executable: str | None = None,
+    gil_only: bool = False,
+    native: bool = False,
+    threads: bool = False,
+) -> list[str]:
+    """The command that records ``duration_s`` of the process's stacks to ``out``.
+
+    The one sampler command: this module's and the Qt bench's
+    (``qt.bench.bench``). py-spy's is folded stacks (``--format raw``).
+
+    Args:
+        executable: py-spy's own path, when it is not beside the interpreter
+            or on PATH; None finds it there.
+        gil_only: py-spy's ``--gil``: only samples taken while a thread holds
+            the interpreter lock.
+        native: py-spy's ``--native``: C and C++ frames as well.
+        threads: py-spy's ``--threads``: each stack's first frame is its
+            thread, ``thread (<id>)`` or ``thread (<id>): <name>``.
+
+    Raises:
+        ValueError: a py-spy option, or ``executable``, asked of austin.
+    """
     if sampler == AUSTIN:
+        if executable is not None or gil_only or native or threads:
+            raise ValueError('executable, gil_only, native and threads are py-spy options')
         interval_us = round(1_000_000 / rate_hz)
         return [
             _tool_path('austin'),
@@ -227,10 +256,13 @@ def _sampler_command(sampler: str, pid: int, duration_s: int, rate_hz: int, out:
             '-o',
             str(out),
         ]
-    # -f raw = folded stacks; no --native (Python frames only, the cheap mode).
+    # Without native, Python frames only, the cheap mode.
     return [
-        _tool_path('py-spy'),
+        executable or _tool_path('py-spy'),
         'record',
+        *(['--gil'] if gil_only else []),
+        *(['--native'] if native else []),
+        *(['--threads'] if threads else []),
         '--pid',
         str(pid),
         '--format',
@@ -322,7 +354,7 @@ def _run_sampler(sampler: str, pid: int, duration_s: int, rate_hz: int, raw_path
     recorded = raw_path.with_suffix('.mojo') if sampler == AUSTIN else raw_path
     started = time.monotonic()
     result = subprocess.run(
-        _sampler_command(sampler, pid, duration_s, rate_hz, recorded),
+        sampler_command(sampler, pid, duration_s, rate_hz, recorded),
         capture_output=True,
         text=True,
     )

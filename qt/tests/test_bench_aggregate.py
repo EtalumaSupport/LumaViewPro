@@ -62,3 +62,31 @@ def test_a_run_that_measured_nothing_is_left_out_and_every_doubt_is_named(tmp_pa
             assert f'- {label}' in table
     printed = [label for label, _ in aggregate.ROWS]
     assert {label: len(summary[label]['qt']) for label in printed} == dict.fromkeys(printed, 2)
+
+
+def test_a_py_spy_sample_is_read_by_thread_and_by_function(tmp_path):
+    # py-spy 0.4.4's raw lines under --threads: the thread first, then the
+    # stack root to leaf, then the count (its record_samples and
+    # Flamegraph::increment).
+    sample = tmp_path / 'qt_r1.pyspy.txt'
+    sample.write_text(
+        'thread (0x1A): MainThread;_bootstrap (threading.py:1);paint (live_view.py:9) 30\n'
+        'thread (0x2B): bench sampler;_bootstrap (threading.py:1);sample (probe.py:3) 10\n'
+        'a line with no count\n',
+        encoding='utf-8',
+    )
+
+    spread = aggregate.py_spy_summary(sample, rate_hz=100, seconds=1.0)
+
+    assert spread['samples'] == 40
+    assert spread['skipped_lines'] == 1
+    assert spread['gil_held_pct_of_wall'] == 40.0
+    assert spread['threads_pct_of_wall'] == {
+        'thread (0x1A): MainThread': 30.0,
+        'thread (0x2B): bench sampler': 10.0,
+    }
+    assert spread['functions_pct_of_wall'] == {
+        '_bootstrap (threading.py)': 40.0,
+        'paint (live_view.py)': 30.0,
+        'sample (probe.py)': 10.0,
+    }

@@ -38,17 +38,16 @@ class FunctionCpu:
     err_cores_95: float  # +/- 95% sampling error, in cores
 
 
-def parse_folded(text: str) -> tuple[dict[str, int], int, int]:
-    """Parse py-spy folded-stack output into self-sample counts per leaf.
+def folded_stacks(text: str) -> tuple[list[tuple[list[str], int]], int]:
+    """Parse folded-stack output into each line's frames, root first, and its count.
 
-    Returns ``(self_counts, total_samples, skipped_lines)``. A folded line is
-    ``frame;frame;...;leaf COUNT``; the leaf is the last frame and gets the
-    samples. Frame text may contain spaces (``func (file.py:12)``), so the
-    count is split off the RIGHT. Lines that do not end in an integer count are
-    skipped and tallied (never silently dropped) so a format drift is visible.
+    Returns ``(stacks, skipped_lines)``. A folded line is
+    ``frame;frame;...;leaf COUNT``. Frame text may contain spaces
+    (``func (file.py:12)``), so the count is split off the RIGHT. Lines that
+    do not end in an integer count, or have no leaf, are skipped and tallied
+    (never silently dropped) so a format drift is visible.
     """
-    self_counts: dict[str, int] = {}
-    total = 0
+    stacks: list[tuple[list[str], int]] = []
     skipped = 0
     for raw_line in text.splitlines():
         line = raw_line.strip()
@@ -63,11 +62,25 @@ def parse_folded(text: str) -> tuple[dict[str, int], int, int]:
         except ValueError:
             skipped += 1
             continue
-        leaf = stack.rsplit(';', 1)[-1].strip()
-        if not leaf:
+        frames = [frame.strip() for frame in stack.split(';')]
+        if not frames[-1]:
             skipped += 1
             continue
-        self_counts[leaf] = self_counts.get(leaf, 0) + count
+        stacks.append((frames, count))
+    return stacks, skipped
+
+
+def parse_folded(text: str) -> tuple[dict[str, int], int, int]:
+    """Parse py-spy folded-stack output into self-sample counts per leaf.
+
+    Returns ``(self_counts, total_samples, skipped_lines)``; the leaf is the
+    last frame and gets the samples. Lines are read by ``folded_stacks``.
+    """
+    stacks, skipped = folded_stacks(text)
+    self_counts: dict[str, int] = {}
+    total = 0
+    for frames, count in stacks:
+        self_counts[frames[-1]] = self_counts.get(frames[-1], 0) + count
         total += count
     return self_counts, total, skipped
 

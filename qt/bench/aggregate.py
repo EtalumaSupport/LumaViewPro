@@ -22,6 +22,7 @@ import statistics
 import sys
 
 from qt.bench.bench import PY_SPY_RATE_HZ
+from tools.profiling.aggregate import folded_stacks
 
 # (row label, the path into a run's figures); None for a row worked out apart.
 ROWS: tuple[tuple[str, tuple[str, ...] | None], ...] = (
@@ -161,30 +162,30 @@ def _function(frame: str) -> str:
 
 
 def py_spy_summary(path: pathlib.Path, rate_hz: float, seconds: float, top: int = 12) -> dict:
-    """What a ``py-spy record --gil --format raw`` file says: the lock's share of wall, by thread and by function.
+    """What a ``py-spy record --gil --threads --format raw`` file says: the lock's share of wall, by thread and by function.
 
-    Each raw line is one stack, frames joined by ``;`` (the thread first),
-    then its sample count. With ``--gil`` a sample is kept only when some
-    thread holds the lock, so the samples over ``rate_hz * seconds`` are the
-    share of wall time the lock was held, W3c's figure. A function's share
-    is inclusive: the samples of every stack it is on.
+    Each raw line is one stack, frames joined by ``;``, its thread first
+    (``--threads``: ``thread (<id>)``, with ``: <name>`` when py-spy has the
+    name), then its sample count, read by ``tools.profiling``'s one parser.
+    With ``--gil`` a sample is kept only when some thread holds the lock, so
+    the samples over ``rate_hz * seconds`` are the share of wall time the
+    lock was held, W3c's figure. A function's share is inclusive: the
+    samples of every stack it is on. Lines the parser could not read are
+    counted, ``skipped_lines``.
     """
     threads: dict[str, int] = {}
     functions: dict[str, int] = {}
     total = 0
-    for line in path.read_text(encoding='utf-8', errors='replace').splitlines():
-        stack, _, count = line.rpartition(' ')
-        if not stack or not count.isdigit():
-            continue
-        samples = int(count)
+    stacks, skipped = folded_stacks(path.read_text(encoding='utf-8', errors='replace'))
+    for frames, samples in stacks:
         total += samples
-        frames = stack.split(';')
         threads[frames[0]] = threads.get(frames[0], 0) + samples
         for name in {_function(frame) for frame in frames[1:]}:
             functions[name] = functions.get(name, 0) + samples
     possible = rate_hz * seconds
     return {
         'samples': total,
+        'skipped_lines': skipped,
         'gil_held_pct_of_wall': round(100.0 * total / possible, 1) if possible else None,
         'threads_pct_of_wall': {
             name: round(100.0 * n / possible, 1)

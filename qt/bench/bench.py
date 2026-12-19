@@ -42,6 +42,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
 import os
 import pathlib
 import shutil
@@ -53,6 +54,7 @@ import psutil
 
 from qt.bench.probe import SETTLE_S
 from qt.testing import REPO, Installation, make_installation
+from tools.profiling.profile_session import PY_SPY, sampler_command
 
 RESULTS = REPO / 'qt' / 'bench' / 'results'
 SHOTS = REPO / 'qt' / '_shots'
@@ -175,7 +177,7 @@ def _wait_for_quiet(limit: float, most_s: float) -> float:
 def _sample_the_window(
     py_spy: str, host: subprocess.Popen, out: pathlib.Path, sample: pathlib.Path, seconds: float
 ) -> int | None:
-    """Run ``py-spy record --gil --native`` on the host over the probe's window, as W3c ran it.
+    """Run ``py-spy record --gil --native --threads`` on the host over the probe's window, as W3c ran it.
 
     The probe marks the window's opening with ``<out>.open``; the sampler
     starts then and runs for the window's length. py-spy pauses the process
@@ -189,25 +191,18 @@ def _sample_the_window(
         if host.poll() is not None:
             return None
         time.sleep(0.1)
-    return subprocess.run(
-        [
-            py_spy,
-            'record',
-            '--gil',
-            '--native',
-            '--rate',
-            str(PY_SPY_RATE_HZ),
-            '--duration',
-            f'{seconds:g}',
-            '--format',
-            'raw',
-            '--pid',
-            str(host.pid),
-            '--output',
-            str(sample),
-        ],
-        check=False,
-    ).returncode
+    command = sampler_command(
+        PY_SPY,
+        host.pid,
+        math.ceil(seconds),
+        PY_SPY_RATE_HZ,
+        sample,
+        executable=py_spy,
+        gil_only=True,
+        native=True,
+        threads=True,
+    )
+    return subprocess.run(command, check=False).returncode
 
 
 def _end(host: subprocess.Popen) -> None:
