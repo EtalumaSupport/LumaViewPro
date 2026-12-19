@@ -12,7 +12,7 @@ for one in flight, up to its bound, and finds nothing left.
 A camera has a second teardown of its own: on a definite removal it tears
 itself down on a thread of its own. That and the scope's camera step are one
 flight too: whichever comes second waits for the first and finds nothing
-left, so the SDK's Close, DetachDevice and DestroyDevice each run once.
+left, so the SDK's Close and DestroyDevice each run once.
 """
 
 import threading
@@ -119,7 +119,7 @@ def _removal_teardowns_ended(cam):
 
 
 def _released_once(sdk):
-    return (sdk.Close.call_count, sdk.DetachDevice.call_count, sdk.DestroyDevice.call_count)
+    return (sdk.Close.call_count, sdk.DestroyDevice.call_count)
 
 
 def test_a_removal_during_the_close_tears_the_camera_down_once(pylon_camera):
@@ -145,7 +145,7 @@ def test_a_removal_during_the_close_tears_the_camera_down_once(pylon_camera):
     closing.join(10)
     _removal_teardowns_ended(cam)
 
-    assert _released_once(sdk) == (1, 1, 1)
+    assert _released_once(sdk) == (1, 1)
 
 
 def test_the_close_during_a_removal_teardown_tears_the_camera_down_once(pylon_camera):
@@ -159,4 +159,4 @@ def test_the_close_during_a_removal_teardown_tears_the_camera_down_once(pylon_ca
     closing.join(10)
     _removal_teardowns_ended(cam)
 
-    assert _released_once(sdk) == (1, 1, 1)
+    assert _released_once(sdk) == (1, 1)

@@ -497,12 +497,19 @@ class PylonCamera(Camera):
         again before Close, which is then skipped too. Calling these on a
         dead device handle is the pypylon #225 abort hazard: StopGrabbing
         can hang or trigger a native abort, and Close on an already-removed
-        handle has been observed to crash. Only DetachDevice + DestroyDevice are kept,
-        since they release Python-side ownership of the handle and do
-        not communicate with the device.
+        handle has been observed to crash.
+
+        A camera it may close is closed and destroyed (``DestroyDevice``,
+        which releases the device to another program or a new connect). One
+        it may not -- removed, or with a frame worker that did not stop -- is
+        only detached (``DetachDevice``, which talks to no device), and the
+        device is left to the process: destroying it would close it.
         """
         try:
             if self.found:
+                # Whether the device may be closed: neither removed nor still
+                # in a frame worker's hands. Decided on the way down.
+                may_close = False
                 device_removed = False
                 try:
                     device_removed = self.is_device_removed()
@@ -553,6 +560,7 @@ class PylonCamera(Camera):
                             'closed and stays held until LumaViewPro exits'
                         )
                     else:
+                        may_close = True
                         try:
                             self.active.Close()
                         except Exception as e:
@@ -568,26 +576,18 @@ class PylonCamera(Camera):
                     )
                     # Worker stop is safe regardless of device state: it
                     # touches only its own queue + thread, not the SDK
-                    # handle. Run it before DetachDevice/DestroyDevice so
-                    # any in-flight grabResults are released cleanly.
-                    worker_ended = self._stop_image_grab_worker()
-                # Explicit DetachDevice + DestroyDevice releases the SDK-side
-                # device handle immediately rather than relying on CPython
-                # refcount-driven cleanup. pypylon issues #547 and #792
-                # document field cases where refcount cleanup left the SDK
-                # handle held until the next CreateDevice for the same serial
-                # failed with "device not reachable / controlled by another
-                # application" (Err 0xE1020018). DetachDevice releases the
-                # InstantCamera's ownership of the device pointer; DestroyDevice
-                # explicitly destroys the pointer (vs. waiting for GC).
-                try:
-                    self.active.DetachDevice()
-                except Exception as e:
-                    _cam_log.warning(
-                        f'[CAM Class ] DetachDevice() during disconnect raised: {e}; '
-                        f'continuing teardown'
-                    )
-                if worker_ended:
+                    # handle. Run it before DetachDevice so any in-flight
+                    # grabResults are released cleanly.
+                    self._stop_image_grab_worker()
+                # The device is released explicitly, never left to CPython's
+                # refcount: pypylon issues #547 and #792 document field cases
+                # where that left the handle held until the next CreateDevice
+                # for the same serial failed with "device not reachable /
+                # controlled by another application" (Err 0xE1020018).
+                # DestroyDevice alone is the release: after a DetachDevice the
+                # camera holds no device, so a DestroyDevice following it
+                # destroys nothing and the detached device is never released.
+                if may_close:
                     try:
                         self.active.DestroyDevice()
                     except Exception as e:
@@ -595,6 +595,18 @@ class PylonCamera(Camera):
                             f'[CAM Class ] DestroyDevice() during disconnect raised: {e}; '
                             f'continuing teardown'
                         )
+                else:
+                    try:
+                        self.active.DetachDevice()
+                    except Exception as e:
+                        _cam_log.warning(
+                            f'[CAM Class ] DetachDevice() during disconnect raised: {e}; '
+                            f'continuing teardown'
+                        )
+                    _log_safely(
+                        'disconnect: the camera was not closed, so its device is '
+                        'not destroyed; it is left to the process until LumaViewPro exits'
+                    )
                 self.active = None
                 # Invalidate the PixelFormat cache; the next connect
                 # repopulates it via init_camera_config -> set_pixel_format.
