@@ -42,8 +42,9 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
     - Z-Project on the stack's folder makes the one maximum projection.
     - Quick Enhance of one slice writes the enhanced file and its recipe
       beside it, and holds the enhanced image in the live view.
-    - Close takes the popup off the screen at once; the build runs on, and
-      the panel still has its end, with nothing reported when it answers.
+    - The popup's button is the build's Stop; Escape, its Close, takes it
+      off the screen at once; the build runs on, and the panel still has its
+      end, with nothing reported when it answers.
     - A switch click writes its setting, and the switch shows the store.
     - A folder that is not there is the API's refusal: the popup goes with
       no outcome shown.
@@ -167,7 +168,7 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         enhance_popup = shown['enhance_popup']
         assert enhance_popup['title'] == 'Enhance' and enhance_popup['gone']
         assert enhance_popup['words'][-1] == 'Enhance complete.'
-        assert shown['cancel'] == ['Enhance', True, True]
+        assert shown['cancel'] == ['Enhance', 'Stop', True, True]
         assert shown['enhanced_files'] == [
             'ZStack_BF_Z0_0000_enhanced.recipe.json',
             'ZStack_BF_Z0_0000_enhanced.tiff',

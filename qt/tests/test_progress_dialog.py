@@ -1,11 +1,14 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The window's progress popup: its one button says Close, and Escape is that Close.
+"""The window's progress popup: its one button says Close, or Stop for work that stops, and Escape is a Close.
 
-Pins ``qt.progress_dialog.ProgressDialog``: the button only takes the popup
-off the screen while the work runs on, so it reads Close, not Cancel; Escape
-closes it the same way, as in any desktop app; a close event still leaves
-it on the screen. A Close is recorded as the popup's response, ``CANCEL``,
-the word Kivy's record keeps. A plain window with a box layer holds the
+Pins ``qt.progress_dialog.ProgressDialog``: for work given no stop (the
+support report's zips) the button only takes the popup off the screen while
+the work runs on, so it reads Close, not Cancel; Escape closes it the same
+way, as in any desktop app; a close event still leaves it on the screen. A
+Close is recorded as the popup's response, ``CANCEL``, the word Kivy's
+record keeps. For work given its stop (a build) the button reads Stop until
+the work's outcome is shown: pressed, it calls the stop, recorded ``STOP``,
+and the popup stays for the work's end; Escape is still a Close. A plain window with a box layer holds the
 popup, as the main window does, and the records are read from
 ``gui_logger``. A popup its work dismisses after a delay goes then, and one
 already gone is left alone.
@@ -60,6 +63,48 @@ def test_the_progress_popup_is_closed_by_its_close_button_and_by_escape(monkeypa
         app.processEvents()
         assert not popup.isVisible()
         assert records == [('Stitch', 'CANCEL'), ('closed', 'Stitch')]
+    finally:
+        window.deleteLater()
+        app.processEvents()
+
+
+def test_the_progress_popup_of_work_that_stops_has_a_stop_until_its_outcome(monkeypatch):
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    records = _records(monkeypatch)
+    window = QWidget()
+    window.resize(1000, 800)
+    modality.box_layer(window)
+    window.show()
+    stops = []
+    try:
+        popup = ProgressDialog(window, 'Stitch', 'Stitching...', stop=lambda: stops.append(1))
+        app.processEvents()
+        button = popup.findChild(QPushButton)
+        assert button.text() == 'Stop'
+        button.click()
+        app.processEvents()
+        # The stop was asked once; the popup stays for the work's end.
+        assert stops == [1]
+        assert popup.isVisible()
+        assert not button.isEnabled()
+        assert records == [('Stitch', 'STOP')]
+        # The work answered: nothing is left to stop, and the button is a Close.
+        popup.show_outcome('Stitched 4 images')
+        assert (button.text(), button.isEnabled()) == ('Close', True)
+        button.click()
+        app.processEvents()
+        assert not popup.isVisible()
+        assert stops == [1]
+
+        records.clear()
+        popup = ProgressDialog(window, 'Enhance', 'Enhancing...', stop=lambda: stops.append(2))
+        app.processEvents()
+        QTest.keyClick(popup, Qt.Key.Key_Escape)
+        app.processEvents()
+        # Escape is a Close: the popup goes, nothing is stopped.
+        assert not popup.isVisible()
+        assert stops == [1]
+        assert records == [('Enhance', 'CANCEL'), ('closed', 'Enhance')]
     finally:
         window.deleteLater()
         app.processEvents()

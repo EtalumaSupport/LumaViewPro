@@ -15,12 +15,13 @@ the camera row's, as it is the Kivy window's.
 The builds are grayed while the session locks the controls; Object Analysis
 draws its own lock, as Kivy's stays live through a recording.
 
-Every build runs on the post-processing lane, where its member runs inline,
-as the Kivy window runs it, so a build that takes minutes holds neither the
-worker pool a Stop goes through nor a device lane. The boundary reports a
-refusal or a failure; a progress popup, holding the window as Kivy's,
-shows the build's progress while it runs and, when it answers, the build's
-own words for what it made.
+Every build is started through its ``start_`` member, which queues it on
+the post-processing lane and returns its ``Operation`` at once, so a build
+that takes minutes holds neither the worker pool nor a device lane. The
+boundary reports a refusal, a failure or a stop; a progress popup, holding
+the window as Kivy's, shows the build's progress while it runs, a Stop that
+ends it after the unit it is on, and, when it answers, the build's own
+words for what it made.
 
 Each build asks for its folder at the press, as Kivy's folder buttons do,
 and a cancel starts nothing.
@@ -52,7 +53,7 @@ from PySide6.QtWidgets import (
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.exceptions import PostProcessingOperation
-from _lumascope.modules.post_processing_api import Video, ZProject
+from _lumascope.modules.post_processing_api import Stitch, Video, ZProject
 from _lumascope.modules.stitch_mode import StitchMode
 from _lumascope.modules.scope_session import ScopeSession
 from qt import modality
@@ -330,7 +331,9 @@ class PostProcessingPanel(Panel):
             title='Z-Projection',
             words='Generating Z-Projection images...',
             target=folder,
-            build=lambda path, progress: post.zproject(path, method=method, on_progress=progress),
+            start=lambda path, progress: post.start_build(
+                path, zproject=ZProject(method=method), on_progress=progress
+            ),
         )
 
     def _stitch(self, mode: StitchMode) -> None:
@@ -351,7 +354,9 @@ class PostProcessingPanel(Panel):
                 'Source pixels and channel colors are preserved.'
             ),
             target=folder,
-            build=lambda path, progress: post.stitch(path, mode=mode, on_progress=progress),
+            start=lambda path, progress: post.start_build(
+                path, stitch=Stitch(mode=mode), on_progress=progress
+            ),
         )
 
     def _composite(self) -> None:
@@ -367,7 +372,9 @@ class PostProcessingPanel(Panel):
             title='Composite Image Generation',
             words='Generating composite images...',
             target=folder,
-            build=lambda path, progress: post.composite(path, on_progress=progress),
+            start=lambda path, progress: post.start_build(
+                path, composite=True, on_progress=progress
+            ),
         )
 
     def _video(self) -> None:
@@ -387,8 +394,10 @@ class PostProcessingPanel(Panel):
             title='Video Builder',
             words='Generating video(s)...',
             target=folder,
-            build=lambda path, progress: post.video(
-                path, frame_rate_fps=fps, timestamp_overlay=overlay, on_progress=progress
+            start=lambda path, progress: post.start_build(
+                path,
+                video=Video(frame_rate_fps=fps, timestamp_overlay=overlay),
+                on_progress=progress,
             ),
         )
 
@@ -423,7 +432,7 @@ class PostProcessingPanel(Panel):
             title='Enhance',
             words='',
             target=target,
-            build=lambda path, progress: post.enhance(
+            start=lambda path, progress: post.start_enhance(
                 path, on_progress=progress, on_derived_image=self._derived
             ),
             on_done=done,

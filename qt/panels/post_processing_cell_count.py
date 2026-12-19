@@ -6,7 +6,8 @@ from a file, save it to one, type its pixels per um, set its fluorescent
 mode, its threshold and its filters), one image to preview the method on,
 the channel to count, and the count of a folder asked for at the press,
 which writes ``results.csv`` and the method beside it. The count runs on the
-post-processing lane under the builds' progress popup (``run_build``).
+post-processing lane under the builds' progress popup, with its Stop
+(``run_build``).
 
 The preview is the session's: the image read once with its depth, channel
 and scale (``read_cell_count_image``), shown as it is, then counted by the
@@ -16,7 +17,7 @@ to Preview and at a loaded method, not at each control, as Kivy's.
 
 The method is the panel's form: a ``CellCountMethod`` replaced whole at each
 change, which refuses what a count cannot use, and handed to
-``count_cells`` and ``save_cell_count_method`` as it stands.
+``start_count_cells`` and ``save_cell_count_method`` as it stands.
 
 Each filter is a range slider, as Kivy's: area and perimeter on the
 session's size scale for the method (``cell_count_size_scale``), an end at
@@ -532,7 +533,7 @@ class CellCountPanel(Panel):
             title='Processing Cell Count Method',
             words=f'Applying method to folder: {folder}',
             target=folder,
-            build=lambda path, progress: post.count_cells(
+            start=lambda path, progress: post.start_count_cells(
                 path, method=method, channel=channel, on_progress=progress
             ),
         )

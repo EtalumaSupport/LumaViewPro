@@ -7,9 +7,9 @@ brings a simulated session up in this process, saves a five-slice z-stack on
 brightfield, builds the panel on the offscreen platform, and presses its
 buttons as a person would, answering each folder question: a cancelled
 Create Video, Z-Project on the stack's folder, then Quick
-Enhance of one slice through ``enhance``; then the Object Analysis panel's
+Enhance of one slice through ``enhance``, and of another closed by Escape; then the Object Analysis panel's
 threshold, a method saved and loaded back, and a count of the folder. Each build runs through the panel's
-own path (the post-processing lane, the executor's reporting, the redraw).
+own path (its ``start_`` member, the request's reporting, the redraw).
 It prints one JSON line of what the panel showed and what landed on disk.
 """
 
@@ -267,11 +267,16 @@ def main() -> None:
         _press(panel, 'Z-Project Folder...')
         refused_cleared = _wait_for(app, refused_popup.sample, 30)
 
-        # Close takes the popup off the screen at once; the build runs on to
-        # its end, and the panel still has its end (Quick Enhance comes back).
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+
+        # Escape, the popup's Close, takes it off the screen at once; the
+        # build runs on to its end, and the panel still has its end (Quick
+        # Enhance comes back). Its button is the build's Stop.
         panel.enhance(slices[1])
         cancelled_title = open_popup().windowTitle()
-        open_popup().findChild(QPushButton).click()
+        cancelled_button = open_popup().findChild(QPushButton).text()
+        QTest.keyClick(open_popup(), Qt.Key.Key_Escape)
         cancel_left = open_popup() is None
         cancelled_built = _wait_for(
             app,
@@ -301,8 +306,6 @@ def main() -> None:
 
         # A filter set by hand on its range slider, as Kivy's: sphericity's low
         # handle dragged to 0.3; the area's high handle dragged to its stop is no bound.
-        from PySide6.QtCore import QPoint, Qt
-        from PySide6.QtTest import QTest
 
         def drag(slider, start: int, end: int) -> None:
             middle = slider.height() // 2
@@ -517,7 +520,7 @@ def main() -> None:
                     'denoise': [denoise_before, denoise_after, denoise_shown],
                     'refused_cleared': refused_cleared,
                     'refused_popup': refused_popup.seen(),
-                    'cancel': [cancelled_title, cancel_left, cancelled_built],
+                    'cancel': [cancelled_title, cancelled_button, cancel_left, cancelled_built],
                     'method_loaded_threshold': loaded,
                     'sphericity_set': [sphericity_set.min, sphericity_set.max],
                     'sphericity_words': sphericity_words,

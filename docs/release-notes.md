@@ -59,8 +59,11 @@ source with Python 3.12 or 3.13, as the README describes.
   not the installed program ([Getting started](https://github.com/EtalumaSupport/LumaViewPro/blob/v4.0.0/docs/guide/getting-started.md),
   [the plugin tutorial](https://github.com/EtalumaSupport/LumaViewPro/blob/v4.0.0/docs/plugin-tutorial.md)). The REST API works with
   either.
-- **A post-processing build cannot be stopped once it has started.** Close
-  on its progress window hides the progress; the build runs to its end.
+- **A post-processing build started from the Kivy window cannot be stopped
+  once it has started.** Close on its progress window hides the progress;
+  the build runs to its end. In the Qt window the progress window's Stop
+  ends the build after the image, group or frame it is on, keeping the
+  files it made.
 
 ## Microscopes
 

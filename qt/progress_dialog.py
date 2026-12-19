@@ -2,12 +2,17 @@
 """The window's progress popup, as Kivy's ``CustomPopup`` (``ui/progress_popup.py``).
 
 Modal over the whole application while the work runs, so no second piece
-of work can be pressed behind it: a title, the words, a bar and a Close.
-Close only takes the popup off the screen; the work runs on to its end,
-and what it says after is never shown, so the button is not called Cancel
-or Stop. Close and Escape are its ways out: drawn inside the window, it
-has no title bar, as Kivy's has none. A Close is recorded as the popup's
-response, ``CANCEL``, the word Kivy's record keeps. It
+of work can be pressed behind it: a title, the words, a bar and a button.
+Work that can be stopped (a post-processing build) is given its stop, and
+the button says Stop while the work runs: pressed, it asks the work to end
+and is grayed, and the popup stays until the work's end takes it away.
+Other work's button is a Close, which only takes the popup off the screen;
+the work runs on to its end, and what it says after is never shown, so
+that button is not called Cancel. Escape is always that Close, Stop never:
+drawn inside the window, the popup has no title bar, as Kivy's has none,
+so Escape is the way out while stopped work finishes its unit. A Close is
+recorded as the popup's response, ``CANCEL``, the word Kivy's record
+keeps, and a Stop as ``STOP``. It
 is logged as a dialog opening and closing, as the window's questions
 are. The record follows the popup's time
 on the screen in Kivy's words: ``PROGRESS_POPUP`` names it as it opens,
@@ -17,6 +22,8 @@ as it leaves.
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
 from PySide6.QtGui import QKeySequence
@@ -88,7 +95,23 @@ def _main_window(widget: QWidget) -> QWidget:
 class ProgressDialog(QDialog):
     """One piece of work's progress, then its outcome; every write is on the UI thread."""
 
-    def __init__(self, parent: QWidget, title: str, words: str) -> None:
+    def __init__(
+        self,
+        parent: QWidget,
+        title: str,
+        words: str,
+        *,
+        stop: Callable[[], None] | None = None,
+    ) -> None:
+        """Open the popup over ``parent``'s window.
+
+        Args:
+            parent: The widget it opens over.
+            title: The work's name, its title.
+            words: Its words until the work says its own.
+            stop: Ends the work, for work that can be stopped: the button
+                says Stop and calls it; None, the button is a Close.
+        """
         super().__init__(parent)
         self._title = title
         self._showing_outcome = False
@@ -105,10 +128,11 @@ class ProgressDialog(QDialog):
         self._bar = QProgressBar()
         self._bar.setRange(0, 100)
         self._bar.setValue(0)
-        close = QPushButton('Close')
-        close.clicked.connect(lambda checked=False: self.reject())
+        self._stop = stop
+        self._button = QPushButton('Close' if stop is None else 'Stop')
+        self._button.clicked.connect(lambda checked=False: self._pressed())
         layout = QVBoxLayout(self)
-        for widget in (self._words, self._bar, close):
+        for widget in (self._words, self._bar, self._button):
             layout.addWidget(widget)
         self._share = round(_main_window(parent).width() * POPUP_SHARE_OF_THE_WINDOW)
         self._fit()
@@ -135,6 +159,10 @@ class ProgressDialog(QDialog):
         if not self._open:
             return
         self._showing_outcome = True
+        # The work has ended: nothing is left to stop.
+        self._stop = None
+        self._button.setText('Close')
+        self._button.setEnabled(True)
         self._bar.setValue(100)
         self._words.setText(message)
         self._fit()
@@ -152,8 +180,17 @@ class ProgressDialog(QDialog):
         if self._open:
             QTimer.singleShot(round(seconds * 1000), self, self.dismiss)
 
+    def _pressed(self) -> None:
+        if self._stop is None:
+            self.reject()
+            return
+        logger.info('[Popup    ] progress popup stopped by user')
+        gui_logger.popup_response(self._title, 'STOP')
+        self._button.setEnabled(False)
+        self._stop()
+
     def reject(self) -> None:
-        """Close: the popup goes, the work runs on; the button and Escape both come here."""
+        """Close: the popup goes, the work runs on; a Close button and Escape both come here."""
         logger.info('[Popup    ] progress popup closed by user')
         gui_logger.popup_response(self._title, 'CANCEL')
         self.done(QDialog.DialogCode.Rejected)

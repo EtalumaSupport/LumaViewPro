@@ -2,13 +2,14 @@
 """What the post-processing panels share: asking for a build's folder or one image, and a build's run and progress.
 
 ``ask_folder`` asks the person for a build's folder at its press, as Kivy's
-folder buttons do; ``ask_image`` for one image, as Kivy's image buttons do. ``run_build`` sends one ``session.post_processing``
-member to the post-processing lane, where its member runs inline (as the
-Kivy window runs it), so a build that takes minutes holds neither the
-worker pool a Stop goes through nor a device lane; a progress popup shows
-the build's progress words while it runs and its own words for what it
-made once it answers, as Kivy's ``_run_build``. The boundary reports a
-refusal or a failure; nothing here catches one.
+folder buttons do; ``ask_image`` for one image, as Kivy's image buttons do.
+``run_build`` starts one build through a ``session.post_processing``
+``start_`` member, which returns at once with the build's ``Operation``, so
+the request holds the worker pool for no longer than the start; a progress
+popup shows the build's progress words while it runs, a Stop that ends it
+after the unit it is on, and its own words for what it made once it
+answers, as Kivy's ``_run_build``. The boundary reports a refusal, a
+failure and a stop; nothing here catches one.
 """
 
 from __future__ import annotations
@@ -21,15 +22,16 @@ from PySide6.QtWidgets import QFileDialog, QPushButton, QWidget
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.exceptions import PostProcessingOperation
 from _lumascope.modules.image_utils import IMAGE_SUFFIXES
-from _lumascope.modules.post_processing_api import BuildResult, CellCountResult
+from _lumascope.modules.operation import Operation
+from _lumascope.modules.post_processing_api import BuildResult, BuildsResult, CellCountResult
 from _lumascope.modules.scope_session import ScopeSession
 from qt.progress_dialog import ProgressDialog
 
 
-# A build: given the target path and the progress callback, it calls one
-# ``session.post_processing`` member and answers its result, which carries
-# its outcome in words as ``message``.
-Build = Callable[[pathlib.Path, Callable[..., None]], object]
+# A build's start: given the target path and the progress callback, it calls
+# one ``session.post_processing`` ``start_`` member and answers the build's
+# ``Operation``, whose result carries its outcome in words as ``message``.
+Start = Callable[[pathlib.Path, Callable[..., None]], Operation]
 
 # The image dialog's filter: every image the project reads, as Kivy's.
 _IMAGES = f'Images ({" ".join(f"*{suffix}" for suffix in sorted(IMAGE_SUFFIXES))})'
@@ -94,29 +96,39 @@ def run_build(
     title: str,
     words: str,
     target: pathlib.Path,
-    build: Build,
+    start: Start,
     on_done: Callable[[object], None] | None = None,
 ) -> None:
-    """Run one build of ``target`` on the post-processing lane under a progress popup, as Kivy's ``_run_build``.
+    """Start one build of ``target`` under a progress popup with a Stop, as Kivy's ``_run_build``.
 
     The popup, modal over the window, shows the build's progress, then its
     own words for what it made, and goes 2 s later, or 5 s when the result
-    names a fallback or files left out. A build that raised has been told
-    by the boundary, so its popup goes at once.
+    names a fallback or files left out. Its Stop reaches the build's
+    ``Operation`` through the request's ``stop()``. A build that raised,
+    a stopped one among them, or a start the API refused, has been told by
+    the boundary, so its popup goes at once.
 
     Args:
         parent: The widget the popup opens over.
-        session: The session whose post-processing lane runs the build.
+        session: The session whose worker pool sends the start.
         label: The request's name, as Kivy's ``_run_build`` gives it.
         title: The popup's title, Kivy's for this build.
         words: The popup's words until the build says its own.
         target: The folder, or the image, it reads.
-        build: Calls the member, given the target and the progress callback.
-        on_done: Given the result, or None when the build raised, on the UI
-            thread once it ended, for a panel that holds a state for its length.
+        start: Calls the ``start_`` member, given the target and the
+            progress callback, and answers its ``Operation``.
+        on_done: Given the result, or None when the build or its start
+            raised, on the UI thread once it ended, for a panel that holds a
+            state for its length.
     """
-    popup = ProgressDialog(parent, title, words)
-    produced: dict[str, object] = {}
+    requested: list[Operation] = []
+
+    def stop() -> None:
+        # The person's Stop is a request of its own, reported under its own label.
+        gui_request.run_reported(requested[0].stop, None, f'{label}_STOP')
+
+    popup = ProgressDialog(parent, title, words, stop=stop)
+    started: list[Operation] = []
 
     def progress(percent: float, text: str | None = None) -> None:
         # The bar and the words are each the newest posted, as Kivy's
@@ -126,23 +138,41 @@ def run_build(
         if text is not None:
             ScopeSession.post_state_to_ui((popup, 'words'), lambda: popup.say(text))
 
-    def call() -> None:
-        produced['result'] = build(target, progress)
-
-    def shown() -> None:
-        result = produced.get('result')
+    def ended(build: Operation) -> None:
+        # On the UI thread, after every progress posted before the end.
+        result = None if build.exception() is not None else build.result()
         if on_done is not None:
             on_done(result)
         if result is None:
             popup.dismiss()
             return
-        popup.show_outcome(result.message)
+        # A call of one build answers as that build: its one step's result.
+        shown = result.built[0].result if isinstance(result, BuildsResult) else result
+        popup.show_outcome(shown.message)
         # A result that names a fallback or files left out stays up long
         # enough to be read; the build says which, the panel only holds it.
         noted = (
-            isinstance(result, BuildResult)
-            and bool(result.degraded_outputs or result.excluded_inputs)
-        ) or (isinstance(result, CellCountResult) and bool(result.left_out))
+            isinstance(shown, BuildResult) and bool(shown.degraded_outputs or shown.excluded_inputs)
+        ) or (isinstance(shown, CellCountResult) and bool(shown.left_out))
         popup.dismiss_after(5 if noted else 2)
 
-    gui_request.submit_reported(call, shown, label, lane=session.post_processing.lane)
+    def call() -> Operation:
+        build = start(target, progress)
+        started.append(build)
+        build.add_done_callback(
+            lambda done: ScopeSession.post_state_to_ui((popup, 'end'), lambda: ended(done))
+        )
+        return build
+
+    def answered() -> None:
+        # The start returned or raised. With no build started, the boundary
+        # has told why, and nothing will end: the popup goes now.
+        if started:
+            return
+        if on_done is not None:
+            on_done(None)
+        popup.dismiss()
+
+    requested.append(
+        gui_request.submit_reported(call, answered, label, lane=session.executor_bundle.worker_pool)
+    )
