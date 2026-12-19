@@ -20,8 +20,8 @@ from __future__ import annotations
 import pytest
 
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
-from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.scope_session import ScopeSession
+from tests.protocol_fixtures import protocol_from_file
 from tests.scope_fakes import TEST_TURRET_OBJECTIVES, home_sim_scope
 from tests.settings_fixtures import complete_settings
 
@@ -59,11 +59,8 @@ def test_the_2_3_example_is_refused_with_the_runs_reason_and_words_at_each(homed
     path.write_text(_EXAMPLE_2_3_0)
     scope = homed_session.scope
     # The file as the load parses it, for the two callers that take a protocol.
-    protocol = Protocol.from_file(
-        file_path=path,
-        tiling_grids=scope.protocols.tiling_grids(),
-        unit=scope.channel_identity,
-        wellplate_loader=scope.wellplate_loader,
+    protocol = protocol_from_file(
+        path, unit=scope.channel_identity, wellplate_loader=scope.wellplate_loader
     )
 
     with pytest.raises(ProtocolRunRefusedError) as at_load:
