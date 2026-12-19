@@ -278,14 +278,18 @@ def test_the_composite_the_button_started_is_shown_once_merged(homed, gui_ctx):
     from _lumascope.modules import image_utils
 
     shown = []
+    held = threading.Event()
+
+    def hold_derived_image(image, bits, held_s, label):
+        shown.append((image, bits, held_s, label))
+        held.set()
+
     # a stand-in by design: the display is a Kivy widget; the subject is what
     # the button hands it.
     gui_ctx.scope_display = SimpleNamespace(
         hold_protocol_saved_image=lambda *frame, held: None,
         post_held_frame=lambda show: show(),
-        hold_derived_image=lambda image, bits, held_s, label: shown.append(
-            (image, bits, held_s, label)
-        ),
+        hold_derived_image=hold_derived_image,
     )
     gui_ctx.session.set_setting('capture_shown_s', 3)
     starter = _Starter()
@@ -293,8 +297,11 @@ def test_the_composite_the_button_started_is_shown_once_merged(homed, gui_ctx):
     _click(starter)
     run = starter._composite_run
     outcome = run.result(timeout=_END_WAIT_S)
-    # One callback thread runs a run's callbacks in the order they were
-    # added, so this one runs after the button's.
+    # result() returns before the run's settling thread hands its callbacks,
+    # so the button's is waited for by what it does. A marker handed after it
+    # then runs after every callback the run has: one callback thread runs
+    # them in the order they were handed.
+    assert held.wait(_END_WAIT_S), 'the merged composite was never shown'
     after = threading.Event()
     run.add_done_callback(lambda _run: after.set())
     assert after.wait(_END_WAIT_S), "the run's done callbacks never ran"

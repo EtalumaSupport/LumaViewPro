@@ -235,7 +235,12 @@ def test_a_stop_queued_behind_a_running_request_runs_before_the_requests_queued_
 
 
 def _after_the_callbacks_handed_so_far():
-    """Wait for every done-callback handed so far: they run in order, on one thread."""
+    """Wait for every done-callback handed so far: they run in order, on one thread.
+
+    Handed so far, not every one an operation has: its ``exception()`` returns
+    before its settling thread hands its callbacks, so a marker handed on its
+    return can run first. A test waits for what a callback does, then for this.
+    """
     ran = threading.Event()
     marker = Operation()
     concurrent.futures.Future.set_result(marker, None)
@@ -256,6 +261,10 @@ def test_a_still_its_operation_refuses_is_heard_once_under_the_requests_label(
     )
     still = request.result(timeout=_WAIT_S)
     refused = still.exception(timeout=_WAIT_S)
+    # The door reports the still from its done-callback, which can run after
+    # this thread sees the refusal: wait for the report, then for every
+    # callback handed with it.
+    assert centre_posts.wait_for(lambda n: n.category == 'UI:SAVE_STILL', _WAIT_S)
     _after_the_callbacks_handed_so_far()
 
     assert (type(refused), refused.reason) == (ObjectiveUnknownError, 'objective_not_confirmed')
@@ -290,6 +299,9 @@ def test_a_move_the_lid_stops_is_shown_once_under_the_requests_label(sim_session
     )
     move = request.result(timeout=_WAIT_S)
     stopped = move.exception(timeout=_WAIT_S)
+    # Reported from the door's done-callback, which can run after this thread
+    # sees the stop: wait for the report, then for every callback handed with it.
+    assert centre_posts.wait_for(lambda n: n.category == 'UI:MOVE_X', _WAIT_S)
     _after_the_callbacks_handed_so_far()
 
     assert (type(stopped), stopped.reason) == (MoveStoppedError, 'lid_open_mid_move')
