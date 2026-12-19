@@ -7,11 +7,13 @@ closes it the same way, as in any desktop app; a close event still leaves
 it on the screen. A Close is recorded as the popup's response, ``CANCEL``,
 the word Kivy's record keeps. A plain window with a box layer holds the
 popup, as the main window does, and the records are read from
-``gui_logger``.
+``gui_logger``. A popup its work dismisses after a delay goes then, and one
+already gone is left alone.
 """
 
-from PySide6.QtCore import Qt
-from PySide6.QtTest import QTest
+import shiboken6
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication, QLabel, QProgressBar, QPushButton, QWidget
 
 from _lumascope.modules import gui_logger
@@ -124,5 +126,46 @@ def test_the_progress_popup_is_as_tall_as_its_words_at_its_share_of_the_window()
     finally:
         # An open popup holds the whole application, so a test after this one would be pressed behind it.
         popup.dismiss()
+        window.deleteLater()
+        app.processEvents()
+
+
+def test_the_progress_popup_dismissed_after_a_delay_goes_then_and_one_already_gone_is_left_alone(
+    monkeypatch,
+):
+    """Pins ``ProgressDialog.dismiss_after``: the popup stays up until the delay ends, then goes.
+
+    Its work takes it away, so nothing is recorded as a person's response,
+    only the dialog's close. A popup a person already closed, and Qt already
+    deleted, is given no timer: the work's late dismissal raises nothing and
+    records nothing more.
+    """
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    records = _records(monkeypatch)
+    window = QWidget()
+    window.resize(1000, 800)
+    modality.box_layer(window)
+    window.show()
+    try:
+        popup = ProgressDialog(window, 'Stitch', 'Stitching...')
+        popup.show_outcome('Stitched 4 images')
+        left = QSignalSpy(popup.finished)
+        popup.dismiss_after(0.2)
+        app.processEvents()
+        assert popup.isVisible()
+        assert left.wait(5000)
+        assert not popup.isVisible()
+        assert records == [('closed', 'Stitch')]
+
+        records.clear()
+        popup = ProgressDialog(window, 'Enhance', 'Enhancing...')
+        popup.findChild(QPushButton).click()
+        # The popup deletes itself as it leaves; Qt does that at the deferred-delete pass.
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        assert not shiboken6.isValid(popup)
+        popup.dismiss_after(0)
+        app.processEvents()
+        assert records == [('Enhance', 'CANCEL'), ('closed', 'Enhance')]
+    finally:
         window.deleteLater()
         app.processEvents()
