@@ -602,6 +602,18 @@ assert session.channel_settings('BF') == bf
 session.set_setting('video.max_fps', 300)    # out_of_range: at most 200
 ```
 
+A control drawing a setting reads what it takes first, from the rule the
+write judges by: `setting_range(path)` answers its `limits`, the ends a write
+takes (None for a setting with no closed range of numbers), and its
+`choices`, the values a picker offers (a closed set's members, or the values
+LumaViewPro offers for a number, any other within the limits still written).
+
+```python
+fps = session.setting_range('video.max_fps')
+assert (fps.limits.min, fps.limits.max) == (0, 200)
+assert session.setting_range('image_output_format.live').choices == ('TIFF', 'OME-TIFF', 'JPG')
+```
+
 A setting that a member owns is written only through that member, since the
 member also applies it: `binning` is the camera's (`scope.camera.set_binning`),
 `microscope` the session's `select_model`. Writing it by path is refused
