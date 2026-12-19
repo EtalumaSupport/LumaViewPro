@@ -18690,7 +18690,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-not_a_folder"></a>`not_a_folder` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-not_a_number"></a>`not_a_number` | refusal | request | REST 422 | Not a Number | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-not_a_setting"></a>`not_a_setting` | refusal | request | REST 422 | Not a Setting | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
-| <a id="reason-not_allowed_on_this_server"></a>`not_allowed_on_this_server` | refusal | request | REST 403, the server | Not Allowed On This Server | -- | -- |
+| <a id="reason-not_allowed_on_this_server"></a>`not_allowed_on_this_server` | refusal | request | REST 403, the server | Not Allowed on This Server | -- | -- |
 | <a id="reason-not_an_installation"></a>`not_an_installation` | refusal | request | REST 422 | Not an Installation | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-not_connected"></a>`not_connected` | refusal | restart | REST 503 | Not Connected | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-not_detected"></a>`not_detected` | fault | -- | reported, never an answer | Not Found | -- | -- |

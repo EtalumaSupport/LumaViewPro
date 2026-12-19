@@ -2010,7 +2010,7 @@ class ServerRefusedError(Refusal, Exception):
         'client_not_allowed': 'Client Not Allowed',
         'wrong_host': 'Wrong Host',
         'foreign_origin': 'Foreign Origin',
-        'not_allowed_on_this_server': 'Not Allowed On This Server',
+        'not_allowed_on_this_server': 'Not Allowed on This Server',
     }
 
     def __init__(

@@ -62,7 +62,7 @@ def test_each_reason_s_status_and_title_are_the_type_s():
         'client_not_allowed': (403, 'Client Not Allowed'),
         'wrong_host': (421, 'Wrong Host'),
         'foreign_origin': (403, 'Foreign Origin'),
-        'not_allowed_on_this_server': (403, 'Not Allowed On This Server'),
+        'not_allowed_on_this_server': (403, 'Not Allowed on This Server'),
     }
     assert set(expected) == set(ServerRefusedError.causes)
     answered = {}
