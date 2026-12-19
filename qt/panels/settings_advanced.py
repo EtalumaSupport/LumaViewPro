@@ -114,6 +114,10 @@ class AdvancedSettingsDialog(QDialog):
         body.addWidget(self._protocol_box)
         layout.addWidget(self._body)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        # Return in a typed box commits the box, as Kivy's Enter does: a
+        # button in a dialog is auto-default, so a Return the box passes on
+        # would press Close.
+        buttons.button(QDialogButtonBox.StandardButton.Close).setAutoDefault(False)
         buttons.rejected.connect(self.reject)
         # Every way the dialog ends (its Close, Escape, the window's close)
         # emits finished once; closeEvent misses Escape and reject.

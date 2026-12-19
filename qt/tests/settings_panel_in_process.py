@@ -744,6 +744,42 @@ def test_each_advanced_settings_row_a_person_sets_is_stored_through_the_session(
             session.set_setting(path, value)
 
 
+def test_a_return_in_an_advanced_settings_box_stores_its_value_and_keeps_the_dialog_open(session):
+    """Return in a typed box commits it, as Kivy's Enter does; it presses no button of the dialog.
+
+    The acceleration limit and the recording time limit, each typed and
+    entered, are stored, and the dialog is still open to show them.
+    """
+    app, session = session
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    acceleration_before = session.acceleration_limit_pct
+    limit_before = session.setting('video.max_duration_s')
+    panel, _window = _panel(session, _LiveViewStandIn())
+    try:
+        panel.open_advanced_settings()
+        dialog = panel._advanced
+        pump_until(app, lambda: dialog._accel_text.text() != '')
+        for box, typed, stored in (
+            (dialog._accel_text, '75', lambda: session.acceleration_limit_pct),
+            (dialog._video_limit, '90', lambda: session.setting('video.max_duration_s')),
+        ):
+            box.setFocus()
+            box.selectAll()
+            QTest.keyClicks(box, typed)
+            QTest.keyClick(box, Qt.Key.Key_Return)
+            pump_until(app, lambda stored=stored, typed=typed: stored() == int(typed))
+            assert dialog.isVisible(), typed
+            pump_until(app, lambda box=box, typed=typed: box.text() == typed)
+        pump_until(app, lambda: dialog._accel_slider.value() == 75)
+    finally:
+        panel._advanced.close()
+        panel.close_panel()
+        session.set_acceleration_limit_pct(acceleration_before)
+        session.set_setting('video.max_duration_s', limit_before)
+
+
 def test_advanced_settings_closed_maximized_opens_again_fitted_to_its_rows(session):
     """A person who maximized Advanced Settings and closed it finds it fitted to its rows the next time, not maximized.
 
