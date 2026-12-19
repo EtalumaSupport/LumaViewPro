@@ -96,7 +96,7 @@ def session():
 
 def _panel(session, live_view):
     """The settings panel over ``session``, in a main window of its own, as its boxes open over its window."""
-    from _lumascope.rest.server import ServedBeside
+    from _lumascope.rest.served import ServedBeside
     from qt.panels import PanelContext
     from qt.objective_question import ObjectiveAsker
     from qt.tests.in_process import box_window

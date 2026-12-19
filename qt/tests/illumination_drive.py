@@ -41,7 +41,7 @@ from _lumascope.modules.caller import Caller, calling  # noqa: E402
 from _lumascope.modules.channel_record import Modality  # noqa: E402
 from _lumascope.modules.scope_session import ScopeSession  # noqa: E402
 from qt.dispatch import QtScheduler, advance_input, install_ui_dispatcher  # noqa: E402
-from _lumascope.rest.server import ServedBeside  # noqa: E402
+from _lumascope.rest.served import ServedBeside  # noqa: E402
 from qt.panels import PanelContext  # noqa: E402
 from qt.objective_question import ObjectiveAsker  # noqa: E402
 from qt.tests.in_process import box_window  # noqa: E402

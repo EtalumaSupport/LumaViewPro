@@ -66,7 +66,7 @@ from qt.window_records import WindowRecords
 if TYPE_CHECKING:
     from _lumascope.modules.live_work import WorkItem
     from _lumascope.modules.scope_session import ScopeSession
-    from _lumascope.rest.server import ServedBeside
+    from _lumascope.rest.served import ServedBeside
     from qt.panels.protocol import ProtocolPanel
 
 logger = logging.getLogger('LVP.qt.main_window')

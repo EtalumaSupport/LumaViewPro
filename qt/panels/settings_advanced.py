@@ -59,7 +59,7 @@ from qt.panels.settings_controls import (
 )
 
 if TYPE_CHECKING:
-    from _lumascope.rest.server import ServedBeside
+    from _lumascope.rest.served import ServedBeside
     from lumascope import SettingsChanged
 
 

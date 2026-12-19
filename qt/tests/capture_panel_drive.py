@@ -132,7 +132,7 @@ def main() -> None:
         install_ui_dispatcher()
         from _lumascope.modules.caller import Caller, calling
 
-        from _lumascope.rest.server import ServedBeside
+        from _lumascope.rest.served import ServedBeside
         from qt.panels import PanelContext
         from qt.objective_question import ObjectiveAsker
         from qt.tests.in_process import box_window

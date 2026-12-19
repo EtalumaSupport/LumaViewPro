@@ -2,7 +2,7 @@
 """The GUI starts REST beside its window once the startup motion settles, never after its close began.
 
 The window starts the server on its own session
-(``_lumascope.rest.server.ServedBeside.start``) once the startup motion has
+(``_lumascope.rest.served.ServedBeside.start``) once the startup motion has
 settled, so after the metrics, which the session starts at the motion's end
 for every host; whether it serves is
 ``ServedBeside``'s to decide, and the window reads no ``rest_api`` setting.

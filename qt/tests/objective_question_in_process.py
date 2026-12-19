@@ -265,7 +265,7 @@ def test_none_told_while_the_box_is_open_closes_it_and_settles(started, window, 
 
 def _motion_panel(session, asker):
     from qt.dispatch import QtScheduler
-    from _lumascope.rest.server import ServedBeside
+    from _lumascope.rest.served import ServedBeside
     from qt.panels import PanelContext
     from qt.panels.motion import MotionPanel
     from qt.panels.motion_stage_map import StageMap

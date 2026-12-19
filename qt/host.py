@@ -54,7 +54,7 @@ from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.exceptions import SessionClosingError
 from _lumascope.modules.host_resources import DrawingGpu
 from _lumascope.modules.scope_session import ScopeSession
-from _lumascope.rest.server import ServedBeside
+from _lumascope.rest.served import ServedBeside
 from qt.live_view import GL_VERSION_NEEDED
 from qt.dispatch import LoopExceptionHandler, UiHoldWatch, advance_input, install_ui_dispatcher
 from qt.main_window import MainWindow

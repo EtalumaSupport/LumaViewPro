@@ -18,7 +18,8 @@ import pytest
 
 from _lumascope.modules.exceptions import RestServerNotStartedError
 from _lumascope.modules.scope_session import ScopeSession
-from _lumascope.rest.server import ServedBeside, build_server
+from _lumascope.rest.served import ServedBeside
+from _lumascope.rest.server import build_server
 from tests.settings_fixtures import complete_settings, installation_of_its_own
 
 # A section the server serves: this computer only, every client.

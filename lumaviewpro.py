@@ -33,7 +33,7 @@ import typing
 
 if typing.TYPE_CHECKING:
     # For the annotation only: build() imports it where it makes the window's.
-    from _lumascope.rest.server import ServedBeside
+    from _lumascope.rest.served import ServedBeside
 
 import matplotlib
 
@@ -469,7 +469,7 @@ class LumaViewProApp(TooltipMixin, App):
     # forgets.
     _close: 'Operation | None' = None
 
-    # The REST server beside the window (``_lumascope.rest.server.ServedBeside``),
+    # The REST server beside the window (``_lumascope.rest.served.ServedBeside``),
     # made in build() so every close finds it; every close ends the session
     # through it.
     rest: 'ServedBeside'
@@ -711,7 +711,7 @@ class LumaViewProApp(TooltipMixin, App):
         # take it onto self for symmetry with the rest of the app state.
         self._lvp_lock = _lvp_lock_singleton
 
-        from _lumascope.rest.server import ServedBeside
+        from _lumascope.rest.served import ServedBeside
 
         self.rest = ServedBeside(self._shut_the_session_down)
 

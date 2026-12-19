@@ -42,7 +42,7 @@ def _pump(app, seconds: float) -> None:
 def main() -> None:
     app = QApplication.instance() or QApplication(['drive', '-platform', 'offscreen'])
     from _lumascope.modules.scope_session import ScopeSession
-    from _lumascope.rest.server import ServedBeside
+    from _lumascope.rest.served import ServedBeside
     from qt.panels import PanelContext
     from qt.objective_question import ObjectiveAsker
     from qt.tests.in_process import box_window

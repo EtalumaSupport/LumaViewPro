@@ -1,24 +1,39 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""What a host serves, as the one judge of the ``rest_api`` settings reads it.
+"""What a host serves, as the one judge of the ``rest_api`` settings reads it, and the server a window keeps beside it.
 
 The load leaves ``rest_api`` as the user wrote it, since the shipped value
 is not always the narrower one (an empty client list admits every client),
 and only a host that serves can answer a value it cannot use by not
 serving. The server's builder and the application both read the section
 here, so a host that builds the application itself gets the same reading.
+
+Importing this module imports no third-party package and not the server:
+a window imports ``ServedBeside`` at every launch, and the server (uvicorn,
+FastAPI and the API's class table) is imported by ``ServedBeside.start``
+only when it serves.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import enum
 import ipaddress
+import logging
 import socket
+import threading
 import typing
 import urllib.parse
+from collections.abc import Callable
 
 from _lumascope.lib.real_numbers import is_integer_number
 from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.exceptions import RestServerNotStartedError
+
+if typing.TYPE_CHECKING:
+    from _lumascope.modules.scope_session import ScopeSession
+    from _lumascope.rest.server import Server
+
+_log = logging.getLogger('LVP.rest')
 
 _PORT_RANGE = (1024, 65535)
 """The REST server's port, inclusive: above the ones the system reserves."""
@@ -283,3 +298,115 @@ def _clients(written: list, address: _Address | None) -> tuple[tuple[_Network, .
             'computer reaches; name the address clients reach it at, or leave the list empty'
         )
     return tuple(entries), why
+
+
+class BesideState(enum.Enum):
+    """Where the server beside a window stands, from before its start to the close."""
+
+    # Its start has not run yet.
+    NOT_STARTED = 'not_started'
+    # ``rest_api.enabled`` is false: nothing serves.
+    OFF = 'off'
+    # Serving on its own thread.
+    SERVING = 'serving'
+    # Its start was refused (``RestServerNotStartedError``): nothing serves.
+    REFUSED = 'refused'
+
+
+class ServedBeside:
+    """The API served beside a window, on a thread of its own, when ``rest_api.enabled`` is true.
+
+    For a host that keeps the main thread -- the GUI. The window makes it
+    at its own construction, so every close finds it, a close during
+    bring-up included, and holds it to the close: ``start`` serves,
+    ``refuse_calls`` stops the clients before the window acts on the
+    session, and ``end_session`` closes the session inside the server's
+    close while it serves, else directly. One field holds where it stands
+    (``state``), so no two answers are held at once; ``line`` is the words
+    a window shows for it.
+
+    Args:
+        shut_down: The host's close of a session, called with it: inside
+            the server's close while it serves, else by ``end_session``
+            itself.
+    """
+
+    def __init__(self, shut_down: Callable[[ScopeSession], None]) -> None:
+        self._shut_down = shut_down
+        self._state = BesideState.NOT_STARTED
+        self._server: Server | None = None
+        self._refusal: RestServerNotStartedError | None = None
+
+    @property
+    def state(self) -> BesideState:
+        """Where it stands."""
+        return self._state
+
+    @property
+    def reach(self) -> Reach | None:
+        """How a client reaches it while it serves; None otherwise."""
+        return None if self._server is None else self._server.reach
+
+    @property
+    def refusal(self) -> RestServerNotStartedError | None:
+        """Why its start was refused; None unless it was."""
+        return self._refusal
+
+    @property
+    def line(self) -> str:
+        """What a window shows of it: where it serves and whom it admits, or that it does not serve."""
+        if self._state is BesideState.SERVING:
+            return f'Serving {self._server.reach}'
+        if self._state is BesideState.OFF:
+            return 'Off'
+        if self._state is BesideState.REFUSED:
+            return f'Not started ({self._refusal.brief})'
+        return 'Not started'
+
+    def start(self, session: ScopeSession) -> None:
+        """Serve *session*'s API when ``rest_api.enabled`` is true; false serves nothing.
+
+        Only true serves (``turned_on``). Built by ``build_server``, so a
+        failure is raised here, on the caller's thread, kept for ``line``,
+        and nothing serves. The server's module is imported here, when it
+        is first served, never by a launch that does not serve.
+
+        Raises:
+            RestServerNotStartedError: ``rest_api.enabled`` is neither true
+                nor false; or as ``build_server`` raises it.
+        """
+        try:
+            if not turned_on(session.setting('rest_api')):
+                self._state = BesideState.OFF
+                return
+            from _lumascope.rest.server import build_server
+
+            server = build_server(session, shut_down=lambda: self._shut_down(session))
+        except RestServerNotStartedError as refused:
+            self._refusal = refused
+            self._state = BesideState.REFUSED
+            raise
+        threading.Thread(target=server.run, name='rest-server', daemon=True).start()
+        self._server = server
+        self._state = BesideState.SERVING
+        _log.info(f'[REST     ] Serving {server.reach} beside the window')
+
+    def refuse_calls(self) -> None:
+        """Refuse every member a client asks from now on, while it serves; nothing otherwise.
+
+        A window that acts on the session before its close -- it takes back
+        control -- calls this first, so no client's call lands in between.
+        """
+        if self._server is not None:
+            self._server.refuse_calls()
+
+    def end_session(self, session: ScopeSession) -> None:
+        """Close *session*: inside the server's close while it serves, so its clients are answered, else directly.
+
+        Raises:
+            ScopeDisconnectFailedError: As ``Server.close`` raises it, when
+                the host's close is ``session.shutdown``; a host's own close
+                raises what it raises.
+        """
+        if self._server is None or not self._server.close():
+            self._shut_down(session)

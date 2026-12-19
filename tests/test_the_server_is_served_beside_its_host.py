@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""REST served beside a host that keeps its own main loop -- the GUI (``_lumascope.rest.server.ServedBeside``).
+"""REST served beside a host that keeps its own main loop -- the GUI (``_lumascope.rest.served.ServedBeside``).
 
 Off unless turned on: only ``rest_api.enabled`` true serves; false serves
 nothing and stands ``OFF``, and any other value is refused, so a mistyped
@@ -25,7 +25,7 @@ from _lumascope.modules.exceptions import RestServerNotStartedError
 from _lumascope.lib.lumascope_error import system_words
 from _lumascope.modules.live_work import SessionLifecycle
 from _lumascope.modules.scope_session import ScopeSession
-from _lumascope.rest.server import BesideState, ServedBeside
+from _lumascope.rest.served import BesideState, ServedBeside
 from tests.settings_fixtures import complete_settings
 
 

@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from _lumascope.modules.scope_session import ScopeSession
-    from _lumascope.rest.server import ServedBeside
+    from _lumascope.rest.served import ServedBeside
     from qt.dispatch import QtScheduler
     from qt.live_view import LiveView
     from qt.objective_question import ObjectiveAsker
