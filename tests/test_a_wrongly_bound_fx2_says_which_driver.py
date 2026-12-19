@@ -75,7 +75,7 @@ def test_a_bootloader_on_libusbk_is_refused_before_the_upload():
 
 
 def test_bring_up_names_the_driver_not_an_absent_camera(monkeypatch):
-    fx2driver._FX2Connection._reset_for_test()
+    fx2driver._FX2Connection.release()
     monkeypatch.setattr(
         fx2driver, '_platform_transport', lambda: _simulated(FX2_BOOTLOADER, 'usbccgp')
     )
@@ -86,7 +86,7 @@ def test_bring_up_names_the_driver_not_an_absent_camera(monkeypatch):
         with pytest.raises(CameraUsbDriverUnusableError) as caught:
             registry.create('auto')
     finally:
-        fx2driver._FX2Connection._reset_for_test()
+        fx2driver._FX2Connection.release()
 
     cause = _camera_failure_cause(caught.value, False)
     notice = CameraNotAvailableError(cause, detail=caught.value.refused_words)
@@ -113,7 +113,7 @@ def test_our_driver_windows_did_not_start_is_refused_naming_its_problem_code():
 
 
 def test_bring_up_tells_our_driver_not_started_as_the_driver(monkeypatch):
-    fx2driver._FX2Connection._reset_for_test()
+    fx2driver._FX2Connection.release()
     monkeypatch.setattr(
         fx2driver, '_platform_transport', lambda: _simulated(FX2_BOOTLOADER, 'WinUSB', 31)
     )
@@ -123,7 +123,7 @@ def test_bring_up_tells_our_driver_not_started_as_the_driver(monkeypatch):
         with pytest.raises(CameraUsbDriverUnusableError) as caught:
             registry.create('auto')
     finally:
-        fx2driver._FX2Connection._reset_for_test()
+        fx2driver._FX2Connection.release()
 
     cause = _camera_failure_cause(caught.value, False)
     notice = CameraNotAvailableError(cause, detail=caught.value.refused_words)

@@ -30,12 +30,12 @@ def no_firmware_file(monkeypatch, tmp_path):
 
 @pytest.fixture
 def simulated_bus(monkeypatch):
-    fx2driver._FX2Connection._reset_for_test()
+    fx2driver._FX2Connection.release()
     monkeypatch.setattr(
         fx2driver, '_platform_transport', lambda: SimulatedFX2Transport(SimulatedFX2Device())
     )
     yield
-    fx2driver._FX2Connection._reset_for_test()
+    fx2driver._FX2Connection.release()
 
 
 class _AbsentCamera:

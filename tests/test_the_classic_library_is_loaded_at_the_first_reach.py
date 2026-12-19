@@ -56,7 +56,7 @@ def undecided_gate(monkeypatch):
 
     monkeypatch.setattr(fx2driver, '_fx2_gate', decide)
     yield decided
-    fx2driver._FX2Connection._reset_for_test()
+    fx2driver._FX2Connection.release()
 
 
 def _binding(identity: str, *, present: bool, ours: bool = True) -> DeviceBinding:

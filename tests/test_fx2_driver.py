@@ -80,7 +80,7 @@ def fake_fx2_conn(monkeypatch):
     Any future test that DOES want to exercise streaming should use a
     dedicated fixture that wires up a real-enough stream source.
     """
-    fx2driver._FX2Connection._reset_for_test()
+    fx2driver._FX2Connection.release()
 
     fake = MagicMock(name='_FX2Connection_fake')
     monkeypatch.setattr(
@@ -93,7 +93,7 @@ def fake_fx2_conn(monkeypatch):
 
     yield fake
 
-    fx2driver._FX2Connection._reset_for_test()
+    fx2driver._FX2Connection.release()
 
 
 # ---------------------------------------------------------------------------
@@ -699,17 +699,17 @@ class TestScopesJsonClassicModels:
 
 
 class TestFX2ConnectionSingleton:
-    """The ``_FX2Connection.get()`` / ``_reset_for_test()`` pattern."""
+    """The ``_FX2Connection.get()`` / ``release()`` pattern."""
 
     def setup_method(self):
-        fx2driver._FX2Connection._reset_for_test()
+        fx2driver._FX2Connection.release()
 
     def teardown_method(self):
-        fx2driver._FX2Connection._reset_for_test()
+        fx2driver._FX2Connection.release()
 
     def test_reset_clears_instance(self):
         fx2driver._FX2Connection._instance = MagicMock()
-        fx2driver._FX2Connection._reset_for_test()
+        fx2driver._FX2Connection.release()
         assert fx2driver._FX2Connection._instance is None
 
     def test_get_returns_cached_instance(self, monkeypatch):
@@ -740,6 +740,111 @@ class TestFX2ConnectionSingleton:
         assert len(attempts) == 1
         assert second.value is first.value
         assert fx2driver.connection_failure() is first.value
+
+    def test_an_absent_classic_is_looked_for_again_after_the_release(self):
+        """An SDK or REST process whose first scope found no Classic: once
+        that scope is closed, the next bring-up looks again, and finds one
+        plugged in since."""
+        attempts = []
+
+        def absent_then_present(self, transport):
+            attempts.append(transport)
+            if len(attempts) == 1:
+                raise fx2driver._FX2AbsentError('no Lumascope FX2 device found')
+            self._transport = transport
+
+        # a stand-in by design: the connect, which needs an FX2 on the bus.
+        with (
+            patch.object(fx2driver._FX2Connection, '__init__', absent_then_present),
+            patch.object(fx2driver, '_platform_transport', MagicMock),
+        ):
+            with pytest.raises(fx2driver._FX2AbsentError):
+                fx2driver._FX2Connection.get()
+            fx2driver.release_connection()
+            found = fx2driver._FX2Connection.get()
+
+        assert len(attempts) == 2
+        assert fx2driver.connection_failure() is None
+        assert fx2driver._FX2Connection.get() is found
+
+    def test_the_release_stops_the_stream_and_closes_the_device(self):
+        # a stand-in by design: an open connection, which needs an FX2.
+        connection = MagicMock()
+        fx2driver._FX2Connection._instance = connection
+
+        fx2driver.release_connection()
+
+        connection.stop_stream.assert_called_once_with()
+        connection._teardown.assert_called_once_with()
+
+    def test_a_release_whose_stop_raises_still_closes_the_device(self):
+        # a stand-in by design: an open connection, which needs an FX2.
+        connection = MagicMock()
+        connection.stop_stream.side_effect = RuntimeError('transfer still out')
+        fx2driver._FX2Connection._instance = connection
+
+        fx2driver.release_connection()
+
+        connection._teardown.assert_called_once_with()
+        assert fx2driver._FX2Connection._instance is None
+
+
+def test_a_real_scope_gives_back_the_classic_connection_with_its_lock():
+    """The real scope's close releases the Classic's connection before it gives
+    back the installation lock: every later real bring-up in the process comes
+    after that lock, so it finds the Classic afresh."""
+    from _lumascope.modules.lumascope_api import Lumascope
+
+    order = []
+    # The subject is what a real scope's close gives back, and in what order;
+    # the simulated scope takes no instance lock, so it cannot hold one.
+    # a stand-in by design: a real scope's bring-up needs the hardware.
+    scope = Lumascope.__new__(Lumascope)
+    scope._instance_lock = MagicMock()
+    scope._instance_lock.close.side_effect = lambda: order.append('lock')
+    with patch.object(fx2driver, 'release_connection', lambda: order.append('fx2')):
+        scope._give_back_the_hardware()
+
+    assert order == ['fx2', 'lock']
+
+
+def test_a_real_scope_on_a_host_without_the_fx2_driver_closes_and_gives_back_its_lock(
+    monkeypatch,
+):
+    """A host whose FX2 driver did not import (no pyusb or libusb1) made no
+    Classic connection: the real scope's close releases nothing and gives back
+    its lock, and raises nothing."""
+    from _lumascope.modules.lumascope_api import Lumascope
+    from _lumascope.modules.lumascope_api import _lumascope as scope_module
+
+    # The import guard's answer on such a host, and the import it would refuse.
+    monkeypatch.setattr(scope_module, '_fx2driver', None)
+    monkeypatch.setitem(sys.modules, '_lumascope.drivers.fx2driver', None)
+    # As the test above, the subject is what a real scope's close gives back.
+    # a stand-in by design: a real scope's bring-up needs the hardware.
+    scope = Lumascope.__new__(Lumascope)
+    scope._instance_lock = MagicMock()
+
+    scope._give_back_the_hardware()
+
+    scope._instance_lock.close.assert_called_once_with()
+
+
+def test_a_simulated_scope_close_leaves_the_process_connection_alone():
+    """A simulated scope takes no instance lock and holds no part of the
+    process's FX2 connection, so its close releases nothing."""
+    from tests.scope_fakes import build_scope
+
+    scope = build_scope(simulate=True)
+    # a stand-in by design: an open connection, which needs an FX2.
+    held = MagicMock()
+    fx2driver._FX2Connection._instance = held
+    try:
+        scope.disconnect()
+        assert fx2driver._FX2Connection._instance is held
+        held.stop_stream.assert_not_called()
+    finally:
+        fx2driver._FX2Connection._instance = None
 
 
 # ---------------------------------------------------------------------------

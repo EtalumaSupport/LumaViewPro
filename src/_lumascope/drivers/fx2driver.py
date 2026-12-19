@@ -1874,6 +1874,12 @@ class _FX2AbsentError(Fault, RuntimeError):
     )
 
 
+def release_connection() -> None:
+    """End this process's FX2 connection and forget its outcome
+    (``_FX2Connection.release``); the real scope's close calls it."""
+    _FX2Connection.release()
+
+
 def connection_failure() -> Exception | None:
     """Why this process's one attempt to connect the FX2 failed; None when it
     was not made or succeeded.
@@ -1903,14 +1909,17 @@ class _FX2Connection:
         drivers share the same underlying connection via this module-level
         instance. Proven viable by
         ``tests/test_driver_registry.py::TestRegistryAccommodatesCompositeHardware``.
+
+    Its life is the real scope's: the scope's close ends it (``release()``),
+    since a process drives one real scope at a time.
     """
 
     _instance: _FX2Connection | None = None
     # The first attempt's failure, raised to every later caller: the camera
     # and the LED board are one device, so one bring-up makes one attempt
     # and both meet its one outcome, never a second 15 s wait for a
-    # bootloader that did not re-enumerate. Never cleared: a replugged
-    # scope is a new process, as for ``removed``.
+    # bootloader that did not re-enumerate. Cleared, with the connection,
+    # by ``release()`` when the scope that made the attempt ends.
     _failure: Exception | None = None
     _instance_lock = threading.Lock()
 
@@ -1928,7 +1937,8 @@ class _FX2Connection:
         upload timeout, etc.) -- the registry catches the exception and
         falls through to the next candidate driver. The first call's
         failure is held and raised again to every later call
-        (``connection_failure``).
+        until the scope that made it releases it (``connection_failure``,
+        ``release``).
 
         Returns:
             _FX2Connection: The shared singleton instance.
@@ -1962,21 +1972,34 @@ class _FX2Connection:
             return cls._instance
 
     @classmethod
-    def _reset_for_test(cls):
-        """Drop the singleton so the next ``get()`` re-enumerates.
+    def release(cls) -> None:
+        """End the connection a real scope made: stop its stream, close the
+        device, and forget the attempt's outcome, so the next ``get()``
+        makes a new one.
 
-        Test-only. Never call from production code. Used by
-        ``tests/test_fx2_driver.py`` between tests that mock pyusb
-        differently.
+        Called by the real scope that owns the attempt, when it is closed or
+        its construction is abandoned: a process drives one real scope
+        (``take_scope_lock``), and the lock is given back only there, so
+        every later real bring-up in the process comes after a release and
+        finds a Classic plugged in or repaired since. Each step is guarded
+        alone and logged, so the outcome is forgotten whatever the device
+        said. Does nothing when no attempt was made.
         """
         with cls._instance_lock:
-            if cls._instance is not None:
-                try:
-                    cls._instance._teardown()
-                except Exception:
-                    pass
+            connection = cls._instance
             cls._instance = None
             cls._failure = None
+        if connection is None:
+            return
+        for what, step in (
+            ('the stream stop', connection.stop_stream),
+            ('the close', connection._teardown),
+        ):
+            try:
+                step()
+            except Exception:
+                logger.exception('[FX2 Conn  ] releasing the connection: %s failed', what)
+        logger.info('[FX2 Conn  ] connection released')
 
     def __init__(self, transport: _PyusbTransport):
         self._transport = transport
@@ -2450,8 +2473,7 @@ class _FX2Connection:
         """Release USB resources. Idempotent, swallows errors.
 
         Called from ``__init__`` on construction failure and from
-        ``_reset_for_test``. Does NOT null out ``_instance`` -- that's
-        ``_reset_for_test``'s job.
+        ``release()``, which also forgets ``_instance``.
         """
         self._transport.close()
 

@@ -18,11 +18,12 @@ import _lumascope.modules.image_mode as image_mode
 
 # FX2 (Lumaview Classic LS460/LS560/LS620/LS720) -- the import side-effect is
 # the entire point: it fires the @camera_registry.register('fx2') and
-# @led_registry.register('fx2') decorators inside the module. Nothing
-# in this file references fx2driver names directly; the registry
+# @led_registry.register('fx2') decorators inside the module. The registry
 # instantiates FX2Camera + FX2LEDController via 'auto' fallthrough when
-# Pylon/IDS aren't found. Wrapped in try/except so dev machines without
-# pyusb / libusb1 don't crash LVP at startup (matches the IDS pattern below).
+# Pylon/IDS aren't found; this file reads the module itself only for the
+# gate's banner lines and the real scope's release of the connection.
+# Wrapped in try/except so dev machines without pyusb / libusb1 don't
+# crash LVP at startup (matches the IDS pattern below).
 # An import failure is a (level, line) list for the environment banner
 # (driver_availability_lines), decided here, where nothing has started
 # logging; the FX2 gate is read when the banner is written, since it is
@@ -2928,8 +2929,30 @@ class Lumascope:
                 # every driver for its Null variant, so no part of this
                 # scope still drives the microscope. A host recomposing
                 # after a failed teardown is not refused by this scope.
-                if self._instance_lock is not None:
-                    self._instance_lock.close()
+                self._give_back_the_hardware()
+
+    def _give_back_the_hardware(self) -> None:
+        """Give back what only a real scope holds, once its drivers are torn down.
+
+        The Classic's USB connection is the process's, made by the first real
+        bring-up that reached an FX2 driver and held with its outcome (a
+        failure, or no Classic found) until released: released here, so the
+        next real bring-up in the process makes its own attempt and no
+        program beside this one finds the Classic claimed. Then the
+        installation's instance lock, which lets that next bring-up start:
+        a process drives one real scope, so every later attempt comes after
+        this. A simulated scope holds neither: its FX2 is its own. A host
+        whose FX2 driver did not import made no connection to release.
+        """
+        if self._instance_lock is None:
+            return
+        try:
+            if _fx2driver is not None:
+                # Its steps are guarded and logged inside; the lock is given
+                # back whatever it raises.
+                _fx2driver.release_connection()
+        finally:
+            self._instance_lock.close()
 
     def _abandon_construction(self) -> None:
         """Undo a constructor that raised: stop what it started, close what it opened, give back the lock.
@@ -2978,8 +3001,7 @@ class Lumascope:
                         f'[SCOPE API ] {step.__qualname__} failed after the scope was not built'
                     )
         finally:
-            if self._instance_lock is not None:
-                self._instance_lock.close()
+            self._give_back_the_hardware()
 
     def _disconnect(self) -> None:
         """disconnect()'s teardown, run under its lock."""

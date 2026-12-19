@@ -26,10 +26,10 @@ def bus(monkeypatch):
     transport.find.return_value = None
     # A host that binds no driver to a device (macOS, Linux): the library is the lister.
     transport.bindings.return_value = None
-    fx2driver._FX2Connection._reset_for_test()
+    fx2driver._FX2Connection.release()
     monkeypatch.setattr(fx2driver, '_platform_transport', lambda: transport)
     yield transport
-    fx2driver._FX2Connection._reset_for_test()
+    fx2driver._FX2Connection.release()
 
 
 class _AbsentBoard:
