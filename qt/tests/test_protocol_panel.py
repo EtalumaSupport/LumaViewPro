@@ -28,7 +28,9 @@ def _drive(installation) -> dict:
 
 
 def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
-    """Add is refused with no channel acquiring and adds with BF; a refused duration and z-stack step are
+    """Add is refused with no channel acquiring and adds with BF; a row click goes to its step; Change takes the
+    live Z; Autofocus All Steps writes each step's focus, shown in the table; Apply Tiling tiles the untiled
+    steps; a labware pick is the scope's plate and the protocol's; a refused duration and z-stack step are
     reported and the boxes show what is stored; Save writes the file and remembers it; Run One Scan saves a
     frame per step, holds them on the live view and shows its outcome, and counts its own files still being written after it; Apply Z-Stacking stacks each step;
     Run Full Protocol says Abort while it runs, counts its scans down under it, and its Stop aborts it; Load and New replace the protocol;
@@ -135,6 +137,13 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         # a labelled step shows its label.
         box, hint, name = report['name_box_on_auto']
         assert box == '' and name != '' and hint == name
+        # A click on a row goes to its step.
+        assert report['row_click'] == [1, '2']
+        # Change takes the Z the stage was moved to, and the table shows it.
+        change = report['change']
+        assert change['live'] == pytest.approx(change['before'] + 30.0, abs=0.5)
+        assert change['after'] == pytest.approx(change['live'], abs=0.5)
+        assert float(change['table']) == pytest.approx(change['after'], abs=0.05)
         assert report['label_after_rename'] == 'first_well'
         assert report['name_box_after_rename'] == 'first_well'
 
@@ -174,6 +183,16 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['draining_text'].startswith('Writing Files... (')
         assert report['stalled_text'] == 'File writer stalled'
         assert report['drained_text'] == 'Run One Scan'
+        # Autofocus All Steps: each step's Z is the focus found, near the sample's
+        # plane and away from where it was, and the table shows the Z written.
+        autofocus = report['autofocus_all']
+        assert autofocus['went_live']
+        assert autofocus['status'] == 'completed' and autofocus['focus_written'] is True
+        assert autofocus['outcomes'] == []
+        for before, after in zip(autofocus['before'], autofocus['after'], strict=True):
+            assert after != before, autofocus
+            assert abs(after - autofocus['focal_z']) < abs(before - autofocus['focal_z']), autofocus
+        assert [float(z) for z in autofocus['table']] == pytest.approx(autofocus['after'], abs=0.05)
         assert report['held_frames'] and all(
             held['channel'] == 'BF' for held in report['held_frames']
         )
@@ -245,10 +264,18 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
             'apply_enabled': False,
         }
         assert report['new_after_mixed'] == {'outcomes': [], 'tiling': '1x1'}
+        # Apply with the grid picked tiles the Mixed protocol's one untiled step; the tiled keep theirs.
+        applied = report['apply_tiling']
+        rows, columns = (int(n) for n in applied['grid'].split('x'))
+        assert applied['after'] == applied['before'] - 1 + rows * columns
+        assert applied['table_rows'] == applied['after']
+        assert applied['tiling'] == applied['grid']
 
         # The arrows stop at the list's ends; New on the Blank plate builds no step and is
         # refused nothing; a step typed then gets the Session's answer, not silence.
         assert report['arrows_on_last'] == [True, False]
+        # The labware picked is the scope's plate and the protocol's, and the picker shows it.
+        assert report['labware_chosen'] == {'protocol': 'Blank', 'scope': 'Blank', 'shown': 'Blank'}
         assert report['new_on_blank'] == {'steps': 0, 'outcomes': []}
         assert report['typed_on_empty'] == ['No Such Step']
 

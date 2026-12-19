@@ -23,6 +23,13 @@ from qt.testing import Installation, enter, isolated_session
 INSTALLATION = Installation(pathlib.Path(sys.argv[1]))
 SHOTS = pathlib.Path(sys.argv[2])
 
+# The steps table's Z (um) column.
+Z_COLUMN = 6
+# How far Z is moved by hand before Change.
+CHANGE_DZ_UM = 30.0
+# Where the simulated sample is in focus, above the first step, inside every step's sweep.
+FOCAL_DZ_UM = 25.0
+
 
 class RecordingLiveView:
     """What the panel hands the live view, recorded."""
@@ -243,6 +250,47 @@ def main() -> None:
             'records': [r for r in recorded[records_before:] if r[1].startswith('STEP_NUMBER')],
         }
 
+        # A click on the table's second row goes to that step: the pointer and the box follow.
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        def click_row(row: int) -> None:
+            view = panel.steps_view
+            QTest.mouseClick(
+                view.viewport(),
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+                view.visualRect(panel.steps_model.index(row, 0)).center(),
+            )
+
+        click_row(1)
+        pump_until(lambda: settled() and panel.curr_step == 1, 30)
+        pump_until(stage_still, 30)
+        report['row_click'] = [panel.curr_step, panel.step_number.text()]
+
+        # Change on that step, Z moved by hand first: the step takes the live Z,
+        # and the table shows it.
+        def z_of(step: int) -> float:
+            return panel.protocol.step_records[step].z_um
+
+        changed_from = z_of(1)
+        moving = session.scope.motion.start_move_z_by(CHANGE_DZ_UM)
+        pump_until(moving.done, 30)
+        moving.result()
+        live_z = session.scope.motion.axis_positions['Z'].position_um
+        panel.change_button.click()
+        pump_until(lambda: settled() and abs(z_of(1) - live_z) < 0.5, 20)
+        report['change'] = {
+            'before': changed_from,
+            'live': live_z,
+            'after': z_of(1),
+            'table': panel.steps_model.index(1, Z_COLUMN).data(),
+        }
+        # Back to the first step by its row, for the rename below.
+        click_row(0)
+        pump_until(lambda: settled() and panel.curr_step == 0, 30)
+        pump_until(stage_still, 30)
+
         # A rename, then the schedule: a short period and a refused duration.
         type_into(panel.step_name, 'first_well')
         pump_until(settled, 10)
@@ -360,6 +408,36 @@ def main() -> None:
             protocol_image_writer.save_image = real_save
         pump_until(lambda: panel.runs._buttons['scan'].text() == 'Run One Scan', 60)
         report['drained_text'] = panel.runs._buttons['scan'].text()
+
+        # Autofocus All Steps with the simulated sample's plane above the first
+        # step: each step takes the focus found as its Z, and the table shows it.
+        camera = session.scope._camera_driver
+        focal_z = z_of(0) + FOCAL_DZ_UM
+        camera.set_test_pattern(True, 'focus_target')
+        camera.set_focal_z(focal_z)
+        zs_before = [record.z_um for record in panel.protocol.step_records]
+        outcomes_before = len(report['outcomes'])
+        autofocus_button = panel.runs._buttons['autofocus_scan']
+        panel.runs.press('autofocus_scan')
+        went_live = pump_until(lambda: autofocus_button.text() != 'Autofocus All Steps', 30)
+        pump_until(lambda: autofocus_button.text() == 'Autofocus All Steps', 180)
+        # The table is redrawn from the run's end, posted to the UI thread.
+        pump_until(lambda: False, 0.5)
+        autofocused = panel.runs._started['autofocus_scan'].result()
+        report['autofocus_all'] = {
+            'went_live': went_live,
+            'status': str(autofocused.status),
+            'focus_written': autofocused.focus_written,
+            'focal_z': focal_z,
+            'before': zs_before,
+            'after': [record.z_um for record in panel.protocol.step_records],
+            'table': [
+                panel.steps_model.index(row, Z_COLUMN).data()
+                for row in range(panel.steps_model.rowCount())
+            ],
+            'outcomes': [o['title'] for o in report['outcomes'][outcomes_before:]],
+        }
+        camera.set_test_pattern(False)
 
         # The stored z-stack (Objective Control's), then Apply Z-Stacking: each step becomes a stack of 3.
         session.set_setting('zstack.step_size_um', 10.0)
@@ -526,6 +604,25 @@ def main() -> None:
             'tiling': panel.protocol.tiling,
         }
 
+        # The Mixed protocol again, its grid picked and Apply pressed: its one
+        # untiled step becomes the grid's tiles; the tiled steps keep theirs.
+        panel.load(str(mixed_path), navigate=False)
+        pump_until(settled, 30)
+        steps_before = panel.protocol.num_steps
+        picked = panel.tiling.findText(grid)
+        panel.tiling.setCurrentIndex(picked)
+        panel.tiling.activated.emit(picked)
+        panel.apply_tiling_button.click()
+        pump_until(lambda: settled() and panel.protocol.num_steps != steps_before, 60)
+        pump_until(stage_still, 60)
+        report['apply_tiling'] = {
+            'grid': grid,
+            'before': steps_before,
+            'after': panel.protocol.num_steps,
+            'table_rows': panel.steps_model.rowCount(),
+            'tiling': panel.protocol.tiling,
+        }
+
         # The arrows stop at the list's ends: on the last step Next is greyed, Prev live.
         last = panel.protocol.num_steps - 1
         panel.go_to_step(last)
@@ -537,6 +634,11 @@ def main() -> None:
         blank = panel.labware.findText('Blank')
         panel.labware.activated.emit(blank)
         pump_until(lambda: settled() and panel.protocol.labware_id == 'Blank', 30)
+        report['labware_chosen'] = {
+            'protocol': panel.protocol.labware_id,
+            'scope': session.labware_id,
+            'shown': panel.labware.currentText(),
+        }
         outcomes_before = len(report['outcomes'])
         # New asks first when the protocol shown has unsaved changes; its work is let go.
         answer_new("Don't Save")
