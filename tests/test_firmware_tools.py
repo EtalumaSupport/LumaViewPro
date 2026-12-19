@@ -2,6 +2,7 @@
 """The firmware tool's bring-up refuses what it cannot finish before it
 touches a board (`tools.firmware_tools.bring_up`), its INI push keeps a
 backup of what it overwrites (`tools.firmware_tools.cmd_push_ini`), and
+it refuses a board whose firmware reads no INI file, and
 its ``info`` and ``homing-test`` reach the board through the scope a
 Session brings up, whichever firmware the board runs."""
 
@@ -18,6 +19,7 @@ from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID
 from _lumascope.drivers.firmware_packages import MOTOR_BUILD, read_package
 from _lumascope.modules.scope_session import ScopeSession
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
+from tests.board_file_ports.stub_builds import stub_package
 from tests.settings_fixtures import complete_settings, installation_of_its_own
 from tools import firmware_tools
 
@@ -99,6 +101,60 @@ def test_an_ini_push_backs_up_the_file_it_replaces(listed_motor_board, tmp_path)
     assert (listed_motor_board / 'xymotorconfig.ini').read_bytes() == (
         firmware_tools._LVP_ROOT / 'data' / 'firmware' / 'xymotorconfig.ini'
     ).read_bytes()
+
+
+def _held(folder) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in sorted(folder.iterdir()) if path.is_file()}
+
+
+@pytest.mark.firmware_tier
+def test_an_ini_push_to_a_5_0_board_is_refused_with_nothing_written(
+    listed_motor_board, tmp_path, capsys
+):
+    (listed_motor_board / 'main.py').unlink()
+    for name, data in stub_package('motor').files.items():
+        (listed_motor_board / name).write_bytes(data)
+    held = _held(listed_motor_board)
+
+    with pytest.raises(SystemExit) as ended:
+        _push_ini(tmp_path)
+
+    assert ended.value.code == 1
+    assert 'runs the 5.0 firmware, which reads no INI file' in capsys.readouterr().out
+    assert _held(listed_motor_board) == held
+    assert _held(tmp_path / 'b' / 'files') == held
+
+
+# A field motor firmware that answers INFO at its first starts and is
+# silent from its third: a board the backup's session found answering,
+# still starting when the push's session opens.
+SILENT_FROM_ITS_THIRD_START = b"""import sys
+try:
+    with open('starts') as f:
+        starts = int(f.read())
+except OSError:
+    starts = 0
+with open('starts', 'w') as f:
+    f.write(str(starts + 1))
+while True:
+    if sys.stdin.readline().strip() == 'INFO' and starts < 2:
+        print('Etaluma Motor Controller')
+        print('Firmware: 2024-02-01')
+"""
+
+
+@pytest.mark.firmware_tier
+def test_an_ini_push_to_a_board_whose_firmware_did_not_answer_is_refused(
+    listed_motor_board, tmp_path, capsys
+):
+    (listed_motor_board / 'main.py').write_bytes(SILENT_FROM_ITS_THIRD_START)
+
+    with pytest.raises(SystemExit) as ended:
+        _push_ini(tmp_path)
+
+    assert ended.value.code == 1
+    assert 'No firmware answered on the board' in capsys.readouterr().out
+    assert not (listed_motor_board / 'xymotorconfig.ini').exists()
 
 
 def test_an_ini_push_dry_run_says_what_it_would_write_and_lists_no_port(

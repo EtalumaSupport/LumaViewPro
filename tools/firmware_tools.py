@@ -43,7 +43,7 @@ _LVP_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_LVP_ROOT / 'src'))
 
 from _lumascope.drivers import bootloader
-from _lumascope.drivers.board_files import BoardFiles
+from _lumascope.drivers.board_files import BoardFiles, firmware_stated, stated_by_a_5_0_board
 from _lumascope.drivers.exceptions import (
     BoardBootloaderError,
     FirmwareUpdateFailedError,
@@ -331,13 +331,35 @@ def cmd_bring_up(args):
 # ---------------------------------------------------------------------------
 
 
+def _exit_unless_it_reads_inis(opened: tuple[str, ...]) -> None:
+    """Exits 1, nothing written, unless the board's firmware answered and
+    is one that reads INI files: the field and 3.0 firmwares do. The 5.0
+    firmware reads none, its unit's settings being its motorconfig2.json;
+    a board whose firmware did not answer (a 5.0 board still starting is
+    silent) cannot be told."""
+    if stated_by_a_5_0_board(opened) is not None:
+        print(
+            'ERROR: The board runs the 5.0 firmware, which reads no INI file; its '
+            "unit's settings are its motorconfig2.json, written by bring-up. Nothing was written."
+        )
+        sys.exit(1)
+    if firmware_stated(opened) is None:
+        print(
+            'ERROR: No firmware answered on the board, so whether it reads INI files cannot '
+            'be told. Wait for it to start, then run again. Nothing was written.'
+        )
+        sys.exit(1)
+
+
 def cmd_push_ini(args):
     """Push latest INI files from data/firmware/ to motor board, backing the
     board up first; with ``--dry-run``, say what would be written and open
     no port.
 
     Exits 1, saying what failed, when the session or a write fails; a file
-    the board's hash does not confirm is a failed write."""
+    the board's hash does not confirm is a failed write. Exits 1 before the
+    first write, the backup kept, on a board whose firmware reads no INI
+    file or did not answer."""
     ini_dir = _LVP_ROOT / 'data' / 'firmware'
     ini_files = ['xymotorconfig.ini', 'ztmotorconfig.ini', 'ztmotorconfig2.ini']
 
@@ -362,6 +384,7 @@ def cmd_push_ini(args):
     try:
         print('Opening a file session...')
         with BoardFiles(PYSERIAL, port, '[INI Push]') as files:
+            _exit_unless_it_reads_inis(files.opened)
             for name in ini_files:
                 data = (ini_dir / name).read_bytes()
                 print(f'Writing {name} ({len(data)} bytes)...')
