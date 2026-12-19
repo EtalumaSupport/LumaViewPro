@@ -33,6 +33,7 @@ from collections.abc import Callable
 from _lumascope.lvp_logger import logger
 import _lumascope.modules.config_helpers as config_helpers
 from _lumascope.modules import wall_time
+from _lumascope.modules.api_surface import host_wiring
 from _lumascope.modules.ui_queue import schedule_ui, ui_thread
 from _lumascope.modules.scheduler import Scheduler
 
@@ -81,6 +82,7 @@ _EXECUTOR_BACKLOG_WARN_TOTAL = 10
 _SCOPE_DISPLAY_PRUNE_THRESHOLD = 20
 
 
+@host_wiring('stopped_within')
 class MetricsLogger:
     """Owns the periodic runtime-health logging surface for LVP."""
 

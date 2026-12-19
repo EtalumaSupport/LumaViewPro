@@ -41,6 +41,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtWidgets import QApplication, QLineEdit
@@ -48,6 +49,9 @@ from PySide6.QtWidgets import QApplication, QLineEdit
 from _lumascope.modules import wall_time
 from _lumascope.modules.scheduler import TickCallback
 from _lumascope.modules.ui_queue import UiDispatcher
+
+if TYPE_CHECKING:
+    from _lumascope.modules.scope_session import ScopeSession
 
 logger = logging.getLogger('LVP.qt.dispatch')
 
@@ -312,14 +316,14 @@ class UiHoldWatch(QObject):
 
     def __init__(self) -> None:
         super().__init__()
-        self._session = None
+        self._session: ScopeSession | None = None
         self._last = time.monotonic()
         self._timer = QTimer(self)
         self._timer.setInterval(int(UI_HOLD_TICK_S * 1000))
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
-    def set_session(self, session) -> None:
+    def set_session(self, session: ScopeSession | None) -> None:
         """Take the session's heartbeat into account from now; None before it exists."""
         self._session = session
 

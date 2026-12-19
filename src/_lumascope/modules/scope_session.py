@@ -913,6 +913,7 @@ class _BroughtUpFrom(typing.NamedTuple):
     'as_a_guarded_write',
     'status_at_edge',
     'attach_metrics_display',
+    'metrics_logger',
 )
 class ScopeSession:
     """One microscope session: ``create`` brings the scope up, ``shutdown`` ends it.
