@@ -461,6 +461,11 @@ class RunPlan:
     # at prepare (video_cadence.video_sizing_fps); None only when the run has
     # no video step to size.
     video_sizing_fps: float | None
+    # Whether a step of the run records video, read once at prepare: every
+    # check of the run's free space then asks for the frames' reserve
+    # (common_utils.recording_write_mb), the scan's as the start's, so a scan
+    # its own check admits is not stopped by its video step's.
+    has_video: bool
     # What one saved frame of the run takes on disk, read once at prepare
     # from the camera and the image mode, so every disk check of the run
     # sizes with the same facts; None only when the run saves no images.
@@ -1900,6 +1905,7 @@ class SequencedCaptureRunner:
             timestamp_overlay=timestamp_overlay,
             video_max_fps=video_max_fps,
             video_sizing_fps=video_fps,
+            has_video=has_video,
             frame_sizing=frame_sizing,
             auto_gain=auto_gain,
             composite_thresholds_percent=composite_thresholds_percent,
@@ -2115,6 +2121,7 @@ class SequencedCaptureRunner:
             self._timestamp_overlay = plan.timestamp_overlay
             self._video_max_fps = plan.video_max_fps
             self._video_sizing_fps = plan.video_sizing_fps
+            self._has_video = plan.has_video
             self._frame_sizing = plan.frame_sizing
             self._auto_gain = plan.auto_gain
             self._engineering_mode = plan.engineering_mode

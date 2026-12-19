@@ -16,7 +16,7 @@ from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.lib.stage_interlock import STOPPED_MID_MOVE
 from _lumascope.lvp_logger import logger
 
-from _lumascope.modules.common_utils import room_to_write
+from _lumascope.modules.common_utils import recording_write_mb, room_to_write
 from _lumascope.modules.lumascope_api.illumination import LedTransition, LedTransitionCtx
 from _lumascope.modules.notification_center import cause_in_words
 from _lumascope.modules.protocol_state_machine import ProtocolState
@@ -269,7 +269,9 @@ class ProtocolRunLoop:
                 # run that saves no images is not sized. The estimate is
                 # outside the judge: prepare() sized the run, so a failure of
                 # it is LumaViewPro's own and ends the run where it happens
-                # instead of switching the disk guard off.
+                # instead of switching the disk guard off. A scan that records
+                # asks for its frames' reserve, as prepare() and its video
+                # steps' own checks do.
                 no_room = None
                 if p._parent_dir is not None and p._frame_sizing is not None:
                     if scan_mb is None:
@@ -279,6 +281,8 @@ class ProtocolRunLoop:
                             recording_format=p._recording_format,
                             video_fps=p._video_sizing_fps,
                         )
+                        if p._has_video:
+                            scan_mb = recording_write_mb(scan_mb)
                     no_room = room_to_write(
                         p._parent_dir, f'a scan of {num_steps:,} steps', scan_mb
                     )
