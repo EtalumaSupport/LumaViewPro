@@ -128,6 +128,9 @@ def test_a_still_with_no_objective_confirmed_is_shown_once(gui_ctx, centre_posts
 
     CompositeCapture.live_capture(object())
     assert settled.wait(_WAIT_S), 'the still never settled'
+    # The press's report is the still's next done-callback, handed by its
+    # settling thread after this one: wait for it, then for every one handed with it.
+    assert centre_posts.wait_for(lambda n: n.category == 'UI:LIVE_CAPTURE', _WAIT_S)
     _after_the_callbacks_handed_so_far()
 
     shown = [(n.category, n.reason) for n in centre_posts if n.shown]

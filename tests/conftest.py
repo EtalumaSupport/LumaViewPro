@@ -826,6 +826,23 @@ class CentrePosts(list):
     def __init__(self):
         super().__init__()
         self.threads = []
+        self._posted = threading.Condition()
+
+    def heard(self, notification):
+        with self._posted:
+            self.threads.append(threading.current_thread().name)
+            self.append(notification)
+            self._posted.notify_all()
+
+    def wait_for(self, heard, timeout: float) -> bool:
+        """Whether a post ``heard(post)`` is true of arrives within ``timeout`` seconds.
+
+        What waits for an outcome a done-callback reports: the operation's
+        ``result()`` returns before its settling thread hands its callbacks, so
+        a waiter on the operation can look before the report is posted.
+        """
+        with self._posted:
+            return self._posted.wait_for(lambda: any(heard(post) for post in self), timeout)
 
     def clear(self):
         super().clear()
@@ -847,14 +864,9 @@ def centre_posts():
     from _lumascope.modules.notification_center import Severity, notifications
 
     posts = CentrePosts()
-
-    def heard(notification):
-        posts.threads.append(threading.current_thread().name)
-        posts.append(notification)
-
-    notifications.add_listener(heard, min_severity=Severity.DEBUG)
+    notifications.add_listener(posts.heard, min_severity=Severity.DEBUG)
     yield posts
-    notifications.remove_listener(heard)
+    notifications.remove_listener(posts.heard)
 
 
 @pytest.fixture
