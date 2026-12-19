@@ -12,10 +12,12 @@ three ways:
 - A board no session enters, or one that lists no port, is put there by a
   person: TP_BOOT shorted to ground while the board is powered.
 
-A ``.uf2`` goes on by a copy to the drive, and the copy is judged by what
-comes back: an erase image's ending is the drive again, a MicroPython
-image's the board's port. Each failure raises `BoardBootloaderError` with
-its reason.
+A ``.uf2`` is judged from the file before any board is touched
+(`judge_image`): a UF2, for the RP2040, and the MicroPython the caller
+needs or, for an erase image, none. It goes on by a copy to the drive, and
+the copy is judged by what comes back: an erase image's ending is the
+drive again, a MicroPython image's the board's port. Each failure raises
+`BoardBootloaderError` with its reason.
 
 Two drives cannot be told apart by a copy, so a second is refused, never
 guessed at; so is a second board of one kind.
@@ -23,9 +25,12 @@ guessed at; so is a second board of one kind.
 
 import logging
 import pathlib
+import re
 import shutil
+import struct
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import psutil
 
@@ -78,6 +83,98 @@ TP_BOOT_WORDS = (
 )
 
 _BOOTLOADER_CODE = 'import machine\nmachine.bootloader()'
+
+# A UF2 block (microsoft/uf2, README, "File format"): 512 bytes, opened by
+# two magic words and closed by a third, its payload at most 476 bytes; with
+# flag 0x2000 its file-size word is the family id of the chip it is for.
+_UF2_BLOCK = 512
+_UF2_HEADER = struct.Struct('<8I')
+_UF2_MAGIC = (0x0A324655, 0x9E5D5157)
+_UF2_MAGIC_END = 0x0AB16F30
+_UF2_PAYLOAD_MAX = 476
+_UF2_FAMILY_PRESENT = 0x2000
+
+# The RP2040's family id (raspberrypi/picotool, ``RP2040_FAMILY_ID``). An
+# erase image holds ABSOLUTE blocks beside its RP2040 ones; a Pico 2 image
+# holds no RP2040 block.
+RP2040_FAMILY = 0xE48BFF56
+
+# MicroPython's banner, compiled into every runtime as one string,
+# ``MicroPython <tag> on <date>``: the tag whole, a build's suffix with it
+# (the field runtimes state ``v1.19.1-628-gecd4d5439-dirty``).
+_MICROPYTHON_STATED = re.compile(rb'MicroPython (v\S+) on ')
+
+
+@dataclass(frozen=True)
+class JudgedImage:
+    """A ``.uf2`` `judge_image` read and passed: the only form a copy takes.
+
+    Attributes:
+        path: The file.
+        micropython: The MicroPython tag it states (``'v1.29.0'``); None
+            for an image that states none, an erase image.
+    """
+
+    path: pathlib.Path
+    micropython: str | None
+
+
+def judge_image(path: pathlib.Path, *, runtime: str | None = None) -> JudgedImage:
+    """The image at ``path``, read whole and judged before any board is touched.
+
+    Args:
+        path: The ``.uf2``.
+        runtime: The MicroPython tag the image must state, a build's
+            (``FirmwarePackage.micropython``); None for an erase image,
+            which must state none.
+
+    Raises:
+        OSError: the file cannot be read, or is not there.
+        BoardBootloaderError: ``not_a_uf2``, a block that is not a UF2
+            block; ``image_for_another_chip``, no block for the RP2040;
+            with ``runtime``, ``runtime_not_the_builds``, the image states
+            another MicroPython or none; without it, ``not_an_erase_image``,
+            the image states a MicroPython.
+    """
+    data = path.read_bytes()
+    if not data or len(data) % _UF2_BLOCK:
+        raise BoardBootloaderError('not_a_uf2', f'{path.name}: {len(data)} bytes')
+    families = set()
+    payloads = {}
+    for start in range(0, len(data), _UF2_BLOCK):
+        block = data[start : start + _UF2_BLOCK]
+        magic0, magic1, flags, address, size, _, _, family = _UF2_HEADER.unpack_from(block)
+        whole = (
+            (magic0, magic1) == _UF2_MAGIC
+            and struct.unpack_from('<I', block, _UF2_BLOCK - 4)[0] == _UF2_MAGIC_END
+            and size <= _UF2_PAYLOAD_MAX
+        )
+        if not whole:
+            raise BoardBootloaderError(
+                'not_a_uf2', f'{path.name}: block {start // _UF2_BLOCK} is not a UF2 block'
+            )
+        if flags & _UF2_FAMILY_PRESENT:
+            families.add(family)
+        payloads[address] = block[_UF2_HEADER.size : _UF2_HEADER.size + size]
+    if RP2040_FAMILY not in families:
+        raise BoardBootloaderError('image_for_another_chip', path.name)
+    # The payloads in flash order, so a banner across two blocks reads whole.
+    flash = b''.join(payloads[address] for address in sorted(payloads))
+    stated = ', '.join(
+        sorted({tag.decode('ascii', 'replace') for tag in _MICROPYTHON_STATED.findall(flash)})
+    )
+    micropython = stated or None
+    if runtime is not None and micropython != runtime:
+        raise BoardBootloaderError(
+            'runtime_not_the_builds',
+            f'{path.name} states {f"MicroPython {micropython}" if micropython else "no MicroPython"}; '
+            f'the build needs MicroPython {runtime}',
+        )
+    if runtime is None and micropython is not None:
+        raise BoardBootloaderError(
+            'not_an_erase_image', f'{path.name} states MicroPython {micropython}'
+        )
+    return JudgedImage(path, micropython)
 
 
 def bootloader_drives() -> list[pathlib.Path]:
@@ -174,13 +271,14 @@ def _by_hand(told: Callable[[str], None]) -> pathlib.Path:
     return _wait_for_a_drive(BY_HAND_S)
 
 
-def copy_erase_image(uf2: pathlib.Path, drive: pathlib.Path) -> pathlib.Path:
+def copy_erase_image(image: JudgedImage, drive: pathlib.Path) -> pathlib.Path:
     """Copy an erase image to ``drive``; the drive it comes back as, its
     flash erased.
 
     Raises:
         BoardBootloaderError: ``uf2_not_taken`` or ``drive_did_not_return``.
     """
+    uf2 = image.path
     _copy(uf2, drive)
     deadline = time.monotonic() + RETURN_S
     while (back := _one_drive()) is None:
@@ -192,13 +290,14 @@ def copy_erase_image(uf2: pathlib.Path, drive: pathlib.Path) -> pathlib.Path:
     return back
 
 
-def copy_runtime(uf2: pathlib.Path, drive: pathlib.Path, backend: SerialBackend) -> str:
+def copy_runtime(image: JudgedImage, drive: pathlib.Path, backend: SerialBackend) -> str:
     """Copy a MicroPython image to ``drive``; the port the board then lists.
 
     Raises:
         BoardBootloaderError: ``uf2_not_taken``, ``two_boards`` or
             ``board_did_not_return``.
     """
+    uf2 = image.path
     _copy(uf2, drive)
     deadline = time.monotonic() + RETURN_S
     while (port := board_port(backend, 'motor')) is None:

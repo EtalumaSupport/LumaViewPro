@@ -18608,6 +18608,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-hyperstacks_saved"></a>`hyperstacks_saved` | notice | -- | reported, never an answer | Hyperstacks Saved | none | -- |
 | <a id="reason-hyperstacks_saving"></a>`hyperstacks_saving` | notice | -- | reported, never an answer | Saving Hyperstacks | none | -- |
 | <a id="reason-idempotency_key_reused"></a>`idempotency_key_reused` | refusal | request | REST 422, the server | Idempotency Key Reused | -- | -- |
+| <a id="reason-image_for_another_chip"></a>`image_for_another_chip` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-image_save_failed"></a>`image_save_failed` | fault | -- | REST 500 | Image Save Failed | -- | [`ImageSaveError`](#ImageSaveError) |
 | <a id="reason-image_unreadable"></a>`image_unreadable` | refusal | request | REST 422 | Image Not Readable | -- | [`InputFramesUnusableError`](#InputFramesUnusableError), [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-images_not_one_shape"></a>`images_not_one_shape` | refusal | request | REST 422 | Images Not One Shape | -- | [`InputFramesUnusableError`](#InputFramesUnusableError) |
@@ -18690,7 +18691,9 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-not_a_folder"></a>`not_a_folder` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-not_a_number"></a>`not_a_number` | refusal | request | REST 422 | Not a Number | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-not_a_setting"></a>`not_a_setting` | refusal | request | REST 422 | Not a Setting | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-not_a_uf2"></a>`not_a_uf2` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-not_allowed_on_this_server"></a>`not_allowed_on_this_server` | refusal | request | REST 403, the server | Not Allowed on This Server | -- | -- |
+| <a id="reason-not_an_erase_image"></a>`not_an_erase_image` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-not_an_installation"></a>`not_an_installation` | refusal | request | REST 422 | Not an Installation | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-not_connected"></a>`not_connected` | refusal | restart | REST 503 | Not Connected | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-not_detected"></a>`not_detected` | fault | -- | reported, never an answer | Not Found | -- | -- |
@@ -18774,6 +18777,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-run_writes_ended"></a>`run_writes_ended` | refusal | state | reported, never an answer | Not Saved | -- | -- |
 | <a id="reason-runtime_differs"></a>`runtime_differs` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-runtime_not_supported"></a>`runtime_not_supported` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
+| <a id="reason-runtime_not_the_builds"></a>`runtime_not_the_builds` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-safety_off_failed"></a>`safety_off_failed` | fault | -- | reported, never an answer | LED Safety Off Not Confirmed | -- | -- |
 | <a id="reason-schedule_not_runnable"></a>`schedule_not_runnable` | refusal | request | REST 422 | Protocol Refused | -- | [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError) |
 | <a id="reason-scope_composed"></a>`scope_composed` | refusal | request | REST 422 | Already Started | -- | [`AlreadyStartedError`](#AlreadyStartedError) |

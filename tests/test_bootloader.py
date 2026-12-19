@@ -22,6 +22,7 @@ from _lumascope.drivers.exceptions import BoardBootloaderError
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID, PYSERIAL
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.protocol_scripted import ScriptedBoard
+from tests.uf2_images import RP2350, erase_image, runtime_banner, runtime_image, uf2
 
 _Partition = namedtuple('_Partition', 'device mountpoint fstype opts')
 
@@ -264,18 +265,64 @@ def test_with_no_board_listed_the_hand_route_waits_and_then_fails(mounts, tmp_pa
 # ---------------------------------------------------------------------------
 
 
-def _image(tmp_path):
-    uf2 = tmp_path / 'image.uf2'
-    uf2.write_bytes(b'UF2\n' * 64)
-    return uf2
+def _image(tmp_path, runtime=None):
+    """A judged image: a runtime stating ``runtime``, else an erase image."""
+    if runtime is None:
+        return bootloader.judge_image(erase_image(tmp_path / 'image.uf2'))
+    return bootloader.judge_image(runtime_image(tmp_path / 'image.uf2', runtime), runtime=runtime)
+
+
+def test_an_image_is_judged_from_the_file_alone(tmp_path):
+    """A UF2's blocks, its chip and the MicroPython it states are read from
+    the file, each case answered by its reason or the tag it states."""
+    field = 'v1.19.1-628-gecd4d5439-dirty'
+    whole = uf2(tmp_path / 'whole.uf2', text=runtime_banner('v1.29.0'))
+    cut = tmp_path / 'cut.uf2'
+    cut.write_bytes(whole.read_bytes()[:-100])
+    unmarked = tmp_path / 'unmarked.uf2'
+    unmarked.write_bytes(b'\0' * 512)
+    cases = {
+        # A banner split across two blocks reads whole.
+        'runtime': (whole, 'v1.29.0', 'v1.29.0'),
+        'the field runtime': (
+            runtime_image(tmp_path / 'f.uf2', field),
+            'v1.29.0',
+            'runtime_not_the_builds',
+        ),
+        'the erase image': (erase_image(tmp_path / 'e.uf2'), None, None),
+        'the erase image as a runtime': (
+            erase_image(tmp_path / 'e2.uf2'),
+            'v1.29.0',
+            'runtime_not_the_builds',
+        ),
+        'a runtime as the erase image': (
+            runtime_image(tmp_path / 'r.uf2', 'v1.29.0'),
+            None,
+            'not_an_erase_image',
+        ),
+        'a Pico 2 runtime': (
+            uf2(tmp_path / 'p2.uf2', (RP2350,), runtime_banner('v1.29.0')),
+            'v1.29.0',
+            'image_for_another_chip',
+        ),
+        'a cut file': (cut, 'v1.29.0', 'not_a_uf2'),
+        'a block with no magic': (unmarked, 'v1.29.0', 'not_a_uf2'),
+    }
+    answered = {}
+    for case, (path, runtime, _) in cases.items():
+        try:
+            answered[case] = bootloader.judge_image(path, runtime=runtime).micropython
+        except BoardBootloaderError as e:
+            answered[case] = e.reason
+    assert answered == {case: expected for case, (_, _, expected) in cases.items()}
 
 
 def test_a_runtime_copied_ends_with_the_boards_port(mounts, file_ports, tmp_path):
     """The bootrom leaves as it takes the image, and the board lists its
     port once MicroPython runs."""
     drive = _drive(tmp_path / 'A')
-    uf2 = _image(tmp_path)
-    taken = drive / uf2.name
+    uf2 = _image(tmp_path, 'v1.29.0')
+    taken = drive / uf2.path.name
     mounts.append(lambda: None if taken.exists() else drive)
     backend = _Listed()
     real_comports = backend.comports
@@ -290,12 +337,12 @@ def test_a_drive_leaving_is_its_mount_leaving_with_no_file_on_it_read(mounts, tm
     can still be listed while its files fail to read: the wait for it to
     leave watches the mount alone. The info file here refuses every read."""
     drive = _drive(tmp_path / 'A')
-    uf2 = _image(tmp_path)
+    uf2 = _image(tmp_path, 'v1.29.0')
     polls = []
 
     def listed_for_one_more_poll():
         polls.append(None)
-        if not (drive / uf2.name).exists():
+        if not (drive / uf2.path.name).exists():
             return drive
         return drive if len(polls) <= 2 else None
 
@@ -323,7 +370,7 @@ def test_an_image_the_drive_stays_after_is_not_taken(mounts, tmp_path):
 def test_an_erase_image_whose_drive_never_returns_fails_as_such(mounts, tmp_path):
     drive = _drive(tmp_path / 'A')
     uf2 = _image(tmp_path)
-    mounts.append(lambda: None if (drive / uf2.name).exists() else drive)
+    mounts.append(lambda: None if (drive / uf2.path.name).exists() else drive)
 
     with pytest.raises(BoardBootloaderError) as told:
         bootloader.copy_erase_image(uf2, drive)

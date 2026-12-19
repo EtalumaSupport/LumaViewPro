@@ -571,6 +571,21 @@ _BOOTLOADER_FAILED_WORDS: Mapping[str, str] = {
         'The board did not come back on its USB port after its MicroPython was copied to it '
         '({detail}). Power the board off and on, then try again.'
     ),
+    'not_a_uf2': (
+        'The file is not a UF2 firmware image ({detail}). Nothing on the board was changed.'
+    ),
+    'image_for_another_chip': (
+        'The image {detail} is not for the RP2040 the board carries. Nothing on the board was '
+        'changed.'
+    ),
+    'runtime_not_the_builds': (
+        'The image is not the MicroPython the build was made for: {detail}. Nothing on the '
+        'board was changed.'
+    ),
+    'not_an_erase_image': (
+        'The image is not an erase image: {detail}, and copied it would install that '
+        'MicroPython in place of erasing the board. Nothing on the board was changed.'
+    ),
 }
 
 
@@ -592,6 +607,14 @@ class BoardBootloaderError(Fault, Exception):
             did not come back in its bootloader.
         ``'board_did_not_return'`` -- a MicroPython image ended and the
             board's port did not come back.
+        ``'not_a_uf2'`` -- the image given is not a UF2 file; judged
+            before any board is touched.
+        ``'image_for_another_chip'`` -- the image holds no block for the
+            RP2040.
+        ``'runtime_not_the_builds'`` -- the MicroPython image states another
+            MicroPython than the build needs, or none.
+        ``'not_an_erase_image'`` -- the image given as an erase image
+            states a MicroPython.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_BOOTLOADER_FAILED_WORDS)

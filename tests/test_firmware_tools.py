@@ -1,6 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The firmware tool's bring-up refuses what it cannot finish before it
-touches a board (`tools.firmware_tools.bring_up`), its INI push keeps a
+"""The firmware tool's bring-up and erase refuse what they cannot finish,
+an image among it, before they touch a board (`tools.firmware_tools.bring_up`,
+`tools.firmware_tools.erase`), its INI push keeps a
 backup of what it overwrites (`tools.firmware_tools.cmd_push_ini`), and
 it refuses a board whose firmware reads no INI file, and
 its ``info`` and ``homing-test`` reach the board through the scope a
@@ -14,13 +15,14 @@ import pytest
 import serial.tools.list_ports as list_ports
 from serial.tools.list_ports_common import ListPortInfo
 
-from _lumascope.drivers.exceptions import FirmwareUpdateFailedError
+from _lumascope.drivers.exceptions import BoardBootloaderError, FirmwareUpdateFailedError
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID
 from _lumascope.drivers.firmware_packages import MOTOR_BUILD, read_package
 from _lumascope.modules.scope_session import ScopeSession
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.stub_builds import stub_package
 from tests.settings_fixtures import complete_settings, installation_of_its_own
+from tests.uf2_images import erase_image, runtime_image
 from tools import firmware_tools
 
 # A motor firmware enough for a file session's ends: it answers INFO.
@@ -61,6 +63,45 @@ def test_a_unit_folder_without_its_unit_file_is_refused_before_any_board_is_touc
         )
 
     assert told.value.reason == 'no_unit_file'
+    assert said == []
+    assert not (tmp_path / 'b').exists()
+
+
+def test_bring_up_given_the_erase_image_as_its_runtime_is_refused_before_any_board_is_touched(
+    tmp_path,
+):
+    (tmp_path / 'unit').mkdir()
+    (tmp_path / 'unit' / 'motorconfig2.json').write_text('{}')
+    said = []
+
+    with pytest.raises(BoardBootloaderError) as told:
+        firmware_tools.bring_up(
+            _Untouched(),
+            tmp_path / 'unit',
+            erase_image(tmp_path / 'flash_nuke.uf2'),
+            tmp_path / 'b',
+            said.append,
+        )
+
+    assert told.value.reason == 'runtime_not_the_builds'
+    assert said == []
+    assert not (tmp_path / 'b').exists()
+
+
+def test_erase_given_a_runtime_as_its_erase_image_is_refused_before_any_board_is_touched(
+    tmp_path,
+):
+    said = []
+
+    with pytest.raises(BoardBootloaderError) as told:
+        firmware_tools.erase(
+            _Untouched(),
+            runtime_image(tmp_path / 'runtime.uf2', read_package(MOTOR_BUILD).micropython),
+            tmp_path / 'b',
+            said.append,
+        )
+
+    assert told.value.reason == 'not_an_erase_image'
     assert said == []
     assert not (tmp_path / 'b').exists()
 

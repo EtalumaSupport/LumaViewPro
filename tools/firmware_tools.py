@@ -239,17 +239,21 @@ def erase(
         taken.
 
     Raises:
-        BoardBootloaderError: the bootloader step that failed, by its reason.
+        BoardBootloaderError: the erase image refused before anything is
+            touched (``judge_image``), or the bootloader step that failed,
+            by its reason.
         FirmwareUpdateFailedError: ``backup_failed``; nothing on the board
             changed.
         HardwareError: the board answered, and its answer was damaged.
+        OSError: the erase image cannot be read.
     """
+    image = bootloader.judge_image(erase_image)
     told(f'Backup folder: {backup_to}')
     done = _step(told, 'To the bootloader')
     drive, backed_up = bootloader.to_the_bootloader(backend, backup_to, told)
     done(f'in its bootloader at {drive}')
     done = _step(told, f'Erasing with {erase_image.name}')
-    drive = bootloader.copy_erase_image(erase_image, drive)
+    drive = bootloader.copy_erase_image(image, drive)
     done(f'erased, waiting in its bootloader at {drive}')
     return drive, backed_up
 
@@ -264,7 +268,8 @@ def bring_up(
     """The motor board from any state to the 5.0 build this LumaViewPro
     carries, holding the unit's ``motorconfig2.json``.
 
-    The unit's file is read before anything is touched; then the board is
+    The unit's file and the runtime image (the MicroPython the build needs,
+    for the RP2040) are read before anything is touched; then the board is
     backed up and sent to its bootloader, its MicroPython copied on, and
     the build installed with the unit's file. The board is not erased: its
     own files (`motorconfig.json`, the INIs, a calibration) stay on it, and
@@ -276,19 +281,23 @@ def bring_up(
     Raises:
         FirmwareUpdateFailedError: ``no_unit_file`` before anything is
             touched, or the install's step that failed.
-        BoardBootloaderError: the bootloader step that failed, by its reason.
+        BoardBootloaderError: the runtime image refused before anything is
+            touched (``judge_image``), or the bootloader step that failed,
+            by its reason.
         HardwareError: the board answered, and its answer was damaged.
-        OSError, ValueError: the build carried cannot be read.
+        OSError, ValueError: the build carried, or the runtime image,
+            cannot be read.
     """
     unit_file = read_unit_file(unit_folder)
     package = read_package(MOTOR_BUILD)
+    image = bootloader.judge_image(runtime, runtime=package.micropython)
     told(f'Unit file: {unit_folder / "motorconfig2.json"}; build {package.build}')
     told(f'Backup folder: {backup_to}')
     done = _step(told, 'To the bootloader')
     drive, backed_up = bootloader.to_the_bootloader(backend, backup_to, told)
     done(f'in its bootloader at {drive}')
     done = _step(told, f'MicroPython from {runtime.name}')
-    port = bootloader.copy_runtime(runtime, drive, backend)
+    port = bootloader.copy_runtime(image, drive, backend)
     done(f'answering on {port}')
     done = _step(told, f'Installing build {package.build} with the unit file')
     motors = install_motor_build(
