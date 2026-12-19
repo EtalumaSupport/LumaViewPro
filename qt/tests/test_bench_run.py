@@ -23,6 +23,24 @@ def _bare_installations() -> set[pathlib.Path]:
     return set(pathlib.Path(tempfile.gettempdir()).glob('lvp_bench_bare_*'))
 
 
+def _started_since(earlier: set[int]) -> list[list[str]]:
+    """The command lines of this process's descendants started since ``earlier`` was taken, none under one of them.
+
+    A descendant of an earlier child is that child's own: a simulated board
+    a worker's earlier test still holds starts a ``sleep`` each second.
+    """
+    started = []
+    for child in psutil.Process().children(recursive=True):
+        try:
+            if child.pid in earlier or any(parent.pid in earlier for parent in child.parents()):
+                continue
+            started.append(child.cmdline())
+        except psutil.NoSuchProcess:
+            # Ended while being read: not left running.
+            continue
+    return started
+
+
 @pytest.mark.slow
 def test_a_run_whose_sampler_cannot_start_leaves_no_host_and_no_installation(tmp_path):
     # The bare target runs SETTLE_S plus its window, past the sampler's start.
@@ -33,12 +51,7 @@ def test_a_run_whose_sampler_cannot_start_leaves_no_host_and_no_installation(tmp
         bench.run_one(
             'bare', 'bare_r1', tmp_path, 30.0, real=False, py_spy=str(tmp_path / 'no-py-spy')
         )
-    left = [
-        child.cmdline()
-        for child in psutil.Process().children(recursive=True)
-        if child.pid not in children_before
-    ]
-    assert left == []
+    assert _started_since(children_before) == []
     assert _bare_installations() == before
 
 
