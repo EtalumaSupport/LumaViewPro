@@ -158,8 +158,6 @@ def _row(*widgets: QWidget, stretch: int) -> QWidget:
 
 class CellCountPanel(Panel):
     title = 'Object Analysis'
-    log_item = 'OBJECT_ANALYSIS'
-    order = 61
 
     def __init__(self, context: PanelContext) -> None:
         super().__init__(context)
