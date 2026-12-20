@@ -222,8 +222,8 @@ class MotorBoard(SerialBoard):
         self.motorconfig.update_from_board(board_cfg)
         self._rebuild_cached_values()
         logger.info(
-            f'[XYZ Class ] Board config merged: model={self.motorconfig.model()}, '
-            f'SN={self.motorconfig.serial_number()}, '
+            f'[XYZ Class ] Board config merged: model={self.get_microscope_model()}, '
+            f'SN={self.get_serial_number()}, '
             f'Z_usteps/mm={self.motorconfig.usteps_per_mm("Z")}'
         )
 

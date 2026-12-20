@@ -18,6 +18,12 @@ seven that go with a capability) are held here:
 * the driver is handed only to a parameter annotated with a protocol, so
   the reads made there are seen too.
 
+And from the drivers' side, for the board drivers this track owns (the
+field, null, TMCM-6110 and 5.0 drivers and their bases): every public
+member is a protocol's or is called by something outside its class, so a
+member nothing calls cannot stand as a second answer; and no attribute is
+read through a ``getattr`` or ``hasattr`` default on ``self``.
+
 What counts as a motor driver above the drivers: ``_motion_driver``,
 ``MotionAPI._driver``, a parameter annotated with one of the protocols, a
 name bound from one of those, and a name bound from a function whose return
@@ -25,12 +31,13 @@ annotation names one.
 """
 
 import ast
+import functools
 import importlib
 import inspect
 import textwrap
 
 from _lumascope.drivers import protocols
-from tests.ast_seams import iter_package_modules, module_name
+from tests.ast_seams import iter_package_modules, module_name, parse_module
 
 _DRIVERS = 'src/_lumascope/drivers'
 # The simulation sub-API reaches a board's simulator-only doors after it has
@@ -332,3 +339,189 @@ def test_a_motor_driver_is_handed_only_to_a_parameter_that_names_its_protocol():
         'a motor driver handed to a callable with no parameter annotated as a '
         f'protocol of drivers/protocols.py: {unseen}'
     )
+
+
+# ---------------------------------------------------------------------------
+# What the drivers offer: a public member is a protocol's or something calls it
+# ---------------------------------------------------------------------------
+
+# Where a driver's public member may be called from: production code and the
+# tools, tests not counting.
+_CALLERS = ('src/_lumascope', 'ui', 'qt', 'tools')
+_CALLER_SCRIPTS = ('lumaviewpro.py', 'lumaviewpro_qt.py')
+
+# The board drivers this track owns, and the files they and their simulated
+# boards live in.
+_OWNED_MOTOR_DRIVERS = (
+    '_lumascope.drivers.serialboard.SerialBoard',
+    '_lumascope.drivers.board_link.LinkedBoard',
+    '_lumascope.drivers.motorboard.MotorBoard',
+    '_lumascope.drivers.null_motorboard.NullMotionBoard',
+    '_lumascope.drivers.tmcm6110.Tmcm6110Board',
+    '_lumascope.drivers.el0940_motorboard.El0940MotorBoard',
+)
+_OWNED_DRIVER_FILES = tuple(
+    f'{_DRIVERS}/{name}.py'
+    for name in (
+        'serialboard',
+        'board_link',
+        'motorboard',
+        'motorconfig',
+        'null_motorboard',
+        'tmcm6110',
+        'el0940_motorboard',
+        'simulated_motorboard',
+        'ledboard',
+        'null_ledboard',
+        'el0940_ledboard',
+        'simulated_ledboard',
+    )
+)
+
+# A public member nothing outside its class calls and no protocol names, each
+# with why it is public. Only shrinks: an entry that is called, renamed private
+# or deleted goes from here in the same commit.
+_PUBLIC_FOR_THEIR_OWN = {
+    'SerialBoard.baudrate': "the port's setting, read by the open; a subclass sets it first",
+    'SerialBoard.bytesize': "the port's setting, read by the open",
+    'SerialBoard.parity': "the port's setting, read by the open",
+    'SerialBoard.stopbits': "the port's setting, read by the open",
+    'SerialBoard.speaks_5_0': "the detect's verdict, read by another_drivers_board",
+    'LinkedBoard.verbs': "the verbs INFO listed, read by a 5.0 driver's own capability checks",
+    'MotorBoard.axes_config': "the axes and limits each axis's command is checked against",
+    'NullMotionBoard.axes_config': "the axes and limits each axis's command is checked against",
+    'Tmcm6110Board.axes_config': "the axes and limits each axis's command is checked against",
+    'El0940MotorBoard.axes_config': "the axes and limits each axis's command is checked against",
+    'El0940MotorBoard.BOARD_WORD': "the board= the 5.0 base matches the board's INFO against",
+    'El0940MotorBoard.LABEL': 'the name the 5.0 base logs and raises under',
+    'El0940MotorBoard.USB_ID': 'the USB ids the 5.0 base discovers the board by',
+    'El0940LedBoard.BOARD_WORD': "the board= the 5.0 base matches the board's INFO against",
+    'El0940LedBoard.LABEL': 'the name the 5.0 base logs and raises under',
+    'El0940LedBoard.USB_ID': 'the USB ids the 5.0 base discovers the board by',
+}
+
+
+def _owned_classes(paths):
+    found = []
+    for path in paths:
+        module, _, name = path.rpartition('.')
+        found.append(getattr(importlib.import_module(module), name))
+    return found
+
+
+def _every_protocol_member_of_the_drivers() -> set[str]:
+    return set().union(
+        *(
+            _members(protocol)
+            for protocol in vars(protocols).values()
+            if inspect.isclass(protocol)
+            and protocol.__module__ == protocols.__name__
+            and getattr(protocol, '_is_protocol', False)
+        )
+    )
+
+
+def _public_members_of_its_own(cls) -> set[str]:
+    """The public names ``cls`` itself defines or assigns on ``self``, not its bases'."""
+    names = {name for name in vars(cls) if not name.startswith('_')}
+    for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(cls)))):
+        targets = (
+            node.targets
+            if isinstance(node, ast.Assign)
+            else [node.target]
+            if isinstance(node, ast.AnnAssign)
+            else []
+        )
+        for target in targets:
+            if (
+                isinstance(target, ast.Attribute)
+                and isinstance(target.value, ast.Name)
+                and target.value.id == 'self'
+                and not target.attr.startswith('_')
+            ):
+                names.add(target.attr)
+    return names
+
+
+def _is_self(node) -> bool:
+    return isinstance(node, ast.Name) and node.id == 'self'
+
+
+@functools.cache
+def _names_called_on_another() -> frozenset[str]:
+    """Every member name production code reads on a receiver that is not ``self``,
+    by attribute or by ``getattr``, ``hasattr`` or ``setattr`` with a literal."""
+    modules = [*iter_package_modules(_CALLERS), *((p, parse_module(p)) for p in _CALLER_SCRIPTS)]
+    names = set()
+    for rel_path, tree in modules:
+        if '/tests/' in rel_path:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and not _is_self(node.value):
+                names.add(node.attr)
+            elif (
+                isinstance(node, ast.Call)
+                and _terminal_name(node.func) in ('getattr', 'hasattr', 'setattr')
+                and len(node.args) > 1
+                and not _is_self(node.args[0])
+                and isinstance(node.args[1], ast.Constant)
+            ):
+                names.add(node.args[1].value)
+    return frozenset(names)
+
+
+def members_nothing_calls(classes) -> set[str]:
+    """``Class.member`` for each public member of ``classes`` that no protocol
+    names and nothing outside its class calls, the named ones aside."""
+    protocol_members = _every_protocol_member_of_the_drivers()
+    called = _names_called_on_another()
+    return {
+        f'{cls.__name__}.{name}'
+        for cls in classes
+        for name in _public_members_of_its_own(cls)
+        if name not in protocol_members and name not in called
+    }
+
+
+def named_but_called(classes) -> set[str]:
+    """Entries of ``_PUBLIC_FOR_THEIR_OWN`` for ``classes`` that are no longer
+    public members nothing calls."""
+    names = {cls.__name__ for cls in classes}
+    stands = members_nothing_calls(classes)
+    return {
+        entry
+        for entry in _PUBLIC_FOR_THEIR_OWN
+        if entry.partition('.')[0] in names and entry not in stands
+    }
+
+
+def test_every_public_member_of_a_motor_driver_is_a_protocols_or_called():
+    """A member nothing calls is a second store or a dead door waiting to be
+    trusted; the drivers once carried dozens, each copied into the next."""
+    classes = _owned_classes(_OWNED_MOTOR_DRIVERS)
+    unexplained = sorted(members_nothing_calls(classes) - set(_PUBLIC_FOR_THEIR_OWN))
+    assert not unexplained, (
+        'public on a driver, named by no protocol and called by nothing outside its '
+        f'class: delete it or make it private: {unexplained}'
+    )
+    stale = sorted(named_but_called(classes))
+    assert not stale, f'named in _PUBLIC_FOR_THEIR_OWN and no longer uncalled: {stale}'
+
+
+def test_no_owned_driver_reads_its_own_attribute_through_a_default():
+    """An attribute is set by its constructor; a ``getattr(self, 'x', default)``
+    or ``hasattr(self, 'x')`` stands a default in for one a board built some
+    other way might lack."""
+    found = []
+    for rel_path in _OWNED_DRIVER_FILES:
+        for node in ast.walk(parse_module(rel_path)):
+            if (
+                isinstance(node, ast.Call)
+                and _terminal_name(node.func) in ('getattr', 'hasattr')
+                and node.args
+                and _is_self(node.args[0])
+                and len(node.args) > 1
+                and isinstance(node.args[1], ast.Constant)
+            ):
+                found.append(f'{rel_path}:{node.lineno} {ast.unparse(node)}')
+    assert not found, f'an attribute read through a default: {found}'

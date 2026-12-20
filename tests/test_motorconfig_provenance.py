@@ -96,9 +96,13 @@ class TestGetConfig:
             board._get_config()
 
 
+@pytest.mark.firmware_tier
 class TestLoaderRecordsProvenance:
+    """The loader on a field board brought up on the firmware simulator, its
+    CONFIG answer then scripted: the answers no emulated firmware gives."""
+
     def _board_with_config(self, tmp_path, monkeypatch, response):
-        board = MotorBoard.__new__(MotorBoard)
+        board, _sim = motor_on_the_wire(dialect='field')
         board.motorconfig = make_config(tmp_path)
         monkeypatch.setattr(board, 'exchange_command', lambda cmd, **kw: response, raising=False)
         monkeypatch.setattr(board, '_rebuild_cached_values', lambda: None, raising=False)
@@ -113,10 +117,12 @@ class TestLoaderRecordsProvenance:
         )
 
     def test_clean_read_leaves_the_flag_true(self, tmp_path, monkeypatch):
-        board = self._board_with_config(tmp_path, monkeypatch, '{"Serial Number": "SN1"}')
+        board = self._board_with_config(
+            tmp_path, monkeypatch, '{"Optics": {"LensFocalLength": 47.92}}'
+        )
         board._load_board_config()
         assert board.motorconfig.board_config_read_ok is True
-        assert board.motorconfig.serial_number() == 'SN1'
+        assert board.motorconfig.lens_focal_length() == 47.92
 
     def test_empty_config_is_not_a_failed_read(self, tmp_path, monkeypatch):
         board = self._board_with_config(tmp_path, monkeypatch, '{}')
@@ -127,14 +133,16 @@ class TestLoaderRecordsProvenance:
         self, tmp_path, monkeypatch
     ):
         board = self._board_with_config(
-            tmp_path, monkeypatch, '{"Axis antibacklash": 1, "Serial Number": "SN1"}'
+            tmp_path,
+            monkeypatch,
+            '{"Axis antibacklash": 1, "Optics": {"LensFocalLength": 47.92}}',
         )
         board._load_board_config()
         assert (
             board.motorconfig.antibacklash_um('Z')
             == SHIPPED_MOTOR_DEFAULTS['Axis antibacklash']['Z']
         ), 'the default stands'
-        assert board.motorconfig.serial_number() == 'SN1', 'the rest of the config merges'
+        assert board.motorconfig.lens_focal_length() == 47.92, 'the rest of the config merges'
         assert board.motorconfig.board_config_read_ok is True, 'the board answered'
 
     def test_a_defect_in_the_merge_leaves_as_itself(self, tmp_path, monkeypatch):
@@ -171,13 +179,13 @@ class TestBoardOptics:
 
     def test_an_optics_that_is_not_a_mapping_leaves_the_unit_neither(self, tmp_path):
         config = make_config(tmp_path)
-        config.update_from_board({'Optics': None, 'Serial Number': 'SN1'})
+        config.update_from_board({'Optics': None, 'Axis antibacklash': {'Z': 7}})
 
         with pytest.raises(ConfigReadError, match=r'Optics\.PixelSize'):
             config.pixel_size()
         with pytest.raises(ConfigReadError, match=r'Optics\.LensFocalLength'):
             config.lens_focal_length()
-        assert config.serial_number() == 'SN1', 'the rest of the config merges'
+        assert config.antibacklash_um('Z') == 7, 'the rest of the config merges'
 
 
 def test_a_section_with_no_rule_is_never_judged_as_one():

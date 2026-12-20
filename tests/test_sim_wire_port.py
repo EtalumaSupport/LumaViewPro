@@ -87,7 +87,7 @@ def test_the_production_driver_connects_through_the_emulator(dialect):
         date = MANIFEST.split(f'motor-{dialect}.mpy')[1].split('FirmwareDate ')[1].split()[0]
         assert board.firmware_date == date
         assert sorted(board.detect_present_axes()) == sorted(ALL_AXES)
-        assert board.motorconfig.model() == 'LS850T'
+        assert board.get_microscope_model() == 'LS850T'
         # The unit config main ships; its Z agrees with LumaViewPro's defaults.
         assert board.motorconfig.usteps_per_mm('Z') == 170666
     finally:

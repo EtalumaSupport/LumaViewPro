@@ -99,12 +99,14 @@ class SimulatedMotorBoard:
     # What the board is when it is another driver's (`MotorBoard`'s member,
     # which the registry reads): the simulated board is always this driver's.
     another_drivers_board: ClassVar[None] = None
-    # Axis speeds in usteps/sec (realistic values for Etaluma hardware)
-    AXIS_SPEEDS: ClassVar[dict] = {
-        'X': 20157 * 50,  # ~50 mm/s
-        'Y': 20157 * 50,  # ~50 mm/s
-        'Z': 170666 * 5,  # ~5 mm/s
-        'T': 80000,  # ~90 deg/s
+    # Each axis's TMC5072 ramp, the AMAX, VMAX and DMAX the INI files load, in
+    # register units: the simulated board's own, from which a move's duration
+    # is computed.
+    _RAMP: ClassVar[dict] = {
+        'X': {'amax': 50000, 'vmax': 800000, 'dmax': 50000},
+        'Y': {'amax': 50000, 'vmax': 800000, 'dmax': 50000},
+        'Z': {'amax': 25000, 'vmax': 400000, 'dmax': 25000},
+        'T': {'amax': 5000, 'vmax': 128000, 'dmax': 5000},
     }
 
     # Homing durations in seconds (realistic)
@@ -710,12 +712,7 @@ class SimulatedMotorBoard:
         if distance_usteps == 0:
             return 0.0
 
-        try:
-            ramp = self.motorconfig.ramp_params_usteps(axis)
-        except Exception:
-            # Fallback to simple speed-based calculation
-            speed = self.AXIS_SPEEDS.get(axis, self.AXIS_SPEEDS['X'])
-            return distance_usteps / speed if speed > 0 else 0.0
+        ramp = self._RAMP[axis]
 
         # TMC5072 register -> real units conversion
         fclk = 16_000_000
@@ -725,10 +722,6 @@ class SimulatedMotorBoard:
         vmax = ramp['vmax'] * vel_factor  # usteps/sec
         amax = ramp['amax'] * acc_factor  # usteps/sec^2
         dmax = ramp['dmax'] * acc_factor  # usteps/sec^2
-
-        if vmax <= 0 or amax <= 0 or dmax <= 0:
-            speed = self.AXIS_SPEEDS.get(axis, self.AXIS_SPEEDS['X'])
-            return distance_usteps / speed if speed > 0 else 0.0
 
         t_accel = vmax / amax
         t_decel = vmax / dmax

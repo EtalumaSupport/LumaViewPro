@@ -14,15 +14,21 @@ drivers are by ``test_every_motor_driver_meets_the_protocol``:
 * against ``LEDBoardProtocol``, every member with the protocol's parameters;
 * against ``TakesTextCommands`` and ``TakesLedTextCommands`` when its
   ``takes_text_commands`` is true, and with no member of either when it is
-  false, since the API reads those only after that answer.
+  false, since the API reads those only after that answer;
+* that every public member of the LED drivers this track owns is a
+  protocol's or is called outside its class, as the motor drivers' are.
 """
 
 from _lumascope.drivers import protocols
 from _lumascope.drivers.registry import led_registry
 from tests.guards.test_every_motor_driver_meets_the_protocol import (
+    _PUBLIC_FOR_THEIR_OWN,
     _members,
     _names_a_driver_has,
+    _owned_classes,
     _shortfalls,
+    members_nothing_calls,
+    named_but_called,
 )
 
 _TEXT_CAPABILITIES = (protocols.TakesTextCommands, protocols.TakesLedTextCommands)
@@ -52,3 +58,21 @@ def test_an_led_driver_has_the_text_capabilities_whole_or_not_at_all():
                     f'{sorted(_members(protocol) & has)}'
                 )
     assert not shortfalls, 'half a capability:\n  ' + '\n  '.join(shortfalls)
+
+
+_OWNED_LED_DRIVERS = (
+    '_lumascope.drivers.ledboard.LEDBoard',
+    '_lumascope.drivers.null_ledboard.NullLEDBoard',
+    '_lumascope.drivers.el0940_ledboard.El0940LedBoard',
+)
+
+
+def test_every_public_member_of_an_led_driver_is_a_protocols_or_called():
+    classes = _owned_classes(_OWNED_LED_DRIVERS)
+    unexplained = sorted(members_nothing_calls(classes) - set(_PUBLIC_FOR_THEIR_OWN))
+    assert not unexplained, (
+        'public on a driver, named by no protocol and called by nothing outside its '
+        f'class: delete it or make it private: {unexplained}'
+    )
+    stale = sorted(named_but_called(classes))
+    assert not stale, f'named in _PUBLIC_FOR_THEIR_OWN and no longer uncalled: {stale}'

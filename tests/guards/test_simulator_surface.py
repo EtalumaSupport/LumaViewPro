@@ -117,7 +117,7 @@ _BOARD_PAIRS = (
 # failed on with each node's failed-read answer, and `FAILED_READ_ANSWERS`).
 _SIM_ONLY_NAME_BUDGET = {
     'LEDBoard': 4,
-    'MotorBoard': 12,
+    'MotorBoard': 11,
     # set_stage_xy and set_illumination, which tell a camera built with no
     # scope around it its stage and light; withhold_chunk and the CHUNKS it
     # takes, the fault of a frame that arrives without one chunk;

@@ -560,7 +560,6 @@ class TestMotorConfigDefaults:
         from _lumascope.drivers.motorconfig import MotorConfig
 
         mc = MotorConfig(SHIPPED_MOTOR_DEFAULTS)
-        assert mc.model() in ('LS850', 'LS850T')
         assert mc.travel_limit_mm('X') == 120
         assert mc.travel_limit_mm('Y') == 80
         assert mc.travel_limit_mm('Z') == 14
