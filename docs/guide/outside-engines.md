@@ -117,8 +117,9 @@ Neither is retried behind its back.
 ## Micro-Manager: Etaluma's device adapter (experimental)
 
 **Experimental.** The adapter works and has driven a real Lumascope from
-MMStudio, but it has not yet been run widely, its live view is slow (below), and
-what it offers may change before it is final. Report what you find to Etaluma
+MMStudio, but it has not yet been run widely, its live view's rate on a real
+scope is not yet measured (below), and what it offers may change before it is
+final. Report what you find to Etaluma
 support with MMStudio's CoreLog and LumaViewPro's support bundle.
 
 Etaluma's Micro-Manager device adapter, `mmgr_dal_Etaluma.dll`, lets MMStudio,
@@ -151,7 +152,7 @@ the installation's `docs/guide/` folder.
 | Device | Micro-Manager type | What it is |
 |---|---|---|
 | `EtalumaHub` | Hub | The connection to LumaViewPro. It takes the control session when it loads, named "Micro-Manager", shown read-only as `Control session`, renews it while loaded, and ends it when it unloads. |
-| `EtalumaCamera` | Camera | Each snap is a full-depth still (`POST /api/v1/still`), taken after every stage's move has ended; `Gain` and `Binning` are LumaViewPro's own. |
+| `EtalumaCamera` | Camera | Each snap is a full-depth still (`POST /api/v1/still`), taken after every stage's move has ended and exposed after the snap was asked. Live view and a sequence are a still a frame: the first exposed after the sequence starts, each later one the camera's next frame. Each image of a sequence carries the still's time, `Etaluma-CapturedAt` with `Etaluma-CapturedAtSource`, and on a camera that numbers its frames `Etaluma-FrameId`, so a frame missed between two shows as a gap. `Gain` and `Binning` are LumaViewPro's own. |
 | `EtalumaXYStage`, `EtalumaZStage` | XY stage, stage | The stage and the focus. The XY stage's Home homes every axis. |
 | `EtalumaLED` | Shutter | The LEDs, one channel at a time: `Channel`, and a `Current <channel> (mA)` per channel, starting at LumaViewPro's stored current. |
 | `EtalumaTurret` | State device | The objective turret, on a turret scope: one state per slot, labeled `Slot <n>: <objective>`. |
@@ -163,9 +164,11 @@ configuration, or closing MMStudio, hands control back.
 
 ### Known limits
 
-- **Live view is slow.** Each live frame is a full still, so live view and
-  sequence acquisitions run at about 5 to 6 frames a second at 4K, not the
-  camera's rate.
+- **Live view's rate on a real scope is not yet measured.** Each live frame
+  is a full still, the camera's next frame; on the simulated scope that keeps
+  the camera's rate. With the shown channel's auto-gain on, each still is
+  taken at about 2 frames a second; set `Exposure` and `Gain` in Micro-Manager
+  instead.
 - **A refusal's words are in the CoreLog.** When LumaViewPro refuses a setting
   or a move, MMStudio shows its own generic error; LumaViewPro's reason is in
   MMStudio's CoreLog, and in pymmcore-plus too.
