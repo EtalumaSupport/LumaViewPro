@@ -45,6 +45,7 @@ from _lumascope.modules.plugins import (
     RESTRegistry,
     UIRegistry,
 )
+from _lumascope.modules.plugins.panel import Panel, RunButton, Tab
 from _lumascope.modules.scope_session import ScopeSession
 from tests.plugin_test_harness import harness_ctx  # noqa: F401
 
@@ -453,10 +454,10 @@ def test_rest_register_is_refused_with_what_the_author_can_do(harness_ctx):
 # ---------------------------------------------------------------------------
 
 
-def test_all_health_returns_four_namespaces(harness_ctx):
+def test_all_health_returns_every_namespace_in_its_order(harness_ctx):
     h = harness_ctx.plugins.all_health()
     namespaces = [n.namespace for n in h]
-    assert sorted(namespaces) == ['live_processing', 'post_processing', 'rest', 'ui']
+    assert namespaces == ['panels', 'ui', 'post_processing', 'live_processing', 'rest']
 
 
 def test_all_health_initial_state_empty(harness_ctx):
@@ -714,6 +715,10 @@ def test_a_plugin_whose_register_raises_after_registering_leaves_nothing_registe
     frames_seen = []
 
     def register(ctx):
+        ctx.plugins.panels.register(
+            mod.spec,
+            Panel('Half', (Tab('Main', (RunButton('go', 'Go', lambda inputs: None),)),)),
+        )
         ctx.plugins.ui.register(mod.spec, 'left_sidebar.accordion', lambda: None)
         ctx.plugins.post_processing.register(mod.spec, _trivial_processor)
         ctx.plugins.live_processing.register(mod.spec, frames_seen.append)
@@ -727,6 +732,7 @@ def test_a_plugin_whose_register_raises_after_registering_leaves_nothing_registe
 
     plugins = harness_ctx.plugins
     assert [r.name for r in plugins.not_loaded()] == ['half_loaded']
+    assert plugins.panels.panels == ()
     assert plugins.ui.mounts() == ()
     assert 'half_loaded' not in plugins.post_processing.names()
     assert plugins.live_processing.names() == ()

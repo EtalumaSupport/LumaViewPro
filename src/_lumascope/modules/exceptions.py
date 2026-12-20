@@ -4776,6 +4776,97 @@ class PluginProcessorSkippedError(Fault, PluginError):
         self.folder = folder
 
 
+@api_fields('plugin_name', 'live_plugin', 'live_run')
+class PluginRunRefusedError(Refusal, PluginError):
+    """A run of a plugin's panel was not started (``PanelRegistry.start_run``); nothing was started.
+
+    Attributes:
+        reason: ``'plugin_run_live'`` -- a plugin's run is already live, in
+            this panel or another: one plugin run runs at a time.
+            ``'plugin_unloaded'`` -- the plugin has been unloaded, as
+            LumaViewPro's close does first. ``'runs_not_hosted'`` -- this
+            plugin registry was built with no session to run on, as a
+            plugin's own test builds one: it registers and checks panels,
+            and runs none.
+        plugin_name: The plugin whose run was asked for.
+        live_plugin: For ``'plugin_run_live'``, the plugin whose run is
+            live; None otherwise.
+        live_run: For ``'plugin_run_live'``, the live run's label; None
+            otherwise.
+    """
+
+    title = 'Plugin Run Not Started'
+    plugin_name: str
+    live_plugin: str | None
+    live_run: str | None
+    causes: ClassVar[dict[str, RefusalCause]] = {
+        'plugin_run_live': RefusalCause.STATE,
+        'plugin_unloaded': RefusalCause.RESTART,
+        'runs_not_hosted': RefusalCause.REQUEST,
+    }
+
+    def __init__(
+        self,
+        reason: str,
+        plugin_name: str,
+        *,
+        live_plugin: str | None = None,
+        live_run: str | None = None,
+    ):
+        if (reason == 'plugin_run_live') != (live_run is not None):
+            raise TypeError(
+                "PluginRunRefusedError names the live run exactly for 'plugin_run_live'"
+            )
+        if reason == 'plugin_run_live':
+            sentence = (
+                f'The "{plugin_name}" run was not started: "{live_run}" of the '
+                f'"{live_plugin}" plugin is running, and one plugin run runs at a time. '
+                'Start it again once that run has ended.'
+            )
+        elif reason == 'plugin_unloaded':
+            sentence = (
+                f'The "{plugin_name}" run was not started: the plugin has been unloaded, '
+                'as LumaViewPro does when it closes.'
+            )
+        else:
+            sentence = (
+                f'The "{plugin_name}" run was not started: this plugin registry runs no '
+                "runs. A session's plugins (ScopeSession.plugins) run them."
+            )
+        super().__init__(sentence)
+        self.reason = reason
+        self.plugin_name = plugin_name
+        self.live_plugin = live_plugin
+        self.live_run = live_run
+
+
+@api_fields('plugin_name', 'run')
+class PanelRunStoppedError(Quiet, Exception):
+    """A plugin panel's run ended because it was stopped: by its Stop, a client's stop or LumaViewPro's close.
+
+    The outcome of a stopped run's ``Operation``, and what ``RunInputs.ask``
+    raises once the run's stop has been asked. Quiet: the person asked for
+    the stop. A run function that has its own stop may raise this too; a
+    run reads as stopped only when its stop was asked, whatever it raised.
+
+    Attributes:
+        reason: ``'panel_run_stopped'``.
+        plugin_name: The plugin whose run was stopped.
+        run: The run's label.
+    """
+
+    title = 'Plugin Run Stopped'
+    plugin_name: str
+    run: str
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'panel_run_stopped': RefusalCause.STATE}
+
+    def __init__(self, plugin_name: str, run: str):
+        super().__init__(f'The "{plugin_name}" run "{run}" was stopped.')
+        self.reason = 'panel_run_stopped'
+        self.plugin_name = plugin_name
+        self.run = run
+
+
 @api_fields('holder', 'holder_trigger', 'missing')
 class HardwareCommandRefusedError(Refusal, Exception):
     """A hardware command was refused: something else has the scope, the lane is closed, or nothing is connected to take it.

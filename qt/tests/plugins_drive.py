@@ -4,14 +4,18 @@
 Run from an installation's root (``qt.testing.make_installation``), with no
 PYTHONPATH, its window flags after the module:
 
-    python -m qt.tests.plugins_drive [--no-engineering]
+    python -m qt.tests.plugins_drive [--no-engineering] [--run-at-close]
 
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and,
 once the start has finished, reads the session's plugin health and
 engineering mode, then closes the window. It prints, on one line after
 the mark, the window's exit code, what it read and the window's warnings.
 A plugin the test installed in the installation's root reports whether its
-panel's builder was called (``MOUNT_PLUGIN``).
+panel's builder was called (``MOUNT_PLUGIN``). The window's plugin docks are
+read by their titles, and its Window menu by its entries. With
+``--run-at-close`` it starts the panel plugin's held run (``PANEL_PLUGIN``)
+before it closes the window, and records the close's progress lines
+(``CLOSE_PROGRESS``) and what the run's stop was told.
 """
 
 from __future__ import annotations
@@ -26,6 +30,9 @@ from qt.testing import start_host_here
 REPORT_MARK = 'PLUGINS_DRIVE_REPORT '
 # The module of the plugin ``test_qt_host.py`` installs, which registers a panel.
 MOUNT_PLUGIN = 'qt_test_mount_plugin'
+# The module of the plugin that registers a described panel with a held run.
+PANEL_PLUGIN = 'qt_test_panel_plugin'
+RUN_AT_CLOSE = '--run-at-close'
 
 _report: dict = {}
 _warnings: list[str] = []
@@ -46,17 +53,66 @@ def _drive(host, arguments) -> None:
             )
             _report['not_loaded'] = [repr(each) for each in health.not_loaded]
         _report['engineering_mode'] = session.engineering_mode
-        host.request_close()
+        panels = host.window.plugin_panels
+        _report['docks'] = [dock.windowTitle() for dock in panels.docks]
+        _report['window_menu'] = (
+            None if panels.menu is None else [a.text() for a in panels.menu.actions()]
+        )
+        if RUN_AT_CLOSE in arguments:
+            _close_with_a_run(host, session)
+        else:
+            host.request_close()
 
     host.run_when_started(when_started)
 
 
+def _close_with_a_run(host, session) -> None:
+    """Start the panel's held run, then close the window, recording the close's progress."""
+    from _lumascope.modules import gui_logger
+    from qt.tests.host_drive import Steps
+
+    plugin = sys.modules[PANEL_PLUGIN]
+    session.plugins.panels.start_run(PANEL_PLUGIN, 'hold', {})
+    if not plugin.started.wait(30):
+        raise RuntimeError('the held run never started')
+    real_display = gui_logger.display
+    progress: list[str] = []
+    _report['close_progress'] = progress
+
+    # A stand-in by design: the record is the subject, as gui_logger's is the product.
+    def display(name, value, *args, stage=None, **kwargs):
+        if name == 'CLOSE_PROGRESS':
+            progress.append(str(stage))
+        return real_display(name, value, *args, stage=stage, **kwargs)
+
+    gui_logger.display = display
+    host.request_close()
+
+    # With the run live the close asks first; confirmed as a person confirms it.
+    def confirm() -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        (question,) = [
+            box
+            for box in host.window.findChildren(QMessageBox)
+            if box.isVisible() and box.text() == 'Confirm Exit'
+        ]
+        _report['exit_question'] = question.informativeText()
+        next(b for b in question.buttons() if b.text() == 'Confirm Exit').click()
+
+    Steps(host, _report).later(confirm)
+
+
 if __name__ == '__main__':
     logging.getLogger('LVP.qt.host').addHandler(_Warnings(logging.WARNING))
-    lumaviewpro_qt._finish_automatically = _drive
-    code = start_host_here(['--simulate', '--quit-after=0', *sys.argv[1:]], background=True)
+    flags = [flag for flag in sys.argv[1:] if flag != RUN_AT_CLOSE]
+    lumaviewpro_qt._finish_automatically = lambda host, _arguments: _drive(host, sys.argv[1:])
+    code = start_host_here(['--simulate', '--quit-after=0', *flags], background=True)
     plugin = sys.modules.get(MOUNT_PLUGIN)
     if plugin is not None:
         _report['mount_built'] = plugin.built
+    panel_plugin = sys.modules.get(PANEL_PLUGIN)
+    if panel_plugin is not None:
+        _report['stop_told'] = panel_plugin.stop_told
     print(REPORT_MARK + json.dumps({'exit': code, 'warnings': _warnings, **_report}))
     sys.exit(0)

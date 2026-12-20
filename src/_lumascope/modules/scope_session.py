@@ -1901,6 +1901,9 @@ class ScopeSession:
         # of what one piece has left.
         for kind, count in self._counted_work_now().items():
             work.extend(WorkItem(kind, _WORK_WORDS[kind]) for _ in range(count))
+        panel_run = None if self._plugins is None else self._plugins.panels.live_run_named()
+        if panel_run is not None:
+            work.append(WorkItem(live_work.WorkKind.PLUGIN_RUN, f'Running {panel_run}'))
         if self.manual_capture.in_flight:
             work.append(self._still_work(self.manual_capture.sum_progress))
         return LiveWork(work=tuple(work), lifecycle=self._activity_claim.lifecycle)
@@ -2177,7 +2180,8 @@ class ScopeSession:
         while the stage moves; an autofocus sweep, which holds no scope
         claim; a plugin run from its press to its end
         (``plugin_run_in_flight``), which holds its claim for only part of
-        that.
+        that. A plugin panel's run is named once, by the plugin-run lane's
+        line, whose task is named for the plugin and the run.
         """
         still = []
         holding = self.controls_lock.run_named
@@ -7718,7 +7722,8 @@ class ScopeSession:
                 was saved, as ``make_support_report``; the operation raises it, never the
                 call.
         """
-        return self._start_on_diagnostics_lane(
+        return self._start_on(
+            self.executor_bundle.diagnostics_executor,
             self.make_support_report,
             output_dir=output_dir,
             on_progress=on_progress,
@@ -7753,23 +7758,59 @@ class ScopeSession:
                 was saved, as ``make_logs_zip``; the operation raises it, never the
                 call.
         """
-        return self._start_on_diagnostics_lane(
-            self.make_logs_zip, output_dir=output_dir, on_progress=on_progress
+        return self._start_on(
+            self.executor_bundle.diagnostics_executor,
+            self.make_logs_zip,
+            output_dir=output_dir,
+            on_progress=on_progress,
         )
 
-    def _start_on_diagnostics_lane(self, member: Callable[..., object], **kwargs) -> Operation:
-        """*member* called with *kwargs* on the diagnostics lane, without waiting: the operation it settles.
+    def _start_on(
+        self,
+        executor: 'SequentialIOExecutor',
+        member: Callable[..., object],
+        *,
+        name: str | None = None,
+        stop: Callable[[], object] | None = None,
+        first: Callable[[], object] | None = None,
+        **kwargs,
+    ) -> Operation:
+        """*member* called with *kwargs* on *executor*, without waiting: the operation it settles.
 
-        The waiting member itself is the lane's task, so the work has one
-        body and its declared slow-task budget reaches the lane.
+        The session's one routine for a blocking call on an executor, as an
+        ``Operation``. The waiting member itself is the executor's task, so
+        the work has one body and its declared slow-task budget reaches the
+        executor. ``name`` is the task's, ``member``'s own name when none is
+        given; ``stop`` is the operation's stop; ``first`` runs on every
+        exit of the task, on the thread that settles it, before the
+        operation is done (``Operation.following``).
         """
         waiter: concurrent.futures.Future = concurrent.futures.Future()
-        # Marked running before the lane holds it, so only the lane settles it.
+        # Marked running before the executor holds it, so only it settles it.
         waiter.set_running_or_notify_cancel()
-        self.executor_bundle.diagnostics_executor.submit(
-            IOTask(action=member, kwargs=kwargs), member.__name__, waiter=waiter
+        executor.submit(
+            IOTask(action=member, kwargs=kwargs), name or member.__name__, waiter=waiter
         )
-        return Operation.following(waiter)
+        return Operation.following(waiter, stop=stop, first=first)
+
+    def _start_plugin_run(
+        self,
+        task: Callable[[], object],
+        *,
+        name: str,
+        stop: Callable[[], object],
+        first: Callable[[], object],
+    ) -> Operation:
+        """A plugin panel's run started on the plugin-run executor: the session's run starter for its panels.
+
+        Raises:
+            SessionClosingError: ``'session_closing'``, the close has begun,
+                naming the run; nothing was started.
+        """
+        self._refuse_once_closing(name)
+        return self._start_on(
+            self.executor_bundle.plugin_run_executor, task, name=name, stop=stop, first=first
+        )
 
     @api
     @property
@@ -7847,7 +7888,7 @@ class ScopeSession:
         """
         version, _build_timestamp = path_utils.read_version()
         if self._plugins is None:
-            self._plugins = PluginRegistry(self.scope)
+            self._plugins = PluginRegistry(self.scope, run_starter=self._start_plugin_run)
         self._plugins.load(self, version, no_engineering=no_engineering)
 
     @api(in_process=True)
@@ -9246,18 +9287,20 @@ class ScopeSession:
         # from here until its operation settles, however it settles, so the
         # close waits for it as it waits for the motion's taking; read
         # against the close only once counted, so a close that read no live
-        # work has already begun and is refused here.
+        # work has already begun and is refused here. Let go on the settling
+        # thread, before the operation is done, so a caller told it has
+        # ended finds it gone from the live work.
         def skipped(why: str) -> Operation[None]:
             counted = contextlib.ExitStack()
             counted.enter_context(self._count_in_flight(live_work.WorkKind.STARTUP))
             try:
-                self._refuse_once_closing()
-                started = self._start_on_diagnostics_lane(skip, why=why)
+                self._refuse_once_closing('start_startup_motion')
+                return self._start_on(
+                    self.executor_bundle.diagnostics_executor, skip, first=counted.close, why=why
+                )
             except BaseException:
                 counted.close()
                 raise
-            started.add_done_callback(lambda _settled: counted.close())
-            return started
 
         if skip_motion:
             return skipped('skip_motion asked; the turret is left where it is')
@@ -9321,7 +9364,7 @@ class ScopeSession:
                 is kept or told. Read before the read too, so a close during
                 the motion does not wait out a read it would discard.
         """
-        self._refuse_once_closing()
+        self._refuse_once_closing('start_startup_motion')
         opened, self._host_opened = self._host_opened, None
         if opened is None:
             return
@@ -9335,7 +9378,7 @@ class ScopeSession:
         except OSError as refused:
             notifications.report_outcome(refused, solicited=False, category='Host')
             return
-        self._refuse_once_closing()
+        self._refuse_once_closing('start_startup_motion')
         reading = host_resources.reading_between(
             opened, settled, pathlib.Path(live_folder), self._drawing_gpu
         )
@@ -9437,10 +9480,10 @@ class ScopeSession:
         """
         return self._host_reading
 
-    def _refuse_once_closing(self) -> None:
-        """Raise ``SessionClosingError`` when the session's close has begun: the close ended the startup."""
+    def _refuse_once_closing(self, work: str) -> None:
+        """Raise ``SessionClosingError``, naming ``work``, when the session's close has begun."""
         if self._activity_claim.lifecycle != SessionLifecycle.OPEN:
-            raise SessionClosingError(None, work='start_startup_motion')
+            raise SessionClosingError(None, work=work)
 
     @api(in_process=True, admitted_by=(Admission.LANE_CALL,))
     def startup_motion(

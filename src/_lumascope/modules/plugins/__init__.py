@@ -4,13 +4,14 @@
 Single platform, namespace-scoped registries, lifecycle-aware.
 For plugin authors: docs/plugin-tutorial.md
 
-Four namespaces hardcoded for 4.x: ui, post_processing, live_processing,
-rest. Adding a fifth is a deliberate platform-spec change, not a runtime
-extension. Decision held at four because the surfaces map to where
-LumaViewPro can be extended: UI tree, batch processing of saved
-captures, per-frame processing during capture, and external HTTP
-clients. New extension surfaces should be considered against those
-axes before a new namespace is added.
+Five namespaces hardcoded for 4.x: panels, ui, post_processing,
+live_processing, rest. Adding another is a deliberate platform-spec
+change, not a runtime extension. The surfaces map to where LumaViewPro
+can be extended: a panel in the window, described as data, the Kivy
+window's widget tree, batch processing of saved captures, per-frame
+processing during capture, and external HTTP clients. New extension
+surfaces should be considered against those axes before a new namespace
+is added.
 
 Plugin authors implement:
     __version__ = "X.Y.Z"
@@ -28,30 +29,50 @@ from __future__ import annotations
 import enum
 import importlib.metadata
 import logging
+import math
 import os
 import re
 import threading
 from dataclasses import dataclass
 from typing import Any
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 from _lumascope.modules.closed_sets import refuse_unless_offered
+from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.modules.exceptions import (
     AlreadyStartedError,
+    ArgumentRefusedError,
+    PanelRunStoppedError,
     PluginError,
     PluginFailedError,
     PluginNotLoadedError,
     PluginProcessorSkippedError,
+    PluginRunRefusedError,
+    Quiet,
     Refusal,
     RefusalCause,
 )
 from _lumascope.drivers.camera import Frame
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.api_surface import FilePath, api, api_fields, host_wiring
+from _lumascope.modules.operation import Operation
+from _lumascope.modules.plugins.panel import (
+    LiveRun,
+    Panel,
+    PanelRunState,
+    PanelValue,
+    RunEnd,
+    RunInputs,
+    RunResult,
+    checked_values,
+    description_refused,
+    run_button_in,
+)
 from _lumascope.modules.run_outcome import FilesOutcome
+from _lumascope.modules.sequential_io_executor import slow_task_budget
 
 logger = logging.getLogger('LVP')
 
@@ -80,7 +101,7 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # reads it at its own entry through session.plugin_api_level and refuses
 # below what it needs; a host older than the level has no such member,
 # which the plugin reads as 0.
-PLUGIN_API_LEVEL = 364
+PLUGIN_API_LEVEL = 365
 
 
 class UIMountPoint(enum.StrEnum):
@@ -115,11 +136,32 @@ class PluginRegistrationError(Refusal, PluginError):
     Attributes:
         reason: ``'name_taken'`` -- the namespace already holds a plugin of
             that name; ``'rest_namespace_reserved'`` -- a plugin cannot add
-            REST routes in this release.
+            REST routes in this release. A panel's description refused
+            (``PanelRegistry.register``): ``'panel_empty'`` -- it holds no
+            tab; ``'not_a_tab'`` -- one of its tabs is not a ``Tab``;
+            ``'tab_empty'`` -- a tab holds no control; ``'folded_in_folded'``
+            -- a ``Folded`` holds a ``Folded``; ``'not_a_control'`` -- a tab
+            holds something that is not one of the control kinds;
+            ``'key_taken'`` -- a key or run name names two of its controls,
+            so a run's values would collide; ``'default_not_offered'`` -- a
+            choice's default is not among its options.
     """
 
     title = 'Plugin Not Registered'
-    causes = dict.fromkeys(('name_taken', 'rest_namespace_reserved'), RefusalCause.REQUEST)
+    causes = dict.fromkeys(
+        (
+            'name_taken',
+            'rest_namespace_reserved',
+            'panel_empty',
+            'not_a_tab',
+            'tab_empty',
+            'folded_in_folded',
+            'not_a_control',
+            'key_taken',
+            'default_not_offered',
+        ),
+        RefusalCause.REQUEST,
+    )
 
     def __init__(self, reason: str, message: str):
         super().__init__(message)
@@ -183,9 +225,9 @@ class PluginStatus:
     Attributes:
         name: The plugin's name, from its spec.
         version: The plugin's version, from its spec.
-        namespace: The namespace it registered in: ``'ui'`` (the window's
-            widget mounts, not published), ``post_processing``,
-            ``live_processing`` or ``rest``.
+        namespace: The namespace it registered in: ``panels``, ``'ui'``
+            (the Kivy window's widget mounts, not published),
+            ``post_processing``, ``live_processing`` or ``rest``.
     """
 
     name: str
@@ -225,7 +267,8 @@ class PluginRuntimeFailure:
         plugin_name: The plugin that failed.
         namespace: The namespace the plugin is registered in.
         hook: What the host was calling the plugin for, such as
-            ``auto_run_on_protocol_complete``, ``mount`` or ``ui_event``.
+            ``auto_run_on_protocol_complete``, ``panel_run``, ``mount`` or
+            ``ui_event``.
         exc_type: The name of the exception's class, or '' when the plugin
             failed by what it returned rather than by raising.
         message: The account of the failure given with it (a failed
@@ -246,9 +289,9 @@ class NamespaceHealth:
     """One namespace's registered plugins and their failures, read once.
 
     Attributes:
-        namespace: The namespace this snapshot is of: ``'ui'`` (the
-            window's widget mounts, not published), ``post_processing``,
-            ``live_processing`` or ``rest``.
+        namespace: The namespace this snapshot is of: ``panels``, ``'ui'``
+            (the Kivy window's widget mounts, not published),
+            ``post_processing``, ``live_processing`` or ``rest``.
         loaded: The plugins registered in this namespace when the
             snapshot was taken.
         runtime_failures: Every failure of a plugin handler in this
@@ -267,9 +310,9 @@ class PluginHealth:
     """Every namespace's health and the plugins that did not load.
 
     Attributes:
-        namespaces: One snapshot per namespace, in the order ``'ui'`` (the
-            window's widget mounts, not published), ``post_processing``,
-            ``live_processing``, ``rest``.
+        namespaces: One snapshot per namespace, in the order ``panels``,
+            ``'ui'`` (the Kivy window's widget mounts, not published),
+            ``post_processing``, ``live_processing``, ``rest``.
         not_loaded: Every plugin that did not load, in the order discovery
             met them.
     """
@@ -554,6 +597,337 @@ class LiveProcessingRegistry(_BaseNamespace):
             return tuple(self._entries.keys())
 
 
+class PanelRegistry(_BaseNamespace):
+    """Plugins' panels, described as data and drawn by the window, and their runs.
+
+    A plugin registers one ``Panel``; whichever window LumaViewPro has draws
+    it. Any client in LumaViewPro's process drives a panel's runs through
+    the members here: starts a run with values, stops it, answers its
+    question, reads its state and hears each change. The Qt window is one
+    such client. REST does not carry them.
+
+    One plugin run is live at a time, across every panel: the registry's
+    live-run slot is the one store of which, from the start until the run's
+    ``Operation`` settles. It is live work (``ScopeSession.live_work``), so
+    LumaViewPro's close stops it for the close and waits for it. Runs run
+    only in a session's registry; one built without a session
+    (``PluginRegistry(scope)``, a plugin's own test) registers and checks
+    panels and refuses a start.
+    """
+
+    NAMESPACE = 'panels'
+
+    def __init__(
+        self,
+        *,
+        run_starter: Callable[..., Operation] | None,
+        unloaded: Callable[[str], bool],
+        call: Callable[[str, str, Callable[[], object]], bool],
+        record: Callable[[str, str, BaseException | None, str], None],
+    ) -> None:
+        super().__init__()
+        self._run_starter = run_starter
+        self._unloaded = unloaded
+        self._call = call
+        self._record = record
+        # The one store of which plugin run is live, under the namespace's lock.
+        self._live: LiveRun | None = None
+        # How each panel's last run ended and what it answered, by plugin.
+        self._last: dict[str, tuple[RunEnd, RunResult | None]] = {}
+        self._listeners: list[Callable[[PanelRunState], None]] = []
+
+    @api(in_process=True)
+    def register(self, spec: PluginSpec, panel: Panel) -> None:
+        """Register the plugin's panel, which the window draws; one panel per plugin.
+
+        The description is checked here, never when it is drawn.
+
+        Args:
+            spec: The plugin.
+            panel: Its panel.
+
+        Raises:
+            PluginRegistrationError: ``'name_taken'``, the plugin already
+                registered a panel; ``'panel_empty'``, ``'not_a_tab'``,
+                ``'tab_empty'``, ``'folded_in_folded'``, ``'not_a_control'``,
+                ``'key_taken'`` or ``'default_not_offered'``, the description
+                is refused, saying where. A record built with a field of
+                another type was refused as it was built
+                (``ArgumentTypeRefusedError``).
+        """
+        refused = description_refused(panel)
+        if refused is not None:
+            raise PluginRegistrationError(*refused)
+        with self._lock:
+            self._assert_unique(spec)
+            self._entries[spec.name] = (spec, panel)
+
+    @api(in_process=True)
+    @property
+    def panels(self) -> tuple[tuple[str, Panel], ...]:
+        """Every registered panel, as ``(plugin name, Panel)``, in the order they registered.
+
+        Raises:
+            Nothing.
+        """
+        with self._lock:
+            return tuple((name, panel) for name, (_spec, panel) in self._entries.items())
+
+    def _panel_of(self, plugin: str) -> Panel:
+        with self._lock:
+            entry = self._entries.get(plugin)
+            offered = tuple(self._entries)
+        if entry is None:
+            raise ArgumentRefusedError(
+                'not_offered', argument='plugin', value=plugin, offered=offered
+            )
+        return entry[1]
+
+    @api(in_process=True, stop='Operation.stop')
+    def start_run(
+        self, plugin: str, run_name: str, values: Mapping[str, PanelValue]
+    ) -> Operation[RunResult]:
+        """Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker.
+
+        The values are checked here, before anything is started; the run is
+        then live until its ``Operation`` settles, and its run function is
+        called on the worker. The operation is done with the ``RunResult``
+        the run answered, or raises how it ended: an LVP outcome the run
+        raised, as itself; ``PanelRunStoppedError`` once its stop was asked
+        and it returned or raised a quiet outcome; ``PluginFailedError``
+        (``'panel_run'``) for anything else it raised or answered, recorded
+        in the plugin's health under ``panels``. Its ``stop()`` is
+        ``stop_run``'s.
+
+        Args:
+            plugin: The plugin whose panel it is.
+            run_name: The run button's ``name``.
+            values: Its tab's values by key, as a window holds them: a
+                choice's option, a number box's text (or a number), a text
+                box's text, a checkbox's bool. A key left out is its
+                control's default.
+
+        Returns:
+            Operation[RunResult]: The run's.
+
+        Raises:
+            ArgumentRefusedError: ``'not_offered'``, no panel of that plugin,
+                no run of that name, a key no control of the run's tab
+                holds, a choice not among its options or a checkbox given
+                other than a bool; ``'not_a_number'``, a number box's text
+                spells no number, naming the box; ``'wrong_kind'``, a text
+                box given other than text. Nothing was started.
+            PluginRunRefusedError: ``'plugin_run_live'``, a plugin run is
+                live; ``'plugin_unloaded'``, the plugin has been unloaded;
+                ``'runs_not_hosted'``, this registry runs no runs.
+            SessionClosingError: ``'session_closing'``, LumaViewPro's close
+                has begun, naming the run.
+            PanelRunStoppedError: ``'panel_run_stopped'``, the run was
+                stopped; the operation raises it, never the call.
+            PluginFailedError: ``'plugin_failed'``, the run raised other than
+                an LVP outcome, or answered other than a ``RunResult``; the
+                operation raises it, never the call.
+        """
+        tab, button = run_button_in(self._panel_of(plugin), run_name)
+        checked = checked_values(tab, values)
+        if self._run_starter is None:
+            raise PluginRunRefusedError('runs_not_hosted', plugin)
+        live = LiveRun(plugin, button, tell=self._tell, call=self._call)
+        with self._lock:
+            held = self._live
+            if held is None:
+                self._live = live
+        if held is not None:
+            raise PluginRunRefusedError(
+                'plugin_run_live', plugin, live_plugin=held.plugin, live_run=held.button.label
+            )
+        # Asked once the slot is marked, as the close's refusal is: an unload
+        # or a close that begins before the mark is refused here, and one
+        # that begins after it finds the run in the slot and stops it.
+        try:
+            if self._unloaded(plugin):
+                raise PluginRunRefusedError('plugin_unloaded', plugin)
+            started = self._run_starter(
+                self._task_of(live, RunInputs(live, checked)),
+                name=live.name,
+                stop=lambda: live.ask_stop(closing=False),
+                first=lambda: self._ended(live),
+            )
+        except BaseException:
+            self._ended(live)
+            raise
+        self._tell(plugin)
+        return started
+
+    def _task_of(self, live: LiveRun, inputs: RunInputs) -> Callable[[], RunResult]:
+        """The run's task on the worker: its run function called, and how it ended decided once."""
+
+        @slow_task_budget(math.inf)
+        def task() -> RunResult:
+            try:
+                answered = live.button.run(inputs)
+            except BaseException as raised:
+                raise self._ending_of(live, raised) from raised
+            live.result = answered if isinstance(answered, RunResult) else None
+            if live.stop_asked:
+                live.end = RunEnd.STOPPED
+                raise PanelRunStoppedError(live.plugin, live.button.label)
+            if live.result is None:
+                live.end = RunEnd.FAILED
+                detail = f'its run returned {type(answered).__name__}, not a RunResult'
+                failed = PluginFailedError(live.plugin, 'panel_run', detail)
+                self._record(live.plugin, 'panel_run', None, detail)
+                raise failed
+            live.end = RunEnd.DONE
+            return live.result
+
+        # The name the plugin-run lane's line names its running task by.
+        task.__name__ = live.name
+        return task
+
+    def _ending_of(self, live: LiveRun, raised: BaseException) -> BaseException:
+        """What a run that raised ends with: stopped, its own LVP outcome, or the plugin's failure."""
+        if live.stop_asked and isinstance(raised, (Quiet, PanelRunStoppedError)):
+            live.end = RunEnd.STOPPED
+            if isinstance(raised, PanelRunStoppedError):
+                return raised
+            return PanelRunStoppedError(live.plugin, live.button.label)
+        live.end = RunEnd.FAILED
+        if isinstance(raised, LumascopeError) and isinstance(raised, Exception):
+            return raised
+        words = str(raised) or type(raised).__name__
+        self._record(live.plugin, 'panel_run', raised, words)
+        return PluginFailedError(live.plugin, 'panel_run', words)
+
+    def _ended(self, live: LiveRun) -> None:
+        """Empty the slot of ``live``, keep how it ended, and tell the listeners; before its operation is done."""
+        end = live.end or (RunEnd.STOPPED if live.stop_asked else RunEnd.FAILED)
+        with self._lock:
+            if self._live is live:
+                self._live = None
+            self._last[live.plugin] = (end, live.result)
+        self._tell(live.plugin)
+
+    @api(in_process=True, is_stop=True)
+    def stop_run(self, plugin: str) -> None:
+        """Stop the plugin's live run, whoever started it; only asks, and the run ends through its own exit.
+
+        Does nothing when none of the plugin's runs is live.
+
+        Args:
+            plugin: The plugin whose run to stop.
+
+        Raises:
+            Nothing.
+        """
+        with self._lock:
+            live = self._live
+        if live is not None and live.plugin == plugin:
+            live.ask_stop(closing=False)
+
+    def live_run_named(self) -> str | None:
+        """The live run as the session's live work names it, its plugin and its label; None when none is live."""
+        with self._lock:
+            live = self._live
+        return None if live is None else live.name
+
+    def _stop_runs(self, plugin_name: str) -> None:
+        """Stop the plugin's live run for LumaViewPro's close: the plugin's unload."""
+        with self._lock:
+            live = self._live
+        if live is not None and live.plugin == plugin_name:
+            live.ask_stop(closing=True)
+
+    @api(in_process=True)
+    def answer(self, plugin: str, question_id: int, yes: bool) -> None:
+        """Answer the question the plugin's live run is waiting on.
+
+        An answer naming a question no longer open (answered, or taken down
+        by a stop) is ignored, so a late click never answers the next one.
+
+        Args:
+            plugin: The plugin whose run asked.
+            question_id: The question's ``PanelQuestion.question_id``.
+            yes: True for yes.
+
+        Raises:
+            Nothing.
+        """
+        with self._lock:
+            live = self._live
+        if live is not None and live.plugin == plugin:
+            live.answer(question_id, yes)
+
+    @api(in_process=True, reads=True)
+    def panel_state(self, plugin: str) -> PanelRunState:
+        """The plugin's panel's runs, read now: its live run, and how its last run ended.
+
+        Args:
+            plugin: The plugin whose panel it is.
+
+        Raises:
+            ArgumentRefusedError: ``'not_offered'``, no panel of that plugin.
+        """
+        self._panel_of(plugin)
+        return self._state_of(plugin)
+
+    def _state_of(self, plugin: str) -> PanelRunState:
+        with self._lock:
+            live = self._live if self._live is not None and self._live.plugin == plugin else None
+            last_end, last_result = self._last.get(plugin, (None, None))
+        if live is None:
+            return PanelRunState(plugin=plugin, last_end=last_end, last_result=last_result)
+        return PanelRunState(
+            plugin=plugin,
+            run=live.button.name,
+            run_label=live.button.label,
+            progress_pct=live.progress_pct,
+            status=live.status,
+            question=live.question,
+            last_end=last_end,
+            last_result=last_result,
+        )
+
+    @api(in_process=True, event=PanelRunState)
+    def add_panel_state_listener(self, listener: Callable[[PanelRunState], None]) -> None:
+        """Tell ``listener`` each change of any panel's runs, with that panel's ``PanelRunState``.
+
+        Told on the thread that made the change -- the run's worker, or the
+        thread that asked its stop -- so a window posts it to its own
+        thread and never waits. A listener that raises is reported, and the
+        rest are told.
+
+        Args:
+            listener: ``callable(state: PanelRunState)``
+
+        Raises:
+            Nothing.
+        """
+        with self._lock:
+            self._listeners.append(listener)
+
+    @api(in_process=True)
+    def remove_panel_state_listener(self, listener: Callable[[PanelRunState], None]) -> None:
+        """Stop telling ``listener``; a listener never added is a no-op.
+
+        Args:
+            listener: The callable ``add_panel_state_listener`` registered.
+
+        Raises:
+            Nothing.
+        """
+        with self._lock:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
+
+    def _tell(self, plugin: str) -> None:
+        state = self._state_of(plugin)
+        with self._lock:
+            listeners = tuple(self._listeners)
+        for listener in listeners:
+            notifications.reported(lambda listener=listener: listener(state), category='Plugins')
+
+
 class RESTRegistry(_BaseNamespace):
     """REST endpoint plugins: the namespace is reserved, and takes no routes in this release.
 
@@ -577,18 +951,21 @@ class RESTRegistry(_BaseNamespace):
 # ---------------------------------------------------------------------------
 
 
-@api_fields('post_processing', 'live_processing')
-@host_wiring('ui', 'attribute_exception', 'record_runtime_error')
+@api_fields('panels', 'post_processing', 'live_processing')
+@host_wiring('ui', 'attribute_exception', 'record_runtime_error', 'call_plugin')
 class PluginRegistry:
     """The namespaces a plugin registers in: the session's ``plugins``.
 
     ``rest`` is reserved and not published: a plugin cannot add REST routes
     in this release, and a registration there is refused. Nor is a widget
-    at the window's mount points: the one mount is the Kivy window's, which
-    the Qt window replaces, and the Kivy host attaches there what Etaluma's
-    own plugin registers.
+    at the Kivy window's mount points: the one mount is the Kivy window's,
+    which the Qt window replaces, and the Kivy host attaches there what
+    Etaluma's own plugin registers. A plugin's place in the window is its
+    panel, described as data (``panels``).
 
     Attributes:
+        panels: Panels, described as data and drawn by the window, and
+            their runs.
         post_processing: Processors of saved files.
         live_processing: Listeners on every frame the camera delivers.
 
@@ -596,7 +973,9 @@ class PluginRegistry:
     live-processing listeners listen to. A plugin's own test builds one to
     run its ``register`` against the production registry: with a simulated
     session's ``scope``, or with None for a plugin that registers no frame
-    listener, since only ``live_processing`` reaches the scope.
+    listener, since only ``live_processing`` reaches the scope. Such a
+    registry registers and checks panels and runs none; the session builds
+    its own with the starter its panels' runs run through.
 
     The session builds it when its host asks for plugins
     (``ScopeSession.load_plugins``) and loads every installed plugin into
@@ -604,12 +983,19 @@ class PluginRegistry:
     (``ScopeSession.unload_plugins``) or the session shuts down.
     """
 
+    panels: PanelRegistry
     ui: UIRegistry
     post_processing: PostProcessingRegistry
     live_processing: LiveProcessingRegistry
     rest: RESTRegistry
 
-    def __init__(self, scope: Any) -> None:
+    def __init__(self, scope: Any, *, run_starter: Callable[..., Operation] | None = None) -> None:
+        self.panels = PanelRegistry(
+            run_starter=run_starter,
+            unloaded=self._is_unloaded,
+            call=self.call_plugin,
+            record=self._record_runtime_failure,
+        )
         self.ui = UIRegistry()
         self.post_processing = PostProcessingRegistry()
         self.live_processing = LiveProcessingRegistry(scope)
@@ -632,6 +1018,10 @@ class PluginRegistry:
     def _track(self, name: str, module: Any) -> None:
         with self._loaded_lock:
             self._loaded_plugins.append((name, module))
+
+    def _is_unloaded(self, name: str) -> bool:
+        with self._loaded_lock:
+            return name in self._unloaded
 
     def _drain(self) -> list[tuple[str, Any]]:
         with self._loaded_lock:
@@ -733,7 +1123,7 @@ class PluginRegistry:
         feeds it through here, the one place it becomes an outcome, so every
         such failure is both kept for diagnostics and told to the person.
         The report does not depend on the plugin having registered into a
-        namespace; the record does.
+        namespace; the record does, in the namespace the hook belongs to.
 
         Args:
             name: The plugin that failed.
@@ -742,7 +1132,45 @@ class PluginRegistry:
                 by what it returned.
             detail: The plugin's own account, when it gave one.
         """
-        ns = self._find_namespace(name)
+        self._record_runtime_failure(name, hook, exc, detail)
+        outcome = PluginFailedError(name, hook, detail)
+        outcome.__cause__ = exc
+        notifications.report_outcome(outcome, solicited=False, category='Plugins')
+
+    def call_plugin(self, name: str, hook: str, call: Callable[[], object]) -> bool:
+        """Run a plugin's code the host calls for ``hook``; its raise is the plugin's failure. True when it returned.
+
+        The one routine for plugin code whose raise nobody waits for: a
+        panel's facts read, a run's stop callback. What it raises is kept in
+        the plugin's health under the hook's namespace and reported once, as
+        ``PluginFailedError`` chained from it, through the one reporter
+        (``NotificationCenter.reported``).
+        """
+        return notifications.reported(
+            lambda: self._as_the_plugins_failure(name, hook, call), category='Plugins'
+        )
+
+    def _as_the_plugins_failure(self, name: str, hook: str, call: Callable[[], object]) -> None:
+        try:
+            call()
+        except Exception as raised:
+            self._record_runtime_failure(name, hook, raised)
+            raise PluginFailedError(name, hook) from raised
+
+    def _record_runtime_failure(
+        self, name: str, hook: str, exc: BaseException | None = None, detail: str = ''
+    ) -> None:
+        """Keep a plugin's failure in its namespace's health, reporting nothing.
+
+        ``record_runtime_error``'s record, and the whole of it for a failure
+        reported by another route: a panel run's, reported once as the end
+        of its ``Operation``. The namespace is the hook's own when it holds
+        the plugin, so a plugin in two namespaces has each failure where it
+        happened; else the first namespace that holds it, so no namespace
+        lists a plugin it does not hold; a plugin in none is recorded
+        nowhere.
+        """
+        ns = self._namespace_of(name, hook)
         if ns is not None:
             ns._record_runtime_error(
                 name,
@@ -750,9 +1178,6 @@ class PluginRegistry:
                 type(exc).__name__ if exc is not None else '',
                 detail or (str(exc) if exc is not None else ''),
             )
-        outcome = PluginFailedError(name, hook, detail)
-        outcome.__cause__ = exc
-        notifications.report_outcome(outcome, solicited=False, category='Plugins')
 
     def not_loaded(self) -> tuple[PluginNotLoaded, ...]:
         """The plugins that did not load, in the order they were found, for tech-support reports."""
@@ -907,7 +1332,8 @@ class PluginRegistry:
     def unload(self, host: Any) -> None:
         """Unload every loaded plugin, last loaded first.
 
-        Each plugin's frame listener is removed from the camera, then its
+        Each plugin's frame listener is removed from the camera and its
+        panel's live run is stopped for the close, then its
         unregister(host) is called for its own cleanup. The listener is the
         one registration that calls plugin code unbidden: a processor of an
         unloaded plugin is skipped and reported by the run that reaches it,
@@ -919,6 +1345,9 @@ class PluginRegistry:
         """
         for name, module in reversed(self._drain()):
             self.live_processing.unregister(name)
+            # Every plugin's, before its unregister is looked up: the plugin
+            # that forgot its run is the one with no unregister.
+            self.panels._stop_runs(name)
             unregister_fn = getattr(module, 'unregister', None)
             if not callable(unregister_fn):
                 continue
@@ -1000,13 +1429,28 @@ class PluginRegistry:
                 )
 
     def _namespaces(self) -> tuple[_BaseNamespace, ...]:
-        return (self.ui, self.post_processing, self.live_processing, self.rest)
+        return (self.panels, self.ui, self.post_processing, self.live_processing, self.rest)
 
-    def _find_namespace(self, plugin_name: str) -> _BaseNamespace | None:
-        for ns in self._namespaces():
-            if plugin_name in ns._entries:
+    def _namespace_of(self, plugin_name: str, hook: str) -> _BaseNamespace | None:
+        """The namespace a hook's failure is recorded in: the hook's own, else the first holding the plugin."""
+        own = _HOOK_NAMESPACES.get(hook)
+        holding = [ns for ns in self._namespaces() if plugin_name in ns._entries]
+        for ns in holding:
+            if own == ns.NAMESPACE:
                 return ns
-        return None
+        return holding[0] if holding else None
+
+
+# The namespace each hook the host calls a plugin through belongs to. A
+# hook not here (``unregister``) belongs to none.
+_HOOK_NAMESPACES = {
+    'facts': PanelRegistry.NAMESPACE,
+    'panel_run': PanelRegistry.NAMESPACE,
+    'on_stop': PanelRegistry.NAMESPACE,
+    'mount': UIRegistry.NAMESPACE,
+    'ui_event': UIRegistry.NAMESPACE,
+    'auto_run_on_protocol_complete': PostProcessingRegistry.NAMESPACE,
+}
 
 
 def _what_it_made(outputs: tuple[FilePath, ...]) -> str:

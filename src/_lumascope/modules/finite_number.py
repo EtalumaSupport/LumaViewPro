@@ -8,7 +8,7 @@ the modules low in the import graph that own a number (``labware``, whose
 importers ``common_utils`` reaches while it is still loading) can ask it.
 """
 
-from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
+from _lumascope.lib.real_numbers import is_finite_number, is_integer_number, whole_number_in
 from _lumascope.modules.exceptions import ArgumentRefusedError, Limits
 
 
@@ -20,6 +20,42 @@ def refuse_unless_finite_number(value: object, argument: str) -> None:
     """
     if not is_finite_number(value):
         raise ArgumentRefusedError('not_a_number', argument=argument, value=value)
+
+
+def typed_number(text: str, argument: str, *, integer: bool) -> int | float | None:
+    """The number a person typed in a box: a whole number or a finite decimal; None for an empty box.
+
+    The text is read as a box holds it: surrounding spaces stripped, and a
+    leading ``+`` or ``-`` read as the sign. A whole number is read through
+    ``whole_number_in``, which knows the digits ``int`` will not take; a
+    decimal is what ``float`` takes, judged finite, since ``float`` reads
+    ``'nan'`` and ``'inf'``.
+
+    Args:
+        text: The box's text.
+        argument: The box, by its label, as a refusal names it.
+        integer: True for a box that takes a whole number.
+
+    Raises:
+        ArgumentRefusedError: ``'not_a_number'``, the text spells no number
+            of the box's kind, naming ``argument``.
+    """
+    stripped = text.strip()
+    if not stripped:
+        return None
+    if integer:
+        sign, digits = (-1, stripped[1:]) if stripped[0] == '-' else (1, stripped.removeprefix('+'))
+        whole = whole_number_in(digits)
+        if whole is None:
+            raise ArgumentRefusedError('not_a_number', argument=argument, value=text)
+        return sign * whole
+    try:
+        decimal = float(stripped)
+    except ValueError:
+        decimal = None
+    if not is_finite_number(decimal):
+        raise ArgumentRefusedError('not_a_number', argument=argument, value=text)
+    return decimal
 
 
 def refuse_outside(value: object, argument: str, limits: tuple[float, float]) -> None:

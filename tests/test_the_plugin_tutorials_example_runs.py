@@ -1,8 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The plugin tutorial's hello-world plugin, and the tests it teaches, run as written.
+"""The plugin tutorial's hello-world plugins, and the tests it teaches, run as written.
 
-``docs/plugin-tutorial.md`` is the plugin contract's one worked example: a
-plugin author copies its package and its test file. Both are taken from the
+``docs/plugin-tutorial.md`` is the plugin contract's worked example, a
+post-processor and a panel: a plugin author copies a package and its test file. Both are taken from the
 document into a folder of their own, and the test file is run there by
 pytest in a fresh interpreter, as an author runs it: its imports, its own
 fixture and its tests are the tutorial's, with nothing from this checkout's
@@ -33,14 +33,14 @@ def _block_of(text: str, marker: str, language: str) -> str:
     return found.group(1)
 
 
-def _install_as_its_pyproject_says(text: str, folder: pathlib.Path) -> None:
-    """The tutorial's plugin installed into *folder* as ``pip install -e`` installs it.
+def _install_as_its_pyproject_says(text: str, folder: pathlib.Path, marker: str) -> None:
+    """A tutorial plugin installed into *folder* as ``pip install -e`` installs it.
 
-    The metadata pip writes, read from the tutorial's ``pyproject.toml``:
+    The metadata pip writes, read from the ``pyproject.toml`` after *marker*:
     its name, version and ``lvp.plugins`` entry point, which is how the host
     finds a plugin.
     """
-    project = tomllib.loads(_block_of(text, 'A minimum `pyproject.toml`', 'toml'))['project']
+    project = tomllib.loads(_block_of(text, marker, 'toml'))['project']
     info = folder / f'{project["name"].replace("-", "_")}-{project["version"]}.dist-info'
     info.mkdir()
     (info / 'METADATA').write_text(
@@ -54,17 +54,18 @@ def _install_as_its_pyproject_says(text: str, folder: pathlib.Path) -> None:
     )
 
 
-def test_the_tutorials_plugin_passes_the_tutorials_tests(tmp_path):
+def _passed(tmp_path, plugin: str, pyproject: str, tests: str) -> list[str]:
+    """The tutorial's *plugin* installed and its tests, taken from after *tests*, run by pytest as an author runs them; the tests that passed."""
     text = _TUTORIAL.read_text(encoding='utf-8')
-    _install_as_its_pyproject_says(text, tmp_path)
-    package = tmp_path / 'hello_postproc'
+    _install_as_its_pyproject_says(text, tmp_path, pyproject)
+    package = tmp_path / plugin
     package.mkdir()
     (package / '__init__.py').write_text(
-        _block_of(text, '### `hello_postproc/__init__.py`', 'python'), encoding='utf-8'
+        _block_of(text, f'### `{plugin}/__init__.py`', 'python'), encoding='utf-8'
     )
     (tmp_path / 'tests').mkdir()
-    (tmp_path / 'tests' / 'test_hello_postproc.py').write_text(
-        _block_of(text, 'Place this in `tests/test_hello_postproc.py`', 'python'), encoding='utf-8'
+    (tmp_path / 'tests' / f'test_{plugin}.py').write_text(
+        _block_of(text, tests, 'python'), encoding='utf-8'
     )
     # The author's folder holds the plugin; lumascope comes from the
     # PYTHONPATH the suite exports, as the .pth gives it to an author.
@@ -78,7 +79,7 @@ def test_the_tutorials_plugin_passes_the_tutorials_tests(tmp_path):
             'no:cacheprovider',
             '-v',
             '-rA',
-            'tests/test_hello_postproc.py',
+            f'tests/test_{plugin}.py',
         ],
         capture_output=True,
         text=True,
@@ -87,10 +88,33 @@ def test_the_tutorials_plugin_passes_the_tutorials_tests(tmp_path):
         env=env,
     )
     assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-2000:]
-    passed = sorted(re.findall(r'^PASSED tests/test_hello_postproc\.py::(\w+)', proc.stdout, re.M))
+    return sorted(re.findall(rf'^PASSED tests/test_{plugin}\.py::(\w+)', proc.stdout, re.M))
+
+
+def test_the_tutorials_post_processor_passes_the_tutorials_tests(tmp_path):
+    passed = _passed(
+        tmp_path,
+        'hello_postproc',
+        'A minimum `pyproject.toml`',
+        'Place this in `tests/test_hello_postproc.py`',
+    )
     assert passed == [
         'test_loads_in_post_processing_namespace',
         'test_processor_writes_summary',
         'test_register_refuses_a_level_below_the_one_it_needs',
         'test_unregister_does_not_raise',
-    ], proc.stdout[-3000:]
+    ]
+
+
+def test_the_tutorials_panel_passes_the_tutorials_tests(tmp_path):
+    passed = _passed(
+        tmp_path,
+        'hello_panel',
+        "Its `pyproject.toml` is the post-processor's",
+        'Its tests, in `tests/test_hello_panel.py`',
+    )
+    assert passed == [
+        'test_a_box_holding_no_number_is_refused_before_the_run',
+        'test_a_stop_ends_the_run_stopped',
+        'test_the_count_runs_once_the_question_is_answered_yes',
+    ]

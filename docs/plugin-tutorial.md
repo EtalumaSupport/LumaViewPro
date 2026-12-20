@@ -337,6 +337,193 @@ Run them with the Python LumaViewPro's install script set up
 ([Where it runs](guide/python.md#where-it-runs)), which imports `lumascope`
 from any folder.
 
+## A panel
+
+A plugin gives the person controls in LumaViewPro's window by describing a
+panel as data: tabs of controls, from the kinds `lumascope` publishes
+(`Choice`, `NumberField`, `TextField`, `Check`, `Facts`, `RunButton` and
+`Folded`). The window draws it, docked at its right edge, so the plugin
+writes no window code and its panel survives a change of window. The
+description is checked whole when it is registered: a key used twice, an
+empty tab, a `Folded` inside a `Folded` or a choice's default it does not
+offer is refused then (`PluginRegistrationError`), never when it is drawn.
+
+A `RunButton` names a run: a plain blocking function, `run(inputs)`, that
+LumaViewPro runs on a worker of its own, so the plugin builds no thread. It
+is handed a `RunInputs`:
+
+- `values`: its own tab's values, already checked. A number box's text is
+  read as a number (None for an empty box), and one holding no number is
+  refused `not_a_number`, naming the box, before the run is called;
+- `progress(progress_pct, status)`: how far it has got, for the panel's bar;
+- `ask(message)`: a yes or no question to the person, which waits, without
+  a time limit, until it is answered or the run is stopped;
+- `stopped`, and `on_stop(callback)` for a run that has a stop of its own:
+  `callback(closing)` is called at Stop, and again with `closing` true if
+  LumaViewPro's close comes after.
+
+It answers a `RunResult`: a summary line for the person and the files it
+wrote. A run closes over the session its plugin's `register` was handed, as
+every plugin callable does; `RunInputs` carries no session. One plugin run is
+live at a time, and LumaViewPro's close stops it and waits for it. A `Facts`
+read runs on the window's thread: it reads held state and never waits.
+
+Any client in LumaViewPro's process drives a panel's runs as the window
+does, through `ctx.plugins.panels`: `start_run(plugin, run_name, values)`
+returns the run's `Operation`, `stop_run(plugin)` stops it, `answer` answers
+its question by id, and `panel_state(plugin)`, with its listener, reads it.
+REST does not carry them.
+
+### `hello_panel/__init__.py`
+
+```python
+"""Hello-world panel for LumaViewPro: a number box and a run that counts down from it."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from lumascope import NumberField, Panel, PluginSpec, RunButton, RunInputs, RunResult, Tab
+
+__version__ = '0.1.0'
+
+
+spec = PluginSpec(
+    name='hello_panel',
+    version=__version__,
+    requires_lvp_version='>=4.1.0',
+    description='Counts down from a number, asking first.',
+)
+
+
+def _count_down(inputs: RunInputs) -> RunResult:
+    """The run: asks, then counts down, saying how far it has got."""
+    start = inputs.values['start'] or 3
+    if not inputs.ask(f'Count down from {start}?'):
+        return RunResult('Not counted.')
+    for left in range(start, 0, -1):
+        if inputs.stopped:
+            # The run ends stopped, whatever it answers.
+            break
+        inputs.progress(100 * (start - left) / start, f'{left} left')
+        time.sleep(0.1)
+    return RunResult(f'Counted down from {start}.')
+
+
+PANEL = Panel(
+    'Hello',
+    (
+        Tab(
+            'Count',
+            (
+                NumberField('start', 'Start from', integer=True, hint='3'),
+                RunButton('count', 'Count down', _count_down),
+            ),
+        ),
+    ),
+)
+
+#: The plugin API level that brought panels.
+PLUGIN_API_LEVEL_NEEDED = 365
+
+
+def register(ctx: Any) -> None:
+    """Called once at app startup. Registers the panel."""
+    level = getattr(ctx, 'plugin_api_level', 0)
+    if level < PLUGIN_API_LEVEL_NEEDED:
+        raise RuntimeError(
+            f'hello_panel needs plugin API level {PLUGIN_API_LEVEL_NEEDED}; '
+            f'this LumaViewPro has {level}'
+        )
+    ctx.plugins.panels.register(spec, PANEL)
+```
+
+Its `pyproject.toml` is the post-processor's with its own names:
+
+```toml
+[project]
+name = "hello-panel"
+version = "0.1.0"
+requires-python = ">=3.10"
+
+[project.entry-points."lvp.plugins"]
+hello_panel = "hello_panel"
+```
+
+Its tests, in `tests/test_hello_panel.py`, drive the run as a script
+would, through `session.plugins.panels`, with the session fixture of
+[Testing your plugin](#testing-your-plugin):
+
+```python
+"""Tests for hello_panel. Run with: pytest tests/test_hello_panel.py"""
+from __future__ import annotations
+
+import threading
+
+import pytest
+
+import lumascope
+from lumascope import ArgumentRefusedError, PanelRunStoppedError, RunEnd, ScopeSession
+
+
+@pytest.fixture
+def session(tmp_path):
+    """A simulated session per test, its plugins loaded as LumaViewPro loads them."""
+    lumascope.configure_logging(log_files=False)
+    session = ScopeSession.create(
+        {"simulator_tier": "fast", "live_folder": str(tmp_path / "capture")},
+        simulate=True,
+    )
+    try:
+        session.load_plugins()
+        yield session
+    finally:
+        session.shutdown()
+
+
+@pytest.fixture
+def asked(session):
+    """The id of each question the panel's run asks, as a window hears them."""
+    questions = []
+    heard = threading.Event()
+
+    def listener(state):
+        if state.plugin == "hello_panel" and state.question is not None:
+            questions.append(state.question.question_id)
+            heard.set()
+
+    session.plugins.panels.add_panel_state_listener(listener)
+    yield questions, heard
+    session.plugins.panels.remove_panel_state_listener(listener)
+
+
+def test_the_count_runs_once_the_question_is_answered_yes(session, asked):
+    questions, heard = asked
+    panels = session.plugins.panels
+    run = panels.start_run("hello_panel", "count", {"start": "2"})
+    assert heard.wait(30)
+    panels.answer("hello_panel", questions[0], True)
+    assert run.result(30).summary == "Counted down from 2."
+    assert panels.panel_state("hello_panel").last_end is RunEnd.DONE
+
+
+def test_a_stop_ends_the_run_stopped(session, asked):
+    _questions, heard = asked
+    panels = session.plugins.panels
+    run = panels.start_run("hello_panel", "count", {})
+    assert heard.wait(30)
+    panels.stop_run("hello_panel")
+    with pytest.raises(PanelRunStoppedError):
+        run.result(30)
+
+
+def test_a_box_holding_no_number_is_refused_before_the_run(session):
+    with pytest.raises(ArgumentRefusedError) as refused:
+        session.plugins.panels.start_run("hello_panel", "count", {"start": "three"})
+    assert refused.value.reason == "not_a_number"
+```
+
 ---
 
 ## Lifecycle and namespaces
@@ -374,8 +561,8 @@ you see that on startup, that's why.
 
 At app shutdown `session.unload_plugins()` walks the loaded list in
 reverse, removes each plugin's frame listener from the camera, and
-calls its `unregister(ctx)`; a session's
-`shutdown()` does it first for a host that did not. Exceptions are
+calls its `unregister(ctx)`, a panel run of the plugin's stopped for the
+close first; a session's `shutdown()` does it first for a host that did not. Exceptions are
 caught and logged at WARNING; shutdown is not blocked by a plugin's
 teardown failure. It runs before the hardware is disconnected: a plugin
 driving the scope stops that work here and waits, bounded, for it to
@@ -469,9 +656,10 @@ starts from the session, `ctx`, as every caller does.
   `imaging` (whether a frame would count, `changes_in_force`,
   `judge_frame`), and the catalogs (`ctx.scope.labware`, `objective`,
   `all_labware`, `all_objectives`).
-- **Registering**: `ctx.plugins.post_processing.register` and
-  `ctx.plugins.live_processing.register`; a plugin adds no REST routes and
-  mounts no widget.
+- **Registering**: `ctx.plugins.post_processing.register`,
+  `ctx.plugins.live_processing.register` and a panel,
+  `ctx.plugins.panels.register` ([A panel](#a-panel)); a plugin adds no REST
+  routes and mounts no widget of its own.
 - **Listening**: a frame listener for the plugin's life through
   `ctx.plugins.live_processing.register`, and one for a single action
   through `scope.imaging.add_frame_listener`; a position, turret or LED

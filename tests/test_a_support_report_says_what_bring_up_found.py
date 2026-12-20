@@ -109,6 +109,7 @@ def test_a_plugin_that_did_not_load_is_in_the_zip(tmp_path):
     ]
     assert sorted(ns['namespace'] for ns in body['namespaces']) == [
         'live_processing',
+        'panels',
         'post_processing',
         'rest',
         'ui',

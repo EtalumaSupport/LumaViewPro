@@ -6,8 +6,9 @@ PYTHONPATH:
 
     python -m qt.tests.window_layout_drive
 
-It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
-the start has finished, reads where the image, the side panels and the camera
+It starts the real host (``lumaviewpro_qt.main``) on the simulator with no
+engineering plugin and, once the start has finished, reads that no plugin
+dock or Window menu is made, where the image, the side panels and the camera
 row are, the left panel's sections, where the plate map is as XY Stage
 Control and then Protocol open, and where the panels go when their tabs are
 pressed, and the right one opened by the app as a go-to-step opens it;
@@ -43,6 +44,7 @@ def _drive(host, arguments) -> None:
         stage_map = sections._stage_map
 
         _report['docks'] = len(window.findChildren(QDockWidget))
+        _report['window_menu'] = 'Window' in [a.text() for a in window.menuBar().actions()]
         _report['image_fills'] = window.live_view.parentWidget().geometry() == canvas.rect()
         _report['sections'] = [sections.itemText(i) for i in range(sections.count())]
         _report['open_section'] = sections.itemText(sections.currentIndex())
@@ -109,6 +111,7 @@ def _drive(host, arguments) -> None:
 
 if __name__ == '__main__':
     lumaviewpro_qt._finish_automatically = _drive
-    code = start_host_here(['--simulate', '--quit-after=0'], background=True)
+    # No engineering plugin, so the window read is the one without a plugin panel.
+    code = start_host_here(['--simulate', '--quit-after=0', '--no-engineering'], background=True)
     print(REPORT_MARK + json.dumps({'exit': code, **_report}))
     sys.exit(0)

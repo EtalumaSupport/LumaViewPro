@@ -115,7 +115,10 @@ Built since that count:
 - The macOS menu's Settings... (Cmd+,) and About.
 - Every box recorded once where it opens, in the main log as well as the
   GUI log; window events and keys recorded as Kivy's are.
-- Each plugin mount the window cannot attach is named in the log.
+- A plugin's panel, described as data (`lumascope.Panel`), docked at the
+  window's right edge with a Window menu entry, its runs driven through
+  `session.plugins.panels`; a plugin with only a Kivy mount is named in the
+  log. The engineering plugin moves onto it next.
 - Ten reads moved onto published members: the turret's slots, Save
   Focus, whether the camera is connected, MB/s, the live view's swap time,
   the depth hints, the plate conversion, the nearest step to a click, the
@@ -155,12 +158,9 @@ Most used first:
 ### Waits on the API
 
 - **Engineering statistics** under the histogram (mean, std dev, focus
-  score): `image_statistics` and `focus_function` are not published.
+  score): `image_statistics` and `focus_function` are not published. The
+  engineering panel's Focus Score toggle comes with this row.
 - **The plate map's TARGET_WELL record:** no published well-label read.
-- **A plugin's tab.** Plugins load and turn engineering mode on, but no
-  toolkit-neutral mount exists, and the Qt window drops the engineering
-  plugin's tab, naming each such mount in the log. Plugin crash
-  attribution is likewise Kivy's host's alone.
 - **A post-processing build's real Stop:** Close takes the popup down and
   the build runs on, as in Kivy, until the builds have a cancel point.
 - **Where Load opens:** both windows open the live folder; the Session has

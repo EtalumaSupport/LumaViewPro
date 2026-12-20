@@ -53,6 +53,7 @@ from qt.objective_question import ObjectiveAsker
 from qt.panels import Panel, PanelContext, Place, Section
 from qt.panels.motion_stage_map import StageMap
 from qt.panels.registry import PANELS
+from qt.plugin_panels import PluginPanels
 from qt.style import (
     KIVY_LAYOUT_PX,
     ROUNDED_BUTTON_SHEET,
@@ -390,6 +391,7 @@ class MainWindow(QMainWindow):
         self.objective: ObjectiveAsker | None = None
         self.control_banner: ControlBanner | None = None
         self.homing_banner: HomingBanner | None = None
+        self.plugin_panels: PluginPanels | None = None
         self._tooltips: TooltipGate | None = None
         self._session: ScopeSession | None = None
         self._ticks: list[object] = []
@@ -442,6 +444,8 @@ class MainWindow(QMainWindow):
         # Over the middle of the window while a home holds the scope, as Kivy's.
         self.homing_banner = HomingBanner(session, self._canvas)
         self._canvas.add_banners(self.control_banner, self.homing_banner)
+        # Each registered plugin panel, docked at the right edge.
+        self.plugin_panels = PluginPanels(session, self)
 
         self._ticks.append(self.scheduler.schedule_interval(self._draw_status, STATUS_TICK_S))
         self._ticks.append(
@@ -523,6 +527,8 @@ class MainWindow(QMainWindow):
             self.homing_banner.release()
         if self.objective is not None:
             self.objective.release()
+        if self.plugin_panels is not None:
+            self.plugin_panels.release()
         for panel in self.panels:
             panel.close_panel()
         if self.live_view is not None:

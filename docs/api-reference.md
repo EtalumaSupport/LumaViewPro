@@ -21,8 +21,10 @@ A member's doors are named beside its marks (`enters:`):
 A name in a signature with no section of its own is a type alias: it stands for the type beside it, and `lumascope` does not export it.
 
 - <a id="BoardConfigValue"></a>`BoardConfigValue`: `str | int | float | bool | list | dict | None`
+- <a id="Control"></a>`Control`: `Choice | NumberField | TextField | Check | Facts | RunButton | Folded`
 - <a id="ExistingPath"></a>`ExistingPath`: `str | PathLike[str]`
 - <a id="FilePath"></a>`FilePath`: `str | PathLike[str]`
+- <a id="PanelValue"></a>`PanelValue`: `str | int | float | bool | None`
 - <a id="ProgressCallback"></a>`ProgressCallback`: `Callable[[float, str | None], None]`
 - <a id="SettableAutoMode"></a>`SettableAutoMode`: `Literal[CameraAutoMode.OFF, CameraAutoMode.CONTINUOUS]`
 - <a id="SettingValue"></a>`SettingValue`: `str | int | float | bool | list | dict | None`
@@ -60,9 +62,11 @@ NaN stays a NaN, and a key keeps its type.
 - [`HeldClaim`](#HeldClaim)
 - [`LiveProcessingRegistry`](#LiveProcessingRegistry)
 - [`Operation`](#Operation)
+- [`PanelRegistry`](#PanelRegistry)
 - [`PluginRegistry`](#PluginRegistry)
 - [`PostProcessingRegistry`](#PostProcessingRegistry)
 - [`Protocol`](#Protocol)
+- [`RunInputs`](#RunInputs)
 - [`Server`](#Server)
 
 **Functions**
@@ -104,6 +108,8 @@ NaN stays a NaN, and a key keeps its type.
 - [`ChannelRecord`](#ChannelRecord)
 - [`ChannelSettings`](#ChannelSettings)
 - [`ChannelSliders`](#ChannelSliders)
+- [`Check`](#Check)
+- [`Choice`](#Choice)
 - [`ClockMapping`](#ClockMapping)
 - [`ControlSession`](#ControlSession)
 - [`ControlTaken`](#ControlTaken)
@@ -117,6 +123,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`EnhanceResult`](#EnhanceResult)
 - [`EnhancedFile`](#EnhancedFile)
 - [`ExcludedInput`](#ExcludedInput)
+- [`Facts`](#Facts)
 - [`FailedCapture`](#FailedCapture)
 - [`FanState`](#FanState)
 - [`FieldOfView`](#FieldOfView)
@@ -125,6 +132,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`FirmwareOffer`](#FirmwareOffer)
 - [`FirmwareUpdateRequest`](#FirmwareUpdateRequest)
 - [`FocusFailure`](#FocusFailure)
+- [`Folded`](#Folded)
 - [`Frame`](#Frame)
 - [`FrameCaptured`](#FrameCaptured)
 - [`FrameHistogram`](#FrameHistogram)
@@ -154,12 +162,16 @@ NaN stays a NaN, and a key keeps its type.
 - [`NamespaceHealth`](#NamespaceHealth)
 - [`NoWell`](#NoWell)
 - [`Notification`](#Notification)
+- [`NumberField`](#NumberField)
 - [`Objective`](#Objective)
 - [`ObjectiveQuestion`](#ObjectiveQuestion)
 - [`ObjectiveQuestionChanged`](#ObjectiveQuestionChanged)
 - [`OpticsChanged`](#OpticsChanged)
 - [`OpticsStatus`](#OpticsStatus)
 - [`Outcome`](#Outcome)
+- [`Panel`](#Panel)
+- [`PanelQuestion`](#PanelQuestion)
+- [`PanelRunState`](#PanelRunState)
 - [`PartStatus`](#PartStatus)
 - [`PlateLocation`](#PlateLocation)
 - [`PlateReach`](#PlateReach)
@@ -177,11 +189,13 @@ NaN stays a NaN, and a key keeps its type.
 - [`RecordingFinished`](#RecordingFinished)
 - [`Remedy`](#Remedy)
 - [`RemedyAnswer`](#RemedyAnswer)
+- [`RunButton`](#RunButton)
 - [`RunEnded`](#RunEnded)
 - [`RunEvents`](#RunEvents)
 - [`RunFiles`](#RunFiles)
 - [`RunOutcome`](#RunOutcome)
 - [`RunProgress`](#RunProgress)
+- [`RunResult`](#RunResult)
 - [`SavedStill`](#SavedStill)
 - [`ScanEnded`](#ScanEnded)
 - [`ScanStarted`](#ScanStarted)
@@ -209,7 +223,9 @@ NaN stays a NaN, and a key keeps its type.
 - [`Stitch`](#Stitch)
 - [`Substitution`](#Substitution)
 - [`SupportReportSaved`](#SupportReportSaved)
+- [`Tab`](#Tab)
 - [`TargetWell`](#TargetWell)
+- [`TextField`](#TextField)
 - [`TilingConfig`](#TilingConfig)
 - [`TurretChanged`](#TurretChanged)
 - [`TurretSlotQuestion`](#TurretSlotQuestion)
@@ -275,6 +291,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`RecordingEndReason`](#RecordingEndReason)
 - [`RefusalCause`](#RefusalCause)
 - [`RemedyName`](#RemedyName)
+- [`RunEnd`](#RunEnd)
 - [`RunEndReason`](#RunEndReason)
 - [`RunStatus`](#RunStatus)
 - [`SessionLifecycle`](#SessionLifecycle)
@@ -354,10 +371,13 @@ NaN stays a NaN, and a key keeps its type.
 - [`Notice`](#Notice)
 - [`ObjectiveUnknownError`](#ObjectiveUnknownError)
 - [`OperationWaitExpiredError`](#OperationWaitExpiredError)
+- [`PanelRunStoppedError`](#PanelRunStoppedError)
 - [`PathRefusedError`](#PathRefusedError)
 - [`PixelSizeUnknownError`](#PixelSizeUnknownError)
 - [`PluginError`](#PluginError)
+- [`PluginFailedError`](#PluginFailedError)
 - [`PluginRegistrationError`](#PluginRegistrationError)
+- [`PluginRunRefusedError`](#PluginRunRefusedError)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError)
 - [`PostProcessingFailedError`](#PostProcessingFailedError)
 - [`PostProcessingFaultError`](#PostProcessingFaultError)
@@ -398,6 +418,7 @@ NaN stays a NaN, and a key keeps its type.
 ## `lumascope.ScopeSession`
 
 Made by [`ScopeSession.create`](#ScopeSession.create); every member below is on the wire under `/api/v1/` unless it is in-process.  
+Held in: [`Facts.read`](#Facts.read).  
 Taken by: [`build_app`](#build_app), [`build_server`](#build_server).
 
 One microscope session: `create` brings the scope up, `shutdown` ends it.
@@ -11769,6 +11790,35 @@ never by this record.
 - <a id="ChannelSliders.illumination_ma"></a>`illumination_ma`: `SliderSpan` -- The illumination slider, in mA, from 0 at 1 mA steps, a press one step; its maximum is None with no LED board, or for a channel with no LED on this scope (luminescence).
 - <a id="ChannelSliders.video_duration_s"></a>`video_duration_s`: `SliderSpan` -- The video duration slider, in seconds, 0.1 s to 60 s at 0.1 s steps; a press moves it 1 s.
 
+<a id="Check"></a>
+## `lumascope.Check`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`Folded.controls`](#Folded.controls), [`Tab.controls`](#Tab.controls).
+
+A checkbox: a run is handed True or False.
+
+**Fields**
+
+- <a id="Check.default"></a>`default`: `bool = False` -- Whether it is checked when the panel is drawn.
+- <a id="Check.key"></a>`key`: `str` -- The value's name in a run's `RunInputs.values`; unique in the panel.
+- <a id="Check.label"></a>`label`: `str` -- The words beside the box.
+
+<a id="Choice"></a>
+## `lumascope.Choice`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`Folded.controls`](#Folded.controls), [`Tab.controls`](#Tab.controls).
+
+A choice from a list: a run is handed the option chosen, as its text.
+
+**Fields**
+
+- <a id="Choice.default"></a>`default`: `str` -- The option chosen when the panel is drawn; one of `options`.
+- <a id="Choice.key"></a>`key`: `str` -- The value's name in a run's `RunInputs.values`; unique in the panel.
+- <a id="Choice.label"></a>`label`: `str` -- The words beside the control.
+- <a id="Choice.options"></a>`options`: `tuple[str, ...]` -- The options, in the order they are shown.
+
 <a id="ClockMapping"></a>
 ## `lumascope.ClockMapping`
 
@@ -12042,6 +12092,27 @@ made.
 - <a id="ExcludedInput.count"></a>`count`: `int` -- How many.
 - <a id="ExcludedInput.operation"></a>`operation`: `PostProcessingOperation` -- The build that made the files: `COMPOSITE`, `STITCH`, `Z_PROJECTION`, `VIDEO` or `HYPERSTACK`. A recording's frames, which only a video or a hyperstack takes, are never among them.
 
+<a id="Facts"></a>
+## `lumascope.Facts`
+
+In-process only: `read` has no wire form.  
+Held in: [`Folded.controls`](#Folded.controls), [`Tab.controls`](#Tab.controls).
+
+Lines of facts, read from the scope, shown as text.
+
+`read(session)` answers the lines. It is the plugin's code, run on the
+window's thread whenever its tab is shown and again at each change of
+the session's status or the optics while it is shown, so it reads state
+the session holds and never waits: a member that waits is refused there
+(`'wait_on_ui_thread'`), and a read of the plugin's own that blocks
+freezes the window. A `read` that raises is reported once as the
+plugin's failure, shows no lines, and is not read again until the panel
+is drawn again.
+
+**Fields**
+
+- <a id="Facts.read"></a>`read`: `Callable[[ScopeSession], tuple[str, ...]]` -- Called `read(session)` with the `ScopeSession`; answers the lines, in order.
+
 <a id="FailedCapture"></a>
 ## `lumascope.FailedCapture`
 
@@ -12159,6 +12230,19 @@ One step whose autofocus did not focus; the run went on at its fallback Z.
 - <a id="FocusFailure.message"></a>`message`: `str` -- Why it did not focus in that scan, in the autofocus failure's words.
 - <a id="FocusFailure.step_index"></a>`step_index`: `int` -- The step's row in the protocol, counting from 0.
 - <a id="FocusFailure.step_name"></a>`step_name`: `str` -- The step's name, as the protocol has it.
+
+<a id="Folded"></a>
+## `lumascope.Folded`
+
+In-process only: `Facts.read`, `RunButton.run` have no wire form.  
+Held in: [`Tab.controls`](#Tab.controls).
+
+A heading whose controls are hidden until it is opened; a run of its tab is handed their values too.
+
+**Fields**
+
+- <a id="Folded.controls"></a>`controls`: `tuple[Control, ...]` -- The controls under it, in order; no `Folded` among them.
+- <a id="Folded.title"></a>`title`: `str` -- The heading's words.
 
 <a id="Frame"></a>
 ## `lumascope.Frame`
@@ -12833,7 +12917,7 @@ One namespace's registered plugins and their failures, read once.
 **Fields**
 
 - <a id="NamespaceHealth.loaded"></a>`loaded`: `tuple[PluginStatus, ...]` -- The plugins registered in this namespace when the snapshot was taken.
-- <a id="NamespaceHealth.namespace"></a>`namespace`: `str` -- The namespace this snapshot is of: `'ui'` (the window's widget mounts, not published), `post_processing`, `live_processing` or `rest`.
+- <a id="NamespaceHealth.namespace"></a>`namespace`: `str` -- The namespace this snapshot is of: `panels`, `'ui'` (the Kivy window's widget mounts, not published), `post_processing`, `live_processing` or `rest`.
 - <a id="NamespaceHealth.runtime_failures"></a>`runtime_failures`: `tuple[PluginRuntimeFailure, ...]` -- Every failure of a plugin handler in this namespace since it was created, raised or returned, oldest first; never trimmed.
 
 <a id="NoWell"></a>
@@ -12928,6 +13012,21 @@ Read, never stored, from `kind`, `notice_level` and `remedy`;
 it crosses the wire as a field of its own, so a client never
 composes it.
 
+<a id="NumberField"></a>
+## `lumascope.NumberField`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`Folded.controls`](#Folded.controls), [`Tab.controls`](#Tab.controls).
+
+A box a person types a number in: a run is handed the number, or None for an empty box.
+
+**Fields**
+
+- <a id="NumberField.hint"></a>`hint`: `str = ''` -- The words shown in the empty box; '' for none.
+- <a id="NumberField.integer"></a>`integer`: `bool = False` -- True for a box that takes a whole number (an `int`); False for a decimal (a `float`).
+- <a id="NumberField.key"></a>`key`: `str` -- The value's name in a run's `RunInputs.values`; unique in the panel.
+- <a id="NumberField.label"></a>`label`: `str` -- The words beside the box, which a refusal of its text names.
+
 <a id="Objective"></a>
 ## `lumascope.Objective`
 
@@ -12998,7 +13097,7 @@ An objective question event: `objective_question`'s answer after a change of it.
 <a id="Operation"></a>
 ## `lumascope.Operation`
 
-Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_fan_watch`](#ScopeSession.start_fan_watch), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`ScopeSession.start_window_bring_up`](#ScopeSession.start_window_bring_up), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
+Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PanelRegistry.start_run`](#PanelRegistry.start_run), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_fan_watch`](#ScopeSession.start_fan_watch), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_request`](#ScopeSession.start_request), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`ScopeSession.start_window_bring_up`](#ScopeSession.start_window_bring_up), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
 Taken by: [`ScopeSession.held_by_other`](#ScopeSession.held_by_other).
 
 One operation in flight: its outcome, its done-callbacks, its stop and its progress.
@@ -13201,6 +13300,280 @@ What an exception's type says it is, read once for every host that answers it.
 - <a id="Outcome.title"></a>`title`: `str | None` -- The heading its type declares; None for a fault whose type declares none, which each host names in its own way.
 - <a id="Outcome.words"></a>`words`: `str` -- Its own words, or a sentence saying they could not be written.
 
+<a id="Panel"></a>
+## `lumascope.Panel`
+
+In-process only: `Facts.read`, `RunButton.run` have no wire form.  
+Returned by: [`PanelRegistry.panels`](#PanelRegistry.panels).  
+Taken by: [`PanelRegistry.register`](#PanelRegistry.register).
+
+A plugin's panel, described as data: whichever window LumaViewPro has draws it.
+
+Checked when it is registered: a key or run name used twice in the
+panel, a tab with no controls, a `Folded` inside a `Folded` and a
+default its choice does not offer are refused then, never when it is
+drawn.
+
+**Fields**
+
+- <a id="Panel.tabs"></a>`tabs`: `tuple[Tab, ...]` -- Its tabs, in order; at least one.
+- <a id="Panel.title"></a>`title`: `str` -- The panel's title, as the window names it.
+
+<a id="PanelQuestion"></a>
+## `lumascope.PanelQuestion`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`PanelRunState.question`](#PanelRunState.question).
+
+A yes/no question a live run is waiting on (`RunInputs.ask`).
+
+**Fields**
+
+- <a id="PanelQuestion.message"></a>`message`: `str` -- The question, in words a person reads.
+- <a id="PanelQuestion.question_id"></a>`question_id`: `int` -- The question's own number, which its answer names (`PanelRegistry.answer`), so an answer to an earlier question never answers this one.
+
+<a id="PanelRegistry"></a>
+## `lumascope.PanelRegistry`
+
+Held in: [`PluginRegistry.panels`](#PluginRegistry.panels).
+
+Plugins' panels, described as data and drawn by the window, and their runs.
+
+A plugin registers one `Panel`; whichever window LumaViewPro has draws
+it. Any client in LumaViewPro's process drives a panel's runs through
+the members here: starts a run with values, stops it, answers its
+question, reads its state and hears each change. The Qt window is one
+such client. REST does not carry them.
+
+One plugin run is live at a time, across every panel: the registry's
+live-run slot is the one store of which, from the start until the run's
+`Operation` settles. It is live work (`ScopeSession.live_work`), so
+LumaViewPro's close stops it for the close and waits for it. Runs run
+only in a session's registry; one built without a session
+(`PluginRegistry(scope)`, a plugin's own test) registers and checks
+panels and refuses a start.
+
+| Member | Summary |
+|---|---|
+| [`add_panel_state_listener`](#PanelRegistry.add_panel_state_listener) | Tell `listener` each change of any panel's runs, with that panel's `PanelRunState`. |
+| [`answer`](#PanelRegistry.answer) | Answer the question the plugin's live run is waiting on. |
+| [`panel_state`](#PanelRegistry.panel_state) | The plugin's panel's runs, read now: its live run, and how its last run ended. |
+| [`panels`](#PanelRegistry.panels) | Every registered panel, as `(plugin name, Panel)`, in the order they registered. |
+| [`register`](#PanelRegistry.register) | Register the plugin's panel, which the window draws; one panel per plugin. |
+| [`remove_panel_state_listener`](#PanelRegistry.remove_panel_state_listener) | Stop telling `listener`; a listener never added is a no-op. |
+| [`start_run`](#PanelRegistry.start_run) | Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker. |
+| [`stop_run`](#PanelRegistry.stop_run) | Stop the plugin's live run, whoever started it; only asks, and the run ends through its own exit. |
+
+<a id="PanelRegistry.add_panel_state_listener"></a>
+### `PanelRegistry.add_panel_state_listener`
+
+```python
+def add_panel_state_listener(self, listener: Callable[[PanelRunState], None]) -> None
+```
+
+Marks: in-process; event: [`PanelRunState`](#PanelRunState).  
+Raises nothing.
+
+Tell `listener` each change of any panel's runs, with that panel's `PanelRunState`.
+
+Told on the thread that made the change -- the run's worker, or the
+thread that asked its stop -- so a window posts it to its own
+thread and never waits. A listener that raises is reported, and the
+rest are told.
+
+**Args**
+
+- `listener`: `callable(state: PanelRunState)`
+
+<a id="PanelRegistry.answer"></a>
+### `PanelRegistry.answer`
+
+```python
+def answer(self, plugin: str, question_id: int, yes: bool) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Answer the question the plugin's live run is waiting on.
+
+An answer naming a question no longer open (answered, or taken down
+by a stop) is ignored, so a late click never answers the next one.
+
+**Args**
+
+- `plugin`: The plugin whose run asked.
+- `question_id`: The question's `PanelQuestion.question_id`.
+- `yes`: True for yes.
+
+<a id="PanelRegistry.panel_state"></a>
+### `PanelRegistry.panel_state`
+
+```python
+def panel_state(self, plugin: str) -> PanelRunState
+```
+
+Marks: in-process; reads (changes nothing).
+
+The plugin's panel's runs, read now: its live run, and how its last run ended.
+
+**Args**
+
+- `plugin`: The plugin whose panel it is.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_offered'`, no panel of that plugin.
+
+**Outcomes**
+
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered)
+
+<a id="PanelRegistry.panels"></a>
+### `PanelRegistry.panels`
+
+```python
+panels: tuple[tuple[str, Panel], ...]  # property
+```
+
+Marks: in-process; reads (changes nothing).  
+Raises nothing.
+
+Every registered panel, as `(plugin name, Panel)`, in the order they registered.
+
+<a id="PanelRegistry.register"></a>
+### `PanelRegistry.register`
+
+```python
+def register(self, spec: PluginSpec, panel: Panel) -> None
+```
+
+Marks: in-process.
+
+Register the plugin's panel, which the window draws; one panel per plugin.
+
+The description is checked here, never when it is drawn.
+
+**Args**
+
+- `spec`: The plugin.
+- `panel`: Its panel.
+
+**Raises**
+
+- `PluginRegistrationError`: `'name_taken'`, the plugin already registered a panel; `'panel_empty'`, `'not_a_tab'`, `'tab_empty'`, `'folded_in_folded'`, `'not_a_control'`, `'key_taken'` or `'default_not_offered'`, the description is refused, saying where. A record built with a field of another type was refused as it was built (`ArgumentTypeRefusedError`).
+
+**Outcomes**
+
+- [`PluginRegistrationError`](#PluginRegistrationError): [`name_taken`](#reason-name_taken), [`panel_empty`](#reason-panel_empty), [`not_a_tab`](#reason-not_a_tab), [`tab_empty`](#reason-tab_empty), [`folded_in_folded`](#reason-folded_in_folded), [`not_a_control`](#reason-not_a_control), [`key_taken`](#reason-key_taken), [`default_not_offered`](#reason-default_not_offered)
+
+<a id="PanelRegistry.remove_panel_state_listener"></a>
+### `PanelRegistry.remove_panel_state_listener`
+
+```python
+def remove_panel_state_listener(self, listener: Callable[[PanelRunState], None]) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Stop telling `listener`; a listener never added is a no-op.
+
+**Args**
+
+- `listener`: The callable `add_panel_state_listener` registered.
+
+<a id="PanelRegistry.start_run"></a>
+### `PanelRegistry.start_run`
+
+```python
+def start_run(
+    self,
+    plugin: str,
+    run_name: str,
+    values: Mapping[str, PanelValue],
+) -> Operation[RunResult]
+```
+
+Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
+
+Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker.
+
+The values are checked here, before anything is started; the run is
+then live until its `Operation` settles, and its run function is
+called on the worker. The operation is done with the `RunResult`
+the run answered, or raises how it ended: an LVP outcome the run
+raised, as itself; `PanelRunStoppedError` once its stop was asked
+and it returned or raised a quiet outcome; `PluginFailedError`
+(`'panel_run'`) for anything else it raised or answered, recorded
+in the plugin's health under `panels`. Its `stop()` is
+`stop_run`'s.
+
+**Args**
+
+- `plugin`: The plugin whose panel it is.
+- `run_name`: The run button's `name`.
+- `values`: Its tab's values by key, as a window holds them: a choice's option, a number box's text (or a number), a text box's text, a checkbox's bool. A key left out is its control's default.
+
+**Returns**
+
+Operation[RunResult]: The run's.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_offered'`, no panel of that plugin, no run of that name, a key no control of the run's tab holds, a choice not among its options or a checkbox given other than a bool; `'not_a_number'`, a number box's text spells no number, naming the box; `'wrong_kind'`, a text box given other than text. Nothing was started.
+- `PluginRunRefusedError`: `'plugin_run_live'`, a plugin run is live; `'plugin_unloaded'`, the plugin has been unloaded; `'runs_not_hosted'`, this registry runs no runs.
+- `SessionClosingError`: `'session_closing'`, LumaViewPro's close has begun, naming the run.
+- `PanelRunStoppedError`: `'panel_run_stopped'`, the run was stopped; the operation raises it, never the call.
+- `PluginFailedError`: `'plugin_failed'`, the run raised other than an LVP outcome, or answered other than a `RunResult`; the operation raises it, never the call.
+
+**Outcomes**
+
+- [`PluginRunRefusedError`](#PluginRunRefusedError): [`plugin_run_live`](#reason-plugin_run_live), [`runs_not_hosted`](#reason-runs_not_hosted), [`plugin_unloaded`](#reason-plugin_unloaded)
+- [`PanelRunStoppedError`](#PanelRunStoppedError): [`panel_run_stopped`](#reason-panel_run_stopped)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`not_a_number`](#reason-not_a_number), [`wrong_kind`](#reason-wrong_kind)
+- [`PluginFailedError`](#PluginFailedError): [`plugin_failed`](#reason-plugin_failed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="PanelRegistry.stop_run"></a>
+### `PanelRegistry.stop_run`
+
+```python
+def stop_run(self, plugin: str) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Stop the plugin's live run, whoever started it; only asks, and the run ends through its own exit.
+
+Does nothing when none of the plugin's runs is live.
+
+**Args**
+
+- `plugin`: The plugin whose run to stop.
+
+<a id="PanelRunState"></a>
+## `lumascope.PanelRunState`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`PanelRegistry.panel_state`](#PanelRegistry.panel_state).  
+Handed to a callback of: [`PanelRegistry.remove_panel_state_listener`](#PanelRegistry.remove_panel_state_listener).  
+Delivered by: [`PanelRegistry.add_panel_state_listener`](#PanelRegistry.add_panel_state_listener).
+
+A plugin panel's runs, read at once: its live run, and how its last run ended.
+
+**Fields**
+
+- <a id="PanelRunState.last_end"></a>`last_end`: `RunEnd | None = None` -- How the panel's last run ended; None before any has.
+- <a id="PanelRunState.last_result"></a>`last_result`: `RunResult | None = None` -- What the last run answered, when it answered one (a run that returned after its stop included); None otherwise.
+- <a id="PanelRunState.plugin"></a>`plugin`: `str` -- The plugin whose panel this is the state of.
+- <a id="PanelRunState.progress_pct"></a>`progress_pct`: `float | None = None` -- How far the live run has got, as it last said; None before it has said, or with no live run.
+- <a id="PanelRunState.question"></a>`question`: `PanelQuestion | None = None` -- The question the live run is waiting on; None for none.
+- <a id="PanelRunState.run"></a>`run`: `str | None = None` -- The live run's name; None while none of this panel's runs is live.
+- <a id="PanelRunState.run_label"></a>`run_label`: `str | None = None` -- The live run's label; None with no live run.
+- <a id="PanelRunState.status"></a>`status`: `str = ''` -- The live run's last words of progress; '' for none.
+
 <a id="PartStatus"></a>
 ## `lumascope.PartStatus`
 
@@ -13275,7 +13648,7 @@ Every namespace's health and the plugins that did not load.
 
 **Fields**
 
-- <a id="PluginHealth.namespaces"></a>`namespaces`: `tuple[NamespaceHealth, ...]` -- One snapshot per namespace, in the order `'ui'` (the window's widget mounts, not published), `post_processing`, `live_processing`, `rest`.
+- <a id="PluginHealth.namespaces"></a>`namespaces`: `tuple[NamespaceHealth, ...]` -- One snapshot per namespace, in the order `panels`, `'ui'` (the Kivy window's widget mounts, not published), `post_processing`, `live_processing`, `rest`.
 - <a id="PluginHealth.not_loaded"></a>`not_loaded`: `tuple[PluginNotLoaded, ...]` -- Every plugin that did not load, in the order discovery met them.
 
 <a id="PluginNotLoaded"></a>
@@ -13304,15 +13677,18 @@ The namespaces a plugin registers in: the session's `plugins`.
 
 `rest` is reserved and not published: a plugin cannot add REST routes
 in this release, and a registration there is refused. Nor is a widget
-at the window's mount points: the one mount is the Kivy window's, which
-the Qt window replaces, and the Kivy host attaches there what Etaluma's
-own plugin registers.
+at the Kivy window's mount points: the one mount is the Kivy window's,
+which the Qt window replaces, and the Kivy host attaches there what
+Etaluma's own plugin registers. A plugin's place in the window is its
+panel, described as data (`panels`).
 
 Built as `PluginRegistry(scope)`, with the scope whose camera the
 live-processing listeners listen to. A plugin's own test builds one to
 run its `register` against the production registry: with a simulated
 session's `scope`, or with None for a plugin that registers no frame
-listener, since only `live_processing` reaches the scope.
+listener, since only `live_processing` reaches the scope. Such a
+registry registers and checks panels and runs none; the session builds
+its own with the starter its panels' runs run through.
 
 The session builds it when its host asks for plugins
 (`ScopeSession.load_plugins`) and loads every installed plugin into
@@ -13322,6 +13698,7 @@ it; the plugins are unloaded in reverse order when the host asks
 **Fields**
 
 - <a id="PluginRegistry.live_processing"></a>`live_processing`: `LiveProcessingRegistry` -- Listeners on every frame the camera delivers.
+- <a id="PluginRegistry.panels"></a>`panels`: `PanelRegistry` -- Panels, described as data and drawn by the window, and their runs.
 - <a id="PluginRegistry.post_processing"></a>`post_processing`: `PostProcessingRegistry` -- Processors of saved files.
 
 <a id="PluginRuntimeFailure"></a>
@@ -13339,7 +13716,7 @@ made to it, such as its auto-run processor. Reported once and kept in
 **Fields**
 
 - <a id="PluginRuntimeFailure.exc_type"></a>`exc_type`: `str` -- The name of the exception's class, or '' when the plugin failed by what it returned rather than by raising.
-- <a id="PluginRuntimeFailure.hook"></a>`hook`: `str` -- What the host was calling the plugin for, such as `auto_run_on_protocol_complete`, `mount` or `ui_event`.
+- <a id="PluginRuntimeFailure.hook"></a>`hook`: `str` -- What the host was calling the plugin for, such as `auto_run_on_protocol_complete`, `panel_run`, `mount` or `ui_event`.
 - <a id="PluginRuntimeFailure.message"></a>`message`: `str` -- The account of the failure given with it (a failed ProcessorResult's message, or what the host found wrong with what the plugin returned), else the exception's text.
 - <a id="PluginRuntimeFailure.namespace"></a>`namespace`: `str` -- The namespace the plugin is registered in.
 - <a id="PluginRuntimeFailure.plugin_name"></a>`plugin_name`: `str` -- The plugin that failed.
@@ -13348,7 +13725,7 @@ made to it, such as its auto-run processor. Reported once and kept in
 ## `lumascope.PluginSpec`
 
 A record ([`to_dict()`](#to_dict)).  
-Taken by: [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register), [`PostProcessingRegistry.register`](#PostProcessingRegistry.register).
+Taken by: [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register), [`PanelRegistry.register`](#PanelRegistry.register), [`PostProcessingRegistry.register`](#PostProcessingRegistry.register).
 
 What a plugin says about itself when it registers.
 
@@ -13374,7 +13751,7 @@ A loaded plugin, for health reports.
 **Fields**
 
 - <a id="PluginStatus.name"></a>`name`: `str` -- The plugin's name, from its spec.
-- <a id="PluginStatus.namespace"></a>`namespace`: `str` -- The namespace it registered in: `'ui'` (the window's widget mounts, not published), `post_processing`, `live_processing` or `rest`.
+- <a id="PluginStatus.namespace"></a>`namespace`: `str` -- The namespace it registered in: `panels`, `'ui'` (the Kivy window's widget mounts, not published), `post_processing`, `live_processing` or `rest`.
 - <a id="PluginStatus.version"></a>`version`: `str` -- The plugin's version, from its spec.
 
 <a id="PositionChanged"></a>
@@ -13874,6 +14251,27 @@ remedy added later adds a field and changes no answer a caller reads.
 - <a id="RemedyAnswer.remedy"></a>`remedy`: `RemedyName` -- The remedy taken.
 - <a id="RemedyAnswer.usb_bindings"></a>`usb_bindings`: `tuple[UsbIdentityBindings, ...] | None = None` -- `repair_camera_driver`'s answer: the camera's USB identity bindings, read after the repair; None for any other remedy.
 
+<a id="RunButton"></a>
+## `lumascope.RunButton`
+
+In-process only: `run` has no wire form.  
+Held in: [`Folded.controls`](#Folded.controls), [`Tab.controls`](#Tab.controls).
+
+A button that starts a run: `run(inputs)`, a plain blocking function LumaViewPro runs on a worker.
+
+The run is handed a `RunInputs` and answers a `RunResult`. What it
+raises ends it: an LVP outcome as itself, a stopped run (its stop asked,
+and it returned or raised a quiet outcome) as `PanelRunStoppedError`,
+anything else as the plugin's failure, `PluginFailedError`. It closes
+over the `ScopeSession` its plugin's `register` was handed, as every
+plugin callable does; `RunInputs` carries no session.
+
+**Fields**
+
+- <a id="RunButton.label"></a>`label`: `str` -- The button's words, which name the run to the person.
+- <a id="RunButton.name"></a>`name`: `str` -- The run's name, as `PanelRegistry.start_run` takes it; unique in the panel, among its keys.
+- <a id="RunButton.run"></a>`run`: `Callable[[RunInputs], RunResult]` -- Called `run(inputs)` with a `RunInputs`; answers a `RunResult`.
+
 <a id="RunEnded"></a>
 ## `lumascope.RunEnded`
 
@@ -13944,6 +14342,105 @@ The run's batch's own account, read when it completed.
 - <a id="RunFiles.status"></a>`status`: `FilesOutcome` -- `WRITTEN` when every image the run captured is on disk, `INCOMPLETE` when some are not.
 - <a id="RunFiles.written"></a>`written`: `int` -- How many of the run's images landed on disk.
 
+<a id="RunInputs"></a>
+## `lumascope.RunInputs`
+
+Held in: [`RunButton.run`](#RunButton.run).
+
+What a panel's run is handed: its tab's values, its progress, its question and its stop.
+
+| Member | Summary |
+|---|---|
+| [`ask`](#RunInputs.ask) | Ask the person a yes/no question, and wait for the answer: True for yes. |
+| [`on_stop`](#RunInputs.on_stop) | Have `callback(closing)` called when the run's stop is asked: for a run with a stop of its own. |
+| [`progress`](#RunInputs.progress) | Say how far the run has got: a `ProgressCallback`, to hand on as one. |
+| [`stopped`](#RunInputs.stopped) | Whether the run's stop has been asked: a run reads it between its steps and ends. |
+
+**Fields**
+
+- <a id="RunInputs.values"></a>`values`: `dict[str, PanelValue]` -- Each control of the run button's own tab by its key, those under a `Folded` included, with its checked value: a choice's option, a number box's `int`, `float` or None for an empty box, a text box's text and a checkbox's bool.
+
+<a id="RunInputs.ask"></a>
+### `RunInputs.ask`
+
+```python
+def ask(self, message: str) -> bool
+```
+
+Marks: in-process.
+
+Ask the person a yes/no question, and wait for the answer: True for yes.
+
+The question is in the panel's `PanelRunState` until it is
+answered (`PanelRegistry.answer`) or the run is stopped. It waits
+with no time limit, as a person may be away from the window; a run
+a script starts with nobody to answer waits until it is stopped.
+
+**Args**
+
+- `message`: The question, in words a person reads.
+
+**Raises**
+
+- `PanelRunStoppedError`: `'panel_run_stopped'`, the run's stop was asked while it waited, or before it asked; the question is taken down.
+
+**Outcomes**
+
+- [`PanelRunStoppedError`](#PanelRunStoppedError): [`panel_run_stopped`](#reason-panel_run_stopped)
+
+<a id="RunInputs.on_stop"></a>
+### `RunInputs.on_stop`
+
+```python
+def on_stop(self, callback: Callable[[bool], None]) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Have `callback(closing)` called when the run's stop is asked: for a run with a stop of its own.
+
+`closing` is False for a Stop and True for LumaViewPro's close; a
+Stop followed by the close calls it twice, so a run stopped and then
+caught by the close still ends as a close. Handed after the stop was
+asked, it is called at once. It runs on the thread that asks the
+stop, which may be the window's, so it only asks its own stop and
+never waits. A callback that raises is reported as the plugin's
+failure, and the stop goes on.
+
+**Args**
+
+- `callback`: Called `callback(closing)`.
+
+<a id="RunInputs.progress"></a>
+### `RunInputs.progress`
+
+```python
+def progress(self, progress_pct: float, status: str | None = None) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Say how far the run has got: a `ProgressCallback`, to hand on as one.
+
+**Args**
+
+- `progress_pct`: How far, 0 to 100.
+- `status`: What it is doing, in words a person reads; None keeps the last words.
+
+<a id="RunInputs.stopped"></a>
+### `RunInputs.stopped`
+
+```python
+stopped: bool  # property
+```
+
+Marks: in-process; reads (changes nothing).  
+Raises nothing.
+
+Whether the run's stop has been asked: a run reads it between its steps and ends.
+
 <a id="RunOutcome"></a>
 ## `lumascope.RunOutcome`
 
@@ -14002,6 +14499,20 @@ Where one run has got, read in one hold of the run lock: every field is that run
 - <a id="RunProgress.run_dir"></a>`run_dir`: `Path | None` -- The run's folder; None for a run that saves nothing or never started.
 - <a id="RunProgress.scans_remaining"></a>`scans_remaining`: `int | None` -- The scans still to run; None once it is not live.
 - <a id="RunProgress.step_index"></a>`step_index`: `int | None` -- The step executing now, its row from 0; between scans (`is_scanning` False), the last scan's last step; None once the run is not live.
+
+<a id="RunResult"></a>
+## `lumascope.RunResult`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`PanelRegistry.start_run`](#PanelRegistry.start_run).  
+Held in: [`PanelRunState.last_result`](#PanelRunState.last_result), [`RunButton.run`](#RunButton.run).
+
+What a panel's run answers: a line for the person, and the files it wrote.
+
+**Fields**
+
+- <a id="RunResult.files"></a>`files`: `tuple[FilePath, ...] = ()` -- The absolute paths of the files or folders it wrote.
+- <a id="RunResult.summary"></a>`summary`: `str` -- What the run did, in words a person reads.
 
 <a id="SavedStill"></a>
 ## `lumascope.SavedStill`
@@ -14729,6 +15240,22 @@ Raises nothing.
 
 The title the saved report's notice is shown under.
 
+<a id="Tab"></a>
+## `lumascope.Tab`
+
+In-process only: `Facts.read`, `RunButton.run` have no wire form.  
+Held in: [`Panel.tabs`](#Panel.tabs).
+
+One tab of a panel: its controls, in order.
+
+A run button is handed the values of its own tab's controls, those
+under a `Folded` included, and no other tab's.
+
+**Fields**
+
+- <a id="Tab.controls"></a>`controls`: `tuple[Control, ...]` -- Its controls, in order; at least one.
+- <a id="Tab.title"></a>`title`: `str` -- The tab's words.
+
 <a id="TargetWell"></a>
 ## `lumascope.TargetWell`
 
@@ -14744,6 +15271,20 @@ so a well and a reason cannot both be held.
 **Fields**
 
 - <a id="TargetWell.well"></a>`well`: `PlateWell | NoWell` -- The `PlateWell`, or `NoWell` with the reason there is none.
+
+<a id="TextField"></a>
+## `lumascope.TextField`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`Folded.controls`](#Folded.controls), [`Tab.controls`](#Tab.controls).
+
+A box a person types text in: a run is handed the text, surrounding spaces stripped.
+
+**Fields**
+
+- <a id="TextField.hint"></a>`hint`: `str = ''` -- The words shown in the empty box; '' for none.
+- <a id="TextField.key"></a>`key`: `str` -- The value's name in a run's `RunInputs.values`; unique in the panel.
+- <a id="TextField.label"></a>`label`: `str` -- The words beside the box.
 
 <a id="TilingConfig"></a>
 ## `lumascope.TilingConfig`
@@ -16012,6 +16553,23 @@ The remedies an outcome can name, each one the Session applies (`ScopeSession.ap
 
 - `recover_file_writer`
 - `repair_camera_driver`
+
+<a id="RunEnd"></a>
+### `lumascope.RunEnd`
+
+Held in: [`PanelRunState.last_end`](#PanelRunState.last_end).
+
+How a plugin panel's last run ended.
+
+**Attributes**
+
+- `DONE`: It answered its `RunResult`.
+- `STOPPED`: Its stop was asked, and it ended through its own exit.
+- `FAILED`: It raised, or was refused at its start: its outcome was reported once, by its type.
+
+- `done`
+- `stopped`
+- `failed`
 
 <a id="RunEndReason"></a>
 ### `lumascope.RunEndReason`
@@ -17701,6 +18259,29 @@ reads the words as an errno.
 
 Reason `still_running`: cause state, REST 409.
 
+<a id="PanelRunStoppedError"></a>
+### `lumascope.PanelRunStoppedError`
+
+A quiet outcome; bases `Quiet`, `Exception`.
+
+A plugin panel's run ended because it was stopped: by its Stop, a client's stop or LumaViewPro's close.
+
+The outcome of a stopped run's `Operation`, and what `RunInputs.ask`
+raises once the run's stop has been asked. Quiet: the person asked for
+the stop. A run function that has its own stop may raise this too; a
+run reads as stopped only when its stop was asked, whatever it raised.
+
+**Attributes**
+
+- `reason`: `'panel_run_stopped'`.
+
+**Fields**
+
+- <a id="PanelRunStoppedError.plugin_name"></a>`plugin_name`: `str` -- The plugin whose run was stopped.
+- <a id="PanelRunStoppedError.run"></a>`run`: `str` -- The run's label.
+
+Reason `panel_run_stopped`: cause state, REST 409.
+
 <a id="PathRefusedError"></a>
 ### `lumascope.PathRefusedError`
 
@@ -17774,6 +18355,21 @@ loader reports it as that plugin's load failure.
 
 Each kind's title is its class's; the words name the plugin.
 
+<a id="PluginFailedError"></a>
+### `lumascope.PluginFailedError`
+
+A fault; bases `Fault`, `PluginError`.
+
+A loaded plugin failed while the host was calling it.
+
+**Attributes**
+
+- `plugin_name`: The plugin that failed.
+- `hook`: What the host was calling the plugin for.
+- `detail`: The plugin's own account of the failure, when it gave one.
+
+Reason `plugin_failed`: no cause, REST 500.
+
 <a id="PluginRegistrationError"></a>
 ### `lumascope.PluginRegistrationError`
 
@@ -17788,9 +18384,32 @@ is the request.
 
 **Attributes**
 
-- `reason`: `'name_taken'` -- the namespace already holds a plugin of that name; `'rest_namespace_reserved'` -- a plugin cannot add REST routes in this release.
+- `reason`: `'name_taken'` -- the namespace already holds a plugin of that name; `'rest_namespace_reserved'` -- a plugin cannot add REST routes in this release. A panel's description refused (`PanelRegistry.register`): `'panel_empty'` -- it holds no tab; `'not_a_tab'` -- one of its tabs is not a `Tab`; `'tab_empty'` -- a tab holds no control; `'folded_in_folded'` -- a `Folded` holds a `Folded`; `'not_a_control'` -- a tab holds something that is not one of the control kinds; `'key_taken'` -- a key or run name names two of its controls, so a run's values would collide; `'default_not_offered'` -- a choice's default is not among its options.
 
-Reasons `name_taken`, `rest_namespace_reserved`: cause request, REST 422.
+Reasons `default_not_offered`, `folded_in_folded`, `key_taken`, `name_taken`, `not_a_control`, `not_a_tab`, `panel_empty`, `rest_namespace_reserved`, `tab_empty`: cause request, REST 422.
+
+<a id="PluginRunRefusedError"></a>
+### `lumascope.PluginRunRefusedError`
+
+A refusal; bases `Refusal`, `PluginError`.
+
+A run of a plugin's panel was not started (`PanelRegistry.start_run`); nothing was started.
+
+**Attributes**
+
+- `reason`: `'plugin_run_live'` -- a plugin's run is already live, in this panel or another: one plugin run runs at a time. `'plugin_unloaded'` -- the plugin has been unloaded, as LumaViewPro's close does first. `'runs_not_hosted'` -- this plugin registry was built with no session to run on, as a plugin's own test builds one: it registers and checks panels, and runs none.
+
+**Fields**
+
+- <a id="PluginRunRefusedError.live_plugin"></a>`live_plugin`: `str | None` -- For `'plugin_run_live'`, the plugin whose run is live; None otherwise.
+- <a id="PluginRunRefusedError.live_run"></a>`live_run`: `str | None` -- For `'plugin_run_live'`, the live run's label; None otherwise.
+- <a id="PluginRunRefusedError.plugin_name"></a>`plugin_name`: `str` -- The plugin whose run was asked for.
+
+| Reason | Cause | REST status |
+|---|---|---|
+| `plugin_run_live` | state | 409 |
+| `plugin_unloaded` | restart | 503 |
+| `runs_not_hosted` | request | 422 |
 
 <a id="PositionOutOfRangeError"></a>
 ### `lumascope.PositionOutOfRangeError`
@@ -18636,6 +19255,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-control_session_held"></a>`control_session_held` | refusal | state | REST 409 | Under Remote Control | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError) |
 | <a id="reason-controls_not_offered"></a>`controls_not_offered` | refusal | request | REST 422 | Protocol Controls Not Offered | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-deadline_expired"></a>`deadline_expired` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) |
+| <a id="reason-default_not_offered"></a>`default_not_offered` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-disconnect_failed"></a>`disconnect_failed` | fault | -- | REST 500 | Disconnect Failed | -- | [`ScopeDisconnectFailedError`](#ScopeDisconnectFailedError) |
 | <a id="reason-disk_space_critical"></a>`disk_space_critical` | fault | -- | reported, never an answer | Disk Space Critical | -- | -- |
 | <a id="reason-disk_space_insufficient"></a>`disk_space_insufficient` | refusal | state | REST 409 | Not Enough Disk Space | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
@@ -18676,6 +19296,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-focus_kept"></a>`focus_kept` | notice | -- | reported, never an answer | Autofocus Scan Ended Early | caution | -- |
 | <a id="reason-focus_not_given"></a>`focus_not_given` | refusal | request | REST 422 | No Focus Given | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-focus_not_written"></a>`focus_not_written` | refusal | state | reported, never an answer | Focus Not Written | -- | -- |
+| <a id="reason-folded_in_folded"></a>`folded_in_folded` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-folders_not_restored"></a>`folders_not_restored` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-foreign_origin"></a>`foreign_origin` | refusal | request | REST 403, the server | Foreign Origin | -- | -- |
 | <a id="reason-frame_depth_exceeded"></a>`frame_depth_exceeded` | fault | -- | REST 500 | Frame Depth Exceeded | -- | [`FrameDepthError`](#FrameDepthError) |
@@ -18714,6 +19335,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-job_running"></a>`job_running` | refusal | state | REST 409, the server | Job Running | -- | -- |
 | <a id="reason-keep_awake_refused"></a>`keep_awake_refused` | notice | -- | reported, never an answer | Computer May Sleep | warning | -- |
 | <a id="reason-keep_awake_unsupported"></a>`keep_awake_unsupported` | notice | -- | reported, never an answer | Computer May Sleep | warning | -- |
+| <a id="reason-key_taken"></a>`key_taken` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-labware_not_given"></a>`labware_not_given` | fault | -- | REST 500 | Configuration Fault | -- | [`ConfigurationDefectError`](#ConfigurationDefectError) |
 | <a id="reason-labware_unknown"></a>`labware_unknown` | refusal | request | REST 422 | Labware Not Known | -- | [`CatalogNameRefusedError`](#CatalogNameRefusedError) |
 | <a id="reason-lane_closed"></a>`lane_closed` | fault | -- | REST 500 | Still Running | -- | [`LaneCallStillRunningError`](#LaneCallStillRunningError) |
@@ -18777,10 +19399,12 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-no_ui_dispatcher"></a>`no_ui_dispatcher` | refusal | request | REST 422 | No UI Thread Named | -- | [`UiDispatcherNotSetError`](#UiDispatcherNotSetError) |
 | <a id="reason-no_unit_file"></a>`no_unit_file` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-no_wire_form"></a>`no_wire_form` | fault | -- | REST 500 | No Wire Form | -- | [`NoWireFormError`](#NoWireFormError) |
+| <a id="reason-not_a_control"></a>`not_a_control` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-not_a_file"></a>`not_a_file` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-not_a_folder"></a>`not_a_folder` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-not_a_number"></a>`not_a_number` | refusal | request | REST 422 | Not a Number | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-not_a_setting"></a>`not_a_setting` | refusal | request | REST 422 | Not a Setting | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-not_a_tab"></a>`not_a_tab` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-not_a_uf2"></a>`not_a_uf2` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-not_allowed_on_this_server"></a>`not_allowed_on_this_server` | refusal | request | REST 403, the server | Not Allowed on This Server | -- | -- |
 | <a id="reason-not_an_erase_image"></a>`not_an_erase_image` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
@@ -18816,11 +19440,15 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-overloaded"></a>`overloaded` | refusal | state | REST 503, the server | Overloaded | -- | -- |
 | <a id="reason-package_changed"></a>`package_changed` | refusal | request | REST 422 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) |
 | <a id="reason-packages_not_as_pinned"></a>`packages_not_as_pinned` | fault | -- | refuses `import lumascope` | Python Packages Not as Pinned | -- | -- |
+| <a id="reason-panel_empty"></a>`panel_empty` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
+| <a id="reason-panel_run_stopped"></a>`panel_run_stopped` | quiet outcome | state | REST 409 | Plugin Run Stopped | -- | [`PanelRunStoppedError`](#PanelRunStoppedError) |
 | <a id="reason-path_not_found"></a>`path_not_found` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-pins_unread"></a>`pins_unread` | fault | -- | refuses `import lumascope` | Python Packages Not as Pinned | -- | -- |
 | <a id="reason-plate_frame_axis"></a>`plate_frame_axis` | refusal | request | REST 422 | Not a Plate Axis | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
-| <a id="reason-plugin_failed"></a>`plugin_failed` | fault | -- | reported, never an answer | Plugin Error | -- | -- |
+| <a id="reason-plugin_failed"></a>`plugin_failed` | fault | -- | REST 500 | Plugin Error | -- | [`PluginFailedError`](#PluginFailedError) |
 | <a id="reason-plugin_not_loaded"></a>`plugin_not_loaded` | fault | -- | reported, never an answer | Plugin Not Loaded | -- | -- |
+| <a id="reason-plugin_run_live"></a>`plugin_run_live` | refusal | state | REST 409 | Plugin Run Not Started | -- | [`PluginRunRefusedError`](#PluginRunRefusedError) |
+| <a id="reason-plugin_unloaded"></a>`plugin_unloaded` | refusal | restart | REST 503 | Plugin Run Not Started | -- | [`PluginRunRefusedError`](#PluginRunRefusedError) |
 | <a id="reason-plugins_loaded"></a>`plugins_loaded` | refusal | request | REST 422 | Already Started | -- | [`AlreadyStartedError`](#AlreadyStartedError) |
 | <a id="reason-port"></a>`port` | refusal | request | reported, never an answer | Camera Setting Not Readable | -- | -- |
 | <a id="reason-port_held"></a>`port_held` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
@@ -18865,6 +19493,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-run_loop_crashed"></a>`run_loop_crashed` | fault | -- | reported, never an answer | Run Crashed | -- | -- |
 | <a id="reason-run_not_completed"></a>`run_not_completed` | fault | -- | REST 500 | Composite Failed | -- | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-run_writes_ended"></a>`run_writes_ended` | refusal | state | reported, never an answer | Not Saved | -- | -- |
+| <a id="reason-runs_not_hosted"></a>`runs_not_hosted` | refusal | request | REST 422 | Plugin Run Not Started | -- | [`PluginRunRefusedError`](#PluginRunRefusedError) |
 | <a id="reason-runtime_differs"></a>`runtime_differs` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-runtime_not_supported"></a>`runtime_not_supported` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-runtime_not_the_builds"></a>`runtime_not_the_builds` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
@@ -18914,6 +19543,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-swap_in_delivery"></a>`swap_in_delivery` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
 | <a id="reason-sweep_run_ended"></a>`sweep_run_ended` | quiet outcome | state | reported, never an answer | Autofocus Not Started | -- | -- |
 | <a id="reason-sweep_stopped"></a>`sweep_stopped` | quiet outcome | state | reported, never an answer | Autofocus Stopped | -- | -- |
+| <a id="reason-tab_empty"></a>`tab_empty` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-tail_id_mode_unknown"></a>`tail_id_mode_unknown` | fault | -- | REST 500 | Configuration Fault | -- | [`ConfigurationDefectError`](#ConfigurationDefectError) |
 | <a id="reason-tiles_outside_travel"></a>`tiles_outside_travel` | refusal | request | REST 422 | Tiles Outside Stage Travel | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-tiling_scale_unknown"></a>`tiling_scale_unknown` | refusal | request | REST 422 | Tiling Not Available | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
@@ -19210,6 +19840,7 @@ Each event, the member or `RunEvents` field that delivers it, its record (the on
 | `objective_question` | [`ScopeSession.add_objective_question_listener`](#ScopeSession.add_objective_question_listener) | [`ObjectiveQuestionChanged`](#ObjectiveQuestionChanged) | event stream |
 | `optics` | [`RuntimeState.add_optics_listener`](#RuntimeState.add_optics_listener) | [`OpticsChanged`](#OpticsChanged) | event stream |
 | `outcome` | [`ScopeSession.add_outcome_listener`](#ScopeSession.add_outcome_listener) | [`Notification`](#Notification) | event stream |
+| `panel_state` | [`PanelRegistry.add_panel_state_listener`](#PanelRegistry.add_panel_state_listener) | [`PanelRunState`](#PanelRunState) | event stream |
 | `position` | [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener) | [`PositionChanged`](#PositionChanged) | event stream |
 | `run_ended` | [`RunEvents.run_ended`](#RunEvents.run_ended) | [`RunEnded`](#RunEnded) | event stream |
 | `scan_ended` | [`RunEvents.scan_ended`](#RunEvents.scan_ended) | [`ScanEnded`](#ScanEnded) | event stream |

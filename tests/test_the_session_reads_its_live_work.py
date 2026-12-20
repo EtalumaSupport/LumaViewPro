@@ -634,3 +634,20 @@ def test_a_plugin_run_is_work_counted_until_each_ends(sim_session):
             assert plugin_runs() == [one, one]
         assert plugin_runs() == [one]
     assert sim_session.live_work.work == ()
+
+
+def test_a_skipped_startup_motions_count_is_gone_from_the_live_work_when_its_result_returns(
+    tmp_path,
+):
+    """The skip is live work (``'startup'``) until it ends, and let go before
+    its operation is done, so a caller told it has ended finds it gone."""
+    from _lumascope.modules.scope_session import ScopeSession
+    from tests.settings_fixtures import complete_settings
+
+    session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
+    try:
+        session.start_startup_motion(skip_motion=True).result(timeout=SETTLE_S)
+
+        assert [w.kind for w in session.live_work.work] == []
+    finally:
+        session.shutdown()

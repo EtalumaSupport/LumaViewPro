@@ -314,13 +314,17 @@ class QtHost:
         # lives on this window's thread to be let go of sooner.
         session.load_plugins(no_engineering=self.options.no_engineering)
         # Every mount is the Kivy window's (its builder answers a Kivy
-        # widget), so this window attaches none; each is named in the log so
-        # a plugin author finds why its panel is missing, and its builder is
-        # never called.
+        # widget), so this window attaches none; a plugin that registered no
+        # described panel is named in the log so its author finds why its
+        # panel is missing, and its builder is never called.
+        described = {plugin for plugin, _panel in session.plugins.panels.panels}
         for plugin_name, mount_point, _builder in session.plugins.ui.mounts():
+            if plugin_name in described:
+                continue
             logger.warning(
                 f'[LVP Qt    ] The {plugin_name} plugin registered a panel at '
-                f'{mount_point}; this window attaches no plugin panel, so it is not shown.'
+                f"{mount_point}, the Kivy window's; this window draws only a panel "
+                f'described as data (lumascope.Panel), so it is not shown.'
             )
         self._fitted = True
         self.hold_watch.set_session(session)

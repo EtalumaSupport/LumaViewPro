@@ -217,6 +217,41 @@ def test_a_ui_crash_or_a_failed_mount_is_reported(harness_ctx, centre_posts, out
     ]
 
 
+def test_a_plugin_in_two_namespaces_has_each_failure_recorded_in_the_namespace_it_happened_in(
+    harness_ctx,
+):
+    """Each hook names its namespace: a failure is recorded where it happened,
+    not in the first namespace that holds the plugin."""
+    from _lumascope.modules.plugins.panel import Panel, RunButton, Tab
+
+    plugins = harness_ctx.plugins
+    panel = Panel('P', (Tab('Main', (RunButton('go', 'Go', lambda inputs: None),)),))
+    plugins.panels.register(_module('drawn').spec, panel)
+    plugins.ui.register(_module('drawn').spec, 'left_sidebar.accordion', lambda: None)
+    _loaded_post_processor(harness_ctx, 'processed', lambda *a: None)
+    plugins.ui.register(_module('processed').spec, 'left_sidebar.accordion', lambda: None)
+
+    for name, hook in (
+        ('drawn', 'mount'),
+        ('drawn', 'facts'),
+        ('processed', 'mount'),
+        ('processed', 'auto_run_on_protocol_complete'),
+    ):
+        plugins.record_runtime_error(name, hook, RuntimeError(hook))
+
+    recorded = {
+        ns.namespace: [(f.plugin_name, f.hook) for f in ns.runtime_failures]
+        for ns in plugins.all_health()
+    }
+    assert recorded == {
+        'panels': [('drawn', 'facts')],
+        'ui': [('drawn', 'mount'), ('processed', 'mount')],
+        'post_processing': [('processed', 'auto_run_on_protocol_complete')],
+        'live_processing': [],
+        'rest': [],
+    }
+
+
 def test_a_plugin_in_no_namespace_is_still_reported(harness_ctx, centre_posts, outcome_records):
     harness_ctx.plugins._track('homeless', _module('homeless'))
 

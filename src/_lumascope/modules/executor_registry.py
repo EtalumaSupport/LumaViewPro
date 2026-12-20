@@ -29,6 +29,7 @@ its commands too; the bundle holds them beside the ones it builds:
     DIAGNOSTICS -- the support report's own worker (not a device lane)
     OBJECTIVE_QUESTION -- the session's objective question event's asks
                   (not a device lane)
+    PLUGIN_RUN  -- a plugin panel's runs, one at a time (not a device lane)
 
 Each executor is declared once, as its ``ExecutorBundle`` field: its
 logical name, and for one the bundle builds, the options it is built
@@ -112,6 +113,11 @@ class ExecutorBundle:
     objective_question_executor: SequentialIOExecutor = field(
         metadata=_built('OBJECTIVE_QUESTION', lane=False)
     )
+    # Not a lane: a plugin panel's run, which may run for hours. On the
+    # worker pool it would hold every later request, a Stop's among them,
+    # behind it; on the diagnostics worker, a support report, which is what
+    # an engineer asks for when a run misbehaves.
+    plugin_run_executor: SequentialIOExecutor = field(metadata=_built('PLUGIN_RUN', lane=False))
 
     def queued_executors(self) -> list[tuple[str, SequentialIOExecutor]]:
         """Every executor with a queue, by its logical name."""

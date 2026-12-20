@@ -159,28 +159,94 @@ def register(ctx):
 """
 
 
-def _install_the_mount_plugin(root) -> None:
-    (root / 'qt_test_mount_plugin.py').write_text(_MOUNT_PLUGIN, encoding='utf-8')
-    info = root / 'qt_test_mount_plugin-1.0.0.dist-info'
+# A plugin that registers both: a panel described as data, which the window
+# docks, and a panel at the Kivy mount, which it neither builds nor names.
+_PANEL_PLUGIN = """
+import threading
+import time
+
+from _lumascope.modules.plugins import PluginSpec
+from lumascope import NumberField, Panel, RunButton, RunResult, Tab
+
+spec = PluginSpec(
+    name='qt_test_panel_plugin',
+    version='1.0.0',
+    requires_lvp_version='>=4.0.0',
+    description='Registers a described panel and a Kivy mount.',
+)
+
+
+started = threading.Event()
+# What each call of the held run's stop was told: True for the close's.
+stop_told = []
+
+
+def _build():
+    raise AssertionError('the Qt window called a mount builder')
+
+
+def _hold(inputs):
+    stopped = threading.Event()
+
+    def on_stop(closing):
+        stop_told.append(closing)
+        stopped.set()
+
+    inputs.on_stop(on_stop)
+    started.set()
+    stopped.wait(60)
+    # A moment's unwinding after the stop, so the close waits on the run.
+    time.sleep(1)
+    return RunResult('held')
+
+
+def register(ctx):
+    ctx.plugins.panels.register(
+        spec,
+        Panel(
+            'Test Panel',
+            (
+                Tab(
+                    'Main',
+                    (
+                        NumberField('n', 'N'),
+                        RunButton('go', 'Go', lambda i: RunResult('ok')),
+                        RunButton('hold', 'Hold', _hold),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx.plugins.ui.register(spec, 'left_sidebar.accordion', _build)
+"""
+
+
+def _install_plugin(root, module: str, source: str) -> None:
+    """Install ``source`` as the plugin ``module`` in ``root``, as pip installs one: the module and its entry point."""
+    (root / f'{module}.py').write_text(source, encoding='utf-8')
+    info = root / f'{module}-1.0.0.dist-info'
     info.mkdir()
     (info / 'METADATA').write_text(
-        'Metadata-Version: 2.1\nName: qt-test-mount-plugin\nVersion: 1.0.0\n', encoding='utf-8'
+        f'Metadata-Version: 2.1\nName: {module.replace("_", "-")}\nVersion: 1.0.0\n',
+        encoding='utf-8',
     )
     (info / 'entry_points.txt').write_text(
-        '[lvp.plugins]\nqt_test_mount_plugin = qt_test_mount_plugin\n', encoding='utf-8'
+        f'[lvp.plugins]\n{module} = {module}\n', encoding='utf-8'
     )
 
 
-def _plugins_read(*flags: str, mount_plugin: bool = False) -> dict:
-    """Start the window with ``flags``; the plugins its session loaded, its engineering mode and its warnings at the start's end.
+def _plugins_read(*flags: str, test_plugins: bool = False) -> dict:
+    """Start the window with ``flags``; the plugins its session loaded, its engineering mode, its plugin docks and its warnings at the start's end.
 
-    ``mount_plugin`` installs a plugin that registers a panel at the Kivy
-    window's mount first.
+    ``test_plugins`` installs two plugins first: one that registers a panel
+    at the Kivy window's mount only, and one that registers a described
+    panel and a Kivy mount.
     """
     installation = make_installation(prefix='lvp_qt_plugins_test_')
     try:
-        if mount_plugin:
-            _install_the_mount_plugin(installation.root)
+        if test_plugins:
+            _install_plugin(installation.root, 'qt_test_mount_plugin', _MOUNT_PLUGIN)
+            _install_plugin(installation.root, 'qt_test_panel_plugin', _PANEL_PLUGIN)
         done = installation.run_drive('plugins_drive', *flags, timeout_s=300)
         report = drive_report(done, 'PLUGINS_DRIVE_REPORT ')
         assert report['exit'] == 0, report
@@ -191,8 +257,8 @@ def _plugins_read(*flags: str, mount_plugin: bool = False) -> dict:
 
 @pytest.fixture(scope='module')
 def left_out() -> dict:
-    """One ``--no-engineering`` start, with the mount plugin installed: what two tests read, for one window's start."""
-    return _plugins_read('--no-engineering', mount_plugin=True)
+    """One ``--no-engineering`` start, with the two test plugins installed: what three tests read, for one window's start."""
+    return _plugins_read('--no-engineering', test_plugins=True)
 
 
 def test_the_window_loads_the_plugins_and_no_engineering_leaves_out_the_engineering_plugin(
@@ -229,7 +295,35 @@ def test_a_plugin_panel_the_window_cannot_attach_is_named_once_in_the_log_and_ne
     named = [w for w in left_out['warnings'] if 'qt_test_mount_plugin' in w]
     assert named == [
         '[LVP Qt    ] The qt_test_mount_plugin plugin registered a panel at '
-        'left_sidebar.accordion; this window attaches no plugin panel, so it is not shown.'
+        "left_sidebar.accordion, the Kivy window's; this window draws only a panel "
+        'described as data (lumascope.Panel), so it is not shown.'
+    ]
+
+
+def test_a_described_panel_is_docked_with_its_window_menu_entry_and_its_kivy_mount_is_not_named(
+    left_out,
+):
+    """A plugin that registered a described panel has it docked, shown and hidden from the Window menu.
+
+    The same plugin's Kivy mount is never built, and the log does not name
+    it as missing: the plugin's panel is shown.
+    """
+    assert 'qt_test_panel_plugin' in left_out['loaded']
+    assert left_out['docks'] == ['Test Panel']
+    assert left_out['window_menu'] == ['Test Panel']
+    assert [w for w in left_out['warnings'] if 'qt_test_panel_plugin' in w] == []
+
+
+def test_the_close_stops_a_live_panel_run_for_the_close_and_names_it_while_it_waits():
+    """A panel run live at the close is told it is the close's stop, and the close waits for it, naming it.
+
+    The run unwinds for a moment after its stop, so the Closing box's
+    progress names it by its plugin and button while the close waits.
+    """
+    report = _plugins_read('--no-engineering', '--run-at-close', test_plugins=True)
+    assert report['stop_told'] == [True]
+    assert any('qt_test_panel_plugin: Hold' in line for line in report['close_progress']), report[
+        'close_progress'
     ]
 
 
@@ -414,6 +508,7 @@ def test_the_window_is_laid_out_as_kivys_image_under_two_fold_tab_panels_and_the
     assert report == {
         'exit': 0,
         'docks': 0,
+        'window_menu': False,
         'image_fills': True,
         'sections': [
             'Microscope Settings',
