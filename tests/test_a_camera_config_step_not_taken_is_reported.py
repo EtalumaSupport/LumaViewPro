@@ -17,7 +17,9 @@ test is the only one that fails.
 
 from unittest.mock import MagicMock
 
-from _lumascope.drivers.exceptions import CameraWriteFailedError
+from ids_peak import ids_peak
+
+from _lumascope.drivers.exceptions import CameraNoAnswerError, CameraWriteFailedError
 from _lumascope.drivers.simulated_camera import SimulatedCamera
 from tests.camera_fakes import bare_ids_camera, init_configurable_pylon_camera
 from tests.test_bring_up_is_a_record import _bring_up
@@ -26,7 +28,7 @@ from tests.test_bring_up_is_a_record import _bring_up
 def test_a_pylon_step_not_taken_is_named_and_the_rest_run():
     cam = init_configurable_pylon_camera()
     cam.set_pixel_format = MagicMock(side_effect=CameraWriteFailedError('Mono8 refused'))
-    cam.gain = MagicMock(side_effect=Exception('Gain not writable'))
+    cam.gain = MagicMock(side_effect=CameraWriteFailedError('Gain not writable'))
 
     cam.init_camera_config()
 
@@ -57,20 +59,19 @@ def test_a_pylon_stream_setting_not_taken_is_named_and_the_rest_run():
 
 
 def test_a_pylon_step_that_loses_comms_is_named_and_the_rest_run():
-    """One RuntimeException is that step's failure, not the camera's removal.
+    """One lost exchange is that step's failure, not the camera's removal.
 
     The camera is marked removed only on a definite signal (the SDK's removal
     callback, DEVICE_NOT_FOUND, the failed-grab cascade); bring-up used to stop
     every later step on this exception and mark the camera removed.
     """
-    from pypylon import genicam
-
     cam = init_configurable_pylon_camera()
     del cam._mark_disconnected  # the real latch
     cam._device_removed = False
     cam._use_camera_emulation = False  # a real camera runs the auto-gain step
-    cam.auto_gain = MagicMock(side_effect=genicam.RuntimeException('comms lost'))
-    cam.init_auto_gain_focus = MagicMock(side_effect=genicam.RuntimeException('comms lost'))
+    # The setters raise the SDK's failure as the driver's own (their Raises).
+    cam.auto_gain = MagicMock(side_effect=CameraNoAnswerError('comms lost'))
+    cam.init_auto_gain_focus = MagicMock(side_effect=CameraNoAnswerError('comms lost'))
 
     cam.init_camera_config()
 
@@ -83,7 +84,9 @@ def test_a_pylon_step_that_loses_comms_is_named_and_the_rest_run():
 def test_an_ids_step_not_taken_is_named_and_the_rest_run():
     cam = bare_ids_camera()
     cam.profile = MagicMock(pixel_formats=['Mono8'])
-    cam.remote_nodemap.FindNode.return_value.Execute.side_effect = Exception('UserSetLoad busy')
+    cam.remote_nodemap.FindNode.return_value.Execute.side_effect = ids_peak.Exception(
+        'UserSetLoad busy'
+    )
     for name in (
         'set_pixel_format',
         'exposure_t',
@@ -100,6 +103,45 @@ def test_an_ids_step_not_taken_is_named_and_the_rest_run():
     cam.set_pixel_format.assert_called_once()
     cam.set_frame_size.assert_called_once_with(1900, 1900)
     cam._configure_free_run.assert_called_once_with()
+
+
+def test_a_pylon_step_whose_sdk_lookup_fails_is_named_and_the_rest_run():
+    """A step that looks a node up through the SDK directly (``_node``), not
+    through the driver's readers and writers, fails in the SDK's own class:
+    that is still the camera's failure, so the step is named and the camera
+    comes up, never failed whole by an optional step's lookup."""
+    from pypylon import genicam
+
+    cam = init_configurable_pylon_camera()
+    real_node = cam._node
+
+    def stop_mode_lookup_fails(name, node_map='device'):
+        if name == 'BslAcquisitionStopMode':
+            raise genicam.RuntimeException('nodemap access failed')
+        return real_node(name, node_map)
+
+    # a stand-in by design: a node-map lookup that fails, which the suite's
+    # pylon stand-in cannot produce from a node map
+    cam._node = stop_mode_lookup_fails
+
+    cam.init_camera_config()
+
+    assert cam.config_not_applied == ('the stop mode',)
+    cam.exposure_t.assert_called_once_with(exposure_ms=10)
+    cam.set_frame_size.assert_called_once_with(w=1900, h=1900)
+
+
+def test_a_defect_in_a_step_leaves_as_itself():
+    """Only the camera's failure names a step not applied: a defect of ours
+    is no camera refusal, and is not told as one."""
+    import pytest
+
+    cam = init_configurable_pylon_camera()
+    # a stand-in by design: a defect, which no input produces
+    cam.gain = MagicMock(side_effect=TypeError('a defect in the gain step'))
+
+    with pytest.raises(TypeError, match='a defect in the gain step'):
+        cam.init_camera_config()
 
 
 def test_an_fx2_step_not_taken_is_named_and_the_scope_comes_up(monkeypatch, centre_posts):

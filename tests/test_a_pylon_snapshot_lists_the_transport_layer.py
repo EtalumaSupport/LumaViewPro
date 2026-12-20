@@ -13,6 +13,8 @@ nodemap here, as the snapshot's camera and stream-grabber nodemaps are in
 ``tests/camera_fakes.py``.
 """
 
+from pypylon import genicam
+
 from tests.camera_fakes import FakeDiagNode, diag_snapshot_pylon_camera
 from tests.pypylon_stub import NodeMap
 
@@ -36,7 +38,7 @@ class _Unreadable:
         return self._name
 
     def GetValue(self):
-        raise RuntimeError('not a value node')
+        raise genicam.LogicalErrorException('not a value node')
 
 
 class _ListingNodeMap(NodeMap):
@@ -66,13 +68,13 @@ def test_every_transport_layer_node_is_listed_with_its_value():
         'DeviceTransportLayerType': 'USB3Vision',
         'MaxRetryCountWrite': 2,
         'WriteTimeout': 500,
-        'Statistics': '<read err: RuntimeError>',
+        'Statistics': '<read err: LogicalErrorException>',
     }
 
 
 def test_a_transport_layer_that_cannot_be_fetched_is_named_in_the_errors():
     cam, _nodemap, _grabber = diag_snapshot_pylon_camera()
-    cam.active.GetTLNodeMap.side_effect = RuntimeError('no device TL')
+    cam.active.GetTLNodeMap.side_effect = genicam.RuntimeException('no device TL')
 
     snapshot = cam.read_diagnostic_snapshot(duration_s=0)
 

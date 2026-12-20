@@ -300,6 +300,10 @@ def test_a_connect_offers_the_whole_sensor_after_the_default_user_set_moves_the_
     cam = bare_ids_camera()
     cam.profile = CameraProfile(alignment={'width': 48, 'height': 4})
     cam.remote_nodemap = _FakeIdsNodemapWithUserSet(cam.reverse_nodes, default_offsets=(24, 8))
+    # Stand-ins by design: the subject is the window, not the pixel format,
+    # a node every GenICam camera offers and this map does not.
+    cam.get_supported_pixel_formats = MagicMock(return_value=('Mono8',))
+    cam.get_pixel_format = MagicMock(return_value='Mono8')
 
     cam.init_camera_config()
 

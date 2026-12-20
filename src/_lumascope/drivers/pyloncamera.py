@@ -1941,9 +1941,10 @@ class PylonCamera(Camera):
         left undone, so it returns, never raises.
 
         Raises:
-            HardwareError: The camera did not answer the node's access, or
-                refused the write of an offered value; the step is then
-                named in ``config_not_applied``.
+            HardwareError: The camera refused the write of an offered value;
+                the step is then named in ``config_not_applied``.
+            genicam.GenericException: The node's lookup failed in the SDK;
+                the step is then named in ``config_not_applied`` too.
         """
         node = self._node('BslAcquisitionStopMode')
         if node is None:

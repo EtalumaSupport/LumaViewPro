@@ -25,6 +25,7 @@ from _lumascope.drivers.exceptions import (
     CameraReadFailedError,
     CameraStreamStartFailedError,
     CameraWriteFailedError,
+    HardwareError,
 )
 
 default_max_exposure = 1_000  # in ms
@@ -226,7 +227,7 @@ def node_snapshot_value(
     for name in names:
         try:
             answer = read(name)
-        except Exception as e:
+        except HardwareError as e:
             sdk_error = e.__cause__ if isinstance(e, CameraReadFailedError) and e.__cause__ else e
             entry = f'<read err: {type(sdk_error).__name__}>'
             continue
@@ -973,16 +974,19 @@ class Camera(ABC):
     ) -> tuple[str, ...]:
         """Run each connect-time configuration step; the names of those not applied.
 
-        A step not applied -- it raised -- is logged and named, and the next
-        step still runs: one failed write must not leave every later setting
-        at the camera's own default, and is not evidence the camera is gone
-        (only a definite removal signal marks it so).
+        A step not applied -- it raised the camera's failure, through the
+        driver's own readers and writers (``HardwareError``) or a lookup that
+        calls the SDK directly (``_SDK_ERRORS``) -- is logged and named, and
+        the next step still runs: one failed write must not leave every later
+        setting at the camera's own default, and is not evidence the camera is
+        gone (only a definite removal signal marks it so). A defect of ours
+        leaves as itself.
         """
         failed = []
         for name, step in steps:
             try:
                 step()
-            except Exception as e:
+            except (HardwareError, *self._SDK_ERRORS) as e:
                 _cam_log.error(f'[CAM Class ] init_camera_config: {name} not applied: {e}')
                 failed.append(name)
         return tuple(failed)
