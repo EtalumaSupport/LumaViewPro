@@ -4,8 +4,6 @@ import csv
 import datetime
 import pathlib
 
-import pandas as pd
-
 from _lumascope.lvp_logger import logger
 from _lumascope.modules.exceptions import RecordIncompleteError
 from _lumascope.modules.notification_center import cause_in_words
@@ -50,7 +48,7 @@ class ProtocolExecutionRecord:
         self,
         protocol_file_loc: pathlib.Path,  # | None = None,
         outfile: pathlib.Path | None = None,
-        records: pd.DataFrame | None = None,
+        records: list[dict] | None = None,
     ):
         if (outfile is not None) and (records is not None):
             raise Exception('Specify only outfile OR records')
@@ -86,7 +84,17 @@ class ProtocolExecutionRecord:
             self._initialize_outfile(outfile=outfile)
         else:
             self._mode = 'from_file'
-            self._records = records
+            # A read record never changes, so its rows are kept as read, in
+            # record order, and the index by file name is built from them
+            # once: a load asks it for every image, and a compare of the
+            # whole column per image made a load grow with its square. A
+            # name two rows carry (a reason word written in place of a file,
+            # such as ``capture_failed``) answers no row.
+            self._rows = tuple(records)
+            self._by_filename: dict[str, dict | None] = {}
+            for row in self._rows:
+                name = row['Filename']
+                self._by_filename[name] = None if name in self._by_filename else row
 
     def _initialize_outfile(self, outfile: pathlib.Path):
         """Create file with header. Each add_step will append separately."""
@@ -201,15 +209,13 @@ class ProtocolExecutionRecord:
         return datetime.datetime.fromisoformat(stated)
 
     def get_data_from_filename(self, file_path: str | pathlib.Path) -> dict | None:
-        record = self._records.loc[self._records['Filename'] == str(file_path)]
-        if len(record) != 1:
+        row = self._by_filename.get(str(file_path))
+        if row is None:
             return None
-
-        first_row = record.iloc[0]
         return {
-            'Step Index': first_row['Step Index'],
-            'Scan Count': first_row['Scan Count'],
-            'Timestamp': first_row['Timestamp'],
+            'Step Index': row['Step Index'],
+            'Scan Count': row['Scan Count'],
+            'Timestamp': row['Timestamp'],
         }
 
     def saved_entries(self) -> list[dict]:
@@ -224,15 +230,16 @@ class ProtocolExecutionRecord:
         captures taken with saving off are not among them.
         """
         entries = []
-        for row in self._records.to_dict('records'):
+        for row in self._rows:
             if row['Filename'] == self.UNSAVED:
                 continue
-            row['No File'] = row['Filename'] if row['Frame Count'] == 0 else None
-            entries.append(row)
+            entry = dict(row)
+            entry['No File'] = row['Filename'] if row['Frame Count'] == 0 else None
+            entries.append(entry)
         return entries
 
     def num_records(self) -> int:
-        return len(self._records)
+        return len(self._rows)
 
     @classmethod
     def from_file(cls, file_path: pathlib.Path) -> 'ProtocolExecutionRecord':
@@ -292,6 +299,4 @@ class ProtocolExecutionRecord:
 
                 records.append(record_dict)
 
-            df = pd.DataFrame(records)
-
-            return ProtocolExecutionRecord(records=df, protocol_file_loc=protocol_file_loc)
+            return ProtocolExecutionRecord(records=records, protocol_file_loc=protocol_file_loc)

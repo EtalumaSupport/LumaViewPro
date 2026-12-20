@@ -92,7 +92,7 @@ class ProtocolPostRecord:
     def __init__(
         self,
         file_loc: pathlib.Path,
-        records: pd.DataFrame | None = None,
+        records: list[dict] | None = None,
         file_version: int | None = None,
     ):
         """A record of the outputs built in a run folder.
@@ -104,6 +104,8 @@ class ProtocolPostRecord:
         the folder's file as it found it.
 
         Args:
+            records: The rows *file_loc* was read with (``from_file``), in
+                file order; None for none.
             file_version: The version *file_loc* was read in
                 (``from_file``); None for a record not read from a file.
         """
@@ -112,11 +114,14 @@ class ProtocolPostRecord:
         self._file_loc = file_loc
         self._file_version = file_version
 
-        if records is None:
-            self._records = self._create_empty_df()
-        else:
-            self._records = records
-        self._pending_records = []  # Accumulated dicts, merged lazily
+        # One row per output file, keyed by its path, in the order recorded:
+        # asking whether a file is recorded, and recording one, cost the same
+        # however many rows the record holds, where a scan of every row per
+        # output made a build of thousands of outputs grow with its square.
+        # One key holds one row, so a file is never recorded twice.
+        self._rows: dict[pathlib.Path, dict] = {
+            pathlib.Path(row['Filepath']): row for row in records or ()
+        }
         # A row replaced in place (an output built again after its file was
         # deleted) cannot be appended; the file is rewritten once, at
         # complete(), however many rows were replaced.
@@ -164,40 +169,14 @@ class ProtocolPostRecord:
         df = pd.DataFrame(np.empty(0, dtype=dtypes))
         return df
 
-    def _flush_pending(self):
-        """Merge accumulated record dicts into the DataFrame."""
-        if not self._pending_records:
-            return
-        new_df = pd.DataFrame(self._pending_records)
-        df_list = [self._records, new_df]
-        self._records = pd.concat(
-            [df for df in df_list if not df.empty], ignore_index=True
-        ).reset_index(drop=True)
-        self._pending_records.clear()
-
     def records(self) -> pd.DataFrame:
-        self._flush_pending()
-        return self._records
+        """The record's rows, in the order recorded, as a table built when asked."""
+        if not self._rows:
+            return self._create_empty_df()
+        return pd.DataFrame(list(self._rows.values()))
 
     def file_exists_in_records(self, filepath: pathlib.Path) -> bool:
-        # Check pending records first (avoid flushing for every lookup)
-        for rec in self._pending_records:
-            if rec.get('Filepath') == filepath:
-                return True
-
-        df = self._records
-        df = df[df['Filepath'] == filepath]
-        num_matches = len(df)
-        if num_matches == 0:
-            return False
-
-        if num_matches == 1:
-            return True
-
-        if num_matches > 1:
-            raise Exception(
-                f'Expected 0 or 1 matched in post record for {filepath}, but found {num_matches}.'
-            )
+        return pathlib.Path(filepath) in self._rows
 
     @staticmethod
     def _create_record_dict(
@@ -269,13 +248,12 @@ class ProtocolPostRecord:
 
         # One row per file: a file already recorded was built again (its
         # earlier file was gone), so its row is replaced, not doubled.
-        replacing = self.file_exists_in_records(filepath=file_path)
+        key = pathlib.Path(file_path)
+        replacing = key in self._rows
         if replacing:
             logger.info(f'[{self._name} ] File {file_path} was built again; replacing its record.')
-            self._flush_pending()
-            self._records = self._records[self._records['Filepath'] != file_path].reset_index(
-                drop=True
-            )
+            # Taken out and recorded again below, so the row stands last.
+            del self._rows[key]
             self._rewrite_due = True
 
         record_dict = self._create_record_dict(
@@ -299,7 +277,7 @@ class ProtocolPostRecord:
             derivation=derivation,
         )
 
-        self._pending_records.append(record_dict)
+        self._rows[key] = record_dict
         if replacing:
             return
 
@@ -394,7 +372,7 @@ class ProtocolPostRecord:
         df, file_version = cls._parse(file_path)
         return ProtocolPostRecord(
             file_loc=file_path,
-            records=df,
+            records=df.to_dict('records'),
             file_version=file_version,
         )
 
@@ -463,6 +441,11 @@ class ProtocolPostRecord:
 
                 # Convert filename to pathlib type
                 df['Filepath'] = df.apply(lambda row: pathlib.Path(row['Filepath']), axis=1)
+                # A record holds one row per file; a file whose rows repeat a
+                # path is not one LVP wrote, so it is refused as unreadable.
+                repeated = df['Filepath'][df['Filepath'].duplicated()]
+                if len(repeated):
+                    raise ValueError(f'it records {repeated.iloc[0]} more than once')
 
                 root_path = file_path.parent
                 df['File Exists'] = df.apply(

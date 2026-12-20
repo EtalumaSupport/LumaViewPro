@@ -12,7 +12,7 @@ import _lumascope.modules.path_utils as path_utils
 import _lumascope.modules.recording_frames as recording_frames
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.lib.lumascope_error import system_words
-from _lumascope.modules.protocol import Protocol, StoredNames
+from _lumascope.modules.protocol import Protocol, StepNotFoundError, StoredNames
 from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
 from _lumascope.modules import post_derivation
 from _lumascope.modules.protocol_post_record import ProtocolPostRecord
@@ -27,15 +27,15 @@ _NOT_A_FILE = (path_utils.At.NOTHING, path_utils.At.FOLDER, path_utils.At.OTHER)
 
 
 def _raw_row(
-    image_name: pathlib.Path, recorded: dict, protocol: Protocol, *, missing: str, frames: int
+    image_name: pathlib.Path, recorded: dict, step: pd.Series, *, missing: str, frames: int
 ) -> dict:
     """One raw frame's row: its file, its step's columns, and its record's.
 
-    ``Missing`` is empty for a frame in the folder, else why it is not;
-    ``Frames`` is how many frames the row stands for.
+    ``step`` is the row of the step ``recorded`` names. ``Missing`` is empty
+    for a frame in the folder, else why it is not; ``Frames`` is how many
+    frames the row stands for.
     """
     step_index = recorded['Step Index']
-    step = protocol.step_row(step_index=step_index)
     return {
         'Filepath': image_name,
         'Name': step['Name'],
@@ -76,6 +76,10 @@ class RunRecord:
     Attributes:
         root: The run folder, which holds the run record.
         protocol: The run's protocol, read for its steps.
+        steps: Each of the protocol's steps, as ``Protocol.step_row`` answers
+            it, read once when the run is read: a load builds a row for
+            every image, and its step is read here, never from the protocol
+            again for each.
         execution_record: The run record: each capture's file, step, scan
             and time.
         protocol_file: The protocol's file.
@@ -86,6 +90,7 @@ class RunRecord:
 
     root: pathlib.Path
     protocol: Protocol
+    steps: tuple[pd.Series, ...]
     execution_record: ProtocolExecutionRecord
     protocol_file: pathlib.Path
     execution_record_file: pathlib.Path
@@ -106,7 +111,20 @@ class RunRecord:
         recorded = self.execution_record.get_data_from_filename(file_path=key)
         if recorded is None:
             return None
-        return _raw_row(image_name, recorded, self.protocol, missing='', frames=1)
+        return _raw_row(
+            image_name, recorded, self.step(recorded['Step Index']), missing='', frames=1
+        )
+
+    def step(self, step_index: int) -> pd.Series:
+        """Step ``step_index`` of the run's protocol, as ``Protocol.step_row`` answers it.
+
+        Raises:
+            StepNotFoundError: ``'no_such_step'``, the protocol has no such
+                step, as ``Protocol.step_row`` refuses it.
+        """
+        if not 0 <= step_index < len(self.steps):
+            raise StepNotFoundError(step_index, len(self.steps))
+        return self.steps[step_index]
 
     def post_rows(self) -> pd.DataFrame | None:
         """The rows of the images builds made in the run folder; None when
@@ -299,6 +317,9 @@ class ProtocolPostProcessingHelper:
         return RunRecord(
             root=protocol_tsvs['protocol_root_dir'],
             protocol=protocol,
+            steps=tuple(
+                protocol.step_row(step_index=step_index) for step_index in range(protocol.num_steps)
+            ),
             execution_record=protocol_tsvs['execution_record'],
             protocol_file=protocol_tsvs['protocol'],
             execution_record_file=protocol_tsvs['protocol_execution_record'],
@@ -321,8 +342,7 @@ class ProtocolPostProcessingHelper:
 
     @staticmethod
     def _get_missing_images(
-        protocol: Protocol,
-        protocol_execution_record: ProtocolExecutionRecord,
+        run: RunRecord,
         root_path: pathlib.Path,
         include_subpaths: list[str],
     ) -> list[dict]:
@@ -338,7 +358,7 @@ class ProtocolPostProcessingHelper:
         recording is a group's worth, not one.
         """
         rows = []
-        for entry in protocol_execution_record.saved_entries():
+        for entry in run.execution_record.saved_entries():
             reason = entry['No File']
             if reason is None:
                 recorded = pathlib.Path(entry['Filename'])
@@ -351,7 +371,7 @@ class ProtocolPostProcessingHelper:
                 missing = 'not_on_disk'
             else:
                 recorded = pathlib.Path(reason)
-                color = protocol.step_row(step_index=entry['Step Index'])['channel']
+                color = run.step(entry['Step Index'])['channel']
                 if include_subpaths and color not in include_subpaths:
                     continue
                 missing = reason
@@ -359,7 +379,7 @@ class ProtocolPostProcessingHelper:
                 _raw_row(
                     recorded,
                     entry,
-                    protocol,
+                    run.step(entry['Step Index']),
                     missing=missing,
                     frames=max(1, entry['Frame Count']),
                 )
@@ -368,7 +388,7 @@ class ProtocolPostProcessingHelper:
 
     @staticmethod
     def _get_planned_rows(
-        protocol: Protocol, last_scan: int, include_subpaths: list[str]
+        run: RunRecord, last_scan: int, include_subpaths: list[str]
     ) -> list[dict]:
         """A row for each still the protocol plans in its scan *last_scan*.
 
@@ -377,14 +397,13 @@ class ProtocolPostProcessingHelper:
         the steps of the channel it is named for.
         """
         rows = []
-        for step_index in range(len(protocol.steps())):
-            step = protocol.step_row(step_index=step_index)
+        for step_index, step in enumerate(run.steps):
             if step['Acquire'] == AcquireMode.VIDEO:
                 continue
             if include_subpaths and step['channel'] not in include_subpaths:
                 continue
             planned = {'Step Index': step_index, 'Scan Count': last_scan, 'Timestamp': ''}
-            rows.append(_raw_row(pathlib.Path(), planned, protocol, missing='', frames=1))
+            rows.append(_raw_row(pathlib.Path(), planned, step, missing='', frames=1))
         return rows
 
     def _get_post_images_df(
@@ -530,8 +549,7 @@ class ProtocolPostProcessingHelper:
         # selection also takes what the run recorded and the folder lacks.
         if not recording_frames.is_video_recording_dir(path):
             raw_images += self._get_missing_images(
-                protocol=protocol,
-                protocol_execution_record=protocol_execution_record,
+                run=run,
                 root_path=root_path,
                 include_subpaths=include_subpaths,
             )
@@ -547,7 +565,7 @@ class ProtocolPostProcessingHelper:
         planned_rows = []
         if last_scan is not None and not recording_frames.is_video_recording_dir(path):
             planned_rows = self._get_planned_rows(
-                protocol=protocol,
+                run=run,
                 last_scan=last_scan,
                 include_subpaths=include_subpaths,
             )
