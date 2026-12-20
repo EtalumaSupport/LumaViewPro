@@ -82,7 +82,15 @@ extend-exclude = [
 # auto-sort risks a test-invisible runtime regression for purely cosmetic
 # gain. Rule 26's stdlib / third-party / first-party grouping stays a
 # human-review norm; it does not mandate alphabetical order within a group.
-select = ["E", "F", "W", "N", "UP", "B", "A", "C4", "PTH", "RUF", "SIM", "PLW1514"]
+select = ["E", "F", "W", "N", "UP", "B", "A", "C4", "PTH", "RUF", "SIM", "PLW1514", "BLE"]
+
+# BLE (a blind `except Exception` / `BaseException`) governs drivers/ alone,
+# through the negated per-file ignore below: a handler around a hardware call
+# catches that SDK's or library's family, so our own defect leaves as itself
+# and is never told as the hardware's. A broad catch stays only at a
+# boundary -- a callback, a thread's run loop, an atexit hook, `__del__` --
+# or where the bench has yet to record what the SDK raises (a hold, which
+# says so), marked `noqa: BLE001` with the boundary or the hold named.
 
 # PLW1514 (a text open with no encoding) fails the build: without one, a
 # file's bytes are the platform's (cp1252 on Windows, UTF-8 elsewhere), and
@@ -149,6 +157,7 @@ ignore = [
 
 # Per-file ignores -- carve out legitimate exceptions to specific rules.
 [tool.ruff.lint.per-file-ignores]
+"!src/_lumascope/drivers/**" = ["BLE"]
 "lumaviewpro.py" = [
     # Kivy Config.set() must run before kivy import; the entire module
     # body lives inside `if __name__ == "__main__":` so imports follow

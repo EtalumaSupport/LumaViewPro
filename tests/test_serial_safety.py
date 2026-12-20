@@ -17,6 +17,7 @@ emulation carries only the field LED firmware, which reports none).
 
 import logging
 import re
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -544,6 +545,25 @@ class TestAPortThatFails:
             BoardNoReplyError, match=r'^FULLINFO: the port failed after the command was sent'
         ):
             board.exchange_multiline('FULLINFO', timeout=1)
+        assert not board.is_connected()
+
+    @pytest.mark.skipif(sys.platform == 'win32', reason='termios is POSIX only')
+    def test_an_open_whose_port_settings_fail_is_a_board_not_connected(self):
+        """pyserial's open sets the port up with an unwrapped ``tcsetattr``,
+        which raises ``termios.error``, no ``OSError``: it is still the port's
+        failure, so the connect closes and answers not connected, and the
+        bring-up goes on to its fallback rather than failing whole."""
+        import termios
+
+        class SettingsRefused(ScriptedBackend):
+            def open(self, **kwargs):
+                raise termios.error(25, 'Inappropriate ioctl for device')
+
+        board = SerialBoard(
+            LED_VID, LED_PID, '[Test]', backend=SettingsRefused(ScriptedLink(_ANSWERING))
+        )
+        board.connect()
+
         assert not board.is_connected()
 
     def test_an_exchange_failing_again_inside_the_log_window_is_not_logged_again(self, caplog):

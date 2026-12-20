@@ -68,7 +68,7 @@ def _log_safely(message: str) -> None:
     """
     try:
         _cam_log.warning(f'[CAM Class ] {message}')
-    except BaseException:
+    except BaseException:  # noqa: BLE001 -- logging from a native callback
         # If the logger itself fails there is no safer fallback from
         # a native callback context. The swallow stands.
         _ = None  # intentional no-op marker for the AST scan
@@ -842,7 +842,7 @@ class PylonCamera(Camera):
                     [ts_ms, n_pylon_native, n_pylon_worker, n_dummy, n_total],
                     recording_id=profile_trace.NO_RECORDING,
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001 -- the stats thread's run loop
                 _cam_log.exception('[INSTR PYLON ] stats poll cycle failed')
 
     def _stop_grabbing(self) -> None:
@@ -1285,7 +1285,9 @@ class PylonCamera(Camera):
                 )
                 for _i, _d in enumerate(_devs):
                     _log_cam('info', f'[CAM Class ]   device[{_i}]: {describe_device_info(_d)}')
-            except Exception as _e_enum:
+            # Held broad: what EnumerateDevices raises on a host with no
+            # Basler transport is unrecorded (the bench list).
+            except Exception as _e_enum:  # noqa: BLE001 -- a hold, named above
                 _log_cam(
                     'warning', f'[CAM Class ] pylon TlFactory.EnumerateDevices() failed: {_e_enum}'
                 )
@@ -3999,9 +4001,9 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
                     f'{countOfSkippedImages} frame(s) discarded by SDK '
                     f'(grab strategy = LatestImageOnly)'
                 )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- the SDK callback OnImagesSkipped
             _log_safely(f'OnImagesSkipped logging raised: {e}')
-        except BaseException as e:
+        except BaseException as e:  # noqa: BLE001 -- the SDK callback OnImagesSkipped
             _log_safely(f'OnImagesSkipped BaseException guard caught {type(e).__name__}: {e}')
 
     def OnImageGrabbed(self, camera: pylon.InstantCamera, grabResult: pylon.GrabResult) -> None:
@@ -4132,10 +4134,10 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
                     except queue.Full:
                         # Counted in the worker's drop burst, which logs it.
                         _outcome = 'queue_full_dropped_failure'
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- the SDK callback OnImageGrabbed
             _outcome = 'exception_outer'
             _log_safely(f'OnImageGrabbed unexpected error: {e}')
-        except BaseException as e:
+        except BaseException as e:  # noqa: BLE001 -- the SDK callback OnImageGrabbed
             # Outer guard: anything that's NOT a regular Exception
             # subclass (SystemExit, KeyboardInterrupt, any non-
             # Exception BaseException) MUST be swallowed before this
@@ -4167,7 +4169,7 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
                         ],
                         recording_id=profile_trace.NO_RECORDING,
                     )
-            except BaseException as e:
+            except BaseException as e:  # noqa: BLE001 -- the tracing, inside the grab callback
                 _log_safely(f'profile_trace.trace raised {type(e).__name__}: {e}')
             try:
                 # Handle-leak tracking; zero overhead when disabled. Enable
@@ -4175,7 +4177,7 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
                 from _lumascope.lib.handle_trace import tick as _h_tick
 
                 _h_tick('OnImageGrabbed')
-            except BaseException as e:
+            except BaseException as e:  # noqa: BLE001 -- the handle tick, inside the grab callback
                 _log_safely(f'handle_trace tick raised {type(e).__name__}: {e}')
 
 
@@ -4466,7 +4468,7 @@ class _PylonImageGrabWorker:
                     self._process_frame(grabResult, handed_over)
                 elif kind == 'fail':
                     self._process_failure(grabResult)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 -- the frame worker's loop
                 _cam_log.exception(f'[CAM Class ] worker handling raised: {e}')
             finally:
                 # Explicit release semantics. Per CGrabResultPtr docs:
@@ -4627,7 +4629,7 @@ class _CameraRemovalHandler(pylon.ConfigurationEventHandler):
         super().__init__()
         self._parent = parent_cam
 
-    def OnCameraDeviceRemoved(self, camera) -> None:
+    def OnCameraDeviceRemoved(self, camera: pylon.InstantCamera) -> None:
         """Pylon SDK callback fired when the device disappears.
 
         Runs in a native Pylon SDK thread under the camera lock per
@@ -4644,7 +4646,7 @@ class _CameraRemovalHandler(pylon.ConfigurationEventHandler):
             self._parent._mark_disconnected()
             _log_safely('Camera physically removed (Pylon SDK callback)')
             self._parent._schedule_async_teardown()
-        except BaseException as e:
+        except BaseException as e:  # noqa: BLE001 -- the SDK callback OnCameraDeviceRemoved
             _log_safely(f'OnCameraDeviceRemoved guard caught {type(e).__name__}: {e}')
 
     def OnGrabError(self, camera: pylon.InstantCamera, errorMessage: str) -> None:
@@ -4681,5 +4683,5 @@ class _CameraRemovalHandler(pylon.ConfigurationEventHandler):
             # path, and the consecutive-failure cascade. The grab the SDK
             # stops after this callback is still wanted (grab_wanted), so the
             # imaging API's stream check reports it as a stall.
-        except BaseException as e:
+        except BaseException as e:  # noqa: BLE001 -- the SDK callback OnGrabError
             _log_safely(f'OnGrabError guard caught {type(e).__name__}: {e}')

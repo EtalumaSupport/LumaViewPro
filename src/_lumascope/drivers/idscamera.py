@@ -876,10 +876,10 @@ class IDSCamera(Camera):
                 return
             _cam_log.warning(f'[CAM Class ] DeviceLost callback for our device (key={key})')
             self._handle_device_lost()
-        except BaseException as e:
+        except BaseException as e:  # noqa: BLE001 -- the SDK's DeviceLost callback
             try:
                 _cam_log.error(f'[CAM Class ] _on_device_lost guard caught {type(e).__name__}: {e}')
-            except BaseException:
+            except BaseException:  # noqa: BLE001 -- the DeviceLost callback's last resort
                 pass
 
     def _handle_device_lost(self) -> None:
@@ -1040,7 +1040,7 @@ class IDSCamera(Camera):
                     continue
                 if self._check_presence():
                     return
-        except Exception:
+        except Exception:  # noqa: BLE001 -- the presence thread's run loop
             _cam_log.exception(
                 '[CAM Class ] The IDS presence thread failed; an idle removal is not '
                 'checked again on this connection'
@@ -2094,11 +2094,14 @@ class IDSCamera(Camera):
             # reclaim, which every start tries again.
             _cam_log.warning(f'[CAM Class ] start_grabbing aborted: {e}')
             raise
-        except Exception as e:
+        except (HardwareError, *_IDS_ERRORS) as e:
             _cam_log.warning(f'[CAM Class ] start_grabbing failed, rolling back: {e}')
             self._rollback_failed_start()
-            if isinstance(e, (HardwareError, *_IDS_ERRORS)):
-                raise CameraStreamStartFailedError(f'The camera stream did not start: {e}') from e
+            raise CameraStreamStartFailedError(f'The camera stream did not start: {e}') from e
+        except Exception as e:
+            # Our own defect: rolled back, and it leaves as itself.
+            _cam_log.warning(f'[CAM Class ] start_grabbing failed, rolling back: {e}')
+            self._rollback_failed_start()
             raise
 
     def _rollback_failed_start(self):
@@ -3566,7 +3569,7 @@ class ImageHandler(ImageHandlerBase):
         """
         try:
             self._poll()
-        except Exception:
+        except Exception:  # noqa: BLE001 -- the poll thread's run loop
             _cam_log.exception(
                 f'[CAM Class ] The IDS poll thread failed; no further frames are read '
                 f'({self._identity()})'
@@ -3870,7 +3873,7 @@ class ImageHandler(ImageHandlerBase):
                     significant_bits=significant_bits,
                     wire_bytes=buffer.DeliveredDataSize(),
                 )
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 -- the unpack worker's loop, one frame
                 # One bad frame must not kill the worker; the next stores
                 # normally. Log so the cause stays visible without throttling.
                 _cam_log.warning(f'[CAM Class ] IDS unpack failed: {type(e).__name__}: {e!r}')

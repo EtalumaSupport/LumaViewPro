@@ -28,6 +28,11 @@ from _lumascope.drivers.registry import (
     led_registry,
     camera_registry,
 )
+from _lumascope.drivers.exceptions import (
+    BoardPortFailedError,
+    CameraFirmwareMissingError,
+    CameraUsbNotFoundError,
+)
 from _lumascope.drivers.protocols import MotorBoardProtocol, LEDBoardProtocol
 from tests.scope_fakes import build_scope
 
@@ -99,7 +104,7 @@ class TestDriverRegistryUnit:
         @reg.register('broken', priority=100)
         class Broken:
             def __init__(self, **kw):
-                raise RuntimeError('no hardware')
+                raise BoardPortFailedError('no hardware')
 
         @reg.register('works', priority=50)
         class Works:
@@ -115,7 +120,7 @@ class TestDriverRegistryUnit:
         @reg.register('broken', priority=100)
         class Broken:
             def __init__(self, **kw):
-                raise RuntimeError('no hardware')
+                raise BoardPortFailedError('no hardware')
 
         @reg.register('null', priority=0)
         class Null:
@@ -196,7 +201,7 @@ class TestDriverRegistryUnit:
         @reg.register('broken', priority=100)
         class Broken:
             def __init__(self, **kw):
-                raise RuntimeError('no hardware')
+                raise BoardPortFailedError('no hardware')
 
         @reg.register('null', priority=0)
         class Null:
@@ -204,7 +209,7 @@ class TestDriverRegistryUnit:
 
         _instance, fallback = reg.create_with_fallback('auto')
         assert fallback == DriverFallback(
-            'connect_failed', ('Broken',), 'RuntimeError: no hardware'
+            'connect_failed', ('Broken',), 'BoardPortFailedError: no hardware'
         )
 
     def test_a_board_that_was_found_outranks_a_driver_that_raised(self):
@@ -218,7 +223,7 @@ class TestDriverRegistryUnit:
         @reg.register('fx2like', priority=100)
         class Fx2Like:
             def __init__(self, **kw):
-                raise RuntimeError('No Lumascope FX2 device was found')
+                raise CameraUsbNotFoundError('No Lumascope FX2 device was found')
 
         @reg.register('held', priority=50)
         class Held:
@@ -234,7 +239,9 @@ class TestDriverRegistryUnit:
 
         _instance, fallback = reg.create_with_fallback('auto')
         assert fallback == DriverFallback(
-            'port_in_use', ('Fx2Like', 'Held'), 'RuntimeError: No Lumascope FX2 device was found'
+            'port_in_use',
+            ('Fx2Like', 'Held'),
+            'CameraUsbNotFoundError: No Lumascope FX2 device was found',
         )
 
     def test_a_real_driver_comes_with_no_fallback(self):
@@ -774,53 +781,35 @@ def _a_driver_whose_check_raises(check: str, released: list[str]) -> type:
 
 
 # parametrize-justified: is_connected and is_responsive are two reads, each
-# with its own catch removed; a raise from either must be filed as a raise.
+# with its own release before the raise; a raise from either must go up as itself.
 @pytest.mark.parametrize('check', ['is_connected', 'is_responsive'])
 class TestALivenessCheckThatRaises:
     """A liveness check reads the driver's own flags, so one that raises is a
-    driver defect: the candidate is filed as one that raised, never as a held
-    port or a board that needs a power cycle, and the board it opened is
-    released."""
+    driver defect: it goes up as itself, never filed as a hardware verdict or
+    hidden behind the next driver or the null one, and the board the
+    candidate opened is released first."""
 
-    def test_the_candidate_is_released_and_the_next_one_is_used(self, check):
+    def test_on_auto_the_raise_goes_up_after_the_release_and_no_other_driver_is_used(self, check):
         reg = DriverRegistry('fake')
         released: list[str] = []
+        constructed: list[str] = []
         reg.register('flaky', priority=100)(_a_driver_whose_check_raises(check, released))
 
         @reg.register('works', priority=50)
         class Works:
             def __init__(self, **kw):
-                pass
-
-        instance = reg.create('auto')
-
-        assert isinstance(instance, Works)
-        assert released == ['Flaky']
-
-    def test_it_is_the_fallback_s_raise_not_a_hardware_verdict(self, check):
-        reg = DriverRegistry('fake')
-        released: list[str] = []
-        reg.register('flaky', priority=100)(_a_driver_whose_check_raises(check, released))
+                constructed.append('Works')
 
         @reg.register('null', priority=0)
         class Null:
-            pass
-
-        _instance, fallback = reg.create_with_fallback('auto')
-
-        assert fallback == DriverFallback(
-            'connect_failed', ('Flaky',), 'RuntimeError: driver state corrupted'
-        )
-
-    def test_with_no_null_driver_the_raise_is_raised_itself(self, check):
-        reg = DriverRegistry('fake')
-        released: list[str] = []
-        reg.register('flaky', priority=100)(_a_driver_whose_check_raises(check, released))
+            def __init__(self, **kw):
+                constructed.append('Null')
 
         with pytest.raises(RuntimeError, match='driver state corrupted'):
-            reg.create('auto')
+            reg.create_with_fallback('auto')
 
         assert released == ['Flaky']
+        assert constructed == []
 
     def test_by_name_the_raise_goes_up_after_the_release(self, check):
         reg = DriverRegistry('fake')
@@ -831,6 +820,53 @@ class TestALivenessCheckThatRaises:
             reg.create('flaky')
 
         assert released == ['Flaky']
+
+
+class TestAConstructorThatRaises:
+    """The fallback takes the hardware's failure and the installation's missing
+    firmware file; a defect of ours in a driver's connect goes up as itself,
+    never read as hardware that failed to connect."""
+
+    def test_a_missing_firmware_file_is_the_fallback_s_detail(self):
+        reg = DriverRegistry('fake')
+
+        @reg.register('classic', priority=100)
+        class Classic:
+            def __init__(self, **kw):
+                raise CameraFirmwareMissingError(['/opt/lvp/firmware/LumascopeClassic.hex'])
+
+        @reg.register('null', priority=0)
+        class Null:
+            pass
+
+        instance, fallback = reg.create_with_fallback('auto')
+
+        assert isinstance(instance, Null)
+        assert fallback == DriverFallback(
+            'connect_failed',
+            ('Classic',),
+            'CameraFirmwareMissingError: camera firmware file not found; '
+            'searched: /opt/lvp/firmware/LumascopeClassic.hex',
+        )
+
+    def test_a_defect_in_a_connect_goes_up_as_itself(self):
+        reg = DriverRegistry('fake')
+        constructed: list[str] = []
+
+        @reg.register('defective', priority=100)
+        class Defective:
+            def __init__(self, **kw):
+                raise TypeError("connect() got an unexpected keyword argument 'port'")
+
+        @reg.register('null', priority=0)
+        class Null:
+            def __init__(self, **kw):
+                constructed.append('Null')
+
+        with pytest.raises(TypeError, match='unexpected keyword'):
+            reg.create_with_fallback('auto')
+
+        assert constructed == []
 
 
 def _a_registry_rejecting_then_raising(first: str, released: list[str]) -> DriverRegistry:
@@ -863,13 +899,51 @@ def _a_registry_rejecting_then_raising(first: str, released: list[str]) -> Drive
     @reg.register('broken', priority=80)
     class Broken:
         def __init__(self, **kw):
-            raise RuntimeError('no hardware')
+            raise BoardPortFailedError('no hardware')
 
     @reg.register('null', priority=0)
     class Null:
         pass
 
     return reg
+
+
+def _a_registry_whose_rejected_candidate_release_raises(refused: Exception) -> DriverRegistry:
+    """A found candidate the registry rejects, whose release raises ``refused``,
+    with a null to fall back to."""
+    reg = DriverRegistry('fake')
+
+    @reg.register('held', priority=100)
+    class Held:
+        def __init__(self, **kw):
+            self.found = True
+
+        def is_connected(self):
+            return False
+
+        def disconnect(self):
+            raise refused
+
+    @reg.register('null', priority=0)
+    class Null:
+        pass
+
+    return reg
+
+
+def test_a_rejected_candidates_release_the_hardware_refuses_falls_back():
+    """The release of a candidate the registry rejected is secondary to the
+    rejection: the hardware refusing it is logged, and the fallback goes on."""
+    reg = _a_registry_whose_rejected_candidate_release_raises(BoardPortFailedError('port gone'))
+
+    assert type(reg.create('auto')).__name__ == 'Null'
+
+
+def test_a_defect_in_a_rejected_candidates_release_leaves_as_itself():
+    reg = _a_registry_whose_rejected_candidate_release_raises(TypeError('a defect in the release'))
+
+    with pytest.raises(TypeError, match='a defect in the release'):
+        reg.create('auto')
 
 
 def test_a_rejected_candidate_is_released_once_and_an_unfound_one_never():

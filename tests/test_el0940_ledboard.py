@@ -237,11 +237,14 @@ def test_a_5_0_led_board_at_its_prompt_is_reset_and_comes_up_on_this_driver():
 
 
 def test_auto_tries_it_after_the_field_driver():
-    """On a host with no board the two EL-0940 drivers are tried first, in
-    this order; the Classic's, tried after them, takes no serial backend."""
-    _null, fallback = led_registry.create_with_fallback('auto', backend=SimWireBackend(None))
+    """On a host with no board the two EL-0940 drivers are tried in this
+    order; a serial backend is handed only to the drivers that take one, as
+    the scope's simulated board is (the Classic's takes none)."""
+    _null, fallback = led_registry.create_with_fallback(
+        'auto', among=('rp2040', 'el0940'), backend=SimWireBackend(None)
+    )
 
-    assert fallback.tried[:2] == (LEDBoard.__name__, El0940LedBoard.__name__)
+    assert fallback.tried == (LEDBoard.__name__, El0940LedBoard.__name__)
 
 
 class _OneLedPortBackend:

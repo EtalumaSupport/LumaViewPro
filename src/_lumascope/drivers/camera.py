@@ -614,7 +614,7 @@ class ImageHandlerBase:
         for cb in cbs:
             try:
                 cb(frame)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 -- each frame callback, a consumer of ours
                 _cam_log.exception(f'[CAM Class ] frame callback raised: {e}')
         if _tracing:
             self._arrival_trace.add(
@@ -892,7 +892,7 @@ class Camera(ABC):
                 is_active = bool(self._active)
             if is_active:
                 self.disconnect()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- __del__
             _cam_log.warning(f'[CAM Class ] __del__ disconnect failed: {e}')
 
     def is_device_removed(self) -> bool:
@@ -955,7 +955,7 @@ class Camera(ABC):
                 time.sleep(0.05)
                 _cam_log.info('[CAM Class ] removal teardown: calling disconnect()')
                 self.disconnect()
-            except BaseException as e:
+            except BaseException as e:  # noqa: BLE001 -- the removal teardown thread's boundary
                 # Nothing above this daemon thread can act on the failure, so
                 # it is reported here, where an operator reading the log sees
                 # that the camera was not released cleanly.

@@ -8,6 +8,7 @@ in flight until it arrives.
 """
 
 import logging
+import sys
 import threading
 import time
 
@@ -614,25 +615,39 @@ def test_one_withheld_reply_fails_one_command_and_the_next_succeeds_on_the_same_
 
 
 def test_a_port_that_raises_on_its_flush_is_dropped_whatever_the_error():
-    """A flush on a vanished device raises the OS's error, not pyserial's:
-    any error from the port object is a lost board."""
+    """A flush on a vanished device raises the OS's error, not pyserial's,
+    and on macOS and Linux pyserial's unwrapped ``tcflush`` raises
+    ``termios.error``, which is no ``OSError``: any error of the port's
+    family is a lost board."""
+    from _lumascope.drivers.serial_backend import SERIAL_PORT_ERRORS
 
-    class VanishedPort(SimulatedTmcm6110Port):
-        def reset_input_buffer(self):
-            raise OSError(6, 'Device not configured')
+    raised = [OSError(6, 'Device not configured')]
+    if sys.platform != 'win32':
+        import termios
 
-    class VanishingBackend(SimulatedTmcm6110Backend):
-        def open(self, **kwargs):
-            return VanishedPort(self.board, **kwargs)
+        raised.append(termios.error(9, 'Bad file descriptor'))
+    assert all(isinstance(e, SERIAL_PORT_ERRORS) for e in raised)
+    kept = []
+    for error in raised:
 
-    sim = SimulatedTmcm6110(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, clock=_fast_clock())
-    board = Tmcm6110Board(
-        motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=VanishingBackend(sim)
-    )
-    assert board.is_connected()
-    with pytest.raises(HardwareError, match=r'port failed.*Device not configured'):
-        board.target_status('X')
-    assert not board.is_connected()
+        class VanishedPort(SimulatedTmcm6110Port):
+            def reset_input_buffer(self, error=error):
+                raise error
+
+        class VanishingBackend(SimulatedTmcm6110Backend):
+            def open(self, port_class=VanishedPort, **kwargs):
+                return port_class(self.board, **kwargs)
+
+        sim = SimulatedTmcm6110(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, clock=_fast_clock())
+        board = Tmcm6110Board(
+            motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=VanishingBackend(sim)
+        )
+        assert board.is_connected()
+        with pytest.raises(HardwareError, match=rf'port failed.*{error.args[1]}'):
+            board.target_status('X')
+        if board.is_connected():
+            kept.append(type(error).__name__)
+    assert kept == [], f'the port was kept after: {kept}'
 
 
 def test_an_unplugged_board_stays_disconnected_through_a_replug(board, sim):

@@ -18,6 +18,7 @@ A backend opens a port a second way, for a board's files: as mpremote's
 transport, which opens the port itself by name (`board_files`).
 """
 
+import sys
 from typing import TYPE_CHECKING, Protocol
 
 import serial
@@ -28,6 +29,21 @@ from _lumascope.drivers.exceptions import BoardPortFailedError
 
 if TYPE_CHECKING:
     from mpremote.transport_serial import SerialTransport
+
+# What a port call raises when the port failed: the one family a handler
+# around pyserial catches, so anything else such a call raises is our own
+# defect and leaves as itself. pyserial raises its own SerialException (an
+# OSError) for most failures, lets the OS's OSError through from an ioctl it
+# does not wrap (in_waiting), and on macOS and Linux lets termios.error
+# through from the termios calls it does not wrap: the open's port settings
+# (tcsetattr), reset_input_buffer and reset_output_buffer (tcflush), flush
+# (tcdrain). termios.error is no OSError, and Windows has no termios.
+if sys.platform == 'win32':
+    SERIAL_PORT_ERRORS: tuple[type[BaseException], ...] = (serial.SerialException, OSError)
+else:
+    import termios
+
+    SERIAL_PORT_ERRORS = (serial.SerialException, OSError, termios.error)
 
 # The read and write timeouts of a port opened for a board's files.
 # mpremote's command line passes neither, and a read then waits forever on
@@ -42,7 +58,7 @@ class SerialBackend(Protocol):
 
     def open(self, **kwargs) -> serial.SerialBase:
         """Open a port found by ``comports()``; ``kwargs`` are pyserial's
-        ``Serial`` arguments. Raises ``serial.SerialException`` on failure."""
+        ``Serial`` arguments. Raises one of ``SERIAL_PORT_ERRORS`` on failure."""
         ...
 
     def open_file_transport(self, port: str) -> 'SerialTransport':

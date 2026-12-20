@@ -53,7 +53,7 @@ from _lumascope.drivers.exceptions import (
 from _lumascope.drivers import motion_units
 from _lumascope.drivers.motorconfig import read_only_axes_config
 from _lumascope.drivers.registry import motor_registry
-from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
+from _lumascope.drivers.serial_backend import PYSERIAL, SERIAL_PORT_ERRORS, SerialBackend
 from _lumascope.drivers.tmcm6110_config import Tmcm6110Config
 
 logger = logging.getLogger('LVP.drivers.tmcm6110')
@@ -319,7 +319,7 @@ class Tmcm6110Board:
                     timeout=REPLY_TIMEOUT_S,
                     write_timeout=REPLY_TIMEOUT_S,
                 )
-            except serial.SerialException as e:
+            except SERIAL_PORT_ERRORS as e:
                 logger.warning(f'[TMCM-6110 ] {info.device} could not be opened: {e}')
                 continue
             version = self._query_version(port)
@@ -339,7 +339,7 @@ class Tmcm6110Board:
         try:
             port.write(encode_command(FIRMWARE_VERSION, 0, 0))
             reply = port.read(DATAGRAM_BYTES)
-        except serial.SerialException:
+        except SERIAL_PORT_ERRORS:
             return None
         if len(reply) < DATAGRAM_BYTES:
             return None
@@ -349,7 +349,7 @@ class Tmcm6110Board:
         if self._serial is not None:
             try:
                 self._serial.close()
-            except serial.SerialException as e:
+            except SERIAL_PORT_ERRORS as e:
                 logger.warning(f'[TMCM-6110 ] Closing {self.port} failed: {e}')
             self._serial = None
 
@@ -390,7 +390,7 @@ class Tmcm6110Board:
                 raise BoardPortFailedError(
                     f'{what}: the TMCM-6110 did not take the write within {REPLY_TIMEOUT_S} s'
                 ) from e
-            except Exception as e:
+            except SERIAL_PORT_ERRORS as e:
                 self._drop_port()
                 raise BoardPortFailedError(f'{what}: the TMCM-6110 port failed: {e}') from e
             if len(raw) < DATAGRAM_BYTES:

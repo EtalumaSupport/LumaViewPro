@@ -52,7 +52,7 @@ from _lumascope.drivers.exceptions import (
     BoardReportedError,
     HardwareError,
 )
-from _lumascope.drivers.serial_backend import SerialBackend
+from _lumascope.drivers.serial_backend import SERIAL_PORT_ERRORS, SerialBackend
 from _lumascope.drivers.serialboard import (
     INFO_ANSWER_MARK,
     answered_by_a_repl,
@@ -138,7 +138,7 @@ class _HeardPort:
     def read(self, size: int = 1) -> bytes:
         try:
             data = self._port.read(size)
-        except (serial.SerialException, OSError) as ex:
+        except SERIAL_PORT_ERRORS as ex:
             raise self._failed('on a read', ex) from ex
         self.heard += data
         del self.heard[:-HEARD_KEPT]
@@ -147,14 +147,14 @@ class _HeardPort:
     def write(self, data: bytes) -> int:
         try:
             return self._port.write(data)
-        except (serial.SerialException, OSError) as ex:
+        except SERIAL_PORT_ERRORS as ex:
             raise self._failed('on a write', ex) from ex
 
     @property
     def in_waiting(self) -> int:
         try:
             return self._port.in_waiting
-        except (serial.SerialException, OSError) as ex:
+        except SERIAL_PORT_ERRORS as ex:
             raise self._failed('on a read', ex) from ex
 
     def inWaiting(self) -> int:
@@ -411,7 +411,7 @@ class BoardFiles:
             return
         try:
             port.close()
-        except (serial.SerialException, OSError) as ex:
+        except SERIAL_PORT_ERRORS as ex:
             # A device that has left, as a board gone to its bootloader has.
             logger.info(f'{self._label} Closing {self._name} failed: {ex}')
 

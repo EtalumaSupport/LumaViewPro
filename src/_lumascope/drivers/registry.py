@@ -66,6 +66,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 from collections.abc import Callable
 
+from _lumascope.drivers.exceptions import CameraFirmwareMissingError, HardwareError
 from _lumascope.drivers.serialboard import Unanswered
 from _lumascope.lib.lumascope_error import Fault, RefusalCause
 
@@ -110,12 +111,13 @@ class _NoLiveDriverError(Fault, RuntimeError):
 
 
 def _disconnect_quietly(instance: Any) -> None:
-    """Release a rejected driver's port and threads; a failure here is
-    secondary to the rejection already decided."""
+    """Release a rejected driver's port and threads; the hardware's failure
+    here is secondary to the rejection already decided, and a defect of ours
+    leaves as itself."""
     try:
         if hasattr(instance, 'disconnect'):
             instance.disconnect()
-    except Exception as e:
+    except HardwareError as e:
         logger.debug(
             f'[registry] {type(instance).__name__} disconnect() after rejection raised '
             f'({type(e).__name__}: {e})'
@@ -522,8 +524,10 @@ class DriverRegistry:
                 self._declined[e.declined.name] = e.declined
                 declined_here.append(entry.cls.__name__)
                 logger.debug(f'[registry] {self._kind}: {entry.cls.__name__} declined ({e})')
-            except Exception as e:
-                # Set when the constructor returned and a liveness check
+            except (HardwareError, CameraFirmwareMissingError) as e:
+                # The candidate's hardware failed, or its installation lacks
+                # the firmware file; a defect of ours leaves as itself. Set
+                # when the constructor returned and a liveness check
                 # raised: the candidate holds a port and threads to release.
                 if instance is not None:
                     _disconnect_quietly(instance)
@@ -532,6 +536,12 @@ class DriverRegistry:
                     f'[registry] {self._kind}: {entry.cls.__name__} failed '
                     f'({type(e).__name__}: {e}), trying next candidate'
                 )
+            except Exception:
+                # Our own defect goes up as itself, as on the by-name path;
+                # the board the candidate opened is released first.
+                if instance is not None:
+                    _disconnect_quietly(instance)
+                raise
 
         # All real drivers exhausted -- fall back to null if one is registered.
         # The cause is the most specific verdict any driver reached, not the

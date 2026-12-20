@@ -6,7 +6,6 @@ import math
 import re
 import time
 
-import serial
 from _lumascope.lib.log_helpers import logger
 from _lumascope.drivers.exceptions import (
     BoardFirmwareStoppedError,
@@ -19,7 +18,12 @@ from _lumascope.drivers.exceptions import (
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.protocols import SerialIdentity
 from _lumascope.drivers.serialboard import SerialBoard, lines_in
-from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, PYSERIAL, SerialBackend
+from _lumascope.drivers.serial_backend import (
+    EL0940_LED_USB_ID,
+    PYSERIAL,
+    SERIAL_PORT_ERRORS,
+    SerialBackend,
+)
 from _lumascope.drivers.registry import led_registry
 
 # The firmware's CH_MAX: the absolute per-channel current limit the
@@ -198,7 +202,7 @@ class LEDBoard(SerialBoard):
                 self._judge_for_a_stopped_firmware(
                     _probe_cmd, [*heard, *lines_in(residual)], sent=True
                 )
-            except (serial.SerialException, OSError) as e:
+            except SERIAL_PORT_ERRORS as e:
                 self._close_driver()
                 if sent:
                     raise BoardNoReplyError(

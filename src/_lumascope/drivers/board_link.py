@@ -52,8 +52,6 @@ import zlib
 from dataclasses import dataclass
 from typing import ClassVar
 
-import serial
-
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
     BoardPortFailedError,
@@ -61,7 +59,7 @@ from _lumascope.drivers.exceptions import (
     BoardReportedError,
     HardwareError,
 )
-from _lumascope.drivers.serial_backend import SerialBackend
+from _lumascope.drivers.serial_backend import SERIAL_PORT_ERRORS, SerialBackend
 from _lumascope.lib.log_helpers import VERBOSE
 
 logger = logging.getLogger('LVP.drivers.board_link')
@@ -282,7 +280,7 @@ class BoardLink:
         name the board goes by in the log and in what is raised.
 
         Raises:
-            serial.SerialException: the port could not be opened.
+            SERIAL_PORT_ERRORS: the port could not be opened.
         """
         self._port = backend.open(
             port=device, baudrate=115200, timeout=READ_TICK_S, write_timeout=REPLY_TIMEOUT_S
@@ -325,7 +323,7 @@ class BoardLink:
                 try:
                     self._port.write(request)
                     reply = self._read_reply(request, request_id, deadline, timeout_s)
-                except serial.SerialException as ex:
+                except SERIAL_PORT_ERRORS as ex:
                     raise BoardPortFailedError(f'{self._label}: {request!r}: {ex}') from ex
             except HardwareError as ex:
                 # The trace holds every exchange, the ones that failed too:
@@ -419,7 +417,7 @@ class BoardLink:
         """Close the port.
 
         Raises:
-            serial.SerialException: the close failed.
+            SERIAL_PORT_ERRORS: the close failed.
         """
         self._port.close()
 
@@ -474,7 +472,7 @@ class LinkedBoard:
                 continue
             try:
                 link = BoardLink(self._backend, info.device, self.LABEL)
-            except serial.SerialException as ex:
+            except SERIAL_PORT_ERRORS as ex:
                 logger.warning(f'{self.LABEL} {info.device} could not be opened: {ex}')
                 continue
             # The judgement of what answered sits in this one try, so the
@@ -546,7 +544,7 @@ class LinkedBoard:
         if link is not None:
             try:
                 link.close()
-            except serial.SerialException as ex:
+            except SERIAL_PORT_ERRORS as ex:
                 logger.warning(f'{self.LABEL} Closing {self.port} failed: {ex}')
 
     def is_connected(self) -> bool:

@@ -144,6 +144,11 @@ _RESTART_STARTING_NO_FIRMWARE = {
 }
 
 
+# The LED drivers a serial port is handed to, as bring-up hands it
+# (`_lumascope._firmware_tier_board`): the FX2 driver takes no port.
+_TAKES_A_PORT = ('rp2040', 'el0940')
+
+
 def test_an_led_board_no_firmware_runs_on_is_not_taken_and_falls_back_no_firmware_with_its_port(
     no_reset_waits, caplog
 ):
@@ -157,7 +162,9 @@ def test_an_led_board_no_firmware_runs_on_is_not_taken_and_falls_back_no_firmwar
     link = ScriptedLink(_RESTART_STARTING_NO_FIRMWARE)
 
     with caplog.at_level(logging.INFO):
-        driver, fallback = led_registry.create_with_fallback('auto', backend=ScriptedBackend(link))
+        driver, fallback = led_registry.create_with_fallback(
+            'auto', among=_TAKES_A_PORT, backend=ScriptedBackend(link)
+        )
 
     assert fallback is not None and fallback.cause == 'no_firmware'
     assert fallback.port == 'scripted'
@@ -179,7 +186,9 @@ def test_an_led_board_whose_bytes_carry_no_mark_of_micropython_falls_back_not_re
     # here as its boot text after the soft reset.
     link = ScriptedLink({'\x04': ['LED board init', 'DAC ready']})
 
-    driver, fallback = led_registry.create_with_fallback('auto', backend=ScriptedBackend(link))
+    driver, fallback = led_registry.create_with_fallback(
+        'auto', among=_TAKES_A_PORT, backend=ScriptedBackend(link)
+    )
 
     assert fallback is not None and fallback.cause == 'not_responding'
     assert not driver.is_connected()
@@ -210,7 +219,9 @@ def test_an_led_board_whose_prompt_answers_and_no_firmware_runs_falls_back_no_fi
     command is answered by a traceback."""
     backend = SimWireBackend(None, led=LedBoardSpec('LS850T', runs_firmware=False))
 
-    driver, fallback = led_registry.create_with_fallback('auto', backend=backend)
+    driver, fallback = led_registry.create_with_fallback(
+        'auto', among=_TAKES_A_PORT, backend=backend
+    )
 
     assert fallback is not None and fallback.cause == 'no_firmware'
     assert not driver.is_connected()

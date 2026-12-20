@@ -28,13 +28,13 @@ from _lumascope.drivers.exceptions import (
     BoardPortFailedError,
     HardwareError,
 )
-from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
+from _lumascope.drivers.serial_backend import PYSERIAL, SERIAL_PORT_ERRORS, SerialBackend
 
 _serial_log = logging.getLogger('LVP.serial')
 
 # What a board's connect meets from the board or its port. Anything else
 # raised during a connect is our own defect and leaves as itself.
-CONNECT_FAILURES = (HardwareError, serial.SerialException, OSError)
+CONNECT_FAILURES = (HardwareError, *SERIAL_PORT_ERRORS)
 
 
 class Unanswered(Enum):
@@ -206,7 +206,7 @@ class SerialBoard:
                 timeout=self.timeout,
                 write_timeout=self.write_timeout,
             )
-        except serial.SerialException:
+        except SERIAL_PORT_ERRORS:
             # M29: Port may have changed (different USB port) -- re-scan.
             logger.info(f'{self._label} Port {self.port} failed, re-scanning...')
             old_port = self.port
@@ -236,7 +236,7 @@ class SerialBoard:
                 f'timeout={self.timeout:.2f}s write_timeout={self.write_timeout:.2f}s '
                 f'in_waiting={self.driver.in_waiting}B'
             )
-        except Exception as e:
+        except SERIAL_PORT_ERRORS as e:
             _serial_log.info(f'{self._label} OPEN port={self.port} (state read failed: {e})')
 
     def _drain_serial(self) -> bytes:
@@ -538,9 +538,9 @@ class SerialBoard:
         reaching the OS-level serial driver -- critical for telling
         "board not responding" apart from "our write failed."
 
-        Returns the number of bytes written (0 on failure). Exceptions
-        are logged but not re-raised so the caller can continue its
-        recovery sequence.
+        Returns the number of bytes written (0 on failure). A failure of the
+        port is logged but not re-raised so the caller can continue its
+        recovery sequence; a defect of ours leaves as itself.
         """
         t0 = host_clock.steady_ns()
         try:
@@ -550,7 +550,7 @@ class SerialBoard:
                 f'{self._label} WRITE {context}: {len(data)}B written={n} in {elapsed_ms:.0f}ms'
             )
             return n or len(data)
-        except Exception as e:
+        except SERIAL_PORT_ERRORS as e:
             elapsed_ms = (host_clock.steady_ns() - t0) / 1e6
             _serial_log.error(
                 f'{self._label} WRITE {context}: {len(data)}B FAILED after {elapsed_ms:.0f}ms ({e})'
@@ -571,7 +571,7 @@ class SerialBoard:
         """
         try:
             return self.driver.in_waiting
-        except Exception as e:
+        except SERIAL_PORT_ERRORS as e:
             _serial_log.info(f'{self._label} in_waiting read failed: {type(e).__name__}: {e}')
             return -1
 
@@ -684,22 +684,19 @@ class SerialBoard:
         self._close_driver()
         logger.error(f'{self._label} connect() failed: {exc}')
 
-    def disconnect(self):
+    def disconnect(self) -> None:
         """Close serial connection and clear cached state."""
         logger.info(f'{self._label} Disconnecting...')
         with self._lock:
-            try:
-                if self.driver is not None:
-                    self._close_driver()
-                    self.port = None
-                    self._on_disconnect()
-                    logger.info(f'{self._label} disconnect() succeeded')
-                else:
-                    logger.info(f'{self._label} disconnect(): not connected')
-            except Exception as e:
+            # The port's close is the one hardware step, and _close_driver
+            # logs what the port refuses; a defect of ours leaves as itself.
+            if self.driver is not None:
                 self._close_driver()
+                self.port = None
                 self._on_disconnect()
-                logger.error(f'{self._label} disconnect() failed: {e}')
+                logger.info(f'{self._label} disconnect() succeeded')
+            else:
+                logger.info(f'{self._label} disconnect(): not connected')
 
     def _on_disconnect(self):
         """Hook for subclasses to clear cached state on disconnect.
@@ -738,7 +735,7 @@ class SerialBoard:
         try:
             if self.driver is not None:
                 self.driver.close()
-        except Exception as e:
+        except SERIAL_PORT_ERRORS as e:
             logger.debug(f'{self._label} _close_driver() ignored: {e}')
         self.driver = None
 
@@ -1109,7 +1106,7 @@ class SerialBoard:
                     self._last_error_log_time = now
                 raise BoardNoReplyError(f'{command}: the write to the board timed out') from e
 
-            except (serial.SerialException, OSError) as e:
+            except SERIAL_PORT_ERRORS as e:
                 elapsed_ms = (host_clock.steady_ns() - t_start) / 1e6
                 now = time.monotonic()
                 if now - self._last_error_log_time >= self._error_log_interval:
@@ -1249,7 +1246,7 @@ class SerialBoard:
                     raise BoardNoReplyError(f'{command}: the write to the board timed out') from e
                 return '\n'.join(lines)
 
-            except (serial.SerialException, OSError) as e:
+            except SERIAL_PORT_ERRORS as e:
                 elapsed_ms = (host_clock.steady_ns() - t_start) / 1e6
                 _serial_log.error(f'{self._label} {command} -> EXCEPTION: {e} ({elapsed_ms:.1f}ms)')
                 self._close_driver()
