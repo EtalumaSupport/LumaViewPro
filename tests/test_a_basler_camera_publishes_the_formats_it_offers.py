@@ -21,6 +21,8 @@ def _connected_dart(offered):
     """A dart whose format list answers ``offered``, or raises it when it is an exception."""
     cam = bare_pylon_camera()
     cam.profile = lookup_profile('daA3840-45um')
+    # The dart's pixel pitch, read in the same query after the formats.
+    cam.active.SensorPixelWidth.GetValue.return_value = 2.0
     if isinstance(offered, Exception):
         cam.active.PixelFormat.GetSymbolics.side_effect = offered
     else:

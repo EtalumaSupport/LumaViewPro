@@ -2411,7 +2411,11 @@ class ImagingAPI:
         ``enable_streaming`` is.
 
         Raises:
-            Nothing.
+            CameraStreamStopFailedError: the camera did not take the stop
+                with the device still present: it may still be acquiring.
+                The stop was asked for, so the stream is no longer watched,
+                and this raise is the failure's one report, never told
+                again as a stall.
         """
         return self._camera._dispatch_camera(
             self._disable_streaming_impl,

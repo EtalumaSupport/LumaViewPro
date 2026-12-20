@@ -25,6 +25,7 @@ rendering convention is common, so bundles stay greppable alike.
 from _lumascope.drivers.fx2driver import describe_usb_device
 from _lumascope.drivers.idscamera import describe_device_descriptor
 from _lumascope.drivers.pyloncamera import describe_device_info
+from pypylon import genicam
 
 
 class _StubDeviceInfo:
@@ -46,7 +47,7 @@ class _StubDeviceInfo:
 
     def GetPropertyValue(self, name):
         if name in self._raising:
-            raise RuntimeError(f'accessor exploded for {name}')
+            raise genicam.RuntimeException(f'accessor exploded for {name}')
         if name in self._unavailable:
             return False, ''
         return True, self._props[name]
@@ -73,7 +74,7 @@ def test_one_raising_accessor_costs_one_field_not_the_line():
 def test_unreadable_device_info_names_its_reason_instead_of_raising():
     class _Hostile:
         def GetPropertyNames(self):
-            raise RuntimeError('node map detached')
+            raise genicam.RuntimeException('node map detached')
 
     described = describe_device_info(_Hostile())
 

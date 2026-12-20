@@ -36,7 +36,12 @@ from _lumascope.modules.finite_number import (
 from _lumascope.modules.request_fields import key_path, refuse_unless_kind
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.camera import AutoGainProfile, Frame
-from _lumascope.drivers.exceptions import CameraNoAnswerError, CameraReadFailedError, HardwareError
+from _lumascope.drivers.exceptions import (
+    CameraNoAnswerError,
+    CameraReadFailedError,
+    CameraWriteFailedError,
+    HardwareError,
+)
 from _lumascope.lib.lumascope_error import Fault
 from _lumascope.lvp_logger import logger
 from _lumascope.lib.log_helpers import VERBOSE
@@ -1433,16 +1438,19 @@ class CameraAPI:
         sent nothing: it is refused as ``'camera_read_failed'``, not resent,
         and nothing held changes; the same failure on the resend follows a
         try that may have been taken, so it is the unanswered case. A write
-        whose driver raises any other hardware fault (``HardwareError``) is
+        the camera did not take (``CameraWriteFailedError``, every driver's
+        one write failure) is
         refused as ``refusal(held)``: a write of several nodes may have
         landed some, so each value it holds (``cache_update`` and ``holds``)
         is read from the camera and held, None where that read fails or no
         driver reads it back (``_HELD_TOGGLES``), and its frame validity is
         treated as the unanswered case's, so a capture waits for a frame
         taken after the refusal. Each raise carries the driver's exception
-        as its cause, so no setter lets a driver's own fault out of the API.
-        Anything else is our own defect and leaves as itself, never named
-        the camera's refusal.
+        as its cause. Any other hardware fault is not the write's refusal
+        and leaves as itself: a stream stop that failed before the write
+        (``CameraStreamStopFailedError``) sent nothing. A camera found
+        removed answers as removed whatever met it. Anything else is our
+        own defect and leaves as itself, never named the camera's refusal.
 
         A write declaring a readout source (``_READOUT_SOURCES``) is followed,
         whether it returned or raised, by a read of the camera's gain and
@@ -1510,11 +1518,13 @@ class CameraAPI:
                 returned, or found not connected by the read after a
                 refusal. Chained to the driver's exception when it raised.
             CameraSettingFailedError: The camera still present, the driver
-                refused the write (``'camera_rejected'``), raised a hardware
-                fault from it (``'camera_rejected'``, chained), answered
+                refused the write (``'camera_rejected'``), did not take it
+                (``'camera_rejected'``, chained), answered
                 neither try (``'camera_no_answer'``, chained), or could not
                 read what the write needs, so nothing was sent
                 (``'camera_read_failed'``, chained).
+            CameraStreamStopFailedError: The camera's stream did not stop
+                for a write that needs it stopped, so nothing was written.
         """
         # The register may change anywhere from the first try's start: a
         # try the camera did not answer may still have taken it.
@@ -1555,7 +1565,7 @@ class CameraAPI:
             if self.camera_removed:
                 raise _camera_not_connected(member) from ex
             raise _no_answer_rejection(refusal({})) from ex
-        except HardwareError as ex:
+        except CameraWriteFailedError as ex:
             if refusal is None:
                 raise
             if self.camera_removed:
@@ -1563,6 +1573,10 @@ class CameraAPI:
             mark_changed_unknown()
             held = self._read_after_refusal(member, (*(cache_update or ()), *holds), ex)
             raise refusal(held) from ex
+        except HardwareError as ex:
+            if refusal is not None and self.camera_removed:
+                raise _camera_not_connected(member) from ex
+            raise
         finally:
             for source in force_invalidate:
                 self._frame_validity.invalidate(source, began_ns=began_ns)

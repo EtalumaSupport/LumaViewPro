@@ -479,12 +479,22 @@ class FakeAutoRoiCamera:
         return (self._roi_w, self._roi_h, self._off_x, self._off_y)
 
 
+def _the_handles_teardown_members(fake: FakeAutoRoiCamera) -> FakeAutoRoiCamera:
+    """``fake`` with the InstantCamera members a disconnect reaches: never
+    grabbing, and a close and a release that take."""
+    fake.IsGrabbing = lambda: False
+    fake.Close = lambda: None
+    fake.DestroyDevice = lambda: None
+    fake.DetachDevice = lambda: None
+    return fake
+
+
 def auto_roi_pylon_camera(**kwargs):
     """bare_pylon_camera whose active handle is a FakeAutoRoiCamera,
     so the REAL init_auto_gain_focus() can run against the enforced
     ROI node interdependencies."""
     cam = bare_pylon_camera()
-    cam.active = FakeAutoRoiCamera(**kwargs)
+    cam.active = _the_handles_teardown_members(FakeAutoRoiCamera(**kwargs))
     return cam
 
 

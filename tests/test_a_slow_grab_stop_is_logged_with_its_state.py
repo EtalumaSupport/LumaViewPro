@@ -117,14 +117,10 @@ def test_a_node_the_camera_lacks_is_named_and_the_stop_still_runs(caplog):
     assert 'BslAcquisitionStopMode=<missing>' in pre, pre
 
 
-def test_a_stop_with_no_camera_logs_its_failure_and_raises_nothing(caplog):
+def test_a_stop_with_no_camera_stops_nothing_and_raises_nothing(caplog):
     cam = bare_pylon_camera()
     cam.active = None
 
     records = _stop_with_log(caplog, cam, stop_takes_s=0.0)
 
-    messages = [r.getMessage() for r in records]
-    assert 'pylon StopGrabbing() [stop_grabbing]: no camera' in messages
-    assert any(
-        r.levelno == logging.WARNING and 'FAILED after' in r.getMessage() for r in records
-    ), messages
+    assert not [r for r in records if r.getMessage().startswith('pylon StopGrabbing')], records

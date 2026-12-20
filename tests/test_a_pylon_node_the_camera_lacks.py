@@ -44,7 +44,11 @@ from unittest.mock import MagicMock
 import pytest
 from pypylon import genicam
 
-from _lumascope.drivers.exceptions import CameraNoAnswerError, CameraWriteFailedError
+from _lumascope.drivers.exceptions import (
+    CameraNoAnswerError,
+    CameraReadFailedError,
+    CameraWriteFailedError,
+)
 from _lumascope.drivers.pyloncamera import PylonCamera
 from tests.camera_fakes import bare_pylon_camera
 from tests.pypylon_stub import NodeMap
@@ -138,6 +142,26 @@ def test_a_bench_knob_the_camera_lacks_raises_not_offered_and_logs_nothing_loud(
     assert not offenders, '\n'.join(offenders)
 
 
+def test_an_auto_mode_the_camera_lacks_is_a_failed_read_naming_it():
+    """A camera without ``GainAuto`` or ``ExposureAuto`` cannot say its mode:
+    the read fails naming the node as not offered, never as whatever our
+    code tripped on reading a node that is not there."""
+    camera = _camera()
+    offenders = []
+    for read, name in (
+        (camera.get_auto_gain_mode, 'GainAuto'),
+        (camera.get_auto_exposure_mode, 'ExposureAuto'),
+    ):
+        try:
+            answer = read()
+        except CameraReadFailedError as e:
+            if str(e) != f'{name} read failed: the camera does not offer it':
+                offenders.append(f'{name}: {e}')
+        else:
+            offenders.append(f'{name}: answered {answer!r}')
+    assert offenders == []
+
+
 @pytest.mark.parametrize(
     ('failure', 'raised'),
     [
@@ -200,11 +224,10 @@ def test_the_stream_grabber_status_line_names_a_missing_node(caplog):
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
-def test_a_failed_tick_rate_read_is_told_at_warning_and_the_read_goes_on(caplog):
-    """A present tick node whose read fails is a failure, told naming the
-    node; the read then goes on as for an absent one (the next name, then
-    the USB default), since what a failed tick read publishes is decided
-    with the other range fields."""
+def test_a_failed_tick_rate_read_is_unknown_and_told(caplog):
+    """A present tick node whose read fails leaves the rate unknown, told
+    with the SDK's words: the USB3 default is the rate of a camera with no
+    tick node, never a stand-in for one that failed."""
     failing = MagicMock()
     failing.GetValue.side_effect = genicam.RuntimeException('usb gone')
     cam = _camera(device={'GevTimestampTickFrequency': failing})
@@ -212,7 +235,14 @@ def test_a_failed_tick_rate_read_is_told_at_warning_and_the_read_goes_on(caplog)
     with caplog.at_level(logging.WARNING):
         cam._read_timestamp_tick_frequency()
     warned = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert any('GevTimestampTickFrequency' in m and 'usb gone' in m for m in warned), warned
+    assert any('tick frequency read failed' in m and 'usb gone' in m for m in warned), warned
+    assert cam.timestamp_tick_frequency_hz is None
+
+
+def test_a_usb3_camera_with_no_tick_node_ticks_at_the_usb3_rate():
+    cam = _camera(device={})
+    cam.active.GetDeviceInfo = lambda: MagicMock(GetDeviceClass=lambda: 'BaslerUsb')
+    cam._read_timestamp_tick_frequency()
     assert cam.timestamp_tick_frequency_hz == PylonCamera._BASLER_USB3_DEFAULT_TICK_HZ
 
 

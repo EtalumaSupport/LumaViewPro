@@ -329,6 +329,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`CameraSettingFailedError`](#CameraSettingFailedError)
 - [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError)
 - [`CameraStreamStartFailedError`](#CameraStreamStartFailedError)
+- [`CameraStreamStopFailedError`](#CameraStreamStopFailedError)
 - [`CameraUsbLookupFailedError`](#CameraUsbLookupFailedError)
 - [`CaptureError`](#CaptureError)
 - [`CaptureFailedError`](#CaptureFailedError)
@@ -8473,8 +8474,7 @@ def disable_streaming(self) -> None
 ```
 
 Marks: enters: `lane_call`.  
-Route: `POST /api/v1/scope/imaging/disable_streaming`.  
-Raises nothing of its own; see Outcomes.
+Route: `POST /api/v1/scope/imaging/disable_streaming`.
 
 Stop camera streaming, and wait.
 
@@ -8483,11 +8483,15 @@ After this, `ScopeSession.capture_still` is refused
 no camera connected: nothing is streaming. Dispatched as
 `enable_streaming` is.
 
+**Raises**
+
+- `CameraStreamStopFailedError`: the camera did not take the stop with the device still present: it may still be acquiring. The stop was asked for, so the stream is no longer watched, and this raise is the failure's one report, never told again as a stall.
+
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
-- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 500: [`CameraStreamStopFailedError`](#CameraStreamStopFailedError): [`camera_stream_stop_failed`](#reason-camera_stream_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="ImagingAPI.display_pixels"></a>
@@ -17308,6 +17312,17 @@ the library's text.
 
 Reason `camera_stream_start_failed`: no cause, REST 500.
 
+<a id="CameraStreamStopFailedError"></a>
+### `lumascope.CameraStreamStopFailedError`
+
+A fault; bases `Fault`, `HardwareError`.
+
+The stream on an opened camera did not stop when asked: the camera
+may still be acquiring with no frames reaching LumaViewPro. The words
+carry the library's text.
+
+Reason `camera_stream_stop_failed`: no cause, REST 500.
+
 <a id="CameraUsbLookupFailedError"></a>
 ### `lumascope.CameraUsbLookupFailedError`
 
@@ -19214,7 +19229,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-camera_stop_stalled"></a>`camera_stop_stalled` | notice | -- | reported, never an answer | Camera Slow to Stop | caution | -- |
 | <a id="reason-camera_stream_stalled"></a>`camera_stream_stalled` | fault | -- | reported, never an answer | Camera Not Delivering Frames | -- | -- |
 | <a id="reason-camera_stream_start_failed"></a>`camera_stream_start_failed` | fault | -- | REST 500 | Camera Stream Did Not Start | -- | [`CameraStreamStartFailedError`](#CameraStreamStartFailedError) |
-| <a id="reason-camera_stream_stop_failed"></a>`camera_stream_stop_failed` | fault | -- | reported, never an answer | Camera Stream Did Not Stop | -- | -- |
+| <a id="reason-camera_stream_stop_failed"></a>`camera_stream_stop_failed` | fault | -- | REST 500 | Camera Stream Did Not Stop | -- | [`CameraStreamStopFailedError`](#CameraStreamStopFailedError) |
 | <a id="reason-camera_usb_driver_unusable"></a>`camera_usb_driver_unusable` | fault | -- | reported, never an answer | Camera Driver Not Usable | -- | -- |
 | <a id="reason-camera_usb_lookup_failed"></a>`camera_usb_lookup_failed` | fault | -- | REST 500 | Camera USB Lookup Failed | -- | [`CameraUsbLookupFailedError`](#CameraUsbLookupFailedError) |
 | <a id="reason-camera_usb_not_found"></a>`camera_usb_not_found` | fault | -- | reported, never an answer | Camera Not Found on USB | -- | -- |

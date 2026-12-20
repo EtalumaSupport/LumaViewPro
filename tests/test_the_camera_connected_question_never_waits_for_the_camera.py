@@ -24,6 +24,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from pypylon import genicam
+
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.lumascope_api import Lumascope
 from _lumascope.drivers.exceptions import CameraUsbOpenFailedError
@@ -154,7 +156,7 @@ class TestTheRemovalHandlerIsRequired:
 
         def _register(configuration, *_args):
             if isinstance(configuration, pyloncamera._CameraRemovalHandler):
-                raise RuntimeError('registration failed')
+                raise genicam.RuntimeException('registration failed')
 
         sdk_camera.RegisterConfiguration.side_effect = _register
         monkeypatch.setattr(pyloncamera.pylon, 'InstantCamera', lambda _device: sdk_camera)

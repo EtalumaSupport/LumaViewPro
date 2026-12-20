@@ -62,6 +62,7 @@ def _posted(centre_posts, *severities):
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
     BoardReportedError,
+    CameraStreamStopFailedError,
     CameraWriteFailedError,
     HardwareError,
 )
@@ -1489,7 +1490,7 @@ class TestPylonChunkTimestampEnabled:
         class _GrabResult:
             ChunkTimestamp = _Node(987654321)
 
-        chunks = _read_validity_chunks(_GrabResult())
+        chunks = _read_validity_chunks(_GrabResult(), set())
         assert chunks is not None and chunks['Timestamp'] == 987654321
 
     def test_camera_base_has_timestamp_tick_frequency_hz(self):
@@ -3294,7 +3295,7 @@ class TestPylonDisconnectStopGrabbingLogged:
 
         cam = _disconnectable_pylon_camera()
         cam.is_grabbing = lambda: True
-        cam.stop_grabbing = MagicMock(side_effect=RuntimeError('wedged'))
+        cam.stop_grabbing = MagicMock(side_effect=CameraStreamStopFailedError('wedged'))
         fake = cam.active
         log = MagicMock()
         original = pyloncamera._cam_log
@@ -4543,7 +4544,7 @@ class TestPylonInitWaitsForIdleBeforeUserSetLoad:
             next(grab_states, False),
         )[1]
         cam.active.UserSetLoad.Execute.side_effect = lambda: sequence.append('load')
-        with mock.patch.object(pyloncamera, 'time', MagicMock()):
+        with mock.patch.object(pyloncamera, 'time', _time_that_never_sleeps()):
             cam.init_camera_config()
         assert sequence == ['poll', 'poll', 'load'], (
             'init_camera_config must poll is_grabbing until idle BEFORE '
@@ -4562,7 +4563,7 @@ class TestPylonInitWaitsForIdleBeforeUserSetLoad:
         cam = _init_configurable_pylon_camera()
         cam.is_grabbing = lambda: True
         with (
-            mock.patch.object(pyloncamera, 'time', MagicMock()),
+            mock.patch.object(pyloncamera, 'time', _time_that_never_sleeps()),
             caplog.at_level('WARNING'),
         ):
             cam.init_camera_config()
@@ -4572,6 +4573,16 @@ class TestPylonInitWaitsForIdleBeforeUserSetLoad:
             f'grabbing after the bounded poll; got {warnings!r}'
         )
         assert cam.active.UserSetLoad.Execute.called
+
+
+def _time_that_never_sleeps():
+    """The driver's ``time`` with a sleep that returns at once and real clocks."""
+    import time
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        sleep=lambda _s: None, monotonic=time.monotonic, perf_counter=time.perf_counter
+    )
 
 
 class TestPylonGainSelectorBeforeGainSetValue:
@@ -4764,8 +4775,8 @@ class TestPylonChunkSelectorProbeWithFramecounterFallback:
         class _FrameIdResult:
             ChunkFrameID = _Node(42)
 
-        assert _read_validity_chunks(_FramecounterResult())['FrameID'] == 77
-        assert _read_validity_chunks(_FrameIdResult())['FrameID'] == 42
+        assert _read_validity_chunks(_FramecounterResult(), set())['FrameID'] == 77
+        assert _read_validity_chunks(_FrameIdResult(), set())['FrameID'] == 42
 
 
 class TestGigeSetters:
@@ -5319,9 +5330,11 @@ class TestPylonStreamGrabberStatusLog:
         catch + log warning, not propagate."""
         from _lumascope.drivers.pyloncamera import PylonCamera
 
+        from pypylon import genicam
+
         class _FakeCamera:
             def GetStreamGrabberNodeMap(self):
-                raise RuntimeError('simulated SDK failure')
+                raise genicam.RuntimeException('simulated SDK failure')
 
         camera = PylonCamera.__new__(PylonCamera)
         import threading as _threading

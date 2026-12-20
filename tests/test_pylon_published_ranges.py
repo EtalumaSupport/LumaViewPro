@@ -14,6 +14,7 @@ fixing one and leaving the other is how this kind of defect comes back.
 import math
 
 import pytest
+from pypylon import genicam
 
 from _lumascope.drivers.pyloncamera import _accepted_range
 
@@ -36,7 +37,7 @@ class _Node:
 
     def GetIncMode(self):
         if self._mode is None:
-            raise AttributeError('node has no increment mode')
+            raise genicam.RuntimeException('increment mode unreadable')
         return self._mode
 
     def GetInc(self):
@@ -94,13 +95,13 @@ def test_a_node_without_a_fixed_step_is_published_as_reported(modes, mode_name):
     assert low == 0.0
 
 
-def test_a_node_that_cannot_answer_its_mode_is_published_as_reported():
-    """An IInteger node has no increment mode; it must not take the snap path."""
+def test_a_node_whose_increment_cannot_be_read_publishes_no_range():
+    """The raw maximum may be the float tail the camera refuses, so a range
+    whose increment cannot be read is a failed read, never the raw range."""
     node = _Node(0.0, 42.1, None, None)
 
-    low, high = _accepted_range(node, 'Gain')
-
-    assert (low, high) == (0.0, 42.1)
+    with pytest.raises(genicam.RuntimeException, match='increment mode unreadable'):
+        _accepted_range(node, 'Gain')
 
 
 def test_an_already_exact_range_is_returned_unchanged(modes):

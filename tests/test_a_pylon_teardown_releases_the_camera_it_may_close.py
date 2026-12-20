@@ -22,6 +22,8 @@ teardown ends with ``active`` None whatever the SDK said.
 
 import logging
 
+from pypylon import genicam
+
 from tests.camera_fakes import disconnectable_pylon_camera
 
 
@@ -44,7 +46,7 @@ def test_a_camera_it_may_close_is_closed_then_destroyed_and_never_detached():
 def test_a_close_that_raises_does_not_skip_the_destroy():
     cam = disconnectable_pylon_camera()
     sdk = cam.active
-    sdk.Close.side_effect = RuntimeError('device gone')
+    sdk.Close.side_effect = genicam.RuntimeException('device gone')
 
     assert cam.disconnect() is True
 
@@ -54,7 +56,7 @@ def test_a_close_that_raises_does_not_skip_the_destroy():
 
 def test_a_destroy_that_raises_still_leaves_no_camera_held():
     cam = disconnectable_pylon_camera()
-    cam.active.DestroyDevice.side_effect = RuntimeError('boom')
+    cam.active.DestroyDevice.side_effect = genicam.RuntimeException('boom')
 
     assert cam.disconnect() is True
 
@@ -79,7 +81,7 @@ def test_a_camera_removed_before_the_teardown_is_only_detached():
 def test_a_detach_that_raises_still_leaves_no_camera_held():
     cam = disconnectable_pylon_camera()
     cam._device_removed = True
-    cam.active.DetachDevice.side_effect = RuntimeError('already detached')
+    cam.active.DetachDevice.side_effect = genicam.RuntimeException('already detached')
 
     assert cam.disconnect() is True
 

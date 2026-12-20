@@ -1094,8 +1094,11 @@ class Camera(ABC):
             nested patterns (init_camera_config wrapping
             set_pixel_format) stay visible in diagnostic logs.
 
-        The entry's grab-state read comes before the body, so a read that
-        fails there raises before anything is written. The exit's restart
+        The entry's grab-state read and stop come before the body, so a read
+        or a stop that fails there raises before anything is written; after a
+        stop that failed the grab is not restarted, since it was never known
+        stopped, and is not wanted, as after any stop (``stop_grabbing``),
+        the raise its one report. The exit's restart
         runs after the body's writes, so a write that took is never told it
         failed by the restart after it: a restart that raises
         ``CameraStreamStartFailedError`` leaves the grab wanted and is kept as
@@ -1108,10 +1111,9 @@ class Camera(ABC):
             was_grabbing = False
             _cam_log.info(f'update_camera_config:enter depth={depth}')
             try:
-                if depth == 1:
-                    was_grabbing = self.is_grabbing()
-                    if was_grabbing:
-                        self.stop_grabbing()
+                if depth == 1 and self.is_grabbing():
+                    self.stop_grabbing()
+                    was_grabbing = True
                 yield
             finally:
                 self._update_config_depth -= 1
@@ -1193,7 +1195,14 @@ class Camera(ABC):
 
         Records the grab as not wanted before the driver stops it, so the
         stop -- a caller's, or a frame-size or binning change's for its whole
-        length -- never reads as one the camera made itself.
+        length -- never reads as one the camera made itself. A stop that
+        raises leaves the grab not wanted too: it was asked to stop, and the
+        fault goes to the caller, who reports it, so the stream check does
+        not report the same failure again as a stall.
+
+        Raises:
+            CameraStreamStopFailedError: The driver's stop failed; the camera
+                may still be acquiring.
         """
         self._want_grab(False)
         self._stop_grabbing()
@@ -1274,7 +1283,12 @@ class Camera(ABC):
 
     @abstractmethod
     def _stop_grabbing(self) -> None:
-        """The driver's own stop, run by stop_grabbing()."""
+        """The driver's own stop, run by stop_grabbing().
+
+        Raises:
+            CameraStreamStopFailedError: The SDK's stop failed, so the camera
+                may still be acquiring.
+        """
         pass
 
     def is_grabbing(self) -> bool:

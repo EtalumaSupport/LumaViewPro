@@ -16,11 +16,13 @@ pyloncamera.py.
 
 from unittest.mock import MagicMock
 
+from pypylon import genicam
+
 from tests.camera_fakes import bare_grab_worker, bare_image_handler
 
 
 def _raising(*_args, **_kwargs):
-    raise RuntimeError('grab result unreadable')
+    raise genicam.RuntimeException('grab result unreadable')
 
 
 class TestStageA:

@@ -24,6 +24,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from pypylon import genicam
+
 from _lumascope.drivers.camera import HandOver
 from _lumascope.drivers.pyloncamera import (
     _PYLON_ERR_BUFFER_CANCELED,
@@ -320,8 +322,8 @@ class TestProcessFailure(unittest.TestCase):
         """err_code / desc readers may themselves raise on a dead handle."""
         worker, _, base = _make_worker()
         gr = MagicMock()
-        gr.GetErrorCode.side_effect = RuntimeError('handle dead')
-        gr.GetErrorDescription.side_effect = RuntimeError('handle dead')
+        gr.GetErrorCode.side_effect = genicam.RuntimeException('handle dead')
+        gr.GetErrorDescription.side_effect = genicam.RuntimeException('handle dead')
         # Should not raise; treats as a generic failure.
         worker._process_failure(gr)
         base._record_failure.assert_called_once()
@@ -590,3 +592,39 @@ def test_a_stop_answers_whether_the_worker_ended():
     finally:
         let_go.set()
     assert worker.stop(timeout=2.0) is True
+
+
+class _ChunkNode:
+    """A grab result's chunk: its value, or the SDK's failure to read it."""
+
+    def __init__(self, value):
+        self._value = value
+
+    @property
+    def Value(self):
+        if isinstance(self._value, Exception):
+            raise self._value
+        return self._value
+
+
+def test_a_chunk_that_stops_reading_is_told_once_until_it_reads_again(caplog, monkeypatch):
+    from _lumascope.drivers import pyloncamera
+
+    monkeypatch.setattr(pyloncamera.genicam, 'IsReadable', lambda node: True, raising=False)
+    failing: set[str] = set()
+
+    def read(gain):
+        result = MagicMock(spec=['ChunkGain'])
+        result.ChunkGain = _ChunkNode(gain)
+        return pyloncamera._read_validity_chunks(result, failing)
+
+    def told():
+        return [r for r in caplog.records if 'ChunkGain chunk unreadable' in r.getMessage()]
+
+    with caplog.at_level(logging.WARNING):
+        assert read(genicam.RuntimeException('chunk gone')) is None
+        assert read(genicam.RuntimeException('chunk gone')) is None
+        assert len(told()) == 1
+        assert read(6.0) == {'Gain': 6.0}
+        read(genicam.RuntimeException('chunk gone'))
+    assert len(told()) == 2

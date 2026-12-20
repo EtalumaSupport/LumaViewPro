@@ -263,7 +263,8 @@ falsify its frames -- binning, frame size, image mode -- is refused
 ([The holders](concepts.md#the-holders) has the whole list).
 
 **Streaming.** The camera streams from bring-up on. `scope.imaging.disable_streaming()`
-stops its feed and `enable_streaming()` starts it again. `read_streaming()`
+stops its feed, raising `CameraStreamStopFailedError` when the camera does not
+take the stop, and `enable_streaming()` starts it again. `read_streaming()`
 answers which, and raises `CameraReadFailedError` when the camera does not
 answer. The session's `status` then carries `camera_streaming` as `null`. While the feed is stopped, a still
 (`session.capture_still`), a saved still (`manual_capture.start_save_still`) and

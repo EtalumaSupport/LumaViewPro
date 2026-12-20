@@ -37,6 +37,8 @@ _SCRIPTED_END = 'its post-open configuration failed: RuntimeException: scripted 
 
 def _info(device_class='BaslerUsb', serial=_SERIAL):
     info = MagicMock()
+    # pylon's generic property interface: (count, names), here none.
+    info.GetPropertyNames.return_value = (0, ())
     info.GetDeviceClass.return_value = device_class
     info.GetSerialNumber.return_value = serial
     return info
@@ -292,3 +294,67 @@ def test_a_camera_without_device_reset_keeps_no_clock_before_a_reset(monkeypatch
         driver.connect()
 
     assert driver.clock_ticks_before_reset is None
+
+
+# --- the camera's identity, and the connect's boundary ----------------------
+
+
+def _gige_camera_that_connects_to_its_identity():
+    """A GigE device (never reset at connect) that reaches the identity read."""
+    info = _info(device_class='BaslerGigE')
+    info.GetModelName.return_value = 'a2A3536-31umBAS'
+    camera = _sdk_camera(info)
+    camera.IsGrabbing.return_value = False
+    return info, camera
+
+
+def test_a_model_read_that_fails_fails_the_connect(monkeypatch):
+    """The model chooses the profile: a camera whose model cannot be read is
+    never brought up on the generic one."""
+    from _lumascope.drivers import pyloncamera
+
+    info, camera = _gige_camera_that_connects_to_its_identity()
+    info.GetModelName.side_effect = pyloncamera.genicam.RuntimeException('no answer')
+    cam = _driver(monkeypatch, _Bus([info]), {'created': camera})
+
+    with pytest.raises(CameraSetupFailedError, match='its identity failed'):
+        cam.connect()
+
+
+def test_a_transport_without_a_serial_comes_up_with_it_unknown(monkeypatch):
+    """pylon answers 'N/A' for a serial the transport does not offer, never a raise."""
+    from _lumascope.drivers import pyloncamera
+
+    info, camera = _gige_camera_that_connects_to_its_identity()
+    info.IsSerialNumberAvailable.return_value = False
+    info.GetSerialNumber.return_value = 'N/A'
+    cam = _driver(monkeypatch, _Bus([info]), {'created': camera})
+    # The connect ends at the step after the identity, so what it read stays.
+    cam._load_profile = lambda: (_ for _ in ()).throw(
+        pyloncamera.genicam.RuntimeException('scripted end')
+    )
+
+    with pytest.raises(CameraSetupFailedError, match='scripted end'):
+        cam.connect()
+
+    assert cam.device_serial is None
+
+
+def test_a_defect_of_ours_in_the_connect_leaves_as_itself_and_the_camera_is_released(
+    monkeypatch,
+):
+    from _lumascope.drivers import pyloncamera
+
+    info, camera = _gige_camera_that_connects_to_its_identity()
+    cam = _driver(monkeypatch, _Bus([info]), {'created': camera})
+
+    def defect(_camera):
+        raise TypeError('our own defect')
+
+    monkeypatch.setattr(pyloncamera, 'ImageHandler', defect)
+
+    with pytest.raises(TypeError, match='our own defect'):
+        cam.connect()
+
+    assert cam.active is None
+    camera.DestroyDevice.assert_called_once()
