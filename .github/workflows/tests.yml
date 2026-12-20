@@ -149,7 +149,7 @@ jobs:
       matrix:
         python-version: ${{ fromJSON(github.event_name == 'push' && '["3.13"]' || '["3.12", "3.13", "3.14"]') }}
         shard: ["0", "1", "2", "3"]
-        include: ${{ fromJSON(inputs.ref && '[{"python-version": "3.13", "shard": "marks"}]' || '[]') }}
+        include: ${{ fromJSON(inputs.ref && '[{"python-version":"3.13","shard":"marks"}]' || '[]') }}
     env:
       # The fast check's selection; empty selects every test.
       MARKS: ${{ github.event_name == 'push' && 'not slow' || '' }}
