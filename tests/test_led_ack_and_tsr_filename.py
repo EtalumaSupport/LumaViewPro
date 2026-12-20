@@ -297,6 +297,7 @@ class TestLedExitEngineeringRecoversFromWedge:
         led._safe_write = MagicMock(side_effect=lambda data, context='': write_log.append(data))
         return led
 
+    @pytest.mark.slow
     def test_wedged_firmware_triggers_ctrl_d_recovery_and_succeeds(self):
         """Post-Q INFO returns '' (firmware wedged in factory).
         Recovery sequence Ctrl-C/Ctrl-C/Ctrl-B/Ctrl-D fires; second
@@ -316,6 +317,7 @@ class TestLedExitEngineeringRecoversFromWedge:
         # Ctrl-C x2, Ctrl-B, Ctrl-D all written in order.
         assert write_log == [b'\x03', b'\x03', b'\x02', b'\x04']
 
+    @pytest.mark.slow
     def test_wedged_firmware_unrecoverable_raises(self):
         """Post-Q INFO returns '' and the post-recovery INFO still
         returns '' -- firmware is genuinely unrecoverable. Method

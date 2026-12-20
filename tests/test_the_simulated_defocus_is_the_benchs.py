@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import cv2
 import numpy as np
+import pytest
 
 from _lumascope.drivers.simulated_specimen import Form, defocus_blur_um
 from _lumascope.modules.scope_session import ScopeSession
@@ -166,6 +167,7 @@ def test_a_brightfield_frame_off_focus_blurs_by_the_law_in_its_own_pixels():
     assert not off, off
 
 
+@pytest.mark.slow
 def test_a_dark_field_blurs_by_the_objectives_aperture():
     """At 10x 100 um off, a fluorescence frame blurs within 20 % of the aperture's law and more than twice a BF frame at the same Z."""
     dz = 100.0

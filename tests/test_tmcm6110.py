@@ -458,6 +458,7 @@ def _wait_switch(board, axis, timeout=5.0):
         time.sleep(0.005)
 
 
+@pytest.mark.slow
 def test_the_simulated_switches_sit_at_the_sections_measured_ends(homing_board):
     """A move past the limits meets the far switch where the bench measured
     it, and a move short of the index meets the home switch a quarter

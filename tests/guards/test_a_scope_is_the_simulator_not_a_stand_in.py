@@ -40,6 +40,8 @@ from __future__ import annotations
 
 import ast
 
+import pytest
+
 from tests import ratchets
 from tests.ast_seams import REPO_ROOT, MemberNames, Words, iter_package_modules
 
@@ -250,6 +252,7 @@ ALLOWED = frozenset(
 )
 
 
+@pytest.mark.slow
 def test_every_scope_shaped_stand_in_is_allowlisted_or_by_design():
     found = list(_found_in_tests())
     ratchets.observe(
@@ -269,6 +272,7 @@ def test_every_scope_shaped_stand_in_is_allowlisted_or_by_design():
     )
 
 
+@pytest.mark.slow
 def test_every_allowlist_entry_still_names_a_site():
     stale = sorted(ALLOWED - _entries_with_a_site())
     assert stale == [], f'delete these allowlist entries; their sites are gone: {stale}'

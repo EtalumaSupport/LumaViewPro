@@ -29,7 +29,6 @@ def session(tmp_path):
         s.shutdown()
 
 
-@pytest.mark.slow
 def test_a_failed_z_home_is_recorded_in_its_own_words(session, monkeypatch):
     def fails():
         raise BoardNoReplyError('no response from motor board')
@@ -48,7 +47,6 @@ def test_a_failed_z_home_is_recorded_in_its_own_words(session, monkeypatch):
     assert result['axes']['T']['status'] == 'OK'
 
 
-@pytest.mark.slow
 def test_a_turret_home_whose_z_park_failed_is_recorded_as_the_turrets_result(session, monkeypatch):
     def fails(*_a, **_kw):
         raise BoardNoReplyError('no response from motor board')

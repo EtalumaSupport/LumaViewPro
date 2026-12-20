@@ -28,7 +28,6 @@ def session(tmp_path):
     s.shutdown()
 
 
-@pytest.mark.slow
 def test_a_full_report_starts_no_pytest(session, tmp_path, monkeypatch):
     started = []
     real_run = subprocess.run

@@ -92,7 +92,6 @@ def _stalls(centre_posts):
 
 
 class TestTheStallIsReported:
-    @pytest.mark.slow
     def test_once_as_a_fault_carrying_its_remedy(self, session, centre_posts, scheduler):
         _batch(session, stalled=True)
 
@@ -108,7 +107,6 @@ class TestTheStallIsReported:
         assert '3 unsaved image(s)' in stall.detail
         assert "writing 'B2_BF', 45 s in flight" in stall.detail
 
-    @pytest.mark.slow
     def test_a_different_stuck_write_is_a_new_stall(self, session, centre_posts, scheduler):
         _batch(session, stalled=True)
         scheduler.tick()
@@ -118,7 +116,6 @@ class TestTheStallIsReported:
 
         assert len(_stalls(centre_posts)) == 2
 
-    @pytest.mark.slow
     def test_a_new_run_s_batch_starts_unreported(self, session, centre_posts, scheduler):
         _batch(session, stalled=True)
         scheduler.tick()
@@ -131,7 +128,6 @@ class TestTheStallIsReported:
 
 
 class TestNothingIsReported:
-    @pytest.mark.slow
     def test_while_the_writer_is_moving(self, session, centre_posts, scheduler):
         _batch(session, stalled=False)
         scheduler.tick()
@@ -148,7 +144,6 @@ class TestNothingIsReported:
         assert _stalls(centre_posts) == []
 
 
-@pytest.mark.slow
 def test_the_refusal_and_the_report_offer_one_remedy_in_one_set_of_words(
     session, centre_posts, scheduler, tmp_path
 ):

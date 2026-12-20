@@ -100,6 +100,7 @@ def test_a_step_whose_plan_moved_after_the_run_still_reads_where_its_image_was_t
         assert row['well'] != 'H12' and row['z'] != '1234.5'
 
 
+@pytest.mark.slow
 def test_a_jpg_runs_rows_take_the_records_channel_and_state_no_well_or_z(
     count_scope, session, tmp_path
 ):
@@ -115,6 +116,7 @@ def test_a_jpg_runs_rows_take_the_records_channel_and_state_no_well_or_z(
         assert row['scan'] == '0'
 
 
+@pytest.mark.slow
 def test_a_projections_row_states_no_z(count_scope, session, tmp_path):
     """A projection of slices at different Z states no Z of its own."""
     folder = copy_run(count_scope, 'zstack', tmp_path)
@@ -127,6 +129,7 @@ def test_a_projections_row_states_no_z(count_scope, session, tmp_path):
     assert row['channel'] == 'BF'
 
 
+@pytest.mark.slow
 def test_a_folder_with_no_record_states_no_scan_or_tile(count_scope, session, tmp_path):
     run = count_scope[1]['plate']
     folder = tmp_path / 'stills'
@@ -141,6 +144,7 @@ def test_a_folder_with_no_record_states_no_scan_or_tile(count_scope, session, tm
         assert (row['well'], row['channel'], row['z']) == _stated(folder / row['file'])
 
 
+@pytest.mark.slow
 def test_the_header_and_every_row_have_the_same_columns_in_order(count_scope, session, tmp_path):
     folder = copy_run(count_scope, 'scan', tmp_path)
 

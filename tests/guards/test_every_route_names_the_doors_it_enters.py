@@ -609,6 +609,7 @@ def _published_members() -> dict[str, object]:
     }
 
 
+@pytest.mark.slow
 def test_every_route_names_the_doors_it_enters(walk):
     unnamed, stale = [], []
     for name, member in sorted(_published_members().items()):

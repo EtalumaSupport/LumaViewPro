@@ -23,8 +23,6 @@ import pathlib
 import subprocess
 import sys
 
-import pytest
-
 from tests.bench_results import launched_from, linked_checkout
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -126,7 +124,6 @@ print(json.dumps({{
 """
 
 
-@pytest.mark.slow
 def test_a_scripts_first_session_call_starts_the_bundle_on_lumascopes_own_loggers(tmp_path):
     folder = _installation(tmp_path)
 

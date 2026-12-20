@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import ast
 
+import pytest
+
 from tests.ast_seams import MemberNames, parse_module, tracked_files, walk_defs
 
 _OWNER_MODULE = 'src/_lumascope/modules/lumascope_api/frame_record.py'
@@ -44,6 +46,7 @@ def _is_construction(node: ast.AST) -> bool:
     return name == 'FrameRecord'
 
 
+@pytest.mark.slow
 def test_a_frame_record_is_built_only_by_its_two_entries():
     found = []
     for rel_path in tracked_files():

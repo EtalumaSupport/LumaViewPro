@@ -306,7 +306,6 @@ def test_a_runs_recording_step_says_how_long_it_has_recorded_of_its_length(
     assert (item.elapsed_s, item.total_s) == (3.0, 10.0)
 
 
-@pytest.mark.slow
 def test_a_runs_video_step_is_read_while_it_records(tmp_path):
     """A real run's video step, read from inside its recording: the run's item
     carries the step's seconds so far and its length."""

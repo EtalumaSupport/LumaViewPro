@@ -153,7 +153,6 @@ def _check_every_answer(session, model: str, mismatched: list[str]) -> int:
     return checked
 
 
-@pytest.mark.slow
 def test_every_event_of_a_home_and_a_run_matches_its_component(session):
     from _lumascope.rest import events as event_stream
 
@@ -243,7 +242,6 @@ def test_a_started_jobs_result_is_described_as_what_its_operation_ends_with(sess
     _matches(_checker(described, accepted('/api/v1/start_make_logs_zip')), ended)
 
 
-@pytest.mark.slow
 def test_the_servers_own_answers_and_a_handle_and_a_path_match_their_models(session, monkeypatch):
     app = build_app(session)
     described = app.openapi()

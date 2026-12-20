@@ -98,7 +98,6 @@ def _run_two_intervals(tmp_path, *, first_pattern='focus_target'):
     return protocol, (lowest[0], lowest[1]), frames_z
 
 
-@pytest.mark.slow
 def test_the_next_interval_sweeps_around_the_focus_the_last_one_found(tmp_path):
     protocol, (low_1, low_2), (found_1, _) = _run_two_intervals(tmp_path)
 
@@ -114,7 +113,6 @@ def test_the_next_interval_sweeps_around_the_focus_the_last_one_found(tmp_path):
     )
 
 
-@pytest.mark.slow
 def test_an_interval_that_found_no_focus_leaves_the_next_to_focus(tmp_path):
     protocol, _, (found_1, found_2) = _run_two_intervals(tmp_path, first_pattern='white')
 

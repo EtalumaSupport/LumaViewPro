@@ -44,6 +44,8 @@ from __future__ import annotations
 
 import ast
 
+import pytest
+
 from tests import ratchets as _ratchets
 from tests.ast_seams import REPO_ROOT, iter_package_modules
 
@@ -193,6 +195,7 @@ _ANNOUNCED_BUCKETS = (
 )
 
 
+@pytest.mark.slow
 def test_fragile_source_pins_match_the_pin():
     """New tests assert seams or behaviour, not source text; every drop is
     recorded where it happened."""
@@ -207,6 +210,7 @@ def test_fragile_source_pins_match_the_pin():
     assert report == [], '\n'.join(report)
 
 
+@pytest.mark.slow
 def test_classification_covers_every_site():
     """The published split must account for every site.
 

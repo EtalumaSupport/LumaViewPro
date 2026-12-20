@@ -73,7 +73,6 @@ def _refused_by_the_home(ask):
     assert 'home' in str(value).lower(), str(value)
 
 
-@pytest.mark.slow
 def test_a_home_holds_the_scope_until_it_ends(session, monkeypatch):
     scope = session.scope
     edges = []

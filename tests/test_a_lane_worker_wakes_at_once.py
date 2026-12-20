@@ -23,8 +23,6 @@ from _lumascope.modules.sequential_io_executor import IOTask, SequentialIOExecut
 _WAIT_S = 2.0
 _PROMPT_S = 0.05
 
-pytestmark = pytest.mark.slow
-
 
 @pytest.fixture
 def lane():

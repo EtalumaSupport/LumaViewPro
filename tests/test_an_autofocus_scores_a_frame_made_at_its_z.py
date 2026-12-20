@@ -68,7 +68,6 @@ def _session_over_the_focus_target():
         session.shutdown()
 
 
-@pytest.mark.slow
 def test_the_sweep_finds_the_focus_with_a_frame_in_flight_at_every_move():
     with _session_over_the_focus_target() as session:
         focus = _autofocus(session)

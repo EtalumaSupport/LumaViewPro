@@ -56,7 +56,6 @@ def _video_step_protocol():
     )
 
 
-@pytest.mark.slow
 def test_a_video_step_with_no_limit_keeps_every_delivered_frame(session, tmp_path):
     done = threading.Event()
     # Every frame the camera stores, by its counter: a frame dropped before

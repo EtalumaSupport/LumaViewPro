@@ -37,10 +37,7 @@ from tests.scope_fakes import bind_settings_like_a_session, build_scope
 # The module's sweeps (`swept`) are built once a run, on one worker, not again
 # on each worker that draws one of these tests (`--dist loadgroup`, in the
 # pytest addopts).
-pytestmark = [
-    pytest.mark.slow,
-    pytest.mark.xdist_group('test_an_autofocus_sweeps_every_target_of_its_passes'),
-]
+pytestmark = pytest.mark.xdist_group('test_an_autofocus_sweeps_every_target_of_its_passes')
 
 # A test objective whose AF_max equals its AF_min, added to a copy of
 # the shipped catalogue: the runner sweeps the range, then a final pass.
@@ -134,6 +131,7 @@ def swept(tmp_path_factory):
         scope.disconnect()
 
 
+@pytest.mark.slow
 def test_every_pass_sweeps_every_target_and_the_final_pass_seven(swept):
     _objectives, scored = swept
     offenders = {
@@ -144,6 +142,7 @@ def test_every_pass_sweeps_every_target_and_the_final_pass_seven(swept):
     assert not offenders, f'(AF_range, AF_max, AF_min): (swept, expected) {offenders}'
 
 
+@pytest.mark.slow
 def test_the_final_pass_steps_at_the_fine_step(swept):
     _objectives, scored = swept
     offenders = {}
@@ -156,6 +155,7 @@ def test_the_final_pass_steps_at_the_fine_step(swept):
     assert not offenders, offenders
 
 
+@pytest.mark.slow
 def test_the_time_estimator_counts_the_frames_a_sweep_takes(swept):
     objectives, scored = swept
     estimator = ProtocolTimeEstimator(objectives_loader=None)

@@ -246,7 +246,6 @@ print(json.dumps({'sdk': True, 'connected': True, 'firmware': firmware,
 """
 
 
-@pytest.mark.slow
 def test_the_emulator_connects_and_snapshots_without_a_failure_for_a_node_it_lacks():
     """Basler's emulator (``PYLON_CAMEMU``) has no ``MaxTransferSize``,
     ``DeviceSerialNumber``, ``ChunkSelector`` or ``Bsl`` error nodes. Its

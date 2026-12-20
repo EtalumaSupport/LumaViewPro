@@ -104,7 +104,6 @@ def test_no_motor_section_names_a_part_the_scope_may_lack_or_writes_none(tmp_pat
         assert 'TMC5072' not in text and 'None' not in text, (rel, text)
 
 
-@pytest.mark.slow
 def test_a_turretless_scope_homes_no_turret(tmp_path):
     homing = (_report(tmp_path, 'LS850') / 'motion_tests' / 'homing_test.txt').read_text()
 
@@ -112,7 +111,6 @@ def test_a_turretless_scope_homes_no_turret(tmp_path):
     assert [axis for axis in 'ZTXY' if f'{axis} axis:' in homing] == ['Z', 'X', 'Y']
 
 
-@pytest.mark.slow
 def test_a_focus_only_scope_homes_only_its_focus(tmp_path):
     homing = (_report(tmp_path, 'LS820') / 'motion_tests' / 'homing_test.txt').read_text()
 

@@ -58,6 +58,7 @@ def test_a_run_counted_for_one_channel_counts_its_images_alone_and_names_the_res
     }
 
 
+@pytest.mark.slow
 def test_a_jpg_run_counted_for_one_channel_counts_by_its_record(count_scope, session, tmp_path):
     """A JPG states no channel; its record's is the one it was taken in."""
     folder = copy_run(count_scope, 'jpg', tmp_path)
@@ -90,6 +91,7 @@ def _still(path, channel):
     )
 
 
+@pytest.mark.slow
 def test_an_old_runs_name_is_counted_as_the_channel_it_names_today(session, tmp_path):
     old = release_old_names()[0]
     _still(tmp_path / 'old.tiff', old.name)
@@ -100,6 +102,7 @@ def test_an_old_runs_name_is_counted_as_the_channel_it_names_today(session, tmp_
     assert [row['file'] for row in results_rows(tmp_path)] == ['old.tiff']
 
 
+@pytest.mark.slow
 def test_an_image_stating_no_channel_is_left_out_of_a_one_channel_count(session, tmp_path):
     from PIL import Image
 
@@ -114,6 +117,7 @@ def test_an_image_stating_no_channel_is_left_out_of_a_one_channel_count(session,
     ]
 
 
+@pytest.mark.slow
 def test_a_name_that_is_no_channel_is_refused_before_the_folder_is_read(session, tmp_path):
     """Refused for the name, not for a folder that is not there."""
     with pytest.raises(ArgumentRefusedError) as refused:

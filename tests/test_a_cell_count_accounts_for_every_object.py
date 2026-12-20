@@ -10,6 +10,7 @@ same way as any other.
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from _lumascope.modules.cell_count_method import CellCountMethod
 from _lumascope.modules.channel_record import release_colors
@@ -28,6 +29,7 @@ def _grid_of_objects() -> np.ndarray:
     return image
 
 
+@pytest.mark.slow
 def test_a_count_past_65535_objects_accounts_for_every_one():
     _, stats = PostProcessing().preview_cell_count(
         image=CellCountImage(_grid_of_objects(), 8, None, None),

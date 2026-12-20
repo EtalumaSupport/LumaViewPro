@@ -115,6 +115,7 @@ def test_a_jpg_run_is_refused_for_its_format_by_every_builder(runs, tmp_path):
     assert _refused_for(_answers(runs[0], folder), first) == {}
 
 
+@pytest.mark.slow
 def test_a_jpg_run_with_a_frames_recording_is_refused_and_its_recording_builds(runs, tmp_path):
     # The recording's frames are TIFF and the still is JPG: the run folder is
     # refused for the still, never built from the recording alone.
@@ -136,6 +137,7 @@ def _drop_images_named_like_frames(folder):
 
 
 # parametrize-justified: each format is its own saved run
+@pytest.mark.slow
 @pytest.mark.parametrize('run', ['tiff_frames', 'ome_tiff_frames'])
 def test_an_image_named_like_a_frame_changes_no_build(run, runs, tmp_path):
     untouched = _copy(runs, run, tmp_path / 'untouched')
@@ -152,6 +154,7 @@ def test_an_image_named_like_a_frame_changes_no_build(run, runs, tmp_path):
         assert _answers(runs[0], picked_dropped) == today
 
 
+@pytest.mark.slow
 def test_a_run_that_saved_nothing_is_refused_no_images_and_logs_no_error(runs, tmp_path, caplog):
     folder = _copy(runs, 'unsaved', tmp_path)
 
@@ -165,6 +168,7 @@ def test_a_run_that_saved_nothing_is_refused_no_images_and_logs_no_error(runs, t
     assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == []
 
 
+@pytest.mark.slow
 def test_a_jpg_run_missing_a_recorded_jpg_is_refused_for_the_ones_present(runs, tmp_path):
     folder = _copy(runs, 'jpg', tmp_path)
     gone, present = sorted(p for p in folder.iterdir() if p.suffix == '.jpg')

@@ -15,8 +15,6 @@ from __future__ import annotations
 import datetime
 import threading
 
-import pytest
-
 from _lumascope.modules.run_events import RunEvents
 
 from tests.test_a_run_needs_every_axis_position import COMPLETION_TIMEOUT
@@ -172,7 +170,6 @@ def test_a_clients_stop_that_withholds_the_runs_turret_change_ends_the_run(
     assert len(_told_stopped(centre_posts)) == 1
 
 
-@pytest.mark.slow
 def test_a_stall_whose_stop_cuts_the_runs_turret_change_keeps_its_lost_position(
     turret_session, tmp_path
 ):

@@ -1036,7 +1036,6 @@ class TestOverlapOffsetSearch:
             -1.0,
         )
 
-    @pytest.mark.slow
     def test_a_full_frame_seam_is_searched_in_milliseconds(self):
         """A 1900 px tile's seam at 15% overlap is one template match, not one
         correlation per candidate shift (0.7-1.6 s a seam on a Mac, 4.75 s on

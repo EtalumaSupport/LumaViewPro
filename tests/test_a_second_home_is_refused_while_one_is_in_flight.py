@@ -89,7 +89,6 @@ class TestOneHomeAtATime:
         assert scope.motion.axes_without_position == {}
 
     # Two simulated homes, 6-8 s on the LS850 and LS850T.
-    @pytest.mark.slow
     def test_a_started_home_refuses_the_next_press_until_it_settles(self, scope, monkeypatch):
         board = _HeldHome(scope, monkeypatch)
         started = scope.motion.start_home()

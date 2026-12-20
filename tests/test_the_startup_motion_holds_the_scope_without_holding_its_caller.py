@@ -56,7 +56,6 @@ class _HeldHome:
         monkeypatch.setattr(scope._motion_driver, 'home', held)
 
 
-@pytest.mark.slow
 def test_the_startup_motion_holds_the_scope_until_it_ends(session, monkeypatch):
     scope = session.scope
     held = _HeldHome(scope, monkeypatch)

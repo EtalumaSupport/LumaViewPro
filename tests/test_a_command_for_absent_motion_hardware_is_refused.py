@@ -393,7 +393,6 @@ def _protocol(n_scans: int | None = None, rows=None):
     return _build_real_protocol(rows, period_min=0.02, duration_hrs=0.02 * n_scans / 60)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize('model', ('LS620', 'LS820'))
 def test_a_time_lapse_returns_to_its_first_step_on_the_axes_it_has(
     make_session, monkeypatch, tmp_path, model
@@ -426,7 +425,6 @@ def test_a_time_lapse_returns_to_its_first_step_on_the_axes_it_has(
     assert returns and all(r is None for r in returns), returns
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize('model', MANUAL)
 def test_a_single_scan_and_a_composite_on_a_manual_scope_complete(make_session, tmp_path, model):
     session = make_session(model, acquiring=('BF', LED0, LED1))

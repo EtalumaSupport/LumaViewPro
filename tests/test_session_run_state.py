@@ -17,8 +17,6 @@ a permanently wrong publish).
 
 from unittest.mock import MagicMock
 
-import pytest
-
 from _lumascope.modules import live_work
 from tests.scope_fakes import session_on_a_simulated_scope
 from tests.protocol_drives import run_identity
@@ -66,7 +64,6 @@ class TestDerivations:
         assert session.controls_lock.controls_locked is False
         held.release()
 
-    @pytest.mark.slow
     def test_the_pending_count_is_the_write_batchs_own(self):
         session = session_on_a_simulated_scope(file_io_executor=_held_file_lane())
         batch = _draining_run(session, writes=7)
@@ -90,7 +87,6 @@ class TestDerivations:
         # Planted as a live run's: end it as the run's cleanup would.
         batch.close()
 
-    @pytest.mark.slow
     def test_a_stalled_drain_names_its_stuck_write_by_the_run_refusals_threshold(self):
         """The run's-images item names the write in flight once it is stuck,
         judged by the threshold a new run's refusal uses, so what a client
@@ -109,7 +105,6 @@ class TestDerivations:
         executor.in_flight_task_stalled.assert_called_once_with(WRITE_STALL_FATAL_S)
         batch.abandon('the test is over')
 
-    @pytest.mark.slow
     def test_a_drain_whose_write_makes_progress_names_no_stuck_write(self):
         """Slow is not stuck: below the threshold the item names no write."""
         session = session_on_a_simulated_scope(file_io_executor=_held_file_lane())

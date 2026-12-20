@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import ast
 
+import pytest
+
 from tests.ast_seams import REPO_ROOT, tracked_files
 
 _HOMES = {'_lumascope.modules.axes', 'lumascope'}
@@ -25,6 +27,7 @@ def test_the_axis_state_is_defined_in_the_axes_module():
     assert AxisState.__module__ == '_lumascope.modules.axes'
 
 
+@pytest.mark.slow
 def test_every_import_of_the_axis_state_names_its_home():
     found = []
     for rel_path in tracked_files():

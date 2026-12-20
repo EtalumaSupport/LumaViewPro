@@ -461,7 +461,6 @@ class TestTheQuestionIsAskable:
 
 
 class TestTheProvisionalStateIsTheSessions:
-    @pytest.mark.slow
     def test_session_exposes_the_provisional_query_and_remedy(
         self, provisional_session, monkeypatch, tmp_path
     ):

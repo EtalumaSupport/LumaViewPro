@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import cv2
 import numpy as np
-import pytest
 import tifffile
 
 from _lumascope.drivers.simulated_camera import SimulatedCamera, SimulatedReverseNode
@@ -56,7 +55,6 @@ def _same_way_up(output: np.ndarray, frame: np.ndarray) -> str | None:
     return f'likeness {upright:.2f} upright, {turned:.2f} upside down'
 
 
-@pytest.mark.slow
 def test_the_api_s_frame_the_saved_file_and_the_rest_outputs_are_one_way_up():
     with _session('LS850', homed=True) as session:
         # The sample brightfield-lit, as the stage-move test lights it.

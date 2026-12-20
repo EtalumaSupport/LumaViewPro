@@ -418,7 +418,6 @@ class TestTheStartupStepRunsWhenTheObjectiveSettles:
 
 
 class TestProvisionalSettings:
-    @pytest.mark.slow
     def test_an_answer_after_resolution_reaches_disk(self, tmp_path, monkeypatch):
         """Characterization pin: passes before and after this change.
 

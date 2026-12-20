@@ -423,7 +423,6 @@ class TestEveryUnwindFailureStillReleasesTheClaim:
         )
         run_lease.release()
 
-    @pytest.mark.slow
     def test_a_later_run_can_still_start(self, scope, runner, monkeypatch, seam):
         _break_unwind(scope, seam, monkeypatch)
         sweep(runner, scope)

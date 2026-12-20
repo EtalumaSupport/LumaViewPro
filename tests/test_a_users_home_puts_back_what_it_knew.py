@@ -116,7 +116,6 @@ def test_a_turret_home_puts_the_turret_back_and_z_with_it(session):
     assert _where(scope) == (_SLOT, board_slot, _FOCUS_UM)
 
 
-@pytest.mark.slow
 def test_a_home_puts_back_no_axis_it_did_not_know(session):
     """Z lost before the home stays where the home leaves it; the known turret goes back."""
     scope = session.scope
@@ -139,7 +138,6 @@ def test_a_home_puts_back_no_axis_it_did_not_know(session):
     assert z not in (_FOCUS_UM, _FOCUS_UM * 2), 'a Z not known before the home is not put back'
 
 
-@pytest.mark.slow
 def test_a_stop_during_the_put_back_leaves_every_axis_known(session):
     """The restore runs after the home, so its stop is a move's, not a lost home."""
     scope = session.scope

@@ -150,7 +150,6 @@ class TestMidWindowInvalidationHonored:
 
 
 class TestDrainDeadline:
-    @pytest.mark.slow
     def test_sustained_invalidation_raises_deadline_expired_in_bounded_time(
         self, live_scope, monkeypatch
     ):

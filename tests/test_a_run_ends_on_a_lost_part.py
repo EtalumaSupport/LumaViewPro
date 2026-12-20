@@ -204,7 +204,6 @@ class TestTheCleanupSendsNothingToAPartTheEndingNamesGone:
     # end puts back the light it found, where a scan's fatal end leaves the
     # LEDs off and sends the board nothing.
     @pytest.mark.firmware_tier
-    @pytest.mark.slow
     def test_a_lost_led_controller_gets_no_led_restore(self, tmp_path):
         with (
             _reports_of(RunCleanupFailedError) as cleanup_reported,

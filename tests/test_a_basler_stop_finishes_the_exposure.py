@@ -141,7 +141,6 @@ print(json.dumps({'sdk': True, 'connected': True, 'not_applied': not_applied, 's
 """
 
 
-@pytest.mark.slow
 def test_the_emulator_is_brought_up_naming_its_stop_mode_with_every_step_applied():
     """The production driver against Basler's emulator (``PYLON_CAMEMU``):
     bring-up says the stop mode it wrote or the one the camera keeps, and

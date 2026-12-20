@@ -51,6 +51,7 @@ def _names(node: ast.AST) -> list[str]:
     return []
 
 
+@pytest.mark.slow
 def test_no_module_but_ui_queue_holds_a_dispatcher():
     found = []
     for rel_path, tree in _every_module():

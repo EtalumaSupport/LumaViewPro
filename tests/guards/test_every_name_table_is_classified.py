@@ -23,6 +23,8 @@ which it is.
 import ast
 import importlib
 
+import pytest
+
 from tests.ast_seams import (
     REPO_ROOT,
     MemberNames,
@@ -84,6 +86,7 @@ def test_every_name_table_says_what_it_holds():
     )
 
 
+@pytest.mark.slow
 def test_every_member_name_is_defined_by_its_owner():
     stale = []
     for (module, name), kind in _tables().items():

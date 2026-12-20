@@ -245,7 +245,6 @@ def test_a_fraction_outside_the_frame_or_not_a_number_is_refused_and_moves_nothi
     assert _xy(motion) == before
 
 
-@pytest.mark.slow
 def test_centering_on_a_point_of_the_api_s_frame_brings_what_was_there_to_the_centre():
     """Against the simulator's rendering of the stage: the content at (0.7, 0.6)
     of ``capture_still().image`` moves by a fifth of the width and a tenth of

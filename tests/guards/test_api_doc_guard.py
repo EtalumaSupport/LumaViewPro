@@ -1355,7 +1355,6 @@ def _walk(text, label):
 class TestLumascopeSkillsWalkthroughRuns:
     """Polarity 4: the REST walkthrough's ``curl`` lines answer what their comments state."""
 
-    @pytest.mark.slow
     def test_every_curl_line_answers_as_stated(self, guide):
         # One shell per file: a walkthrough's lines read the ids its own earlier lines made.
         walked = [(path, text) for path, text in guide if any(bash_fence_lines(text))]

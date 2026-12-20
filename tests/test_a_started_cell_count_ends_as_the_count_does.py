@@ -44,6 +44,7 @@ def test_a_started_count_ends_with_the_answer_the_waiting_count_gives(
     assert len(results_rows(started_in)) == len(results_rows(waited_in))
 
 
+@pytest.mark.slow
 def test_a_folder_that_is_not_there_ends_the_started_count(session, tmp_path):
     started = session.post_processing.start_count_cells(tmp_path / 'gone', method=CellCountMethod())
 
@@ -52,6 +53,7 @@ def test_a_folder_that_is_not_there_ends_the_started_count(session, tmp_path):
     assert refused.value.reason == 'path_not_found'
 
 
+@pytest.mark.slow
 def test_an_unknown_channel_is_refused_at_the_call(session, tmp_path):
     with pytest.raises(ArgumentRefusedError) as refused:
         session.post_processing.start_count_cells(

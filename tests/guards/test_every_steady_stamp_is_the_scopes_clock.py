@@ -25,6 +25,8 @@ from __future__ import annotations
 import ast
 import re
 
+import pytest
+
 from tests.ast_seams import REPO_ROOT, Words, tracked_files
 
 _THE_CLOCK = 'src/_lumascope/drivers/host_clock.py'
@@ -60,6 +62,7 @@ def _source_files() -> list[str]:
     return tracked_files()
 
 
+@pytest.mark.slow
 def test_no_steady_stamp_is_read_beside_the_scopes_clock():
     files = _source_files()
     assert _THE_CLOCK in files and any(f.startswith('tests/') for f in files), (

@@ -148,7 +148,6 @@ class TestAStillInFlightFinishesFirst:
 
 
 class TestAStillQueuedBehindCameraWork:
-    @pytest.mark.slow
     def test_a_run_that_takes_the_scope_refuses_it_and_lets_go_of_it(self, lane_session):
         """A still not yet running when a run takes the scope is refused, as
         ``ManualCaptureController.start_save_still`` documents: its Future says so and

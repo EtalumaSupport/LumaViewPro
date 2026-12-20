@@ -253,7 +253,6 @@ class TestAWriteHeldBackByAnActivityIsAppliedAtItsEnd:
         assert session.scope.camera.read_gain_db() == pytest.approx(7.5)
         assert _bf_led_ma(session) == pytest.approx(45.0)
 
-    @pytest.mark.slow
     def test_an_illumination_written_during_a_zstack_is_on_the_led_at_its_end(
         self, session, monkeypatch, tmp_path
     ):
@@ -287,7 +286,6 @@ class TestAWriteHeldBackByAnActivityIsAppliedAtItsEnd:
         assert session.scope.camera.read_gain_db() == pytest.approx(4.0)
 
 
-@pytest.mark.slow
 def test_a_write_to_the_shown_channels_hardware_during_a_home_is_refused(session, monkeypatch):
     # Held back, it never reached the camera: a home ends on the IO lane, which cannot
     # wait on the camera's. Refused like every other request during a home; a hidden
@@ -309,7 +307,6 @@ def test_a_write_to_the_shown_channels_hardware_during_a_home_is_refused(session
     assert session.settings['Ex488']['gain_db'] == 7.5
 
 
-@pytest.mark.slow
 def test_an_auto_gain_bound_the_shown_camera_takes_during_a_home_is_refused(session, monkeypatch):
     # The bound goes on the camera while the shown channel is on auto-gain, so it
     # is refused during a home as the channel's own fields are.

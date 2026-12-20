@@ -62,6 +62,7 @@ def test_a_run_folder_counts_its_captures_and_names_what_it_left_out(
     assert copy.output_path.name in result.message and 'stray.tiff' in result.message
 
 
+@pytest.mark.slow
 def test_a_folder_with_no_run_record_counts_all_but_a_quick_enhance_copy(
     count_scope, session, tmp_path
 ):
@@ -79,6 +80,7 @@ def test_a_folder_with_no_run_record_counts_all_but_a_quick_enhance_copy(
     ]
 
 
+@pytest.mark.slow
 def test_a_jpg_run_folder_is_counted(count_scope, session, tmp_path):
     folder = copy_run(count_scope, 'jpg', tmp_path)
     captures = images_in(folder)
@@ -89,6 +91,7 @@ def test_a_jpg_run_folder_is_counted(count_scope, session, tmp_path):
     assert result.counted == len(captures) and result.left_out == ()
 
 
+@pytest.mark.slow
 def test_a_run_folder_whose_record_cannot_be_read_is_refused(count_scope, session, tmp_path):
     folder = copy_run(count_scope, 'scan', tmp_path)
     (folder / RUN_RECORD).write_text('not a run record\n', encoding='utf-8')
@@ -100,6 +103,7 @@ def test_a_run_folder_whose_record_cannot_be_read_is_refused(count_scope, sessio
     assert not (folder / 'results.csv').exists()
 
 
+@pytest.mark.slow
 def test_a_run_folder_whose_protocol_is_gone_is_refused_saying_so(count_scope, session, tmp_path):
     folder = copy_run(count_scope, 'scan', tmp_path)
     (protocol,) = [p for p in folder.glob('*.tsv') if p.name != RUN_RECORD]
@@ -112,6 +116,7 @@ def test_a_run_folder_whose_protocol_is_gone_is_refused_saying_so(count_scope, s
     assert 'is not in the run folder' in str(refused.value)
 
 
+@pytest.mark.slow
 def test_a_run_folder_whose_post_record_cannot_be_read_is_refused_and_keeps_it(
     count_scope, session, tmp_path
 ):
@@ -126,6 +131,7 @@ def test_a_run_folder_whose_post_record_cannot_be_read_is_refused_and_keeps_it(
     assert post_record.read_text(encoding='utf-8') == 'not a post-processing record\n'
 
 
+@pytest.mark.slow
 def test_a_count_of_a_run_folder_writes_only_its_results(count_scope, session, tmp_path):
     """The count reads the run's records and writes none: no post record is
     started and nothing is moved aside."""
@@ -139,6 +145,7 @@ def test_a_count_of_a_run_folder_writes_only_its_results(count_scope, session, t
     assert {name: after[name] for name in before} == before
 
 
+@pytest.mark.slow
 def test_rows_are_in_the_order_their_images_were_taken(session, tmp_path):
     """Names that sort the opposite way from their times come in time order."""
     for name, minute in (('a.tiff', 30), ('b.tiff', 10), ('c.tiff', 20)):
@@ -166,6 +173,7 @@ def test_rows_are_in_the_order_their_images_were_taken(session, tmp_path):
     assert [row['file'] for row in results_rows(tmp_path)] == ['b.tiff', 'c.tiff', 'a.tiff']
 
 
+@pytest.mark.slow
 def test_a_projections_time_is_its_scans_from_the_run_record(count_scope, session, tmp_path):
     """A projection states no time of its own; its row's time is the one
     its record row holds, the time Create Video stamps it with."""
