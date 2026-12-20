@@ -423,15 +423,39 @@ def apply(report: dict, root: pathlib.Path = REPO) -> list[str]:
                 indent = ' ' * function.col_offset
                 splices.append((first - 1, 0, [f'{indent}@pytest.mark.slow\n']))
         if any(kind == 'add' for kind, _ in edits) and not _imports_pytest(tree):
-            after = max(
-                (n.end_lineno for n in tree.body if isinstance(n, ast.Import | ast.ImportFrom)),
-                default=0,
-            )
-            splices.append((after, 0, ['import pytest\n']))
+            splices.append(_pytest_import_splice(tree))
         for index, removed, inserted in sorted(splices, reverse=True):
             lines[index : index + removed] = inserted
         file.write_text(''.join(_without_an_unused_pytest_import(lines)), encoding='utf-8')
     return missed
+
+
+# The checkout's own packages, the import block's last group.
+_FIRST_PARTY = frozenset({'_lumascope', 'lumascope', 'qt', 'tests', 'tools', 'ui'})
+
+
+def _import_group(node: ast.Import | ast.ImportFrom) -> str:
+    module = node.names[0].name if isinstance(node, ast.Import) else node.module or ''
+    root = module.split('.')[0]
+    if (isinstance(node, ast.ImportFrom) and node.level) or root in _FIRST_PARTY:
+        return 'first'
+    return 'stdlib' if root in sys.stdlib_module_names else 'third'
+
+
+def _pytest_import_splice(tree: ast.Module) -> tuple[int, int, list[str]]:
+    """Where ``import pytest`` goes in the file's import block: last in its
+    third-party group; with none, a group of its own before the first-party
+    imports, or after the standard library's."""
+    imports = [n for n in tree.body if isinstance(n, ast.Import | ast.ImportFrom)]
+    third = [n for n in imports if _import_group(n) == 'third']
+    if third:
+        return (third[-1].end_lineno, 0, ['import pytest\n'])
+    first = [n for n in imports if _import_group(n) == 'first']
+    if first:
+        return (first[0].lineno - 1, 0, ['import pytest\n', '\n'])
+    if imports:
+        return (imports[-1].end_lineno, 0, ['\n', 'import pytest\n'])
+    return (0, 0, ['import pytest\n', '\n'])
 
 
 def _without_an_unused_pytest_import(lines: list[str]) -> list[str]:

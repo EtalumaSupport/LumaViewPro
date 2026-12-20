@@ -104,12 +104,23 @@ def test_apply_writes_and_removes_a_functions_own_mark_and_an_import_left_unused
         '    def test_long(self, x): pass\n'
     )
     (tmp_path / 'test_b.py').write_text('"""A file."""\n\nimport time\n\ndef test_long(): pass\n')
+    (tmp_path / 'test_d.py').write_text(
+        'import os\n\nimport numpy\n\nfrom tests.x import y\n\ndef test_long(): pass\n'
+    )
+    (tmp_path / 'test_e.py').write_text(
+        'import os\n\nfrom tests.x import y\n\ndef test_long(): pass\n'
+    )
     (tmp_path / 'test_c.py').write_text(
         'import time\n\nimport pytest\n\nfrom os import path\n\n@pytest.mark.slow\ndef test_short(): pass\n'
     )
     report = {
         'changes': {
-            'add': [{'test': 'test_a.py::TestGroup::test_long'}, {'test': 'test_b.py::test_long'}],
+            'add': [
+                {'test': 'test_a.py::TestGroup::test_long'},
+                {'test': 'test_b.py::test_long'},
+                {'test': 'test_d.py::test_long'},
+                {'test': 'test_e.py::test_long'},
+            ],
             'remove': [{'test': 'test_a.py::test_short'}, {'test': 'test_c.py::test_short'}],
             'left': [],
         }
@@ -132,7 +143,17 @@ def test_apply_writes_and_removes_a_functions_own_mark_and_an_import_left_unused
     )
     # pin-justified: as above.
     assert (tmp_path / 'test_b.py').read_text() == (
-        '"""A file."""\n\nimport time\nimport pytest\n\n@pytest.mark.slow\ndef test_long(): pass\n'
+        '"""A file."""\n\nimport time\n\nimport pytest\n\n@pytest.mark.slow\ndef test_long(): pass\n'
+    )
+    # pin-justified: as above. A new import joins the third-party group, or
+    # stands as its own group before the first-party imports.
+    assert (tmp_path / 'test_d.py').read_text() == (
+        'import os\n\nimport numpy\nimport pytest\n\nfrom tests.x import y\n\n'
+        '@pytest.mark.slow\ndef test_long(): pass\n'
+    )
+    # pin-justified: as above.
+    assert (tmp_path / 'test_e.py').read_text() == (
+        'import os\n\nimport pytest\n\nfrom tests.x import y\n\n@pytest.mark.slow\ndef test_long(): pass\n'
     )
     # pin-justified: as above. A removed mark that was the file's last use
     # of pytest takes its import with it.
