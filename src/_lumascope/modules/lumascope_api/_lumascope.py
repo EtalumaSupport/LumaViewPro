@@ -2948,8 +2948,10 @@ class Lumascope:
             return
         try:
             if _fx2driver is not None:
-                # Its steps are guarded and logged inside; the lock is given
-                # back whatever it raises.
+                # A stop the camera refused is logged inside and the device
+                # closed whatever the stop did; a defect of ours in the stop
+                # leaves as itself, and the lock is given back whatever it
+                # raises.
                 _fx2driver.release_connection()
         finally:
             self._instance_lock.close()

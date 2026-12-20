@@ -14,7 +14,6 @@ moves control onto the stream's handle and back.
 from __future__ import annotations
 
 import ast
-import logging
 import threading
 import time
 from pathlib import Path
@@ -24,8 +23,12 @@ import pytest
 
 from _lumascope.drivers import fx2driver
 from _lumascope.drivers.camera import ImageHandlerBase
-from _lumascope.drivers.exceptions import CameraStreamStartFailedError
+from _lumascope.drivers.exceptions import (
+    CameraStreamStartFailedError,
+    CameraStreamStopFailedError,
+)
 from _lumascope.drivers.usb_driver_binding import DeviceBinding
+from tests import usb_stub
 from tests.camera_fakes import bundled_libusb_in_use, fx2_stream
 
 DRIVER = Path(__file__).resolve().parent.parent / 'src/_lumascope/drivers' / 'fx2driver.py'
@@ -81,10 +84,11 @@ def test_the_grab_loop_stores_every_frame_a_reader_hands_on_after_its_first_take
 # ---------------------------------------------------------------------------
 
 
-class _PyusbDevice:
+class _PyusbDevice(usb_stub.Device):
     """A pyusb device: records the vendor requests sent to it."""
 
     def __init__(self, events, name):
+        super().__init__()
         self._events, self._name = events, name
 
     def is_kernel_driver_active(self, interface):
@@ -164,7 +168,8 @@ def _connection_on_libusb(monkeypatch, events, transport=fx2driver._LibusbTransp
     """A real _FX2Connection on a real ``transport``, over stand-in libraries.
 
     The first device found is ``first``; the one the transport reopens after
-    the stream stops is ``second``. Windows' transport reads its driver
+    the stream stops is ``second``, which stays on the bus for every later
+    look. Windows' transport reads its driver
     bindings through SetupAPI, absent off Windows; here it binds none.
     """
     bundled_libusb_in_use(monkeypatch)
@@ -191,14 +196,21 @@ def _connection_on_libusb(monkeypatch, events, transport=fx2driver._LibusbTransp
             )
         ],
     )
-    found = iter([_PyusbDevice(events, 'first'), _PyusbDevice(events, 'second')])
+    on_the_bus = [_PyusbDevice(events, 'first'), _PyusbDevice(events, 'second')]
+
+    def find(**kw):
+        return on_the_bus.pop(0) if len(on_the_bus) > 1 else on_the_bus[0]
+
     handle = _IsoHandle(events)
     monkeypatch.setattr(
         fx2driver,
         'usb',
         SimpleNamespace(
             core=SimpleNamespace(
-                find=lambda **kw: next(found), USBError=OSError, USBTimeoutError=TimeoutError
+                find=find,
+                USBError=OSError,
+                USBTimeoutError=TimeoutError,
+                NoBackendError=ValueError,
             ),
             util=SimpleNamespace(
                 claim_interface=lambda dev, i: None, dispose_resources=lambda dev: None
@@ -313,6 +325,27 @@ def test_a_stream_start_the_fx2_does_not_answer_is_a_start_that_failed(monkeypat
         conn.start_stream(ImageHandlerBase().hand_over)
 
     assert raised.value.reason == 'camera_stream_start_failed'
+
+
+def test_a_failed_start_whose_undo_stop_is_refused_raises_the_start(monkeypatch):
+    """The start's undo sends STOP; a camera that refuses it there does not
+    replace the start's failure, which is what the caller is told."""
+    events = []
+    conn = _connection_on_libusb(monkeypatch, events)
+    handle = _IsoHandle(events)
+
+    def refuse_start_and_stop(request_type, request, value, index, data, timeout=None):
+        if request in (fx2driver.VR_START_STREAMING, fx2driver.VR_STOP_STREAMING):
+            raise _Usb1Error(f'LIBUSB_ERROR_PIPE [-9] on 0x{request:02X}')
+        return len(data)
+
+    handle.controlWrite = refuse_start_and_stop
+    monkeypatch.setattr(fx2driver.usb1, 'USBContext', lambda: _Context(handle))
+
+    with pytest.raises(CameraStreamStartFailedError) as raised:
+        conn.start_stream(ImageHandlerBase().hand_over)
+
+    assert f'0x{fx2driver.VR_START_STREAMING:02X}' in str(raised.value)
 
 
 def test_a_device_gone_before_its_stream_handle_opens_is_a_start_that_failed(monkeypatch):
@@ -510,26 +543,49 @@ def test_the_streams_start_and_stop_wait_no_longer_than_any_control_write(monkey
     }
 
 
-def test_a_stop_the_camera_did_not_take_is_said(monkeypatch, caplog):
+def _stream_whose_stop_is_refused(monkeypatch):
+    """A connection streaming on a handle that refuses STOP, as python-libusb1 does."""
     events = []
     conn = _connection_on_libusb(monkeypatch, events)
     handle = _IsoHandle(events)
 
     def refuse_the_stop(request_type, request, value, index, data, timeout=0):
         if request == fx2driver.VR_STOP_STREAMING:
-            raise OSError('LIBUSB_ERROR_TIMEOUT')
+            raise _Usb1Error('LIBUSB_ERROR_PIPE [-9]')
         return len(data)
 
     handle.controlWrite = refuse_the_stop
     monkeypatch.setattr(fx2driver.usb1, 'USBContext', lambda: _Context(handle), raising=False)
-    with caplog.at_level(logging.WARNING):
-        conn.start_stream(ImageHandlerBase().hand_over)
+    conn.start_stream(ImageHandlerBase().hand_over)
+    return conn
+
+
+def test_a_stop_the_camera_on_the_bus_did_not_take_raises(monkeypatch):
+    """A STOP the camera did not take leaves it maybe streaming: the stop
+    raises, naming the request and the library's words, once the host's
+    side is released, so the next stop has nothing left to do."""
+    conn = _stream_whose_stop_is_refused(monkeypatch)
+
+    with pytest.raises(CameraStreamStopFailedError, match=r'VR_STOP_STREAMING.*LIBUSB_ERROR_PIPE'):
         conn.stop_stream()
 
-    said = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert [line for line in said if 'VR_STOP_STREAMING' in line] == [
-        '[FX2 Conn  ] VR_STOP_STREAMING not taken: LIBUSB_ERROR_TIMEOUT'
-    ]
+    assert conn.removed is False
+    conn.stop_stream()
+
+
+def test_a_stop_refused_by_a_device_off_the_bus_is_its_removal(monkeypatch):
+    """A device that has left the bus cannot take STOP and streams nothing:
+    its refusal is reported as the removal, not raised as a stop that failed."""
+    conn = _stream_whose_stop_is_refused(monkeypatch)
+    removed = []
+    conn.on_removed = removed.append
+    monkeypatch.setattr(fx2driver.usb.core, 'find', lambda **kw: None)
+    monkeypatch.setattr(fx2driver._FX2Connection, 'CONFIRM_GAP_S', 0.0)
+
+    conn.stop_stream()
+
+    assert conn.removed is True
+    assert removed == ['off the bus on two probes after a refused STOP']
 
 
 def test_a_start_that_raised_is_tried_again_by_the_next_start():
@@ -555,3 +611,33 @@ def test_a_start_that_raised_is_tried_again_by_the_next_start():
     cam.start_grabbing()
 
     assert starts == [0, 1], 'the second start was skipped as already grabbing'
+
+
+def test_a_stop_the_camera_did_not_take_leaves_the_grab_not_wanted_and_its_thread_joined():
+    """The camera's stop raises the connection's failure once its grab
+    thread is joined and its counts taken, and the grab is not wanted: the
+    raise is the one report of the failed stop."""
+    cam = object.__new__(fx2driver.FX2Camera)
+    cam._state_lock = threading.Lock()
+    cam._grab_wanted = False
+    cam._grabbing = False
+    cam._grab_thread = None
+    cam.stream_stats = fx2driver.StreamStats()
+    cam.cam_image_handler = ImageHandlerBase()
+    cam._grab_loop = lambda: None
+
+    def refuse_the_stop():
+        raise CameraStreamStopFailedError('The camera stream did not stop: VR_STOP_STREAMING')
+
+    # a stand-in by design: the connection, whose refused STOP the tests
+    # above drive through the real one; the subject is the camera above it.
+    cam._fx2 = SimpleNamespace(
+        start_stream=lambda hand_over: None, stop_stream=refuse_the_stop, stream=fx2_stream()
+    )
+    cam.start_grabbing()
+
+    with pytest.raises(CameraStreamStopFailedError, match='VR_STOP_STREAMING'):
+        cam.stop_grabbing()
+
+    assert cam.grab_wanted is False
+    assert cam._grab_thread is None

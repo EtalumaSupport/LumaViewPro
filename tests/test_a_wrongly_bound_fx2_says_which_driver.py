@@ -33,6 +33,7 @@ from _lumascope.drivers.usb_driver_binding import (
 )
 from _lumascope.modules.exceptions import CameraNotAvailableError
 from _lumascope.modules.lumascope_api._lumascope import _camera_failure_cause
+from tests import usb_stub
 from tests.camera_fakes import bundled_libusb_in_use
 
 
@@ -209,7 +210,7 @@ def test_the_windows_transport_refuses_a_present_device_and_not_a_past_one(monke
     assert 'Bootloader' not in str(refused.value)
 
 
-class _RunningFirmware:
+class _RunningFirmware(usb_stub.Device):
     """A pyusb device: the FX2 running its firmware, on WinUSB."""
 
     def is_kernel_driver_active(self, interface):

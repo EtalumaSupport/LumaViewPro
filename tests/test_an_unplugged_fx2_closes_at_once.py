@@ -35,6 +35,7 @@ import json, logging, sys, threading, time
 import usb1
 from usb1 import libusb1
 from _lumascope.drivers import fx2driver
+from _lumascope.drivers.exceptions import CameraStreamStopFailedError
 # The bundled libusb is bound, as at a Classic's first reach, before the
 # fake below takes libusb's functions.
 fx2driver._gate()
@@ -153,7 +154,14 @@ if mode == 'race':
     assert resubmit_entered.wait(5), 'the event thread never resubmitted'
 
 t0 = time.monotonic()
-transport.stop_stream()
+# The device is gone, so STOP is not taken: the transport raises it once
+# everything is released, and the connection above reads it as the removal.
+try:
+    transport.stop_stream()
+except CameraStreamStopFailedError as e:
+    stop_refused = str(e)
+else:
+    stop_refused = None
 seconds = time.monotonic() - t0
 cancels = [i for i, call in enumerate(order) if call == 'cancel']
 print(json.dumps({
@@ -162,6 +170,7 @@ print(json.dumps({
     'submit_after_cancel': bool(cancels) and 'submit' in order[cancels[0]:],
     'handles_closed': len(closed),
     'released': transport._ctx is None and transport._handle is None,
+    'stop_refused': stop_refused,
 }), flush=True)
 """
 
@@ -181,7 +190,10 @@ def _stop(mode: str) -> dict:
     assert result.returncode == 0, (result.stdout, result.stderr)
     # A finalizer left live behind a detached one fails its own assertion at exit.
     assert 'AssertionError' not in result.stderr, result.stderr
-    return json.loads(result.stdout.splitlines()[-1])
+    seen = json.loads(result.stdout.splitlines()[-1])
+    assert 'VR_STOP_STREAMING' in seen['stop_refused'], seen
+    assert 'LIBUSB_ERROR_NO_DEVICE' in seen['stop_refused'], seen
+    return seen
 
 
 def test_a_transfer_that_never_comes_back_is_abandoned_and_the_process_exits():

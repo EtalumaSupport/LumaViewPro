@@ -124,10 +124,12 @@ from _lumascope.drivers.exceptions import (
     CameraRunningLumaViewFirmwareError,
     CameraSetupFailedError,
     CameraStreamStartFailedError,
+    CameraStreamStopFailedError,
     CameraUsbNotFoundError,
     CameraUsbOpenFailedError,
     CameraWriteFailedError,
     HardwareError,
+    _PartAbsentError,
 )
 from _lumascope.drivers.usb_census import CensusDevice, UsbCensus
 from _lumascope.drivers.usb_driver_binding import (
@@ -196,8 +198,9 @@ def describe_usb_device(dev: Any) -> str:
     a support bundle cannot otherwise carry, since nobody can inspect
     the machine afterwards.
 
-    Degradation is per-field: a field a backend does not populate is
-    named with its failure reason rather than dropping the line.
+    pyusb sets every one of these fields on the ``Device`` when it is
+    made, from the descriptor the backend read; a field the backend does
+    not populate is None and left out.
 
     Args:
         dev: A ``usb.core.Device`` returned by ``usb.core.find``.
@@ -208,11 +211,7 @@ def describe_usb_device(dev: Any) -> str:
     """
     parts = []
     for name in _USB_DESCRIPTOR_FIELDS:
-        try:
-            value = getattr(dev, name)
-        except Exception as e:
-            parts.append(f'{name}=<unreadable: {type(e).__name__}>')
-            continue
+        value = getattr(dev, name)
         if value is None:
             continue
         # IDs and the BCD fields are conventionally read in hex: bcdUSB
@@ -322,7 +321,7 @@ def _load_bundled_libusb(usb1_module):
         import usb.backend.libusb1
 
         backend = usb.backend.libusb1.get_backend(find_library=lambda _name: path)
-    except Exception as ex:
+    except (ImportError, OSError) as ex:
         return None, None, f'the bundled libusb at {path} did not load: {ex}', _LIBRARY_NOT_LOADED
     if backend is None:
         return None, None, f'the bundled libusb at {path} did not load', _LIBRARY_NOT_LOADED
@@ -1411,8 +1410,12 @@ class _PyusbTransport:
     def _release_idle(self) -> None:
         try:
             usb.util.dispose_resources(self._dev)
-        except Exception:
-            pass
+        except _USB_ERRORS as e:
+            logger.warning(
+                '[FX2 Conn  ] the idle pyusb handle was not released: %s: %s',
+                type(e).__name__,
+                e,
+            )
 
     def _reopen_idle(self) -> None:
         try:
@@ -1430,12 +1433,16 @@ class _PyusbTransport:
         return _LIBUSB_SPEED_MBPS.get(self._dev.speed)
 
     def close(self) -> None:
-        """Release the pyusb handle. Idempotent, swallows errors."""
+        """Release the pyusb handle. Idempotent; a release the library refuses is logged."""
         if self._dev is not None:
             try:
                 usb.util.dispose_resources(self._dev)
-            except Exception:
-                pass
+            except _USB_ERRORS as e:
+                logger.warning(
+                    '[FX2 Conn  ] the pyusb handle was not released: %s: %s',
+                    type(e).__name__,
+                    e,
+                )
             self._dev = None
 
 
@@ -1489,8 +1496,15 @@ class _LibusbTransport(_PyusbTransport):
         try:
             if handle.kernelDriverActive(0):
                 handle.detachKernelDriver(0)
-        except Exception:
+        except usb1.USBErrorNotSupported:
+            # macOS and Windows: the host binds no kernel driver to detach.
             pass
+        except usb1.USBError as e:
+            # The claim below then fails with its own error; this line is
+            # its cause.
+            logger.warning(
+                '[FX2 Conn  ] the kernel driver was not detached: %s: %s', type(e).__name__, e
+            )
         handle.claimInterface(0)
         handle.setInterfaceAltSetting(0, ISO_ALT_INTERFACE)
 
@@ -1540,6 +1554,11 @@ class _LibusbTransport(_PyusbTransport):
         python-libusb1's close waits on it without end, so that stream's
         chain is abandoned instead (``_abandon``). Also undoes a start that
         raised part way, so each step runs only on what was opened.
+
+        Raises:
+            CameraStreamStopFailedError: The camera did not take STOP, so it
+                may still be streaming until it is reopened. Every other step
+                has run.
         """
         self._streaming = False
         # Joined before the cancels: a callback already past its streaming
@@ -1558,21 +1577,25 @@ class _LibusbTransport(_PyusbTransport):
                 refused[type(e).__name__] += 1
         still_out = self._transfers_still_out()
 
+        stop_refused = None
         if self._handle is not None:
             try:
                 self._handle.controlWrite(
                     0x40, VR_STOP_STREAMING, 0, 0, b'', timeout=CONTROL_TIMEOUT_MS
                 )
-            except Exception as e:
+            except usb1.USBError as e:
                 # The handle is closed below whatever the camera answered; the
-                # camera may still be streaming until it is reopened.
-                logger.warning('[FX2 Conn  ] VR_STOP_STREAMING not taken: %s', e)
+                # camera may still be streaming until it is reopened, so the
+                # stop raises once every step has run.
+                stop_refused = e
             # Released and closed apart: an interface whose claim failed
             # refuses the release, and its handle is closed all the same.
             try:
                 self._handle.releaseInterface(0)
-            except Exception:
-                pass
+            except usb1.USBError as e:
+                logger.warning(
+                    '[FX2 Conn  ] interface 0 was not released: %s: %s', type(e).__name__, e
+                )
         refusals = ', '.join(f'{count} {name}' for name, count in refused.items()) or 'none'
         if still_out:
             self._abandon(still_out, refusals)
@@ -1584,8 +1607,12 @@ class _LibusbTransport(_PyusbTransport):
             if self._handle is not None:
                 try:
                     self._handle.close()
-                except Exception:
-                    pass
+                except usb1.USBError as e:
+                    logger.warning(
+                        '[FX2 Conn  ] the stream handle did not close: %s: %s',
+                        type(e).__name__,
+                        e,
+                    )
             # Paired with the explicit open() at stream start: dropping the
             # reference without close() leaks the libusb context until GC.
             # Every transfer is back and the handle closed above, so close()
@@ -1599,6 +1626,11 @@ class _LibusbTransport(_PyusbTransport):
         self._on_gone = None
 
         self._reopen_idle()
+        if stop_refused is not None:
+            raise CameraStreamStopFailedError(
+                f'The camera stream did not stop: VR_STOP_STREAMING: '
+                f'{type(stop_refused).__name__}: {stop_refused}'
+            ) from stop_refused
 
     def _transfers_still_out(self) -> list:
         """Handle events until every transfer is back or the bound passes; those still out.
@@ -1675,7 +1707,7 @@ class _LibusbTransport(_PyusbTransport):
         if self._streaming:
             try:
                 transfer.submit()
-            except Exception as e:
+            except usb1.USBError as e:
                 # A dead transfer is one fewer in flight; when all are
                 # gone the stream silently freezes (the preview keeps
                 # showing the last frame). ERROR level so a frozen-
@@ -1815,16 +1847,15 @@ def usb_library_census(vendor_ids: Iterable[int]) -> UsbCensus:
 
 
 def _census_device(device: Any) -> CensusDevice:
-    """A device the library listed, as the census records it; a field it could not read is named."""
-    unreadable = []
-    fields = {}
-    for name in ('idVendor', 'idProduct', 'bus', 'port_numbers', 'speed'):
-        try:
-            fields[name] = getattr(device, name)
-        except Exception as e:
-            # Recorded on the device: the census lists what it could read of each.
-            unreadable.append(f'{name} ({type(e).__name__}: {e})')
-            fields[name] = None
+    """A device the library listed, as the census records it.
+
+    pyusb sets each field read here on the ``Device`` when it is made; one
+    the backend does not populate is None.
+    """
+    fields = {
+        name: getattr(device, name)
+        for name in ('idVendor', 'idProduct', 'bus', 'port_numbers', 'speed')
+    }
     ports = fields['port_numbers']
     location = None
     if fields['bus'] is not None:
@@ -1842,7 +1873,7 @@ def _census_device(device: Any) -> CensusDevice:
         driver=None,
         speed_mbps=_LIBUSB_SPEED_MBPS.get(fields['speed']),
         port_best_mbps=None,
-        unreadable=tuple(unreadable),
+        unreadable=(),
     )
 
 
@@ -1977,9 +2008,10 @@ class _FX2Connection:
         its construction is abandoned: a process drives one real scope
         (``take_scope_lock``), and the lock is given back only there, so
         every later real bring-up in the process comes after a release and
-        finds a Classic plugged in or repaired since. Each step is guarded
-        alone and logged, so the outcome is forgotten whatever the device
-        said. Does nothing when no attempt was made.
+        finds a Classic plugged in or repaired since. The outcome is forgotten
+        whatever the device said: a stop the camera refused is logged, and
+        the device is closed whatever the stop did, so a defect in the stop
+        leaves no handle open. Does nothing when no attempt was made.
         """
         with cls._instance_lock:
             connection = cls._instance
@@ -1987,14 +2019,12 @@ class _FX2Connection:
             cls._failure = None
         if connection is None:
             return
-        for what, step in (
-            ('the stream stop', connection.stop_stream),
-            ('the close', connection._teardown),
-        ):
-            try:
-                step()
-            except Exception:
-                logger.exception('[FX2 Conn  ] releasing the connection: %s failed', what)
+        try:
+            connection.stop_stream()
+        except CameraStreamStopFailedError as e:
+            logger.warning('[FX2 Conn  ] releasing the connection: %s', e)
+        finally:
+            connection._teardown()
         logger.info('[FX2 Conn  ] connection released')
 
     def __init__(self, transport: _PyusbTransport):
@@ -2376,34 +2406,61 @@ class _FX2Connection:
         with self._lock:
             self.stream.restart(hand_over)
             self._gone_reported.clear()
+            # A start that raised part way is undone here, by the one that
+            # began it: the camera stops only a stream it started, so a
+            # reader left running would be reached by no stop, and the next
+            # start would open a second beside it.
             try:
                 self._transport.start_stream(self.stream, self._gone_reported.set)
-            except BaseException as error:
-                # A start that raised part way is undone here, by the one
-                # that began it: the camera stops only a stream it started,
-                # so a reader left running would be reached by no stop, and
-                # the next start would open a second beside it.
-                self._transport.stop_stream()
+            except (*_USB_ERRORS, HardwareError) as error:
                 # What the USB library or the transport raised, a timeout or
                 # a device gone before its stream's handle opened among it,
                 # is a stream that did not start, as every camera's start
-                # says it; anything else is the driver's own defect and
-                # leaves as itself.
-                if not isinstance(error, (*_USB_ERRORS, HardwareError)):
-                    raise
+                # says it.
+                self._undo_start()
                 fault = CameraStreamStartFailedError(
                     f'The camera stream did not start: {type(error).__name__}: {error}'
                 )
                 self._raise_failed(fault, error, 'stream start')
+            except BaseException:
+                # The driver's own defect, or an interrupt: undone, and it
+                # leaves as itself.
+                self._undo_start()
+                raise
             self._streaming = True
 
+    def _undo_start(self) -> None:
+        """Stop what a start that raised had opened; the start's failure is the one raised.
+
+        A STOP the camera refuses here is logged, not raised: the start has
+        already failed, and its failure is what the caller is told.
+        """
+        try:
+            self._transport.stop_stream()
+        except CameraStreamStopFailedError as e:
+            logger.warning('[FX2 Conn  ] undoing the failed start: %s', e)
+
     def stop_stream(self) -> None:
-        """Stop the stream; control returns to the idle handle. Does nothing when stopped."""
+        """Stop the stream; control returns to the idle handle. Does nothing when stopped.
+
+        A device that has left the bus cannot take STOP and streams nothing,
+        so its refusal is the removal, reported, and not a failed stop.
+
+        Raises:
+            CameraStreamStopFailedError: The camera, still on the bus, did not
+                take STOP; every other step of the stop has run.
+        """
         with self._lock:
             if not self._streaming:
                 return
             self._streaming = False
-            self._transport.stop_stream()
+            try:
+                self._transport.stop_stream()
+            except CameraStreamStopFailedError as e:
+                if not (self.removed or self.off_the_bus()):
+                    raise
+                self.report_removed('off the bus on two probes after a refused STOP')
+                logger.info('[FX2 Conn  ] STOP not taken by a device off the bus: %s', e)
 
     # -- presence -----------------------------------------------------------
 
@@ -2425,7 +2482,7 @@ class _FX2Connection:
         """
         try:
             return self._transport.find(PID_APP) is not None
-        except Exception as e:
+        except (*_USB_ERRORS, usb.core.NoBackendError) as e:
             logger.warning('[FX2 Conn  ] bus enumeration failed: %s: %s', type(e).__name__, e)
             return None
 
@@ -2466,7 +2523,7 @@ class _FX2Connection:
     # -- teardown ----------------------------------------------------------
 
     def _teardown(self):
-        """Release USB resources. Idempotent, swallows errors.
+        """Release USB resources. Idempotent; a release the library refuses is logged.
 
         Called from ``__init__`` on construction failure and from
         ``release()``, which also forgets ``_instance``.
@@ -2665,7 +2722,12 @@ class FX2Camera(Camera):
         return True
 
     def _disconnect(self) -> bool:
-        self.stop_grabbing()
+        try:
+            self.stop_grabbing()
+        except CameraStreamStopFailedError as e:
+            # The stream's handle is closed whatever the camera answered, so
+            # the disconnect goes on.
+            _cam_log.warning('fx2 stop_grabbing during disconnect: %s; continuing', e)
         self._active = None
         # Clear the start gate + last-frame buffer so a same-instance reconnect
         # starts clean (re-grabs, no stale image).
@@ -2822,6 +2884,13 @@ class FX2Camera(Camera):
         self._grab_thread.start()
 
     def _stop_grabbing(self) -> None:
+        """Stop the stream and the grab thread, and log the stream's counts.
+
+        Raises:
+            CameraStreamStopFailedError: The camera did not take STOP, so it
+                may still be streaming; the grab thread is joined and the
+                counts logged all the same.
+        """
         if not self._grabbing:
             _cam_log.info('fx2 stop_grabbing SKIPPED: not grabbing')
             return
@@ -2830,8 +2899,13 @@ class FX2Camera(Camera):
         # The device's stop alone is timed, never the grab thread's join that
         # follows, which waits on LVP's thread, not on the camera.
         t0 = time.perf_counter()
-        self._fx2.stop_stream()
-        self._record_stop(time.perf_counter() - t0)
+        stop_failed = None
+        try:
+            self._fx2.stop_stream()
+        except CameraStreamStopFailedError as e:
+            stop_failed = e
+        else:
+            self._record_stop(time.perf_counter() - t0)
 
         if self._grab_thread is not None:
             self._grab_thread.join(timeout=3.0)
@@ -2857,6 +2931,8 @@ class FX2Camera(Camera):
             s['delimiters_missing'],
             s['delimiters_wrong'],
         )
+        if stop_failed is not None:
+            raise stop_failed
 
     def _is_grabbing(self) -> bool:
         return self._grabbing and self._grab_thread is not None and self._grab_thread.is_alive()
@@ -3434,11 +3510,10 @@ class FX2LEDController:
         sleep between each. This matches the LVC reference that was
         hardware-validated on LS620 macOS.
 
-        Each byte is wrapped in try/except and the i2c_write return
-        value is checked against the expected 1-byte count. A silent
-        short-write would mask LED-state corruption at the I2C layer;
-        propagating the return value catches it at the driver layer
-        instead.
+        A byte the wire reports short raises: the command did not reach the
+        LED, so the channel is not known to be lit or dark. A failed write
+        leaves as the fault ``i2c_write`` raised, which ``i2c_write`` logs,
+        for its caller to report.
 
         NOTE: the 3x 10 ms delays (30 ms total per LED command) are
         the known root cause of the slider-corruption effect, a frame
@@ -3449,36 +3524,29 @@ class FX2LEDController:
         desync the frame parser. Stage 3.5 will verify and fix --
         leading candidate is a debounce on the UI side (16 ms minimum
         between writes).
+
+        Raises:
+            _PartAbsentError: ``channel`` is not one of this board's LEDs;
+                nothing was sent.
+            BoardNoReplyError: The LED board did not answer a byte.
+            BoardPortFailedError: A byte did not reach the LED board, or
+                the wire wrote less than the byte.
         """
-        i2c_channel = _CH_TO_I2C.get(channel, channel)
+        if channel not in _CH_TO_I2C:
+            raise _PartAbsentError(
+                f'LED channel {channel}: the Classic drives channels {tuple(_CH_TO_I2C)}'
+            )
         writes = [
             (0xFF, 'preamble'),
-            (i2c_channel, 'channel'),
+            (_CH_TO_I2C[channel], 'channel'),
             (brightness & 0xFF, 'brightness'),
         ]
         for byte_val, label in writes:
-            try:
-                result = self._fx2.i2c_write(I2C_LED, [byte_val])
-            except Exception as e:
-                logger.error(
-                    '[FX2 LED  ] i2c_write raised on %s byte=0x%02x (ch=%d mA_equiv=%d): %s: %s',
-                    label,
-                    byte_val,
-                    channel,
-                    brightness,
-                    type(e).__name__,
-                    e,
-                )
-                raise
-            if result is not None and result != 1:
-                logger.warning(
-                    '[FX2 LED  ] short write on %s byte=0x%02x '
-                    '(ch=%d mA_equiv=%d): wrote %r of 1 byte expected',
-                    label,
-                    byte_val,
-                    channel,
-                    brightness,
-                    result,
+            result = self._fx2.i2c_write(I2C_LED, [byte_val])
+            if result != 1:
+                raise BoardPortFailedError(
+                    f'The LED board did not take the {label} byte 0x{byte_val:02X} '
+                    f'(channel {channel}): wrote {result!r} of 1 byte'
                 )
             time.sleep(0.01)
 
@@ -3524,9 +3592,29 @@ class FX2LEDController:
     def led_off(self, channel: int):
         self._led_write(channel, 0)
 
-    def leds_off(self):
+    def leds_off(self) -> None:
+        """Turn off every LED channel.
+
+        Every channel is sent its off command even when an earlier one fails,
+        so one write that did not reach the board never leaves the channels
+        after it lit; the first failure is raised once all have been tried,
+        carrying the later ones as its notes.
+
+        Raises:
+            HardwareError: A channel's off command did not reach the board
+                (the first that did not).
+        """
+        first: HardwareError | None = None
         for ch in _CH_TO_I2C:
-            self._led_write(ch, 0)
+            try:
+                self._led_write(ch, 0)
+            except HardwareError as e:
+                if first is None:
+                    first = e
+                else:
+                    first.add_note(f'channel {ch}: {e}')
+        if first is not None:
+            raise first
 
     # -- Connection no-ops (USB owned by _FX2Connection) ------------------
 

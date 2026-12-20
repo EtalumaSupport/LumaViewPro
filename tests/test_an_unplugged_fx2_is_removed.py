@@ -369,21 +369,13 @@ def test_the_removal_is_not_run_on_the_grab_thread(session):
     assert seen[0].endswith('RemovalTeardown')
 
 
-def _streaming_transport(monkeypatch, gone):
-    class NoDeviceError(Exception):
-        pass
-
-    class NotFoundError(Exception):
-        pass
-
-    monkeypatch.setattr(fx2driver.usb1, 'USBErrorNoDevice', NoDeviceError, raising=False)
-    monkeypatch.setattr(fx2driver.usb1, 'USBErrorNotFound', NotFoundError, raising=False)
+def _streaming_transport(gone):
     transport = fx2driver._LibusbTransport()
     transport._stream = fx2_stream()
     transport._on_error = lambda: None
     transport._on_gone = lambda: gone.append(1)
     transport._streaming = True
-    return transport, NoDeviceError, NotFoundError
+    return transport
 
 
 def _cancelled_transfer_whose_resubmit_raises(error):
@@ -393,23 +385,39 @@ def _cancelled_transfer_whose_resubmit_raises(error):
     return SimpleNamespace(getStatus=lambda: object(), iterISO=lambda: iter(()), submit=submit)
 
 
-def test_a_resubmit_refused_for_a_gone_device_reports_it(monkeypatch):
+def test_a_resubmit_refused_for_a_gone_device_reports_it():
     gone = []
-    transport, NoDeviceError, NotFoundError = _streaming_transport(monkeypatch, gone)
+    transport = _streaming_transport(gone)
+    usb1 = fx2driver.usb1
 
-    transport._iso_callback(_cancelled_transfer_whose_resubmit_raises(NoDeviceError('gone')))
-    transport._iso_callback(_cancelled_transfer_whose_resubmit_raises(NotFoundError('gone')))
+    transport._iso_callback(
+        _cancelled_transfer_whose_resubmit_raises(usb1.USBErrorNoDevice('gone'))
+    )
+    transport._iso_callback(
+        _cancelled_transfer_whose_resubmit_raises(usb1.USBErrorNotFound('gone'))
+    )
 
     assert len(gone) == 2
 
 
-def test_a_resubmit_that_fails_otherwise_reports_no_removal(monkeypatch):
+def test_a_resubmit_that_fails_otherwise_reports_no_removal():
     gone = []
-    transport, _, _ = _streaming_transport(monkeypatch, gone)
+    transport = _streaming_transport(gone)
 
-    transport._iso_callback(_cancelled_transfer_whose_resubmit_raises(RuntimeError('busy')))
+    transport._iso_callback(
+        _cancelled_transfer_whose_resubmit_raises(fx2driver.usb1.USBError('busy'))
+    )
 
     assert gone == []
+
+
+def test_a_defect_under_a_resubmit_leaves_as_itself():
+    """Only what python-libusb1 raises is a transfer the library refused; a
+    defect of ours leaves the callback, where the unraisable hook logs it."""
+    transport = _streaming_transport([])
+
+    with pytest.raises(TypeError, match='a defect'):
+        transport._iso_callback(_cancelled_transfer_whose_resubmit_raises(TypeError('a defect')))
 
 
 def test_the_shutdown_after_a_removal_writes_nothing_to_the_gone_led():

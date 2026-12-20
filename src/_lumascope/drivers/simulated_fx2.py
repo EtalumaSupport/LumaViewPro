@@ -30,6 +30,7 @@ from collections.abc import Callable
 import numpy as np
 
 from _lumascope.lib.log_helpers import logger
+from _lumascope.drivers.exceptions import CameraStreamStopFailedError
 from _lumascope.drivers.fx2driver import (
     COLUMN_SIZE_OVER_WIDTH,
     FRAME_DELIM,
@@ -628,15 +629,22 @@ class SimulatedFX2Transport:
         self.device.vendor_out(VR_START_STREAMING, 0, 0, b'')
 
     def stop_stream(self) -> None:
-        # The real transports send STOP best-effort: a device that has gone
-        # cannot take it, and the stop still releases the host's side.
+        # As the real transport's: a STOP the device does not take raises
+        # once the host's side is released, and a device that has gone
+        # cannot take it.
+        refused = None
         try:
             self.device.vendor_out(VR_STOP_STREAMING, 0, 0, b'')
-        except OSError:
+        except OSError as e:
+            refused = e
             self.device.stop()
         self.device.detach()
         self._stream = None
         self._on_gone = None
+        if refused is not None:
+            raise CameraStreamStopFailedError(
+                f'The camera stream did not stop: VR_STOP_STREAMING: {refused}'
+            ) from refused
 
     # -- faults --------------------------------------------------------------
 

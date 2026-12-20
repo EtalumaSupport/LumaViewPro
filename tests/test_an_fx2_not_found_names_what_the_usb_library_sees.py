@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from _lumascope.drivers import fx2driver
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
+from tests import usb_stub
 from tests.camera_fakes import bundled_libusb_in_use
 from tests.settings_fixtures import complete_settings
 
@@ -34,12 +35,8 @@ def test_a_simulated_classic_off_the_bus_logs_that_windows_lists_none(caplog):
     )
 
 
-class _Device(SimpleNamespace):
-    """A pyusb device: the descriptor fields ``describe_usb_device`` reads."""
-
-
 def test_the_usb_library_names_each_cypress_device_and_its_speed(monkeypatch):
-    other_board = _Device(idVendor=0x04B4, idProduct=0x00F1, speed=3, bus=1, address=7)
+    other_board = usb_stub.Device(idVendor=0x04B4, idProduct=0x00F1, speed=3, bus=1, address=7)
     bundled_libusb_in_use(monkeypatch)
     # a stand-in by design: the USB bus, which this host's tests never reach.
     monkeypatch.setattr(

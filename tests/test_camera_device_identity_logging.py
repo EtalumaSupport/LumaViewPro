@@ -10,7 +10,9 @@ and one failing accessor dropped the rest silently. Two machines running
 byte-identical SDK, binding and kernel driver behaved differently, and
 no log we had could tell them apart.
 
-Only the degradation path is pinned here, for all three drivers. That a
+Only the degradation path is pinned here, for Pylon and IDS; pyusb sets
+every descriptor field when it makes the device, so the FX2's describer
+has no failing accessor, and its test pins the fields it renders. That a
 given SDK populates a given field on real hardware is a bench fact, not
 a unit-test one, and a passing bundle shows it directly; a silently
 truncated line is the failure no bundle can show, because the line
@@ -27,7 +29,7 @@ from _lumascope.drivers.idscamera import describe_device_descriptor
 from _lumascope.drivers.pyloncamera import describe_device_info
 from pypylon import genicam
 
-from tests import ids_peak_stub
+from tests import ids_peak_stub, usb_stub
 
 
 class _StubDeviceInfo:
@@ -112,22 +114,20 @@ def test_ids_descriptor_survives_an_accessor_the_transport_lacks():
 
 
 def test_fx2_device_description_places_the_device_on_its_controller():
-    """bus / address / port chain / speed are the attribution fields."""
+    """bus / address / port chain / speed are the attribution fields; a
+    field the backend reported none for is left out."""
+    device = usb_stub.Device(
+        address=7,
+        bus=1,
+        port_number=3,
+        port_numbers=(3, 2),
+        speed=2,
+        bcdUSB=0x0200,
+        idVendor=0x04B4,
+        idProduct=0x8613,
+    )
 
-    class _Dev:
-        address = 7
-        bus = 1
-        port_number = 3
-        port_numbers = (3, 2)
-        speed = 2
-        bcdUSB = 0x0200
-        idVendor = 0x04B4
-        idProduct = 0x8613
-
-        def __getattr__(self, name):
-            raise AttributeError(name)
-
-    described = describe_usb_device(_Dev())
+    described = describe_usb_device(device)
 
     for field in ('bus=1', 'address=7', 'port_numbers=(3, 2)', 'speed=2'):
         assert field in described, (
@@ -137,3 +137,4 @@ def test_fx2_device_description_places_the_device_on_its_controller():
     assert 'bcdUSB=0x0200' in described and 'idVendor=0x04B4' in described, (
         f'IDs and BCD fields must render in hex to stay readable; got: {described}'
     )
+    assert 'bDeviceClass' not in described, described

@@ -6,9 +6,11 @@ libraries' exception classes, so those classes must be real: a blanket
 MagicMock attribute in an ``except`` clause or an ``isinstance`` raises
 ``TypeError``. The classes here mirror the libraries' hierarchies (checked
 against pyusb 1.3.1 and libusb1 3.4.0): pyusb's timeout is a subclass of its
-``USBError``, an ``OSError``; python-libusb1's timeout and its two removal
-errors are siblings under its ``USBError``. Everything else stays a
-MagicMock, so untouched call sites behave as they did under the blanket mock.
+``USBError``, an ``OSError``, and its missing backend a ``ValueError``;
+python-libusb1's timeout, its two removal errors and its not-supported are
+siblings under its ``USBError``. ``Device`` is pyusb's device as pyusb makes
+it, every descriptor field set. Everything else stays a MagicMock, so
+untouched call sites behave as they did under the blanket mock.
 
 ``usb.core`` is the same object as ``usb``'s ``core`` attribute: with the
 module pre-installed in ``sys.modules``, ``import usb.core`` binds ``usb``
@@ -31,6 +33,47 @@ class USBTimeoutError(USBError):
     """pyusb's ``usb.core.USBTimeoutError``."""
 
 
+class NoBackendError(ValueError):
+    """pyusb's ``usb.core.NoBackendError``."""
+
+
+# The fields pyusb 1.3.1's ``usb.core.Device.__init__`` sets from the
+# descriptor its backend read.
+DEVICE_FIELDS = (
+    'bLength',
+    'bDescriptorType',
+    'bcdUSB',
+    'bDeviceClass',
+    'bDeviceSubClass',
+    'bDeviceProtocol',
+    'bMaxPacketSize0',
+    'idVendor',
+    'idProduct',
+    'bcdDevice',
+    'iManufacturer',
+    'iProduct',
+    'iSerialNumber',
+    'bNumConfigurations',
+    'address',
+    'bus',
+    'port_number',
+    'port_numbers',
+    'speed',
+)
+
+
+class Device:
+    """pyusb's ``usb.core.Device`` as it is made: every descriptor field set,
+    None where the backend reported none."""
+
+    def __init__(self, **fields):
+        unknown = set(fields) - set(DEVICE_FIELDS)
+        if unknown:
+            raise TypeError(f'not a pyusb device field: {sorted(unknown)}')
+        for name in DEVICE_FIELDS:
+            setattr(self, name, fields.get(name))
+
+
 class Libusb1Error(Exception):
     """python-libusb1's ``usb1.USBError``."""
 
@@ -47,7 +90,16 @@ class USBErrorNotFound(Libusb1Error):  # noqa: N818 -- mirrors the library's cla
     pass
 
 
-core = StandIn(name='usb.core', USBError=USBError, USBTimeoutError=USBTimeoutError)
+class USBErrorNotSupported(Libusb1Error):  # noqa: N818 -- mirrors the library's class name
+    pass
+
+
+core = StandIn(
+    name='usb.core',
+    USBError=USBError,
+    USBTimeoutError=USBTimeoutError,
+    NoBackendError=NoBackendError,
+)
 util = StandIn(name='usb.util')
 usb = StandIn(name='usb', core=core, util=util)
 usb1 = StandIn(
@@ -56,4 +108,5 @@ usb1 = StandIn(
     USBErrorTimeout=USBErrorTimeout,
     USBErrorNoDevice=USBErrorNoDevice,
     USBErrorNotFound=USBErrorNotFound,
+    USBErrorNotSupported=USBErrorNotSupported,
 )

@@ -39,7 +39,13 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from _lumascope.drivers import fx2driver
-from _lumascope.drivers.exceptions import CameraSetupFailedError, CameraWriteFailedError
+from _lumascope.drivers.exceptions import (
+    BoardPortFailedError,
+    CameraSetupFailedError,
+    CameraStreamStopFailedError,
+    CameraWriteFailedError,
+    _PartAbsentError,
+)
 from _lumascope.drivers.registry import (
     DeclinedDriver,
     DriverRegistry,
@@ -83,6 +89,8 @@ def fake_fx2_conn(monkeypatch):
     fx2driver._FX2Connection.release()
 
     fake = MagicMock(name='_FX2Connection_fake')
+    # Each LED byte is one I2C write, answered with the count written.
+    fake.i2c_write.return_value = 1
     monkeypatch.setattr(
         fx2driver._FX2Connection,
         'get',
@@ -752,6 +760,8 @@ class TestFX2ConnectionSingleton:
             if len(attempts) == 1:
                 raise fx2driver._FX2AbsentError('no Lumascope FX2 device found')
             self._transport = transport
+            self._lock = threading.Lock()
+            self._streaming = False
 
         # a stand-in by design: the connect, which needs an FX2 on the bus.
         with (
@@ -777,13 +787,31 @@ class TestFX2ConnectionSingleton:
         connection.stop_stream.assert_called_once_with()
         connection._teardown.assert_called_once_with()
 
-    def test_a_release_whose_stop_raises_still_closes_the_device(self):
+    def test_a_release_whose_stop_the_camera_refused_still_closes_the_device(self, caplog):
         # a stand-in by design: an open connection, which needs an FX2.
         connection = MagicMock()
-        connection.stop_stream.side_effect = RuntimeError('transfer still out')
+        connection.stop_stream.side_effect = CameraStreamStopFailedError(
+            'The camera stream did not stop: VR_STOP_STREAMING: LIBUSB_ERROR_PIPE'
+        )
         fx2driver._FX2Connection._instance = connection
 
-        fx2driver.release_connection()
+        with caplog.at_level(logging.WARNING):
+            fx2driver.release_connection()
+
+        connection._teardown.assert_called_once_with()
+        assert fx2driver._FX2Connection._instance is None
+        assert any('VR_STOP_STREAMING' in r.getMessage() for r in records_of(caplog, fx2driver))
+
+    def test_a_defect_in_the_release_stop_leaves_as_itself_after_the_close(self):
+        """Our own defect in the stop is not swallowed as the device's, and
+        the device is closed all the same, so no handle stays open."""
+        # a stand-in by design: an open connection, which needs an FX2.
+        connection = MagicMock()
+        connection.stop_stream.side_effect = AttributeError('a defect in the stop')
+        fx2driver._FX2Connection._instance = connection
+
+        with pytest.raises(AttributeError, match='a defect in the stop'):
+            fx2driver.release_connection()
 
         connection._teardown.assert_called_once_with()
         assert fx2driver._FX2Connection._instance is None
@@ -853,9 +881,8 @@ def test_a_simulated_scope_close_leaves_the_process_connection_alone():
 #
 # A vendor write sent while the stream runs goes through the stream's
 # python-libusb1 handle, on every host. A failed write must reach the caller
-# typed, and a successful one must return its count: a None there switches
-# off `_led_write`'s short-write detector, whose `result is not None` guard
-# skips the check.
+# typed, and a successful one must return its count, which `_led_write`
+# compares against the byte it sent.
 
 
 def _conn_streaming(control_write):
@@ -863,11 +890,13 @@ def _conn_streaming(control_write):
 
     Built with __new__ rather than the real constructor so the test needs no
     USB device; only the transport control_transfer_out routes through, plus
-    the lock it takes.
+    the lock it takes. The device stays on the bus, so a failed write is the
+    write's fault, not a removal.
     """
     transport = fx2driver._LibusbTransport()
     # a stand-in by design: the subject is the funnel above the library.
     transport._handle = SimpleNamespace(controlWrite=control_write)  # streaming: control goes here
+    transport.find = lambda pid: object()  # the bus: the device is on it
     conn = object.__new__(fx2driver._FX2Connection)
     conn._lock = threading.Lock()
     conn._transport = transport
@@ -926,45 +955,84 @@ def test_a_vendor_write_the_fx2_does_not_answer_is_no_answer_on_every_path(libra
 
 def test_a_successful_out_transfer_while_streaming_returns_a_count_not_none():
     """`control_transfer_out` is declared `-> int` and its docstring promises
-    bytes written. Returning None is what switched off the detector below."""
+    bytes written, the count the LED write checks."""
     conn = _conn_streaming(lambda *a, **kw: 1)
     result = conn.i2c_write(fx2driver.I2C_LED, [0x01])
     assert result == 1
     assert result is not None
 
 
-def test_the_led_short_write_detector_fires_on_a_zero_byte_write(caplog):
-    """The test that would have failed for the whole life of the defect.
+def _led_writing(wrote):
+    """An FX2 LED controller whose wire answers each byte with ``wrote``; the bytes it was sent."""
+    sent = []
 
-    `_led_write` compares i2c_write's return against the 1 byte it expects,
-    but skips the comparison when the value is None -- which is all a
-    transport that dropped the count would give. With a real count flowing,
-    a zero-byte write is caught.
-    """
+    def i2c_write(addr, data):
+        sent.extend(data)
+        return wrote
+
     led = object.__new__(fx2driver.FX2LEDController)
-    led._fx2 = SimpleNamespace(i2c_write=lambda addr, data: 0)  # wrote nothing
-
-    with caplog.at_level(logging.WARNING):
-        led._led_write(channel=0, brightness=0x10)
-    warned = ' '.join(
-        r.getMessage() for r in records_of(caplog, fx2driver) if r.levelno == logging.WARNING
-    )
-
-    assert 'short write' in warned, f'a 0-of-1-byte write was not reported: {warned!r}'
+    # a stand-in by design: the simulated FX2 cannot yet write a short count
+    # (a simulator gap); the subject is the controller above the wire.
+    led._fx2 = SimpleNamespace(i2c_write=i2c_write)
+    return led, sent
 
 
-def test_the_led_detector_stays_quiet_on_a_good_write(caplog):
-    """The converse -- the detector must not cry wolf on every LED command."""
+def test_an_led_byte_the_wire_writes_short_raises_and_sends_no_more():
+    """A short write is an LED command that did not reach the board: it
+    raises the board's port fault, so the API never records the channel lit,
+    and the bytes after it are not sent."""
+    led, sent = _led_writing(0)
+
+    with pytest.raises(BoardPortFailedError, match=r'preamble byte 0xFF.*wrote 0 of 1') as raised:
+        led.led_on(channel=0, mA=100)
+
+    assert raised.value.reason == 'board_port_failed'
+    assert sent == [0xFF]
+
+
+def test_all_leds_off_sends_every_channel_its_off_after_one_fails():
+    """One write that did not reach the board does not leave the channels
+    after it as they were: every channel is sent its off command, and the
+    first failure is raised after, the later ones carried on it."""
+    sent = []
+
+    def first_preamble_short(addr, data):
+        sent.extend(data)
+        return 0 if len(sent) == 1 else 1
+
     led = object.__new__(fx2driver.FX2LEDController)
-    led._fx2 = SimpleNamespace(i2c_write=lambda addr, data: 1)
+    # a stand-in by design: the simulated FX2 cannot yet write a short count
+    # (a simulator gap); the subject is the controller above the wire.
+    led._fx2 = SimpleNamespace(i2c_write=first_preamble_short)
 
-    with caplog.at_level(logging.WARNING):
-        led._led_write(channel=0, brightness=0x10)
-    warned = ' '.join(
-        r.getMessage() for r in records_of(caplog, fx2driver) if r.levelno == logging.WARNING
-    )
+    with pytest.raises(BoardPortFailedError, match=r'preamble byte 0xFF \(channel 0\)'):
+        led.leds_off()
 
-    assert 'short write' not in warned
+    # Channel 0 stopped at its preamble; 1, 2 and 3 each took their three bytes.
+    assert sent == [0xFF] + [b for ch in (1, 2, 3) for b in (0xFF, fx2driver._CH_TO_I2C[ch], 0)]
+
+
+def test_an_led_command_the_wire_takes_whole_sends_its_three_bytes():
+    """The converse: a full write of each byte raises nothing and sends the
+    preamble, the channel's letter and the brightness."""
+    led, sent = _led_writing(1)
+
+    led.led_off(channel=0)
+
+    assert sent == [0xFF, fx2driver._CH_TO_I2C[0], 0]
+
+
+def test_an_led_channel_the_classic_lacks_is_refused_before_the_wire():
+    """A channel outside the board's four is refused, naming it, and nothing
+    is sent: before, its number went out as the channel byte, lighting
+    whatever the peripheral made of it."""
+    led, sent = _led_writing(1)
+
+    with pytest.raises(_PartAbsentError, match='LED channel 7') as raised:
+        led.led_on(channel=7, mA=100)
+
+    assert raised.value.reason == 'part_absent'
+    assert sent == []
 
 
 # ---------------------------------------------------------------------------
