@@ -200,6 +200,12 @@ class RunEndReason(enum.StrEnum):
         EndingKind.FAILURE,
         'a camera command did not finish, so the run could not take the camera',
     )
+    SAVE_STALLED = (
+        'save_stalled',
+        'Save Stalled',
+        EndingKind.FAILURE,
+        "a still's save to the capture folder did not finish, so the run could not start behind it",
+    )
     CAMERA_READ_FAILED = (
         'camera_read_failed',
         CameraReadFailedError.title,
@@ -299,6 +305,7 @@ START_FAILURE_REASONS: tuple[str, ...] = tuple(
         RunEndReason.CAPTURE_LOCATION_FAILED,
         RunEndReason.RUN_DIR_INIT_FAILED,
         RunEndReason.CAMERA_LANE_STALLED,
+        RunEndReason.SAVE_STALLED,
         RunEndReason.CAMERA_READ_FAILED,
         RunEndReason.CAMERA_DISCONNECTED,
     }

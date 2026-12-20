@@ -123,6 +123,14 @@ _CAMERA_LANE_STALLED = RunEnding(
     'A camera command did not finish, so the run did not start. '
     'Restart LumaViewPro if the camera stays busy.',
 )
+# A run whose file lane would not finish a still's save, the one write it
+# can hold at a run's start.
+_SAVE_STALLED = RunEnding(
+    RunStatus.FAILED_AT_START,
+    'save_stalled',
+    'A save to the capture folder did not finish, so the run did not start. '
+    'Check that the save drive is connected.',
+)
 
 # How often the run loop re-asks whether the camera lane has gone idle
 # before the run takes the camera; a still's grab is tens to hundreds of
@@ -1949,7 +1957,7 @@ class SequencedCaptureRunner:
             notifications.report_outcome(rejected, solicited=False, category='Camera')
 
     def _take_camera(self) -> 'RunEnding | None':
-        """Wait for the camera lane to finish what it holds, then make the camera this run's.
+        """Wait for the camera and file lanes to finish what they hold, then make the camera this run's.
 
         start() puts the lane in protocol mode for the run, and the lane
         refuses what was queued there before behind other work; but a
@@ -1964,23 +1972,31 @@ class SequencedCaptureRunner:
         about to replace, and the restore at the end would hand that stale
         state back.
 
+        The file lane is waited out too: at a run's start the one write it
+        can hold is a still's (``prepare`` refuses while a finished run's
+        files drain), and the run's own writes queued behind a stuck one
+        would count its images lost to a healthy disk.
+
         Runs on the protocol thread, so the wait never holds the caller
         that clicked. Returns None once the camera is taken, or when the
         run is stopping -- a Stop during the wait -- so a stopped run
         never writes the camera or takes a snapshot nothing will restore;
         the loop's own tail ends the stopped run, and cleanup finds no
         snapshot. A ``FAILED_AT_START`` ending when the run cannot begin:
-        the lane's in-flight task is stuck past the threshold that already
-        calls the file lane wedged, or the camera's snapshot cannot be read
+        the camera lane's in-flight task is stuck past the threshold that
+        already calls the file lane wedged (``camera_lane_stalled``), or the
+        file lane's is (``save_stalled``), or the camera's snapshot cannot be read
         (``camera_read_failed``, or ``camera_disconnected`` for a camera
         gone from the bus or a scope disconnected under it), or is not
         answered within its bound (``camera_lane_stalled``).
         """
-        while self.camera_executor.is_busy():
+        while self.camera_executor.is_busy() or self.file_io_executor.is_busy():
             if self._aborted.is_set() or not self._is_run_live():
                 return None
             if self.camera_executor.in_flight_task_stalled(WRITE_STALL_FATAL_S):
                 return _CAMERA_LANE_STALLED
+            if self.file_io_executor.in_flight_task_stalled(WRITE_STALL_FATAL_S):
+                return _SAVE_STALLED
             time.sleep(_CAMERA_LANE_POLL_S)
         if not self._is_run_live():
             return None

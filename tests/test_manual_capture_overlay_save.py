@@ -40,13 +40,14 @@ LAYER = 'Lumi'
 
 
 @pytest.fixture
-def capture_ctx(tmp_path):
+def capture_ctx(tmp_path, file_lane):
     """A scope that answers what a manual capture reads, with no overlay set.
 
     Individual tests switch the overlays on and set the engineering mode. The
     layer carries no LED current, which keeps the dark-frame guard out of the
-    way -- it is not what these tests are about. The camera lane runs the body
-    on the calling thread, as it does for a scope with no executors.
+    way -- it is not what these tests are about. The camera lane runs the
+    camera stage on the calling thread, as it does for a scope with no
+    executors; the files are written on a real FILE lane.
     """
     scope = spec_scope()
     # The objective the frame is taken with, read at capture.
@@ -71,6 +72,7 @@ def capture_ctx(tmp_path):
     scope.imaging.submit_still.side_effect = _run_on_the_calling_thread
     return types.SimpleNamespace(
         scope=scope,
+        file_lane=file_lane,
         tmp_path=tmp_path,
         engineering_mode=False,
         use_bullseye=False,
@@ -78,14 +80,14 @@ def capture_ctx(tmp_path):
     )
 
 
-def _run_on_the_calling_thread(impl, name, *, args=(), waiter, **bound):
-    # Settled before it returns, so the bound never runs out: the caller's
-    # outcome is the waiter's.
+def _run_on_the_calling_thread(impl, name, *, args=(), waiter, ended, **bound):
+    # The camera stage settles its waiter before this returns; the caller's
+    # outcome is the still's end, unbounded here, settled by the FILE lane.
     try:
         waiter.set_result(impl(*args))
     except Exception as exc:
         waiter.set_exception(exc)
-    return waiter
+    return ended
 
 
 def _run_capture(ctx, sum_count=1):
@@ -104,6 +106,8 @@ def _run_capture(ctx, sum_count=1):
         shown_channel=lambda: LAYER,
         engineering_mode=lambda: ctx.engineering_mode,
         channel_colors=release_colors,
+        file_lane=ctx.file_lane,
+        files_still_writing=lambda before: None,
     )
 
     def _saved(scope, array, *, file_root, append, **kwargs):

@@ -1176,29 +1176,33 @@ class ImagingAPI:
         *,
         args: tuple = (),
         waiter: concurrent.futures.Future,
+        ended: concurrent.futures.Future,
         timeout_s: float,
         frames_summed: int,
         sum_delay_s: float,
         write_bound_s: float,
     ) -> concurrent.futures.Future:
-        """Put a still's whole body on the camera lane, bounded as its capture is.
+        """Put a still's camera stage on the camera lane, and bound the still's end as its capture is.
 
-        For a module whose still is one camera-lane task from grab to save
+        For a module whose still is one camera-lane task from the grab to
+        the reads beside it, with its files written after it on another lane
         (``ManualCaptureController``), so no camera write lands between the
-        grab and the record built about it; the body captures through
+        grab and what is read about it; the body captures through
         ``capture_holding_channel_on_lane``. Not part of the L2 surface: a
         client takes a still through ``capture_still``. The task is admitted
         or refused on the calling thread, under the caller's taking, and its
         outcome settles ``waiter``, a Future the caller made and marked
         running.
 
-        The caller is told within the capture's own bound for ``timeout_s``,
-        ``frames_summed`` and ``sum_delay_s`` (as ``capture_still`` bounds it),
-        plus the camera's hold of the shown channel, plus ``write_bound_s``,
-        the body's own work past the capture.
+        ``ended`` is the still's end, a Future the caller made and marked
+        running, settled once its files are written or it has failed. The
+        caller is told it within the capture's own bound for ``timeout_s``,
+        ``frames_summed`` and ``sum_delay_s`` (as ``capture_still`` bounds
+        it), plus the camera's hold of the shown channel, plus
+        ``write_bound_s``, the write's own bound.
 
         Returns:
-            The caller's outcome: ``waiter``'s, or ``LaneCallStillRunningError``
+            The caller's outcome: ``ended``'s, or ``LaneCallStillRunningError``
             once the bound runs out first.
 
         Raises:
@@ -1214,12 +1218,9 @@ class ImagingAPI:
         grab_s = self._capture_wait_s(
             (), timeout_s, frames_summed, sum_delay_s, exposed_after_call=False
         )
-        return self._camera._submit_camera(
-            body,
-            member,
-            args=args,
-            waiter=waiter,
-            bound_s=grab_s + self._camera._CAMERA_WRITE_TIMEOUT_S + write_bound_s,
+        lane = self._camera._submit_camera(body, member, args=args, waiter=waiter)
+        return lane.bounded(
+            ended, member, grab_s + self._camera._CAMERA_WRITE_TIMEOUT_S + write_bound_s
         )
 
     def capture_holding_channel_on_lane(

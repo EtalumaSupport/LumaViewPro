@@ -95,7 +95,7 @@ def _read_channel(path) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _run_manual_capture(tmp_path, scope, *, false_color_active, use_crosshairs):
+def _run_manual_capture(tmp_path, scope, file_lane, *, false_color_active, use_crosshairs):
     """Drive the one manual-capture path with the real save underneath it.
 
     Deliberately does NOT patch save_image: the defect lives in what reaches
@@ -127,6 +127,8 @@ def _run_manual_capture(tmp_path, scope, *, false_color_active, use_crosshairs):
         shown_channel=lambda: LAYER,
         engineering_mode=lambda: False,
         channel_colors=release_colors,
+        file_lane=file_lane,
+        files_still_writing=lambda before: None,
     )
     capture.start_save_still(bullseye=False, crosshairs=use_crosshairs).result(timeout=30)
 
@@ -136,7 +138,7 @@ def _run_manual_capture(tmp_path, scope, *, false_color_active, use_crosshairs):
 @pytest.mark.parametrize('false_color_active', [True, False], ids=['fc_on', 'fc_off'])
 @pytest.mark.parametrize('use_crosshairs', [False, True], ids=['plain', 'crosshairs'])
 def test_manual_capture_stamps_the_acquiring_layer(
-    identity_scope, tmp_path, false_color_active, use_crosshairs
+    identity_scope, tmp_path, file_lane, false_color_active, use_crosshairs
 ):
     """A manual capture records the channel its LED lit, in all four
     combinations of the false-color toggle and the overlay.
@@ -148,6 +150,7 @@ def test_manual_capture_stamps_the_acquiring_layer(
     written = _run_manual_capture(
         tmp_path,
         identity_scope,
+        file_lane,
         false_color_active=false_color_active,
         use_crosshairs=use_crosshairs,
     )
@@ -164,14 +167,14 @@ def test_manual_capture_stamps_the_acquiring_layer(
         assert LAYER in path.name, f'{path.name} lost the layer token'
 
 
-def test_manual_capture_records_the_real_drive_current(identity_scope, tmp_path):
+def test_manual_capture_records_the_real_drive_current(identity_scope, tmp_path, file_lane):
     """Metadata looks up the LED current for the channel it is told. Asking for
     brightfield's current while a fluorescence LED was lit recorded 0 mA on
     every manual capture -- a zero that was never measured."""
     identity_scope.illumination.led_on(channel=LAYER, illumination_ma=100)
 
     written = _run_manual_capture(
-        tmp_path, identity_scope, false_color_active=False, use_crosshairs=False
+        tmp_path, identity_scope, file_lane, false_color_active=False, use_crosshairs=False
     )
 
     illumination = _read_identity(written[0])['plane'].get('Illumination')

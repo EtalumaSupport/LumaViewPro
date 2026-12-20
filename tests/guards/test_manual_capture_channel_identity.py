@@ -49,7 +49,9 @@ def _read_channel_name(path) -> str:
         return description['Channel']['Name'][0]
 
 
-def _run_manual_capture(tmp_path, scope, *, shown_channel, false_color_on, separate_folders):
+def _run_manual_capture(
+    tmp_path, scope, file_lane, *, shown_channel, false_color_on, separate_folders
+):
     """Drive the one manual-capture path with the shown layer the Session hands it.
 
     The save underneath is real: the defect lived in what reached the disk,
@@ -77,6 +79,8 @@ def _run_manual_capture(tmp_path, scope, *, shown_channel, false_color_on, separ
         shown_channel=lambda: shown_channel,
         engineering_mode=lambda: False,
         channel_colors=release_colors,
+        file_lane=file_lane,
+        files_still_writing=lambda before: None,
     )
     reported = capture.start_save_still(bullseye=False, crosshairs=False).result(timeout=30)
 
@@ -88,13 +92,18 @@ def _run_manual_capture(tmp_path, scope, *, shown_channel, false_color_on, separ
 # ---------------------------------------------------------------------------
 
 
-def test_the_shown_lit_channel_names_and_colours_the_still(identity_scope, tmp_path):
+def test_the_shown_lit_channel_names_and_colours_the_still(identity_scope, tmp_path, file_lane):
     """LED2 shown and lit, false colour on: the file is named, labelled and
     rendered as LED2; the toggle only says the frame is rendered in colour."""
     identity_scope.illumination.led_on(channel=LED2, illumination_ma=100)
 
     written, _ = _run_manual_capture(
-        tmp_path, identity_scope, shown_channel=LED2, false_color_on=True, separate_folders=False
+        tmp_path,
+        identity_scope,
+        file_lane,
+        shown_channel=LED2,
+        false_color_on=True,
+        separate_folders=False,
     )
 
     assert len(written) == 1

@@ -4221,7 +4221,7 @@ class RunFailedToStartError(Fault, CaptureError):
     unattended mute, so the person who started it sees it.
 
     Attributes:
-        reason: The ending's machine-readable cause, one of the seven
+        reason: The ending's machine-readable cause, one of the eight
             failures a run that never took a step ends with, each meaning
             what ``RunEndReason`` says; ``'camera_disconnected'`` ends a
             running run too, as ``RunFailedError``.
@@ -4836,7 +4836,11 @@ class HardwareCommandRefusedError(Refusal, Exception):
             Of the commands, only a home is refused
             ``'stage_unpowered_before_motion'``: a move is not checked against
             the stage's power.
-            ``'capture_in_flight'`` -- an earlier still has not finished. ``'home_in_flight'`` -- another home holds the
+            ``'capture_in_flight'`` -- an earlier still has not finished.
+            ``'files_writing_stalled'`` -- a still was asked while a finished
+            run's file writer has stopped, so its files would wait behind
+            the stuck write; ``ProtocolRunRefusedError`` explains it as the
+            same fact, and ``remedy`` is the writer's recovery. ``'home_in_flight'`` -- another home holds the
             scope. ``'home_not_stoppable'`` -- a home drives on a motor
             controller that cannot stop one. ``'scope_disconnected'`` -- the
             scope's lanes are closed, so it takes no command until the
@@ -4868,6 +4872,8 @@ class HardwareCommandRefusedError(Refusal, Exception):
             ``'not_on_this_scope'``: its ``part``, with the axis, channel
             or address that says which where it is one of several; None
             otherwise.
+        remedy: The file writer's recovery, for ``'files_writing_stalled'``;
+            None otherwise.
 
     ``holder``, ``holder_trigger`` and ``missing`` are published.
     """
@@ -4884,6 +4890,7 @@ class HardwareCommandRefusedError(Refusal, Exception):
     causes: ClassVar[dict[str, RefusalCause]] = {
         'scope_held': RefusalCause.STATE,
         'capture_in_flight': RefusalCause.STATE,
+        'files_writing_stalled': RefusalCause.STATE,
         'home_in_flight': RefusalCause.STATE,
         'home_not_stoppable': RefusalCause.STATE,
         'scope_disconnected': RefusalCause.RESTART,
@@ -4909,6 +4916,7 @@ class HardwareCommandRefusedError(Refusal, Exception):
         'activity_ended': 'Microscope Busy',
         'not_the_activity': 'Microscope Busy',
         'capture_in_flight': 'Microscope Busy',
+        'files_writing_stalled': ProtocolRunRefusedError.titles['files_writing_stalled'],
         'scope_held': ProtocolRunRefusedError.titles['scope_held'],
         'home_in_flight': 'Microscope Busy',
         'home_not_stoppable': 'Microscope Busy',
@@ -4934,13 +4942,33 @@ class HardwareCommandRefusedError(Refusal, Exception):
         *,
         missing: 'MissingPart | None' = None,
         holder_trigger: Caller | None = None,
+        message: str | None = None,
+        remedy: Remedy | None = None,
     ):
+        """
+        Args:
+            message: The sentence for ``'files_writing_stalled'``, worded by
+                what judged the drain, which alone knows the run, the stuck
+                write and the images a recovery loses; given for that reason
+                and for no other, with its ``remedy``.
+        """
         if (missing is None) != (reason not in MISSING_PART_REASONS):
             raise TypeError(f'a {reason!r} refusal takes missing= exactly when it names a part')
         if missing is not None and missing.reason != reason:
             raise TypeError(f'{missing} is refused as {missing.reason!r}, not {reason!r}')
+        in_the_drains_words = reason == 'files_writing_stalled'
+        if (message is not None) != in_the_drains_words or (remedy is not None) != (
+            in_the_drains_words
+        ):
+            raise TypeError(
+                f'a {reason!r} command refusal was given the sentence {message!r} and the '
+                f"remedy {remedy!r}: a 'files_writing_stalled' refusal takes the drain's "
+                'words and its recovery, and no other refusal takes either'
+            )
         if missing is not None:
             sentence = missing.sentence
+        elif message is not None:
+            sentence = message
         else:
             sentence = _command_refused_sentence(reason, holder)
         super().__init__(sentence)
@@ -4949,6 +4977,7 @@ class HardwareCommandRefusedError(Refusal, Exception):
         self.holder = _holder(holder)
         self.holder_trigger = holder_trigger
         self.missing = missing
+        self.remedy = remedy
 
 
 # The refusals a stage's own interlock raises: the hardware is in a state

@@ -1187,15 +1187,21 @@ class ScopeSession:
         # A press of STOP, from any client, ends a manual recording, as the
         # run engine's own listener ends the live run.
         scope.motion.add_stop_press_listener(self.manual_recording.stop)
-        # Manual stills: one at a time, on the camera lane, which already
-        # refuses them while a run holds the camera. No activity claim -- a
-        # still must not refuse Record, a run or a reconnect.
+        # Manual stills: one at a time, taken on the camera lane, which
+        # already refuses them while a run holds the camera, and written on
+        # the FILE lane. No activity claim -- a still must not refuse Record,
+        # a run or a reconnect.
         self.manual_capture = ManualCaptureController(
             scope=scope,
             settings_snapshot=lambda: self.settings_snapshot,
             shown_channel=lambda: self._shown_channel,
             engineering_mode=lambda: self.engineering_mode,
             channel_colors=lambda: self.channel_colors,
+            file_lane=self.file_io_executor,
+            # Read as each still is asked for; the engine is built below.
+            files_still_writing=lambda before: self._sequenced_capture_runner.files_still_writing(
+                before
+            ),
             on_saved=self._saved,
         )
 
@@ -1901,9 +1907,9 @@ class ScopeSession:
 
     @staticmethod
     def _still_work(progress: SumProgress | None) -> WorkItem:
-        """The still being taken, with the frames its sum still has to take while it takes them."""
+        """The still being taken or saved, with the frames its sum still has to take while it takes them."""
         if progress is None:
-            return WorkItem(live_work.WorkKind.STILL, 'Capturing a still')
+            return WorkItem(live_work.WorkKind.STILL, 'Capturing or saving a still')
         left = progress.of - progress.kept
         return WorkItem(live_work.WorkKind.STILL, 'Capturing a summed still', left=left or None)
 

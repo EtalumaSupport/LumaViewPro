@@ -33,15 +33,19 @@ from _lumascope.modules.image_utils import ImageStatistics
 from _lumascope.modules.channel_record import ChannelColors
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill, FrameRecord, SumProgress
 from _lumascope.modules.lumascope_api.illumination import lit_other_than
-from _lumascope.modules.recording_frames import frame_fact
+from _lumascope.modules.recording_frames import FrameFact, frame_fact
 from _lumascope.modules.api_surface import Admission, api, api_fields
 from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread
 from _lumascope.modules.protocol_image_writer import WRITE_STALL_FATAL_S
-from _lumascope.modules.sequential_io_executor import refuse_blocking_on_a_lane_worker
+from _lumascope.modules.sequential_io_executor import IOTask, refuse_blocking_on_a_lane_worker
 from _lumascope.modules.run_events import FrameCaptured, RunEvents, deliver_here
 
 if TYPE_CHECKING:
+    from _lumascope.modules.image_mode import ImageCaptureConfig
+    from _lumascope.modules.labware import Labware
     from _lumascope.modules.lumascope_api._lumascope import Lumascope
+    from _lumascope.modules.sequenced_capture_runner import FilesStillWriting
+    from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 
 logger = logging.getLogger('LVP.modules.manual_capture')
 
@@ -113,7 +117,7 @@ class SavedStill:
 
 
 class ManualCaptureController:
-    """One still at a time, captured on the camera lane and saved."""
+    """One still at a time: taken on the camera lane, its files written on the file lane."""
 
     def __init__(
         self,
@@ -123,6 +127,8 @@ class ManualCaptureController:
         shown_channel: Callable[[], str],
         engineering_mode: Callable[[], bool],
         channel_colors: Callable[[], ChannelColors],
+        file_lane: 'SequentialIOExecutor',
+        files_still_writing: Callable[[str], 'FilesStillWriting | None'],
         on_saved: Callable[[pathlib.Path], None],
     ):
         """The controller the session builds, over its scope and its reads.
@@ -139,18 +145,28 @@ class ManualCaptureController:
                 after the controller is built.
             channel_colors: Reads every channel's color, from the Session's one
                 read of it, once per capture, when the capture is asked for.
+            file_lane: The session's one FILE lane, the lane a run writes its
+                files on: a still's files are written there, so the camera
+                takes other writes while they are.
+            files_still_writing: A finished run's files still being written
+                (``SequencedCaptureRunner.files_still_writing``), asked when a
+                still is asked for: a still's write would queue behind a
+                stalled writer's.
             on_saved: Told the folder of each still once its files are on disk,
-                on the camera lane, before the caller is answered.
+                on the file lane, before the caller is answered.
         """
         self._on_saved = on_saved
+        self._file_lane = file_lane
+        self._files_still_writing = files_still_writing
         self._scope = scope
         self._settings_snapshot = settings_snapshot
         self._shown_channel = shown_channel
         self._engineering_mode = engineering_mode
         self._channel_colors = channel_colors
-        # Held from the call until the camera-lane body has finished, so a
-        # caller that stops waiting cannot let a second still overtake a slow
-        # grab. Released on the lane, which a plain Lock allows.
+        # Held from the call until the still's files are written or it has
+        # failed, so a caller that stops waiting cannot let a second still
+        # overtake a slow grab or a slow write. Released on a lane's worker,
+        # which a plain Lock allows.
         self._in_flight = threading.Lock()
         # The sum loop's own count, one record replaced whole, so a reader on
         # another thread never sees one pass's kept beside another's total.
@@ -158,7 +174,7 @@ class ManualCaptureController:
 
     @property
     def in_flight(self) -> bool:
-        """True from a ``start_save_still`` call until its camera-lane body has ended.
+        """True from a ``start_save_still`` call until its files are written or it has failed.
 
         Raises:
             Nothing.
@@ -213,7 +229,7 @@ class ManualCaptureController:
             events: The still sends ``frame_captured`` alone, once its
                 unmarked file is written: the frame as the file got it, a
                 sum when summing, read-only, with its sum count, its depth
-                and the channel it was named for; on the camera lane, which
+                and the channel it was named for; on the file lane, which
                 waits for it, so it must not block. A handler's raise is
                 reported once and fails nothing. None for none.
 
@@ -228,9 +244,14 @@ class ManualCaptureController:
 
         Raises:
             HardwareCommandRefusedError: The call raises
-                ``'capture_in_flight'``, an earlier still has not finished;
-                ``'scope_held'``, a run, a diagnostic or a home holds the
-                scope; ``'scope_disconnected'``, the session has shut down.
+                ``'capture_in_flight'``, an earlier still has not finished
+                (its files are still being written);
+                ``'files_writing_stalled'``, a finished run's file writer has
+                stopped, so the still's files would wait behind it: nothing
+                is captured, and the refusal carries the writer's recovery as
+                its ``remedy``; ``'scope_held'``, a run, a diagnostic or a
+                home holds the scope; ``'scope_disconnected'``, the session
+                has shut down.
                 The operation raises ``'not_connected'``, the camera is
                 absent or was removed during the still;
                 ``'camera_not_streaming'``, its feed is stopped;
@@ -252,8 +273,9 @@ class ManualCaptureController:
                 Also ``'slot_unknown'`` when a turret change begins as the
                 frame is taken: the frame is not saved.
             PathRefusedError: ``'capture_location_unusable'``, the
-                live folder cannot take the still; the operation raises it,
-                never the call.
+                live folder cannot take the still, found once the frame is
+                taken, so the camera never waits on the drive; nothing is
+                written; the operation raises it, never the call.
             CaptureFailedError: no frame passed, with the capture's own
                 reason (``ScopeSession.capture_still``): ``'no_frame'``,
                 ``'deadline_expired'``, ``'no_fresh_frame'``,
@@ -269,7 +291,8 @@ class ManualCaptureController:
                 still may yet be taken and saved, its file logged when it is,
                 and a second still is refused until then (the
                 ``HardwareCommandRefusedError`` above); the operation raises
-                it, never the call.
+                it, never the call. The camera takes other writes while the
+                still's files are written.
             FrameDepthError: ``'frame_depth_exceeded'``, the frame holds a value
                 above the significant bits it states, so it cannot be
                 scaled; a fault in what wrote it; the operation raises it.
@@ -277,6 +300,7 @@ class ManualCaptureController:
         if not self._in_flight.acquire(blocking=False):
             raise HardwareCommandRefusedError('capture_in_flight', _MEMBER)
         try:
+            self._refuse_behind_a_stalled_writer()
             request = _StillRequest(
                 scope=self._scope,
                 settings=self._settings_snapshot(),
@@ -286,14 +310,22 @@ class ManualCaptureController:
                 channel_colors=self._channel_colors(),
                 events=events if events is not None else RunEvents(),
             )
-            waiter: concurrent.futures.Future = concurrent.futures.Future()
-            # Marked running before the lane holds it, so only the lane
-            # settles it and nothing releases the guard a second time
-            # beside the lane. The guard is let go when the lane settles it,
-            # before the caller is told, and never when the bound runs out:
-            # a still past its bound may still run.
-            waiter.set_running_or_notify_cancel()
-            waiter.add_done_callback(lambda _: self._release_if_unrun(request))
+            # The still's end: settled by the file lane once its files are
+            # written, or with the camera stage's outcome when that stage
+            # ends without handing the write over (refused while queued,
+            # left unrun, raised). Marked running, so only those settle it.
+            # The guard is let go when it settles, before the caller is
+            # told, and never when the bound runs out: a still past its
+            # bound may still be written.
+            ended: concurrent.futures.Future = concurrent.futures.Future()
+            ended.set_running_or_notify_cancel()
+            ended.add_done_callback(lambda _: self._in_flight.release())
+            # The camera stage's own waiter. The camera lane never lets go of
+            # a task it is running, so this settles only once the stage has
+            # really ended, or when it never ran.
+            taken: concurrent.futures.Future = concurrent.futures.Future()
+            taken.set_running_or_notify_cancel()
+            taken.add_done_callback(lambda stage: _end_unless_handed_over(stage, ended))
             # Submitted on the caller's thread, under the caller's taking: a
             # diagnostic holding the scope takes a still under its own, and
             # a run that takes the scope after this returns finds the still
@@ -306,10 +338,11 @@ class ManualCaptureController:
                 channel
             ]
             told = request.scope.imaging.submit_still(
-                self._still_body,
+                self._camera_stage,
                 _MEMBER,
-                args=(request,),
-                waiter=waiter,
+                args=(request, ended),
+                waiter=taken,
+                ended=ended,
                 timeout_s=_CAPTURE_RETRY_BUDGET_S,
                 frames_summed=channel_config['frames_summed'],
                 sum_delay_s=channel_config['exposure_ms'] / 1000,
@@ -348,7 +381,8 @@ class ManualCaptureController:
                 behind. ``start_save_still`` is the form either uses. Nothing
                 was started.
             HardwareCommandRefusedError: as ``start_save_still``:
-                ``'capture_in_flight'``, ``'not_connected'``,
+                ``'capture_in_flight'``, ``'files_writing_stalled'``,
+                ``'not_connected'``,
                 ``'camera_not_streaming'``, ``'other_led_lit'``,
                 ``'scope_held'`` or ``'scope_disconnected'``.
             ObjectiveUnknownError: as ``start_save_still``: ``'slot_unknown'``,
@@ -371,28 +405,52 @@ class ManualCaptureController:
             bullseye=bullseye, crosshairs=crosshairs, events=events
         ).result()
 
-    def _release_if_unrun(self, request: '_StillRequest') -> None:
-        # Refused while queued or dropped before the lane ran the body, so
-        # the body's own release never happens.
-        if not request.body_started.is_set():
-            self._in_flight.release()
+    def _refuse_behind_a_stalled_writer(self) -> None:
+        """Refuse a still whose files would wait behind a finished run's stalled writer.
 
-    def _still_body(self, request: '_StillRequest') -> tuple[SavedStill, ...]:
-        """The whole still on the camera worker: grab, record and write.
+        The still's files are written on the lane the run's are, and a
+        stalled writer does not finish on its own: the still would be taken
+        and then held with Capture locked until someone recovered the writer.
+        A writer that is only draining is no refusal: the still's files wait
+        behind at most the run's write backlog.
+
+        Raises:
+            HardwareCommandRefusedError: ``'files_writing_stalled'``, with
+                the drain's words and the writer's recovery.
+        """
+        writing = self._files_still_writing('taking a still')
+        if writing is not None and writing.reason == 'files_writing_stalled':
+            raise HardwareCommandRefusedError(
+                'files_writing_stalled',
+                _MEMBER,
+                holder_trigger=writing.holder_trigger,
+                message=writing.message,
+                remedy=writing.remedy,
+            )
+
+    def _camera_stage(self, request: '_StillRequest', ended: concurrent.futures.Future) -> None:
+        """The still on the camera worker: the grab and what is read beside it, then its write handed on.
 
         One lane task, so no camera write can land between the grab and the
-        record the save builds about it. The save reads the camera and LED
-        when it builds that record; writing off the lane needs a record that
-        travels with the frame, which the save does not yet take.
+        reads beside it. What the files say travels in ``_TakenStill``: the
+        frame and its record, read-only, and the reads beside the grab, so
+        the write needs nothing more from the camera. Its last act puts the
+        write on the file lane, whose outcome settles ``ended``; the camera
+        is free for other writes from then on.
         """
-        request.body_started.set()
         try:
-            saved = self._capture_and_save(request)
-            self._on_saved(saved[0].file.parent)
-            return saved
+            taken = self._take(request)
         finally:
             self._sum_progress = None
-            self._in_flight.release()
+        self._file_lane.submit(
+            IOTask(action=self._write_stage, args=(taken,)), _MEMBER, waiter=ended
+        )
+
+    def _write_stage(self, still: '_TakenStill') -> tuple[SavedStill, ...]:
+        """The still's files on the file worker, then the folder told."""
+        saved = self._write(still)
+        self._on_saved(saved[0].file.parent)
+        return saved
 
     def _grab_named(self, scope, capture_config) -> tuple[str, CapturedStill]:
         """The still and the channel it was taken under.
@@ -457,20 +515,11 @@ class ManualCaptureController:
             )
             channel = shown
 
-    def _capture_and_save(self, request: '_StillRequest') -> tuple[SavedStill, ...]:
+    def _take(self, request: '_StillRequest') -> '_TakenStill':
+        """The grab and every read beside it, on the camera worker; nothing touches the disk."""
         scope = request.scope
         settings = request.settings
         capture_config = config_helpers.get_image_capture_config_from_settings(settings)
-
-        # The live folder is asked of the location owner before anything is
-        # captured, and only the levels inside it are created here.
-        try:
-            manual_folder = path_utils.require_capture_location(settings['live_folder']) / 'Manual'
-        except path_utils.CaptureLocationError as exc:
-            raise PathRefusedError(
-                'capture_location_unusable', str(settings['live_folder']), str(exc)
-            ) from exc
-        _make_folder(settings, manual_folder)
 
         # An objective unknown now refuses the still before anything is
         # captured; which objective the file states is read after the grab.
@@ -487,11 +536,6 @@ class ManualCaptureController:
         # the drawer's toggle and a client's settings write leave it; a
         # channel that offers no False Color (transmitted light) carries none.
         false_color_on = 'false_color' in settings[channel] and settings[channel]['false_color']
-        array = still.image
-        save_folder = manual_folder
-        if settings['separate_folder_per_channel']:
-            save_folder = manual_folder / channel
-            _make_folder(settings, save_folder)
 
         # The instrument's account of this frame, handed back with it.
         frame_record = still.record
@@ -509,9 +553,6 @@ class ManualCaptureController:
                 'illumination on -- and was saved.'
             )
         labware = scope.runtime_state.get_labware()
-        # The frame's own depth (8 for uint8, a sum's the bits it can reach,
-        # else the per-frame delivery stamp), from its record.
-        significant_bits = still.significant_bits
         # Where the stage was, read beside the grab with the reader a
         # recording uses for every frame: an axis without its reference
         # answers no position, and the file then states none for it.
@@ -542,18 +583,67 @@ class ManualCaptureController:
                 turret_position=turret.slot if turret is not None else None,
             )
         )
+        return _TakenStill(
+            request=request,
+            capture_config=capture_config,
+            channel=channel,
+            still=still,
+            false_color_on=false_color_on,
+            objective_id=objective_id,
+            labware=labware,
+            fact=fact,
+            well_label=well_label,
+            append=append,
+        )
+
+    def _write(self, taken: '_TakenStill') -> tuple[SavedStill, ...]:
+        """The still's files from what was taken, on the file worker.
+
+        The live folder is asked of the location owner here, not before the
+        grab, so a drive that stops answering holds only the still's own
+        answer, never the camera; only the levels inside it are created.
+
+        Raises:
+            PathRefusedError: ``'capture_location_unusable'``.
+            ImageSaveError: ``'image_save_failed'``.
+            FrameDepthError: ``'frame_depth_exceeded'``.
+        """
+        request = taken.request
+        scope = request.scope
+        settings = request.settings
+        capture_config = taken.capture_config
+        channel = taken.channel
+        frame_record = taken.still.record
+        array = taken.still.image
+        # The frame's own depth (8 for uint8, a sum's the bits it can reach,
+        # else the per-frame delivery stamp), from its record.
+        significant_bits = taken.still.significant_bits
+        fact = taken.fact
+        objective_id = taken.objective_id
+        well_label = taken.well_label
+        try:
+            manual_folder = path_utils.require_capture_location(settings['live_folder']) / 'Manual'
+        except path_utils.CaptureLocationError as exc:
+            raise PathRefusedError(
+                'capture_location_unusable', str(settings['live_folder']), str(exc)
+            ) from exc
+        _make_folder(settings, manual_folder)
+        save_folder = manual_folder
+        if settings['separate_folder_per_channel']:
+            save_folder = manual_folder / channel
+            _make_folder(settings, save_folder)
 
         raw_path = save_image(
             scope,
             array,
             save_folder=save_folder,
             file_root='live_',
-            append=append,
+            append=taken.append,
             tail_id_mode='increment',
             significant_bits=significant_bits,
             white_bits=frame_record.frame_significant_bits,
             channel=channel,
-            false_color_on=false_color_on,
+            false_color_on=taken.false_color_on,
             channel_colors=request.channel_colors,
             output_format=capture_config.output_format_live,
             jpeg_quality=capture_config.jpg_quality,
@@ -563,7 +653,7 @@ class ManualCaptureController:
             stage_z_um=fact.z_um,
             objective_id=objective_id,
             frame_record=frame_record,
-            labware=labware,
+            labware=taken.labware,
             well_label=well_label,
             # A manual still is taken where the stage stands; no autofocus
             # chose its focus.
@@ -624,7 +714,7 @@ class ManualCaptureController:
                 # Already the 8-bit rendering, shown as it is.
                 white_bits=None,
                 channel=channel,
-                false_color_on=false_color_on,
+                false_color_on=taken.false_color_on,
                 channel_colors=request.channel_colors,
                 output_format=capture_config.output_format_live,
                 jpeg_quality=capture_config.jpg_quality,
@@ -634,7 +724,7 @@ class ManualCaptureController:
                 stage_z_um=fact.z_um,
                 objective_id=objective_id,
                 frame_record=frame_record,
-                labware=labware,
+                labware=taken.labware,
                 well_label=well_label,
                 fallback_focus=None,
             )
@@ -687,6 +777,40 @@ class _StillRequest:
     engineering_mode: bool
     channel_colors: ChannelColors
     events: RunEvents
-    # Set as the lane body's first act: after it, the body owns releasing
-    # the in-flight guard.
-    body_started: threading.Event = dataclasses.field(default_factory=threading.Event)
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class _TakenStill:
+    """What the camera stage hands the write: the frame and every read beside its grab.
+
+    The frame and its record are the capture's own read-only copy, and how
+    the files are written is the request's settings, taken when the still
+    was asked for: a setting changed while the files are written changes
+    nothing in them.
+    """
+
+    request: _StillRequest
+    capture_config: 'ImageCaptureConfig'
+    channel: str
+    still: CapturedStill
+    false_color_on: bool
+    objective_id: str
+    labware: 'Labware'
+    fact: FrameFact
+    well_label: str | None
+    # The name's parts after ``live_``: the well, the channel, the slot.
+    append: str
+
+
+def _end_unless_handed_over(
+    camera_stage: concurrent.futures.Future, ended: concurrent.futures.Future
+) -> None:
+    """Settle the still's end with the camera stage's failure, which never handed the write on.
+
+    A stage that returns has put the write on the file lane, whose outcome
+    settles ``ended``; one that raised, was refused while queued or was left
+    unrun put nothing there.
+    """
+    failure = camera_stage.exception()
+    if failure is not None:
+        ended.set_exception(failure)

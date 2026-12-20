@@ -91,7 +91,9 @@ class TestTheLocationOwnerAnswers:
         assert refused.value.reason == 'capture_location_unusable'
 
 
-def test_a_manual_still_into_a_missing_folder_is_refused_before_the_grab(capture_ctx):
+def test_a_manual_still_into_a_missing_folder_is_refused_and_writes_nothing(capture_ctx):
+    """The folder is asked once the frame is taken, on the file lane, so a
+    drive that stops answering never holds the camera; nothing is written."""
     from _lumascope.modules.manual_capture import ManualCaptureController
     from tests.settings_fixtures import complete_settings
 
@@ -107,6 +109,8 @@ def test_a_manual_still_into_a_missing_folder_is_refused_before_the_grab(capture
         shown_channel=lambda: LAYER,
         engineering_mode=lambda: False,
         channel_colors=release_colors,
+        file_lane=capture_ctx.file_lane,
+        files_still_writing=lambda before: None,
     )
 
     future = capture.start_save_still(bullseye=False, crosshairs=False)
@@ -116,7 +120,8 @@ def test_a_manual_still_into_a_missing_folder_is_refused_before_the_grab(capture
     assert refused.value.reason == 'capture_location_unusable'
     assert str(gone) in str(refused.value)
     assert not gone.exists()
-    capture_ctx.scope.imaging.capture_holding_channel_on_lane.assert_not_called()
+    capture_ctx.scope.imaging.capture_holding_channel_on_lane.assert_called_once()
+    assert not capture.in_flight, 'a still refused at its write kept the guard'
 
 
 def test_a_recording_into_a_missing_folder_is_refused_before_the_disk_probe(

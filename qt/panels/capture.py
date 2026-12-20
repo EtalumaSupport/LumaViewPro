@@ -328,7 +328,7 @@ class CapturePanel(Panel):
     # ---- held frames ----
 
     def _hold_still(self, frame: FrameCaptured) -> None:
-        """The still's ``frame_captured``, on the camera lane: hold it for the user's time.
+        """The still's ``frame_captured``, on the file lane: hold it for the user's time.
 
         A sum is shown against one frame's white, as its file renders it, so
         the depth handed on is the frame's, not the sum's.

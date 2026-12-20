@@ -199,7 +199,7 @@ always ends with a `RunOutcome` -- it does not raise -- whose `status` is one of
 `completed`, `incomplete`, `aborted`, `failed` or `failed_at_start`, with a
 `reason` and the words a person reads. Every `reason` is a
 [`RunEndReason`](../api-reference.md#RunEndReason); a `failed_at_start` run's is
-one of seven: [`start_failed`](../api-reference.md#reason-start_failed), [`dispatch_refused`](../api-reference.md#reason-dispatch_refused), [`capture_location_failed`](../api-reference.md#reason-capture_location_failed), [`run_dir_init_failed`](../api-reference.md#reason-run_dir_init_failed), [`camera_lane_stalled`](../api-reference.md#reason-camera_lane_stalled), [`camera_read_failed`](../api-reference.md#reason-camera_read_failed), [`camera_disconnected`](../api-reference.md#reason-camera_disconnected). The run's own `stop()` ends
+one of eight: [`start_failed`](../api-reference.md#reason-start_failed), [`dispatch_refused`](../api-reference.md#reason-dispatch_refused), [`capture_location_failed`](../api-reference.md#reason-capture_location_failed), [`run_dir_init_failed`](../api-reference.md#reason-run_dir_init_failed), [`camera_lane_stalled`](../api-reference.md#reason-camera_lane_stalled), [`save_stalled`](../api-reference.md#reason-save_stalled), [`camera_read_failed`](../api-reference.md#reason-camera_read_failed), [`camera_disconnected`](../api-reference.md#reason-camera_disconnected). The run's own `stop()` ends
 it `aborted`, `'stopped'`. A STOP ends it as [Stopping](motion.md#stopping) says.
 
 ### A run's files

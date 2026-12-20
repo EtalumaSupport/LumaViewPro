@@ -9,9 +9,10 @@ the session's settings and its shown channel; the caller names only its
 false-colour state and the overlays it wants.
 
 Run against the simulator with the lanes the factory builds and starts, so
-the capture goes through the real camera lane -- started once: a second
-start puts a second worker on a lane, and a still would no longer be
-serialized against the camera writes these tests queue beside it.
+the capture goes through the real camera lane and its files through the real
+file lane -- each started once: a second start puts a second worker on a
+lane, and a still would no longer be serialized against the camera writes
+these tests queue beside it.
 """
 
 import concurrent.futures
@@ -28,6 +29,7 @@ import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules.exceptions import (
     BlockingCallRefusedError,
     CaptureFailedError,
+    FileWriterStalledError,
     HardwareCommandRefusedError,
     LaneCallStillRunningError,
 )
@@ -39,6 +41,7 @@ from _lumascope.modules.sequential_io_executor import IOTask
 from tests.scope_fakes import home_sim_scope
 from tests.test_composite_run_e2e import headless_settings
 from tests.protocol_drives import run_identity
+from tests.test_run_refusal_contract import _a_closed_batch_still_writing
 from tests.stock_channels import LED0, LED2
 
 RESULT_TIMEOUT_S = 30.0
@@ -104,13 +107,13 @@ def _files(session, **kwargs):
 
 
 class _LaneBlocker:
-    """Holds the camera lane with a task of its own until released."""
+    """Holds a lane (the camera's, or the file lane a still's files are written on) with a task of its own until released."""
 
-    def __init__(self, session):
+    def __init__(self, lane):
         self._release = threading.Event()
         self._running = threading.Event()
-        session.camera_executor.put(IOTask(action=self._hold))
-        assert self._running.wait(5.0), 'the blocker never reached the camera lane'
+        lane.put(IOTask(action=self._hold))
+        assert self._running.wait(5.0), f'the blocker never reached {lane.executor_name}'
 
     def _hold(self):
         self._running.set()
@@ -413,7 +416,7 @@ class TestRefusalsAndFailures:
         on the lane does nothing, and the still is written (Eric 2026-10-13:
         refusing it "seems rude")."""
         session, _ = still_session
-        blocker = _LaneBlocker(session)
+        blocker = _LaneBlocker(session.camera_executor)
         try:
             still = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             assert still.stop() is None
@@ -424,7 +427,7 @@ class TestRefusalsAndFailures:
 
     def test_a_second_still_while_one_is_in_flight_is_refused(self, still_session):
         session, _ = still_session
-        blocker = _LaneBlocker(session)
+        blocker = _LaneBlocker(session.camera_executor)
         try:
             first = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             with pytest.raises(HardwareCommandRefusedError) as refused:
@@ -443,13 +446,13 @@ class TestRefusalsAndFailures:
         with _open_session(settings) as session:
             _show_summing(session, 3, exposure_ms=400.0)
             body_running = threading.Event()
-            original = session.manual_capture._capture_and_save
+            original = session.manual_capture._take
 
             def observed(request):
                 body_running.set()
                 return original(request)
 
-            session.manual_capture._capture_and_save = observed
+            session.manual_capture._take = observed
             first = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             assert body_running.wait(5.0), 'the still never started on the lane'
             with pytest.raises(concurrent.futures.TimeoutError):
@@ -481,7 +484,7 @@ class TestRefusalsAndFailures:
         queued is refused saying so, not left with its caller and the guard
         waiting."""
         session, _ = still_session
-        blocker = _LaneBlocker(session)
+        blocker = _LaneBlocker(session.camera_executor)
         try:
             future = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             _wait_until_queued(session, 1)
@@ -557,11 +560,16 @@ class TestTheWaitingForm:
 
 
 def _after_the_lanes_queue(session):
-    """Return once the camera lane has run everything queued before this call:
-    the lane is serial, so a marker put now runs after them."""
-    done = threading.Event()
-    session.camera_executor.put(IOTask(action=done.set))
-    assert done.wait(RESULT_TIMEOUT_S), 'the camera lane never reached the marker'
+    """Return once the camera lane, then the file lane, has run everything queued before this call.
+
+    Each lane is serial, so a marker put now runs after what it holds; the
+    camera stage puts the still's write on the file lane before it ends, so
+    the file lane's marker, put after the camera lane's ran, runs after it.
+    """
+    for lane in (session.camera_executor, session.file_io_executor):
+        done = threading.Event()
+        lane.put(IOTask(action=done.set))
+        assert done.wait(RESULT_TIMEOUT_S), f'{lane.executor_name} never reached the marker'
 
 
 class TestAStillIsWaitedForWithinItsBound:
@@ -571,22 +579,24 @@ class TestAStillIsWaitedForWithinItsBound:
     @pytest.fixture
     def short_bound(self, monkeypatch):
         # a stand-in by design: the bound's size is not what these tests pin,
-        # only what the caller is told when it runs out. The lane submit is
-        # called through, with the bound the still asked for cut short.
-        from _lumascope.modules.lumascope_api.camera import CameraAPI
+        # only what the caller is told when it runs out. The still's bound is
+        # called through, cut short; every other bounded call keeps its own.
+        from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 
-        submit = CameraAPI._submit_camera
+        bounded = SequentialIOExecutor.bounded
 
-        def cut_short(self, impl, name, args=(), *, waiter, bound_s):
-            return submit(self, impl, name, args, waiter=waiter, bound_s=0.2)
+        def cut_short(self, waiter, member, bound_s):
+            if member == 'manual_capture.start_save_still':
+                bound_s = 0.2
+            return bounded(self, waiter, member, bound_s)
 
-        monkeypatch.setattr(CameraAPI, '_submit_camera', cut_short)
+        monkeypatch.setattr(SequentialIOExecutor, 'bounded', cut_short)
 
     def test_a_still_past_its_bound_is_told_still_running_and_is_saved_after(
         self, still_session, short_bound
     ):
         session, tmp_path = still_session
-        blocker = _LaneBlocker(session)
+        blocker = _LaneBlocker(session.camera_executor)
         try:
             operation = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             with pytest.raises(LaneCallStillRunningError) as overran:
@@ -602,11 +612,33 @@ class TestAStillIsWaitedForWithinItsBound:
         assert not session.manual_capture.in_flight
         assert len(list((tmp_path / 'Manual').glob('*.tiff'))) == 1
 
+    def test_a_still_whose_write_runs_past_its_bound_is_told_still_running_and_is_saved_after(
+        self, still_session, short_bound
+    ):
+        session, tmp_path = still_session
+        files = _LaneBlocker(session.file_io_executor)
+        try:
+            operation = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
+            with pytest.raises(LaneCallStillRunningError) as overran:
+                operation.result(timeout=RESULT_TIMEOUT_S)
+            assert overran.value.reason == 'call_overran'
+            # Capture stays refused until the write really ends, never only
+            # until the bound.
+            with pytest.raises(HardwareCommandRefusedError) as refused:
+                session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
+            assert refused.value.reason == 'capture_in_flight'
+        finally:
+            files.release()
+        _after_the_lanes_queue(session)
+
+        assert not session.manual_capture.in_flight
+        assert len(list((tmp_path / 'Manual').glob('*.tiff'))) == 1
+
     def test_a_still_past_its_bound_then_refused_unrun_frees_the_guard(
         self, still_session, short_bound
     ):
         session, _ = still_session
-        blocker = _LaneBlocker(session)
+        blocker = _LaneBlocker(session.camera_executor)
         try:
             operation = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             with pytest.raises(LaneCallStillRunningError):
@@ -624,7 +656,7 @@ class TestTheRecordIsTheCapturesMoment:
     def test_a_gain_write_queued_during_the_still_does_not_reach_its_record(self, still_session):
         session, _ = still_session
         session.scope.camera.set_gain_db(1.0)
-        blocker = _LaneBlocker(session)
+        blocker = _LaneBlocker(session.camera_executor)
         try:
             future = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             # The still is queued behind the blocker before the write is sent.
@@ -638,6 +670,115 @@ class TestTheRecordIsTheCapturesMoment:
         writer.join(RESULT_TIMEOUT_S)
 
         assert read_file_record(path)['gain_db'] == pytest.approx(1.0)
+
+
+class TestTheCameraIsFreeWhileAStillIsWritten:
+    """A still's files are written on the file lane, after its frame is taken
+    on the camera lane: a camera write waits for the frame, never for the
+    files. The file lane is held, as a slow save drive holds it, by a task of
+    its own ahead of the still's write."""
+
+    def test_a_gain_write_is_answered_before_the_stills_files_are_written(self, still_session):
+        session, _ = still_session
+        files = _LaneBlocker(session.file_io_executor)
+        try:
+            still = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
+            # Queued behind the still's frame on the camera lane, answered
+            # once the frame is taken.
+            session.scope.camera.set_gain_db(5.0)
+            assert not still.done(), "the gain write waited for the still's files"
+            assert session.manual_capture.in_flight
+        finally:
+            files.release()
+        (saved,) = still.result(timeout=RESULT_TIMEOUT_S)
+        assert saved.file.is_file()
+
+    def test_settings_changed_while_the_files_are_written_change_nothing_in_them(
+        self, still_session
+    ):
+        session, _ = still_session
+        camera = session.scope.camera
+        camera.set_gain_db(1.0)
+        exposure_ms = camera.read_exposure_ms()
+        sent = []
+        files = _LaneBlocker(session.file_io_executor)
+        try:
+            still = session.manual_capture.start_save_still(
+                bullseye=False,
+                crosshairs=False,
+                events=RunEvents(frame_captured=lambda frame: sent.append(frame.image)),
+            )
+            # Each answered while the still's files wait on the held lane.
+            camera.set_gain_db(20.0)
+            camera.set_exposure_ms(exposure_ms * 2)
+            session.show_channel(LED0)
+            assert not still.done()
+        finally:
+            files.release()
+        (saved,) = still.result(timeout=RESULT_TIMEOUT_S)
+
+        record = read_file_record(saved.file)
+        assert (record['channel'], record['gain_db'], record['exposure_ms']) == (
+            'BF',
+            pytest.approx(1.0),
+            pytest.approx(exposure_ms),
+        )
+        assert np.array_equal(read_tiff_with_legacy_collapse(str(saved.file)), sent[0])
+
+    def test_a_second_still_while_the_first_is_written_is_refused_then_taken(self, still_session):
+        session, _ = still_session
+        files = _LaneBlocker(session.file_io_executor)
+        try:
+            first = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
+            # Answered once the first still's frame is taken: only its files
+            # are left.
+            session.scope.camera.set_gain_db(1.0)
+            with pytest.raises(HardwareCommandRefusedError) as refused:
+                session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
+            assert refused.value.reason == 'capture_in_flight'
+        finally:
+            files.release()
+        first.result(timeout=RESULT_TIMEOUT_S)
+
+        assert _files(session, bullseye=False, crosshairs=False)[0].is_file()
+
+    def test_the_frame_is_sent_on_the_file_lane_once_its_file_is_on_disk(self, still_session):
+        session, tmp_path = still_session
+        seen = []
+
+        def sent(_frame):
+            seen.append(
+                (
+                    threading.current_thread().name,
+                    len(list((tmp_path / 'Manual').glob('*.tiff'))),
+                )
+            )
+
+        _capture(session, bullseye=False, crosshairs=False, events=RunEvents(frame_captured=sent))
+
+        assert seen == [(session.file_io_executor.executor_name, 1)]
+
+    def test_a_still_behind_a_finished_runs_stalled_writer_is_refused_at_the_call(
+        self, still_session
+    ):
+        session, tmp_path = still_session
+        # A stand-in by design: a closed batch whose write never runs is the
+        # simulator's only drain that stays open, as the build's and the
+        # run's own refusal tests hold it.
+        runner = session._sequenced_capture_runner
+        stalled = _a_closed_batch_still_writing(stuck_write=('frame_0001.tiff', 45.0))
+        held, runner._write_batch = runner._write_batch, stalled
+        try:
+            with pytest.raises(HardwareCommandRefusedError) as refused:
+                session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
+        finally:
+            runner._write_batch = held
+
+        assert refused.value.reason == 'files_writing_stalled'
+        assert refused.value.remedy == FileWriterStalledError.recovery(1)
+        assert 'Recover the file writer before taking a still' in str(refused.value)
+        assert not session.manual_capture.in_flight
+        assert not (tmp_path / 'Manual').exists()
 
 
 class TestTheStillIsMadeAfterThePendingWrites:

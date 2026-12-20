@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""A run takes the camera only once the camera lane has finished what it holds.
+"""A run takes the camera only once the camera lane, and the file lane a still's files are written on, have finished what they hold.
 
 A run closes the camera lane to new work and then drives the camera from its
 own thread. What the lane already held -- a still mid-grab, a gain write, a
@@ -8,7 +8,9 @@ the run touched the camera anyway: two threads in the driver at once, and
 the run's first LED landing under a still's grab, which frame validity
 turned into a failed still after its budget. Now the run loop's first act
 waits for the lane to go idle, and only then snapshots the camera and
-writes to it.
+writes to it. A still's files are written on the file lane after its frame
+is taken, so the run waits for them too: its own writes queued behind a
+stuck save would count its images lost to a healthy disk.
 
 The tests here drive the real engine on simulated hardware. The lane is
 held two ways: by a real still with a long exposure, and by a task that
@@ -47,13 +49,13 @@ def lane_session(tmp_path):
 
 
 class _LaneHold:
-    """Hold the camera lane with a task of its own until released."""
+    """Hold a lane (the camera's, or the file lane a still's files are written on) with a task of its own until released."""
 
-    def __init__(self, session):
+    def __init__(self, lane):
         self._release = threading.Event()
         self._running = threading.Event()
-        session.camera_executor.put(IOTask(action=self._hold))
-        assert self._running.wait(5.0), 'the hold never reached the camera lane'
+        lane.put(IOTask(action=self._hold))
+        assert self._running.wait(5.0), f'the hold never reached {lane.executor_name}'
 
     def _hold(self):
         self._running.set()
@@ -153,7 +155,7 @@ class TestAStillQueuedBehindCameraWork:
         ``ManualCaptureController.start_save_still`` documents: its Future says so and
         the guard is free."""
         session, runner, tmp_path = lane_session
-        hold = _LaneHold(session)
+        hold = _LaneHold(session.camera_executor)
         try:
             still = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
             assert session.camera_executor.queue_size() == 1, (
@@ -186,7 +188,7 @@ class TestAHeldLane:
         assert channel_reading(scope.illumination, 'BF').state is LedState.LIT, (
             'the fixture could not light a channel'
         )
-        hold = _LaneHold(session)
+        hold = _LaneHold(session.camera_executor)
         try:
             outcome = runner.start_composite(parent_dir=str(tmp_path))
             assert session._activity_claim.run_holder is not None
@@ -208,7 +210,7 @@ class TestAHeldLane:
         scope.illumination.led_on('BF', 20.0)
         leds_before = scope.illumination.led_states
         completions = []
-        hold = _LaneHold(session)
+        hold = _LaneHold(session.camera_executor)
         try:
             # The bound is the file lane's wedge threshold; a test cannot
             # wait it out, so it is shortened at the one name the takeover reads.
@@ -229,6 +231,62 @@ class TestAHeldLane:
         assert scope.illumination.led_states == leds_before, (
             'a run that did not begin changed an LED'
         )
+
+
+class TestAStillBeingSaved:
+    """The file lane is held, as a slow save drive holds it, ahead of the
+    still's write; the still's frame is taken and its files wait."""
+
+    def test_the_run_waits_for_the_stills_files_and_starts_after_them(self, lane_session):
+        session, runner, tmp_path = lane_session
+        seen = {}
+
+        def _on_step(_started):
+            seen.setdefault('files_lane_busy', session.file_io_executor.is_busy())
+            seen.setdefault('still_in_flight', session.manual_capture.in_flight)
+
+        files = _LaneHold(session.file_io_executor)
+        try:
+            still = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
+            outcome = runner.start_composite(
+                parent_dir=str(tmp_path), events=RunEvents(step_started=_on_step)
+            )
+        finally:
+            files.release()
+
+        paths = still.result(timeout=RESULT_TIMEOUT_S)
+        assert paths and paths[0].file.exists()
+        assert session._sequenced_capture_runner.wait_for_run_idle(timeout_s=RESULT_TIMEOUT_S)
+        result = outcome.result(timeout=RESULT_TIMEOUT_S)
+        assert result is not None and result.status == 'completed', result
+        assert seen == {'files_lane_busy': False, 'still_in_flight': False}, seen
+
+    def test_a_stuck_save_ends_the_run_failed_at_start_in_words_naming_the_save(self, lane_session):
+        session, runner, tmp_path = lane_session
+        files = _LaneHold(session.file_io_executor)
+        try:
+            still = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
+            # Once the still's frame is taken only its files are left: a
+            # marker behind it on the serial camera lane runs after its
+            # camera stage, which puts the write on the file lane first.
+            taken = threading.Event()
+            session.camera_executor.put(IOTask(action=taken.set))
+            assert taken.wait(RESULT_TIMEOUT_S), "the still's frame was never taken"
+            # The bound is the file lane's wedge threshold, shortened at the
+            # one name the takeover reads.
+            with patch.object(runner_module, 'WRITE_STALL_FATAL_S', 0.2):
+                outcome = runner.start_composite(parent_dir=str(tmp_path))
+                assert session._sequenced_capture_runner.wait_for_run_idle(
+                    timeout_s=RESULT_TIMEOUT_S
+                )
+        finally:
+            files.release()
+        result = outcome.result(timeout=RESULT_TIMEOUT_S)
+
+        assert (result.status, result.reason) == ('failed_at_start', 'save_stalled'), result
+        assert 'A save to the capture folder did not finish' in result.message
+        assert 'camera' not in result.message.lower()
+        assert still.result(timeout=RESULT_TIMEOUT_S)[0].file.exists()
 
 
 class TestARunThatAlreadyEnded:

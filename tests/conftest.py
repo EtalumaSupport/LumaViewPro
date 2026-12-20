@@ -1709,6 +1709,18 @@ def _fast_sim_scope(*, bound: bool):
 
 
 @pytest.fixture
+def file_lane():
+    """A started FILE lane, as a session's, for a test that builds what writes on it without a session."""
+    from _lumascope.modules.executor_registry import session_lane_closed
+    from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
+
+    lane = SequentialIOExecutor(closed_answer=session_lane_closed, name='TEST_FILE')
+    lane.start()
+    yield lane
+    lane.shutdown(wait=True)
+
+
+@pytest.fixture
 def sim_scope():
     """Lumascope with simulated hardware in fast timing mode.
 

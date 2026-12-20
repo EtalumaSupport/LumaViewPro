@@ -60,7 +60,7 @@ from _lumascope.modules.live_work import WorkKind
 from _lumascope.modules.frame_validity import Change, FrameValidity, FrameValiditySource, MetBy
 from _lumascope.modules.scope_capabilities import FrameSize, ScopeCapabilities
 from _lumascope.modules.notification_center import notifications
-from _lumascope.modules.sequential_io_executor import IOTask
+from _lumascope.modules.sequential_io_executor import IOTask, SequentialIOExecutor
 from _lumascope.modules.api_surface import Admission, api, api_fields
 from _lumascope.modules.lumascope_api._constants import refuse_inverted_gain_range
 
@@ -1977,7 +1977,7 @@ class CameraAPI:
             task, name, self._CAMERA_RESTORE_TIMEOUT_S, self._scope._camera_override_key
         )
 
-    def _submit_camera(self, impl, name, args=(), *, waiter, bound_s):
+    def _submit_camera(self, impl, name, args=(), *, waiter) -> SequentialIOExecutor:
         """Put one camera command on the camera lane without waiting for it.
 
         The command is admitted or refused on the calling thread, as
@@ -1986,9 +1986,8 @@ class CameraAPI:
         no camera connected the outcome is the refusal naming the camera.
 
         Returns:
-            The caller's outcome, bounded by ``bound_s`` as ``_dispatch_camera``
-            bounds a call (``SequentialIOExecutor.bounded``): ``waiter``'s, or
-            ``LaneCallStillRunningError`` once the bound runs out first.
+            The camera lane, whose ``bounded`` gives the caller its outcome
+            within a bound, as ``_dispatch_camera`` bounds a call.
 
         Raises:
             HardwareCommandRefusedError: the lane is closed, or a run, a
@@ -2000,7 +1999,7 @@ class CameraAPI:
         )
         executor = self._scope._lane_for(Board.CAMERA)
         executor.submit(task, name, waiter=waiter)
-        return executor.bounded(waiter, name, bound_s)
+        return executor
 
     def _asking_for_the_camera(self, impl, member: str, satisfied_when_absent):
         """``impl``, run only once the camera is asked for, on the lane.

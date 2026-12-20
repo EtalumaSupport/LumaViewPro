@@ -4851,7 +4851,7 @@ those members refuse as `'zstack_not_configured'`.
 Reached through `session.manual_capture`; on the wire, `/api/v1/manual_capture/`.  
 Held in: [`ScopeSession.manual_capture`](#ScopeSession.manual_capture).
 
-One still at a time, captured on the camera lane and saved.
+One still at a time: taken on the camera lane, its files written on the file lane.
 
 | Member | Summary |
 |---|---|
@@ -4891,7 +4891,7 @@ A `SavedStill` per file written, the unmarked file first.
 **Raises**
 
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; `'blocking_on_worker'`, called on a lane's worker, which the still's own lane work could be waiting behind. `start_save_still` is the form either uses. Nothing was started.
-- `HardwareCommandRefusedError`: as `start_save_still`: `'capture_in_flight'`, `'not_connected'`, `'camera_not_streaming'`, `'other_led_lit'`, `'scope_held'` or `'scope_disconnected'`.
+- `HardwareCommandRefusedError`: as `start_save_still`: `'capture_in_flight'`, `'files_writing_stalled'`, `'not_connected'`, `'camera_not_streaming'`, `'other_led_lit'`, `'scope_held'` or `'scope_disconnected'`.
 - `ObjectiveUnknownError`: as `start_save_still`: `'slot_unknown'`, `'slot_unassigned'`, `'slot_objective_not_in_catalog'` or `'objective_not_confirmed'`.
 - `PathRefusedError`: `'capture_location_unusable'`, as `start_save_still`.
 - `CaptureFailedError`: as `start_save_still`: `'no_frame'`, `'deadline_expired'`, `'no_fresh_frame'`, `'chunk_rejected'` or `'record_read_failed'`.
@@ -4901,7 +4901,7 @@ A `SavedStill` per file written, the unmarked file first.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit), [`scope_held`](#reason-scope_held), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`files_writing_stalled`](#reason-files_writing_stalled), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit), [`scope_held`](#reason-scope_held), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`slot_objective_not_in_catalog`](#reason-slot_objective_not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed)
 - [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
@@ -4943,7 +4943,7 @@ slot.
 
 - `bullseye`: Whether the marked copy carries the bullseye color map.
 - `crosshairs`: Whether the marked copy carries the center crosshairs. With either, one marked file is written, from the same frame, beside the unmarked one; with neither, none. Both are required: whether a marked copy is wanted is the caller's word, which no default gives for it, and a call that leaves either out is refused before anything is taken (`TypeError`; over REST a 422 naming the field).
-- `events`: The still sends `frame_captured` alone, once its unmarked file is written: the frame as the file got it, a sum when summing, read-only, with its sum count, its depth and the channel it was named for; on the camera lane, which waits for it, so it must not block. A handler's raise is reported once and fails nothing. None for none.
+- `events`: The still sends `frame_captured` alone, once its unmarked file is written: the frame as the file got it, a sum when summing, read-only, with its sum count, its depth and the channel it was named for; on the file lane, which waits for it, so it must not block. A handler's raise is reported once and fails nothing. None for none.
 
 **Returns**
 
@@ -4951,19 +4951,19 @@ An `Operation` whose result is a `SavedStill` per file written, the unmarked fil
 
 **Raises**
 
-- `HardwareCommandRefusedError`: The call raises `'capture_in_flight'`, an earlier still has not finished; `'scope_held'`, a run, a diagnostic or a home holds the scope; `'scope_disconnected'`, the session has shut down. The operation raises `'not_connected'`, the camera is absent or was removed during the still; `'camera_not_streaming'`, its feed is stopped; `'other_led_lit'`, an LED other than the shown channel's is lit before the frame or lit it, and nothing is saved; `'scope_held'`, a run took the scope while the still was queued behind other camera work, or a recording runs and the camera would have to change channels for the still (nothing is written, and the recording is unchanged); `'scope_disconnected'`, the scope disconnected after the call and before the still started.
+- `HardwareCommandRefusedError`: The call raises `'capture_in_flight'`, an earlier still has not finished (its files are still being written); `'files_writing_stalled'`, a finished run's file writer has stopped, so the still's files would wait behind it: nothing is captured, and the refusal carries the writer's recovery as its `remedy`; `'scope_held'`, a run, a diagnostic or a home holds the scope; `'scope_disconnected'`, the session has shut down. The operation raises `'not_connected'`, the camera is absent or was removed during the still; `'camera_not_streaming'`, its feed is stopped; `'other_led_lit'`, an LED other than the shown channel's is lit before the frame or lit it, and nothing is saved; `'scope_held'`, a run took the scope while the still was queued behind other camera work, or a recording runs and the camera would have to change channels for the still (nothing is written, and the recording is unchanged); `'scope_disconnected'`, the scope disconnected after the call and before the still started.
 - `ObjectiveUnknownError`: no one can say which objective is in the light path, so the still would carry no scale: on a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'slot_objective_not_in_catalog'`, the slot in the light path is not known, has no objective, or has one the catalog lacks; without a turret `'objective_not_confirmed'`, no objective has been confirmed. Nothing is captured; the operation raises it, never the call. Also `'slot_unknown'` when a turret change begins as the frame is taken: the frame is not saved.
-- `PathRefusedError`: `'capture_location_unusable'`, the live folder cannot take the still; the operation raises it, never the call.
+- `PathRefusedError`: `'capture_location_unusable'`, the live folder cannot take the still, found once the frame is taken, so the camera never waits on the drive; nothing is written; the operation raises it, never the call.
 - `CaptureFailedError`: no frame passed, with the capture's own reason (`ScopeSession.capture_still`): `'no_frame'`, `'deadline_expired'`, `'no_fresh_frame'`, `'chunk_rejected'` or `'record_read_failed'`; the operation raises it, never the call.
 - `ImageSaveError`: `'image_save_failed'`, the frame was taken but the disk refused its file (a missing or read-only folder, a full disk, a denied permission); the operation raises it, never the call.
-- `LaneCallStillRunningError`: `'call_overran'`, the still has not finished within the bound a capture and its write are given, or `'lane_closed'`, the scope disconnected while it ran: the still may yet be taken and saved, its file logged when it is, and a second still is refused until then (the `HardwareCommandRefusedError` above); the operation raises it, never the call.
+- `LaneCallStillRunningError`: `'call_overran'`, the still has not finished within the bound a capture and its write are given, or `'lane_closed'`, the scope disconnected while it ran: the still may yet be taken and saved, its file logged when it is, and a second still is refused until then (the `HardwareCommandRefusedError` above); the operation raises it, never the call. The camera takes other writes while the still's files are written.
 - `FrameDepthError`: `'frame_depth_exceeded'`, the frame holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it; the operation raises it.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`scope_held`](#reason-scope_held), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`slot_objective_not_in_catalog`](#reason-slot_objective_not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`files_writing_stalled`](#reason-files_writing_stalled), [`scope_held`](#reason-scope_held), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`slot_objective_not_in_catalog`](#reason-slot_objective_not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
 - 500: [`CaptureFailedError`](#CaptureFailedError): [`no_frame`](#reason-no_frame), [`deadline_expired`](#reason-deadline_expired), [`no_fresh_frame`](#reason-no_fresh_frame), [`chunk_rejected`](#reason-chunk_rejected), [`record_read_failed`](#reason-record_read_failed); [`ImageSaveError`](#ImageSaveError): [`image_save_failed`](#reason-image_save_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed); [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected), [`not_connected`](#reason-not_connected)
@@ -16035,6 +16035,7 @@ and nothing else.
 - `capture_location_failed` -- the run's folder could not be made at the capture location.
 - `run_dir_init_failed` -- the run's folder was made and could not be initialized.
 - `camera_lane_stalled` -- a camera command did not finish, so the run could not take the camera.
+- `save_stalled` -- a still's save to the capture folder did not finish, so the run could not start behind it.
 - `camera_read_failed` -- the camera's settings could not be read when the run took its snapshot of them.
 - `run_loop_crashed` -- the run loop raised, or stopped without saying how the run ended.
 - `hardware_disconnected` -- a part the run needs other than the camera, or several, was found disconnected.
@@ -16277,7 +16278,7 @@ so a holder's kind is its item's kind.
 - `logs_zip` -- a logs zip being written.
 - `plugin_run` -- a plugin's run, from its start to its end.
 - `startup` -- the startup's end when it moves nothing (a skipped startup motion): the host reading.
-- `still` -- a still being captured; a summed still counts its frames still to take in `left`.
+- `still` -- a still being captured or saved; a summed still counts its frames still to take in `left`.
 
 <a id="ZProjectMethod"></a>
 ### `lumascope.ZProjectMethod`
@@ -17219,8 +17220,9 @@ log.
 
 **Attributes**
 
-- `reason`: Machine-readable refusal code. `'scope_held'`, `'not_connected'`, `'camera_not_streaming'`, `'lid_open_before_motion'` and `'stage_unpowered_before_motion'` are explained by `ProtocolRunRefusedError`, which carries them as the same fact. Of the commands, only a home is refused `'stage_unpowered_before_motion'`: a move is not checked against the stage's power. `'capture_in_flight'` -- an earlier still has not finished. `'home_in_flight'` -- another home holds the scope. `'home_not_stoppable'` -- a home drives on a motor controller that cannot stop one. `'scope_disconnected'` -- the scope's lanes are closed, so it takes no command until the application restarts. `'monitor_ended'` -- the motion monitor has ended, so nothing would judge the move. `'position_unread'` -- the move's drive needs a position the motor controller did not report: the relative base, or Z for the backlash approach. `'fans_not_known'` -- the motor controller did not state its fans when it came up, so no fan is read or set until the application restarts. `'axis_absent'` -- the scope does not have the motion part asked for. `'not_on_this_scope'` -- the scope does not have another part asked for, such as an LED channel or fan control. `'activity_ended'` -- the command was made under an activity that has ended. `'not_the_activity'` -- a command only the activity holding the scope makes was made by a caller outside it. `'other_led_lit'` -- a capture held at a channel would be lit by another LED, which `RecordingRefusedError` explains as the same fact. `'channel_not_shown'` -- a still was asked of a channel other than the shown one; `ScopeSession.show_channel` shows it.
+- `reason`: Machine-readable refusal code. `'scope_held'`, `'not_connected'`, `'camera_not_streaming'`, `'lid_open_before_motion'` and `'stage_unpowered_before_motion'` are explained by `ProtocolRunRefusedError`, which carries them as the same fact. Of the commands, only a home is refused `'stage_unpowered_before_motion'`: a move is not checked against the stage's power. `'capture_in_flight'` -- an earlier still has not finished. `'files_writing_stalled'` -- a still was asked while a finished run's file writer has stopped, so its files would wait behind the stuck write; `ProtocolRunRefusedError` explains it as the same fact, and `remedy` is the writer's recovery. `'home_in_flight'` -- another home holds the scope. `'home_not_stoppable'` -- a home drives on a motor controller that cannot stop one. `'scope_disconnected'` -- the scope's lanes are closed, so it takes no command until the application restarts. `'monitor_ended'` -- the motion monitor has ended, so nothing would judge the move. `'position_unread'` -- the move's drive needs a position the motor controller did not report: the relative base, or Z for the backlash approach. `'fans_not_known'` -- the motor controller did not state its fans when it came up, so no fan is read or set until the application restarts. `'axis_absent'` -- the scope does not have the motion part asked for. `'not_on_this_scope'` -- the scope does not have another part asked for, such as an LED channel or fan control. `'activity_ended'` -- the command was made under an activity that has ended. `'not_the_activity'` -- a command only the activity holding the scope makes was made by a caller outside it. `'other_led_lit'` -- a capture held at a channel would be lit by another LED, which `RecordingRefusedError` explains as the same fact. `'channel_not_shown'` -- a still was asked of a channel other than the shown one; `ScopeSession.show_channel` shows it.
 - `member`: The member or task that was refused, for the log.
+- `remedy`: The file writer's recovery, for `'files_writing_stalled'`; None otherwise.
 
 `holder`, `holder_trigger` and `missing` are published.
 
@@ -17238,6 +17240,7 @@ log.
 | `capture_in_flight` | state | 409 |
 | `channel_not_shown` | state | 409 |
 | `fans_not_known` | restart | 503 |
+| `files_writing_stalled` | state | 409 |
 | `home_in_flight` | state | 409 |
 | `home_not_stoppable` | state | 409 |
 | `lid_open_before_motion` | state | 409 |
@@ -18663,7 +18666,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-file_writer_replaced"></a>`file_writer_replaced` | fault | -- | reported, never an answer | File Writer Replaced | -- | -- |
 | <a id="reason-file_writer_stalled"></a>`file_writer_stalled` | fault | -- | reported, never an answer | File Writer Stalled | -- | -- |
 | <a id="reason-files_writing"></a>`files_writing` | refusal | state | REST 409 | Files Still Writing | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
-| <a id="reason-files_writing_stalled"></a>`files_writing_stalled` | refusal | state | REST 409 | File Writer Stalled | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-files_writing_stalled"></a>`files_writing_stalled` | refusal | state | REST 409 | File Writer Stalled | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-firmware_did_not_answer"></a>`firmware_did_not_answer` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-firmware_did_not_start"></a>`firmware_did_not_start` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-firmware_stopped"></a>`firmware_stopped` | fault | -- | REST 500 | Board Firmware Stopped | -- | [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError) |
@@ -18866,6 +18869,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-runtime_not_supported"></a>`runtime_not_supported` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-runtime_not_the_builds"></a>`runtime_not_the_builds` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-safety_off_failed"></a>`safety_off_failed` | fault | -- | reported, never an answer | LED Safety Off Not Confirmed | -- | -- |
+| <a id="reason-save_stalled"></a>`save_stalled` | fault | -- | reported, never an answer | Save Stalled | -- | -- |
 | <a id="reason-schedule_not_runnable"></a>`schedule_not_runnable` | refusal | request | REST 422 | Protocol Refused | -- | [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError) |
 | <a id="reason-scope_composed"></a>`scope_composed` | refusal | request | REST 422 | Already Started | -- | [`AlreadyStartedError`](#AlreadyStartedError) |
 | <a id="reason-scope_disconnected"></a>`scope_disconnected` | refusal | restart | REST 503 | Not Connected | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |

@@ -670,7 +670,7 @@ def test_a_still_job_stopped_while_it_runs_is_accepted_and_ends_as_it_would_have
 ):
     """A still has no stop, and asking it to stop is not refused (Eric, 2026-10-13)."""
     release = threading.Event()
-    real = session.manual_capture._capture_and_save
+    real = session.manual_capture._take
 
     def held(request):
         assert release.wait(10)
@@ -678,7 +678,7 @@ def test_a_still_job_stopped_while_it_runs_is_accepted_and_ends_as_it_would_have
 
     # a stand-in by design: holds the still on the camera lane so the stop
     # meets it running; the simulated camera captures at once.
-    monkeypatch.setattr(session.manual_capture, '_capture_and_save', held)
+    monkeypatch.setattr(session.manual_capture, '_take', held)
     try:
         job = client.post(
             '/api/v1/manual_capture/start_save_still', json={'bullseye': False, 'crosshairs': False}

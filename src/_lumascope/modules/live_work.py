@@ -64,7 +64,8 @@ class WorkKind(enum.StrEnum):
     )
     STILL = (
         'still',
-        'a still being captured; a summed still counts its frames still to take in ``left``',
+        'a still being captured or saved; a summed still counts its frames still to take in '
+        '``left``',
     )
 
 

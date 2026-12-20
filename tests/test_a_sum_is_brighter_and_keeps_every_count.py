@@ -228,6 +228,7 @@ def test_a_lane_still_of_more_than_100_frames_is_refused_by_its_range(sim_camera
             lambda: None,
             'submit_still',
             waiter=waiter,
+            ended=waiter,
             timeout_s=0.0,
             frames_summed=101,
             sum_delay_s=0.0,

@@ -557,7 +557,8 @@ def test_a_summed_still_counts_its_frames_down_and_is_gone_once_saved(tmp_path):
             ('Capturing a summed still', 1),
             ('Capturing a summed still', None),
         ]
-        assert [(item.name, item.left) for item in shown] == [('Capturing a summed still', None)]
+        # Its frames all taken, it is named as any still is while its files are written.
+        assert [(item.name, item.left) for item in shown] == [('Capturing or saving a still', None)]
         assert live_work.WorkKind.STILL not in _kinds(session)
         assert session.manual_capture.sum_progress is None
 
@@ -572,7 +573,7 @@ def test_a_still_of_one_frame_is_named_with_no_count(tmp_path):
             events=_read_as_the_still_is_shown(session, shown),
         ).result(timeout=30)
 
-        assert [(item.name, item.left) for item in shown] == [('Capturing a still', None)]
+        assert [(item.name, item.left) for item in shown] == [('Capturing or saving a still', None)]
 
 
 def test_a_change_mid_sum_starts_the_count_again_and_never_runs_past_the_sum(tmp_path):

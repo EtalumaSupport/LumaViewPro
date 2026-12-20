@@ -355,8 +355,9 @@ def show_captured_still(captured: FrameCaptured) -> None:
     """The Capture button's ``frame_captured``: hold the still just saved on screen.
 
     For the user's ``capture_shown_s`` seconds, then live view comes back by
-    itself. On the camera lane, where the still sends it; the display renders
-    the still on its own thread, so the lane does not wait for it. The still
+    itself. On the file lane, where the still sends it once its file is
+    written; the display renders the still on its own thread, so the lane
+    does not wait for it. The still
     is shown as its file renders it: a sum against one frame's white,
     brighter.
     """

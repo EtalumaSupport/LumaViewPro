@@ -24,7 +24,6 @@ import pathlib
 import threading
 
 import numpy as np
-import pytest
 
 import _lumascope.modules.protocol_image_writer as piw
 from _lumascope.modules.exceptions import FileWriterReplacedError
@@ -39,15 +38,6 @@ from _lumascope.modules.sequential_io_executor import (
 from tests.test_audit_fixes import _bare_protocol_writer, _protocol_step
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill
 from tests.frame_records import frame_record
-
-
-@pytest.fixture
-def file_lane():
-    """A started file lane."""
-    ex = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_BP')
-    ex.start()
-    yield ex
-    ex.shutdown(wait=True)
 
 
 def _park_worker(ex):

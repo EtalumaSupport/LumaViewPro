@@ -261,6 +261,10 @@ def bare_capture_runner(**overrides):
     # states the idle answer. A test about the lane passes its own executor.
     runner.camera_executor.is_busy.return_value = False
     runner.camera_executor.in_flight_task_stalled.return_value = False
+    if 'file_io_executor' not in overrides:
+        # It waits out a still's save on the file lane too, likewise.
+        runner.file_io_executor.is_busy.return_value = False
+        runner.file_io_executor.in_flight_task_stalled.return_value = False
     return runner
 
 
