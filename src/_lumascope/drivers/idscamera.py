@@ -56,6 +56,11 @@ from _lumascope.drivers.exceptions import (
 from _lumascope.drivers.registry import camera_registry
 from _lumascope.lib.lumascope_error import Fault, RefusalCause
 
+# What IDS peak raises for a call the camera or the SDK did not complete: the
+# one family a handler around a peak call catches. Anything else such a call
+# raises is the driver's own defect and leaves as itself.
+_IDS_ERRORS: tuple[type[BaseException], ...] = (ids_peak.Exception,)
+
 
 class _IDSAbsentError(Fault, RuntimeError):
     """No IDS camera is reachable.
@@ -1027,7 +1032,7 @@ class IDSCamera(Camera):
         """Read one node from the device's or the data stream's nodemap (``Camera.read_node``)."""
         try:
             nodemap = self._nodemap(node_map)
-        except ids_peak.Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(f'The camera did not give its stream node map: {e}') from e
         return self._read_node_in(nodemap, name)
 
@@ -1066,7 +1071,7 @@ class IDSCamera(Camera):
         return nodemap.FindNode(name)
 
     # ``write_node``'s and ``_bounds``'s driver parts (``Camera``).
-    _SDK_ERRORS: ClassVar[tuple[type[BaseException], ...]] = (ids_peak.Exception,)
+    _SDK_ERRORS: ClassVar[tuple[type[BaseException], ...]] = _IDS_ERRORS
 
     def _put(self, node, value: object) -> None:
         """Set ``node`` to ``value``, or run it to completion.
@@ -1127,7 +1132,7 @@ class IDSCamera(Camera):
                 node.Unit() if isinstance(node, (ids_peak.FloatNode, ids_peak.IntegerNode)) else ''
             )
             return CameraNodeValue(node.Value(), unit)
-        except ids_peak.Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(f'The camera did not answer a read of {name}: {e}') from e
 
     def _diag_node_value(self, name: str):
@@ -1186,7 +1191,7 @@ class IDSCamera(Camera):
         if is_enum:
             try:
                 info['entries'] = list(self._entries_of(node))
-            except ids_peak.Exception as e:
+            except _IDS_ERRORS as e:
                 info['entries'] = f'<error: {type(e).__name__}>'
         try:
             read = self._read_node_in(nodemap, name)
@@ -1694,7 +1699,7 @@ class IDSCamera(Camera):
         """
         try:
             return self._node(name).IsWriteable()
-        except ids_peak.Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(
                 f'The camera did not answer the access of {name}: {e}'
             ) from e
@@ -1719,7 +1724,7 @@ class IDSCamera(Camera):
             return False
         try:
             return self.data_stream.IsGrabbing()
-        except ids_peak.Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(f'The camera did not answer its grab state: {e}') from e
 
     def _assume_dead_stall_s(self) -> float:
@@ -1968,7 +1973,7 @@ class IDSCamera(Camera):
         except Exception as e:
             _cam_log.warning(f'[CAM Class ] start_grabbing failed, rolling back: {e}')
             self._rollback_failed_start()
-            if isinstance(e, (ids_peak.Exception, HardwareError)):
+            if isinstance(e, (HardwareError, *_IDS_ERRORS)):
                 raise CameraStreamStartFailedError(f'The camera stream did not start: {e}') from e
             raise
 
@@ -2220,7 +2225,7 @@ class IDSCamera(Camera):
             step = (width_node.Increment(), height_node.Increment())
             size_min = (width_node.Minimum(), height_node.Minimum())
             offset_step = (offset_x_node.Increment(), offset_y_node.Increment())
-        except ids_peak.Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(
                 f'The camera did not answer a read of the Width/Height/Offset grid: {e}'
             ) from e
@@ -2297,7 +2302,7 @@ class IDSCamera(Camera):
                 'width': self._node('Width').Maximum(),
                 'height': self._node('Height').Maximum(),
             }
-        except ids_peak.Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(
                 f'The camera did not answer a read of the Width/Height maximum: {e}'
             ) from e
@@ -2323,7 +2328,7 @@ class IDSCamera(Camera):
                 'width': self._node('Width').Value(),
                 'height': self._node('Height').Value(),
             }
-        except ids_peak.Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(
                 f'The camera did not answer a read of Width/Height: {e}'
             ) from e
@@ -2474,7 +2479,7 @@ class IDSCamera(Camera):
             return self._pixel_format_cache
         try:
             value = self._node('PixelFormat').CurrentEntry().SymbolicValue()
-        except ids_peak.Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(
                 f'The camera did not answer a read of PixelFormat: {e}'
             ) from e
@@ -2498,7 +2503,7 @@ class IDSCamera(Camera):
             return ()
         try:
             return tuple(pf.SymbolicValue() for pf in self._node('PixelFormat').AvailableEntries())
-        except ids_peak.Exception as e:
+        except _IDS_ERRORS as e:
             # Removal stays owned by the DeviceLost callback, so this query
             # never marks disconnected itself; the SDK's words name a removal
             # or a wedged nodemap.
@@ -2629,7 +2634,7 @@ class IDSCamera(Camera):
 
         try:
             microsec = self._node('ExposureTime').Value()
-        except ids_peak.Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(
                 f'The camera did not answer a read of ExposureTime: {e}'
             ) from e
@@ -2828,7 +2833,7 @@ class IDSCamera(Camera):
                 self._node('BinningVertical').Value(),
                 self._node('BinningHorizontal').Value(),
             )
-        except ids_peak.Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(
                 f'The camera did not answer a read of BinningVertical/BinningHorizontal: {e}'
             ) from e
@@ -2851,7 +2856,7 @@ class IDSCamera(Camera):
 
         try:
             factor = self._node('Gain').Value()
-        except ids_peak.Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(f'The camera did not answer a read of Gain: {e}') from e
         if factor <= 0:
             raise CameraReadFailedError(

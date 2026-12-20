@@ -383,6 +383,22 @@ class CameraStreamStartFailedError(Fault, HardwareError):
     )
 
 
+class CameraStreamStopFailedError(Fault, HardwareError):
+    """The stream on an opened camera did not stop when asked: the camera
+    may still be acquiring with no frames reaching LumaViewPro. The words
+    carry the library's text.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_stream_stop_failed': None}
+    title = 'Camera Stream Did Not Stop'
+
+    words_for_person = False
+    person_words = (
+        "The camera's stream did not stop. Unplug the camera, plug it back in, then "
+        'restart LumaViewPro.'
+    )
+
+
 class CameraFirmwareMissingError(Fault, Exception):
     """The firmware file the camera's driver uploads is not in the installation.
 

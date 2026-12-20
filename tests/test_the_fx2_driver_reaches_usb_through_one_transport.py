@@ -155,8 +155,9 @@ class _Context:
         pass
 
 
-class _Usb1Error(Exception):
-    """python-libusb1's ``USBError``, which is not an ``OSError``."""
+# python-libusb1's own ``USBError``, which is not an ``OSError``: the class the
+# driver's USB family names, so the stand-in library below raises it too.
+_Usb1Error = fx2driver.usb1.USBError
 
 
 def _connection_on_libusb(monkeypatch, events, transport=fx2driver._LibusbTransport):

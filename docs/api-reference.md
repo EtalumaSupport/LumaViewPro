@@ -19214,6 +19214,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-camera_stop_stalled"></a>`camera_stop_stalled` | notice | -- | reported, never an answer | Camera Slow to Stop | caution | -- |
 | <a id="reason-camera_stream_stalled"></a>`camera_stream_stalled` | fault | -- | reported, never an answer | Camera Not Delivering Frames | -- | -- |
 | <a id="reason-camera_stream_start_failed"></a>`camera_stream_start_failed` | fault | -- | REST 500 | Camera Stream Did Not Start | -- | [`CameraStreamStartFailedError`](#CameraStreamStartFailedError) |
+| <a id="reason-camera_stream_stop_failed"></a>`camera_stream_stop_failed` | fault | -- | reported, never an answer | Camera Stream Did Not Stop | -- | -- |
 | <a id="reason-camera_usb_driver_unusable"></a>`camera_usb_driver_unusable` | fault | -- | reported, never an answer | Camera Driver Not Usable | -- | -- |
 | <a id="reason-camera_usb_lookup_failed"></a>`camera_usb_lookup_failed` | fault | -- | REST 500 | Camera USB Lookup Failed | -- | [`CameraUsbLookupFailedError`](#CameraUsbLookupFailedError) |
 | <a id="reason-camera_usb_not_found"></a>`camera_usb_not_found` | fault | -- | reported, never an answer | Camera Not Found on USB | -- | -- |

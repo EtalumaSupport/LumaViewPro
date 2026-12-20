@@ -1261,15 +1261,11 @@ def _is_usb_timeout(error: BaseException) -> bool:
     return isinstance(error, (usb.core.USBTimeoutError, usb1.USBErrorTimeout))
 
 
-def _usb_errors() -> tuple[type[BaseException], ...]:
-    """What the USB libraries raise for a call the device or the host did not complete.
-
-    pyusb's ``USBError`` is an ``OSError``; python-libusb1's ``USBError`` is
-    its own. Anything else a call raises is the driver's own defect, and a
-    handler around a USB call catches only these. Read at the failure, as
-    ``_is_usb_timeout`` reads its classes.
-    """
-    return (OSError, usb1.USBError)
+# What the USB libraries raise for a call the device or the host did not
+# complete: pyusb's ``USBError`` is an ``OSError``; python-libusb1's
+# ``USBError`` is its own. Anything else a call raises is the driver's own
+# defect, and a handler around a USB call catches only these.
+_USB_ERRORS: tuple[type[BaseException], ...] = (OSError, usb1.USBError)
 
 
 def _camera_write_failed(request: int, error: BaseException) -> Exception:
@@ -1327,7 +1323,7 @@ def _usb_call_failed(what: str) -> Iterator[None]:
     """
     try:
         yield
-    except _usb_errors() as e:
+    except _USB_ERRORS as e:
         raise CameraUsbOpenFailedError(f'The FX2 failed {what}: {type(e).__name__}: {e}') from e
 
 
@@ -1375,7 +1371,7 @@ class _PyusbTransport:
         library = _library_name(gate)
         try:
             devices = _library_devices(gate, {VID})
-        except (*_usb_errors(), usb.core.NoBackendError) as e:
+        except (*_USB_ERRORS, usb.core.NoBackendError) as e:
             return f'the Cypress (0x{VID:04X}) devices {library} sees are unreadable: {e}'
         seen = '; '.join(describe_usb_device(d) for d in devices) or 'none'
         return f'the Cypress (0x{VID:04X}) devices {library} sees: {seen}'
@@ -1423,7 +1419,7 @@ class _PyusbTransport:
             dev = self.find(PID_APP)
             if dev is not None:
                 self.open(dev)
-        except _usb_errors() as e:
+        except _USB_ERRORS as e:
             logger.warning('[FX2 Conn  ] pyusb handle reopen failed: %s', e)
 
     def link_speed_mbps(self) -> float | None:
@@ -1810,7 +1806,7 @@ def usb_library_census(vendor_ids: Iterable[int]) -> UsbCensus:
     library = _library_name(gate)
     try:
         devices = _library_devices(gate, set(vendor_ids))
-    except (*_usb_errors(), usb.core.NoBackendError) as e:
+    except (*_USB_ERRORS, usb.core.NoBackendError) as e:
         # Told in the census itself: the bus is not known, not empty.
         return UsbCensus(source=library, devices=(), unreadable=f'could not list the bus: {e}')
     return UsbCensus(
@@ -2273,14 +2269,14 @@ class _FX2Connection:
 
         Raises:
             Exception: What ``fault_for`` gives for a write the USB library
-                did not complete (``_usb_errors``); anything else the
+                did not complete (``_USB_ERRORS``); anything else the
                 transport raises is the driver's own and leaves as itself.
         """
         t_start = time.monotonic()
         try:
             with self._lock:
                 result = self._transport.control_out(request, value, index, data, timeout)
-        except _usb_errors() as e:
+        except _USB_ERRORS as e:
             elapsed_ms = (time.monotonic() - t_start) * 1000
             if request not in _I2C_VR_REQUESTS:
                 _serial_log.error(
@@ -2393,7 +2389,7 @@ class _FX2Connection:
                 # is a stream that did not start, as every camera's start
                 # says it; anything else is the driver's own defect and
                 # leaves as itself.
-                if not isinstance(error, (*_usb_errors(), HardwareError)):
+                if not isinstance(error, (*_USB_ERRORS, HardwareError)):
                     raise
                 fault = CameraStreamStartFailedError(
                     f'The camera stream did not start: {type(error).__name__}: {error}'
@@ -3279,7 +3275,7 @@ class FX2Camera(Camera):
             return None
         try:
             speed = self._fx2.link_speed_mbps()
-        except _usb_errors() as e:
+        except _USB_ERRORS as e:
             raise CameraReadFailedError(f'Link speed read failed: {type(e).__name__}: {e}') from e
         # libusb answers no speed while it does not know one.
         return link_info(transport='USB2', link_speed=None if speed is None else (speed, 'Mbps'))

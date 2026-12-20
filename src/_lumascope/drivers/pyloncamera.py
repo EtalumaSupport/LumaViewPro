@@ -48,6 +48,11 @@ from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.lib import profile_trace
 from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 
+# What pypylon raises for a call the camera or the SDK did not complete: the
+# one family a handler around a pylon call catches. Anything else such a
+# call raises is the driver's own defect and leaves as itself.
+_PYLON_ERRORS: tuple[type[BaseException], ...] = (genicam.GenericException,)
+
 
 def _log_safely(message: str) -> None:
     """Best-effort logger for native-callback contexts.
@@ -1143,7 +1148,7 @@ class PylonCamera(Camera):
                 f'Statistic_Total_Buffer_Count={_total_buffers}'
             )
             camera.StartGrabbing(_strategy, pylon.GrabLoop_ProvidedByInstantCamera)
-        except (genicam.GenericException, HardwareError) as e:
+        except (HardwareError, *_PYLON_ERRORS) as e:
             _cam_log.warning(f'pylon StartGrabbing FAILED: {e}')
             raise CameraStreamStartFailedError(f'The camera stream did not start: {e}') from e
         else:
@@ -1193,7 +1198,7 @@ class PylonCamera(Camera):
         """
         try:
             device_class = camera.GetDeviceInfo().GetDeviceClass()
-        except genicam.GenericException as e:
+        except _PYLON_ERRORS as e:
             _cam_log.warning(
                 f'[CAM Class ] The device class did not read at the grab start, '
                 f'so a GigE stream is not logged: {e}'
@@ -1208,7 +1213,7 @@ class PylonCamera(Camera):
         ):
             try:
                 nodemap = getattr(camera, self._NODE_MAPS[map_name])()
-            except genicam.GenericException as e:
+            except _PYLON_ERRORS as e:
                 lines[label] = {}
                 _cam_log.info(f'[GIGE STREAM] {label}: the node map did not read: {e}')
                 continue
@@ -1241,7 +1246,7 @@ class PylonCamera(Camera):
             return False
         try:
             return camera.IsGrabbing()
-        except genicam.GenericException as e:
+        except _PYLON_ERRORS as e:
             raise CameraReadFailedError(f'The camera did not answer its grab state: {e}') from e
 
     def _connect(self) -> bool:
@@ -1971,7 +1976,7 @@ class PylonCamera(Camera):
         """
         try:
             return genicam.IsWritable(self._node(name))
-        except genicam.GenericException as e:
+        except _PYLON_ERRORS as e:
             raise CameraReadFailedError(
                 f'The camera did not answer the access of {name}: {e}'
             ) from e
@@ -2448,7 +2453,7 @@ class PylonCamera(Camera):
 
         try:
             value = self._node('PixelFormat').GetValue()
-        except genicam.GenericException as e:
+        except _PYLON_ERRORS as e:
             # Intentionally NO disconnect teardown: latching device-removed
             # from a possibly-transient node read silently killed the live
             # stream until a manual reconnect. Removal stays owned by the SDK
@@ -2473,7 +2478,7 @@ class PylonCamera(Camera):
             return ()
         try:
             return self._node('PixelFormat').GetSymbolics()
-        except genicam.GenericException as e:
+        except _PYLON_ERRORS as e:
             # Intentionally NO disconnect teardown (latching device-removed on
             # a transient node read killed the stream); removal is owned by
             # the SDK removal callback + the grab loop's definitive paths.
@@ -2543,7 +2548,7 @@ class PylonCamera(Camera):
                 self._node('BinningVertical').GetValue(),
                 self._node('BinningHorizontal').GetValue(),
             )
-        except genicam.GenericException as e:
+        except _PYLON_ERRORS as e:
             # Intentionally NO disconnect teardown (latching device-removed on
             # a transient node read killed the stream); removal is owned by
             # the SDK removal callback + the grab loop's definitive paths.
@@ -3005,7 +3010,7 @@ class PylonCamera(Camera):
                 max_size=(width.GetMax(), height.GetMax()),
                 size_min=(width.GetMin(), height.GetMin()),
             )
-        except genicam.GenericException as e:
+        except _PYLON_ERRORS as e:
             # Intentionally NO disconnect teardown, as for the other node
             # reads: removal is owned by the SDK removal callback and the grab
             # loop's definitive paths.
@@ -3069,7 +3074,7 @@ class PylonCamera(Camera):
                 'width': self._node('Width').GetMax(),
                 'height': self._node('Height').GetMax(),
             }
-        except genicam.GenericException as e:
+        except _PYLON_ERRORS as e:
             # Intentionally NO disconnect teardown (latching device-removed on
             # a transient node read killed the stream); removal is owned by
             # the SDK removal callback + the grab loop's definitive paths.
@@ -3090,7 +3095,7 @@ class PylonCamera(Camera):
         try:
             width = self._node('Width').GetValue()
             height = self._node('Height').GetValue()
-        except genicam.GenericException as e:
+        except _PYLON_ERRORS as e:
             # Driver-wide policy (every pure getter): NO disconnect teardown
             # from a caught node-read error. An SDK exception here is
             # ambiguous -- the teardown helper has no signal to tell transient
@@ -3121,7 +3126,7 @@ class PylonCamera(Camera):
 
         try:
             return float(self._node('Gain').GetValue())
-        except genicam.GenericException as e:
+        except _PYLON_ERRORS as e:
             # Intentionally NO disconnect teardown (latching device-removed on
             # a transient node read killed the stream); removal is owned by
             # the SDK removal callback + the grab loop's definitive paths.
@@ -3556,7 +3561,7 @@ class PylonCamera(Camera):
         """Read one node from one of the instant camera's nodemaps (``Camera.read_node``)."""
         try:
             nodemap = self._nodemap(node_map)
-        except genicam.GenericException as e:
+        except _PYLON_ERRORS as e:
             raise CameraReadFailedError(
                 f'The camera did not give its {node_map} node map: {e}'
             ) from e
@@ -3587,7 +3592,7 @@ class PylonCamera(Camera):
         return nodemap.GetNode(name)
 
     # ``write_node``'s and ``_bounds``'s driver parts (``Camera``).
-    _SDK_ERRORS: ClassVar[tuple[type[BaseException], ...]] = (genicam.GenericException,)
+    _SDK_ERRORS: ClassVar[tuple[type[BaseException], ...]] = _PYLON_ERRORS
 
     def _put(self, node, value: object) -> None:
         """Set ``node`` to ``value`` (an enumeration by its symbolic name), or run it."""
@@ -3631,7 +3636,7 @@ class PylonCamera(Camera):
                 return CameraNodeHasNoValue.NOT_READABLE_NOW
             unit = node.GetUnit() if isinstance(node, (genicam.IFloat, genicam.IInteger)) else ''
             return CameraNodeValue(node.GetValue(), unit)
-        except genicam.GenericException as e:
+        except _PYLON_ERRORS as e:
             raise CameraReadFailedError(f'The camera did not answer a read of {name}: {e}') from e
 
     @classmethod
