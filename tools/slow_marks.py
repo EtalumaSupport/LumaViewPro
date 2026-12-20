@@ -430,8 +430,28 @@ def apply(report: dict, root: pathlib.Path = REPO) -> list[str]:
             splices.append((after, 0, ['import pytest\n']))
         for index, removed, inserted in sorted(splices, reverse=True):
             lines[index : index + removed] = inserted
-        file.write_text(''.join(lines), encoding='utf-8')
+        file.write_text(''.join(_without_an_unused_pytest_import(lines)), encoding='utf-8')
     return missed
+
+
+def _without_an_unused_pytest_import(lines: list[str]) -> list[str]:
+    """The file's lines less its ``import pytest`` when a removed mark was
+    its last use."""
+    tree = ast.parse(''.join(lines))
+    if any(isinstance(n, ast.Name) and n.id == 'pytest' for n in ast.walk(tree)):
+        return lines
+    imports = [
+        n
+        for n in tree.body
+        if isinstance(n, ast.Import) and [(a.name, a.asname) for a in n.names] == [('pytest', None)]
+    ]
+    if not imports:
+        return lines
+    start, end = imports[0].lineno - 1, imports[0].end_lineno
+    # An import alone between two blank lines takes one of them with it.
+    if start > 0 and end < len(lines) and not lines[start - 1].strip() and not lines[end].strip():
+        end += 1
+    return lines[:start] + lines[end:]
 
 
 def _imports_pytest(tree: ast.Module) -> bool:

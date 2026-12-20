@@ -89,7 +89,9 @@ def test_a_function_mark_is_changed_and_every_other_is_left_for_a_hand_edit() ->
     }
 
 
-def test_apply_writes_and_removes_a_functions_own_mark(tmp_path: pathlib.Path) -> None:
+def test_apply_writes_and_removes_a_functions_own_mark_and_an_import_left_unused(
+    tmp_path: pathlib.Path,
+) -> None:
     (tmp_path / 'test_a.py').write_text(
         'import pytest\n'
         '\n'
@@ -102,10 +104,13 @@ def test_apply_writes_and_removes_a_functions_own_mark(tmp_path: pathlib.Path) -
         '    def test_long(self, x): pass\n'
     )
     (tmp_path / 'test_b.py').write_text('"""A file."""\n\nimport time\n\ndef test_long(): pass\n')
+    (tmp_path / 'test_c.py').write_text(
+        'import time\n\nimport pytest\n\nfrom os import path\n\n@pytest.mark.slow\ndef test_short(): pass\n'
+    )
     report = {
         'changes': {
             'add': [{'test': 'test_a.py::TestGroup::test_long'}, {'test': 'test_b.py::test_long'}],
-            'remove': [{'test': 'test_a.py::test_short'}],
+            'remove': [{'test': 'test_a.py::test_short'}, {'test': 'test_c.py::test_short'}],
             'left': [],
         }
     }
@@ -128,4 +133,9 @@ def test_apply_writes_and_removes_a_functions_own_mark(tmp_path: pathlib.Path) -
     # pin-justified: as above.
     assert (tmp_path / 'test_b.py').read_text() == (
         '"""A file."""\n\nimport time\nimport pytest\n\n@pytest.mark.slow\ndef test_long(): pass\n'
+    )
+    # pin-justified: as above. A removed mark that was the file's last use
+    # of pytest takes its import with it.
+    assert (tmp_path / 'test_c.py').read_text() == (
+        'import time\n\nfrom os import path\n\ndef test_short(): pass\n'
     )
