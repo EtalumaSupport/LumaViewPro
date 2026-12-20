@@ -48,6 +48,7 @@ from _lumascope.drivers.exceptions import (
     CameraReadFailedError,
     CameraSetupFailedError,
     CameraStreamStartFailedError,
+    CameraStreamStopFailedError,
     CameraUsbOpenFailedError,
     CameraWriteFailedError,
     HardwareError,
@@ -394,7 +395,8 @@ def describe_device_descriptor(descriptor: Any) -> str:
     for name in _IDS_DESCRIPTOR_ACCESSORS:
         try:
             value = getattr(descriptor, name)()
-        except Exception as e:
+        # AttributeError: an accessor this SDK build does not have.
+        except (AttributeError, *_IDS_ERRORS) as e:
             parts.append(f'{name}=<unreadable: {type(e).__name__}>')
             continue
         if name == 'AccessStatus':
@@ -518,9 +520,17 @@ class IDSCamera(Camera):
             # filters on this key to act only on our camera's removal.
             self._device_key = descriptor.Key()
             step = 'its data stream'
-            self.data_stream = self.active.DataStreams()[0].OpenDataStream()
+            # An empty list is the camera's answer, not a defect of ours.
+            try:
+                stream = self.active.DataStreams()[0]
+            except IndexError as e:
+                raise CameraReadFailedError('the camera offers no data stream') from e
+            self.data_stream = stream.OpenDataStream()
             step = 'its node map'
-            self.remote_nodemap = self.active.RemoteDevice().NodeMaps()[0]
+            try:
+                self.remote_nodemap = self.active.RemoteDevice().NodeMaps()[0]
+            except IndexError as e:
+                raise CameraReadFailedError('the camera offers no node map') from e
             step = 'its set-up'
             opened = True
             self._device_removed = False
@@ -534,20 +544,36 @@ class IDSCamera(Camera):
             # device we have not opened yet.
             self._register_device_callbacks()
 
+            # The camera's identity. The model chooses its profile and the
+            # serial is what the presence check finds the camera by, so a
+            # read of either that fails fails the connect, never brings the
+            # camera up on a stale or generic identity. The firmware version
+            # is stated, never relied on: a camera that does not offer it, or
+            # whose read of it fails, leaves it unknown and comes up, as a
+            # Basler does.
             self._device_firmware = None
+            step = 'its identity'
+            self.model_name = self.active.ModelName()
+            # Read the serial from the DESCRIPTOR (the same surface the
+            # post-reset re-discovery matches against) so the re-match is
+            # symmetric, not from the opened Device which may format it
+            # differently.
+            self._device_serial = descriptor.SerialNumber()
+            logger.info(f'[CAM Class ] Camera Model: {self.model_name}')
+            logger.info(f'[CAM Class ] Camera Serial Number: {self._device_serial}')
             try:
-                self.model_name = self.active.ModelName()
-                # Read the serial from the DESCRIPTOR (the same surface the
-                # post-reset re-discovery matches against) so the re-match is
-                # symmetric, not from the opened Device which may format it
-                # differently.
-                self._device_serial = descriptor.SerialNumber()
-                logger.info(f'[CAM Class ] Camera Model: {self.model_name}')
-                logger.info(f'[CAM Class ] Camera Serial Number: {self._device_serial}')
-                self._device_firmware = self._node('DeviceFirmwareVersion').Value()
-                logger.info(f'[CAM Class ] Camera Firmware Version: {self._device_firmware}')
-            except Exception:
-                _cam_log.warning('[CAM Class ] Could not read all IDS camera information')
+                firmware = self.read_node('DeviceFirmwareVersion', 'device')
+            except CameraReadFailedError as e:
+                _cam_log.warning(f'[CAM Class ] DeviceFirmwareVersion not read: {e}')
+            else:
+                if isinstance(firmware, CameraNodeValue):
+                    self._device_firmware = firmware.value
+                    logger.info(f'[CAM Class ] Camera Firmware Version: {self._device_firmware}')
+                else:
+                    logger.info(
+                        f'[CAM Class ] DeviceFirmwareVersion not stated by this camera ({firmware})'
+                    )
+            step = 'its set-up'
 
             # Load camera profile and query dynamic capabilities
             self._load_profile()
@@ -569,11 +595,14 @@ class IDSCamera(Camera):
             logger.info('[CAM Class ] Connected to IDS camera')
             return True
 
-        except Exception as ex:
+        except (HardwareError, *_IDS_ERRORS) as ex:
+            # Only the camera's failures are mapped: the SDK's family and a
+            # fault the driver's own reads and writes raise. A defect of ours
+            # leaves as itself. What the connect opened is released by
+            # connect() around this, through _disconnect, once the raise
+            # below leaves.
             failure = f'IDS camera found, {step} failed: {type(ex).__name__}: {ex}'
             _cam_log.error(f'[CAM Class ] {failure}')
-            # What the connect opened is released by connect() around this,
-            # through _disconnect, once the raise below leaves.
             fault = CameraSetupFailedError if opened else CameraUsbOpenFailedError
             raise fault(failure) from ex
 
@@ -597,7 +626,20 @@ class IDSCamera(Camera):
             self.device_manager = ids_peak.DeviceManager.Instance()
             self.device_manager.Update()
             devices = self.device_manager.Devices()
+        except _IDS_ERRORS as e:
+            raise _IDSAbsentError(f'no IDS device reachable: {type(e).__name__}: {e}') from e
         except Exception as e:
+            # Held broad until the bench records what the library's start and
+            # the device update raise outside ids_peak.Exception on a host with
+            # no IDS producer, as Pylon's EnumerateDevices is held: the IDS
+            # driver is tried on every Windows scope, and a raise here would
+            # fail that scope's camera before the Classic beside it is tried.
+            # The class and its ancestry are logged, which is the bench's
+            # question.
+            _cam_log.warning(
+                f'[CAM Class ] IDS discovery raised outside ids_peak.Exception: '
+                f'{[c.__qualname__ for c in type(e).__mro__]}'
+            )
             raise _IDSAbsentError(f'no IDS device reachable: {type(e).__name__}: {e}') from e
         if devices.empty():
             raise _IDSAbsentError('Could not find IDS camera')
@@ -631,15 +673,16 @@ class IDSCamera(Camera):
         while True:
             try:
                 return descriptor.OpenDevice(ids_peak.DeviceAccessType_Control), descriptor
-            except Exception as e:
-                # Two transient shapes retry: an access DENIAL (the device is
-                # exclusively held and the hold is clearing), and NOT_AVAILABLE
-                # (the OS driver file is not openable yet -- seen right after a
-                # DeviceReset, when the device re-enumerates a beat before its
-                # kernel endpoint is ready). Anything else propagates.
-                is_transient = _exc_is(
-                    e, 'BadAccessException', 'bad_access', 'access denied', 'open already'
-                ) or _exc_is(e, 'NotAvailableException', 'not_available', 'not available')
+            except _IDS_ERRORS as e:
+                # Two transient shapes retry, each told by the SDK's class: an
+                # access DENIAL (the device is exclusively held and the hold
+                # is clearing), and NOT_AVAILABLE (the OS driver file is not
+                # openable yet -- seen right after a DeviceReset, when the
+                # device re-enumerates a beat before its kernel endpoint is
+                # ready). Anything else propagates.
+                is_transient = isinstance(
+                    e, (ids_peak.BadAccessException, ids_peak.NotAvailableException)
+                )
                 if not is_transient or attempt >= _OPEN_CONTROL_RETRIES:
                     raise
                 attempt += 1
@@ -672,11 +715,18 @@ class IDSCamera(Camera):
             self.device_manager.Update()
             descriptor, _read_faulted = self._find_descriptor_by_serial(serial)
             return descriptor
-        except Exception as e:
+        except _IDS_ERRORS as e:
             logger.debug(f'[CAM Class ] descriptor refresh for open retry failed: {e}')
             return None
 
     def _disconnect(self) -> bool:
+        """Release the camera, its stream and its threads.
+
+        After return the camera, its node map, its data stream and the
+        device manager are released, whatever raised on the way, a defect
+        of ours included, which leaves as itself after the release. Returns
+        False when no camera was connected.
+        """
         try:
             # The idle presence thread first: its Update would deliver
             # DeviceLost to the callback unregistered next, and it reads the
@@ -692,19 +742,19 @@ class IDSCamera(Camera):
                     # can hang or abort on a removed device, so skip them and run
                     # only the poll/unpack teardown (KillWait + thread joins),
                     # which never touches the removed remote nodemap.
-                    try:
-                        if self.cam_image_handler:
-                            self.cam_image_handler.stop()
-                    except Exception as e:
-                        logger.debug(f'[CAM Class ] handler stop on removed device ignored: {e}')
+                    if self.cam_image_handler:
+                        self.cam_image_handler.stop()
                 else:
                     grab_stop_ran = False
                     try:
                         if self.is_grabbing():
                             self.stop_grabbing()
                             grab_stop_ran = True
-                    except Exception as e:
-                        logger.debug(f'[CAM Class ] stop_grabbing during disconnect ignored: {e}')
+                    except HardwareError as e:
+                        _cam_log.warning(
+                            f'[CAM Class ] stop_grabbing during disconnect raised: {e}; '
+                            f'continuing teardown'
+                        )
                     # Grab-thread quiescence is disconnect's own obligation,
                     # not a side effect of stop_grabbing(): is_grabbing()
                     # reads the ACQUISITION state, which a failed-start
@@ -724,19 +774,19 @@ class IDSCamera(Camera):
                     f'handler={id(handler):#x} stream={id(self.data_stream):#x} '
                     f'threads quiesced={handler.threads_quiesced() if handler else None}'
                 )
-                self.active = None
-                self.remote_nodemap = None
-                self.data_stream = None
-                self.device_manager = None
-                self._pixel_format_cache = None
                 # Library.Close() deferred to atexit -- don't call here
                 logger.info(f'[CAM Class ] Disconnected from IDS camera ({dropped})')
                 return True
-            else:
-                logger.info('[CAM Class ] IDS camera not connected')
-        except Exception as e:
-            _cam_log.exception(f'[CAM Class ] IDS camera disconnect failed: {e}')
+            logger.info('[CAM Class ] IDS camera not connected')
+            return False
         finally:
+            # The handles are released on every path, a raise included, so a
+            # disconnect never leaves the camera held as active.
+            self.active = None
+            self.remote_nodemap = None
+            self.data_stream = None
+            self.device_manager = None
+            self._pixel_format_cache = None
             # Always drop the handler -- it pins the data stream, and ids_peak
             # exposes no explicit DataStream/Device Close() (release is by dropping
             # the last Python reference). A partial connect (handler built, active
@@ -752,7 +802,6 @@ class IDSCamera(Camera):
             # not inherit a stranded-open gate (blank live view) or a stale
             # image.
             self._reset_lifecycle_state()
-        return False
 
     def _register_device_callbacks(self) -> None:
         """Register the terminal DeviceLost signal on the DeviceManager.
@@ -762,8 +811,9 @@ class IDSCamera(Camera):
         (DeviceDisconnected fires only with reconnect enabled, which we never turn
         on). Both the wrapper object AND the returned handle are stored -- if the
         wrapper is garbage-collected the SDK silently deregisters the callback.
-        Guarded so an SDK build without the API degrades to the in-loop typed
-        DeviceLostException fallback rather than failing the connect.
+        A registration the SDK refuses does not fail the connect: it is told
+        at WARNING, and the presence check still finds a removal by the
+        device's absence from the list.
 
         Future reconnect support extends here: enable ReconnectEnable and also
         register DeviceDisconnected/DeviceReconnected callbacks. The
@@ -779,10 +829,13 @@ class IDSCamera(Camera):
                 self._device_lost_callback
             )
             logger.info('[CAM Class ] Registered DeviceLost callback')
-        except Exception as e:
+        except _IDS_ERRORS as e:
             self._device_lost_callback = None
             self._device_lost_callback_handle = None
-            logger.debug(f'[CAM Class ] DeviceLost callback unavailable: {e}')
+            _cam_log.warning(
+                f'[CAM Class ] DeviceLost callback not registered: {type(e).__name__}: {e}; '
+                'a removal is found by the presence check alone'
+            )
 
     def _unregister_device_callbacks(self) -> None:
         """Deregister the DeviceLost callback by handle and drop the refs.
@@ -794,7 +847,7 @@ class IDSCamera(Camera):
         if dm is not None and handle is not None:
             try:
                 dm.UnregisterDeviceLostCallback(handle)
-            except Exception as e:
+            except _IDS_ERRORS as e:
                 logger.debug(f'[CAM Class ] DeviceLost unregister ignored: {e}')
         self._device_lost_callback = None
         self._device_lost_callback_handle = None
@@ -835,8 +888,8 @@ class IDSCamera(Camera):
         close/destroy off the callback thread.
 
         Triggered by the DeviceLost callback (delivered inside the presence
-        check's Update); by a typed DeviceLostException in the poll loop; by
-        the presence check's confirmed absence; and by every dead-stream
+        check's Update); by the presence check's confirmed absence; and by
+        every dead-stream
         ceiling -- the invalid-handle wedge classifiers (wait + buffer
         paths), the only-bad-frames ceiling, and
         the hard stall ceiling. A wedge deliberately exits here as a clean
@@ -883,7 +936,7 @@ class IDSCamera(Camera):
             # would risk missing a present-but-slow-to-enumerate camera).
             try:
                 dm.SetDeviceUpdateTimeout(_PRESENCE_PROBE_UPDATE_TIMEOUT_MS)
-            except Exception as e:
+            except _IDS_ERRORS as e:
                 logger.debug(
                     f'[CAM Class ] presence probe: SetDeviceUpdateTimeout unavailable: {e}'
                 )
@@ -900,11 +953,14 @@ class IDSCamera(Camera):
             finally:
                 try:
                     dm.SetDeviceUpdateTimeout(_DEVICE_UPDATE_TIMEOUT_MS)
-                except Exception as e:
-                    logger.debug(
-                        f'[CAM Class ] presence probe: update-timeout restore unavailable: {e}'
+                except _IDS_ERRORS as e:
+                    # The device manager is the process's one: a later connect
+                    # would enumerate with the probe's short window.
+                    _cam_log.warning(
+                        f'[CAM Class ] presence probe: the update timeout was not restored '
+                        f'to {_DEVICE_UPDATE_TIMEOUT_MS} ms: {e}'
                     )
-        except Exception as e:
+        except _IDS_ERRORS as e:
             # An Update/enumeration fault is not proof of removal; inconclusive.
             logger.debug(f'[CAM Class ] presence probe inconclusive: {e}')
             return None
@@ -971,15 +1027,24 @@ class IDSCamera(Camera):
         answer. Ends at the stop, at a removal, or once the library is closed.
         ``_check_presence`` is looked up on each pass, so an instance attribute
         set in front of it (camera P07's record) sees every call.
+
+        The thread's run-loop boundary: a defect of ours ends the thread
+        with its traceback in the log, where it happened, never silently.
         """
-        while not stop.wait(_PRESENCE_PROBE_INTERVAL_S):
-            if not _ids_library_initialized or self.is_device_removed():
-                return
-            handler = self.cam_image_handler
-            if handler is not None and not handler.threads_quiesced():
-                continue
-            if self._check_presence():
-                return
+        try:
+            while not stop.wait(_PRESENCE_PROBE_INTERVAL_S):
+                if not _ids_library_initialized or self.is_device_removed():
+                    return
+                handler = self.cam_image_handler
+                if handler is not None and not handler.threads_quiesced():
+                    continue
+                if self._check_presence():
+                    return
+        except Exception:
+            _cam_log.exception(
+                '[CAM Class ] The IDS presence thread failed; an idle removal is not '
+                'checked again on this connection'
+            )
 
     def _stop_presence_tick(self) -> None:
         """Stop the idle presence thread and wait for it, bounded."""
@@ -1012,7 +1077,7 @@ class IDSCamera(Camera):
             try:
                 if descriptor.SerialNumber() == serial:
                     return descriptor, read_faulted
-            except Exception as e:
+            except _IDS_ERRORS as e:
                 read_faulted = True
                 logger.debug(f'[CAM Class ] descriptor read ignored: {e}')
         return None, read_faulted
@@ -1089,9 +1154,8 @@ class IDSCamera(Camera):
             node.SetValue(value)
 
     def _is_timeout(self, error: BaseException) -> bool:
-        """By the SDK's class where the build has it, or by its words whatever
-        its class (``_exc_is``)."""
-        return _exc_is(error, 'TimeoutException', 'timeout')
+        """By the SDK's class, never by its words."""
+        return isinstance(error, ids_peak.TimeoutException)
 
     def _limits_of(self, node) -> tuple[float, float]:
         return node.Minimum(), node.Maximum()
@@ -1143,12 +1207,14 @@ class IDSCamera(Camera):
         """One remote-nodemap node's maximum for the snapshot, sentinel on failure.
 
         A bound is not a value, so it is read here rather than by the
-        reader; a missing or unreadable node records a ``<missing: T>``
-        string, so one absent node never aborts the whole snapshot.
+        reader; a node the camera does not offer records ``<missing>`` and
+        one whose read failed ``<missing: T>``, so no node aborts the whole
+        snapshot.
         """
         try:
-            return self._node(name).Maximum()
-        except Exception as e:
+            node = self._node(name)
+            return '<missing>' if node is None else node.Maximum()
+        except _IDS_ERRORS as e:
             return f'<missing: {type(e).__name__}>'
 
     def _diag_probe_node(self, nodemap, name: str) -> dict:
@@ -1161,7 +1227,9 @@ class IDSCamera(Camera):
         on certain bodies, and a node the IDS manual advertises can still be
         absent or read-only on a given camera. This lets a single bench snapshot
         confirm a node is actually usable here before any setter is wired to it.
-        Never raises: a missing node records ``present=False``.
+        Never raises for the camera: a node the map does not have records
+        ``present=False``, and a lookup that failed ``present=None``
+        (unknown) with its ``detail``.
 
         The value is the driver's one node reader's (``_read_node_in``): an
         enumeration records its entries and its ``current`` entry, any other
@@ -1172,8 +1240,8 @@ class IDSCamera(Camera):
         """
         try:
             node = self._node_in(nodemap, name)
-        except Exception as e:
-            return {'present': False, 'detail': f'{type(e).__name__}: {e}'}
+        except _IDS_ERRORS as e:
+            return {'present': None, 'detail': f'{type(e).__name__}: {e}'}
         if node is None:
             return {'present': False}
         info: dict = {'present': True}
@@ -1183,7 +1251,7 @@ class IDSCamera(Camera):
                 if hasattr(node, 'AccessStatus')
                 else '<no AccessStatus>'
             )
-        except Exception as e:
+        except _IDS_ERRORS as e:
             info['access'] = f'<error: {type(e).__name__}>'
         # The node's type decides its shape, so a node is never left both
         # entry- and value-shaped.
@@ -1225,7 +1293,7 @@ class IDSCamera(Camera):
         try:
             nodemaps = self.data_stream.NodeMaps()
             stream_nm = nodemaps[0] if nodemaps else None
-        except Exception as e:
+        except _IDS_ERRORS as e:
             stream_nm = None
             stream['_access_error'] = f'NodeMaps() raised: {type(e).__name__}: {e}'
         if stream_nm is None:
@@ -1252,7 +1320,7 @@ class IDSCamera(Camera):
         """
         try:
             nodemaps = self.data_stream.NodeMaps()
-        except Exception as e:
+        except _IDS_ERRORS as e:
             return {'_access_error': f'NodeMaps() raised: {type(e).__name__}: {e}'}
         if not nodemaps:
             return {'_access_error': 'no DataStream nodemaps'}
@@ -1262,7 +1330,7 @@ class IDSCamera(Camera):
             try:
                 node = self._node_in(stream_nm, name)
                 stats[name] = node.Value() if node is not None else '<missing>'
-            except Exception as e:
+            except _IDS_ERRORS as e:
                 stats[name] = f'<missing: {type(e).__name__}>'
         return stats
 
@@ -1345,7 +1413,7 @@ class IDSCamera(Camera):
         result['config']['dltl_max_bps'] = self._diag_node_maximum('DeviceLinkThroughputLimit')
         try:
             result['config']['acquisition_frame_rate_max'] = self.get_resulting_frame_rate()
-        except Exception as e:
+        except HardwareError as e:
             result['config']['acquisition_frame_rate_max'] = f'<missing: {type(e).__name__}>'
 
         result['temperatures'] = self.get_all_temperatures()
@@ -1358,7 +1426,7 @@ class IDSCamera(Camera):
         ):
             try:
                 result['buffers'][key] = accessor()
-            except Exception as e:
+            except _IDS_ERRORS as e:
                 result['buffers'][key] = f'<missing: {type(e).__name__}>'
 
         # Optional-feature candidate nodes (test pattern, chunk data, USB3
@@ -1369,11 +1437,8 @@ class IDSCamera(Camera):
         # Statistics sampling window.
         result['stats_pre'] = self._read_stream_stats()
         t0 = time.monotonic()
-        try:
-            if duration_s > 0:
-                time.sleep(duration_s)
-        except Exception as e:
-            result['errors'].append(f'sleep raised: {type(e).__name__}: {e}')
+        if duration_s > 0:
+            time.sleep(duration_s)
         dt = time.monotonic() - t0
         result['duration_s_actual'] = dt
         result['stats_post'] = self._read_stream_stats()
@@ -1497,92 +1562,94 @@ class IDSCamera(Camera):
         if not self.active or not self.remote_nodemap:
             return
 
+        # Resolve the analog GainSelector entry this body exposes (cached
+        # for gain()), and select it BEFORE reading the Gain range so the
+        # range reflects the selector the setter will use. Unanswered here,
+        # it is left for gain() to resolve, whose write needs it.
         try:
-            # Resolve the analog GainSelector entry this body exposes (cached
-            # for gain()), and select it BEFORE reading the Gain range so the
-            # range reflects the selector the setter will use. Unanswered here,
-            # it is left for gain() to resolve, whose write needs it.
+            self._gain_selector = self._resolve_gain_selector()
+        except HardwareError as e:
+            _cam_log.warning(f'[CAM Class ] The camera did not answer the GainSelector read: {e}')
+            self._gain_selector = None
+        if self._gain_selector:
             try:
-                self._gain_selector = self._resolve_gain_selector()
+                self._select_gain(self._gain_selector)
             except HardwareError as e:
-                _cam_log.warning(
-                    f'[CAM Class ] The camera did not answer the GainSelector read: {e}'
-                )
-                self._gain_selector = None
-            if self._gain_selector:
-                try:
-                    self._select_gain(self._gain_selector)
-                except HardwareError as e:
-                    logger.debug(f'[CAM Class ] Could not pre-select GainSelector: {e}')
+                logger.debug(f'[CAM Class ] Could not pre-select GainSelector: {e}')
 
-            # The gain and exposure ranges are not stored: they move with the
-            # readout (binning 2 lowers the exposure floor on the U3-34LxXLS-M),
-            # so they are read from the camera when asked (min_gain, max_gain,
-            # min_exposure, max_exposure). The range the camera came
-            # up with is logged, the record of the camera as it connected.
+        # The gain and exposure ranges are not stored: they move with the
+        # readout (binning 2 lowers the exposure floor on the U3-34LxXLS-M),
+        # so they are read from the camera when asked (min_gain, max_gain,
+        # min_exposure, max_exposure). The range the camera came
+        # up with is logged, the record of the camera as it connected.
+        try:
+            logger.info(f'[CAM Class ] Gain range: {self.min_gain:.1f} - {self.max_gain:.1f} dB')
+        except HardwareError as e:
+            _cam_log.warning(f'[CAM Class ] Could not query gain range: {e}')
+        try:
+            logger.info(
+                f'[CAM Class ] Exposure range: {self.get_min_exposure() * 1000:.0f} - '
+                f'{self.get_max_exposure() * 1000:.0f} us'
+            )
+        except HardwareError as e:
+            _cam_log.warning(f'[CAM Class ] Could not query exposure range: {e}')
+
+        # Sensor pixel pitch (micrometers). Read live so the micron scale
+        # bar and click-to-center distance are correct for ANY IDS body,
+        # not only ones with a curated profile. SensorPixelWidth is a Float
+        # node in um (IDS peak ImageFormatControl). Fill only when the
+        # profile did not supply one (an unrecognized body's generic profile
+        # carries 0.0) -- never override a curated, bench-validated value --
+        # but always log the hardware value so a mismatch is visible. One the
+        # camera does not state, or whose read failed, leaves the pitch as
+        # the profile has it, said at WARNING when the profile has none.
+        try:
+            pitch = self.read_node('SensorPixelWidth', 'device')
+        except CameraReadFailedError as e:
+            pitch = f'its read failed: {e}'
+        if isinstance(pitch, CameraNodeValue):
+            sensor_px_um = pitch.value
+            logger.info(f'[CAM Class ] SensorPixelWidth: {sensor_px_um:.4f} um')
+            if sensor_px_um and sensor_px_um > 0 and not self.profile.sensor_pitch_um:
+                self.profile.sensor_pitch_um = float(sensor_px_um)
+        elif self.profile.sensor_pitch_um:
+            logger.info(f'[CAM Class ] SensorPixelWidth not read ({pitch}); the profile states it')
+        else:
+            _cam_log.warning(
+                f'[CAM Class ] SensorPixelWidth not read ({pitch}); the pixel pitch is unknown'
+            )
+
+        # Binning ceiling. Keep a recognized body's CURATED sizes (the
+        # setter cap follows them); for the generic fallback only, derive the
+        # ceiling from the live node so an unrecognized body that supports 4x
+        # is not refused. Advertise the common power-of-two grid up to the
+        # ceiling rather than a contiguous range -- never offer an
+        # intermediate factor (e.g. 3x) the node would reject on SetValue.
+        self._max_binning = max(self.profile.binning_sizes) if self.profile.binning_sizes else 1
+        if self._profile_is_generic:
             try:
-                logger.info(
-                    f'[CAM Class ] Gain range: {self.min_gain:.1f} - {self.max_gain:.1f} dB'
-                )
-            except CameraReadFailedError as e:
-                _cam_log.warning(f'[CAM Class ] Could not query gain range: {e}')
-            try:
-                logger.info(
-                    f'[CAM Class ] Exposure range: {self.get_min_exposure() * 1000:.0f} - '
-                    f'{self.get_max_exposure() * 1000:.0f} us'
-                )
-            except CameraReadFailedError as e:
-                _cam_log.warning(f'[CAM Class ] Could not query exposure range: {e}')
+                bv_max = int(self._bounds('BinningVertical')[1])
+                bh_max = int(self._bounds('BinningHorizontal')[1])
+                max_bin = min(bv_max, bh_max)
+                if max_bin >= 1:
+                    self._max_binning = max_bin
+                    self.profile.binning_sizes = [s for s in (1, 2, 4, 8, 16) if s <= max_bin]
+                    logger.info(
+                        f'[CAM Class ] Binning ceiling {max_bin}x '
+                        f'(sizes {self.profile.binning_sizes})'
+                    )
+            except HardwareError as e:
+                logger.debug(f'[CAM Class ] Could not query binning range: {e}')
 
-            # Sensor pixel pitch (micrometers). Read live so the micron scale
-            # bar and click-to-center distance are correct for ANY IDS body,
-            # not only ones with a curated profile. SensorPixelWidth is a Float
-            # node in um (IDS peak ImageFormatControl). Fill only when the
-            # profile did not supply one (an unrecognized body's generic profile
-            # carries 0.0) -- never override a curated, bench-validated value --
-            # but always log the hardware value so a mismatch is visible.
-            try:
-                sensor_px_um = self.read_node('SensorPixelWidth', 'device').value
-                logger.info(f'[CAM Class ] SensorPixelWidth: {sensor_px_um:.4f} um')
-                if sensor_px_um and sensor_px_um > 0 and not self.profile.sensor_pitch_um:
-                    self.profile.sensor_pitch_um = float(sensor_px_um)
-            except Exception as e:
-                logger.debug(f'[CAM Class ] Could not query SensorPixelWidth: {e}')
-
-            # Binning ceiling. Keep a recognized body's CURATED sizes (the
-            # setter cap follows them); for the generic fallback only, derive the
-            # ceiling from the live node so an unrecognized body that supports 4x
-            # is not refused. Advertise the common power-of-two grid up to the
-            # ceiling rather than a contiguous range -- never offer an
-            # intermediate factor (e.g. 3x) the node would reject on SetValue.
-            self._max_binning = max(self.profile.binning_sizes) if self.profile.binning_sizes else 1
-            if self._profile_is_generic:
-                try:
-                    bv_max = int(self._bounds('BinningVertical')[1])
-                    bh_max = int(self._bounds('BinningHorizontal')[1])
-                    max_bin = min(bv_max, bh_max)
-                    if max_bin >= 1:
-                        self._max_binning = max_bin
-                        self.profile.binning_sizes = [s for s in (1, 2, 4, 8, 16) if s <= max_bin]
-                        logger.info(
-                            f'[CAM Class ] Binning ceiling {max_bin}x '
-                            f'(sizes {self.profile.binning_sizes})'
-                        )
-                except HardwareError as e:
-                    logger.debug(f'[CAM Class ] Could not query binning range: {e}')
-
-            # One Pylon-parity capability is deliberately NOT resolved here:
-            # line-noise reduction (pylon set_line_noise_reduction /
-            # BslLineNoiseReductionEnable), a Basler readout-FPN filter. No
-            # equivalent IDS node, and the production unpack does no host-side
-            # line-noise correction.
-            # Consistent with every capability above, a future IDS body that
-            # advertised an equivalent node would be wired in here alongside
-            # gain/exposure/pixel-pitch/binning -- never assumed from the model
-            # string.
-
-        except Exception as e:
-            _cam_log.warning(f'[CAM Class ] _query_dynamic_capabilities failed: {e}')
+        # One Pylon-parity capability is deliberately NOT resolved here:
+        # line-noise reduction (pylon set_line_noise_reduction /
+        # BslLineNoiseReductionEnable), a Basler readout-FPN filter. No
+        # equivalent IDS node, and the production unpack does no host-side
+        # line-noise correction.
+        # Consistent with every capability above, a future IDS body that
+        # advertised an equivalent node would be wired in here alongside
+        # gain/exposure/pixel-pitch/binning -- never assumed from the model
+        # string.
 
     def init_camera_config(self) -> None:
         """Apply Etaluma's canonical camera configuration once on connect.
@@ -1741,6 +1808,14 @@ class IDSCamera(Camera):
         return max(_TEARDOWN_ASSUME_DEAD_STALL_S, 3.0 * timeout_s)
 
     def _stop_grabbing(self):
+        """Stop the grab threads, the camera's acquisition and the host stream.
+
+        Raises:
+            CameraStreamStopFailedError: The camera refused AcquisitionStop,
+                the host stream refused StopAcquisition, or the stream still
+                reads grabbing after it; the camera may still be acquiring.
+                Every other step has run.
+        """
         # Same owner-side connected-device precondition as start_grabbing:
         # multiple independent callers may stop a camera whose connect failed,
         # and the None handles below would otherwise surface as a spurious
@@ -1772,42 +1847,74 @@ class IDSCamera(Camera):
             )
         else:
             _cam_log.info('ids AcquisitionStop + StopAcquisition + Flush + RevokeBuffers')
-        try:
-            # When no handler exists yet, treat as quiesced (nothing to race).
-            threads_quiesced = True
-            if self.cam_image_handler:
-                threads_quiesced = self.cam_image_handler.stop()
+        # When no handler exists yet, treat as quiesced (nothing to race).
+        threads_quiesced = True
+        if self.cam_image_handler:
+            threads_quiesced = self.cam_image_handler.stop()
 
-            # The camera's stop alone is timed, never the thread joins above,
-            # which wait on LVP's threads, not on the camera.
-            t0 = time.perf_counter()
-            if not device_suspect:
+        # Each step runs whatever the one before it did: a remote stop the
+        # camera refused still stops the host stream and revokes the pool,
+        # so the next start finds a stopped stream rather than skipping a
+        # start on one still reading grabbing with no thread to drain it.
+        not_stopped: list[str] = []
+        # The camera's stop alone is timed, never the thread joins above,
+        # which wait on LVP's threads, not on the camera.
+        t0 = time.perf_counter()
+        if not device_suspect:
+            try:
                 self.write_node('AcquisitionStop', self.RUN)
+            except HardwareError as e:
+                not_stopped.append(f'AcquisitionStop: {e}')
+        try:
             self.data_stream.StopAcquisition()
+        except _IDS_ERRORS as e:
+            not_stopped.append(f'StopAcquisition: {type(e).__name__}: {e}')
+            host_stopped = False
+        else:
+            host_stopped = True
             self._record_stop(time.perf_counter() - t0)
 
-            # Release the transport-layer parameter lock taken in start_grabbing
-            # (IDS brackets acquisition with TLParamsLocked 1/0).
-            if not device_suspect:
-                try:
-                    self.write_node('TLParamsLocked', 0)
-                except HardwareError as e:
-                    logger.debug(f'[CAM Class ] TLParamsLocked=0 not available: {e}')
+        # Release the transport-layer parameter lock taken in start_grabbing
+        # (IDS brackets acquisition with TLParamsLocked 1/0).
+        if not device_suspect:
+            try:
+                self.write_node('TLParamsLocked', 0)
+            except HardwareError as e:
+                logger.debug(f'[CAM Class ] TLParamsLocked=0 not available: {e}')
 
-            # Revoke ONLY once the poll + worker threads are provably dead.
-            # Revoking under a live consumer leaves it holding an invalid buffer
-            # handle (the IDSPoll InvalidInstanceException). If the threads could
-            # not be quiesced, leave the buffers announced rather than pull them
-            # out from under a running thread -- the next start_grabbing() reclaims
-            # the stale pool once the threads have quiesced (it must, or a fresh
-            # pool announced on top grows the announced count every cycle until the
-            # stream wedges).
-            if threads_quiesced:
+        # Revoke ONLY once the poll + worker threads are provably dead and
+        # the host stream is stopped. Revoking under a live consumer leaves
+        # it holding an invalid buffer handle (the IDSPoll
+        # InvalidInstanceException). Otherwise the buffers stay announced
+        # rather than be pulled out from under a running thread or stream --
+        # the next start_grabbing() reclaims the stale pool (it must, or a
+        # fresh pool announced on top grows the announced count every cycle
+        # until the stream wedges). A revoke that fails is that reclaim's
+        # too: the stream is stopped, so the stop itself stands.
+        if not threads_quiesced:
+            self._breadcrumb_unrevoked_pool()
+        elif host_stopped:
+            try:
                 self._flush_and_revoke_pool()
-            else:
-                self._breadcrumb_unrevoked_pool()
-        except Exception as e:
-            _cam_log.warning(f'[CAM Class ] stop_grabbing ignored error: {e}')
+            except _IDS_ERRORS as e:
+                _cam_log.warning(
+                    f'[CAM Class ] stop_grabbing: the buffer pool was not revoked '
+                    f'({type(e).__name__}: {e}); the next start reclaims it'
+                )
+
+        # The host stream cannot see a sensor still acquiring after a
+        # refused remote stop, so a step that failed is the stop's failure
+        # whatever the host stream reads after it.
+        if host_stopped:
+            try:
+                if self._is_grabbing():
+                    not_stopped.append('the stream still reads grabbing after StopAcquisition')
+            except CameraReadFailedError as e:
+                not_stopped.append(f'the grab state after the stop: {e}')
+        if not_stopped:
+            raise CameraStreamStopFailedError(
+                'The camera stream did not stop: ' + '; '.join(not_stopped)
+            )
 
     def _breadcrumb_unrevoked_pool(self) -> None:
         """Log the count of buffers left announced when a stop skipped revoke
@@ -1818,7 +1925,7 @@ class IDSCamera(Camera):
         """
         try:
             count = len(self.data_stream.AnnouncedBuffers())
-        except Exception as e:
+        except _IDS_ERRORS as e:
             count = -1
             logger.debug(f'[CAM Class ] AnnouncedBuffers query for breadcrumb failed: {e}')
         _cam_log.warning(
@@ -1835,29 +1942,45 @@ class IDSCamera(Camera):
 
           - Snapshots AnnouncedBuffers() with list() BEFORE revoking, so revoking
             cannot mutate the collection mid-iteration and skip buffers.
-          - Guards each RevokeBuffer independently, so one failure does not strand
-            the rest of the pool.
+          - Tries every RevokeBuffer whatever the one before it did, so one
+            failure does not strand the rest of the pool.
+
+        With nothing announced there is nothing to discard, so the stream is
+        not flushed: a start after a clean stop does not ask the SDK to flush
+        an empty, stopped stream.
 
         Touches only the LOCAL data-stream handle (never the remote nodemap), so
         it is safe on any valid stream even after a removed-device path. The
         caller MUST hold the contract that no grab thread is live (a revoke under
-        a live consumer strands it with an invalid handle). Propagates a failure
-        of the initial AnnouncedBuffers() query -- the caller decides whether that
-        is fatal (start_grabbing aborts rather than stack a fresh pool on top).
+        a live consumer strands it with an invalid handle).
+
+        Raises:
+            ids_peak.Exception: The AnnouncedBuffers() query, the flush or a
+                revoke failed, so the pool is not known clear; the first
+                failure, raised once every revoke has been tried, each told.
+                The caller decides what that costs (a start refuses rather
+                than stack a fresh pool on top).
         """
         announced = list(self.data_stream.AnnouncedBuffers())
+        if not announced:
+            return 0
+        failures: list[BaseException] = []
         try:
             self.data_stream.Flush(ids_peak.DataStreamFlushMode_DiscardAll)
-        except Exception as e:
-            logger.debug(f'[CAM Class ] Flush during pool revoke ignored: {e}')
+        except _IDS_ERRORS as e:
+            _cam_log.warning(f'[CAM Class ] Flush during pool revoke failed: {e}')
+            failures.append(e)
         for buffer in announced:
             try:
                 self.data_stream.RevokeBuffer(buffer)
-            except Exception as e:
-                logger.debug(f'[CAM Class ] RevokeBuffer ignored: {e}')
+            except _IDS_ERRORS as e:
+                _cam_log.warning(f'[CAM Class ] RevokeBuffer failed: {e}')
+                failures.append(e)
+        if failures:
+            raise failures[0]
         return len(announced)
 
-    def _reclaim_stale_pool(self) -> bool:
+    def _reclaim_stale_pool(self) -> None:
         """Flush + revoke any buffers a prior stop left announced, before a fresh
         pool is allocated. Called from start_grabbing only after the grab threads
         are confirmed quiesced, so no live consumer holds a buffer. Touches only
@@ -1865,24 +1988,28 @@ class IDSCamera(Camera):
         any valid stream even after a removed-device path. No-op when the pool is
         already empty (the clean-stop case, where stop_grabbing already revoked).
 
-        Returns True when the pool is confirmed clear (empty or revoked), False
-        when it could not be queried/reclaimed. The caller MUST NOT announce a
-        fresh pool on a False -- doing so stacks it on the un-reclaimed stale pool,
-        which is the leak that grows the announced count until the stream wedges.
+        Raises:
+            CameraStreamStartFailedError: The pool could not be queried or
+                reclaimed, so it is not known clear. The start must not
+                announce a fresh pool on it -- doing so stacks it on the
+                un-reclaimed stale pool, which is the leak that grows the
+                announced count until the stream wedges. Every later start
+                tries the reclaim again.
         """
         if self.data_stream is None:
-            return True
+            return
         try:
             count = self._flush_and_revoke_pool()
-        except Exception as e:
-            logger.debug(f'[CAM Class ] stale-pool reclaim query failed: {e}')
-            return False
+        except _IDS_ERRORS as e:
+            raise CameraStreamStartFailedError(
+                'The camera stream did not start: the prior buffer pool could not be '
+                f'reclaimed ({type(e).__name__}: {e}), so no fresh pool was stacked'
+            ) from e
         if count:
             _cam_log.warning(
                 f'[CAM Class ] Reclaimed {count} buffers left announced by a prior '
                 'stop that skipped revoke, before announcing a fresh pool'
             )
-        return True
 
     def _start_grabbing(self):
         # Connected-device precondition, owned HERE because this is a public
@@ -1928,11 +2055,7 @@ class IDSCamera(Camera):
             # If the stale pool could NOT be reclaimed (its state is unknowable),
             # do not announce a fresh pool on top of it -- abort like the
             # not-quiesced case rather than stack and leak.
-            if not self._reclaim_stale_pool():
-                raise CameraStreamStartFailedError(
-                    'The camera stream did not start: the prior buffer pool could not be '
-                    'reclaimed (data stream unhappy), so no fresh pool was stacked'
-                )
+            self._reclaim_stale_pool()
 
             # Re-assert free-run -- a stop/start cycle resets the rate config,
             # and AcquisitionFrameRate's max depends on the current resolution.
@@ -1967,7 +2090,8 @@ class IDSCamera(Camera):
             logger.info('[CAM Class ] start_grabbing succeeded')
         except CameraStreamStartFailedError as e:
             # An abort above: nothing was allocated or started, so nothing is
-            # rolled back, and the pool is left for the wedge ceilings.
+            # rolled back. A pool left announced stays for the next start's
+            # reclaim, which every start tries again.
             _cam_log.warning(f'[CAM Class ] start_grabbing aborted: {e}')
             raise
         except Exception as e:
@@ -1997,30 +2121,28 @@ class IDSCamera(Camera):
         handler = self.cam_image_handler
         quiesced = True
         if handler is not None:
-            try:
-                quiesced = handler.stop()
-            except Exception as e:
-                logger.debug(f'[CAM Class ] rollback handler.stop ignored: {e}')
-                quiesced = False  # could not confirm the threads died -- do not revoke
+            quiesced = handler.stop()
         # Each undo step runs only when its handle exists: a start that failed
         # before a handle was bound (or on a torn-down camera) has nothing to
         # undo there, and attempting it would log a spurious SDK-fault line.
         if self.data_stream is not None:
             try:
                 self.data_stream.StopAcquisition()
-            except Exception as e:
+            except _IDS_ERRORS as e:
                 logger.debug(f'[CAM Class ] rollback StopAcquisition ignored: {e}')
         if self.remote_nodemap is not None:
             try:
                 self.write_node('TLParamsLocked', 0)
-            except Exception as e:
+            except HardwareError as e:
                 logger.debug(f'[CAM Class ] rollback TLParamsLocked=0 ignored: {e}')
         if self.data_stream is not None:
             if quiesced:
                 try:
                     self._flush_and_revoke_pool()
-                except Exception as e:
-                    logger.debug(f'[CAM Class ] rollback buffer revoke ignored: {e}')
+                except _IDS_ERRORS as e:
+                    logger.debug(
+                        f'[CAM Class ] rollback buffer revoke left for the next start: {e}'
+                    )
             else:
                 self._breadcrumb_unrevoked_pool()
 
@@ -2112,20 +2234,25 @@ class IDSCamera(Camera):
             return
 
         try:
-            comp = self._node('DeviceLinkThroughputLimitComponent')
-            limiter = comp.CurrentEntry().SymbolicValue()
-            logger.info(f'[CAM Class ] Free-run: the camera reports its rate limited by {limiter}')
-        except Exception as e:
+            limiter = self.read_node('DeviceLinkThroughputLimitComponent', 'device')
+        except CameraReadFailedError as e:
+            limiter = f'its read failed: {e}'
+        if isinstance(limiter, CameraNodeValue):
             logger.info(
-                f'[CAM Class ] Free-run: the camera does not report its rate limiter '
-                f'({type(e).__name__}: {e})'
+                f'[CAM Class ] Free-run: the camera reports its rate limited by {limiter.value}'
+            )
+        else:
+            logger.info(
+                f'[CAM Class ] Free-run: the camera does not report its rate limiter ({limiter})'
             )
 
         def _value_and_max(name):
             try:
                 node = self._node(name)
+                if node is None:
+                    return None, '<not offered>'
                 return node.Value(), node.Maximum()
-            except Exception as e:
+            except _IDS_ERRORS as e:
                 return None, f'<unavailable: {type(e).__name__}>'
 
         dltl, dltl_max = _value_and_max('DeviceLinkThroughputLimit')
@@ -2148,8 +2275,8 @@ class IDSCamera(Camera):
 
         # Optional-feature candidate nodes, logged on every bring-up so a normal
         # log bundle already records which exist + are writable on this body.
-        # _probe_feature_nodes is internally defensive (each read is sentineled),
-        # so it never raises here.
+        # _probe_feature_nodes sentinels each read the camera fails, so the
+        # camera's failure never raises here; a defect of ours does.
         logger.info(f'[CAM Class ] Optional-feature nodes: {self._probe_feature_nodes()}')
 
     def _drain_finished_buffers(self, n_frames: int, per_frame, *, label: str) -> None:
@@ -2169,14 +2296,14 @@ class IDSCamera(Camera):
             handler.stop()
         try:
             self.data_stream.FlushPendingKillWaits()
-        except Exception as e:
+        except _IDS_ERRORS as e:
             logger.debug(f'[CAM Class ] {label}: FlushPendingKillWaits unavailable: {e}')
 
         try:
             for _ in range(n_frames):
                 try:
                     buffer = self.data_stream.WaitForFinishedBuffer(2000)
-                except Exception as e:
+                except _IDS_ERRORS as e:
                     _cam_log.warning(f'[CAM Class ] {label}: WaitForFinishedBuffer: {e}')
                     continue
                 try:
@@ -2545,18 +2672,6 @@ class IDSCamera(Camera):
         logger.debug(f'[CAM Class ] Exposure set to {exposure_ms}ms')
         return us_value
 
-    def _read_node_bounds(self, name: str, what: str) -> tuple[float, float]:
-        """The (Minimum, Maximum) the node reports now, read from the camera.
-
-        Raises:
-            CameraReadFailedError: The node read failed.
-        """
-        try:
-            node = self._node(name)
-            return float(node.Minimum()), float(node.Maximum())
-        except Exception as e:
-            raise CameraReadFailedError(f'{what} read failed: {type(e).__name__}: {e}') from e
-
     @property
     def min_exposure(self) -> float | None:
         """Return the shortest exposure the camera takes now, in milliseconds.
@@ -2567,11 +2682,13 @@ class IDSCamera(Camera):
         read exists to replace.
 
         Raises:
-            CameraReadFailedError: The node read failed.
+            CameraReadFailedError: The node's range could not be read, or
+                the camera does not offer the node.
+            CameraNoAnswerError: The camera did not answer the read in time.
         """
         if not self.active:
             return super().min_exposure
-        return self._read_node_bounds('ExposureTime', 'Exposure range')[0] / 1000.0
+        return float(self._bounds('ExposureTime')[0]) / 1000.0
 
     @property
     def max_exposure(self) -> float:
@@ -2579,11 +2696,13 @@ class IDSCamera(Camera):
         read as ``min_exposure`` is.
 
         Raises:
-            CameraReadFailedError: The node read failed.
+            CameraReadFailedError: The node's range could not be read, or
+                the camera does not offer the node.
+            CameraNoAnswerError: The camera did not answer the read in time.
         """
         if not self.active:
             return super().max_exposure
-        return self._read_node_bounds('ExposureTime', 'Exposure range')[1] / 1000.0
+        return float(self._bounds('ExposureTime')[1]) / 1000.0
 
     # The IDS Gain node is a linear multiplier (min ~1.0x) on the IMX676
     # bodies, but LVP's gain model is dB (shared with the Pylon driver), so
@@ -2602,11 +2721,13 @@ class IDSCamera(Camera):
         """The least gain the camera takes now, in dB, read from the Gain node.
 
         Raises:
-            CameraReadFailedError: The node read failed.
+            CameraReadFailedError: The node's range could not be read, or
+                the camera does not offer the node.
+            CameraNoAnswerError: The camera did not answer the read in time.
         """
         if not self.active:
             return super().min_gain
-        factor = self._read_node_bounds('Gain', 'Gain range')[0]
+        factor = float(self._bounds('Gain')[0])
         return 20.0 * math.log10(factor) if factor > 0 else 0.0
 
     @property
@@ -2614,11 +2735,13 @@ class IDSCamera(Camera):
         """The most gain the camera takes now, in dB, read as ``min_gain`` is.
 
         Raises:
-            CameraReadFailedError: The node read failed.
+            CameraReadFailedError: The node's range could not be read, or
+                the camera does not offer the node.
+            CameraNoAnswerError: The camera did not answer the read in time.
         """
         if not self.active:
             return super().max_gain
-        factor = self._read_node_bounds('Gain', 'Gain range')[1]
+        factor = float(self._bounds('Gain')[1])
         return 20.0 * math.log10(factor) if factor > 0 else 0.0
 
     def get_exposure_t(self) -> float:
@@ -2660,37 +2783,64 @@ class IDSCamera(Camera):
         Peak nodemap API. A body that exposes a single sensor (no selector)
         reports it under 'Device'. {} for a body with no DeviceTemperature
         node. See ``Camera.get_all_temperatures``.
+
+        Raises:
+            _PartAbsentError: No camera is active.
+            CameraReadFailedError: A read of a sensor, the selector or its
+                entries failed.
+            CameraNoAnswerError: The camera did not answer the read of the
+                selector's entries in time.
+            CameraWriteFailedError: The camera did not take a selector
+                entry, or did not take the selector back; the first failure
+                is the one raised, a failed restore after it told.
         """
         if not self.active or self.remote_nodemap is None:
             raise _PartAbsentError('Camera temperature read: no camera is active')
+
+        def read(node) -> float:
+            try:
+                return float(node.Value())
+            except _IDS_ERRORS as e:
+                raise CameraReadFailedError(
+                    f'Camera temperature read failed: {type(e).__name__}: {e}'
+                ) from e
+
         try:
             temp = self._node('DeviceTemperature')
             if temp is None:
                 return {}
-            temps: dict[str, float] = {}
             # The selector is optional -- a single-sensor body may expose only
             # DeviceTemperature. With a selector, read every available entry.
             selector = self._node('DeviceTemperatureSelector')
-            if selector is not None:
-                # Restore the selector afterwards so a later DeviceTemperature
-                # read (or a concurrent reader) is not left pointed at the last
-                # iterated sensor.
-                original = selector.CurrentEntry().SymbolicValue()
-                try:
-                    for name in self._entries('DeviceTemperatureSelector'):
-                        self.write_node('DeviceTemperatureSelector', name)
-                        temps[name] = float(temp.Value())
-                finally:
-                    self.write_node('DeviceTemperatureSelector', original)
-            # Fall back to the bare DeviceTemperature when there is no selector
-            # OR the selector lists no entries (a vestigial/empty selector
-            # still leaves a single sensor readable).
-            if not temps:
-                temps['Device'] = float(temp.Value())
-        except Exception as e:
+            original = None if selector is None else selector.CurrentEntry().SymbolicValue()
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(
                 f'Camera temperature read failed: {type(e).__name__}: {e}'
             ) from e
+        temps: dict[str, float] = {}
+        if original is not None:
+            # Restore the selector afterwards so a later DeviceTemperature
+            # read (or a concurrent reader) is not left pointed at the last
+            # iterated sensor.
+            try:
+                for name in self._entries('DeviceTemperatureSelector'):
+                    self.write_node('DeviceTemperatureSelector', name)
+                    temps[name] = read(temp)
+            except HardwareError:
+                try:
+                    self.write_node('DeviceTemperatureSelector', original)
+                except HardwareError as restore:
+                    _cam_log.warning(
+                        f'[CAM Class ] DeviceTemperatureSelector not put back to '
+                        f'{original} after a failed temperature read: {restore}'
+                    )
+                raise
+            self.write_node('DeviceTemperatureSelector', original)
+        # Fall back to the bare DeviceTemperature when there is no selector
+        # OR the selector lists no entries (a vestigial/empty selector
+        # still leaves a single sensor readable).
+        if not temps:
+            temps['Device'] = read(temp)
         return temps
 
     def supports_temperature(self) -> bool:
@@ -2699,7 +2849,7 @@ class IDSCamera(Camera):
             return False
         try:
             return self._node('DeviceTemperature') is not None
-        except Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(f'Temperature probe failed: {type(e).__name__}: {e}') from e
 
     def set_gev_packet_size(self, size_bytes: int) -> None:
@@ -2928,7 +3078,7 @@ class IDSCamera(Camera):
             return False
         try:
             return self._node('HighConversionGain') is not None
-        except Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(
                 f'HighConversionGain probe failed: {type(e).__name__}: {e}'
             ) from e
@@ -3017,34 +3167,36 @@ class IDSCamera(Camera):
             return False
         try:
             return self._node('BlackLevel') is not None
-        except Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(f'BlackLevel probe failed: {type(e).__name__}: {e}') from e
 
     def get_black_level(self) -> float | None:
-        """Read BlackLevel live. See ``Camera.get_black_level``."""
+        """Read BlackLevel live. See ``Camera.get_black_level``.
+
+        Raises:
+            CameraReadFailedError: The read failed, or the node holds no
+                value to read now.
+        """
         if not self.active or self.remote_nodemap is None:
             return None
-        try:
-            node = self._node('BlackLevel')
-            if node is None:
-                return None
-            return float(node.Value())
-        except Exception as e:
-            raise CameraReadFailedError(f'BlackLevel read failed: {type(e).__name__}: {e}') from e
+        answer = self.read_node('BlackLevel', 'device')
+        if answer is None:
+            return None
+        if isinstance(answer, CameraNodeHasNoValue):
+            raise CameraReadFailedError(f'BlackLevel holds no value to read ({answer})')
+        return float(answer.value)
 
     def read_black_level_range(self) -> tuple[float, float] | None:
-        """BlackLevel's minimum and maximum, live. See ``Camera.read_black_level_range``."""
+        """BlackLevel's minimum and maximum, live. See ``Camera.read_black_level_range``.
+
+        Raises:
+            CameraReadFailedError: The read failed.
+            CameraNoAnswerError: The camera did not answer it in time.
+        """
         if not self.active or self.remote_nodemap is None:
             return None
-        try:
-            node = self._node('BlackLevel')
-            if node is None:
-                return None
-            return float(node.Minimum()), float(node.Maximum())
-        except Exception as e:
-            raise CameraReadFailedError(
-                f'BlackLevel range read failed: {type(e).__name__}: {e}'
-            ) from e
+        span = self._read_part('BlackLevel', 'device', self._limits_of, 'range', absent=None)
+        return None if span is None else (float(span[0]), float(span[1]))
 
     def get_resulting_frame_rate(self) -> float | None:
         """AcquisitionFrameRate's maximum, live: the rate the current exposure
@@ -3058,7 +3210,7 @@ class IDSCamera(Camera):
             if node is None:
                 return None
             return float(node.Maximum())
-        except Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(
                 f'AcquisitionFrameRate maximum read failed: {type(e).__name__}: {e}'
             ) from e
@@ -3088,7 +3240,7 @@ class IDSCamera(Camera):
                 packet_size_bytes=_read('GevSCPSPacketSize'),
                 inter_packet_delay_ticks=_read('GevSCPD'),
             )
-        except Exception as e:
+        except _IDS_ERRORS as e:
             raise CameraReadFailedError(f'Link info read failed: {type(e).__name__}: {e}') from e
 
     def set_black_level(self, value: float) -> float | None:
@@ -3146,24 +3298,6 @@ class IDSCamera(Camera):
         raise no_hardware_auto_mode('IDS', 'auto_gain_once', 'auto-gain')
 
 
-def _exc_is(exc: Exception, type_name: str, *substrings: str) -> bool:
-    """True when `exc` is the named ids_peak exception type (if this SDK build
-    exposes it) or its message matches any substring, whatever its type.
-
-    Typed-first so an intentional teardown abort or a host stall is recognized
-    by class, not by message text alone; the substring fallback keeps the
-    classification working where the typed name is absent, and also matches
-    an exception of another type whose words carry a substring. When ids_peak is the
-    test MagicMock the attribute is not a real type, so only the substring path
-    runs -- which is what the unit tests exercise.
-    """
-    typ = getattr(ids_peak, type_name, None)
-    if isinstance(typ, type) and isinstance(exc, typ):
-        return True
-    message = str(exc).lower()
-    return any(s in message for s in substrings)
-
-
 def _buffer_requeue(data_stream: ids_peak.DataStream) -> Callable[[object], None]:
     """The return of a buffer to ``data_stream``'s SDK pool, serialized across threads.
 
@@ -3183,7 +3317,7 @@ def _buffer_requeue(data_stream: ids_peak.DataStream) -> Callable[[object], None
         with lock:
             try:
                 data_stream.QueueBuffer(buffer)
-            except Exception as e:
+            except _IDS_ERRORS as e:
                 logger.debug(f'[CAM Class ] QueueBuffer ignored: {e}')
 
     return requeue
@@ -3274,10 +3408,11 @@ class ImageHandler(ImageHandlerBase):
     QueueBuffer is concurrency-safe.
     """
 
-    # Removal is owned solely by the DeviceLost callback (with a typed
-    # DeviceLostException fallback in the poll loop), so the poll loop no longer
-    # accrues consecutive failures toward an auto-disconnect -- the old
-    # N-consecutive-timeouts heuristic mislabeled a host stall as a removal.
+    # Removal is found by the DeviceLost callback, by the presence check's
+    # confirmed absence and by the dead-stream ceilings, never by an error's
+    # words, so the poll loop no longer accrues consecutive failures toward an
+    # auto-disconnect -- the old N-consecutive-timeouts heuristic mislabeled a
+    # host stall as a removal.
 
     # The worker wakes at least this often to re-check the stop request even
     # when no frames are arriving (a stalled stream must still shut down).
@@ -3317,6 +3452,11 @@ class ImageHandler(ImageHandlerBase):
         # toward the presence probe -- a stream of only-bad frames needs its own
         # ceiling or it freezes forever. Reset by a complete frame.
         self._bad_frames_since_complete = 0
+        # Whether this stall's first wait error other than a timeout has been
+        # told: the rest of the stall's are not, so a wait that fails at once
+        # on every call cannot fill the log. Touched only by the poll thread;
+        # cleared with the stall clock.
+        self._wait_error_told = False
 
     def start(self) -> None:
         # Never launch a second consumer while EITHER grab thread is still alive
@@ -3338,6 +3478,7 @@ class ImageHandler(ImageHandlerBase):
         # window immediately and probe (a poll-thread hitch) instead of waiting
         # out the intended debounce.
         self._stall_started = None
+        self._wait_error_told = False
         self._bad_frames_since_complete = 0
         self._slot = _LatestBufferSlot(self._requeue)
         # Clear any KillWait left pending by a previous stop() so the first
@@ -3345,7 +3486,7 @@ class ImageHandler(ImageHandlerBase):
         try:
             self.data_stream.FlushPendingKillWaits()
             flushed = 'flushed'
-        except Exception as e:
+        except _IDS_ERRORS as e:
             flushed = f'not flushed: {type(e).__name__}: {e!r}'
         self._started_at = time.monotonic()
         _cam_log.info(
@@ -3380,7 +3521,7 @@ class ImageHandler(ImageHandlerBase):
                 # for the worker, which exits via the slot's stop sentinel.
                 try:
                     self.data_stream.KillWait()
-                except Exception as e:
+                except _IDS_ERRORS as e:
                     logger.debug(f'[CAM Class ] KillWait unavailable: {e}')
                 thread.join(timeout=0.5)
         poll_alive = self._poll_thread is not None and self._poll_thread.is_alive()
@@ -3417,11 +3558,26 @@ class ImageHandler(ImageHandlerBase):
         return poll_dead and worker_dead
 
     def _poll_loop(self):
-        """Stage A: drain finished buffers and hand each to the unpack worker."""
+        """Stage A: drain finished buffers and hand each to the unpack worker.
+
+        The thread's run-loop boundary: a defect of ours ends the thread with
+        its traceback in the log, where it happened, never silently; the grab
+        stays wanted, so the stream check reports the frames that stop.
+        """
+        try:
+            self._poll()
+        except Exception:
+            _cam_log.exception(
+                f'[CAM Class ] The IDS poll thread failed; no further frames are read '
+                f'({self._identity()})'
+            )
+
+    def _poll(self):
+        """``_poll_loop``'s loop."""
         while not self._stop_event.is_set():
             try:
                 buffer = self.data_stream.WaitForFinishedBuffer(self.timeout_ms)
-            except Exception as e:
+            except _IDS_ERRORS as e:
                 if self._stop_event.is_set():
                     break
                 if self._handle_wait_error(e):
@@ -3432,6 +3588,7 @@ class ImageHandler(ImageHandlerBase):
             # the stall clock is cleared; the next stall starts the presence
             # check's absence count afresh (_check_sustained_stall).
             self._stall_started = None
+            self._wait_error_told = False
 
             if self._stop_event.is_set():
                 self._requeue(buffer)
@@ -3444,12 +3601,12 @@ class ImageHandler(ImageHandlerBase):
             # traceback; classify it instead.
             try:
                 incomplete = buffer.IsIncomplete()
-            except Exception as e:
+            except _IDS_ERRORS as e:
                 if self._handle_buffer_error(e):
                     break
-                # Non-removal, non-wedge fault: return the buffer to the pool and
-                # keep polling (removal is owned solely by DeviceLost), mirroring
-                # the keep-polling path of _handle_wait_error. This buffer ARRIVED
+                # Non-wedge fault: return the buffer to the pool and keep
+                # polling (an error's words never declare a removal). This
+                # buffer ARRIVED
                 # but yielded no usable image, so it counts toward the wedge
                 # ceiling too -- a stream whose handles keep raising would
                 # otherwise freeze forever the same way an all-incomplete one does.
@@ -3461,8 +3618,8 @@ class ImageHandler(ImageHandlerBase):
             if incomplete:
                 # Incomplete = USB packet loss / bandwidth saturation: a degraded
                 # frame, not a removal. ABSORB an isolated blip -- log, re-queue,
-                # keep streaming; never mark disconnected (removal is owned by the
-                # DeviceLost callback). But COUNT it toward the wedge ceiling.
+                # keep streaming; never mark disconnected. But COUNT it toward
+                # the wedge ceiling.
                 self._log_incomplete(buffer)
                 self._requeue(buffer)
                 if self._note_bad_frame():
@@ -3517,7 +3674,7 @@ class ImageHandler(ImageHandlerBase):
         )
 
     def _handle_wait_error(self, e: Exception) -> bool:
-        """Classify a WaitForFinishedBuffer error; return True to stop the loop.
+        """Classify a WaitForFinishedBuffer error by the SDK's class; return True to stop the loop.
 
         An AbortedException reaching here is a SPURIOUS abort, never our own
         teardown: _poll_loop checks the stop event BEFORE calling this, so a
@@ -3527,36 +3684,26 @@ class ImageHandler(ImageHandlerBase):
         first wait -- seen under rapid reconfigure (e.g. fast binning toggles).
         Flush the stale abort and keep polling (return False); returning True
         here would strand the live view with a dead poll thread and no frames
-        until the next reconfigure. A timeout is a STALL -- keep polling, never
-        disconnect. A typed DeviceLostException is an authoritative removal
-        (fallback to the DeviceLost callback) and routes to the single removal
-        owner. Any other fault is logged and polling continues; removal is owned
-        solely by DeviceLost, not by a consecutive-failure count.
+        until the next reconfigure.
+
+        An InvalidInstanceException is a wedged stream, routed to the removal
+        drop. Every other wait error -- a timeout, or anything else that
+        delivered no buffer -- is a STALL: it runs the stall clock
+        (``_check_sustained_stall``), whose presence check and ceiling decide
+        a removal, so a wait that keeps failing on an unplugged camera is
+        declared removed whatever its class, and its words never decide it.
+        A stall's first error other than a timeout is told at WARNING; the
+        rest of that stall's are not.
         """
-        if _exc_is(e, 'AbortedException', 'abort'):
+        if isinstance(e, ids_peak.AbortedException):
             try:
                 self.data_stream.FlushPendingKillWaits()
-            except Exception as fe:
+            except _IDS_ERRORS as fe:
                 logger.debug(
                     f'[CAM Class ] FlushPendingKillWaits (spurious abort) unavailable: {fe}'
                 )
             return False
-        if _exc_is(e, 'TimeoutException', 'timeout'):
-            # A timeout is a STALL, not a removal: no frame arrived within the
-            # (exposure-scaled) window -- a host stall, a throughput hiccup, or a
-            # wedged-but-present camera. Keep polling unless the presence check
-            # this stall runs has confirmed a removal by the device's absence,
-            # in which case stop the loop promptly like the typed-removal path
-            # below rather than spin against a device already routed to teardown.
-            logger.debug(f'[CAM Class ] poll timeout (stall, not removal): {e!r}')
-            return self._check_sustained_stall()
-        if _exc_is(e, 'DeviceLostException', 'removed', 'device'):
-            # Authoritative typed removal -- the fallback if the DeviceLost
-            # callback ever misses. Routes to the same single removal owner.
-            _cam_log.warning(f'[CAM Class ] Device removal detected in grab loop: {e}')
-            self._parent._handle_device_lost()
-            return True
-        if _exc_is(e, 'InvalidInstanceException', 'invalid', 'bufferhandle'):
+        if isinstance(e, ids_peak.InvalidInstanceException):
             # The data stream was revoked/reset out from under the live wait, so
             # WaitForFinishedBuffer itself raises an invalid-handle fault. Without
             # this case the fault fell through to keep-polling below and the poll
@@ -3575,37 +3722,40 @@ class ImageHandler(ImageHandlerBase):
             )
             self._parent._handle_device_lost()
             return True
-        # Any other wait error: log and keep polling. Removal is owned solely by
-        # DeviceLost (callback + typed fallback above), so a transient SDK fault
-        # no longer accrues toward an auto-disconnect -- the old N-consecutive
-        # heuristic mislabeled a host stall as a removal. !r escapes non-ASCII.
-        _cam_log.warning(f'[CAM Class ] ImageHandler poll exception: {type(e).__name__}: {e!r}')
-        return False
+        # No buffer arrived: a host stall, a throughput hiccup, a wedged-but-
+        # present camera or an unplug. Keep polling unless the presence check
+        # this stall runs has confirmed a removal, or the stall has passed its
+        # ceiling, in which case stop the loop promptly rather than spin
+        # against a device already routed to teardown. A present camera whose
+        # waits keep failing reaches the ceiling too, told as its removal.
+        if isinstance(e, ids_peak.TimeoutException):
+            logger.debug(f'[CAM Class ] poll timeout (stall, not removal): {e!r}')
+        elif not self._wait_error_told:
+            self._wait_error_told = True
+            _cam_log.warning(
+                f'[CAM Class ] ImageHandler poll exception: {type(e).__name__}: {e!r}; '
+                'counted as a stall, and not told again until a frame arrives'
+            )
+        return self._check_sustained_stall()
 
     def _handle_buffer_error(self, e: Exception) -> bool:
-        """Classify an error from accessing a finished buffer; return True to stop
-        the loop, False to keep polling.
+        """Classify an error from accessing a finished buffer by the SDK's class;
+        return True to stop the loop, False to keep polling.
 
         WaitForFinishedBuffer already succeeded, so this is not a wait error -- it
-        is the finished buffer's handle raising on access. Three cases, mirroring
-        _handle_wait_error so removal stays owned by the single DeviceLost owner:
+        is the finished buffer's handle raising on access. Two cases, mirroring
+        _handle_wait_error:
 
-        - A typed DeviceLostException is an authoritative removal (the fallback if
-          the DeviceLost callback is ever missed): route to the single removal
-          owner and stop the loop.
-        - An invalid buffer handle means the data stream wedged (revoked / reset)
-          out from under the live poll thread; the buffer is unusable. Stop the
-          loop rather than hot-spin on a stream yielding only invalid buffers,
-          and route to the uniform removal drop: the wedge exits as a clean
-          disconnect the user recovers by reconnecting.
-        - Any other fault: keep polling. Removal is owned solely by DeviceLost, so
-          an unknown transient fault must not tear the poll thread down for good.
+        - An invalid buffer handle (InvalidInstanceException) means the data
+          stream wedged (revoked / reset) out from under the live poll thread;
+          the buffer is unusable. Stop the loop rather than hot-spin on a
+          stream yielding only invalid buffers, and route to the uniform
+          removal drop: the wedge exits as a clean disconnect the user
+          recovers by reconnecting.
+        - Any other fault: keep polling; the buffer counts toward the
+          bad-frame ceiling. An error's words never declare a removal.
         """
-        if _exc_is(e, 'DeviceLostException', 'removed', 'device'):
-            _cam_log.warning(f'[CAM Class ] Device removal detected accessing buffer: {e}')
-            self._parent._handle_device_lost()
-            return True
-        if _exc_is(e, 'InvalidInstanceException', 'invalid', 'bufferhandle'):
+        if isinstance(e, ids_peak.InvalidInstanceException):
             _cam_log.error(
                 '[CAM Class ] IDS finished-buffer handle invalid (stream wedged): '
                 f'{type(e).__name__}: {e!r} ({self._identity()}) -- routing to the removal drop'
@@ -3636,18 +3786,18 @@ class ImageHandler(ImageHandlerBase):
         return time.monotonic() - started
 
     def _check_sustained_stall(self) -> bool:
-        """On a poll timeout, run the presence check once the stall is sustained.
-        Returns True iff a removal was routed (so the caller stops the poll
-        loop, like the typed-removal path); False to keep polling.
+        """On a wait that delivered no buffer, run the presence check once the
+        stall is sustained. Returns True iff a removal was routed (so the
+        caller stops the poll loop); False to keep polling.
 
-        A single timeout is just a stall (host hiccup, wedged-but-present
+        A single failed wait is just a stall (host hiccup, wedged-but-present
         camera); only when the stream has produced no frame for
         _PRESENCE_PROBE_STALL_S does it ask the camera's presence check
         (``_check_presence``), which probes no more than once per
         _PRESENCE_PROBE_INTERVAL_S and owns the confirm-twice debounce. While
         frames flow it never probes: the probe's Update holds the GIL.
 
-        The first timeout of a stall starts the check's absence count afresh,
+        The first failed wait of a stall starts the check's absence count afresh,
         since the device has delivered frames since any earlier absent reading.
         _stall_started is reset by the poll loop the moment a frame arrives.
         """
@@ -3689,7 +3839,7 @@ class ImageHandler(ImageHandlerBase):
         def _size(read):
             try:
                 return read()
-            except Exception as e:
+            except _IDS_ERRORS as e:
                 return f'<not available: {type(e).__name__}>'
 
         fill = (

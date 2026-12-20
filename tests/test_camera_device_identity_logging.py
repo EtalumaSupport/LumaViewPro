@@ -27,6 +27,8 @@ from _lumascope.drivers.idscamera import describe_device_descriptor
 from _lumascope.drivers.pyloncamera import describe_device_info
 from pypylon import genicam
 
+from tests import ids_peak_stub
+
 
 class _StubDeviceInfo:
     """Stand-in for the SDK's generic property interface.
@@ -92,7 +94,9 @@ def test_ids_descriptor_survives_an_accessor_the_transport_lacks():
             if name == 'Version':
 
                 def _raise():
-                    raise RuntimeError('not supported by this transport layer')
+                    raise ids_peak_stub.NotAvailableException(
+                        'not supported by this transport layer'
+                    )
 
                 return _raise
             return lambda: f'<{name}>'

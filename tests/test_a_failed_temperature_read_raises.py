@@ -16,6 +16,7 @@ import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
+from ids_peak import ids_peak
 from pypylon import genicam
 
 from _lumascope.drivers.exceptions import CameraReadFailedError, HardwareError
@@ -75,7 +76,7 @@ def test_an_inactive_pylon_camera_raises():
 class _FailingTemp(_TempNode):
     def Value(self):
         if self._selector.current == 'FpgaCore':
-            raise RuntimeError('simulated node read failure')
+            raise ids_peak.IOException('simulated node read failure')
         return super().Value()
 
 

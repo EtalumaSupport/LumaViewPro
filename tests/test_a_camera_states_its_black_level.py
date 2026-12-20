@@ -258,6 +258,6 @@ def test_ids_failed_write_raises():
 
 def test_ids_failed_probe_raises():
     cam, _node = _ids(auto='Off')
-    cam.remote_nodemap.HasNode.side_effect = RuntimeError('peak: probe failed')
+    cam.remote_nodemap.HasNode.side_effect = ids_peak.IOException('peak: probe failed')
     with pytest.raises(HardwareError, match='BlackLevel probe failed'):
         cam.supports_black_level()

@@ -24,22 +24,25 @@ class _Entry:
         return self._symbolic
 
 
-class _ValueNode(ids_peak_stub.IntegerNode):
+class _RangeNode(ids_peak_stub.IntegerNode):
     """A value node, typed as the SDK types one, which the driver's reader
-    tells a value from a command or a category by. Which value type does not
-    matter to these reads: none of them states a unit."""
+    tells a value from a command or a category by, with the maximum every
+    SDK number node has. Which value type does not matter to these reads:
+    none of them states a unit."""
 
-    def __init__(self, value):
-        super().__init__(value)
-
-
-class _RangeNode(_ValueNode):
     def __init__(self, value, maximum):
         super().__init__(value)
         self._maximum = maximum
 
     def Maximum(self):
         return self._maximum
+
+
+class _ValueNode(_RangeNode):
+    """A number node held at its maximum."""
+
+    def __init__(self, value):
+        super().__init__(value, value)
 
 
 class _SequenceNode:
@@ -351,7 +354,7 @@ class TestReadDiagnosticSnapshot:
         cam.remote_nodemap = _snapshot_nodemap()
         cam.get_all_temperatures = lambda: {}
         # Real _read_stream_stats path: NodeMaps() raises -> self-reported.
-        cam.data_stream.NodeMaps.side_effect = RuntimeError('no stream nodemap')
+        cam.data_stream.NodeMaps.side_effect = ids_peak_stub.IOException('no stream nodemap')
         snap = cam.read_diagnostic_snapshot(duration_s=0)
         assert '_access_error' in snap['stats_pre']
         assert all(v is None for v in snap['deltas'].values())
@@ -380,7 +383,7 @@ class TestReadDiagnosticSnapshot:
         # read is named in the record and the rest is still read.
         class _MaximumFails(_RangeNode):
             def Maximum(self):
-                raise RuntimeError('peak: read failed')
+                raise ids_peak_stub.IOException('peak: read failed')
 
         cam = bare_ids_camera()
         nodemap = _snapshot_nodemap()
@@ -626,7 +629,7 @@ class TestFeatureNodeProbe:
     def test_snapshot_feature_nodes_self_reports_stream_access_error(self):
         cam = bare_ids_camera()
         cam.remote_nodemap = _Nodemap(missing=('TestPattern',))
-        cam.data_stream.NodeMaps.side_effect = RuntimeError('no stream nodemap')
+        cam.data_stream.NodeMaps.side_effect = ids_peak_stub.IOException('no stream nodemap')
         cam.get_all_temperatures = lambda: {}
         cam._read_stream_stats = lambda: {}
         snap = cam.read_diagnostic_snapshot(duration_s=0)

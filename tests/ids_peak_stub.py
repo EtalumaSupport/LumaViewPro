@@ -48,6 +48,23 @@ class InternalErrorException(Exception):  # noqa: N818 -- mirrors the ids_peak S
     pass
 
 
+# The three below are named from IDS's exception list (peak::core::Exception's
+# leaves: IDSSkills section 10) and the class names bench logs record; the
+# driver tells a wait, a buffer and an open failure apart by them.
+
+
+class AbortedException(Exception):  # noqa: N818 -- mirrors the ids_peak SDK class name exactly
+    pass
+
+
+class InvalidInstanceException(Exception):  # noqa: N818 -- mirrors the ids_peak SDK class name exactly
+    pass
+
+
+class NotAvailableException(Exception):  # noqa: N818 -- mirrors the ids_peak SDK class name exactly
+    pass
+
+
 class Node:
     """A node; a test builds one with its value, unit, readability and
     writability. A value that is an exception is raised by the read and the
@@ -137,6 +154,9 @@ _TYPED = {
     'TimeoutException': TimeoutException,
     'IOException': IOException,
     'InternalErrorException': InternalErrorException,
+    'AbortedException': AbortedException,
+    'InvalidInstanceException': InvalidInstanceException,
+    'NotAvailableException': NotAvailableException,
     'Node': Node,
     'FloatNode': FloatNode,
     'IntegerNode': IntegerNode,

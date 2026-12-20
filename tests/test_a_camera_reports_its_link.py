@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from ids_peak import ids_peak
 from pypylon import genicam
 
 from _lumascope.drivers import fx2driver
@@ -203,6 +204,6 @@ def test_ids_without_the_nodes_reports_none_for_each():
 
 def test_ids_failed_read_raises():
     cam, nodes = _ids({'DeviceLinkSpeed': 0})
-    nodes['DeviceLinkSpeed'].Value.side_effect = RuntimeError('peak: read failed')
+    nodes['DeviceLinkSpeed'].Value.side_effect = ids_peak.IOException('peak: read failed')
     with pytest.raises(HardwareError, match='Link info read failed'):
         cam.get_link_info()

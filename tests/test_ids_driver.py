@@ -43,6 +43,7 @@ from _lumascope.drivers.exceptions import (
     CameraReadFailedError,
     CameraSetupFailedError,
     CameraStreamStartFailedError,
+    CameraStreamStopFailedError,
     CameraWriteFailedError,
 )
 from _lumascope.modules.lumascope_api.camera import ImageMode
@@ -502,7 +503,7 @@ class _FakeDataStream:
         # Out of scripted buffers: park until KillWait releases us, then signal
         # the abort the real SDK raises so the poll loop tears down cleanly.
         self._gate.wait(timeout=5)
-        raise RuntimeError('aborted: KillWait')
+        raise ids_peak.AbortedException('aborted: KillWait')
 
     def QueueBuffer(self, buffer):
         with self._lock:
@@ -534,6 +535,7 @@ def _ids_handler(data_stream):
     handler._worker_thread = None
     handler._started_at = None
     handler._stall_started = None
+    handler._wait_error_told = False
     handler._bad_frames_since_complete = 0
     return handler
 
@@ -584,34 +586,36 @@ class TestSpuriousAbortKeepsPolling:
         h = _ids_handler(ds)
         assert not h._stop_event.is_set()  # stop was NOT requested
 
-        should_stop = h._handle_wait_error(RuntimeError('WaitForFinishedBuffer aborted'))
+        should_stop = h._handle_wait_error(ids_peak.AbortedException('WaitForFinishedBuffer'))
 
         assert should_stop is False  # keep polling -- do NOT break the loop
         ds.FlushPendingKillWaits.assert_called_once()
 
     def test_non_abort_error_is_not_flushed_as_spurious(self):
         # A genuine fault must not be mistaken for a spurious abort: no flush,
-        # and it still counts toward the disconnect threshold via _record_failure.
+        # whatever its words say.
         ds = MagicMock()
         h = _ids_handler(ds)
 
-        h._handle_wait_error(RuntimeError('malformed buffer'))
+        h._handle_wait_error(ids_peak.InternalErrorException('WaitForFinishedBuffer aborted'))
 
         ds.FlushPendingKillWaits.assert_not_called()
 
 
 class TestStallNotRemoval:
-    """Recovery contract: a poll-loop STALL (timeout / incomplete) is
-    never promoted to a disconnect -- removal is owned solely by DeviceLost. The
-    old 'N consecutive failures = removed' heuristic mislabeled a host stall as a
-    removal; this pins that it no longer does."""
+    """Recovery contract: a poll-loop STALL (timeout / incomplete) is never
+    promoted to a disconnect by a count, and an error's words never declare a
+    removal: the DeviceLost callback, the presence check's confirmed absence
+    and the dead-stream ceilings do. The old 'N consecutive failures =
+    removed' heuristic mislabeled a host stall as a removal; this pins that it
+    no longer does."""
 
     def test_timeout_stall_never_marks_disconnected(self):
         ds = MagicMock()
         h = _ids_handler(ds)
         # Far more than any old consecutive-failure threshold.
         for _ in range(50):
-            should_stop = h._handle_wait_error(RuntimeError('WaitForFinishedBuffer timeout'))
+            should_stop = h._handle_wait_error(ids_peak.TimeoutException('WaitForFinishedBuffer'))
             assert should_stop is False  # keep polling
         h._parent._mark_disconnected.assert_not_called()
         h._parent._handle_device_lost.assert_not_called()
@@ -619,19 +623,22 @@ class TestStallNotRemoval:
     def test_generic_fault_keeps_polling_without_disconnect(self):
         ds = MagicMock()
         h = _ids_handler(ds)
-        should_stop = h._handle_wait_error(RuntimeError('malformed buffer'))
+        should_stop = h._handle_wait_error(ids_peak.InternalErrorException('malformed buffer'))
         assert should_stop is False
         h._parent._mark_disconnected.assert_not_called()
         h._parent._handle_device_lost.assert_not_called()
 
-    def test_typed_device_lost_routes_to_single_owner(self):
-        # The authoritative typed removal (fallback to the callback) stops the
-        # loop and routes to the single removal owner, not a bare _mark_disconnected.
+    def test_an_error_whose_words_name_a_removal_does_not_declare_one(self):
+        # The SDK has no removal class; an error of another class whose words
+        # hold 'device' or 'removed' is no evidence the camera left, so the
+        # camera is kept.
         ds = MagicMock()
         h = _ids_handler(ds)
-        should_stop = h._handle_wait_error(RuntimeError('DeviceLostException: removed'))
-        assert should_stop is True
-        h._parent._handle_device_lost.assert_called_once()
+        for classify in (h._handle_wait_error, h._handle_buffer_error):
+            should_stop = classify(ids_peak.InternalErrorException('device removed'))
+            assert should_stop is False
+        h._parent._mark_disconnected.assert_not_called()
+        h._parent._handle_device_lost.assert_not_called()
 
 
 class TestSustainedStallPresenceProbe:
@@ -648,15 +655,15 @@ class TestSustainedStallPresenceProbe:
         h = _ids_handler(ds)
         h._parent._check_presence.return_value = check_returns
         with patch('_lumascope.drivers.idscamera.time', _time_at(base)):
-            h._handle_wait_error(RuntimeError('WaitForFinishedBuffer timeout'))
+            h._handle_wait_error(ids_peak.TimeoutException('WaitForFinishedBuffer'))
         # First timeout only arms the stall clock; it never checks.
         h._parent._check_presence.assert_not_called()
         assert h._stall_started == base
         return h
 
-    def _timeout_at(self, h, when):
+    def _timeout_at(self, h, when, error=None):
         with patch('_lumascope.drivers.idscamera.time', _time_at(when)):
-            return h._handle_wait_error(RuntimeError('timeout'))
+            return h._handle_wait_error(error or ids_peak.TimeoutException('WaitForFinishedBuffer'))
 
     def test_first_timeout_arms_and_starts_the_absence_count_afresh(self):
         h = self._stalled(100.0)
@@ -698,6 +705,49 @@ class TestSustainedStallPresenceProbe:
         stop = self._timeout_at(h, 100.0 + idscamera._STALL_ESCALATION_CEILING_S + 0.1)
         assert stop is True
         h._parent._handle_device_lost.assert_called_once()
+
+    def test_a_wait_error_other_than_a_timeout_runs_the_stall_clock(self):
+        # An unplug can raise InternalError or IO on every wait rather than a
+        # timeout: those stall the stream too, so the presence check is asked
+        # once the stall is sustained, and the ceiling still ends it.
+        from _lumascope.drivers import idscamera
+
+        h = self._stalled(100.0)
+        stop = self._timeout_at(
+            h,
+            100.0 + idscamera._PRESENCE_PROBE_STALL_S + 0.1,
+            ids_peak.InternalErrorException('WaitForFinishedBuffer'),
+        )
+        assert stop is False
+        h._parent._check_presence.assert_called_once()
+        stop = self._timeout_at(
+            h,
+            100.0 + idscamera._STALL_ESCALATION_CEILING_S + 0.1,
+            ids_peak.IOException('WaitForFinishedBuffer'),
+        )
+        assert stop is True
+        h._parent._handle_device_lost.assert_called_once()
+
+    def test_an_abort_does_not_run_the_stall_clock(self):
+        # A KillWait left from a stop is no stall: it is flushed, and the
+        # presence check is never asked for it.
+        from _lumascope.drivers import idscamera
+
+        h = _ids_handler(MagicMock())
+        for when in (100.0, 100.0 + idscamera._PRESENCE_PROBE_STALL_S + 0.1):
+            stop = self._timeout_at(h, when, ids_peak.AbortedException('WaitForFinishedBuffer'))
+            assert stop is False
+        assert h._stall_started is None
+        h._parent._check_presence.assert_not_called()
+
+    def test_a_stall_tells_its_first_wait_error_once(self, caplog):
+        # A wait that fails at once on every call must not fill the log: the
+        # stall's first error other than a timeout is told, the rest are not.
+        h = self._stalled(100.0)
+        with caplog.at_level(logging.WARNING):
+            for when in (101.0, 101.1, 101.2):
+                self._timeout_at(h, when, ids_peak.InternalErrorException('WaitForFinishedBuffer'))
+        assert len(_cam_lines(caplog, logging.WARNING)) == 1
 
     def test_present_stall_below_the_ceiling_keeps_polling(self):
         from _lumascope.drivers import idscamera
@@ -818,7 +868,7 @@ class TestProbeDevicePresence:
         # present camera despite the confirm-twice debounce.
         cam = self._cam(serial='SN123')
         bad = MagicMock()
-        bad.SerialNumber.side_effect = RuntimeError('GenTL descriptor read failed')
+        bad.SerialNumber.side_effect = ids_peak.Exception('GenTL descriptor read failed')
         cam.device_manager.Devices.return_value = [bad]
         assert cam._probe_device_presence() is None
         cam._handle_device_lost.assert_not_called()
@@ -851,7 +901,7 @@ class TestProbeDevicePresence:
     def test_update_fault_is_inconclusive(self):
         # An Update/enumeration fault is not proof of removal; inconclusive.
         cam = self._cam()
-        cam.device_manager.Update.side_effect = RuntimeError('GenTL update failed')
+        cam.device_manager.Update.side_effect = ids_peak.Exception('GenTL update failed')
         assert cam._probe_device_presence() is None
         cam._handle_device_lost.assert_not_called()
 
@@ -1068,7 +1118,7 @@ class TestWedgedBufferBreaksLoop:
 
     def test_invalid_buffer_access_breaks_poll_loop_without_propagating(self):
         bad = MagicMock()
-        bad.IsIncomplete.side_effect = RuntimeError('bufferHandle is invalid')
+        bad.IsIncomplete.side_effect = ids_peak.InvalidInstanceException('bufferHandle is invalid')
         ds = _FakeDataStream([bad])
         h = _ids_handler(ds)
         # Direct (synchronous) poll: the invalid-handle raise must be caught and
@@ -1081,7 +1131,9 @@ class TestWedgedBufferBreaksLoop:
         ds = MagicMock()
         h = _ids_handler(ds)
         with caplog.at_level(logging.WARNING):
-            should_stop = h._handle_buffer_error(RuntimeError('bufferHandle is invalid'))
+            should_stop = h._handle_buffer_error(
+                ids_peak.InvalidInstanceException('bufferHandle is invalid')
+            )
         assert should_stop is True  # break the loop -- do NOT catch-and-continue
         assert len(_cam_lines(caplog, logging.ERROR)) == 1  # routed through the camera log
         h._parent._handle_device_lost.assert_called_once()  # the uniform removal drop
@@ -1096,7 +1148,9 @@ class TestWedgedBufferBreaksLoop:
         ds = MagicMock()
         h = _ids_handler(ds)
         with caplog.at_level(logging.WARNING):
-            should_stop = h._handle_wait_error(RuntimeError('dataStreamHandle is invalid!'))
+            should_stop = h._handle_wait_error(
+                ids_peak.InvalidInstanceException('dataStreamHandle is invalid!')
+            )
         assert should_stop is True  # stop the loop -- do NOT keep polling (no hot-spin)
         # routed through the camera log as a wedge
         assert len(_cam_lines(caplog, logging.ERROR)) == 1
@@ -1112,29 +1166,19 @@ class TestWedgedBufferBreaksLoop:
         for classify in (h._handle_wait_error, h._handle_buffer_error):
             caplog.clear()
             with caplog.at_level(logging.WARNING):
-                classify(RuntimeError('dataStreamHandle is invalid!'))
+                classify(ids_peak.InvalidInstanceException('dataStreamHandle is invalid!'))
             (line,) = _cam_lines(caplog, logging.ERROR)
             assert f'thread={threading.current_thread().name} ' in line
             assert f'stream={id(ds):#x} ' in line
             assert f'camera stream={id(h._parent.data_stream):#x} ' in line
             assert 'since start=never' in line
 
-    def test_buffer_device_lost_routes_to_single_owner(self):
-        # A removal surfacing as a buffer-access raise (the DeviceLost callback was
-        # missed) must route to the single removal owner -- mirrors the typed
-        # fallback _handle_wait_error carries -- not be logged as a mere wedge.
-        ds = MagicMock()
-        h = _ids_handler(ds)
-        should_stop = h._handle_buffer_error(RuntimeError('DeviceLostException: removed'))
-        assert should_stop is True
-        h._parent._handle_device_lost.assert_called_once()
-
     def test_generic_buffer_error_keeps_polling(self):
-        # An unknown, non-removal, non-wedge fault must not tear the poll thread
-        # down for good: keep polling (removal is owned solely by DeviceLost).
+        # An unknown, non-wedge fault must not tear the poll thread down for
+        # good: keep polling.
         ds = MagicMock()
         h = _ids_handler(ds)
-        should_stop = h._handle_buffer_error(RuntimeError('some transient fault'))
+        should_stop = h._handle_buffer_error(ids_peak.InternalErrorException('transient fault'))
         assert should_stop is False
         h._parent._mark_disconnected.assert_not_called()
         h._parent._handle_device_lost.assert_not_called()
@@ -1158,7 +1202,7 @@ class TestIncompleteFrameEscalation:
         # Arrives, but the handle raises a NON-removal, non-wedge fault on access
         # (classified keep-polling by _handle_buffer_error) -- also a bad frame.
         b = MagicMock()
-        b.IsIncomplete.side_effect = RuntimeError('some transient fault')
+        b.IsIncomplete.side_effect = ids_peak.InternalErrorException('transient fault')
         return b
 
     @staticmethod
@@ -1505,6 +1549,67 @@ class TestBufferPoolReclaim:
         cam.stop_grabbing()
         assert cam.data_stream.RevokeBuffer.call_count == 2
 
+    def _stopping_cam(self, announced=2):
+        cam = bare_ids_camera()
+        cam.cam_image_handler = MagicMock()
+        cam.cam_image_handler.timeout_ms = 2000
+        cam.cam_image_handler.stall_age_s.return_value = 0.0  # frames arriving: not suspect
+        cam.cam_image_handler.stop.return_value = True
+        cam.data_stream.AnnouncedBuffers.return_value = [MagicMock() for _ in range(announced)]
+        return cam
+
+    def test_a_refused_acquisition_stop_still_stops_the_host_stream_and_revokes_and_raises(self):
+        # The camera's own stop refused: the host stream is still stopped and
+        # the pool revoked, so the next start finds a stopped stream, and the
+        # stop raises, since the sensor may still be acquiring. It used to
+        # answer stopped.
+        cam = self._stopping_cam()
+        refused = MagicMock()
+        refused.Execute.side_effect = ids_peak.IOException('AcquisitionStop refused')
+        nodes = cam.remote_nodemap.FindNode
+        default_node = nodes.return_value
+        nodes.side_effect = lambda name: refused if name == 'AcquisitionStop' else default_node
+
+        with pytest.raises(CameraStreamStopFailedError, match='AcquisitionStop refused'):
+            cam.stop_grabbing()
+
+        cam.data_stream.StopAcquisition.assert_called_once()
+        assert cam.data_stream.RevokeBuffer.call_count == 2
+
+    def test_a_revoke_that_fails_makes_the_next_start_refuse_rather_than_announce_a_fresh_pool(
+        self,
+    ):
+        # The stop stands (the stream is stopped), but the pool is not known
+        # clear, so the next start reclaims it first and refuses when it
+        # cannot, never stacking a fresh pool on the old.
+        cam = self._stopping_cam()
+        cam.data_stream.RevokeBuffer.side_effect = ids_peak.BadAccessException('revoke refused')
+
+        cam.stop_grabbing()
+        cam.is_grabbing = MagicMock(return_value=False)
+        cam._configure_free_run = MagicMock()
+        cam.cam_image_handler.threads_quiesced.return_value = True
+        with pytest.raises(CameraStreamStartFailedError, match='could not be reclaimed'):
+            cam.start_grabbing()
+
+        cam.data_stream.AllocAndAnnounceBuffer.assert_not_called()
+        cam.data_stream.StartAcquisition.assert_not_called()
+
+    def test_a_defect_in_the_poll_loop_ends_the_thread_with_its_traceback_logged(self, caplog):
+        # The poll thread's boundary: a defect of ours is not the camera's
+        # failure, so it is not classified as a wait error and polled past; it
+        # ends the thread, its traceback in the log where it happened.
+        handler = _ids_handler(MagicMock())
+        handler._parent._identity.return_value = 'IDS test body'
+        handler.data_stream.WaitForFinishedBuffer.side_effect = TypeError('a defect in the poll')
+
+        with caplog.at_level(logging.ERROR):
+            handler._poll_loop()
+
+        failed = [r for r in caplog.records if 'poll thread failed' in r.getMessage()]
+        assert len(failed) == 1
+        assert failed[0].exc_info[0] is TypeError
+
     def test_threads_quiesced_true_when_no_threads(self):
         h = _ids_handler(MagicMock())
         assert h.threads_quiesced() is True  # both refs None
@@ -1565,11 +1670,11 @@ class TestBufferPoolReclaim:
         assert cam.data_stream.RevokeBuffer.call_count == 2
 
     def test_start_aborts_when_stale_pool_query_fails(self):
-        # If the stale pool cannot be queried, _reclaim_stale_pool returns False;
-        # start_grabbing must abort rather than announce a fresh pool on top of an
-        # unknown/un-reclaimed one (the swallowed-error stacking leak).
+        # If the stale pool cannot be queried, start_grabbing must abort rather
+        # than announce a fresh pool on top of an unknown/un-reclaimed one (the
+        # swallowed-error stacking leak).
         cam = self._cam()
-        cam.data_stream.AnnouncedBuffers.side_effect = RuntimeError('stream unhappy')
+        cam.data_stream.AnnouncedBuffers.side_effect = ids_peak.Exception('stream unhappy')
         with pytest.raises(CameraStreamStartFailedError, match='could not be reclaimed'):
             cam.start_grabbing()
         cam.data_stream.AllocAndAnnounceBuffer.assert_not_called()
@@ -1579,7 +1684,7 @@ class TestBufferPoolReclaim:
         # The un-revoked-pool breadcrumb must still emit even if AnnouncedBuffers()
         # raises -- its whole purpose is to be visible in a bench log.
         cam = bare_ids_camera()
-        cam.data_stream.AnnouncedBuffers.side_effect = RuntimeError('stream unhappy')
+        cam.data_stream.AnnouncedBuffers.side_effect = ids_peak.Exception('stream unhappy')
         cam._breadcrumb_unrevoked_pool()  # must not raise
 
     def test_flush_and_revoke_snapshots_before_revoking(self):
@@ -1785,7 +1890,7 @@ class TestConnectFailureUnregistersCallback:
         cam = self._drive_connect(monkeypatch, dm)
         # _load_profile runs AFTER _register_device_callbacks(): force it to fail
         # so the connect aborts with a live registration in place.
-        cam._load_profile = MagicMock(side_effect=RuntimeError('profile load boom'))
+        cam._load_profile = MagicMock(side_effect=ids_peak.IOException('profile load boom'))
 
         # A found camera that fails after its open is raised as its set-up's
         # failure, not told as no camera.
@@ -1796,18 +1901,70 @@ class TestConnectFailureUnregistersCallback:
         assert cam._device_lost_callback is None
         assert cam._device_lost_callback_handle is None
 
-    def test_connection_error_after_register_also_unregisters(self, monkeypatch):
-        # A ConnectionError raised AFTER registration is a found camera's
-        # failure, not the no-camera case: it is raised, and the cleanup still
-        # unregisters -- otherwise the live callback leaks past the aborted connect.
+    def test_a_driver_read_fault_after_register_also_unregisters(self, monkeypatch):
+        # The driver's own read fault raised AFTER registration is a found
+        # camera's failure, not the no-camera case: it is raised as the
+        # set-up's, and the cleanup still unregisters -- otherwise the live
+        # callback leaks past the aborted connect.
         dm = MagicMock()
         cam = self._drive_connect(monkeypatch, dm)
-        cam._load_profile = MagicMock(side_effect=ConnectionError('late connection error'))
+        cam._load_profile = MagicMock(
+            side_effect=CameraReadFailedError("SensorWidth's value was not read")
+        )
 
         with pytest.raises(CameraSetupFailedError):
             cam.connect()
         dm.UnregisterDeviceLostCallback.assert_called_once()
         assert cam._device_lost_callback_handle is None
+
+    def test_a_defect_of_ours_leaves_the_connect_as_itself(self, monkeypatch):
+        # Only the camera's failures are told as the camera's: a defect in
+        # LVP's own set-up leaves as itself, and the cleanup still unregisters.
+        dm = MagicMock()
+        cam = self._drive_connect(monkeypatch, dm)
+        # a stand-in by design: a defect, which no input produces
+        cam._load_profile = MagicMock(side_effect=TypeError('a defect in the set-up'))
+
+        with pytest.raises(TypeError, match='a defect in the set-up'):
+            cam.connect()
+        dm.UnregisterDeviceLostCallback.assert_called_once()
+        assert cam._device_lost_callback_handle is None
+
+    def test_a_serial_read_that_raises_fails_the_connect(self, monkeypatch):
+        # The serial is what the presence check finds the camera by: a read of
+        # it that fails fails the connect as the camera's identity, never
+        # brings the camera up on a stale or generic one.
+        dm = MagicMock()
+        cam = self._drive_connect(monkeypatch, dm)
+        dm.Devices.return_value.__getitem__.return_value.SerialNumber.side_effect = (
+            ids_peak.IOException('serial read failed')
+        )
+
+        with pytest.raises(CameraSetupFailedError, match='its identity failed'):
+            cam.connect()
+
+    def test_a_firmware_read_that_fails_leaves_it_unknown_and_the_connect_goes_on(
+        self, monkeypatch
+    ):
+        # The firmware version is stated, never relied on: its read failing
+        # leaves it unknown and the connect goes on to the set-up, as a
+        # Basler's does. The set-up fails here only to stop the connect where
+        # it can be seen to have passed the identity.
+        dm = MagicMock()
+        cam = self._drive_connect(monkeypatch, dm)
+        real_read = cam.read_node
+
+        def firmware_unreadable(name, node_map='device'):
+            if name == 'DeviceFirmwareVersion':
+                raise CameraReadFailedError('DeviceFirmwareVersion was not read')
+            return real_read(name, node_map)
+
+        cam.read_node = firmware_unreadable
+        cam._load_profile = MagicMock(side_effect=ids_peak.IOException('profile load boom'))
+
+        with pytest.raises(CameraSetupFailedError, match='its set-up failed'):
+            cam.connect()
+        assert cam._device_firmware is None
 
     def test_no_device_returns_false_and_registers_nothing(self, monkeypatch):
         # No device present: the camera is absent, before anything is opened or
@@ -1847,7 +2004,7 @@ class TestOpenControlRetry:
         cam = bare_ids_camera()
         device = MagicMock()
         descriptor = MagicMock()
-        descriptor.OpenDevice.side_effect = [RuntimeError(self._DENIAL), device]
+        descriptor.OpenDevice.side_effect = [ids_peak.BadAccessException(self._DENIAL), device]
         opened, used = cam._open_device_with_retry(descriptor)
         assert opened is device
         assert used is descriptor
@@ -1859,7 +2016,7 @@ class TestOpenControlRetry:
         device = MagicMock()
         descriptor = MagicMock()
         descriptor.OpenDevice.side_effect = [
-            RuntimeError('Module 1409...U3-34LxXLS-M-0 is open already!'),
+            ids_peak.BadAccessException('Module 1409...U3-34LxXLS-M-0 is open already!'),
             device,
         ]
         opened, _used = cam._open_device_with_retry(descriptor)
@@ -1874,7 +2031,7 @@ class TestOpenControlRetry:
         device = MagicMock()
         descriptor = MagicMock()
         descriptor.OpenDevice.side_effect = [
-            RuntimeError(
+            ids_peak.NotAvailableException(
                 'Error-Code: 14 (PEAK_RETURN_CODE_NOT_AVAILABLE): '
                 "Opening driver file '\\\\.\\ids_u3vcore-10' failed!"
             ),
@@ -1887,8 +2044,10 @@ class TestOpenControlRetry:
         self._no_sleep(monkeypatch)
         cam = bare_ids_camera()
         descriptor = MagicMock()
-        descriptor.OpenDevice.side_effect = RuntimeError('no GenTL producer found')
-        with pytest.raises(RuntimeError):
+        descriptor.OpenDevice.side_effect = ids_peak.InternalErrorException(
+            'no GenTL producer found'
+        )
+        with pytest.raises(ids_peak.InternalErrorException):
             cam._open_device_with_retry(descriptor)
         assert descriptor.OpenDevice.call_count == 1
 
@@ -1898,8 +2057,8 @@ class TestOpenControlRetry:
         self._no_sleep(monkeypatch)
         cam = bare_ids_camera()
         descriptor = MagicMock()
-        descriptor.OpenDevice.side_effect = RuntimeError(self._DENIAL)
-        with pytest.raises(RuntimeError):
+        descriptor.OpenDevice.side_effect = ids_peak.BadAccessException(self._DENIAL)
+        with pytest.raises(ids_peak.BadAccessException):
             cam._open_device_with_retry(descriptor)
         assert descriptor.OpenDevice.call_count == 1 + idscamera._OPEN_CONTROL_RETRIES
 
@@ -1914,7 +2073,7 @@ class TestOpenControlRetry:
         cam = bare_ids_camera()
         device = MagicMock()
         stale = MagicMock()
-        stale.OpenDevice.side_effect = RuntimeError(self._DENIAL)
+        stale.OpenDevice.side_effect = ids_peak.BadAccessException(self._DENIAL)
         fresh = MagicMock()
         fresh.OpenDevice.return_value = device
         opened, used = cam._open_device_with_retry(stale, refresh=lambda: fresh)
@@ -1929,7 +2088,7 @@ class TestOpenControlRetry:
         self._no_sleep(monkeypatch)
         cam = bare_ids_camera()
         descriptor = MagicMock()
-        descriptor.OpenDevice.side_effect = RuntimeError(self._DENIAL)
+        descriptor.OpenDevice.side_effect = ids_peak.BadAccessException(self._DENIAL)
 
         def _abort():
             raise RuntimeError('aborted by disconnect')
@@ -2058,7 +2217,7 @@ class TestPipelineLifecycle:
         # give still describe the loss.
         class _ExpectedUnavailable(_FakeBuffer):
             def ExpectedDataSize(self):
-                raise RuntimeError('GC_ERR_NOT_AVAILABLE')
+                raise ids_peak.NotAvailableException('GC_ERR_NOT_AVAILABLE')
 
         with caplog.at_level(logging.WARNING):
             _ids_handler(_FakeDataStream([]))._log_incomplete(
@@ -2067,7 +2226,7 @@ class TestPipelineLifecycle:
         line = _cam_lines(caplog, logging.WARNING)[-1]
         assert 'delivered=3' in line
         assert 'capacity=2' in line
-        assert 'expected=<not available: RuntimeError>' in line
+        assert 'expected=<not available: NotAvailableException>' in line
 
     def test_newest_wins_requeues_every_buffer_exactly_once(self):
         bufs = [_FakeBuffer(f'b{i}') for i in range(3)]
@@ -2289,14 +2448,15 @@ class TestLiveExposureMinimum:
 
         from _lumascope.drivers.exceptions import CameraReadFailedError
 
+        class _MinimumFails(_RecordingNode):
+            def Minimum(self):
+                raise ids_peak.IOException('peak: read failed')
+
         cam = bare_ids_camera()
-        # Minimum() returns a non-numeric, so the live read raises.
-        cam.remote_nodemap = _RecordingNodemap(
-            preset={'ExposureTime': _RecordingNode(minimum=None)}
-        )
+        cam.remote_nodemap = _RecordingNodemap(preset={'ExposureTime': _MinimumFails()})
         cam.profile = SimpleNamespace(exposure_min_us=31.0)
 
-        with pytest.raises(CameraReadFailedError, match='Exposure range read failed'):
+        with pytest.raises(CameraReadFailedError, match="ExposureTime's range"):
             cam.get_min_exposure()
 
 

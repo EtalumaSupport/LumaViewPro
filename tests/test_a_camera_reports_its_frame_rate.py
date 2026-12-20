@@ -8,6 +8,7 @@ reports none. A failed read raises; it is never turned into None.
 from unittest.mock import MagicMock
 
 import pytest
+from ids_peak import ids_peak
 from pypylon import genicam
 
 from _lumascope.drivers.exceptions import HardwareError
@@ -112,6 +113,6 @@ def test_ids_without_the_node_reports_none():
 
 def test_ids_failed_read_raises():
     node = MagicMock()
-    node.Maximum.side_effect = RuntimeError('peak: read failed')
+    node.Maximum.side_effect = ids_peak.IOException('peak: read failed')
     with pytest.raises(HardwareError, match='AcquisitionFrameRate maximum read failed'):
         _ids({'AcquisitionFrameRate': node}).get_resulting_frame_rate()

@@ -19,6 +19,7 @@ whose exception classes are the vendors'.
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import os
@@ -281,8 +282,14 @@ def test_a_camera_declared_removed_answers_not_grabbing_and_asks_the_driver_noth
 
 
 def _ids_restart_read_fails(cam):
-    """The guard's entry reads the camera grabbing; the restart's read after the write fails."""
-    cam.data_stream.IsGrabbing.side_effect = [True, ids_peak.TimeoutException('GC_ERR_TIMEOUT')]
+    """The guard's entry reads the camera grabbing; the restart's read after the write fails.
+
+    Every read after those two answers not grabbing, as the rolled-back start
+    leaves it, so the teardown's own read meets an answer.
+    """
+    cam.data_stream.IsGrabbing.side_effect = itertools.chain(
+        [True, ids_peak.TimeoutException('GC_ERR_TIMEOUT')], itertools.repeat(False)
+    )
     # A stand-in by design: the subject is the restart after the write, not the stop before it.
     cam._stop_grabbing = MagicMock()
     cam._rollback_failed_start = MagicMock()

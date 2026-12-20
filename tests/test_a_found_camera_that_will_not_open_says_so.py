@@ -26,7 +26,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from _lumascope.drivers.exceptions import CameraSetupFailedError, CameraUsbOpenFailedError
+from _lumascope.drivers.exceptions import (
+    CameraReadFailedError,
+    CameraSetupFailedError,
+    CameraUsbOpenFailedError,
+)
 from _lumascope.modules.exceptions import INTERNAL_FAULT_SENTENCE, CameraNotAvailableError
 from _lumascope.modules.lumascope_api._lumascope import _camera_failure_cause
 from tests.camera_fakes import bare_ids_camera, bare_pylon_camera
@@ -65,14 +69,19 @@ def test_an_ids_camera_whose_data_stream_fails_after_the_open_raises(monkeypatch
     with pytest.raises(CameraUsbOpenFailedError) as raised:
         cam.connect()
 
-    assert isinstance(raised.value.__cause__, IndexError)
+    # The empty list is named as the camera's answer, under the open's raise.
+    cause = raised.value.__cause__
+    assert isinstance(cause, CameraReadFailedError)
+    assert 'no data stream' in str(cause)
     assert cam.active is None
     assert cam.data_stream is None
 
 
 def test_an_ids_camera_that_another_program_holds_raises(monkeypatch):
+    from _lumascope.drivers import idscamera
+
     devices, descriptor = _one_ids_device()
-    descriptor.OpenDevice.side_effect = type('BadAccessException', (Exception,), {})('open already')
+    descriptor.OpenDevice.side_effect = idscamera.ids_peak.BadAccessException('open already')
     # The open's retries ride out a held camera; with no backoff they run at once.
     monkeypatch.setattr('_lumascope.drivers.idscamera._OPEN_CONTROL_BACKOFF_S', 0.0)
     cam, _dm = _ids_camera(monkeypatch, devices)
@@ -89,8 +98,10 @@ def _warnings(caplog):
 
 def test_an_ids_host_whose_device_update_fails_has_no_camera_and_warns_of_none(monkeypatch, caplog):
     devices, _descriptor = _one_ids_device()
+    from _lumascope.drivers import idscamera
+
     cam, dm = _ids_camera(monkeypatch, devices)
-    dm.Update.side_effect = RuntimeError('no GenTL producer')
+    dm.Update.side_effect = idscamera.ids_peak.Exception('no GenTL producer')
 
     with caplog.at_level(logging.DEBUG):
         assert cam.connect() is False
