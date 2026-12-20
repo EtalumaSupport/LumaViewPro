@@ -1232,7 +1232,7 @@ def declared(
 ) -> Declared:
     """The reference's sections for the declared API *marked*, over the classes it can name."""
     # Left out before anything is indexed, so no other member's entry links to one.
-    marked = _without_engineering(marked, universe)
+    marked = _without_engineering(marked, universe, aliases)
     index = _index(marked, universe, aliases)
     classes, modules, outcome_owners = _owners(marked, index)
     public_aliases = {
@@ -1243,11 +1243,14 @@ def declared(
     return Declared(index, classes, modules, outcome_owners, _closed_sets(index), public_aliases)
 
 
-def _without_engineering(marked: dict[str, Marked], universe: dict[str, type]) -> dict[str, Marked]:
+def _without_engineering(
+    marked: dict[str, Marked], universe: dict[str, type], aliases: dict[str, str]
+) -> dict[str, Marked]:
     """*marked* without its engineering members, and without the fields of the records only they reach.
 
     A record is reached from a member's signature and from the fields of the
-    records it reaches, and from the event a member delivers. One that an
+    records it reaches, through the ``type`` aliases they name (*aliases*,
+    each alias's value as text), and from the event a member delivers. One that an
     engineering member's signature leads to and nothing else does is part of
     that bench surface, and leaves the reference with it (``CameraNodeValue``,
     the camera node a diagnostics read answers). An outcome's fields are a
@@ -1261,7 +1264,9 @@ def _without_engineering(marked: dict[str, Marked], universe: dict[str, type]) -
 
     def reached(roots: list[Marked]) -> set[str]:
         seen: set[str] = set()
-        frontier = [name for item in roots for _, text in _edges(item) for name in _names(text)]
+        frontier = [
+            name for item in roots for _, text in _edges(item) for name in _uses(text, aliases)
+        ]
         frontier += [
             record.__name__
             for item in roots
@@ -1272,7 +1277,9 @@ def _without_engineering(marked: dict[str, Marked], universe: dict[str, type]) -
             if name in seen or name not in universe:
                 continue
             seen.add(name)
-            frontier += [n for f in fields_of[name] for _, text in _edges(f) for n in _names(text)]
+            frontier += [
+                n for f in fields_of[name] for _, text in _edges(f) for n in _uses(text, aliases)
+            ]
         return seen
 
     others = [
