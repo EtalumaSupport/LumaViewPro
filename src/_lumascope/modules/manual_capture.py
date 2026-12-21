@@ -87,7 +87,7 @@ class SavedStill:
             axis had no reference.
         y_mm: The Y on the plate, likewise.
         z_um: The focus position, in um, likewise.
-        well_label: The well at that position; None off the plate's wells,
+        well_label: The well at ``x_mm``, ``y_mm``; None off the plate's wells,
             on a plate with none, or at an unknown position.
         significant_bits: The frame's depth as captured (12 for a 12-bit
             frame), or 8 for an overlay copy, the frame's 8-bit rendering.

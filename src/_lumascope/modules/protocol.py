@@ -1952,18 +1952,18 @@ class Protocol:
     @api
     @property
     def channel_settings(self) -> dict[str, ChannelSettings]:
-        """Each channel's Layer Settings row as its record, keyed by channel.
+        """Each channel's Layer Settings row as its record, keyed by channel key name (``'Ex488'``).
 
         A protocol loaded from a file with a 'Layer Settings' block returns
-        that block. One without (a v5 file, or a protocol built in memory)
-        has it inferred from its steps: each channel with steps yields one
-        record seeded from its first step, ``acquire`` 'video' when any of
-        its steps records video, else 'image'.
+        that block. One without (an older file that has no such block, or
+        a protocol built in memory) has it inferred from its steps: each
+        channel with steps yields one record seeded from its first step,
+        ``acquire`` 'video' when any of its steps records video, else
+        'image'.
 
         Every cell is its column's type (``ChannelSettings``), read once
-        when the file was read; a blank cell but Acquire is None, and so is
-        an inferred one its step cannot supply (see
-        _channel_settings_inferred_from_steps).
+        when the file was read. A blank cell is None, except Acquire's,
+        and so is a value an inferred record's step cannot supply.
 
         Raises:
             Nothing.
@@ -2098,15 +2098,12 @@ class Protocol:
 
     @api(in_process=True)
     def copy_for_run(self) -> 'Protocol':
-        """Lightweight copy for a run.
+        """A copy of the protocol for a run to change.
 
-        Copies the config dict and the steps DataFrame (which get mutated by
-        autofocus Z updates), so nothing the run writes reaches the caller's
-        protocol; shares the read-only dicts in the step cells, the frozen
-        Layer Settings records and the read-only TilingGrids. Much cheaper
-        than copy.deepcopy() for large protocols with many steps. The copy
-        answers the protocol's ``file_path``, which names the run, and always
-        has unsaved changes.
+        Nothing written to the copy, such as the Z an autofocus finds,
+        reaches this protocol. The copy answers the protocol's
+        ``file_path``, which names the run, and always has unsaved
+        changes.
 
         Returns:
             Protocol: The copy.

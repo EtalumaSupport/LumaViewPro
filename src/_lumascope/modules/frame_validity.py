@@ -101,8 +101,10 @@ class FrameValiditySource(enum.StrEnum):
 
 
 class Counter(enum.StrEnum):
-    """Who counted a frame toward a change: the capture's drain, a grab
-    (a capture's own, or the engineering grab, which waits for no change),
+    """Who counted a frame toward a change: the capture's drain (the frames
+    a capture reads and sets aside while it waits for its changes to come
+    into force), a grab (a capture's own, or the engineering grab, which
+    waits for no change),
     or its delivery, which counts every frame the camera hands over,
     whatever host reads it.
 
@@ -208,17 +210,17 @@ class FrameRule:
 
     Attributes:
         skip: The frames a change of the source needs counted after it,
-            before the first that counts: the most this camera's measured
-            timing record shows for the source, over its directions and the
-            microscopes it was measured on, a move taking the most over
-            every move; else the shipped count. With a ``steady`` rule it
+            before the first that counts: the most the counts measured for
+            this camera (its shipped timing record) show for the source, over
+            its directions and the microscopes it was measured on, a move
+            taking the most over every move; else the shipped count. With a ``steady`` rule it
             is the ceiling: the count that meets a change whose frames
             never held still.
         provenance: The run that measured the count, naming the microscope
             it was measured on; None for a shipped count.
         steady: The source's own steady rule, which meets a change before
             its count once its frames hold still: shipped for an auto-gain
-            arm alone, whatever a timing record measures of its count; None
+            arm alone, whatever count was measured for it; None
             for a source met by its count alone.
 
     Raises:

@@ -117,7 +117,7 @@ A member's doors are named beside its marks (`enters:`):
 
 # How a record crosses, after the preface and its type aliases.
 _RECORDS = f"""\
-<a id="to_dict"></a>A **record** crosses the wire as its data, unless its entry says it is in-process only. A field shown with `= value` takes that value when it is left out, by a Python maker and in a wire body alike, and one shown with `= ...` a value the record makes as it is built, as its description says; every other field is required. In the same process every record also answers `to_dict()`, *in-process*, for a caller that takes a dict and not a record, such as MATLAB's `struct()`:
+<a id="to_dict"></a>A **record** crosses the wire as its data, unless its entry says it is in-process only; a property it publishes, unless marked in-process, crosses with its fields under its own name. A field shown with `= value` takes that value when it is left out, by a Python maker and in a wire body alike, and one shown with `= ...` a value the record makes as it is built, as its description says; every other field is required. In the same process every record also answers `to_dict()`, *in-process*, for a caller that takes a dict and not a record, such as MATLAB's `struct()`:
 
 {markdown_of(inspect.getdoc(_to_dict))}
 """

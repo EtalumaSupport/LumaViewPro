@@ -508,23 +508,23 @@ class ControlsLock:
     API refusal: a REST client may still make any call the API accepts,
     and what the API refuses it refuses whatever this says.
 
-    It locks two sets of controls. The run surface is the controls that
-    would start other work or change the scope's settings under the work
-    that holds it (a run, a recording, the camera's and the scope's
-    settings); the whole control surface is every control a person works.
+    It locks two sets of controls: the run controls, those that would
+    start other work or change the scope's settings under the work that
+    holds it (a run, a recording, the camera's and the scope's settings),
+    and every control a person works.
 
     Attributes:
-        run_named: What holds the run surface -- a run, a diagnostic, a
+        run_named: What holds the run controls -- a run, a diagnostic, a
             home, or a finished run's files still writing -- as a sentence
             a person reads; None while nothing does. A display that pauses
             for that work reads this, so it keeps showing the scope under
             an idle control session.
         control_named: The control session held, as a sentence a person
-            reads; None while none is. It holds the run surface too, the
+            reads; None while none is. It holds the run controls too, the
             holder's own run included.
-        recording: Whether a manual recording is live. Its drain is not: a
-            draining recording frees the controls while its claim still
-            refuses new runs.
+        recording: Whether a manual recording is taking frames. One that
+            has stopped and is still writing its frames is not: it frees
+            the controls while it still refuses new runs.
     """
 
     run_named: str | None
@@ -534,7 +534,7 @@ class ControlsLock:
     @api
     @property
     def run_lockout(self) -> bool:
-        """True while something holds the run surface: ``run_named`` or ``control_named``.
+        """True while something holds the run controls: ``run_named`` or ``control_named``.
 
         A finished run's files hold it until the last one is written,
         though the run has freed its claim: the controls stay locked until
@@ -551,7 +551,7 @@ class ControlsLock:
         """The sentence for what locks the controls now, None while nothing does.
 
         The control session's while one is held, the holder's own run
-        included; else what holds the run surface; else a live recording.
+        included; else what holds the run controls; else a live recording.
 
         Raises:
             Nothing.
@@ -565,7 +565,7 @@ class ControlsLock:
     @api
     @property
     def controls_locked(self) -> bool:
-        """True while the whole control surface locks: the run surface is held, or a recording is live.
+        """True while every control locks: the run controls are held, or a recording is live.
 
         Raises:
             Nothing.
@@ -2133,10 +2133,10 @@ class ScopeSession:
     def controls_lock(self) -> ControlsLock:
         """Which of a person's controls the Session locks now, and why: its editing policy, not a refusal.
 
-        The run surface is held by a run by its kind, a diagnostic as one (a
-        characterization and the support report share its claim), a home,
-        a finished run's files still writing, or a control session; the
-        whole surface also by a live manual recording. A wire client reads
+        The run controls are held by a run by its kind, a diagnostic as one
+        (a characterization and the support report share its claim), a
+        home, a finished run's files still writing, or a control session;
+        every control also by a live manual recording. A wire client reads
         it in ``status``. It locks for the holder of a control session too:
         it is the GUI's editing policy, and the GUI is never the holder.
 

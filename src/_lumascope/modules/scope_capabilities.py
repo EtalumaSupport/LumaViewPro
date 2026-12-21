@@ -456,7 +456,8 @@ class ScopeCapabilities:
             the camera was measured on, with the run and microscope in its
             ``provenance``,
             else the shipped count with none. Read once at bring-up from the
-            camera's timing record.
+            camera's timing record, the file of frame counts measured for
+            the camera that LumaViewPro ships.
         camera_supports_black_level: True when the camera's black level can
             be set (``scope.camera.set_black_level``). The black level is
             read with ``scope.camera.read_black_level`` on any camera that

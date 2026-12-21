@@ -148,6 +148,10 @@ class Operation[T](concurrent.futures.Future[T]):
     starts one says it (``Operation[RunOutcome]`` for a run,
     ``Operation[None]`` for a move).
 
+    A REST client holds one as a job: ``GET /api/v1/jobs/{id}`` reads it,
+    ``POST /api/v1/jobs/{id}/stop`` is its ``stop()``, and the job's
+    ``progress`` is its ``progress()`` (the REST guide's Jobs).
+
     Attributes:
         files: A run's files, as their own operation: done once the run's
             images are on disk or given up on, its hyperstack build (when it

@@ -405,7 +405,7 @@ class HostReading:
     Attributes:
         ram_available_bytes: The memory available at the window's end.
         live_folder: The live folder whose drive was read.
-        disk_free_bytes: Its drive's free space at the window's end; None
+        disk_free_bytes: The free space of ``live_folder``'s drive at the window's end; None
             when the folder did not exist or could not be read.
         cpu_pct: The whole machine's CPU busy over the window, LumaViewPro's
             own startup included; None when no CPU time passed.

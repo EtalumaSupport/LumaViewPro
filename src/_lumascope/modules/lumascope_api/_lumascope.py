@@ -1174,7 +1174,8 @@ class Lumascope:
                 hardware.
             sim_camera_supports_high_conversion_gain: Whether the simulated camera has a
                 switchable conversion gain, as an IDS on firmware 3.95 does.
-                False (the default) is the stock dart, which has none.
+                False (the default) is the standard Basler dart camera,
+                which has none.
                 Refused like ``sim_camera_stall``.
             sim_unit_config: A unit's own motorconfig.json, which the
                 simulated motor firmware boots in place of the model's own

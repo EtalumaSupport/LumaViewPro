@@ -301,10 +301,10 @@ def _next_outcome_id() -> int:
 )
 @dataclass(frozen=True)
 class Notification:
-    """Immutable notification payload delivered to listeners.
+    """One outcome or message the program posts to every notification listener.
 
     Every listener receives every post, shown or not: ``shown`` is the
-    center's decision whether this one is for display now (shutdown, an
+    program's decision whether this one is for display now (shutdown, an
     unattended run's mute, an attended run that already showed the same post,
     and the dedup window say no), so a listener that
     displays opens only the shown ones and a listener that records keeps

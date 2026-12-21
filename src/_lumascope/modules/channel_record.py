@@ -289,7 +289,7 @@ class ChannelSliders:
 
 
 class IdentitySource(enum.StrEnum):
-    """Which rung of the identity resolver answered."""
+    """Where a scope's channels came from (``ChannelIdentity.source``)."""
 
     MOTORCONFIG = 'motorconfig'
     SCOPES = 'scopes'
@@ -306,7 +306,12 @@ STOCK_OPTICS_MODEL = 'LS850'
 @api_fields('channels', 'filterset', 'model', 'model_named_by_board', 'source')
 @dataclass(frozen=True)
 class ChannelIdentity:
-    """The resolved per-unit identity snapshot.
+    """Which model this scope is and which channels it has, decided once as the scope comes up.
+
+    The channels are taken from the first place that has them: the motor
+    board's own channel list, else the catalog's rows for the scope's
+    model, else, for a model the catalog does not list (an OEM unit's own
+    name), the rows of the standard optics module every OEM unit carries.
 
     Attributes:
         channels: The unit's channel records, in the release's order;
@@ -314,8 +319,8 @@ class ChannelIdentity:
         filterset: The name of the unit's filterset: its board block's
             ``Filterset``, else its model's row's; None where neither
             names one.
-        model: The scope model the resolver settled on, whichever rung
-            answered: the override, else the model the board reports, else
+        model: The scope model settled on, wherever the channels came
+            from: the override, else the model the board reports, else
             the operator's selection -- the only identity an FX2 scope has,
             since it cannot report its own. A model the catalog lacks is
             still carried: with the stock module's channels, or with none
@@ -324,18 +329,18 @@ class ChannelIdentity:
             this model.
         model_named_by_board: Whether the motor board named the model
             itself, so the board's name outranked the operator's
-            selection: every EL-0940 board answering FULLINFO, the LS720's
+            selection: every EL-0940 board that reports its model, the LS720's
             board, every OEM unit. Such a scope runs as the board's model
             at every start, whatever is selected. False where the selection
             decided: a Classic FX2, which has no board to ask, and a
             simulated scope built as the selection.
-        source: Which rung answered: ``MOTORCONFIG`` (the unit's own block,
-            authoritative and complete when present), ``SCOPES`` (the
-            model's rows, what a pre-block unit of this model has),
-            ``STOCK`` (the model is one the catalog does not list, an OEM
-            unit's own name, so the rows are those of the stock optics
-            module, which every OEM unit carries), or ``UNRESOLVED`` (no
-            block and no model, or an override naming a model the catalog
+        source: Where the channels came from: ``MOTORCONFIG`` (the
+            board's own channel list, complete when present), ``SCOPES``
+            (the model's catalog rows, for a board with no list of its
+            own), ``STOCK`` (the model is one the catalog does not list, an
+            OEM unit's own name, so the rows are those of the standard
+            optics module every OEM unit carries), or ``UNRESOLVED`` (no
+            list and no model, or an override naming a model the catalog
             lacks; ``channels`` is then empty).
     """
 
@@ -779,7 +784,7 @@ class ScopeModel:
             simulator.
         channels: The model's channel rows, resolved against the release's
             channel vocabulary and in its order: what a unit of the model
-            has when its board carries no Channels block of its own.
+            has when its board carries no channel list of its own.
         filterset: The name of the model's filterset; None where the row
             names none.
         sensor_pitch_um: The sensor's pixel pitch, in um, for a Classic

@@ -232,14 +232,14 @@ class FrameRecord:
             from.
         camera_timestamp_ticks: The camera's own clock for the frame
             (for a summed capture, the first frame's).
-        camera_timestamp_tick_hz: Ticks per second of that clock
+        camera_timestamp_tick_hz: Ticks per second of ``camera_timestamp_ticks``' clock
             (``ScopeCapabilities.camera_timestamp_tick_hz``).
         frame_id: The camera's frame counter for the frame.
         binning: Binning the frame was delivered at.
         camera_model: The camera that took it.
         clock_mapping: The camera's clock mapped onto the host's, latched
             by the capture at the top of the cycle that grabbed the frame,
-            before its drain (``ClockMapping``); None on a
+            before it began waiting for its changes (``ClockMapping``); None on a
             camera without a latch (``capabilities.camera_has_clock_latch``),
             and when the latch probe failed as the camera came up.
         judgments: The frame judged against each source's last change, as

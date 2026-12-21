@@ -31,7 +31,7 @@ A name in a signature with no section of its own is a type alias: it stands for 
 - <a id="UpdatableBoard"></a>`UpdatableBoard`: `Literal[Board.LED]`
 - <a id="UpdateAtStart"></a>`UpdateAtStart`: `FirmwareUpdatedNotice | FirmwareUpdateFailedError | FirmwareUpdateRefusedError | InstallationFileError`
 
-<a id="to_dict"></a>A **record** crosses the wire as its data, unless its entry says it is in-process only. A field shown with `= value` takes that value when it is left out, by a Python maker and in a wire body alike, and one shown with `= ...` a value the record makes as it is built, as its description says; every other field is required. In the same process every record also answers `to_dict()`, *in-process*, for a caller that takes a dict and not a record, such as MATLAB's `struct()`:
+<a id="to_dict"></a>A **record** crosses the wire as its data, unless its entry says it is in-process only; a property it publishes, unless marked in-process, crosses with its fields under its own name. A field shown with `= value` takes that value when it is left out, by a Python maker and in a wire body alike, and one shown with `= ...` a value the record makes as it is built, as its description says; every other field is required. In the same process every record also answers `to_dict()`, *in-process*, for a caller that takes a dict and not a record, such as MATLAB's `struct()`:
 
 This record's fields as a dict of plain Python data: a nested record a dict, an enum its string, a sequence a list.
 
@@ -1356,10 +1356,10 @@ Raises nothing.
 
 Which of a person's controls the Session locks now, and why: its editing policy, not a refusal.
 
-The run surface is held by a run by its kind, a diagnostic as one (a
-characterization and the support report share its claim), a home,
-a finished run's files still writing, or a control session; the
-whole surface also by a live manual recording. A wire client reads
+The run controls are held by a run by its kind, a diagnostic as one
+(a characterization and the support report share its claim), a
+home, a finished run's files still writing, or a control session;
+every control also by a live manual recording. A wire client reads
 it in `status`. It locks for the holder of a control session too:
 it is the GUI's editing policy, and the GUI is never the holder.
 
@@ -11907,7 +11907,12 @@ how long after the change its frame came.
 A record ([`to_dict()`](#to_dict)).  
 Held in: [`Lumascope.channel_identity`](#Lumascope.channel_identity).
 
-The resolved per-unit identity snapshot.
+Which model this scope is and which channels it has, decided once as the scope comes up.
+
+The channels are taken from the first place that has them: the motor
+board's own channel list, else the catalog's rows for the scope's
+model, else, for a model the catalog does not list (an OEM unit's own
+name), the rows of the standard optics module every OEM unit carries.
 
 | Member | Summary |
 |---|---|
@@ -11917,9 +11922,9 @@ The resolved per-unit identity snapshot.
 
 - <a id="ChannelIdentity.channels"></a>`channels`: `tuple[ChannelRecord, ...]` -- The unit's channel records, in the release's order; empty when `source` is `UNRESOLVED`.
 - <a id="ChannelIdentity.filterset"></a>`filterset`: `str | None` -- The name of the unit's filterset: its board block's `Filterset`, else its model's row's; None where neither names one.
-- <a id="ChannelIdentity.model"></a>`model`: `str | None` -- The scope model the resolver settled on, whichever rung answered: the override, else the model the board reports, else the operator's selection -- the only identity an FX2 scope has, since it cannot report its own. A model the catalog lacks is still carried: with the stock module's channels, or with none when an override names it; None means there was no model at all. The channels, the capabilities and the saved files name this model.
-- <a id="ChannelIdentity.model_named_by_board"></a>`model_named_by_board`: `bool` -- Whether the motor board named the model itself, so the board's name outranked the operator's selection: every EL-0940 board answering FULLINFO, the LS720's board, every OEM unit. Such a scope runs as the board's model at every start, whatever is selected. False where the selection decided: a Classic FX2, which has no board to ask, and a simulated scope built as the selection.
-- <a id="ChannelIdentity.source"></a>`source`: `IdentitySource` -- Which rung answered: `MOTORCONFIG` (the unit's own block, authoritative and complete when present), `SCOPES` (the model's rows, what a pre-block unit of this model has), `STOCK` (the model is one the catalog does not list, an OEM unit's own name, so the rows are those of the stock optics module, which every OEM unit carries), or `UNRESOLVED` (no block and no model, or an override naming a model the catalog lacks; `channels` is then empty).
+- <a id="ChannelIdentity.model"></a>`model`: `str | None` -- The scope model settled on, wherever the channels came from: the override, else the model the board reports, else the operator's selection -- the only identity an FX2 scope has, since it cannot report its own. A model the catalog lacks is still carried: with the stock module's channels, or with none when an override names it; None means there was no model at all. The channels, the capabilities and the saved files name this model.
+- <a id="ChannelIdentity.model_named_by_board"></a>`model_named_by_board`: `bool` -- Whether the motor board named the model itself, so the board's name outranked the operator's selection: every EL-0940 board that reports its model, the LS720's board, every OEM unit. Such a scope runs as the board's model at every start, whatever is selected. False where the selection decided: a Classic FX2, which has no board to ask, and a simulated scope built as the selection.
+- <a id="ChannelIdentity.source"></a>`source`: `IdentitySource` -- Where the channels came from: `MOTORCONFIG` (the board's own channel list, complete when present), `SCOPES` (the model's catalog rows, for a board with no list of its own), `STOCK` (the model is one the catalog does not list, an OEM unit's own name, so the rows are those of the standard optics module every OEM unit carries), or `UNRESOLVED` (no list and no model, or an override naming a model the catalog lacks; `channels` is then empty).
 
 <a id="ChannelIdentity.find"></a>
 ### `ChannelIdentity.find`
@@ -12130,22 +12135,22 @@ The Session's editing policy for the controls a person works, not an
 API refusal: a REST client may still make any call the API accepts,
 and what the API refuses it refuses whatever this says.
 
-It locks two sets of controls. The run surface is the controls that
-would start other work or change the scope's settings under the work
-that holds it (a run, a recording, the camera's and the scope's
-settings); the whole control surface is every control a person works.
+It locks two sets of controls: the run controls, those that would
+start other work or change the scope's settings under the work that
+holds it (a run, a recording, the camera's and the scope's settings),
+and every control a person works.
 
 | Member | Summary |
 |---|---|
-| [`controls_locked`](#ControlsLock.controls_locked) | True while the whole control surface locks: the run surface is held, or a recording is live. |
+| [`controls_locked`](#ControlsLock.controls_locked) | True while every control locks: the run controls are held, or a recording is live. |
 | [`named`](#ControlsLock.named) | The sentence for what locks the controls now, None while nothing does. |
-| [`run_lockout`](#ControlsLock.run_lockout) | True while something holds the run surface: `run_named` or `control_named`. |
+| [`run_lockout`](#ControlsLock.run_lockout) | True while something holds the run controls: `run_named` or `control_named`. |
 
 **Fields**
 
-- <a id="ControlsLock.control_named"></a>`control_named`: `str | None` -- The control session held, as a sentence a person reads; None while none is. It holds the run surface too, the holder's own run included.
-- <a id="ControlsLock.recording"></a>`recording`: `bool` -- Whether a manual recording is live. Its drain is not: a draining recording frees the controls while its claim still refuses new runs.
-- <a id="ControlsLock.run_named"></a>`run_named`: `str | None` -- What holds the run surface -- a run, a diagnostic, a home, or a finished run's files still writing -- as a sentence a person reads; None while nothing does. A display that pauses for that work reads this, so it keeps showing the scope under an idle control session.
+- <a id="ControlsLock.control_named"></a>`control_named`: `str | None` -- The control session held, as a sentence a person reads; None while none is. It holds the run controls too, the holder's own run included.
+- <a id="ControlsLock.recording"></a>`recording`: `bool` -- Whether a manual recording is taking frames. One that has stopped and is still writing its frames is not: it frees the controls while it still refuses new runs.
+- <a id="ControlsLock.run_named"></a>`run_named`: `str | None` -- What holds the run controls -- a run, a diagnostic, a home, or a finished run's files still writing -- as a sentence a person reads; None while nothing does. A display that pauses for that work reads this, so it keeps showing the scope under an idle control session.
 
 <a id="ControlsLock.controls_locked"></a>
 ### `ControlsLock.controls_locked`
@@ -12157,7 +12162,7 @@ controls_locked: bool  # property
 Marks: reads (changes nothing).  
 Raises nothing.
 
-True while the whole control surface locks: the run surface is held, or a recording is live.
+True while every control locks: the run controls are held, or a recording is live.
 
 <a id="ControlsLock.named"></a>
 ### `ControlsLock.named`
@@ -12172,7 +12177,7 @@ Raises nothing.
 The sentence for what locks the controls now, None while nothing does.
 
 The control session's while one is held, the holder's own run
-included; else what holds the run surface; else a live recording.
+included; else what holds the run controls; else a live recording.
 
 <a id="ControlsLock.run_lockout"></a>
 ### `ControlsLock.run_lockout`
@@ -12184,7 +12189,7 @@ run_lockout: bool  # property
 Marks: reads (changes nothing).  
 Raises nothing.
 
-True while something holds the run surface: `run_named` or `control_named`.
+True while something holds the run controls: `run_named` or `control_named`.
 
 A finished run's files hold it until the last one is written,
 though the run has freed its claim: the controls stay locked until
@@ -12234,7 +12239,7 @@ camera not streaming, or no recent window measured.
 
 **Fields**
 
-- <a id="DeliveredRate.bytes_per_s"></a>`bytes_per_s`: `float` -- The bytes per second those same frames took on the link: the payload the camera sent, not the transport's protocol overhead.
+- <a id="DeliveredRate.bytes_per_s"></a>`bytes_per_s`: `float` -- The bytes per second `frame_rate_fps`' frames took on the link: the payload the camera sent, not the transport's protocol overhead.
 - <a id="DeliveredRate.frame_rate_fps"></a>`frame_rate_fps`: `float` -- The frames stored per second, whatever any display does with them.
 
 <a id="DepthAdvisories"></a>
@@ -12575,10 +12580,10 @@ recorded frame's are built the same way.
 - <a id="FrameRecord.binning"></a>`binning`: `int` -- Binning the frame was delivered at.
 - <a id="FrameRecord.black_level"></a>`black_level`: `float | None` -- The camera's black level parameter the frame was taken at, in the camera's own units (`CameraAPI.read_black_level`). None for a recorded frame: no frame reports it.
 - <a id="FrameRecord.camera_model"></a>`camera_model`: `str | None` -- The camera that took it.
-- <a id="FrameRecord.camera_timestamp_tick_hz"></a>`camera_timestamp_tick_hz`: `int | None` -- Ticks per second of that clock (`ScopeCapabilities.camera_timestamp_tick_hz`).
+- <a id="FrameRecord.camera_timestamp_tick_hz"></a>`camera_timestamp_tick_hz`: `int | None` -- Ticks per second of `camera_timestamp_ticks`' clock (`ScopeCapabilities.camera_timestamp_tick_hz`).
 - <a id="FrameRecord.camera_timestamp_ticks"></a>`camera_timestamp_ticks`: `int | None` -- The camera's own clock for the frame (for a summed capture, the first frame's).
 - <a id="FrameRecord.captured_at"></a>`captured_at`: `FrameTime` -- When the frame was taken, with what that time is (`FrameTime`).
-- <a id="FrameRecord.clock_mapping"></a>`clock_mapping`: `ClockMapping | None` -- The camera's clock mapped onto the host's, latched by the capture at the top of the cycle that grabbed the frame, before its drain (`ClockMapping`); None on a camera without a latch (`capabilities.camera_has_clock_latch`), and when the latch probe failed as the camera came up.
+- <a id="FrameRecord.clock_mapping"></a>`clock_mapping`: `ClockMapping | None` -- The camera's clock mapped onto the host's, latched by the capture at the top of the cycle that grabbed the frame, before it began waiting for its changes (`ClockMapping`); None on a camera without a latch (`capabilities.camera_has_clock_latch`), and when the latch probe failed as the camera came up.
 - <a id="FrameRecord.dark"></a>`dark`: `bool | None` -- True when the image kept has essentially no pixel above the dark floor while illumination was commanded on; a summed capture is judged as summed, against one frame's full scale. The frame is kept either way. None when the capture did not judge it (no LED on, or `accept_dark`).
 - <a id="FrameRecord.exposure_ms"></a>`exposure_ms`: `float | None` -- Per-frame exposure. For a summed capture this is each frame's exposure, not the total; `frames_summed` says how many. None for a recorded frame that carries no exposure of its own.
 - <a id="FrameRecord.exposure_source"></a>`exposure_source`: `SettingSource | None` -- Whether `exposure_ms` is the frame's own or the setting read beside the grab (`SettingSource`); None exactly when `exposure_ms` is.
@@ -12609,8 +12614,8 @@ The frames a source's changes wait, and where the count came from.
 **Fields**
 
 - <a id="FrameRule.provenance"></a>`provenance`: `Mapping[str, str] | None` -- The run that measured the count, naming the microscope it was measured on; None for a shipped count.
-- <a id="FrameRule.skip"></a>`skip`: `int` -- The frames a change of the source needs counted after it, before the first that counts: the most this camera's measured timing record shows for the source, over its directions and the microscopes it was measured on, a move taking the most over every move; else the shipped count. With a `steady` rule it is the ceiling: the count that meets a change whose frames never held still.
-- <a id="FrameRule.steady"></a>`steady`: `SteadyRule | None` -- The source's own steady rule, which meets a change before its count once its frames hold still: shipped for an auto-gain arm alone, whatever a timing record measures of its count; None for a source met by its count alone.
+- <a id="FrameRule.skip"></a>`skip`: `int` -- The frames a change of the source needs counted after it, before the first that counts: the most the counts measured for this camera (its shipped timing record) show for the source, over its directions and the microscopes it was measured on, a move taking the most over every move; else the shipped count. With a `steady` rule it is the ceiling: the count that meets a change whose frames never held still.
+- <a id="FrameRule.steady"></a>`steady`: `SteadyRule | None` -- The source's own steady rule, which meets a change before its count once its frames hold still: shipped for an auto-gain arm alone, whatever count was measured for it; None for a source met by its count alone.
 
 <a id="FrameSize"></a>
 ## `lumascope.FrameSize`
@@ -12749,7 +12754,7 @@ home.
 **Fields**
 
 - <a id="HostReading.cpu_pct"></a>`cpu_pct`: `float | None` -- The whole machine's CPU busy over the window, LumaViewPro's own startup included; None when no CPU time passed.
-- <a id="HostReading.disk_free_bytes"></a>`disk_free_bytes`: `int | None` -- Its drive's free space at the window's end; None when the folder did not exist or could not be read.
+- <a id="HostReading.disk_free_bytes"></a>`disk_free_bytes`: `int | None` -- The free space of `live_folder`'s drive at the window's end; None when the folder did not exist or could not be read.
 - <a id="HostReading.drawing_gpu"></a>`drawing_gpu`: `DrawingGpu | None` -- The GPU LumaViewPro's window draws on; None when nothing draws (no window: the REST server, a script).
 - <a id="HostReading.gpus"></a>`gpus`: `tuple[GpuAdapter, ...] | None` -- This PC's GPUs, each typed (`GpuAdapter.hybrid`), in the order Windows offers them to LumaViewPro, its own Graphics setting's choice first; None off Windows, or on a Windows that cannot list them so (before Windows 10 1803).
 - <a id="HostReading.live_folder"></a>`live_folder`: `pathlib.Path` -- The live folder whose drive was read.
@@ -13182,10 +13187,10 @@ A record ([`to_dict()`](#to_dict)).
 Handed to a callback of: [`ScopeSession.create`](#ScopeSession.create), [`ScopeSession.remove_outcome_listener`](#ScopeSession.remove_outcome_listener), [`ScopeSession.start_window_bring_up`](#ScopeSession.start_window_bring_up).  
 Delivered by: [`ScopeSession.add_outcome_listener`](#ScopeSession.add_outcome_listener).
 
-Immutable notification payload delivered to listeners.
+One outcome or message the program posts to every notification listener.
 
 Every listener receives every post, shown or not: `shown` is the
-center's decision whether this one is for display now (shutdown, an
+program's decision whether this one is for display now (shutdown, an
 unattended run's mute, an attended run that already showed the same post,
 and the dedup window say no), so a listener that
 displays opens only the shown ones and a listener that records keeps
@@ -13348,6 +13353,10 @@ One operation in flight: its outcome, its done-callbacks, its stop and its progr
 `T` is what `result()` returns once it is done: each member that
 starts one says it (`Operation[RunOutcome]` for a run,
 `Operation[None]` for a move).
+
+A REST client holds one as a job: `GET /api/v1/jobs/{id}` reads it,
+`POST /api/v1/jobs/{id}/stop` is its `stop()`, and the job's
+`progress` is its `progress()` (the REST guide's Jobs).
 
 | Member | Summary |
 |---|---|
@@ -14133,8 +14142,8 @@ A protocol: its steps, its plate and its schedule, and the file it is read from 
 
 | Member | Summary |
 |---|---|
-| [`channel_settings`](#Protocol.channel_settings) | Each channel's Layer Settings row as its record, keyed by channel. |
-| [`copy_for_run`](#Protocol.copy_for_run) | Lightweight copy for a run. |
+| [`channel_settings`](#Protocol.channel_settings) | Each channel's Layer Settings row as its record, keyed by channel key name (`'Ex488'`). |
+| [`copy_for_run`](#Protocol.copy_for_run) | A copy of the protocol for a run to change. |
 | [`duration_s`](#Protocol.duration_s) | How long the protocol runs its scans, in seconds; 0 or None for one scan. |
 | [`file_name_prefix`](#Protocol.file_name_prefix) | The prefix a run's saved file names begin with, as it was typed or loaded. |
 | [`file_path`](#Protocol.file_path) | The file this protocol was last loaded from or saved to; None when it has none. |
@@ -14159,18 +14168,18 @@ Marks: reads (changes nothing).
 Route: `GET /api/v1/handles/Protocol/{handle_id}/channel_settings`.  
 Raises nothing.
 
-Each channel's Layer Settings row as its record, keyed by channel.
+Each channel's Layer Settings row as its record, keyed by channel key name (`'Ex488'`).
 
 A protocol loaded from a file with a 'Layer Settings' block returns
-that block. One without (a v5 file, or a protocol built in memory)
-has it inferred from its steps: each channel with steps yields one
-record seeded from its first step, `acquire` 'video' when any of
-its steps records video, else 'image'.
+that block. One without (an older file that has no such block, or
+a protocol built in memory) has it inferred from its steps: each
+channel with steps yields one record seeded from its first step,
+`acquire` 'video' when any of its steps records video, else
+'image'.
 
 Every cell is its column's type (`ChannelSettings`), read once
-when the file was read; a blank cell but Acquire is None, and so is
-an inferred one its step cannot supply (see
-_channel_settings_inferred_from_steps).
+when the file was read. A blank cell is None, except Acquire's,
+and so is a value an inferred record's step cannot supply.
 
 <a id="Protocol.copy_for_run"></a>
 ### `Protocol.copy_for_run`
@@ -14182,15 +14191,12 @@ def copy_for_run(self) -> Protocol
 Marks: in-process.  
 Raises nothing.
 
-Lightweight copy for a run.
+A copy of the protocol for a run to change.
 
-Copies the config dict and the steps DataFrame (which get mutated by
-autofocus Z updates), so nothing the run writes reaches the caller's
-protocol; shares the read-only dicts in the step cells, the frozen
-Layer Settings records and the read-only TilingGrids. Much cheaper
-than copy.deepcopy() for large protocols with many steps. The copy
-answers the protocol's `file_path`, which names the run, and always
-has unsaved changes.
+Nothing written to the copy, such as the Z an autofocus finds,
+reaches this protocol. The copy answers the protocol's
+`file_path`, which names the run, and always has unsaved
+changes.
 
 **Returns**
 
@@ -14575,7 +14581,7 @@ Held in: [`Operation.files`](#Operation.files).
 
 What became of one run's images, once its writes are done.
 
-The run's batch's own account, read when it completed.
+Counted by the writer of the run's images, read once its last write ended.
 
 **Fields**
 
@@ -14727,7 +14733,7 @@ it does not apply, so a caller reads one shape.
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`Operation.progress`](#Operation.progress).
 
-Where one run has got, read in one hold of the run lock: every field is that run's.
+Where one run has got, every field read at the same moment of that one run.
 
 **Fields**
 
@@ -14779,7 +14785,7 @@ place a JPG's channel, position and frame are stated.
 - <a id="SavedStill.record"></a>`record`: `FrameRecord` -- The instrument's account of the frame (`FrameRecord`); an overlay copy carries its frame's.
 - <a id="SavedStill.significant_bits"></a>`significant_bits`: `int` -- The frame's depth as captured (12 for a 12-bit frame), or 8 for an overlay copy, the frame's 8-bit rendering. It is not the file's depth: a `SCALED` file stores the frame left-justified in 16 bits and its own record states 16; read the file's record to scale the file's values.
 - <a id="SavedStill.statistics"></a>`statistics`: `ImageStatistics` -- The frame's values as captured, in counts at `significant_bits`; a `SCALED` file's values are these times 2 ** (16 - `significant_bits`); an 8-bit frame, a Classic's in any mode, is saved as it is.
-- <a id="SavedStill.well_label"></a>`well_label`: `str | None` -- The well at that position; None off the plate's wells, on a plate with none, or at an unknown position.
+- <a id="SavedStill.well_label"></a>`well_label`: `str | None` -- The well at `x_mm`, `y_mm`; None off the plate's wells, on a plate with none, or at an unknown position.
 - <a id="SavedStill.x_mm"></a>`x_mm`: `float | None` -- The X on the plate where it was taken, in mm; None when the axis had no reference.
 - <a id="SavedStill.y_mm"></a>`y_mm`: `float | None` -- The Y on the plate, likewise.
 - <a id="SavedStill.z_um"></a>`z_um`: `float | None` -- The focus position, in um, likewise.
@@ -14853,7 +14859,7 @@ tuple.
 - <a id="ScopeCapabilities.camera_supports_line_noise_reduction"></a>`camera_supports_line_noise_reduction`: `bool | None = False` -- True when the camera has the line-noise-reduction filter, which smooths horizontal stripes. None when the probe failed as the camera came up: whether the camera has it is not known, the saved setting is kept unapplied, and a write probes the camera live.
 - <a id="ScopeCapabilities.camera_timestamp_tick_hz"></a>`camera_timestamp_tick_hz`: `int | None` -- The rate of the camera's frame timestamp clock in Hz, or None for a camera whose frames carry no timestamp.
 - <a id="ScopeCapabilities.fans"></a>`fans`: `tuple[Fan, ...] | None = ()` -- The fans the motor board drives on this unit, as the board stated them when it came up: `Fan.ON_OFF`, `Fan.PWM`, both or neither. Empty with no motor board, or one whose firmware drives no fan (every firmware before 5.0). None when the 5.0 board refused to state them (its unit file's `Fan` is not usable): which fans the unit has is not known, and the bring-up record's motor part says why (`'fans_unread'`). A fan not here is never driven.
-- <a id="ScopeCapabilities.frame_rules"></a>`frame_rules`: `Mapping[FrameValiditySource, FrameRule] = ...` -- For each frame-validity source, the frames a change of it waits before a frame counts, on every camera: the largest count the record measured for the source over the microscopes the camera was measured on, with the run and microscope in its `provenance`, else the shipped count with none. Read once at bring-up from the camera's timing record.
+- <a id="ScopeCapabilities.frame_rules"></a>`frame_rules`: `Mapping[FrameValiditySource, FrameRule] = ...` -- For each frame-validity source, the frames a change of it waits before a frame counts, on every camera: the largest count the record measured for the source over the microscopes the camera was measured on, with the run and microscope in its `provenance`, else the shipped count with none. Read once at bring-up from the camera's timing record, the file of frame counts measured for the camera that LumaViewPro ships.
 - <a id="ScopeCapabilities.has_focus"></a>`has_focus`: `bool` -- True when `axes` holds Z.
 - <a id="ScopeCapabilities.has_turret"></a>`has_turret`: `bool` -- Whether this scope has a turret: T in `axes` when the motor board came up, else the declared model's. A turret scope whose board did not come up has a turret in an unknown slot.
 - <a id="ScopeCapabilities.has_xy_stage"></a>`has_xy_stage`: `bool` -- True when `axes` holds X and Y.
@@ -14893,7 +14899,7 @@ One model of the installation's catalog (`scopes.json`'s `Models`), read once at
 
 **Fields**
 
-- <a id="ScopeModel.channels"></a>`channels`: `tuple[ChannelRecord, ...]` -- The model's channel rows, resolved against the release's channel vocabulary and in its order: what a unit of the model has when its board carries no Channels block of its own.
+- <a id="ScopeModel.channels"></a>`channels`: `tuple[ChannelRecord, ...]` -- The model's channel rows, resolved against the release's channel vocabulary and in its order: what a unit of the model has when its board carries no channel list of its own.
 - <a id="ScopeModel.filterset"></a>`filterset`: `str | None` -- The name of the model's filterset; None where the row names none.
 - <a id="ScopeModel.has_focus"></a>`has_focus`: `bool` -- Whether the model is built with a focus drive (Z).
 - <a id="ScopeModel.has_turret"></a>`has_turret`: `bool` -- Whether the model is built with an objective turret (T): the answer `ScopeCapabilities.has_turret` gives when the scope's motor board did not come up.
@@ -15092,7 +15098,7 @@ argument of another type is refused in.
 
 - <a id="SimulatedScope.boards_without_firmware"></a>`boards_without_firmware`: `frozenset[Board] = frozenset()` -- The EL-0940 boards, `LED`, `MOTOR` or both, that run their MicroPython and no firmware at bring-up, as a new board, a cut install or a lost `main.py` does: the scope comes up without each, its part `no_firmware` as on a bench, the LED board still offered its update; a fault aimed at one is refused as at a board the scope lacks. Only the `firmware` and `realistic` simulator tiers run a board's MicroPython, on a model whose board is an EL-0940, and the board's firmware setting is not read for it; a unit config and a motor fan, which only a firmware reads, are refused beside the motor board. Another part is refused `ArgumentRefusedError` `'fault_bound'` as the record is built. Empty is every board running its firmware.
 - <a id="SimulatedScope.camera_present"></a>`camera_present`: `bool = True` -- Whether the camera is on the bus at bring-up. False is a camera unplugged for the session: bring-up finds none, as it finds none on a real scope, and every camera command is refused `not_connected`. On a model simulated with an FX2 the camera is the FX2, so its LED board is missing with it. True is the camera there.
-- <a id="SimulatedScope.camera_supports_high_conversion_gain"></a>`camera_supports_high_conversion_gain`: `bool = False` -- Whether the scope's camera has a switchable conversion gain, as an IDS on firmware 3.95 does, so the Advanced Settings toggle and a run in each mode are shown without one; the simulated camera's alone. False is the stock dart, which has none.
+- <a id="SimulatedScope.camera_supports_high_conversion_gain"></a>`camera_supports_high_conversion_gain`: `bool = False` -- Whether the scope's camera has a switchable conversion gain, as an IDS on firmware 3.95 does, so the window's high conversion gain control and a run in each mode can be tried without one; the simulated camera's alone. False is the standard Basler dart camera, which has none.
 - <a id="SimulatedScope.classic_running_lumaview_firmware"></a>`classic_running_lumaview_firmware`: `bool = False` -- Whether the simulated FX2 is found still running LumaView's firmware (USB `04B4:1004`, on LumaView's libusbK driver), as a Classic LumaView ran last is until it is power-cycled; a model simulated with an FX2 alone. False is the FX2 at its bootloader.
 - <a id="SimulatedScope.drift"></a>`drift`: `bool = False` -- Whether the slide drifts a pixel around a circle, a step a frame, so a running stream looks alive on a display. Both simulated cameras take it. False is a still slide, as a bench holds one: two frames made under the same settings at the same stage position are the same picture, which a measurement of what a change does to the frames needs. The GUI simulator asks for it; nothing else does.
 - <a id="SimulatedScope.file_stall"></a>`file_stall`: `SimulatedStall | None = None` -- A stall for the session's file lane, so the scope shows a save drive that stops answering: `after_s` seconds after bring-up the lane's worker is held for `for_s` seconds. None stalls nothing.
@@ -15101,10 +15107,10 @@ argument of another type is refused in.
 - <a id="SimulatedScope.motor_fan"></a>`motor_fan`: `Mapping[str, BoardConfigValue] | None = None` -- The `Fan` the simulated 5.0 motor board's unit file states (`{'HiLo': 'fitted' | 'none', 'PWM': 'none' | <percent>}`), so a unit with one fan, none, or a `Fan` the board cannot use comes up as it would on a bench: the board answers `FAN` from it and refuses it when it is not usable. Only the simulated 5.0 motor firmware reads it: the `firmware` and `realistic` tiers, on a model with an EL-0940 motor board, with the `simulator_firmware` setting `5.0`. None is both of the board's fans fitted, the PWM fan at 100 %.
 - <a id="SimulatedScope.refused_camera_writes"></a>`refused_camera_writes`: `tuple[SimulatedCameraWriteRefusal, ...] = ()` -- Camera writes the simulated camera refuses from bring-up on (`refuse_camera_write`, each in turn), so bring-up's own writes meet them; not on the FX2. Empty refuses none.
 - <a id="SimulatedScope.ronchi_lines_per_mm"></a>`ronchi_lines_per_mm`: `float | None = None` -- The Ronchi ruling's pitch, in lines per mm, given only with `slide` `Slide.RONCHI`. None is the bench's 40. A pitch the objective cannot resolve is drawn, not refused: its bars blur together, as on the bench. Given with the cells, or not a positive finite number, the record is not built: `ArgumentRefusedError` `'fault_bound'` or `'not_a_number'`, naming `ronchi_lines_per_mm`.
-- <a id="SimulatedScope.slide"></a>`slide`: `Slide = Slide.CELLS` -- The slide on the stage, which the scope's camera images for the session: the cell specimen; a Ronchi ruling, the target the bench measures a camera's move count on; or a set of pictures, one per channel, which the manual's walks show in the live view. Either simulated camera takes it. The cell specimen is the default.
+- <a id="SimulatedScope.slide"></a>`slide`: `Slide = Slide.CELLS` -- The slide on the stage, which the scope's camera images for the session: the cell specimen; a Ronchi ruling, the target the bench measures a camera's move count on; or a set of pictures, one per channel, shown in the live view as the user manual's figures show them. Either simulated camera takes it. The cell specimen is the default.
 - <a id="SimulatedScope.slide_images"></a>`slide_images`: `str | None = None` -- The folder of pictures, given only with `slide` `Slide.IMAGES`, and required with it: every file in it a picture (a JPG) named for its channel's key (`BF.jpg`, `Ex488.jpg`); a hidden file is passed over. A lit channel shows its own picture filling the frame, wherever the stage stands and whatever the objective, at its own levels at the channel's shipped settings on the 20x on the simulated camera (the simulated FX2 shows it brighter, as it shows the cells brighter at the same settings); a lit channel with no picture shows black. The pictures are read as the record is built, and it is not built when the folder is not one, holds no picture, or holds a file that does not decode (`ArgumentRefusedError` `'fault_bound'`, naming `slide_images`), or one named for no channel of the release (`'channel_unknown'`, naming the file).
 - <a id="SimulatedScope.unidentified_usb_devices"></a>`unidentified_usb_devices`: `int = 0` -- How many devices whose descriptor Windows could not read are on the simulated bus (Device Manager's "Unknown USB Device", problem code 43), so the USB census meets them. A whole number, 0 or more; a negative one is refused `ArgumentRefusedError` `'fault_bound'` as the record is built. 0 is none.
-- <a id="SimulatedScope.unit_config"></a>`unit_config`: `Mapping[str, BoardConfigValue] | None = None` -- A unit's own motorconfig.json, as its board's CONFIG answers it, which the simulated motor firmware boots: the scope comes up as that unit does, under the name its board reports, on the axes the config marks present, with its optics, scale and turret positions, and the channels bring-up resolves for it (an OEM unit's own name has the stock optics module's, unless the config carries a `Channels` block). Only the simulated field motor firmware runs it: the `firmware` and `realistic` simulator tiers, on a model with an EL-0940 motor board, with the `simulator_firmware` setting `field`. None boots the model's own board.
+- <a id="SimulatedScope.unit_config"></a>`unit_config`: `Mapping[str, BoardConfigValue] | None = None` -- A unit's own motorconfig.json, as its board's CONFIG answers it, which the simulated motor firmware boots: the scope comes up as that unit does, under the name its board reports, on the axes the config marks present, with its optics, scale and turret positions, and the channels bring-up resolves for it (an OEM unit's own name has the standard optics module's, unless the config carries a channel list, its `Channels` block). Only the simulated field motor firmware runs it: the `firmware` and `realistic` simulator tiers, on a model with an EL-0940 motor board, with the `simulator_firmware` setting `field`. None boots the model's own board.
 
 <a id="SimulatedStall"></a>
 ## `lumascope.SimulatedStall`
@@ -16233,8 +16239,10 @@ A camera setting whose write a simulated fault can refuse.
 
 Held in: [`Credit.by`](#Credit.by).
 
-Who counted a frame toward a change: the capture's drain, a grab
-(a capture's own, or the engineering grab, which waits for no change),
+Who counted a frame toward a change: the capture's drain (the frames
+a capture reads and sets aside while it waits for its changes to come
+into force), a grab (a capture's own, or the engineering grab, which
+waits for no change),
 or its delivery, which counts every frame the camera hands over,
 whatever host reads it.
 
@@ -16381,7 +16389,7 @@ X and Y home only with the rest.
 
 Held in: [`ChannelIdentity.source`](#ChannelIdentity.source).
 
-Which rung of the identity resolver answered.
+Where a scope's channels came from (`ChannelIdentity.source`).
 
 - `motorconfig`
 - `scopes`

@@ -267,7 +267,7 @@ class DeliveredRate:
     Attributes:
         frame_rate_fps: The frames stored per second, whatever any display
             does with them.
-        bytes_per_s: The bytes per second those same frames took on the
+        bytes_per_s: The bytes per second ``frame_rate_fps``' frames took on the
             link: the payload the camera sent, not the transport's protocol
             overhead.
     """

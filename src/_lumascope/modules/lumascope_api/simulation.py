@@ -291,7 +291,8 @@ class SimulatedScope:
         slide: The slide on the stage, which the scope's camera images for
             the session: the cell specimen; a Ronchi ruling, the target the
             bench measures a camera's move count on; or a set of pictures,
-            one per channel, which the manual's walks show in the live view.
+            one per channel, shown in the live view as the user manual's
+            figures show them.
             Either simulated camera takes it. The cell specimen is the
             default.
         ronchi_lines_per_mm: The Ronchi ruling's pitch, in lines per mm,
@@ -325,16 +326,17 @@ class SimulatedScope:
             for it; nothing else does.
         camera_supports_high_conversion_gain: Whether the scope's camera has a switchable
             conversion gain, as an IDS on firmware 3.95 does, so the
-            Advanced Settings toggle and a run in each mode are shown
-            without one; the simulated camera's alone. False is the stock
-            dart, which has none.
+            window's high conversion gain control and a run in each mode
+            can be tried without one; the simulated camera's alone. False
+            is the standard Basler dart camera, which has none.
         unit_config: A unit's own motorconfig.json, as its board's CONFIG
             answers it, which the simulated motor firmware boots: the scope
             comes up as that unit does, under the name its board reports,
             on the axes the config marks present, with its optics, scale
             and turret positions, and the channels bring-up resolves for
-            it (an OEM unit's own name has the stock optics module's,
-            unless the config carries a ``Channels`` block). Only the
+            it (an OEM unit's own name has the standard optics module's,
+            unless the config carries a channel list, its ``Channels``
+            block). Only the
             simulated field motor firmware runs it: the ``firmware`` and
             ``realistic`` simulator tiers, on a model with an EL-0940 motor
             board, with the ``simulator_firmware`` setting ``field``. None

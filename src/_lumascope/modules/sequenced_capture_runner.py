@@ -226,7 +226,7 @@ T = typing.TypeVar('T')
 class RunFiles:
     """What became of one run's images, once its writes are done.
 
-    The run's batch's own account, read when it completed.
+    Counted by the writer of the run's images, read once its last write ended.
 
     Attributes:
         status: ``WRITTEN`` when every image the run captured is on disk,
@@ -266,7 +266,7 @@ class RunFiles:
 )
 @dataclasses.dataclass(frozen=True)
 class RunProgress:
-    """Where one run has got, read in one hold of the run lock: every field is that run's.
+    """Where one run has got, every field read at the same moment of that one run.
 
     Attributes:
         is_live: The run holds the scope: started and not yet torn down.
