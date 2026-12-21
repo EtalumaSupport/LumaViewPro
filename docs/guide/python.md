@@ -21,12 +21,17 @@ script installs into `venv/` in the source folder, so run your program with
 install into fails at the import, `ModuleNotFoundError: No module named
 'lumascope'`. A Python older than 3.12 is refused at the import before
 anything else loads, `PythonBelowFloorError` (a plain `Exception` the import
-itself raises, not a `LumascopeError`), whose words name the version
-running and the one needed. A Python whose installed packages are not the ones
+itself raises, not a `LumascopeError`, so caught as `Exception` around the
+import: nothing can be imported from a package that refused to), whose words
+name the version running and the one needed. A Python whose installed packages are not the ones
 `requirements.txt` pins is refused at the import, `'packages_not_as_pinned'`.
 The refusal names each package, the version installed, the version pinned and
 the install script. When that Python can install into itself, it also gives the
-pip line that fixes it. Re-run the install script after a pull. The source folder, the one
+pip line that fixes it. Re-run the install script after a pull. Your own
+packages install into the same Python (`venv/bin/python -m pip install ...`);
+one that moves a pinned package to another version makes the import refuse,
+so a program that needs its own environment drives the scope over
+[REST](rest.md) instead. The source folder, the one
 holding `lumaviewpro.py` and `data/`, is your program's installation (`root` below),
 and the shipped live folder `./capture` is under it. The logs are under the
 source folder `lumascope` is imported from ([Logging](#logging)).
@@ -355,7 +360,10 @@ scope.motion.remove_position_listener(on_position)
 **Threads.** A listener is called on the thread that made the change: the
 MOTION lane or the motion monitor for a move, the IO lane for an LED, the camera's
 thread for a frame. So a listener
-returns quickly, and does not call back into the API and wait. A listener's
+returns quickly, and does not call back into the API and wait: on a lane's
+thread a waiting member is refused `BlockingCallRefusedError`
+(`'blocking_on_worker'`), reported as the listener's raise. A listener that
+starts more work hands it to a thread of your own (an event, a queue). A listener's
 raise is reported once and the other listeners are still called, so a listener
 need not guard itself. A host with a window tells the process how to reach its
 UI thread, and hands each listener's work to it
