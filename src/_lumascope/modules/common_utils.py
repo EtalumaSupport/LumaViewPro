@@ -1690,8 +1690,8 @@ def room_to_write(folder: str | os.PathLike, what: str, write_mb: float) -> str 
         return None
     logger.error(f'[Disk] {_short_of(free_mb, folder, what, needs_mb, "free to write")}')
     return (
-        f'The drive at {folder} is too full for {what}: LumaViewPro keeps space free there '
-        'so that what is on disk is kept. Free space on that drive.'
+        f'The drive at {folder} is too full for {what}. Please free space or switch to a '
+        'different drive to continue.'
     )
 
 
