@@ -6866,13 +6866,22 @@ class ScopeSession:
         Raises:
             PathRefusedError: ``'outside_live_folder'`` and
                 ``'capture_location_unusable'``, as ``live_folder_path``
-                raises them; ``'file_exists'``, a file is already at the
-                name; ``'not_a_folder'``, a file is where one of its folders
-                would be.
+                raises them; ``'no_room_to_write'``, the drive has too
+                little room for the file and the last of the disk a run's
+                writes keep, judged as a run's write is; ``'file_exists'``,
+                a file is already at the name; ``'not_a_folder'``, a file is
+                where one of its folders would be.
             LiveFolderFileNotWrittenError: The disk refused the write;
                 nothing is left at the name.
         """
         path = self.live_folder_path(name)
+        # Asked of the live folder itself: the folders on the file's way
+        # may not be made yet, and none of them leads off its drive.
+        no_room = common_utils.room_to_write(
+            self.live_folder_path('.'), f'the upload {name}', len(data) / (1024**2)
+        )
+        if no_room is not None:
+            raise PathRefusedError('no_room_to_write', name, no_room)
         try:
             path_utils.write_new_file(path, data)
         except OSError as e:

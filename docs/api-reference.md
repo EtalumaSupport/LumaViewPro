@@ -2846,12 +2846,12 @@ The file written.
 
 **Raises**
 
-- `PathRefusedError`: `'outside_live_folder'` and `'capture_location_unusable'`, as `live_folder_path` raises them; `'file_exists'`, a file is already at the name; `'not_a_folder'`, a file is where one of its folders would be.
+- `PathRefusedError`: `'outside_live_folder'` and `'capture_location_unusable'`, as `live_folder_path` raises them; `'no_room_to_write'`, the drive has too little room for the file and the last of the disk a run's writes keep, judged as a run's write is; `'file_exists'`, a file is already at the name; `'not_a_folder'`, a file is where one of its folders would be.
 - `LiveFolderFileNotWrittenError`: The disk refused the write; nothing is left at the name.
 
 **Outcomes**
 
-- [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder), [`file_exists`](#reason-file_exists), [`not_a_folder`](#reason-not_a_folder)
+- [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`no_room_to_write`](#reason-no_room_to_write), [`outside_live_folder`](#reason-outside_live_folder), [`file_exists`](#reason-file_exists), [`not_a_folder`](#reason-not_a_folder)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError): [`live_folder_file_not_written`](#reason-live_folder_file_not_written)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -4917,7 +4917,7 @@ A `SavedStill` per file written, the unmarked file first.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; `'blocking_on_worker'`, called on a lane's worker, which the still's own lane work could be waiting behind. `start_save_still` is the form either uses. Nothing was started.
 - `HardwareCommandRefusedError`: as `start_save_still`: `'capture_in_flight'`, `'files_writing_stalled'`, `'not_connected'`, `'camera_not_streaming'`, `'other_led_lit'`, `'scope_held'` or `'scope_disconnected'`.
 - `ObjectiveUnknownError`: as `start_save_still`: `'slot_unknown'`, `'slot_unassigned'`, `'slot_objective_not_in_catalog'` or `'objective_not_confirmed'`.
-- `PathRefusedError`: `'capture_location_unusable'`, as `start_save_still`.
+- `PathRefusedError`: `'capture_location_unusable'` or `'no_room_to_write'`, as `start_save_still`.
 - `CaptureFailedError`: as `start_save_still`: `'no_frame'`, `'deadline_expired'`, `'no_fresh_frame'`, `'chunk_rejected'` or `'record_read_failed'`.
 - `ImageSaveError`: `'image_save_failed'`, as `start_save_still`.
 - `LaneCallStillRunningError`: `'call_overran'` or `'lane_closed'`, as `start_save_still`.
@@ -4927,7 +4927,7 @@ A `SavedStill` per file written, the unmarked file first.
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`files_writing_stalled`](#reason-files_writing_stalled), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit), [`scope_held`](#reason-scope_held), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`slot_objective_not_in_catalog`](#reason-slot_objective_not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed)
-- [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable)
+- [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`no_room_to_write`](#reason-no_room_to_write)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker)
 - [`CaptureFailedError`](#CaptureFailedError): [`no_frame`](#reason-no_frame), [`deadline_expired`](#reason-deadline_expired), [`no_fresh_frame`](#reason-no_fresh_frame), [`chunk_rejected`](#reason-chunk_rejected), [`record_read_failed`](#reason-record_read_failed)
@@ -4977,7 +4977,7 @@ An `Operation` whose result is a `SavedStill` per file written, the unmarked fil
 
 - `HardwareCommandRefusedError`: The call raises `'capture_in_flight'`, an earlier still has not finished (its files are still being written); `'files_writing_stalled'`, a finished run's file writer has stopped, so the still's files would wait behind it: nothing is captured, and the refusal carries the writer's recovery as its `remedy`; `'scope_held'`, a run, a diagnostic or a home holds the scope; `'scope_disconnected'`, the session has shut down. The operation raises `'not_connected'`, the camera is absent or was removed during the still; `'camera_not_streaming'`, its feed is stopped; `'other_led_lit'`, an LED other than the shown channel's is lit before the frame or lit it, and nothing is saved; `'scope_held'`, a run took the scope while the still was queued behind other camera work, or a recording runs and the camera would have to change channels for the still (nothing is written, and the recording is unchanged); `'scope_disconnected'`, the scope disconnected after the call and before the still started.
 - `ObjectiveUnknownError`: no one can say which objective is in the light path, so the still would carry no scale: on a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'slot_objective_not_in_catalog'`, the slot in the light path is not known, has no objective, or has one the catalog lacks; without a turret `'objective_not_confirmed'`, no objective has been confirmed. Nothing is captured; the operation raises it, never the call. Also `'slot_unknown'` when a turret change begins as the frame is taken: the frame is not saved.
-- `PathRefusedError`: `'capture_location_unusable'`, the live folder cannot take the still, found once the frame is taken, so the camera never waits on the drive; nothing is written; the operation raises it, never the call.
+- `PathRefusedError`: `'capture_location_unusable'`, the live folder cannot take the still, or `'no_room_to_write'`, its drive has too little room for the still's files, judged as a run's write is; found once the frame is taken, so the camera never waits on the drive; nothing is written; the operation raises it, never the call.
 - `CaptureFailedError`: no frame passed, with the capture's own reason (`ScopeSession.capture_still`): `'no_frame'`, `'deadline_expired'`, `'no_fresh_frame'`, `'chunk_rejected'` or `'record_read_failed'`; the operation raises it, never the call.
 - `ImageSaveError`: `'image_save_failed'`, the frame was taken but the disk refused its file (a missing or read-only folder, a full disk, a denied permission); the operation raises it, never the call.
 - `LaneCallStillRunningError`: `'call_overran'`, the still has not finished within the bound a capture and its write are given, or `'lane_closed'`, the scope disconnected while it ran: the still may yet be taken and saved, its file logged when it is, and a second still is refused until then (the `HardwareCommandRefusedError` above); the operation raises it, never the call. The camera takes other writes while the still's files are written.
@@ -4987,7 +4987,7 @@ An `Operation` whose result is a `SavedStill` per file written, the unmarked fil
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`files_writing_stalled`](#reason-files_writing_stalled), [`scope_held`](#reason-scope_held), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`slot_objective_not_in_catalog`](#reason-slot_objective_not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`files_writing_stalled`](#reason-files_writing_stalled), [`scope_held`](#reason-scope_held), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`slot_objective_not_in_catalog`](#reason-slot_objective_not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`no_room_to_write`](#reason-no_room_to_write); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
 - 500: [`CaptureFailedError`](#CaptureFailedError): [`no_frame`](#reason-no_frame), [`deadline_expired`](#reason-deadline_expired), [`no_fresh_frame`](#reason-no_fresh_frame), [`chunk_rejected`](#reason-chunk_rejected), [`record_read_failed`](#reason-record_read_failed); [`ImageSaveError`](#ImageSaveError): [`image_save_failed`](#reason-image_save_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed); [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected), [`not_connected`](#reason-not_connected)
@@ -18326,7 +18326,7 @@ wrong kind, before the member reads or writes it.
 
 **Attributes**
 
-- `reason`: `'outside_live_folder'` -- the name is empty, absolute, carries a drive or a network share, or leads outside the live folder through `..` or a link. `'inside_installation'` -- the live folder is LumaViewPro's installation folder or holds it, and the name leads into it, whose files a wire caller never reaches. `'capture_location_unusable'` -- the live folder itself is missing or not a folder. `'path_not_found'` -- nothing is at the path. `'not_a_file'` -- a folder is where a file is expected. `'not_a_folder'` -- a file is where a folder is expected. `'wrong_extension'` -- a file to write is named without its kind's extension (a protocol's `.tsv`); the name given is the name written, so nothing adds it. `'file_exists'` -- a file to create is already there; an upload never replaces a file.
+- `reason`: `'outside_live_folder'` -- the name is empty, absolute, carries a drive or a network share, or leads outside the live folder through `..` or a link. `'inside_installation'` -- the live folder is LumaViewPro's installation folder or holds it, and the name leads into it, whose files a wire caller never reaches. `'capture_location_unusable'` -- the live folder itself is missing or not a folder. `'path_not_found'` -- nothing is at the path. `'not_a_file'` -- a folder is where a file is expected. `'not_a_folder'` -- a file is where a folder is expected. `'wrong_extension'` -- a file to write is named without its kind's extension (a protocol's `.tsv`); the name given is the name written, so nothing adds it. `'file_exists'` -- a file to create is already there; an upload never replaces a file. `'no_room_to_write'` -- the drive the file would be written to has less free than the file's size and the 500 MB a run's writes keep, judged as a run's write is; nothing was written.
 - `name`: The name or path that was given.
 
 | Reason | Cause | REST status |
@@ -18334,6 +18334,7 @@ wrong kind, before the member reads or writes it.
 | `capture_location_unusable` | state | 409 |
 | `file_exists` | request | 422 |
 | `inside_installation` | request | 422 |
+| `no_room_to_write` | state | 409 |
 | `not_a_file` | request | 422 |
 | `not_a_folder` | request | 422 |
 | `outside_live_folder` | request | 422 |
@@ -19422,6 +19423,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-no_images"></a>`no_images` | refusal | request | REST 422 | No Images Found | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-no_package"></a>`no_package` | refusal | request | REST 422 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) |
 | <a id="reason-no_room_above_the_floor"></a>`no_room_above_the_floor` | refusal | state | REST 409 | No Room to Find Focus | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-no_room_to_write"></a>`no_room_to_write` | refusal | state | REST 409 | Not Enough Disk Space | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-no_run_dir"></a>`no_run_dir` | fault | -- | REST 500 | Composite Failed | -- | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-no_saved_focus"></a>`no_saved_focus` | refusal | state | REST 409 | No Focus Saved | -- | [`NoSavedFocusError`](#NoSavedFocusError) |
 | <a id="reason-no_scale"></a>`no_scale` | refusal | request | REST 422 | Image Has No Scale | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |

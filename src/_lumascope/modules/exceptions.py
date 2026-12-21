@@ -202,6 +202,9 @@ class PathRefusedError(Refusal, ValueError):
             protocol's ``.tsv``); the name given is the name written, so
             nothing adds it. ``'file_exists'`` -- a file to create is
             already there; an upload never replaces a file.
+            ``'no_room_to_write'`` -- the drive the file would be written
+            to has less free than the file's size and the 500 MB a run's
+            writes keep, judged as a run's write is; nothing was written.
         name: The name or path that was given.
     """
 
@@ -209,7 +212,8 @@ class PathRefusedError(Refusal, ValueError):
     # that is missing or of the wrong kind is answered again unchanged, so a
     # polling client must not wait on it. A file already there is answered
     # again unchanged too: an upload never replaces one, so the caller gives
-    # a new name.
+    # a new name. A full drive is the drive's state, met by a retry once
+    # room is made.
     causes: ClassVar[dict[str, RefusalCause]] = {
         'outside_live_folder': RefusalCause.REQUEST,
         'inside_installation': RefusalCause.REQUEST,
@@ -219,10 +223,12 @@ class PathRefusedError(Refusal, ValueError):
         'not_a_folder': RefusalCause.REQUEST,
         'wrong_extension': RefusalCause.REQUEST,
         'file_exists': RefusalCause.REQUEST,
+        'no_room_to_write': RefusalCause.STATE,
     }
     titles: ClassVar[dict[str, str]] = {
         **dict.fromkeys(causes, 'Path Not Available'),
         'capture_location_unusable': 'Save Location Unusable',
+        'no_room_to_write': 'Not Enough Disk Space',
     }
 
     def __init__(self, reason: str, name: str, message: str):

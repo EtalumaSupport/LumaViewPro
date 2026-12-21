@@ -494,7 +494,8 @@ the top of the picture, as LumaViewPro's window and its saved files have it.
   `Range` request resumes a large download.
 - `PUT /api/v1/files/<name>` -- a new file in the live folder, answered `201`
   with its path; a file already at the name is refused (`'file_exists'`), so
-  an upload never replaces a capture. It is a write, carrying
+  an upload never replaces a capture, and so is one its drive has too little
+  room for, as a run's write is (`'no_room_to_write'`, `409`). It is a write, carrying
   `Control-Session` under a held session. Its size, how many are read at once
   and its deadline are [Limits](#limits).
 - `GET /api/v1/previews/<name>` -- a saved image downscaled to a JPEG for

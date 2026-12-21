@@ -8,7 +8,9 @@ refused, so an upload never replaces what a capture wrote. It is reached as
 every write is -- on a call thread stamped as a REST client, in the control
 session its header names -- so a client that does not hold a held session
 is refused. Sent again with its ``Idempotency-Key``, it writes once and is
-answered its first answer.
+answered its first answer. A drive with too little room for the file and
+the last of the disk a run's writes keep refuses it, as a run's write is
+refused.
 """
 
 from __future__ import annotations
@@ -16,11 +18,12 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from _lumascope.modules import path_utils
+from _lumascope.modules import common_utils, path_utils
 from _lumascope.modules.caller import Caller, current_caller
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
 from tests.settings_fixtures import complete_settings, installation_of_its_own
+from tests.test_disk_space_helper import _stub_disk_usage
 
 
 @pytest.fixture
@@ -178,3 +181,17 @@ def test_an_upload_into_the_installation_through_a_live_folder_that_holds_it_is_
     assert answer.status_code == 422, answer.text
     assert answer.json()['reason'] == 'inside_installation'
     assert not (installation / 'firmware_update_request_simulated.json').exists()
+
+
+def test_an_upload_to_a_drive_short_of_room_is_refused_and_writes_nothing(
+    client, live, monkeypatch
+):
+    # a stand-in by design: the simulator has no drive of its own to fill;
+    # the one reading of free space answers 100 MB.
+    monkeypatch.setattr(common_utils.psutil, 'disk_usage', _stub_disk_usage(100 * 1024**2))
+
+    refused = client.put('/api/v1/files/notes.txt', content=b'x')
+
+    assert refused.status_code == 409, refused.json()
+    assert refused.json()['reason'] == 'no_room_to_write'
+    assert not (live / 'notes.txt').exists()

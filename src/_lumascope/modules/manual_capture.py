@@ -273,9 +273,11 @@ class ManualCaptureController:
                 Also ``'slot_unknown'`` when a turret change begins as the
                 frame is taken: the frame is not saved.
             PathRefusedError: ``'capture_location_unusable'``, the
-                live folder cannot take the still, found once the frame is
-                taken, so the camera never waits on the drive; nothing is
-                written; the operation raises it, never the call.
+                live folder cannot take the still, or ``'no_room_to_write'``,
+                its drive has too little room for the still's files, judged
+                as a run's write is; found once the frame is taken, so the
+                camera never waits on the drive; nothing is written; the
+                operation raises it, never the call.
             CaptureFailedError: no frame passed, with the capture's own
                 reason (``ScopeSession.capture_still``): ``'no_frame'``,
                 ``'deadline_expired'``, ``'no_fresh_frame'``,
@@ -388,8 +390,8 @@ class ManualCaptureController:
             ObjectiveUnknownError: as ``start_save_still``: ``'slot_unknown'``,
                 ``'slot_unassigned'``, ``'slot_objective_not_in_catalog'`` or
                 ``'objective_not_confirmed'``.
-            PathRefusedError: ``'capture_location_unusable'``, as
-                ``start_save_still``.
+            PathRefusedError: ``'capture_location_unusable'`` or
+                ``'no_room_to_write'``, as ``start_save_still``.
             CaptureFailedError: as ``start_save_still``: ``'no_frame'``,
                 ``'deadline_expired'``, ``'no_fresh_frame'``,
                 ``'chunk_rejected'`` or ``'record_read_failed'``.
@@ -604,7 +606,9 @@ class ManualCaptureController:
         answer, never the camera; only the levels inside it are created.
 
         Raises:
-            PathRefusedError: ``'capture_location_unusable'``.
+            PathRefusedError: ``'capture_location_unusable'``;
+                ``'no_room_to_write'``, the drive has too little room for
+                the still's files, judged as a run's write is.
             ImageSaveError: ``'image_save_failed'``.
             FrameDepthError: ``'frame_depth_exceeded'``.
         """
@@ -632,6 +636,13 @@ class ManualCaptureController:
         if settings['separate_folder_per_channel']:
             save_folder = manual_folder / channel
             _make_folder(settings, save_folder)
+        # The frame's pixels, and an overlay copy no larger than them.
+        overlays = request.bullseye or request.crosshairs
+        no_room = common_utils.room_to_write(
+            save_folder, 'the still', array.nbytes * (2 if overlays else 1) / (1024**2)
+        )
+        if no_room is not None:
+            raise PathRefusedError('no_room_to_write', str(save_folder), no_room)
 
         raw_path = save_image(
             scope,

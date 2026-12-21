@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 import tifffile
 
+import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules.exceptions import (
     BlockingCallRefusedError,
@@ -32,6 +33,7 @@ from _lumascope.modules.exceptions import (
     FileWriterStalledError,
     HardwareCommandRefusedError,
     LaneCallStillRunningError,
+    PathRefusedError,
 )
 from _lumascope.modules.image_mode import OutputFormat
 from _lumascope.modules.image_utils import read_file_record, read_tiff_with_legacy_collapse
@@ -43,6 +45,7 @@ from tests.test_composite_run_e2e import headless_settings
 from tests.protocol_drives import run_identity
 from tests.test_run_refusal_contract import _a_closed_batch_still_writing
 from tests.stock_channels import LED0, LED2
+from tests.test_disk_space_helper import _stub_disk_usage
 
 RESULT_TIMEOUT_S = 30.0
 
@@ -521,6 +524,23 @@ class TestRefusalsAndFailures:
             future.result(timeout=RESULT_TIMEOUT_S)
         assert refused.value.reason == 'camera_not_streaming'
         assert not list((tmp_path / 'Manual').glob('*.tiff'))
+        assert not session.manual_capture.in_flight
+
+    def test_a_still_to_a_drive_short_of_room_is_refused_and_writes_nothing(
+        self, still_session, monkeypatch
+    ):
+        """Judged as a run's write is, on the file lane once the frame is taken."""
+        session, tmp_path = still_session
+        # a stand-in by design: the simulator has no drive of its own to
+        # fill; the one reading of free space answers 100 MB.
+        monkeypatch.setattr(common_utils.psutil, 'disk_usage', _stub_disk_usage(100 * 1024**2))
+
+        future = session.manual_capture.start_save_still(bullseye=False, crosshairs=True)
+
+        with pytest.raises(PathRefusedError) as refused:
+            future.result(timeout=RESULT_TIMEOUT_S)
+        assert refused.value.reason == 'no_room_to_write'
+        assert not list((tmp_path / 'Manual').glob('*.*'))
         assert not session.manual_capture.in_flight
 
 
