@@ -85,7 +85,10 @@ axis's limits is refused before anything drives (`PositionOutOfRangeError`).
 The limits are `axis_limits(axis)`; the turret's are None, since it moves by
 slot. The refusal's `requested` and `limits` (`min`, `max`) are in its `unit`:
 `um` for a stage position or distance, `mm` for a plate position, `slot` for a
-turret slot.
+turret slot. A move of an axis the scope lacks is refused `'axis_absent'`
+([Parts a scope does not have](concepts.md#parts-a-scope-does-not-have)):
+ask `scope.capabilities.has_xy_stage` and `has_focus`, and read `axis_limits`
+rather than assume the numbers below, which are the simulated LS850's.
 
 ```python
 scope.motion.move_xy(x_um=60000.0, y_um=40000.0)
@@ -152,6 +155,13 @@ moving = scope.motion.start_move_z(3000.0)
 moving.result(timeout=30)                   # None once the move has ended
 ```
 
+Over REST every move is its `start_` form, a home is `start_home`, and the
+waiting forms above are in-process: `POST /api/v1/scope/motion/start_move_z`
+with `{"z_um": 4000.0}` answers `202` with its job; `GET
+/api/v1/jobs/<id>` with `Prefer: wait=60` waits for it, and `POST
+/api/v1/jobs/<id>/stop` is its `stop()` ([Jobs](rest.md#jobs);
+[the motion example over REST](../api_examples/motion.sh)).
+
 ### How a move ends
 
 A move that does not end where asked raises a
@@ -194,9 +204,9 @@ the event stream's `position` events.
 
 ### Interlocks
 
-The LS720's stage refuses to move with its lid open
-(`'lid_open_before_motion'`), and a lid opened during a move stops the stage
-(`'lid_open_mid_move'`). With the stage unpowered, a home and a run's start are
+The LS720 refuses an X or Y move, and a home of X or Y, with its lid open
+(`'lid_open_before_motion'`); Z moves with the lid open. A lid opened during
+an X or Y move stops all three axes (`'lid_open_mid_move'`). With the stage unpowered, a home and a run's start are
 refused (`'stage_unpowered_before_motion'`); a move is not checked against the
 stage's power. `read_interlocks()` asks the board which are tripped now. No other
 model has one.
@@ -232,10 +242,14 @@ Z put back (`restore_z=False` leaves Z down, for a caller that sets Z next).
 A recording refuses it. `start_move_turret(slot)` starts the same change and
 returns its `Operation` at once. Its `stop()` sends the board a STOP while
 the change runs, which halts every axis, as a move's does ([Started
-moves](#started-moves)); it is not a press of Stop. The objective is the slot's assignment
+moves](#started-moves)); it is not a press of Stop. A change that is
+stopped leaves the slot unknown and Z where the stop left it, parked or part
+way back. The objective is the slot's assignment
 ([Bringing a session up](concepts.md#bringing-a-session-up), `session.objective_id`).
 `session.select_objective(objective_id)` turns the turret to the slot that
-has it. `session.start_select_objective` starts that change without
+has it, refused `'turret_objectives_unassigned'` when no slot has it and
+`'objective_in_several_slots'` when two do; with no turret it records the
+objective and moves nothing. `session.start_select_objective` starts that change without
 waiting, the form a REST client calls. `session.turret_objective(slot)`
 answers what a slot holds, None for nothing, `session.turret_objectives`
 answers every slot at once (empty on a scope with no turret, where
@@ -263,7 +277,12 @@ the active objective's fine or coarse jog step: `1` or `-1` for one step, a
 fraction or a multiple for a gesture that scales it. `coarse` is always named,
 never passed by position. A jog is refused while any axis of the scope has no
 known position, before the objective is asked, so its refusal says to home the
-scope. `jog_step_um(axis, coarse=...)` answers the step itself, for showing it.
+scope. With the objective unknown the step cannot be sized, and the jog is
+refused `ObjectiveUnknownError`: on a new install with no turret
+`'objective_not_confirmed'`, on a turret scope `'slot_unassigned'` and the
+other slot reasons. Answer the objective question first ([The plate, the objective and the
+model](concepts.md#the-plate-the-objective-and-the-model)).
+`jog_step_um(axis, coarse=...)` answers the step itself, for showing it.
 A jog that would pass either end of travel goes to that end, logged quietly
 and never shown, since a person driving by hand asks for as far as it goes;
 `move_z_by` and `move_xy_by`, which move an exact distance, refuse instead.
