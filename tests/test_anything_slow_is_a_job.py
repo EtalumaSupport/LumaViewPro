@@ -612,9 +612,13 @@ def test_a_stop_is_answered_while_the_loops_shared_pool_is_full(client):
         stopper, answers = _posted(client, f'/api/v1/jobs/{job["id"]}/stop')
         stopper.join(10)
 
-        # The stop reached the home's operation and came back: this scope
-        # refuses a home's stop, which is the answer.
-        assert [a.json()['reason'] for a in answers] == ['home_not_stoppable']
+        # The stop came back: this scope refuses a running home's stop, and a
+        # home that ended first is answered as its job.
+        (answer,) = answers
+        assert answer.json().get('reason', answer.json().get('id')) in (
+            'home_not_stoppable',
+            job['id'],
+        )
     finally:
         full.set()
         pool.shutdown()
