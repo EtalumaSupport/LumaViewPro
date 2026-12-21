@@ -508,6 +508,11 @@ class ControlsLock:
     API refusal: a REST client may still make any call the API accepts,
     and what the API refuses it refuses whatever this says.
 
+    It locks two sets of controls. The run surface is the controls that
+    would start other work or change the scope's settings under the work
+    that holds it (a run, a recording, the camera's and the scope's
+    settings); the whole control surface is every control a person works.
+
     Attributes:
         run_named: What holds the run surface -- a run, a diagnostic, a
             home, or a finished run's files still writing -- as a sentence
@@ -586,9 +591,8 @@ class Status:
     """What the scope is doing, in one read, for a client that has just connected.
 
     ``ScopeSession.status`` reads it now; the event stream's ``status``
-    event carries it as read at a run-state edge. Each field is read from
-    its owner, one after another rather than under one lock, so two fields
-    can describe slightly different moments: an axis can read HOMING in
+    event carries it as read at a run-state edge. Each field is read in
+    turn, so two fields can describe slightly different moments: an axis can read HOMING in
     ``axis_positions`` a moment before the home appears in ``live_work``.
     Each field that copies a member carries its name, but
     ``camera_streaming``: a fresh read of the camera
@@ -703,7 +707,7 @@ class ShownChannel:
 
     Attributes:
         channel: The channel's key name.
-        lit: Whether its LED reads lit in the LED store, whoever lit it. An
+        lit: Whether its LED is lit, as the scope last set it, whoever lit it. An
             LED whose last write went unanswered reads unknown there, and is
             not lit here; the ``led`` event carries its unknown state.
     """
@@ -1506,7 +1510,7 @@ class ScopeSession:
 
     @api
     def end_control(self, control_session_id: str) -> ControlSession:
-        """End the control session named by its id: its taker ends it, or the person at the scope.
+        """End the control session named by its id: its taker ends it; the person at the scope uses ``take_back_control``.
 
         The session ends at once, and the run or recording taken in it is
         stopped: it unwinds under its own claim and holds the scope until it
@@ -1706,9 +1710,9 @@ class ScopeSession:
             board an update could reach.
 
         Raises:
-            InstallationFileError: the firmware this LumaViewPro carries
+            InstallationFileError: ``'installation_file_unusable'``, the firmware this LumaViewPro carries
                 cannot be read, or is not what its manifest states.
-            FirmwareUpdateRecordError: the waiting request's record could
+            FirmwareUpdateRecordError: ``'firmware_update_record_unusable'``, the waiting request's record could
                 not be read, or is not a request.
         """
         identity = self.scope.illumination.board_identity()
@@ -1766,9 +1770,9 @@ class ScopeSession:
                 ``'board_absent'``, no LED board came up or it is gone;
                 ``'no_package'``, the scope's LED is on no serial board.
                 Nothing is recorded.
-            InstallationFileError: the firmware this LumaViewPro carries
+            InstallationFileError: ``'installation_file_unusable'``, the firmware this LumaViewPro carries
                 cannot be read, or is not what its manifest states.
-            FirmwareUpdateRecordError: the request could not be recorded.
+            FirmwareUpdateRecordError: ``'firmware_update_record_unusable'``, the request could not be recorded.
         """
         holder = self._activity_claim.holder
         if holder is not None:
@@ -1797,7 +1801,7 @@ class ScopeSession:
         Over REST it is served only where ``request_firmware_update`` is.
 
         Raises:
-            FirmwareUpdateRecordError: the request's record could not be
+            FirmwareUpdateRecordError: ``'firmware_update_record_unusable'``, the request's record could not be
                 removed.
         """
         self.scope.firmware.withdraw_request()
@@ -2321,7 +2325,8 @@ class ScopeSession:
 
         Each ``Notification`` carries its ``kind``, words, ``reason``,
         ``remedy``, ``outcome_id`` and ``shown``: an outcome muted when it
-        happened (an unattended run, the dedup window, shutdown) arrives with
+        happened (during an unattended run, as a repeat within 10 s of one
+        just shown with the same title, or during shutdown) arrives with
         ``shown`` False, and arrives again with the same ``outcome_id`` and
         ``shown`` True if it is later shown.
 
@@ -2576,7 +2581,7 @@ class ScopeSession:
         first, so every host logs as its settings say, bring-up included.
 
         The scope is brought up before this returns (configured from the
-        settings, then the camera start gate released) and is torn down by
+        settings, and only then the camera's frames started) and is torn down by
         ``shutdown()``. A recording scratch an earlier release left in the
         live folder is deleted before anything records.
 
@@ -2598,7 +2603,7 @@ class ScopeSession:
                 (``set_setting`` does). The copy is completed from the
                 shipped template as a stored file is, and every value in it
                 is held to the ranges a write is.
-            installation_path: The installation folder the factory builds the
+            installation_path: The installation folder this call builds the
                 scope on, the one holding ``data/``; None (the default) is
                 the installation LumaViewPro runs from: for a program run
                 from the source, the checkout it imports ``lumascope`` from,
@@ -2616,8 +2621,8 @@ class ScopeSession:
                 model with no fault. Refused unless ``simulate``.
             outcome_listener: Heard from before the scope is built, so it
                 hears what bring-up reports; the session's
-                ``add_outcome_listener`` says what it receives. A factory
-                that raises takes it back once it has heard the raise;
+                ``add_outcome_listener`` says what it receives. When this
+                call raises, it takes the listener back once the listener has heard the raise;
                 otherwise the session's ``shutdown()`` does.
             settings_file: The file the session saves its settings to,
                 one second after the first unsaved write and once at
@@ -2632,7 +2637,9 @@ class ScopeSession:
                 the scope is up, so a factory that raises writes no file.
             on_progress: Told before each of bring-up's steps (each part
                 connected, then the scope configured), with the share of
-                the steps already done, 0 to 75, and the step's words, on
+                the steps already done, and the step's words: 0, 25, 50 and
+                75 for the four steps, since each is told as it begins; no
+                100 is told, as this call's return is bring-up's end. On
                 this call's thread, so a caller running this off its UI
                 thread can say what bring-up is doing. A raise from it is a
                 raise from here, reported and torn down as any other; a
@@ -2650,10 +2657,16 @@ class ScopeSession:
                 UI thread, whose form is ``start_window_bring_up``. Nothing was started.
             ArgumentRefusedError: ``'not_an_installation'``, an ``installation_path``
                 that holds no ``data/settings.json`` template.
+                ``'wrong_kind'``, a block of ``settings`` that is not the
+                kind the shipped template holds (``argument`` names it).
+                ``'gain_range_inverted'``, the auto-gain range in
+                ``settings`` with its minimum gain above its maximum
+                (``argument`` names ``auto_gain``).
                 ``'needs_simulated_scope'``, ``simulated_scope``
                 without ``simulate``: a real scope's file lane writes to a
                 real drive, and only a simulated scope's boards and camera
-                take a fault. ``'needs_simulated_camera'``, the record's
+                take a fault. The rest are of ``simulated_scope`` alone:
+                ``'needs_simulated_camera'``, the record's
                 ``focal_spread_um`` or
                 ``camera_supports_high_conversion_gain`` for a model simulated with an FX2
                 or with ``camera_present`` False (``argument`` names the
@@ -2668,11 +2681,7 @@ class ScopeSession:
                 ``camera_present`` False, a camera the scope does not have;
                 ``'fault_bound'``, a
                 refusal's count below 1; ``'not_offered'``, a node or an
-                answer the camera's write does not give. ``'wrong_kind'``, a block of
-                ``settings`` that is not the kind the shipped template holds
-                (``argument`` names it). ``'gain_range_inverted'``, the
-                auto-gain range in ``settings`` with its minimum gain above
-                its maximum (``argument`` names ``auto_gain``).
+                answer the camera's write does not give.
                 ``'needs_simulated_firmware'``, the record's ``unit_config``
                 for a scope whose motor board is not the simulated field
                 motor firmware: the ``fast`` simulator tier (chosen, or run
@@ -2702,7 +2711,7 @@ class ScopeSession:
                 in its place, or, for a simulated scope, ``simulated_scope.model``
                 (``argument`` names the stored setting or ``simulated_scope``).
                 Nothing it started is left running.
-            InstallationFileError: an installation data file the scope is
+            InstallationFileError: ``'installation_file_unusable'``, an installation data file the scope is
                 built from is missing, unreadable, or not the shape its
                 reader needs; ``file_path`` names it. The installation is at
                 fault, not ``settings``. Nothing it started is left running.
@@ -3219,7 +3228,7 @@ class ScopeSession:
             ArgumentRefusedError: ``'not_an_installation'``, ``installation_path``
                 holds no ``settings.json`` template, whatever else it holds.
             SettingsFileError: the user's ``current.json`` is unusable.
-            InstallationFileError: the installation's own ``scopes.json``,
+            InstallationFileError: ``'installation_file_unusable'``, the installation's own ``scopes.json``,
                 whose channel vocabulary the settings are checked against, or
                 its ``settings.json`` template, is missing or unusable.
         """
@@ -3461,7 +3470,7 @@ class ScopeSession:
                 file writer's recovery while a run, a diagnostic or a home
                 holds the scope: the writer is recovered only while the scope
                 is held by nothing, so no live run's captures are given up on.
-            FileWriterNotStuckError: the file writer's recovery when no write
+            FileWriterNotStuckError: ``'file_writer_not_stuck'``, the file writer's recovery when no write
                 has stopped making progress; the writer will finish on its
                 own, and recovering would lose images for nothing.
             CameraDriverRepairRefusedError: the repair's
@@ -3474,7 +3483,7 @@ class ScopeSession:
                 when the administrator's approval was not given, or
                 ``'driver_not_accepted'`` when Windows did not take the
                 package (declined at its question, or refused).
-            CameraDriverRepairFailedError: The repair's step could not start,
+            CameraDriverRepairFailedError: ``'camera_driver_repair_failed'``, the repair's step could not start,
                 could not write its log, did not finish, ended unsuccessfully,
                 left a present device off LumaViewPro's driver, or left no
                 device of either identity on USB; the words name its log
@@ -3540,12 +3549,12 @@ class ScopeSession:
         from here, the run and each build as it starts.
         A channel's ``display_color`` setting, a ``'#rrggbb'`` color at full
         brightness, overrides its color; null is no override. Without one,
-        a channel this unit carries takes the unit's color (its record's,
-        which a board's Channels block may give), and any other channel the
+        a channel this unit carries takes the unit's color (from the unit's
+        own record of that channel), and any other channel the
         release's, so a folder captured on another unit still has one.
 
         Raises:
-            InstallationFileError: the installation's ``scopes.json`` is
+            InstallationFileError: ``'installation_file_unusable'``, the installation's ``scopes.json`` is
                 unusable.
         """
         from _lumascope.modules.channel_record import parse_display_color, release_colors
@@ -3618,9 +3627,11 @@ class ScopeSession:
                 ``'slot_unknown'``, ``'slot_unassigned'`` or
                 ``'slot_objective_not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
                 with no turret, no person has confirmed the objective.
-            ProtocolScheduleRefusedError: the stored period or duration is one
-                no protocol can run.
-            AxisStateUnknownError: a scope with no Z motor, and an axis it has
+            ProtocolScheduleRefusedError: ``'schedule_not_runnable'``, the
+                stored period (``protocol.period_minutes``) is below a second
+                and not 0, or the stored duration
+                (``protocol.duration_hours``) is below 0.
+            AxisStateUnknownError: ``'position_unknown'``, a scope with no Z motor, and an axis it has
                 does not know its position (as ``plate_position``).
             AxisMovingError: ``'axis_moving'``, Z is moving, or, on a scope
                 with no Z motor, an axis the plate read reads.
@@ -3673,13 +3684,16 @@ class ScopeSession:
         Raises:
             PathRefusedError: ``'path_not_found'``, nothing is at
                 ``file_path``; ``'not_a_file'``, a folder is.
-            ProtocolNotLoadedError: The file is there and cannot be read.
-            ProtocolFormatError: The file is not a protocol LumaViewPro can
+            ProtocolNotLoadedError: ``'protocol_not_loaded'``, the file is there and cannot be read.
+            ProtocolFormatError: ``'protocol_invalid'``, the file is not a protocol LumaViewPro can
                 take, or names a plate this installation's labware catalog
                 does not have; refused before any protocol exists.
             ProtocolAsksForStimulationError: ``'stimulation_not_performed'``,
                 a ``ProtocolFormatError``: the file asks for stimulation,
                 which this release does not perform.
+            ProtocolScheduleRefusedError: ``'schedule_not_runnable'``, a
+                ``ProtocolFormatError``: the file's period is below a second
+                and not 0, or its duration is below 0.
             ProtocolRunRefusedError: ``'validation_failed'``, a step names an
                 objective this installation's catalog lacks;
                 ``'objective_not_mounted'``,
@@ -3874,8 +3888,9 @@ class ScopeSession:
         """Write a protocol to a file, with this session's Layer Settings.
 
         The block holds each channel set to acquire an image or a video, with
-        the values its controls hold now; loading the file puts them back
-        (the window's Load).
+        the values its controls hold now. The window's Load puts them back;
+        ``load_protocol`` reads the steps alone and leaves the channels'
+        settings as they are.
         A save of the protocol the person has open (the window's Save and
         Save As) makes the file the one the next start opens; a save of any
         other protocol leaves that file as it was: a script's scratch save
@@ -3900,7 +3915,7 @@ class ScopeSession:
                 ``file_path``; ``'wrong_extension'``, its name does not end
                 in ``.tsv``; ``'not_a_folder'``, a file is where its folder
                 would be. Nothing is written.
-            ProtocolNotSavedError: The file could not be written; a file
+            ProtocolNotSavedError: ``'protocol_not_saved'``, the file could not be written; a file
                 already at the path is unchanged.
         """
         path = pathlib.Path(file_path)
@@ -4105,7 +4120,7 @@ class ScopeSession:
                 is stored.
             ProtocolRunRefusedError: ``'positions_unreachable'``, a focus on a
                 scope with no Z axis.
-            PositionOutOfRangeError: a focus outside Z's travel.
+            PositionOutOfRangeError: ``'position_out_of_range'``, a focus outside Z's travel.
         """
         # Read first, before any other name is bound: the fields this call
         # was asked to write, by their parameter names.
@@ -4336,7 +4351,7 @@ class ScopeSession:
                 whether it took it is not known; ``'camera_read_failed'``, the
                 camera's gain and exposure range could not be read, so none
                 was sent. Nothing was captured.
-            CameraReadFailedError: the camera did not answer whether it is
+            CameraReadFailedError: ``'camera_read_failed'``, the camera did not answer whether it is
                 grabbing, asked before the capture; nothing was captured.
             FrameDepthError: ``'frame_depth_exceeded'``, the frame holds a value
                 above the significant bits it states, so it cannot be
@@ -4391,10 +4406,10 @@ class ScopeSession:
                 default) is one tile.
             use_zstacking: Stack each step through the stored z-stack (the
                 setting ``zstack``); False takes one plane.
-            period_s: The protocol's period, in seconds; None is the stored
-                default's.
-            duration_s: The protocol's duration, in seconds; 0 is one scan,
-                and None is the stored default's.
+            period_s: The protocol's period, in seconds: 0 (one scan) or at
+                least 1; None takes the setting ``protocol.period_minutes``.
+            duration_s: The protocol's duration, in seconds: 0 (one scan) or
+                more; None takes the setting ``protocol.duration_hours``.
 
         Raises:
             ProtocolRunRefusedError: ``'no_acquiring_channel'``, no channel
@@ -4412,9 +4427,9 @@ class ScopeSession:
                 ``'slot_unknown'``, ``'slot_unassigned'`` or
                 ``'slot_objective_not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
                 with no turret, no person has confirmed the objective.
-            ProtocolScheduleRefusedError: ``period_s`` or ``duration_s`` is
-                one no protocol can run.
-            AxisStateUnknownError: an acquiring channel has no saved focus, so
+            ProtocolScheduleRefusedError: ``'schedule_not_runnable'``,
+                ``period_s`` is below 1 and not 0, or ``duration_s`` is below 0.
+            AxisStateUnknownError: ``'position_unknown'``, an acquiring channel has no saved focus, so
                 its steps would save the current Z, and Z does not know its
                 position. Reported once.
             AxisMovingError: ``'axis_moving'``, Z is moving, so the current
@@ -4472,8 +4487,10 @@ class ScopeSession:
         carry the objective they were taken with.
 
         Raises:
-            ProtocolScheduleRefusedError: the stored period or duration is one
-                no protocol can run.
+            ProtocolScheduleRefusedError: ``'schedule_not_runnable'``, the
+                stored period (``protocol.period_minutes``) is below a second
+                and not 0, or the stored duration
+                (``protocol.duration_hours``) is below 0.
         """
         import _lumascope.modules.config_helpers as config_helpers
 
@@ -4518,8 +4535,10 @@ class ScopeSession:
                 scope has no motor for is no position there; on an axis it
                 moves, it is refused. None (the default) takes the live
                 position.
-            before_step_index: The step the new steps are placed before.
-            after_step_index: The step the new steps are placed after. With
+            before_step_index: The step the new steps are placed before,
+                counted from 0.
+            after_step_index: The step the new steps are placed after,
+                counted from 0. With
                 neither given, they follow the last step; both given is
                 refused.
             use_zstacking: Make each added step a z-stack of the stored
@@ -4604,12 +4623,9 @@ class ScopeSession:
     ) -> str:
         """Rewrite a step of ``protocol`` from this session's settings and live position.
 
-        The entry point a caller with no GUI uses to do what Update Step
-        does: step ``step_index`` takes ``channel``'s settings, the live stage
-        position on the protocol's plate and the current objective. The
-        protocols API performs the update, reads the objective, and refuses
-        it when the position or the objective is unknown; this composes its
-        other inputs from the session the same way ``add_step`` does.
+        The window's Change: step ``step_index`` takes ``channel``'s
+        settings, the live stage position on the protocol's plate and the
+        current objective, as ``add_step`` takes them for a new step.
 
         Returns the step's name after the update.
 
@@ -4671,10 +4687,10 @@ class ScopeSession:
     def save_channel_focus(self, channel: str) -> float:
         """Save the live Z as ``channel``'s focus; no protocol step changes.
 
-        The channel's focus is where New builds each of the channel's steps.
-        A step's Z is set by Add (the live Z), Change, Apply to Steps
-        (``apply_focus_to_channel_steps``) or an autofocus scan, never by
-        saving a focus.
+        The channel's focus is where ``new_protocol`` builds each of the
+        channel's steps. A step's Z is set by ``add_step`` (the live Z),
+        ``update_step``, ``apply_focus_to_channel_steps`` or an autofocus
+        scan, never by saving a focus.
 
         Args:
             channel: The channel whose focus is saved.
@@ -4689,7 +4705,7 @@ class ScopeSession:
                 its reference. Nothing is written.
             AxisMovingError: ``'axis_moving'``, Z is moving, so its number is a
                 place it is passing through. Nothing is written.
-            PositionOutOfRangeError: the live Z lies outside Z's travel (an
+            PositionOutOfRangeError: ``'position_out_of_range'``, the live Z lies outside Z's travel (an
                 in-process move past the limits). Nothing is written.
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a channel.
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope has
@@ -4769,7 +4785,7 @@ class ScopeSession:
     def bookmark(self) -> PlateLocation:
         """The bookmark: X and Y in plate millimeters on the selected plate, Z in micrometers.
 
-        What ``save_bookmark`` stored (or the window's Set All Bookmarks), in
+        What ``save_bookmark`` or ``save_all_bookmarks`` stored, in
         the frame the go-to-bookmark moves read it in.
 
         Raises:
@@ -4792,7 +4808,10 @@ class ScopeSession:
                 not named is left where it is.
 
         Returns:
-            One ``Operation`` for the moves started, done once every one is.
+            One ``Operation`` for the moves started, done once every one has
+            ended: its ``result()`` is None when all arrived, and raises the
+            first that did not, X and Y before Z, as
+            ``MotionAPI.start_move_z`` says.
 
         Raises:
             ArgumentRefusedError: ``'not_offered'``, a name in ``axes`` that
@@ -4802,9 +4821,9 @@ class ScopeSession:
                 ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
                 ``MotionAPI.start_move_to_plate`` or ``MotionAPI.start_move_z``.
                 Any move already started is stopped.
-            PositionOutOfRangeError: The bookmark is outside what this
+            PositionOutOfRangeError: ``'position_out_of_range'``, the bookmark is outside what this
                 stage can reach. Any move already started is stopped.
-            AxisStateUnknownError: An axis of the scope does not know its
+            AxisStateUnknownError: ``'position_unknown'``, an axis of the scope does not know its
                 position, whichever axes are named. Any move already
                 started is stopped.
             MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
@@ -4816,7 +4835,7 @@ class ScopeSession:
                 ``'board_lost'``, the board is no longer connected. Any move
                 already started is stopped first, by one STOP that withholds
                 no move asked before it, and waited on until it settles.
-            MotorStopFailedError: a move already started could not be
+            MotorStopFailedError: ``'motor_stop_failed'``, a move already started could not be
                 stopped: the board did not take the STOP, or the move did not
                 settle after it.
         """
@@ -4856,9 +4875,9 @@ class ScopeSession:
                 ``'axis_absent'``, ``'position_unread'``,
                 ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
                 ``start_go_to_bookmark``. Any move already started is stopped.
-            PositionOutOfRangeError: The bookmark is outside what this
+            PositionOutOfRangeError: ``'position_out_of_range'``, the bookmark is outside what this
                 stage can reach. Any move already started is stopped.
-            AxisStateUnknownError: An axis of the scope does not know its
+            AxisStateUnknownError: ``'position_unknown'``, an axis of the scope does not know its
                 position, whichever axes are named. Any move already
                 started is stopped.
             MoveFaultError: ``'driver_failed'``, the board did not take a
@@ -4870,7 +4889,7 @@ class ScopeSession:
                 ``'lid_open_mid_move'``, the lid was opened while it moved.
             MoveSupersededError: ``'superseded'``, another move or a home
                 took an axis first.
-            MotorStopFailedError: as ``start_go_to_bookmark``.
+            MotorStopFailedError: ``'motor_stop_failed'``, as ``start_go_to_bookmark``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_go_to_bookmark``.
                 Nothing was driven.
@@ -4902,9 +4921,9 @@ class ScopeSession:
                 ``'axis_absent'``, ``'position_unread'`` or
                 ``'monitor_ended'``, as ``MotionAPI.start_move_z``. Nothing
                 was driven.
-            PositionOutOfRangeError: The focus is outside Z's travel.
+            PositionOutOfRangeError: ``'position_out_of_range'``, the focus is outside Z's travel.
                 Nothing was driven.
-            AxisStateUnknownError: An axis of the scope does not know its
+            AxisStateUnknownError: ``'position_unknown'``, an axis of the scope does not know its
                 position, Z or another. Nothing was driven.
             MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
                 a window's request (``Caller.GUI``) asked before a window's move
@@ -4939,9 +4958,9 @@ class ScopeSession:
                 ``'axis_absent'``, ``'position_unread'`` or
                 ``'monitor_ended'``, as ``MotionAPI.start_move_z``. Nothing
                 was driven.
-            PositionOutOfRangeError: The focus is outside Z's travel.
+            PositionOutOfRangeError: ``'position_out_of_range'``, the focus is outside Z's travel.
                 Nothing was driven.
-            AxisStateUnknownError: An axis of the scope does not know its
+            AxisStateUnknownError: ``'position_unknown'``, an axis of the scope does not know its
                 position, Z or another. Nothing was driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command; or Z did not arrive and is UNKNOWN, the motion
@@ -4965,7 +4984,7 @@ class ScopeSession:
     def save_all_bookmarks(self) -> PlateLocation:
         """Save the live Z as the Z bookmark and as the focus of every channel this scope has.
 
-        What Set All Bookmarks does. Returns the Z bookmark stored, as
+        The window's Set All Bookmarks. Returns the Z bookmark stored, as
         ``bookmark`` reads it; X and Y, which it does not save, are None.
 
         Raises:
@@ -4978,7 +4997,7 @@ class ScopeSession:
             HardwareCommandRefusedError: ``'scope_disconnected'`` or
                 ``'not_connected'``, Z's motor controller is out of reach.
                 Nothing is written.
-            PositionOutOfRangeError: the live Z lies outside Z's travel (an
+            PositionOutOfRangeError: ``'position_out_of_range'``, the live Z lies outside Z's travel (an
                 in-process move past the limits), so no step could be born
                 at it. Nothing is written.
         """
@@ -5015,7 +5034,7 @@ class ScopeSession:
                 its reference. Nothing is written.
             AxisMovingError: ``'axis_moving'``, Z is moving, so its number is a
                 place it is passing through. Nothing is written.
-            PositionOutOfRangeError: the live Z lies outside Z's travel (an
+            PositionOutOfRangeError: ``'position_out_of_range'``, the live Z lies outside Z's travel (an
                 in-process move past the limits). Nothing is written.
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a channel.
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope has
@@ -5100,12 +5119,13 @@ class ScopeSession:
         Args:
             protocol: The protocol rescheduled.
             period_s: The time from one scan's start to the next, in
-                seconds.
-            duration_s: How long the protocol runs, in seconds.
+                seconds: 0 or at least 1.
+            duration_s: How long the protocol runs, in seconds: 0 or more.
 
         Raises:
-            ProtocolScheduleRefusedError: either cannot be run; the protocol
-                keeps the schedule it had.
+            ProtocolScheduleRefusedError: ``'schedule_not_runnable'``,
+                ``period_s`` is below 1 and not 0, or ``duration_s`` is below 0;
+                the protocol keeps the schedule it had.
         """
         from _lumascope.modules.protocol import schedule_from_units
 
@@ -5147,7 +5167,7 @@ class ScopeSession:
                 sets every step.
 
         Raises:
-            StepNotFoundError: ``step_index`` is not a step of ``protocol``.
+            StepNotFoundError: ``'no_such_step'``, ``step_index`` is not a step of ``protocol``.
                 Nothing changes.
         """
         if step_index is None:
@@ -5339,7 +5359,7 @@ class ScopeSession:
         Raises:
             StepListChangedError: ``'step_list_changed'``, as
                 ``start_go_to_step``. Nothing changes.
-            StepNotFoundError: as ``start_go_to_step``. Nothing changes.
+            StepNotFoundError: ``'no_such_step'``, as ``start_go_to_step``. Nothing changes.
             ProtocolRunRefusedError: ``'step_position_missing'``,
                 ``'validation_failed'``,
                 ``'turret_objectives_unassigned'``, ``'turret_slot_reassigned'``,
@@ -5359,8 +5379,8 @@ class ScopeSession:
                 not take a setting of the step's channel, ``'camera_rejected'``
                 or ``'camera_no_answer'``, as ``start_go_to_step``, and the
                 moves started are stopped.
-            AxisStateUnknownError: as ``start_go_to_step``. Nothing changes.
-            PositionOutOfRangeError: as ``start_go_to_step``; any move
+            AxisStateUnknownError: ``'position_unknown'``, as ``start_go_to_step``. Nothing changes.
+            PositionOutOfRangeError: ``'position_out_of_range'``, as ``start_go_to_step``; any move
                 already started is stopped, nothing else changes.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command, and any move already started is stopped; or an axis
@@ -5373,7 +5393,7 @@ class ScopeSession:
             MoveSupersededError: ``'superseded'``, another move or a home
                 took an axis first.
                 The channel and the preview are the step's.
-            MotorStopFailedError: a move already started could not be
+            MotorStopFailedError: ``'motor_stop_failed'``, a move already started could not be
                 stopped, as ``start_go_to_step``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread; call either form from a worker. Or
@@ -5388,6 +5408,12 @@ class ScopeSession:
         self, protocol: 'Protocol', step_index: int, *, step_list_revision: int
     ) -> 'Operation[None]':
         """Start going to step ``step_index`` of ``protocol`` (the window's click on a step).
+
+        This start waits for part of its work: it returns once the turret
+        has reached the step's objective and the camera holds the step's
+        channel's settings, and only the X, Y and Z moves are still under
+        way in the ``Operation`` it returns. Since it waits on the camera
+        lane, it is refused on the UI thread: call it from a worker.
 
         Every refusal is asked before anything moves. Then one task on the
         scope's motion lane: the axes are asked once whether they know their
@@ -5423,8 +5449,7 @@ class ScopeSession:
 
         Once those tasks have run, the step's channel's stored settings go on
         the camera before this returns, so a still asked after
-        it is taken at the step's settings. It waits on the camera lane, so
-        it is refused on the UI thread: call it from a worker.
+        it is taken at the step's settings.
 
         The step is named by its index in the list the caller read: the
         step is read once, as the call begins, against
@@ -5442,7 +5467,7 @@ class ScopeSession:
                 changed since ``step_list_revision`` was read, or a change of
                 it is under way, so ``step_index`` may name another step; a
                 quiet outcome. Nothing changes.
-            StepNotFoundError: ``step_index`` is not a step of ``protocol``.
+            StepNotFoundError: ``'no_such_step'``, ``step_index`` is not a step of ``protocol``.
                 Nothing changes.
             ProtocolRunRefusedError: ``'step_position_missing'``, the step
                 has no position on an axis the scope drives.
@@ -5458,23 +5483,23 @@ class ScopeSession:
                 setting's range, each named by column and bound. Nothing
                 changes. A value past the hardware's limit is stored at the
                 limit and told, a ``value_clamped`` notice, not refused.
-            ArgumentRefusedError: ``'channel_unknown'``, the step's color is
-                not a channel; ``'gain_range_inverted'``, the step turns
+            ArgumentRefusedError: ``'channel_unknown'``, the step's channel
+                is no channel of the release; ``'gain_range_inverted'``, the step turns
                 auto-gain on while the stored auto-gain range has its minimum
                 gain above its maximum. Nothing changes.
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's
                 channels could not be resolved. Nothing changes.
-            AxisStateUnknownError: an axis of the scope does not know its
+            AxisStateUnknownError: ``'position_unknown'``, an axis of the scope does not know its
                 position, whichever the step moves. Nothing changes.
-            HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope
-                has no channel of the step's color; ``'not_connected'``, this
+            HardwareCommandRefusedError: ``'not_on_this_scope'``, the step's
+                channel is not one this scope has; ``'not_connected'``, this
                 scope's motor controller or camera is not connected, or its
                 LED controller is not and the step's preview would light;
                 ``'scope_held'``, a run, a diagnostic or a
                 home holds the scope, or a manual recording runs and the
                 step's channel is not the shown one or its preview would
                 light an LED not lit above 0 mA. Nothing changes.
-            PositionOutOfRangeError: the step lies outside an axis's travel;
+            PositionOutOfRangeError: ``'position_out_of_range'``, the step lies outside an axis's travel;
                 any move already started is stopped, nothing else changes.
             MoveFaultError: ``'driver_failed'``, the board did not take an
                 axis's command, and any move already started is stopped;
@@ -5497,7 +5522,7 @@ class ScopeSession:
                 it answered neither of two tries, so whether it took it is not
                 known; the moves started are stopped, the channel and the
                 preview the step's.
-            MotorStopFailedError: a move already started could not be
+            MotorStopFailedError: ``'motor_stop_failed'``, a move already started could not be
                 stopped: the board did not take the STOP, or the move did not
                 settle after it.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
@@ -5853,8 +5878,8 @@ class ScopeSession:
     def shown_channel(self) -> ShownChannel:
         """The channel the scope shows: its channel, and whether its LED is lit.
 
-        Whether it is lit is the LED store's answer at this read, whoever lit
-        or darkened it.
+        Whether it is lit is as the scope last set it, at this read, whoever
+        lit or darkened it.
 
         Raises:
             Nothing.
@@ -6047,8 +6072,8 @@ class ScopeSession:
             The shown channel now.
 
         Raises:
-            HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope has
-                no shown channel; ``'not_connected'``, naming the LED
+            HardwareCommandRefusedError: ``'not_on_this_scope'``, the shown
+                channel is not one this scope has; ``'not_connected'``, naming the LED
                 controller the light needs; or
                 ``'scope_held'``, a run, a diagnostic or a
                 home holds the scope, or ``lit`` is True while a manual
@@ -6308,8 +6333,7 @@ class ScopeSession:
 
         The one write to the live settings for any caller, on any thread;
         a setting is read by ``setting``, or by its own member where it has
-        one. A write that skips this can tear a read taken concurrently,
-        and takes none of the checks below.
+        one.
 
         A setting that has its own member -- the objective, the plate, the
         image mode, every setting of a channel (``set_channel_settings``),
@@ -6321,6 +6345,24 @@ class ScopeSession:
         installation's settings file, so no caller can reconfigure the scope
         it drives. A block (``'video'``) is not written whole: each of its
         settings has a path.
+
+        A numpy scalar in ``value``, at any depth, is stored as the Python
+        value it holds.
+
+        While the shown channel is on auto-gain, a write to the auto-gain
+        bounds goes on the camera before it is stored, so a bound the camera
+        refuses is not stored; while a run or a diagnostic holds the scope
+        it is stored only, and the activity's end puts the shown channel on;
+        while a home holds the scope it is refused. Such a write waits on
+        the camera lane, so a caller on
+        the UI thread hands it to a worker. Each auto-gain bound is stored
+        alone; a minimum left above the maximum is refused when auto-gain is
+        armed with them (``ArgumentRefusedError``, ``'gain_range_inverted'``),
+        so this write refuses it while the shown channel is on auto-gain,
+        and stores it otherwise, to be judged at the next arm.
+
+        The log level and the autofocus score log (``'logging.*'``) take
+        effect as they are written.
 
         Args:
             path: The setting's dotted path, each segment a key one level
@@ -6355,7 +6397,7 @@ class ScopeSession:
             ArgumentRefusedError: ``'gain_range_inverted'``, the write is an
                 auto-gain bound the shown channel's camera takes and leaves
                 the minimum gain above the maximum. Nothing is stored, and
-                the camera keeps its arm.
+                the camera is not changed.
             CameraSettingFailedError: the shown channel's camera did not take
                 the auto-gain bound: ``'camera_rejected'``, it refused it or
                 its driver raised from the write (chained);
@@ -6366,23 +6408,6 @@ class ScopeSession:
             HardwareCommandRefusedError: ``'scope_held'``, a
                 home holds the scope and the shown channel's camera would take
                 the write. Nothing is stored.
-
-        A numpy scalar in ``value``, at any depth, is stored as the Python
-        value it holds.
-
-        While the shown channel is on auto-gain, a write to the auto-gain
-        bounds goes on the camera before it is stored, so a bound the camera
-        refuses is not stored; while a run or a diagnostic holds the scope
-        it is stored only, and the activity's end puts the shown channel on;
-        while a home holds the scope it is refused. Such a write waits on
-        the camera lane, so a caller on
-        the UI thread hands it to a worker. Each auto-gain bound is stored
-        alone; a minimum left above the maximum is refused when auto-gain is
-        armed with them (``ArgumentRefusedError``, ``'gain_range_inverted'``),
-        so this write refuses it while the shown channel is on auto-gain,
-        and stores it otherwise, to be judged at the next arm.
-        The log level and the autofocus score log (``'logging.*'``) take
-        effect as they are written.
         """
         value = python_values(value)
         member = settings_paths.member_for(path)
@@ -6520,7 +6545,7 @@ class ScopeSession:
                 a scope with no Z axis.
             ArgumentRefusedError: ``'not_a_number'``, a focus that is not a
                 finite number; ``'gain_range_inverted'``, naming both bounds.
-            PositionOutOfRangeError: a focus outside Z's travel.
+            PositionOutOfRangeError: ``'position_out_of_range'``, a focus outside Z's travel.
         """
         self._refuse_fields_not_offered(fields)
         judged = {}
@@ -6777,7 +6802,7 @@ class ScopeSession:
     def set_live_folder(self, folder: FilePath) -> None:
         """Make ``folder`` the live folder, where captures and runs are saved.
 
-        Stored in ``live_folder`` as a load stores it, as text.
+        Stored, as text, in the setting ``live_folder``.
 
         Args:
             folder: The folder's path, as text or a path object; one given
@@ -6900,7 +6925,7 @@ class ScopeSession:
                 writes keep, judged as a run's write is; ``'file_exists'``,
                 a file is already at the name; ``'not_a_folder'``, a file is
                 where one of its folders would be.
-            LiveFolderFileNotWrittenError: The disk refused the write;
+            LiveFolderFileNotWrittenError: ``'live_folder_file_not_written'``, the disk refused the write;
                 nothing is left at the name.
         """
         path = self.live_folder_path(name)
@@ -6989,7 +7014,7 @@ class ScopeSession:
             InputFramesUnusableError: ``'image_unreadable'``, the file will
                 not decode as an image, or states a depth or white no frame
                 has.
-            FrameDepthError: a pixel value above the depth the file states.
+            FrameDepthError: ``'frame_depth_exceeded'``, a pixel value above the depth the file states.
         """
         if max_width is not None:
             refuse_unless_count(max_width, 'max_width')
@@ -7062,8 +7087,8 @@ class ScopeSession:
         Raises:
             PathRefusedError: ``'path_not_found'``, nothing is at
                 ``file_path``; ``'not_a_file'``, a folder is.
-            ProtocolNotLoadedError: As ``load_protocol``.
-            ProtocolFormatError: As ``load_protocol``.
+            ProtocolNotLoadedError: ``'protocol_not_loaded'``, as ``load_protocol``.
+            ProtocolFormatError: ``'protocol_invalid'``, as ``load_protocol``.
             ProtocolRunRefusedError: ``'validation_failed'``,
                 ``'objective_not_mounted'``,
                 ``'objectives_require_turret'``,
@@ -7109,9 +7134,9 @@ class ScopeSession:
             not a fault).
 
         Raises:
-            ProtocolNotLoadedError: The file is there and cannot be read; the
+            ProtocolNotLoadedError: ``'protocol_not_loaded'``, the file is there and cannot be read; the
                 path is forgotten.
-            ProtocolFormatError: As ``load_protocol``; the path is kept.
+            ProtocolFormatError: ``'protocol_invalid'``, as ``load_protocol``; the path is kept.
             ProtocolRunRefusedError: As ``load_protocol``; the path is kept.
             ConfigError: As ``load_protocol``; the path is kept.
             HardwareCommandRefusedError: As ``load_protocol``; the path is
@@ -7707,7 +7732,7 @@ class ScopeSession:
                 Nothing was started.
             PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before anything is made.
-            SupportReportNotSavedError: no ZIP was saved; chained from the
+            SupportReportNotSavedError: ``'support_report_not_saved'``, no ZIP was saved; chained from the
                 failure, whose words it carries: a failure that is not the
                 hardware's answer, such as the data folder's copy.
         """
@@ -7732,7 +7757,10 @@ class ScopeSession:
         output_dir: FilePath,
         on_progress: ProgressCallback | None = None,
     ) -> 'SupportReportSaved':
-        """Zip the logs, the data folder, the settings the session runs on, the recent protocols and the video receipts.
+        """Zip the logs, the data folder, the settings the session runs on, the recent protocols and the recent recordings' records.
+
+        A recent recording's record is its manifests, a list of its frames
+        and the record of the run that made it, never the frames themselves.
 
         Touches no hardware and does not hold the scope: it is for sending
         the record of what already happened.
@@ -7753,7 +7781,7 @@ class ScopeSession:
                 Nothing was started.
             PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before anything is made.
-            SupportReportNotSavedError: no ZIP was saved; chained from the
+            SupportReportNotSavedError: ``'support_report_not_saved'``, no ZIP was saved; chained from the
                 failure, whose words it carries.
         """
         refuse_waiting_on_ui_thread('make_logs_zip')
@@ -7787,7 +7815,8 @@ class ScopeSession:
         started during either waits for it to end.
 
         Args:
-            output_dir: As for ``make_support_report``.
+            output_dir: As for ``make_support_report``; over REST, a name
+                under the live folder (as ``live_folder_path`` reads it).
             on_progress: As for ``make_support_report``.
 
         Raises:
@@ -7823,7 +7852,8 @@ class ScopeSession:
         stop: once started it runs to its end.
 
         Args:
-            output_dir: As for ``make_logs_zip``.
+            output_dir: As for ``make_logs_zip``; over REST, a name under
+                the live folder (as ``live_folder_path`` reads it).
             on_progress: As for ``make_logs_zip``.
 
         Raises:
@@ -8087,7 +8117,7 @@ class ScopeSession:
         path, or None when nothing was provisional.
 
         Raises:
-            SettingsFileNotReplacedError: the rejected file could not be moved
+            SettingsFileNotReplacedError: ``'settings_file_not_replaced'``, the rejected file could not be moved
                 aside. The settings stay provisional, so the question can be
                 answered again.
         """
@@ -8391,7 +8421,7 @@ class ScopeSession:
             CatalogNameRefusedError: ``'objective_not_in_catalog'``,
                 ``objective_id`` is not exactly a catalog key. Nothing is
                 written.
-            PositionOutOfRangeError: ``slot`` is not a slot
+            PositionOutOfRangeError: ``'position_out_of_range'``, ``slot`` is not a slot
                 number 1-4.
         """
         if self.scope.capabilities.has_turret:
@@ -8444,7 +8474,7 @@ class ScopeSession:
     def select_objective(self, objective_id: str) -> str:
         """Make ``objective_id`` the active objective. Returns it, as ``objective_id`` reads it.
 
-        The one writer of the active objective for every host. With no
+        A capture after the pick is stamped with the new objective. With no
         turret, the selected objective is the ``objective_id`` setting, which
         the scope reads. On a turret scope the active objective is the
         assignment of the slot in the light path, so picking one turns the
@@ -8471,11 +8501,11 @@ class ScopeSession:
                 ``'turret_objectives_unassigned'``, none does (``offered``:
                 what the slots hold; assign it and ask again). Nothing is
                 moved.
-            HardwareCommandRefusedError: A run, a diagnostic or a recording
+            HardwareCommandRefusedError: A run, a diagnostic, a home or a recording
                 holds the scope (``'scope_held'``), nothing
                 written or moved; or the turret move's own refusal,
                 ``'not_connected'`` or ``'axis_absent'``, nothing moved.
-            AxisStateUnknownError: An axis of the scope does not know its
+            AxisStateUnknownError: ``'position_unknown'``, an axis of the scope does not know its
                 position, the turret or another.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or the Z park, the turret move or the Z restore did
@@ -8663,7 +8693,7 @@ class ScopeSession:
                 catalog has no plate by that name. Nothing is written.
             HardwareCommandRefusedError: ``'axis_absent'``, this scope has no
                 XY stage and ``labware_id`` is not Center Plate
-                (``missing`` is ``MissingPart(Part.XY_STAGE)``). A run, a diagnostic
+                (``missing`` is ``MissingPart(Part.XY_STAGE)``). A run, a diagnostic, a home
                 or a recording holds the scope and ``labware_id`` is not the
                 plate in place (``'scope_held'``): each states
                 its positions against the plate it started with. Nothing is
@@ -8707,10 +8737,10 @@ class ScopeSession:
         Raises:
             HardwareCommandRefusedError: ``'axis_absent'``, the scope has no
                 turret, said before ``slot`` or ``objective_id`` is
-                judged; or a run, a diagnostic or a recording holds the
+                judged; or a run, a diagnostic, a home or a recording holds the
                 scope and ``objective_id`` is not the slot's assignment
                 (``'scope_held'``). Nothing is written.
-            PositionOutOfRangeError: ``slot`` is not a slot number 1-4.
+            PositionOutOfRangeError: ``'position_out_of_range'``, ``slot`` is not a slot number 1-4.
             CatalogNameRefusedError: ``'objective_not_in_catalog'``,
                 ``objective_id`` is not exactly a catalog key.
         """
@@ -8742,7 +8772,7 @@ class ScopeSession:
         Raises:
             HardwareCommandRefusedError: ``'axis_absent'``, the scope has no
                 turret, said before ``slot`` is judged.
-            PositionOutOfRangeError: ``slot`` is not a slot number 1-4.
+            PositionOutOfRangeError: ``'position_out_of_range'``, ``slot`` is not a slot number 1-4.
         """
         self._refuse_without_a_turret('turret_objective')
         refuse_unless_turret_slot(slot)
@@ -8778,10 +8808,10 @@ class ScopeSession:
         Raises:
             HardwareCommandRefusedError: ``'axis_absent'``, the scope has no
                 turret, said before ``slot`` is judged; or a run, a
-                diagnostic or a recording holds the scope and the slot has an
+                diagnostic, a home or a recording holds the scope and the slot has an
                 assignment (``'scope_held'``). Nothing is
                 written.
-            PositionOutOfRangeError: ``slot`` is not a slot number 1-4.
+            PositionOutOfRangeError: ``'position_out_of_range'``, ``slot`` is not a slot number 1-4.
         """
         self._refuse_without_a_turret('clear_turret_objective')
         refuse_unless_turret_slot(slot)
@@ -8806,7 +8836,7 @@ class ScopeSession:
 
         Raises:
             HardwareCommandRefusedError: ``'axis_absent'``, the scope has no
-                turret; or a run, a diagnostic or a recording holds the
+                turret; or a run, a diagnostic, a home or a recording holds the
                 scope and the slot has an assignment
                 (``'scope_held'``). Nothing is written.
             ObjectiveUnknownError: ``'slot_unknown'``, the slot in the light
@@ -8841,7 +8871,8 @@ class ScopeSession:
         Where the stage is held: what a bookmark or a step records.
 
         Returns:
-            Where the scope is on the plate: X and Y in mm, Z in um.
+            Where the scope is on the plate: X and Y in mm, Z in um; an axis
+            this scope has no motor for is None.
 
         Raises:
             AxisStateUnknownError: ``'position_unknown'``, an axis the scope
@@ -9099,7 +9130,7 @@ class ScopeSession:
         so the window shows nothing of it.
 
         Raises:
-            ScopeDisconnectFailedError: a part of the scope did not shut down
+            ScopeDisconnectFailedError: ``'disconnect_failed'``, a part of the scope did not shut down
                 cleanly; every teardown step has still run, and a second
                 call completes.
         """
@@ -9298,8 +9329,8 @@ class ScopeSession:
         meanwhile is refused rather than undone by step 2. A logs zip or a
         support report started meanwhile is not refused: the motion runs on
         their lane, the diagnostics lane, so it waits for the motion to end.
-        Asked under a live
-        taking, the motion is that activity's work and takes nothing. The
+        Called from work that already holds the scope, the motion runs as
+        part of that work and takes no hold of its own. The
         claim is released before the operation is done, so a caller told
         the motion has ended finds the scope free. Its ``stop()`` sends the
         board's STOP while the motion drives, no press of Stop (unlike
@@ -9334,7 +9365,7 @@ class ScopeSession:
         is live work (``'startup'``) until it ends, so the close waits for it.
 
         Every session that runs its startup motion starts its metrics at the
-        motion's end, once: the host's ``[ENV METRICS]`` line and the
+        motion's end, once: a log line describing the host, and the
         periodic ticks in the metrics log, at the cadence read then, so a
         host loads its plugins before it starts the motion. The operation, a
         skip's as well, is done only once the metrics run and the session's
@@ -9440,7 +9471,7 @@ class ScopeSession:
         queued at the same moment, whatever this reading finds.
 
         Raises:
-            SessionClosingError: the session's close has begun, before the
+            SessionClosingError: ``'session_closing'``, the session's close has begun, before the
                 read or during it: the close ended the startup, and nothing
                 is kept or told. Read before the read too, so a close during
                 the motion does not wait out a read it would discard.
@@ -9517,7 +9548,7 @@ class ScopeSession:
         """Log the setup of this PC's adapter a GigE camera streams to; a camera on any other link logs nothing.
 
         Raises:
-            CameraReadFailedError: the camera's link could not be read.
+            CameraReadFailedError: ``'camera_read_failed'``, the camera's link could not be read.
         """
         link = self.scope.diagnostics.read_camera_link()
         if link is None or link.host_address is None:
@@ -9553,7 +9584,10 @@ class ScopeSession:
         Read once a session, over the window from ``create`` to the end of
         the first startup motion that ends as the motion's own (homed, a
         reported failed home, a skip, STOP). ``'low_system_resources'``
-        was told then when anything in it was past its line; a client that
+        was told then when anything in it was past its line: available
+        memory under 4 GiB, the save drive's free space under 50 GiB,
+        another program over 30% of the CPU, or LumaViewPro drawing on the
+        integrated GPU of a PC Windows types as hybrid; a client that
         connected afterwards reads it here, or in ``status``.
 
         Raises:
@@ -9584,7 +9618,7 @@ class ScopeSession:
         Raises:
             BlockingCallRefusedError: ``'blocking_on_worker'``, called from
                 an executor's worker. The motion runs on the diagnostics
-                worker and waits on the MOTION lane, so a worker waiting for it
+                worker and waits on the motion lane, so a worker waiting for it
                 can be waiting on itself; ``start_startup_motion`` is the
                 form a worker uses. Still a ``RuntimeError``.
                 ``'wait_on_ui_thread'``, called on the UI thread, whose form

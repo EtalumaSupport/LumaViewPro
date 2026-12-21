@@ -636,6 +636,9 @@ class StepEditRefusedError(Refusal, ProtocolError):
 class ProtocolScheduleRefusedError(ProtocolFormatError):
     """A period or duration the scope cannot run, refused rather than changed.
 
+    A period is 0 (one scan) or at least 1 second; a duration is 0 (one
+    scan) or more.
+
     Attributes:
         reason: ``'schedule_not_runnable'``.
         key: ``'period'`` or ``'duration'``.

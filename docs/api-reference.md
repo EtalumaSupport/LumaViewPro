@@ -462,7 +462,7 @@ Session things are its members; hardware is `scope`
 | [`depth_advisories`](#ScopeSession.depth_advisories) | Which depth hints to show: summing or binning cut back to 8 bits, or a JPG of a deeper mode. |
 | [`diagnostic_claim`](#ScopeSession.diagnostic_claim) | Hold the scope for a diagnostic for the length of a `with` block. |
 | [`discard_pending_video`](#ScopeSession.discard_pending_video) | Drop every video frame not yet written, a manual recording's and a run's. |
-| [`end_control`](#ScopeSession.end_control) | End the control session named by its id: its taker ends it, or the person at the scope. |
+| [`end_control`](#ScopeSession.end_control) | End the control session named by its id: its taker ends it; the person at the scope uses `take_back_control`. |
 | [`engineering_mode`](#ScopeSession.engineering_mode) | Whether the session runs in engineering mode, as `create` began it or `set_engineering_mode` last set it. |
 | [`firmware_offer`](#ScopeSession.firmware_offer) | What an update of `board`'s firmware would install, and whether it may be asked for now. |
 | [`firmware_update_at_start`](#ScopeSession.firmware_update_at_start) | What the firmware install at this session's start ended in; None when none ran. |
@@ -485,7 +485,7 @@ Session things are its members; hardware is `scope`
 | [`load_plugins`](#ScopeSession.load_plugins) | Load the installed plugins and the built-ins into this session. |
 | [`load_protocol`](#ScopeSession.load_protocol) | Load the protocol at `file_path` and put the scope on its plate. |
 | [`load_user_settings`](#ScopeSession.load_user_settings) | The user's configuration, as the GUI would configure a scope from it. |
-| [`make_logs_zip`](#ScopeSession.make_logs_zip) | Zip the logs, the data folder, the settings the session runs on, the recent protocols and the video receipts. |
+| [`make_logs_zip`](#ScopeSession.make_logs_zip) | Zip the logs, the data folder, the settings the session runs on, the recent protocols and the recent recordings' records. |
 | [`start_make_logs_zip`](#ScopeSession.start_make_logs_zip) | Start `make_logs_zip` without waiting for it; returns its `Operation`. |
 | [`make_support_report`](#ScopeSession.make_support_report) | Make the full Tech Support Report: the boards, the motors, the camera and the files. |
 | [`start_make_support_report`](#ScopeSession.start_make_support_report) | Start `make_support_report` without waiting for it; returns its `Operation`. |
@@ -658,7 +658,8 @@ Hear every outcome the scope reports from now on.
 
 Each `Notification` carries its `kind`, words, `reason`,
 `remedy`, `outcome_id` and `shown`: an outcome muted when it
-happened (an unattended run, the dedup window, shutdown) arrives with
+happened (during an unattended run, as a repeat within 10 s of one
+just shown with the same title, or during shutdown) arrives with
 `shown` False, and arrives again with the same `outcome_id` and
 `shown` True if it is later shown.
 
@@ -769,8 +770,8 @@ stack's slices when stacked. They sit together, so
 - `protocol`: The protocol the steps are added to.
 - `channels`: The channels to add a step for, in that order, instead of the acquiring channels: each takes its stored settings, and one whose `acquire` is None is added as an image step, so a caller adds without changing the settings. None (the default) adds one step per acquiring channel.
 - `at`: Where on the protocol's plate the steps are, instead of the live position: X and Y in mm, Z in um. None on an axis this scope has no motor for is no position there; on an axis it moves, it is refused. None (the default) takes the live position.
-- `before_step_index`: The step the new steps are placed before.
-- `after_step_index`: The step the new steps are placed after. With neither given, they follow the last step; both given is refused.
+- `before_step_index`: The step the new steps are placed before, counted from 0.
+- `after_step_index`: The step the new steps are placed after, counted from 0. With neither given, they follow the last step; both given is refused.
 - `use_zstacking`: Make each added step a z-stack of the stored z-stack settings, as `new_protocol` does for its steps; the protocol's other steps are left as they are.
 
 **Raises**
@@ -853,7 +854,7 @@ Z and keeps its spacing. Returns how many steps took it.
 - `ProtocolRunRefusedError`: `'positions_unreachable'` -- this scope has no Z axis. Nothing is written.
 - `AxisStateUnknownError`: `'position_unknown'`, Z is homing or lost its reference. Nothing is written.
 - `AxisMovingError`: `'axis_moving'`, Z is moving, so its number is a place it is passing through. Nothing is written.
-- `PositionOutOfRangeError`: the live Z lies outside Z's travel (an in-process move past the limits). Nothing is written.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, the live Z lies outside Z's travel (an in-process move past the limits). Nothing is written.
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel.
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope has no `channel`; `'scope_disconnected'` or `'not_connected'`, Z's motor controller is out of reach. Nothing is written.
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved. Nothing is written.
@@ -893,9 +894,9 @@ The remedy's answer, in its own field: `recover_file_writer`'s `images_given_up`
 **Raises**
 
 - `HardwareCommandRefusedError`: `'scope_held'`, the file writer's recovery while a run, a diagnostic or a home holds the scope: the writer is recovered only while the scope is held by nothing, so no live run's captures are given up on.
-- `FileWriterNotStuckError`: the file writer's recovery when no write has stopped making progress; the writer will finish on its own, and recovering would lose images for nothing.
+- `FileWriterNotStuckError`: `'file_writer_not_stuck'`, the file writer's recovery when no write has stopped making progress; the writer will finish on its own, and recovering would lose images for nothing.
 - `CameraDriverRepairRefusedError`: the repair's `'repair_needs_windows'`, `'repair_needs_installed_build'`, `'repair_needs_driver_package'` (the installation is missing the Classic driver's files), `'no_classic_bindings'`, `'driver_already_ours'` (a camera is up, or every present device is on LumaViewPro's driver), `'no_classic_plugged_in'` (no device of either identity is plugged in), `'repair_declined'` when the administrator's approval was not given, or `'driver_not_accepted'` when Windows did not take the package (declined at its question, or refused).
-- `CameraDriverRepairFailedError`: The repair's step could not start, could not write its log, did not finish, ended unsuccessfully, left a present device off LumaViewPro's driver, or left no device of either identity on USB; the words name its log folder.
+- `CameraDriverRepairFailedError`: `'camera_driver_repair_failed'`, the repair's step could not start, could not write its log, did not finish, ended unsuccessfully, left a present device off LumaViewPro's driver, or left no device of either identity on USB; the words name its log folder.
 - `CameraUsbLookupFailedError`: The bindings could not be read.
 
 **Outcomes by REST status**
@@ -998,8 +999,8 @@ The objective bound to `slot`, as `turret_objective` reads it.
 
 **Raises**
 
-- `HardwareCommandRefusedError`: `'axis_absent'`, the scope has no turret, said before `slot` or `objective_id` is judged; or a run, a diagnostic or a recording holds the scope and `objective_id` is not the slot's assignment (`'scope_held'`). Nothing is written.
-- `PositionOutOfRangeError`: `slot` is not a slot number 1-4.
+- `HardwareCommandRefusedError`: `'axis_absent'`, the scope has no turret, said before `slot` or `objective_id` is judged; or a run, a diagnostic, a home or a recording holds the scope and `objective_id` is not the slot's assignment (`'scope_held'`). Nothing is written.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, `slot` is not a slot number 1-4.
 - `CatalogNameRefusedError`: `'objective_not_in_catalog'`, `objective_id` is not exactly a catalog key.
 
 **Outcomes by REST status**
@@ -1021,7 +1022,7 @@ Raises nothing.
 
 The bookmark: X and Y in plate millimeters on the selected plate, Z in micrometers.
 
-What `save_bookmark` stored (or the window's Set All Bookmarks), in
+What `save_bookmark` or `save_all_bookmarks` stored, in
 the frame the go-to-bookmark moves read it in.
 
 <a id="ScopeSession.bring_up_record"></a>
@@ -1094,7 +1095,7 @@ CapturedStill: The image and the instrument's record of its frame.
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved. Nothing is captured.
 - `CaptureFailedError`: `'no_frame'`, the camera delivered none within its grab window; `'deadline_expired'`, changes kept landing until the deadline passed; `'no_fresh_frame'`, frames came but none within the grab's bound counted for the `setting` changed; `'chunk_rejected'`, frames counted but none at the `setting` asked; `'record_read_failed'`, a frame came but the camera did not answer a read of the gain, exposure or black level its record needs, so it was not kept.
 - `CameraSettingFailedError`: given `channel`, the camera did not take one of its settings: `'camera_rejected'`, it refused one or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera's gain and exposure range could not be read, so none was sent. Nothing was captured.
-- `CameraReadFailedError`: the camera did not answer whether it is grabbing, asked before the capture; nothing was captured.
+- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer whether it is grabbing, asked before the capture; nothing was captured.
 - `FrameDepthError`: `'frame_depth_exceeded'`, the frame holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it.
 
 **Outcomes**
@@ -1161,13 +1162,13 @@ Every capture, recording, build and view takes a channel's color
 from here, the run and each build as it starts.
 A channel's `display_color` setting, a `'#rrggbb'` color at full
 brightness, overrides its color; null is no override. Without one,
-a channel this unit carries takes the unit's color (its record's,
-which a board's Channels block may give), and any other channel the
+a channel this unit carries takes the unit's color (from the unit's
+own record of that channel), and any other channel the
 release's, so a folder captured on another unit still has one.
 
 **Raises**
 
-- `InstallationFileError`: the installation's `scopes.json` is unusable.
+- `InstallationFileError`: `'installation_file_unusable'`, the installation's `scopes.json` is unusable.
 
 **Outcomes by REST status**
 
@@ -1281,8 +1282,8 @@ capture refused for that afterwards if the clear is in the record.
 
 **Raises**
 
-- `HardwareCommandRefusedError`: `'axis_absent'`, the scope has no turret, said before `slot` is judged; or a run, a diagnostic or a recording holds the scope and the slot has an assignment (`'scope_held'`). Nothing is written.
-- `PositionOutOfRangeError`: `slot` is not a slot number 1-4.
+- `HardwareCommandRefusedError`: `'axis_absent'`, the scope has no turret, said before `slot` is judged; or a run, a diagnostic, a home or a recording holds the scope and the slot has an assignment (`'scope_held'`). Nothing is written.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, `slot` is not a slot number 1-4.
 
 **Outcomes by REST status**
 
@@ -1321,7 +1322,7 @@ active objective changed.
 - `ArgumentRefusedError`: `'slot_required'`, no `slot` on a turret scope. Nothing is written.
 - `HardwareCommandRefusedError`: `'axis_absent'`, a `slot` on a scope with no turret. Nothing is written.
 - `CatalogNameRefusedError`: `'objective_not_in_catalog'`, `objective_id` is not exactly a catalog key. Nothing is written.
-- `PositionOutOfRangeError`: `slot` is not a slot number 1-4.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, `slot` is not a slot number 1-4.
 
 **Outcomes by REST status**
 
@@ -1397,7 +1398,7 @@ level and autofocus score log are applied to the process's logging
 first, so every host logs as its settings say, bring-up included.
 
 The scope is brought up before this returns (configured from the
-settings, then the camera start gate released) and is torn down by
+settings, and only then the camera's frames started) and is torn down by
 `shutdown()`. A recording scratch an earlier release left in the
 live folder is deleted before anything records.
 
@@ -1414,30 +1415,30 @@ bring-up would hold, this is refused.
 **Args**
 
 - `settings`: The user configuration the session configures the scope from (`load_user_settings` reads the installation's). The session holds its own copy: the dict stays the caller's, unchanged, and a write into it afterwards changes no setting (`set_setting` does). The copy is completed from the shipped template as a stored file is, and every value in it is held to the ranges a write is.
-- `installation_path`: The installation folder the factory builds the scope on, the one holding `data/`; None (the default) is the installation LumaViewPro runs from: for a program run from the source, the checkout it imports `lumascope` from, whatever folder it runs in.
+- `installation_path`: The installation folder this call builds the scope on, the one holding `data/`; None (the default) is the installation LumaViewPro runs from: for a program run from the source, the checkout it imports `lumascope` from, whatever folder it runs in.
 - `simulate`: Build a simulated scope (the model from `settings['microscope']`, the motor board's tier from `settings['simulator_tier']`, the firmware it runs there from `settings['simulator_firmware']`, the LED board's from `settings['simulator_led_firmware']`).
 - `engineering_mode`: The session's engineering mode to begin with; a plugin may turn it on when the host loads plugins.
 - `simulated_scope`: The scope a simulated session is built as and the faults it shows from bring-up on (`SimulatedScope`, the simulator surface's); None (the default) is the declared model with no fault. Refused unless `simulate`.
-- `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. A factory that raises takes it back once it has heard the raise; otherwise the session's `shutdown()` does.
+- `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. When this call raises, it takes the listener back once the listener has heard the raise; otherwise the session's `shutdown()` does.
 - `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)` on a scope, and none when simulating. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved while the settings are provisional, and the session says so once (`'settings_provisional'`), and when the scope found no hardware at bring-up, which it logs. Saving starts once the scope is up, so a factory that raises writes no file.
-- `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, reported and torn down as any other; a `concurrent.futures.CancelledError` is logged and never shown (`start_window_bring_up`'s `stop()` raises one). None (the default) reports the steps to the log only.
+- `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, and the step's words: 0, 25, 50 and 75 for the four steps, since each is told as it begins; no 100 is told, as this call's return is bring-up's end. On this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, reported and torn down as any other; a `concurrent.futures.CancelledError` is logged and never shown (`start_window_bring_up`'s `stop()` raises one). None (the default) reports the steps to the log only.
 - `drawing_gpu`: The GPU the host's window draws on, as its OpenGL context names it, read on the thread that owns the context; the startup reading judges it against the discrete GPU of a PC Windows types as hybrid. None (the default) for a host with no window: nothing drawn is judged.
 
 **Raises**
 
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_window_bring_up`. Nothing was started.
-- `ArgumentRefusedError`: `'not_an_installation'`, an `installation_path` that holds no `data/settings.json` template. `'needs_simulated_scope'`, `simulated_scope` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. `'needs_simulated_camera'`, the record's `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `refused_camera_writes` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_camera_writes` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `auto_gain`). `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated field motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), a model with no EL-0940 motor board, or the `simulator_firmware` setting `5.0`; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout); `'needs_simulated_firmware'`, the record's `motor_fan` for a scope whose motor board is not the simulated 5.0 motor firmware (`argument` `sim_motor_fan`).
+- `ArgumentRefusedError`: `'not_an_installation'`, an `installation_path` that holds no `data/settings.json` template. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `auto_gain`). `'needs_simulated_scope'`, `simulated_scope` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. The rest are of `simulated_scope` alone: `'needs_simulated_camera'`, the record's `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `refused_camera_writes` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_camera_writes` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated field motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), a model with no EL-0940 motor board, or the `simulator_firmware` setting `5.0`; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout); `'needs_simulated_firmware'`, the record's `motor_fan` for a scope whose motor board is not the simulated 5.0 motor firmware (`argument` `sim_motor_fan`).
 - `SettingRefusedError`: `'wrong_kind'` or `'out_of_range'`, a value in `settings` the writer refuses: a dict handed to a session is a write of every key at once, held to the same ranges.
 - `ScopeInUseError`: `'scope_in_use'`, a session with `simulate=False` asked for while another LumaViewPro, REST server or script drives the microscope, or while another real scope in this process is open. Nothing was opened.
 - `CatalogNameRefusedError`: `'model_unknown'`, the scope is to be built as a model the catalog does not list: the stored `microscope` with no motor board reporting a model to stand in its place, or, for a simulated scope, `simulated_scope.model` (`argument` names the stored setting or `simulated_scope`). Nothing it started is left running.
-- `InstallationFileError`: an installation data file the scope is built from is missing, unreadable, or not the shape its reader needs; `file_path` names it. The installation is at fault, not `settings`. Nothing it started is left running.
+- `InstallationFileError`: `'installation_file_unusable'`, an installation data file the scope is built from is missing, unreadable, or not the shape its reader needs; `file_path` names it. The installation is at fault, not `settings`. Nothing it started is left running.
 - `DriverNotLiveError`: with `simulate`, a simulated board that never answered as the scope came up. Nothing it started is left running.
 
 **Outcomes**
 
 - [`ScopeInUseError`](#ScopeInUseError): [`scope_in_use`](#reason-scope_in_use)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
-- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_an_installation`](#reason-not_an_installation), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`needs_simulated_camera`](#reason-needs_simulated_camera), [`not_injectable_on_board`](#reason-not_injectable_on_board), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_offered`](#reason-not_offered), [`wrong_kind`](#reason-wrong_kind), [`gain_range_inverted`](#reason-gain_range_inverted), [`needs_simulated_firmware`](#reason-needs_simulated_firmware), [`missing_key`](#reason-missing_key)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_an_installation`](#reason-not_an_installation), [`wrong_kind`](#reason-wrong_kind), [`gain_range_inverted`](#reason-gain_range_inverted), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`needs_simulated_camera`](#reason-needs_simulated_camera), [`not_injectable_on_board`](#reason-not_injectable_on_board), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_offered`](#reason-not_offered), [`needs_simulated_firmware`](#reason-needs_simulated_firmware), [`missing_key`](#reason-missing_key)
 - [`SettingRefusedError`](#SettingRefusedError): [`wrong_kind`](#reason-wrong_kind), [`out_of_range`](#reason-out_of_range)
 - [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`model_unknown`](#reason-model_unknown)
 - [`InstallationFileError`](#InstallationFileError): [`installation_file_unusable`](#reason-installation_file_unusable)
@@ -1461,7 +1462,7 @@ carry the objective they were taken with.
 
 **Raises**
 
-- `ProtocolScheduleRefusedError`: the stored period or duration is one no protocol can run.
+- `ProtocolScheduleRefusedError`: `'schedule_not_runnable'`, the stored period (`protocol.period_minutes`) is below a second and not 0, or the stored duration (`protocol.duration_hours`) is below 0.
 
 **Outcomes by REST status**
 
@@ -1647,7 +1648,7 @@ def end_control(self, control_session_id: str) -> ControlSession
 
 Route: `POST /api/v1/end_control`.
 
-End the control session named by its id: its taker ends it, or the person at the scope.
+End the control session named by its id: its taker ends it; the person at the scope uses `take_back_control`.
 
 The session ends at once, and the run or recording taken in it is
 stopped: it unwinds under its own claim and holds the scope until it
@@ -1723,8 +1724,8 @@ FirmwareOffer | None: The offer; None when the scope has no LED board an update 
 
 **Raises**
 
-- `InstallationFileError`: the firmware this LumaViewPro carries cannot be read, or is not what its manifest states.
-- `FirmwareUpdateRecordError`: the waiting request's record could not be read, or is not a request.
+- `InstallationFileError`: `'installation_file_unusable'`, the firmware this LumaViewPro carries cannot be read, or is not what its manifest states.
+- `FirmwareUpdateRecordError`: `'firmware_update_record_unusable'`, the waiting request's record could not be read, or is not a request.
 
 **Outcomes by REST status**
 
@@ -1827,18 +1828,18 @@ refuses. A refusal names `go_to_step`.
 **Raises**
 
 - `StepListChangedError`: `'step_list_changed'`, as `start_go_to_step`. Nothing changes.
-- `StepNotFoundError`: as `start_go_to_step`. Nothing changes.
+- `StepNotFoundError`: `'no_such_step'`, as `start_go_to_step`. Nothing changes.
 - `ProtocolRunRefusedError`: `'step_position_missing'`, `'validation_failed'`, `'turret_objectives_unassigned'`, `'turret_slot_reassigned'`, `'objective_in_several_slots'`, `'objective_not_mounted'` or `'values_out_of_range'`, as `start_go_to_step`. Nothing changes.
 - `ArgumentRefusedError`: `'channel_unknown'` or `'gain_range_inverted'`, as `start_go_to_step`. Nothing changes.
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, `'not_connected'` or `'scope_held'`, as `start_go_to_step`. Nothing changes.
 - `ConfigurationDefectError`: `'channels_unresolved'`, as `start_go_to_step`. Nothing changes.
 - `CameraSettingFailedError`: `'camera_read_failed'`, as `start_go_to_step`, and nothing changes; or the camera did not take a setting of the step's channel, `'camera_rejected'` or `'camera_no_answer'`, as `start_go_to_step`, and the moves started are stopped.
-- `AxisStateUnknownError`: as `start_go_to_step`. Nothing changes.
-- `PositionOutOfRangeError`: as `start_go_to_step`; any move already started is stopped, nothing else changes.
+- `AxisStateUnknownError`: `'position_unknown'`, as `start_go_to_step`. Nothing changes.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, as `start_go_to_step`; any move already started is stopped, nothing else changes.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command, and any move already started is stopped; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `MotionAPI.start_move_z`.
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
 - `MoveSupersededError`: `'superseded'`, another move or a home took an axis first. The channel and the preview are the step's.
-- `MotorStopFailedError`: a move already started could not be stopped, as `start_go_to_step`.
+- `MotorStopFailedError`: `'motor_stop_failed'`, a move already started could not be stopped, as `start_go_to_step`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; call either form from a worker. Or `'blocking_on_worker'`, called on a lane's worker. Nothing was started.
 
 **Outcomes**
@@ -1879,6 +1880,12 @@ Route: `POST /api/v1/start_go_to_step`.
 
 Start going to step `step_index` of `protocol` (the window's click on a step).
 
+This start waits for part of its work: it returns once the turret
+has reached the step's objective and the camera holds the step's
+channel's settings, and only the X, Y and Z moves are still under
+way in the `Operation` it returns. Since it waits on the camera
+lane, it is refused on the UI thread: call it from a worker.
+
 Every refusal is asked before anything moves. Then one task on the
 scope's motion lane: the axes are asked once whether they know their
 position; the turret turns to the step's objective and X, Y and Z
@@ -1913,8 +1920,7 @@ lit or dark as the shown channel was.
 
 Once those tasks have run, the step's channel's stored settings go on
 the camera before this returns, so a still asked after
-it is taken at the step's settings. It waits on the camera lane, so
-it is refused on the UI thread: call it from a worker.
+it is taken at the step's settings.
 
 The step is named by its index in the list the caller read: the
 step is read once, as the call begins, against
@@ -1930,18 +1936,18 @@ an edit of the list made while this waits changes nothing it does.
 **Raises**
 
 - `StepListChangedError`: `'step_list_changed'`, the step list has changed since `step_list_revision` was read, or a change of it is under way, so `step_index` may name another step; a quiet outcome. Nothing changes.
-- `StepNotFoundError`: `step_index` is not a step of `protocol`. Nothing changes.
+- `StepNotFoundError`: `'no_such_step'`, `step_index` is not a step of `protocol`. Nothing changes.
 - `ProtocolRunRefusedError`: `'step_position_missing'`, the step has no position on an axis the scope drives. `'validation_failed'`, the step names an objective this installation's catalog lacks. This scope cannot put the step's objective in the light path: on a turret scope `'turret_objectives_unassigned'`, no slot carries it, or `'turret_slot_reassigned'` or `'objective_in_several_slots'`, the slot the step meant is no longer one slot carrying it; without a turret `'objective_not_mounted'`, it is not the selected objective. `'values_out_of_range'`, a value the step would store in its channels is outside its channel setting's range, each named by column and bound. Nothing changes. A value past the hardware's limit is stored at the limit and told, a `value_clamped` notice, not refused.
-- `ArgumentRefusedError`: `'channel_unknown'`, the step's color is not a channel; `'gain_range_inverted'`, the step turns auto-gain on while the stored auto-gain range has its minimum gain above its maximum. Nothing changes.
+- `ArgumentRefusedError`: `'channel_unknown'`, the step's channel is no channel of the release; `'gain_range_inverted'`, the step turns auto-gain on while the stored auto-gain range has its minimum gain above its maximum. Nothing changes.
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved. Nothing changes.
-- `AxisStateUnknownError`: an axis of the scope does not know its position, whichever the step moves. Nothing changes.
-- `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope has no channel of the step's color; `'not_connected'`, this scope's motor controller or camera is not connected, or its LED controller is not and the step's preview would light; `'scope_held'`, a run, a diagnostic or a home holds the scope, or a manual recording runs and the step's channel is not the shown one or its preview would light an LED not lit above 0 mA. Nothing changes.
-- `PositionOutOfRangeError`: the step lies outside an axis's travel; any move already started is stopped, nothing else changes.
+- `AxisStateUnknownError`: `'position_unknown'`, an axis of the scope does not know its position, whichever the step moves. Nothing changes.
+- `HardwareCommandRefusedError`: `'not_on_this_scope'`, the step's channel is not one this scope has; `'not_connected'`, this scope's motor controller or camera is not connected, or its LED controller is not and the step's preview would light; `'scope_held'`, a run, a diagnostic or a home holds the scope, or a manual recording runs and the step's channel is not the shown one or its preview would light an LED not lit above 0 mA. Nothing changes.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, the step lies outside an axis's travel; any move already started is stopped, nothing else changes.
 - `MoveFaultError`: `'driver_failed'`, the board did not take an axis's command, and any move already started is stopped; `'board_lost'`, the board is no longer connected; or the turret's move to the step's slot did not arrive and the turret is UNKNOWN, the motion monitor's `'stalled'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `MotionAPI.start_move_z`.
 - `MoveStoppedError`: `'stopped'` or `'lid_open_mid_move'`, the turret's move to the step's slot was ended.
 - `MoveSupersededError`: `'superseded'`, another move or a home took the turret first.
 - `CameraSettingFailedError`: `'camera_read_failed'`, the camera's gain and exposure range could not be read after its last readout change, naming the step's gain and exposure, and nothing changes; or the camera did not take a setting of the step's channel, `'camera_rejected'`, it refused one or its driver raised from the write (chained), or `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; the moves started are stopped, the channel and the preview the step's.
-- `MotorStopFailedError`: a move already started could not be stopped: the board did not take the STOP, or the move did not settle after it.
+- `MotorStopFailedError`: `'motor_stop_failed'`, a move already started could not be stopped: the board did not take the STOP, or the move did not settle after it.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; `'blocking_on_worker'`, called on a lane's worker. Nothing was started.
 
 Any other raise once the moves have started (the preview's LED
@@ -1998,7 +2004,10 @@ This PC's resources as read over the session's startup; None until its startup m
 Read once a session, over the window from `create` to the end of
 the first startup motion that ends as the motion's own (homed, a
 reported failed home, a skip, STOP). `'low_system_resources'`
-was told then when anything in it was past its line; a client that
+was told then when anything in it was past its line: available
+memory under 4 GiB, the save drive's free space under 50 GiB,
+another program over 30% of the CPU, or LumaViewPro drawing on the
+integrated GPU of a PC Windows types as hybrid; a client that
 connected afterwards reads it here, or in `status`.
 
 <a id="ScopeSession.host_steady_ns"></a>
@@ -2113,7 +2122,7 @@ The shown channel now.
 
 **Raises**
 
-- `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope has no shown channel; `'not_connected'`, naming the LED controller the light needs; or `'scope_held'`, a run, a diagnostic or a home holds the scope, or `lit` is True while a manual recording runs and the channel's LED is not lit above 0 mA (a recording keeps the light it started under; nothing is changed). One lit above 0 mA is put at the stored current.
+- `HardwareCommandRefusedError`: `'not_on_this_scope'`, the shown channel is not one this scope has; `'not_connected'`, naming the LED controller the light needs; or `'scope_held'`, a run, a diagnostic or a home holds the scope, or `lit` is True while a manual recording runs and the channel's LED is not lit above 0 mA (a recording keeps the light it started under; nothing is changed). One lit above 0 mA is put at the stored current.
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved.
 - `CameraSettingFailedError`: the camera did not take a setting of the channel: `'camera_rejected'`, it refused one or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera's gain and exposure range could not be read, so none was sent. Its LED is already lit or dark.
 
@@ -2216,7 +2225,7 @@ it is `GET /api/v1/previews/<name>`, as a JPEG.
 - `ArgumentRefusedError`: `'out_of_range'`, a `max_width` below 1.
 - `PathRefusedError`: `'outside_live_folder'`, `'inside_installation'` and `'capture_location_unusable'`, as `live_folder_path` raises them; `'path_not_found'`, `name` names nothing; `'not_a_file'`, `name` is a folder.
 - `InputFramesUnusableError`: `'image_unreadable'`, the file will not decode as an image, or states a depth or white no frame has.
-- `FrameDepthError`: a pixel value above the depth the file states.
+- `FrameDepthError`: `'frame_depth_exceeded'`, a pixel value above the depth the file states.
 
 **Outcomes**
 
@@ -2316,9 +2325,10 @@ the protocol reads as changed, so a save keeps it so.
 **Raises**
 
 - `PathRefusedError`: `'path_not_found'`, nothing is at `file_path`; `'not_a_file'`, a folder is.
-- `ProtocolNotLoadedError`: The file is there and cannot be read.
-- `ProtocolFormatError`: The file is not a protocol LumaViewPro can take, or names a plate this installation's labware catalog does not have; refused before any protocol exists.
+- `ProtocolNotLoadedError`: `'protocol_not_loaded'`, the file is there and cannot be read.
+- `ProtocolFormatError`: `'protocol_invalid'`, the file is not a protocol LumaViewPro can take, or names a plate this installation's labware catalog does not have; refused before any protocol exists.
 - `ProtocolAsksForStimulationError`: `'stimulation_not_performed'`, a `ProtocolFormatError`: the file asks for stimulation, which this release does not perform.
+- `ProtocolScheduleRefusedError`: `'schedule_not_runnable'`, a `ProtocolFormatError`: the file's period is below a second and not 0, or its duration is below 0.
 - `ProtocolRunRefusedError`: `'validation_failed'`, a step names an objective this installation's catalog lacks; `'objective_not_mounted'`, `'objectives_require_turret'`, `'turret_objectives_unassigned'` or `'not_on_this_scope'`: the file holds a step this scope cannot perform; `'channel_unknown'`, a step names a channel no release has; `'values_out_of_range'`, its Layer Settings hold a value no channel setting takes; each the reason a run would give for the same file.
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved, so no step can run.
 - `HardwareCommandRefusedError`: `'scope_held'`, as `select_labware`; the scope stays on the plate it had.
@@ -2326,7 +2336,7 @@ the protocol reads as changed, so a save keeps it so.
 **Outcomes by REST status**
 
 - 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`objective_not_mounted`](#reason-objective_not_mounted), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file); [`ProtocolFormatError`](#ProtocolFormatError): [`protocol_invalid`](#reason-protocol_invalid); [`ProtocolAsksForStimulationError`](#ProtocolAsksForStimulationError): [`stimulation_not_performed`](#reason-stimulation_not_performed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`validation_failed`](#reason-validation_failed), [`objectives_require_turret`](#reason-objectives_require_turret), [`not_on_this_scope`](#reason-not_on_this_scope), [`channel_unknown`](#reason-channel_unknown), [`values_out_of_range`](#reason-values_out_of_range)
+- 422: [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file); [`ProtocolFormatError`](#ProtocolFormatError): [`protocol_invalid`](#reason-protocol_invalid); [`ProtocolAsksForStimulationError`](#ProtocolAsksForStimulationError): [`stimulation_not_performed`](#reason-stimulation_not_performed); [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError): [`schedule_not_runnable`](#reason-schedule_not_runnable); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`validation_failed`](#reason-validation_failed), [`objectives_require_turret`](#reason-objectives_require_turret), [`not_on_this_scope`](#reason-not_on_this_scope), [`channel_unknown`](#reason-channel_unknown), [`values_out_of_range`](#reason-values_out_of_range)
 - 500: [`ProtocolNotLoadedError`](#ProtocolNotLoadedError): [`protocol_not_loaded`](#reason-protocol_not_loaded); [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -2360,7 +2370,7 @@ called first opens no file.
 
 - `ArgumentRefusedError`: `'not_an_installation'`, `installation_path` holds no `settings.json` template, whatever else it holds.
 - `SettingsFileError`: the user's `current.json` is unusable.
-- `InstallationFileError`: the installation's own `scopes.json`, whose channel vocabulary the settings are checked against, or its `settings.json` template, is missing or unusable.
+- `InstallationFileError`: `'installation_file_unusable'`, the installation's own `scopes.json`, whose channel vocabulary the settings are checked against, or its `settings.json` template, is missing or unusable.
 
 **Outcomes**
 
@@ -2382,7 +2392,10 @@ def make_logs_zip(
 
 Marks: in-process.
 
-Zip the logs, the data folder, the settings the session runs on, the recent protocols and the video receipts.
+Zip the logs, the data folder, the settings the session runs on, the recent protocols and the recent recordings' records.
+
+A recent recording's record is its manifests, a list of its frames
+and the record of the run that made it, never the frames themselves.
 
 Touches no hardware and does not hold the scope: it is for sending
 the record of what already happened.
@@ -2400,7 +2413,7 @@ Where the ZIP is, and the words that say where to send it.
 
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_make_logs_zip`. Nothing was started.
 - `PathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it; refused before anything is made.
-- `SupportReportNotSavedError`: no ZIP was saved; chained from the failure, whose words it carries.
+- `SupportReportNotSavedError`: `'support_report_not_saved'`, no ZIP was saved; chained from the failure, whose words it carries.
 
 **Outcomes**
 
@@ -2433,7 +2446,7 @@ stop: once started it runs to its end.
 
 **Args**
 
-- `output_dir`: As for `make_logs_zip`.
+- `output_dir`: As for `make_logs_zip`; over REST, a name under the live folder (as `live_folder_path` reads it).
 - `on_progress`: As for `make_logs_zip`.
 
 **Raises**
@@ -2485,7 +2498,7 @@ Where the ZIP is, and the words that say where to send it.
 
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_make_support_report`. Nothing was started.
 - `PathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it; refused before anything is made.
-- `SupportReportNotSavedError`: no ZIP was saved; chained from the failure, whose words it carries: a failure that is not the hardware's answer, such as the data folder's copy.
+- `SupportReportNotSavedError`: `'support_report_not_saved'`, no ZIP was saved; chained from the failure, whose words it carries: a failure that is not the hardware's answer, such as the data folder's copy.
 
 **Outcomes**
 
@@ -2519,7 +2532,7 @@ started during either waits for it to end.
 
 **Args**
 
-- `output_dir`: As for `make_support_report`.
+- `output_dir`: As for `make_support_report`; over REST, a name under the live folder (as `live_folder_path` reads it).
 - `on_progress`: As for `make_support_report`.
 
 **Raises**
@@ -2585,15 +2598,15 @@ which `add_step` fills at the current position.
 
 - `tiling`: The tile grid at each well, a grid the installation's tiling catalog offers, such as `'3x3'`; `'1x1'` (the default) is one tile.
 - `use_zstacking`: Stack each step through the stored z-stack (the setting `zstack`); False takes one plane.
-- `period_s`: The protocol's period, in seconds; None is the stored default's.
-- `duration_s`: The protocol's duration, in seconds; 0 is one scan, and None is the stored default's.
+- `period_s`: The protocol's period, in seconds: 0 (one scan) or at least 1; None takes the setting `protocol.period_minutes`.
+- `duration_s`: The protocol's duration, in seconds: 0 (one scan) or more; None takes the setting `protocol.duration_hours`.
 
 **Raises**
 
 - `ProtocolRunRefusedError`: `'no_acquiring_channel'`, no channel acquires; `'tiling_unknown'`, a grid this installation does not offer; `'overlap_out_of_range'`, the stored tile overlap outside 0 to 50; `'tiling_scale_unknown'`, the optics give no field of view to space the tiles by; `'tiles_outside_travel'`, a tile past the X or Y travel; `'zstack_not_configured'`, a z-stack with no extent; `'positions_unreachable'`, a grid on a scope with no X/Y motor or a z-stack on one with no Z motor; `'zslices_outside_travel'`, a slice past the Z travel.
 - `ObjectiveUnknownError`: the objective in the light path is unknown, so the config cannot be assembled: `'slot_unknown'`, `'slot_unassigned'` or `'slot_objective_not_in_catalog'` on a turret scope; `'objective_not_confirmed'` with no turret, no person has confirmed the objective.
-- `ProtocolScheduleRefusedError`: `period_s` or `duration_s` is one no protocol can run.
-- `AxisStateUnknownError`: an acquiring channel has no saved focus, so its steps would save the current Z, and Z does not know its position. Reported once.
+- `ProtocolScheduleRefusedError`: `'schedule_not_runnable'`, `period_s` is below 1 and not 0, or `duration_s` is below 0.
+- `AxisStateUnknownError`: `'position_unknown'`, an acquiring channel has no saved focus, so its steps would save the current Z, and Z does not know its position. Reported once.
 - `AxisMovingError`: `'axis_moving'`, Z is moving, so the current Z is a place it is passing through. Nothing is built.
 
 **Outcomes by REST status**
@@ -2667,7 +2680,7 @@ Where the stage is held: what a bookmark or a step records.
 
 **Returns**
 
-Where the scope is on the plate: X and Y in mm, Z in um.
+Where the scope is on the plate: X and Y in mm, Z in um; an axis this scope has no motor for is None.
 
 **Raises**
 
@@ -2889,7 +2902,7 @@ The file written.
 **Raises**
 
 - `PathRefusedError`: `'outside_live_folder'` and `'capture_location_unusable'`, as `live_folder_path` raises them; `'no_room_to_write'`, the drive has too little room for the file and the last of the disk a run's writes keep, judged as a run's write is; `'file_exists'`, a file is already at the name; `'not_a_folder'`, a file is where one of its folders would be.
-- `LiveFolderFileNotWrittenError`: The disk refused the write; nothing is left at the name.
+- `LiveFolderFileNotWrittenError`: `'live_folder_file_not_written'`, the disk refused the write; nothing is left at the name.
 
 **Outcomes**
 
@@ -3111,8 +3124,8 @@ FirmwareUpdateRequest: What was recorded.
 
 - `HardwareCommandRefusedError`: `'scope_held'`, a run, a recording, a home or a diagnostic holds the scope.
 - `FirmwareUpdateRefusedError`: `'needs_lvp_not_confirmed'`; `'not_released'`, the session is not in engineering mode; `'board_absent'`, no LED board came up or it is gone; `'no_package'`, the scope's LED is on no serial board. Nothing is recorded.
-- `InstallationFileError`: the firmware this LumaViewPro carries cannot be read, or is not what its manifest states.
-- `FirmwareUpdateRecordError`: the request could not be recorded.
+- `InstallationFileError`: `'installation_file_unusable'`, the firmware this LumaViewPro carries cannot be read, or is not what its manifest states.
+- `FirmwareUpdateRecordError`: `'firmware_update_record_unusable'`, the request could not be recorded.
 
 **Outcomes by REST status**
 
@@ -3147,7 +3160,7 @@ path, or None when nothing was provisional.
 
 **Raises**
 
-- `SettingsFileNotReplacedError`: the rejected file could not be moved aside. The settings stay provisional, so the question can be answered again.
+- `SettingsFileNotReplacedError`: `'settings_file_not_replaced'`, the rejected file could not be moved aside. The settings stay provisional, so the question can be answered again.
 
 **Outcomes by REST status**
 
@@ -3165,7 +3178,7 @@ Route: `POST /api/v1/save_all_bookmarks`.
 
 Save the live Z as the Z bookmark and as the focus of every channel this scope has.
 
-What Set All Bookmarks does. Returns the Z bookmark stored, as
+The window's Set All Bookmarks. Returns the Z bookmark stored, as
 `bookmark` reads it; X and Y, which it does not save, are None.
 
 **Raises**
@@ -3174,7 +3187,7 @@ What Set All Bookmarks does. Returns the Z bookmark stored, as
 - `AxisStateUnknownError`: `'position_unknown'`, Z is homing or lost its reference. Nothing is written.
 - `AxisMovingError`: `'axis_moving'`, Z is moving, so its number is a place it is passing through. Nothing is written.
 - `HardwareCommandRefusedError`: `'scope_disconnected'` or `'not_connected'`, Z's motor controller is out of reach. Nothing is written.
-- `PositionOutOfRangeError`: the live Z lies outside Z's travel (an in-process move past the limits), so no step could be born at it. Nothing is written.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, the live Z lies outside Z's travel (an in-process move past the limits), so no step could be born at it. Nothing is written.
 
 **Outcomes by REST status**
 
@@ -3230,10 +3243,10 @@ Route: `POST /api/v1/save_channel_focus`.
 
 Save the live Z as `channel`'s focus; no protocol step changes.
 
-The channel's focus is where New builds each of the channel's steps.
-A step's Z is set by Add (the live Z), Change, Apply to Steps
-(`apply_focus_to_channel_steps`) or an autofocus scan, never by
-saving a focus.
+The channel's focus is where `new_protocol` builds each of the
+channel's steps. A step's Z is set by `add_step` (the live Z),
+`update_step`, `apply_focus_to_channel_steps` or an autofocus
+scan, never by saving a focus.
 
 **Args**
 
@@ -3248,7 +3261,7 @@ The Z stored as the channel's focus, in micrometers.
 - `ProtocolRunRefusedError`: `'positions_unreachable'` -- this scope has no Z axis. Nothing is written.
 - `AxisStateUnknownError`: `'position_unknown'`, Z is homing or lost its reference. Nothing is written.
 - `AxisMovingError`: `'axis_moving'`, Z is moving, so its number is a place it is passing through. Nothing is written.
-- `PositionOutOfRangeError`: the live Z lies outside Z's travel (an in-process move past the limits). Nothing is written.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, the live Z lies outside Z's travel (an in-process move past the limits). Nothing is written.
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel.
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope has no `channel`; `'scope_disconnected'` or `'not_connected'`, Z's motor controller is out of reach. Nothing is written.
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved. Nothing is written.
@@ -3273,8 +3286,9 @@ Route: `POST /api/v1/save_protocol`.
 Write a protocol to a file, with this session's Layer Settings.
 
 The block holds each channel set to acquire an image or a video, with
-the values its controls hold now; loading the file puts them back
-(the window's Load).
+the values its controls hold now. The window's Load puts them back;
+`load_protocol` reads the steps alone and leaves the channels'
+settings as they are.
 A save of the protocol the person has open (the window's Save and
 Save As) makes the file the one the next start opens; a save of any
 other protocol leaves that file as it was: a script's scratch save
@@ -3298,7 +3312,7 @@ The path written; a missing folder is made.
 **Raises**
 
 - `PathRefusedError`: `'not_a_file'`, a folder is at `file_path`; `'wrong_extension'`, its name does not end in `.tsv`; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
-- `ProtocolNotSavedError`: The file could not be written; a file already at the path is unchanged.
+- `ProtocolNotSavedError`: `'protocol_not_saved'`, the file could not be written; a file already at the path is unchanged.
 
 **Outcomes by REST status**
 
@@ -3351,7 +3365,7 @@ on one would image one field under every well's name.
 **Raises**
 
 - `CatalogNameRefusedError`: `'labware_unknown'`, the labware catalog has no plate by that name. Nothing is written.
-- `HardwareCommandRefusedError`: `'axis_absent'`, this scope has no XY stage and `labware_id` is not Center Plate (`missing` is `MissingPart(Part.XY_STAGE)`). A run, a diagnostic or a recording holds the scope and `labware_id` is not the plate in place (`'scope_held'`): each states its positions against the plate it started with. Nothing is written.
+- `HardwareCommandRefusedError`: `'axis_absent'`, this scope has no XY stage and `labware_id` is not Center Plate (`missing` is `MissingPart(Part.XY_STAGE)`). A run, a diagnostic, a home or a recording holds the scope and `labware_id` is not the plate in place (`'scope_held'`): each states its positions against the plate it started with. Nothing is written.
 
 **Outcomes by REST status**
 
@@ -3408,7 +3422,7 @@ Marks: in-process; sets [`objective_id`](#ScopeSession.objective_id); enters: `l
 
 Make `objective_id` the active objective. Returns it, as `objective_id` reads it.
 
-The one writer of the active objective for every host. With no
+A capture after the pick is stamped with the new objective. With no
 turret, the selected objective is the `objective_id` setting, which
 the scope reads. On a turret scope the active objective is the
 assignment of the slot in the light path, so picking one turns the
@@ -3428,8 +3442,8 @@ objective already active is a no-op.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_select_objective`. Nothing was started.
 - `CatalogNameRefusedError`: `'objective_not_in_catalog'`, `objective_id` is not exactly a catalog key. The refusal lands before any write or move.
 - `ArgumentRefusedError`: On a turret scope, `'objective_in_several_slots'`, two or more slots hold `objective_id` (`offered`: the slots), or `'turret_objectives_unassigned'`, none does (`offered`: what the slots hold; assign it and ask again). Nothing is moved.
-- `HardwareCommandRefusedError`: A run, a diagnostic or a recording holds the scope (`'scope_held'`), nothing written or moved; or the turret move's own refusal, `'not_connected'` or `'axis_absent'`, nothing moved.
-- `AxisStateUnknownError`: An axis of the scope does not know its position, the turret or another.
+- `HardwareCommandRefusedError`: A run, a diagnostic, a home or a recording holds the scope (`'scope_held'`), nothing written or moved; or the turret move's own refusal, `'not_connected'` or `'axis_absent'`, nothing moved.
+- `AxisStateUnknownError`: `'position_unknown'`, an axis of the scope does not know its position, the turret or another.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or the Z park, the turret move or the Z restore did not arrive and its axis is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `MotionAPI.start_move_z`. The slot is unknown afterwards.
 - `MoveStoppedError`: `'stopped'` or `'lid_open_mid_move'`, the Z park, the turret move or the Z restore was ended; the slot is unknown afterwards, and Z stays where the stop left it, as `MotionAPI.move_turret` says.
 - `MoveSupersededError`: `'superseded'`, another move or a home took the axis of the Z park, the turret move or the Z restore first; the slot is unknown afterwards.
@@ -3594,7 +3608,7 @@ The channel's settings as stored once the write is done, the lock's values and t
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope does not have `channel` and the write sets it to acquire, turns its auto-gain on or saves its focus; `'scope_held'`, as described above, or the write is the shown channel's illumination, its LED is lit at 0 mA, the value is above 0 mA, and a manual recording runs (a recording keeps the light it started under). Nothing is stored.
 - `CameraSettingFailedError`: the shown channel's camera did not take its gain, exposure or auto-gain, `'camera_rejected'`, it refused one or its driver raised from the write (chained), or `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; or `'camera_read_failed'`, a gain or exposure, on any channel, while the camera's gain and exposure range is unread, naming them, none sent. Nothing is stored.
 - `ProtocolRunRefusedError`: `'positions_unreachable'`, a focus on a scope with no Z axis.
-- `PositionOutOfRangeError`: a focus outside Z's travel.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, a focus outside Z's travel.
 
 **Outcomes by REST status**
 
@@ -3646,7 +3660,7 @@ Marks: in-process; enters: `guarded_write`.
 
 Make `folder` the live folder, where captures and runs are saved.
 
-Stored in `live_folder` as a load stores it, as text.
+Stored, as text, in the setting `live_folder`.
 
 **Args**
 
@@ -3736,12 +3750,12 @@ Set `protocol`'s period and duration, in seconds; 0 for both is one scan.
 **Args**
 
 - `protocol`: The protocol rescheduled.
-- `period_s`: The time from one scan's start to the next, in seconds.
-- `duration_s`: How long the protocol runs, in seconds.
+- `period_s`: The time from one scan's start to the next, in seconds: 0 or at least 1.
+- `duration_s`: How long the protocol runs, in seconds: 0 or more.
 
 **Raises**
 
-- `ProtocolScheduleRefusedError`: either cannot be run; the protocol keeps the schedule it had.
+- `ProtocolScheduleRefusedError`: `'schedule_not_runnable'`, `period_s` is below 1 and not 0, or `duration_s` is below 0; the protocol keeps the schedule it had.
 
 **Outcomes by REST status**
 
@@ -3796,8 +3810,7 @@ Write one setting, named by its dotted path: `'video.max_fps'`, `'zstack.range_u
 
 The one write to the live settings for any caller, on any thread;
 a setting is read by `setting`, or by its own member where it has
-one. A write that skips this can tear a read taken concurrently,
-and takes none of the checks below.
+one.
 
 A setting that has its own member -- the objective, the plate, the
 image mode, every setting of a channel (`set_channel_settings`),
@@ -3809,23 +3822,6 @@ profilers and debugging switches -- is read only from the
 installation's settings file, so no caller can reconfigure the scope
 it drives. A block (`'video'`) is not written whole: each of its
 settings has a path.
-
-**Args**
-
-- `path`: The setting's dotted path, each segment a key one level down the settings.
-- `value`: The value stored, of the setting's kind and within its range.
-
-**Returns**
-
-A copy of the setting as stored, as `setting` reads it.
-
-**Raises**
-
-- `SettingRefusedError`: `'has_member'`, `path` is owned by a member (named by its path from the session: `scope.camera.set_frame_size` for the camera's); `'host_only'`, its member is not on the wire, so only the application hosting the scope changes it (`live_folder`, `protocol.filepath`), the member named in `member` when it is published, in-process; `'installation_only'`, it is set only by the installation; `'not_a_setting'`, it is not a setting; `'block'`, it names a block; `'not_a_number'`, the setting holds a number and `value` is not a finite one; `'not_offered'`, the setting holds a closed set and `value` is not one of its values; `'wrong_kind'`, `value` is not the setting's kind; `'out_of_range'`, it is outside its range (a `protocol.period_minutes` or `protocol.duration_hours` no protocol can run among them). Nothing is written.
-- `ConfigurationDefectError`: `'channels_unresolved'`, the write is an auto-gain bound the shown channel's camera takes and this scope's channels could not be resolved. Nothing is stored, and the camera is not changed.
-- `ArgumentRefusedError`: `'gain_range_inverted'`, the write is an auto-gain bound the shown channel's camera takes and leaves the minimum gain above the maximum. Nothing is stored, and the camera keeps its arm.
-- `CameraSettingFailedError`: the shown channel's camera did not take the auto-gain bound: `'camera_rejected'`, it refused it or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera's range, which the arm's exposure ceiling is held to, could not be read, so nothing was sent. Nothing is stored.
-- `HardwareCommandRefusedError`: `'scope_held'`, a home holds the scope and the shown channel's camera would take the write. Nothing is stored.
 
 A numpy scalar in `value`, at any depth, is stored as the Python
 value it holds.
@@ -3841,8 +3837,26 @@ alone; a minimum left above the maximum is refused when auto-gain is
 armed with them (`ArgumentRefusedError`, `'gain_range_inverted'`),
 so this write refuses it while the shown channel is on auto-gain,
 and stores it otherwise, to be judged at the next arm.
+
 The log level and the autofocus score log (`'logging.*'`) take
 effect as they are written.
+
+**Args**
+
+- `path`: The setting's dotted path, each segment a key one level down the settings.
+- `value`: The value stored, of the setting's kind and within its range.
+
+**Returns**
+
+A copy of the setting as stored, as `setting` reads it.
+
+**Raises**
+
+- `SettingRefusedError`: `'has_member'`, `path` is owned by a member (named by its path from the session: `scope.camera.set_frame_size` for the camera's); `'host_only'`, its member is not on the wire, so only the application hosting the scope changes it (`live_folder`, `protocol.filepath`), the member named in `member` when it is published, in-process; `'installation_only'`, it is set only by the installation; `'not_a_setting'`, it is not a setting; `'block'`, it names a block; `'not_a_number'`, the setting holds a number and `value` is not a finite one; `'not_offered'`, the setting holds a closed set and `value` is not one of its values; `'wrong_kind'`, `value` is not the setting's kind; `'out_of_range'`, it is outside its range (a `protocol.period_minutes` or `protocol.duration_hours` no protocol can run among them). Nothing is written.
+- `ConfigurationDefectError`: `'channels_unresolved'`, the write is an auto-gain bound the shown channel's camera takes and this scope's channels could not be resolved. Nothing is stored, and the camera is not changed.
+- `ArgumentRefusedError`: `'gain_range_inverted'`, the write is an auto-gain bound the shown channel's camera takes and leaves the minimum gain above the maximum. Nothing is stored, and the camera is not changed.
+- `CameraSettingFailedError`: the shown channel's camera did not take the auto-gain bound: `'camera_rejected'`, it refused it or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera's range, which the arm's exposure ceiling is held to, could not be read, so nothing was sent. Nothing is stored.
+- `HardwareCommandRefusedError`: `'scope_held'`, a home holds the scope and the shown channel's camera would take the write. Nothing is stored.
 
 **Outcomes by REST status**
 
@@ -3881,7 +3895,7 @@ channel's reference slice whichever slices were set.
 
 **Raises**
 
-- `StepNotFoundError`: `step_index` is not a step of `protocol`. Nothing changes.
+- `StepNotFoundError`: `'no_such_step'`, `step_index` is not a step of `protocol`. Nothing changes.
 
 **Outcomes by REST status**
 
@@ -4079,8 +4093,8 @@ Raises nothing.
 
 The channel the scope shows: its channel, and whether its LED is lit.
 
-Whether it is lit is the LED store's answer at this read, whoever lit
-or darkened it.
+Whether it is lit is as the scope last set it, at this read, whoever
+lit or darkened it.
 
 <a id="ScopeSession.shutdown"></a>
 ### `ScopeSession.shutdown`
@@ -4140,7 +4154,7 @@ so the window shows nothing of it.
 
 **Raises**
 
-- `ScopeDisconnectFailedError`: a part of the scope did not shut down cleanly; every teardown step has still run, and a second call completes.
+- `ScopeDisconnectFailedError`: `'disconnect_failed'`, a part of the scope did not shut down cleanly; every teardown step has still run, and a second call completes.
 
 **Outcomes**
 
@@ -4241,17 +4255,17 @@ the axes given on one lane task), Z in um (`start_move_z`).
 
 **Returns**
 
-One `Operation` for the moves started, done once every one is.
+One `Operation` for the moves started, done once every one has ended: its `result()` is None when all arrived, and raises the first that did not, X and Y before Z, as `MotionAPI.start_move_z` says.
 
 **Raises**
 
 - `ArgumentRefusedError`: `'not_offered'`, a name in `axes` that is not X, Y or Z. Nothing was driven.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'position_unread'`, `'lid_open_before_motion'` or `'monitor_ended'`, as `MotionAPI.start_move_to_plate` or `MotionAPI.start_move_z`. Any move already started is stopped.
-- `PositionOutOfRangeError`: The bookmark is outside what this stage can reach. Any move already started is stopped.
-- `AxisStateUnknownError`: An axis of the scope does not know its position, whichever axes are named. Any move already started is stopped.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, the bookmark is outside what this stage can reach. Any move already started is stopped.
+- `AxisStateUnknownError`: `'position_unknown'`, an axis of the scope does not know its position, whichever axes are named. Any move already started is stopped.
 - `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; `'board_lost'`, the board is no longer connected. Any move already started is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles.
-- `MotorStopFailedError`: a move already started could not be stopped: the board did not take the STOP, or the move did not settle after it.
+- `MotorStopFailedError`: `'motor_stop_failed'`, a move already started could not be stopped: the board did not take the STOP, or the move did not settle after it.
 
 **Outcomes by REST status**
 
@@ -4292,8 +4306,8 @@ The started move, as `MotionAPI.start_move_z` returns it.
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel. Nothing was driven.
 - `NoSavedFocusError`: `'no_saved_focus'`, no focus was ever saved for `channel`. Nothing was driven.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'position_unread'` or `'monitor_ended'`, as `MotionAPI.start_move_z`. Nothing was driven.
-- `PositionOutOfRangeError`: The focus is outside Z's travel. Nothing was driven.
-- `AxisStateUnknownError`: An axis of the scope does not know its position, Z or another. Nothing was driven.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, the focus is outside Z's travel. Nothing was driven.
+- `AxisStateUnknownError`: `'position_unknown'`, an axis of the scope does not know its position, Z or another. Nothing was driven.
 - `MoveBehindAFailureError`: `'behind_a_failure'`, quiet, raised only to a window's request (`Caller.GUI`) asked before a window's move failed and lost an axis: that failure is its answer. Nothing was driven.
 - `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected.
 
@@ -4470,7 +4484,7 @@ operation would.
 
 **Raises**
 
-- `BlockingCallRefusedError`: `'blocking_on_worker'`, called from an executor's worker. The motion runs on the diagnostics worker and waits on the MOTION lane, so a worker waiting for it can be waiting on itself; `start_startup_motion` is the form a worker uses. Still a `RuntimeError`. `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_startup_motion` too. Nothing was started.
+- `BlockingCallRefusedError`: `'blocking_on_worker'`, called from an executor's worker. The motion runs on the diagnostics worker and waits on the motion lane, so a worker waiting for it can be waiting on itself; `start_startup_motion` is the form a worker uses. Still a `RuntimeError`. `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_startup_motion` too. Nothing was started.
 - `HardwareCommandRefusedError`: `'home_in_flight'` or `'scope_held'`, as `start_startup_motion`; nothing was taken. `'scope_disconnected'`, the scope shut down before or during the startup motion.
 - `SessionClosingError`: `'session_closing'`, as `start_startup_motion`.
 
@@ -4510,8 +4524,8 @@ refused naming the home, and the controls lock. So a turret pick made
 meanwhile is refused rather than undone by step 2. A logs zip or a
 support report started meanwhile is not refused: the motion runs on
 their lane, the diagnostics lane, so it waits for the motion to end.
-Asked under a live
-taking, the motion is that activity's work and takes nothing. The
+Called from work that already holds the scope, the motion runs as
+part of that work and takes no hold of its own. The
 claim is released before the operation is done, so a caller told
 the motion has ended finds the scope free. Its `stop()` sends the
 board's STOP while the motion drives, no press of Stop (unlike
@@ -4546,7 +4560,7 @@ bring-up's own report has already named. A skip takes nothing; it
 is live work (`'startup'`) until it ends, so the close waits for it.
 
 Every session that runs its startup motion starts its metrics at the
-motion's end, once: the host's `[ENV METRICS]` line and the
+motion's end, once: a log line describing the host, and the
 periodic ticks in the metrics log, at the cadence read then, so a
 host loads its plugins before it starts the motion. The operation, a
 skip's as well, is done only once the metrics run and the session's
@@ -4726,7 +4740,7 @@ slot's in the light path (`objective_id`).
 **Raises**
 
 - `HardwareCommandRefusedError`: `'axis_absent'`, the scope has no turret, said before `slot` is judged.
-- `PositionOutOfRangeError`: `slot` is not a slot number 1-4.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, `slot` is not a slot number 1-4.
 
 **Outcomes by REST status**
 
@@ -4816,12 +4830,9 @@ Route: `POST /api/v1/update_step`.
 
 Rewrite a step of `protocol` from this session's settings and live position.
 
-The entry point a caller with no GUI uses to do what Update Step
-does: step `step_index` takes `channel`'s settings, the live stage
-position on the protocol's plate and the current objective. The
-protocols API performs the update, reads the objective, and refuses
-it when the position or the objective is unknown; this composes its
-other inputs from the session the same way `add_step` does.
+The window's Change: step `step_index` takes `channel`'s
+settings, the live stage position on the protocol's plate and the
+current objective, as `add_step` takes them for a new step.
 
 Returns the step's name after the update.
 
@@ -4891,7 +4902,7 @@ Over REST it is served only where `request_firmware_update` is.
 
 **Raises**
 
-- `FirmwareUpdateRecordError`: the request's record could not be removed.
+- `FirmwareUpdateRecordError`: `'firmware_update_record_unusable'`, the request's record could not be removed.
 
 **Outcomes by REST status**
 
@@ -12016,6 +12027,11 @@ The Session's editing policy for the controls a person works, not an
 API refusal: a REST client may still make any call the API accepts,
 and what the API refuses it refuses whatever this says.
 
+It locks two sets of controls. The run surface is the controls that
+would start other work or change the scope's settings under the work
+that holds it (a run, a recording, the camera's and the scope's
+settings); the whole control surface is every control a person works.
+
 | Member | Summary |
 |---|---|
 | [`controls_locked`](#ControlsLock.controls_locked) | True while the whole control surface locks: the run surface is held, or a recording is live. |
@@ -14935,7 +14951,7 @@ the camera, and whether its LED is lit with every other one dark.
 **Fields**
 
 - <a id="ShownChannel.channel"></a>`channel`: `str` -- The channel's key name.
-- <a id="ShownChannel.lit"></a>`lit`: `bool` -- Whether its LED reads lit in the LED store, whoever lit it. An LED whose last write went unanswered reads unknown there, and is not lit here; the `led` event carries its unknown state.
+- <a id="ShownChannel.lit"></a>`lit`: `bool` -- Whether its LED is lit, as the scope last set it, whoever lit it. An LED whose last write went unanswered reads unknown there, and is not lit here; the `led` event carries its unknown state.
 
 <a id="SimulatedCameraWriteRefusal"></a>
 ## `lumascope.SimulatedCameraWriteRefusal`
@@ -15177,9 +15193,8 @@ Delivered by: [`ScopeSession.add_status_listener`](#ScopeSession.add_status_list
 What the scope is doing, in one read, for a client that has just connected.
 
 `ScopeSession.status` reads it now; the event stream's `status`
-event carries it as read at a run-state edge. Each field is read from
-its owner, one after another rather than under one lock, so two fields
-can describe slightly different moments: an axis can read HOMING in
+event carries it as read at a run-state edge. Each field is read in
+turn, so two fields can describe slightly different moments: an axis can read HOMING in
 `axis_positions` a moment before the home appears in `live_work`.
 Each field that copies a member carries its name, but
 `camera_streaming`: a fresh read of the camera
@@ -18923,6 +18938,9 @@ axes have no position and which part the scope lacks, beside the words.
 A refusal; bases `ProtocolFormatError`.
 
 A period or duration the scope cannot run, refused rather than changed.
+
+A period is 0 (one scan) or at least 1 second; a duration is 0 (one
+scan) or more.
 
 **Attributes**
 
