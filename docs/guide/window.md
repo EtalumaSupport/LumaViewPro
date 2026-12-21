@@ -96,7 +96,9 @@ refuses; never guess a name, and never hard-code a range the API answers.
    heading and detail), on the UI thread, holding the window until it is read
    when its `interrupts` is True. Show nothing you caught yourself.
 8. Live view: scope.imaging.add_frame_listener(fn) delivers each frame on the
-   camera's thread, which has 24 ms for every listener. Call
+   camera's thread, which gives each listener 24 ms; one that overruns it, or
+   raises, 30 frames running is removed and reported (`'handler_over_budget'`,
+   `'handler_raised'`). Call
    scope.imaging.display_pixels(frame, max_width=...) there and post the
    pixels' draw as a state, ScopeSession.post_state_to_ui((<owner>, 'live
    view'), fn): the UI thread draws only the newest frame. Light the shown
@@ -134,7 +136,7 @@ which the outcome listener has heard, before any thread starts.
 `shutdown` is not refused there: it would hold the window for as long as the
 session has work to finish, which is why a window closes through a request.
 Not every member that touches the hardware is refused: one that is not a
-waiting form, such as `session.light_shown_channel`, still waits its turn on
+waiting form, such as `session.light_shown_channel` or `session.capture_still`, still waits its turn on
 its [lane](concepts.md#the-lanes), and called on the UI thread holds it
 meanwhile. That is why everything but a read, a listener and a `stop()`
 goes through a request.
@@ -213,7 +215,8 @@ window is half built, and such a raise ends it as a start that failed.
 
 A healthy first run shows notices that are not faults. "This PC May Slow
 LumaViewPro" (`'low_system_resources'`) names what the host is short of,
-often the free space on a development machine. On Windows the simulator
+often the free space on a development machine. On Windows, and on Linux
+until its runtime is built ([The simulator](simulator.md)), the simulator
 runs only its fast tier, said once as "Simulator on the Fast Tier"
 (`'simulator_tier_fallback'`): moves and homes end at once, so a scan may
 end before its Stop is pressed.
@@ -235,7 +238,9 @@ The live picture `display_pixels` answers carries no scale bar. A window that
 shows one draws it from `scope.imaging.pixels_with_scale_bar(frame)`, which
 answers the frame's pixels at their own depth with the bar a capture of that
 frame would carry, and the frame's own pixels while the bar is off; it is an
-array, not a `Frame`, so it is not passed on to `display_pixels`. `scope.imaging.histogram` is the
+array, not a `Frame`, so it is not passed on to `display_pixels`: a window
+that draws it shrinks it and scales its `frame.significant_bits` bits to 0 to
+255 itself. `scope.imaging.histogram` is the
 newest frame's histogram (`FrameHistogram`: `counts`, 128 bins over the 8-bit
 values, and the `frame_seq` of the frame binned), None with no frame: a
 histogram widget draws these counts, never bins a frame itself. A Run or Scan
@@ -253,8 +258,8 @@ camera say, and tells why; what the scope lacks is refused when asked for,
 and `scope.unconnected_parts` lists it. What the person sets is saved to
 the installation's own file, as LumaViewPro saves it (rule 3); a
 `settings_file` passed without `settings` is refused (`'needs_settings'`).
-`create`'s `drawing_gpu` is for a window that draws with OpenGL, and is
-left out otherwise.
+`start_window_bring_up`'s `drawing_gpu`, as `create`'s, is for a window that
+draws with OpenGL, and is left out otherwise.
 
 ## The close
 

@@ -463,7 +463,7 @@ class Window:
 
     def _show_closing(self) -> None:
         work = self.session.live_work
-        still = ', '.join(item.name for item in work.work) if work.work else 'closing'
+        still = ', '.join(item.text for item in work.work) if work.work else 'closing'
         self.status.configure(text=f'Closing: {still}')
         self.root.after(200, self._show_closing)
 
