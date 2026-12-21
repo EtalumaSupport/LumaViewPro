@@ -59,7 +59,7 @@ from _lumascope.modules.stitch_mode import StitchMode
 from _lumascope.modules.scope_session import ScopeSession
 from qt import modality
 from qt.commit_box import CommitBox
-from qt.panels import Panel, PanelContext, held_frames, show_kept_dialog
+from qt.panels import Panel, PanelContext, close_row, held_frames, show_kept_dialog
 from qt.panels.post_processing_cell_count import CellCountPanel
 from qt.panels.post_processing_graphing import GraphingPanel
 from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
@@ -310,6 +310,9 @@ class PostProcessingPanel(Panel):
             modality.hold(dialog)
             layout = QVBoxLayout(dialog)
             layout.addWidget(content)
+            # Held in the window, the popup has no title bar and a click
+            # outside it is kept from the window: its Close is the way out.
+            layout.addWidget(close_row(dialog))
             dialog.finished.connect(lambda _result: gui_logger.dialog_closed(title))
             self._popups[title] = dialog
         window = self.window()

@@ -43,7 +43,7 @@ import enum
 from typing import TYPE_CHECKING, ClassVar
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QDialog, QWidget
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QWidget
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -227,3 +227,18 @@ def show_kept_dialog(dialog: QDialog, size: QSize | None = None) -> None:
     dialog.show()
     dialog.raise_()
     dialog.activateWindow()
+
+
+def close_row(dialog: QDialog) -> QDialogButtonBox:
+    """The row of a panel's kept window that closes it: one Close button, which rejects ``dialog``.
+
+    Its Close, Escape and the window's close all end the dialog through
+    ``reject``, so ``finished`` is emitted once however it ends.
+    """
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+    # Return in a typed box commits the box, as Kivy's Enter does: a
+    # button in a dialog is auto-default, so a Return the box passes on
+    # would press Close.
+    buttons.button(QDialogButtonBox.StandardButton.Close).setAutoDefault(False)
+    buttons.rejected.connect(dialog.reject)
+    return buttons

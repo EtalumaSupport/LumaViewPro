@@ -111,6 +111,17 @@ def _popup_shown(window, title: str) -> dict:
     }
 
 
+def _dialog(title: str):
+    """The popup titled ``title``, shown or not."""
+    from PySide6.QtWidgets import QDialog
+
+    return next(
+        widget
+        for widget in QApplication.allWidgets()
+        if isinstance(widget, QDialog) and widget.windowTitle() == title
+    )
+
+
 def _press(panel, text: str) -> None:
     button = next(b for b in panel.findChildren(QPushButton) if b.text() == text)
     button.click()
@@ -472,6 +483,36 @@ def main() -> None:
         graph_saved = _wait_for(app, graph_file.exists, 30)
         _wait_for(app, lambda: False, 0.3)
         plotting.grab().save(str(SHOT.with_name(SHOT.stem + '_plotting.png')))
+
+        # Each popup closes from its Close and from Escape, as a person
+        # closes it, each press going through the hold; once both are gone
+        # nothing holds the window.
+        from qt import modality
+
+        def close_by(title: str, way: str) -> list:
+            dialog = _dialog(title)
+            on_top = modality.held_by() is dialog
+            if way == 'Close':
+                close = next(b for b in dialog.findChildren(QPushButton) if b.text() == 'Close')
+                QTest.mouseClick(close, Qt.MouseButton.LeftButton)
+            else:
+                QTest.keyClick(QApplication.focusWidget() or dialog, Qt.Key.Key_Escape)
+            app.processEvents()
+            return [title, way, on_top, dialog.isVisible()]
+
+        closed = [
+            close_by('Post Processing - Object Plotting', 'Close'),
+            close_by('Post Processing - Object Analysis', 'Escape'),
+        ]
+        held_after_first = modality.held_by()
+        _press(panel, 'Analyze')
+        _press(panel, 'Plot')
+        app.processEvents()
+        closed += [
+            close_by('Post Processing - Object Plotting', 'Escape'),
+            close_by('Post Processing - Object Analysis', 'Close'),
+        ]
+        held_after_all = [held_after_first, modality.held_by()]
         panel.close_panel()
         scheduler.shutdown()
         print(
@@ -486,6 +527,8 @@ def main() -> None:
                     'analysis_rows': analysis_rows,
                     'plotting_dialog': plotting_dialog,
                     'plotting_rows': plotting_rows,
+                    'closed': closed,
+                    'held_after_closes': [held is None for held in held_after_all],
                     'empty_frame': empty_frame,
                     'loaded_axes': loaded_axes,
                     'offered_axes': [list(offered.x_axes), list(offered.y_axes)],

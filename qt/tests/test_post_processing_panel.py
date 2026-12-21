@@ -62,6 +62,9 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
     - Plot opens Object Plotting: the count's results loaded, an axis
       picked on each picker and a trendline, a title typed, and the graph
       saved as a PNG by the session, each dialog opened in the live folder.
+    - Object Analysis and Object Plotting, held in the window with no title
+      bar, each close from its Close and from Escape, pressed through the
+      hold; once both are gone nothing holds the window.
     """
     installation = make_installation(prefix='lvp_qt_pp_test_')
     try:
@@ -237,6 +240,14 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
             'shown': True,
             'share': [0.85, 0.85],
         }
+        # [title, way, on top when pressed, still shown]
+        assert shown['closed'] == [
+            ['Post Processing - Object Plotting', 'Close', True, False],
+            ['Post Processing - Object Analysis', 'Escape', True, False],
+            ['Post Processing - Object Plotting', 'Escape', True, False],
+            ['Post Processing - Object Analysis', 'Close', True, False],
+        ]
+        assert shown['held_after_closes'] == [True, True]
         assert shown['plotting_rows'] == [
             ['QPushButton', 'Load Object-Analysis Data'],
             ['QLabel', 'Graph Title'],
