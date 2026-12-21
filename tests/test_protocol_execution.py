@@ -722,27 +722,42 @@ class TestSingleScanVideo:
 class TestARunsSlowVideoSaveIsToldAtItsEnd:
     """A run whose end waited past the notice bound for its video steps to
     finish saving is told so once, at its end, and states the wait on its
-    outcome. The runner has no clock seam, so the bound is set below a
-    wait the slowed writes make real.
+    outcome. The runner has no clock seam, so the bound is set low and the
+    writes are held until the run's end has waited past it.
     """
 
     def test_a_wait_past_the_bound_is_told_once_and_rides_the_outcome(
         self, executor, scope, tmp_path, monkeypatch, centre_posts
     ):
         import _lumascope.modules.protocol_cleanup as protocol_cleanup
-        from _lumascope.modules.image_save import RECORDED_FRAME_WRITERS
+        from _lumascope.modules.protocol_image_writer import ProtocolImageWriter
         from _lumascope.modules.protocol_recording import ProtocolVideoStep
 
-        monkeypatch.setattr(protocol_cleanup, 'RECORDING_SAVE_WAIT_NOTICE_S', 0.2)
+        bound_s = 0.2
+        monkeypatch.setattr(protocol_cleanup, 'RECORDING_SAVE_WAIT_NOTICE_S', bound_s)
+        saving = threading.Event()
         real_write = ProtocolVideoStep._write_frame
+        real_wait = ProtocolImageWriter.wait_for_video_drains
 
-        def _slow_write(self, *args):
-            # Slower than the simulated camera delivers, on every one of the
-            # recording's writers, so saving runs on past the step's end.
-            time.sleep(0.1 * RECORDED_FRAME_WRITERS)
+        def _held_write(self, *args):
+            # Saving is still going on when the run's end starts to wait; the
+            # bound only keeps a run that never waits from hanging the test.
+            saving.wait(30)
             return real_write(self, *args)
 
-        monkeypatch.setattr(ProtocolVideoStep, '_write_frame', _slow_write)
+        def _wait_past_the_bound(self, *args, **kwargs):
+            # The save goes on twice the bound into the run's wait, so the
+            # wait the run reports is past the bound whatever the host's speed.
+            release = threading.Timer(2 * bound_s, saving.set)
+            release.start()
+            try:
+                return real_wait(self, *args, **kwargs)
+            finally:
+                release.cancel()
+                saving.set()
+
+        monkeypatch.setattr(ProtocolVideoStep, '_write_frame', _held_write)
+        monkeypatch.setattr(ProtocolImageWriter, 'wait_for_video_drains', _wait_past_the_bound)
         protocol = _make_single_step_protocol(
             color='BF', acquire='video', video_config={'duration': 0.5}
         )
