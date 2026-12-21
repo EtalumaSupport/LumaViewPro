@@ -6,6 +6,7 @@ classdef lvp
 %   job = lvp.ended_as(lvp.wait(job), 'completed');
 %   [status, problem] = lvp.request('POST', '/scope/motion/start_move_z', struct('z_um', 1000000));
 %   lvp.download(['/files/' name], 'still.tiff');
+%   still = lvp.still(struct('channel', 'BF'));
 %   pixels = lvp.live_frame();
 %
 % Every example here calls it; a program of your own uses it by keeping a
@@ -60,6 +61,46 @@ classdef lvp
             fclose(fid);
         end
 
+        function taken = still(body, varargin)
+        % A still saved nowhere, in one request (POST /still), as a struct:
+        % .image, its pixels at the camera's own depth, rows by columns, of
+        % the class the server names (uint8 or uint16); .record, the
+        % instrument as the frame was taken; .significant_bits, the depth the
+        % pixels reach. BODY is a struct of the still's arguments,
+        % struct('channel', 'BF') for the shown channel's stored settings, or
+        % [] for the camera as set; VARARGIN is header names and values, as
+        % lvp.call takes them. Each call keeps the next frame the camera
+        % delivers. A refusal, or an answer it cannot read, ends the script,
+        % printed.
+            if nargin < 1
+                body = [];
+            end
+            [status, bytes, response] = lvp.send('POST', '/still', body, varargin{:});
+            if status ~= 200
+                error('POST /still answered %d:\n%s', status, native2unicode(bytes(:)', 'UTF-8'));
+            end
+            bytes = bytes(:);
+            record_bytes = str2double(lvp.header(response, 'X-Record-Length'));
+            shape = str2double(strsplit(lvp.header(response, 'X-Image-Shape'), ','));
+            dtype = lvp.header(response, 'X-Image-Dtype');
+            % The pixels come row by row, little-endian, as every computer
+            % MATLAB runs on holds them, so typecast reads them unswapped.
+            widths = struct('uint8', 1, 'uint16', 2);
+            if ~isfield(widths, dtype)
+                error('POST /still answered pixels of type %s, which lvp.still does not read', dtype);
+            end
+            if numel(shape) ~= 2 || any(isnan(shape)) || numel(bytes) - record_bytes ~= prod(shape) * widths.(dtype)
+                error('POST /still answered %d bytes for a %s record and a %s image of %s', ...
+                    numel(bytes), lvp.header(response, 'X-Record-Length'), ...
+                    lvp.header(response, 'X-Image-Shape'), dtype);
+            end
+            taken.record = jsondecode(native2unicode(bytes(1:record_bytes)', 'UTF-8'));
+            % MATLAB fills an array column by column: the rows laid out one
+            % after another are its columns, transposed.
+            taken.image = reshape(typecast(bytes(record_bytes + 1:end), dtype), shape(2), shape(1))';
+            taken.significant_bits = str2double(lvp.header(response, 'X-Significant-Bits'));
+        end
+
         function pixels = live_frame()
         % The newest frame of the live view, as an image array: what the
         % camera sees now, saved nowhere and changing no setting
@@ -106,8 +147,19 @@ classdef lvp
             address = ['http://' host ':' port '/api/v1' path];
         end
 
-        function [status, bytes] = send(method, path, body, varargin)
-        % The status and the raw bytes of the answer to one request.
+        function value = header(response, name)
+        % The value of RESPONSE's header NAME, matched whatever its case, as
+        % text; the script ends if the answer has none.
+            field = response.getFields(name);
+            if isempty(field)
+                error('the answer carries no %s header', name);
+            end
+            value = char(field(1).Value);
+        end
+
+        function [status, bytes, response] = send(method, path, body, varargin)
+        % The status and the raw bytes of the answer to one request, and the
+        % answer itself, for its headers.
             header = matlab.net.http.HeaderField.empty;
             for k = 1:2:numel(varargin)
                 header(end + 1) = matlab.net.http.HeaderField(varargin{k}, varargin{k + 1}); %#ok<AGROW>
