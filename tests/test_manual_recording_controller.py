@@ -374,16 +374,15 @@ class TestStartRefusals:
 
     def test_low_disk_refused_as_a_run_is(self, tmp_path, monkeypatch):
         # One fact, one reason and one title: a recording short of disk is
-        # refused as a run and a build are, with what is free, where and
-        # what is needed.
+        # refused as a run and a build are, with where and what is needed.
         controller, _, _ = make_controller(tmp_path)
         free_space_is(monkeypatch, 100.0)
         with pytest.raises(RecordingRefusedError) as e:
             controller.start()
         assert e.value.reason == 'disk_space_insufficient'
         assert e.value.title == 'Not Enough Disk Space'
-        assert '100.0 MB is free at' in e.value.message, e.value.message
-        assert 'needs 2.5 GB to start' in e.value.message, e.value.message
+        assert 'not enough room at' in e.value.message, e.value.message
+        assert 'needs 2.5 GB' in e.value.message, e.value.message
 
     def test_a_recording_starts_only_with_the_room_its_frames_keep(self, tmp_path, monkeypatch):
         # Its frames keep 2.5 GB free on every check: 2 GB for what it writes
@@ -1937,7 +1936,7 @@ class TestASlowSaveIsToldOnceItFinishes:
         assert self._manifest(tmp_path)['frames_written'] == 4
         (told,) = [n for n in centre_posts if n.title == SAVED_SLOWLY]
         assert told.detail.startswith(
-            'Every frame was kept. Saving finished 11 s after the recording ended'
+            'Every frame was kept, but saving finished 11 s after the recording ended'
         )
 
     def test_saving_that_keeps_up_is_not_told(self, tmp_path, centre_posts):

@@ -2571,7 +2571,7 @@ class CameraAPI:
         if lock.state == AutoGainConvergence.AT_MAXIMUM:
             outcome = ExposureAtMaximumNotice(lock.max_exposure_ms, lock.settings.max_gain_db)
         elif lock.state == AutoGainConvergence.AT_MINIMUM:
-            outcome = ExposureAtMinimumNotice(lock.exposure_ms, lock.settings.min_exposure_ms)
+            outcome = ExposureAtMinimumNotice(lock.settings.min_exposure_ms)
         elif lock.state == AutoGainConvergence.FAILED:
             outcome = AutoGainNotSettledError()
         else:

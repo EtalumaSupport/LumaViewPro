@@ -112,8 +112,8 @@ class IdempotencyKeys:
             if held.digest != asked:
                 raise ServerRefusedError(
                     'idempotency_key_reused',
-                    f'Idempotency-Key {key!r} was sent with another request: '
-                    'a key names one request, sent again only to retry it.',
+                    f'Idempotency-Key {key!r} was already used for another request. '
+                    'Please use a new key.',
                 )
             return False, held.answer
         held = _Held(asked, asyncio.get_running_loop().create_future(), wall_time.now(), client)

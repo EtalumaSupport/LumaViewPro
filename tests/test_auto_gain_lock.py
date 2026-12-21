@@ -363,7 +363,7 @@ def test_live_view_lock_tells_the_user_and_a_protocol_lock_does_not(centre_posts
     assert [(n.kind, n.reason) for n in centre_posts] == [
         (OutcomeKind.NOTICE, ExposureAtMinimumNotice.reason)
     ]
-    assert '0.4' in centre_posts[0].detail
+    assert 'at its 1 ms minimum' in centre_posts[0].detail
 
     centre_posts.clear()
     _imaging, camera, _cam = _build(ae_lands_on_ms=0.4)

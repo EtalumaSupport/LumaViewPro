@@ -76,8 +76,7 @@ UNDER_CONTROL_TITLE = 'Under Remote Control'
 # build is on the post-processing lane carry the one heading and sentence.
 POST_PROCESSING_RUNNING_TITLE = 'Post-Processing Running'
 POST_PROCESSING_RUNNING_MESSAGE = (
-    'Post-processing is still running. A capture waits until it has finished, '
-    'so the two do not compete for the computer. Please wait.'
+    'Post-processing is still running. Please try again when it has finished.'
 )
 
 
@@ -337,11 +336,10 @@ class ExposureAtMinimumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'exposure_at_minimum': None}
 
-    def __init__(self, exposure_ms: float, floor_ms: float):
+    def __init__(self, floor_ms: float):
         super().__init__(
-            f'Auto-exposure settled at {_figures(exposure_ms)} ms, at or below the '
-            f'{_figures(floor_ms)} ms usable floor for this channel; the setting keeps '
-            'the floor. The scene is too bright: reduce the light.'
+            f'The scene is too bright: auto-exposure is at its {_figures(floor_ms)} ms '
+            'minimum. Please reduce the light.'
         )
 
 
@@ -404,10 +402,8 @@ class DuplicateCaptureFilenamesNotice(Notice, Exception):  # noqa: N818 -- a not
 
     def __init__(self, *, colliding_steps: int, shared_names: int):
         super().__init__(
-            f'Protocol has {colliding_steps} steps sharing {shared_names} capture '
-            'filenames. The protocol can be edited, but running it will be refused '
-            'until each step produces a unique filename -- rename the colliding '
-            'steps first.'
+            f'{colliding_steps} steps share {shared_names} capture filenames. Please '
+            'rename them before running the protocol.'
         )
 
 
@@ -425,8 +421,8 @@ class ProtocolStepsInvalidNotice(Notice, Exception):  # noqa: N818 -- a notice, 
 
     def __init__(self, *, errors: list[str]):
         super().__init__(
-            f'{len(errors)} step field(s) will be refused when the protocol is run. '
-            'The protocol can be edited; fix these first:\n' + '\n'.join(errors)
+            f'Please fix these {len(errors)} step field(s) before running the protocol:\n'
+            + '\n'.join(errors)
         )
 
 
@@ -489,22 +485,16 @@ class RecordingSavedLateNotice(Notice, Exception):  # noqa: N818 -- a notice, no
 
     def __init__(self, *, save_wait_s: float, as_frames: bool, protocol_run: bool):
         waited = (
-            f'The run waited {save_wait_s:.0f} s at its end for its videos to finish saving'
+            f'the run waited {save_wait_s:.0f} s at its end for its videos to finish saving'
             if protocol_run
-            else f'Saving finished {save_wait_s:.0f} s after the recording ended'
+            else f'saving finished {save_wait_s:.0f} s after the recording ended'
         )
-        if as_frames:
-            because = (
-                'this computer saves video frames as files more slowly than the recording '
-                'keeps them. Recording to MP4, or a lower maximum recording '
-                'frame rate, avoids the wait.'
-            )
-        else:
-            because = (
-                'this computer saves video more slowly than the recording keeps it. A lower '
-                'maximum recording frame rate avoids the wait.'
-            )
-        super().__init__(f'Every frame was kept. {waited}, because {because}')
+        faster = (
+            'record to MP4 or lower the maximum recording frame rate'
+            if as_frames
+            else 'lower the maximum recording frame rate'
+        )
+        super().__init__(f'Every frame was kept, but {waited}. To avoid the wait, please {faster}.')
 
 
 class SingleScanNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
@@ -799,10 +789,9 @@ class CellCountScaleDroppedNotice(Notice, Exception):  # noqa: N818 -- a notice,
 
     def __init__(self, path):
         super().__init__(
-            f'The method in {path} was saved with a fixed scale of 1.0 pixels per '
-            'micron, the old default. It now counts each image at the scale the '
-            'image states, and in pixels when it states none. Give the method a '
-            'scale to override it, and save the method to keep it.'
+            f'The method in {path} had the old fixed scale of 1.0 pixels per micron, '
+            'which is no longer used. Each image is counted at its own scale, or in '
+            'pixels when it has none; to use another, please set one and save the method.'
         )
 
 
@@ -945,8 +934,8 @@ class FanOffNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
 
     def __init__(self):
         super().__init__(
-            "The microscope's on/off fan is off, as it was saved. The fan cools the "
-            'electronics; it stays off until it is set high or low.'
+            "The microscope's on/off fan is off, as it was saved. Please set it to high or "
+            'low to cool the electronics.'
         )
 
 
@@ -964,8 +953,8 @@ class ChannelBlockSupersededNotice(Notice, Exception):  # noqa: N818 -- a notice
     def __init__(self, model: str | None):
         source = f"the {model} model's" if model else "its model's"
         super().__init__(
-            "This unit's motor board describes its channels in the old Layers block, which "
-            f'this LumaViewPro no longer reads; the scope uses {source} channels and filterset.'
+            "This unit's motor board describes its channels in an old format, so the scope "
+            f'uses {source} channels and filterset.'
         )
 
 
@@ -1067,7 +1056,7 @@ class ChannelSettingClampedNotice(Notice, Exception):  # noqa: N818 -- a notice,
         )
         super().__init__(
             'This scope cannot reach these saved channel settings, so each runs at its '
-            f'limit; the saved value is kept for a scope that can: {listed}.'
+            f'limit: {listed}.'
         )
         self.clamped = clamped
 
@@ -1132,9 +1121,8 @@ class SettingsNotSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
 
     def __init__(self, file: str):
         super().__init__(
-            f'Settings changes are kept for this session only, not saved to {file}: '
-            'LumaViewPro is running on its default settings because that file could '
-            'not be used, and it is left as it is until you decide what to do with it.'
+            f'{file} could not be used, so LumaViewPro is running on its default settings. '
+            'Changes last for this session only.'
         )
         self.file = file
 
@@ -1687,14 +1675,10 @@ class CameraDriverRepairRefusedError(Refusal, Exception):
         'no_classic_plugged_in': RefusalCause.STATE,
     }
     _WORDS: ClassVar[dict[str, str]] = {
-        'repair_needs_windows': (
-            "Repairing the camera's driver is for Windows, which binds each USB device to a "
-            'driver; this computer binds none.'
-        ),
+        'repair_needs_windows': "The camera's driver can be repaired only on Windows.",
         'repair_needs_installed_build': (
-            "LumaViewPro installs the camera's driver only from an installed build, which carries "
-            "the signed driver package. Install LumaViewPro on the scope's PC with its installer, "
-            'and install the driver from there.'
+            "Please install LumaViewPro on the scope's PC with its installer, then install the "
+            'driver from there.'
         ),
         'repair_needs_driver_package': (
             "This LumaViewPro installation is missing the Lumascope Classic driver's files. "
@@ -1883,9 +1867,9 @@ class RestServerNotStartedError(Fault, Exception):
             brief = reason
             if cause.errno in _ADDRESS_NOT_HERE:
                 advice = (
-                    'rest_api.address must be an address of this computer, on a network that is '
-                    'connected: an unplugged cable withdraws its address. Connect it, or correct '
-                    'the address, and restart LumaViewPro.'
+                    'rest_api.address must be an address of this computer on a connected '
+                    'network. Please check the cable or correct the address, then restart '
+                    'LumaViewPro.'
                 )
             else:
                 advice = 'If another program uses that port, set rest_api.port to a free one.'
@@ -2190,9 +2174,8 @@ class LedSafetyOffNotTakenError(Fault, BringUpError):
 
     def __init__(self, detail: str):
         super().__init__(
-            'The LED board connected but the safety LEDS_OFF command did not complete '
-            f'({detail}). If the LEDs are stuck on, turn off illumination manually '
-            'before placing a sample.',
+            f'The LEDs were not confirmed off ({detail}). If they are lit, please turn off '
+            'illumination manually before placing a sample.',
             'safety_off_failed',
         )
 
@@ -3973,17 +3956,10 @@ class RunFilesNotWrittenError(Fault, CaptureError):
                 f"The run's images did not finish writing within {bound_s:.0f} s, "
                 'so nothing was built from them.'
             )
-        elif reason == 'write_batch_abandoned':
+        elif reason in ('write_batch_abandoned', 'write_batch_not_taken'):
             message = (
-                "Some of the run's images were never written -- the file writer "
-                'was recovered or LumaViewPro shut down while they were waiting -- '
-                'so nothing was built from the incomplete folder.'
-            )
-        elif reason == 'write_batch_not_taken':
-            message = (
-                "Some of the run's images never reached the file writer -- it was "
-                'stuck, or had stopped taking work, when they were handed over -- '
-                'so nothing was built from the incomplete folder.'
+                "Some of the run's images were not saved, so nothing was built from the "
+                'folder. Please run again.'
             )
         elif reason == 'write_batch_save_failed':
             message = (
@@ -4373,9 +4349,8 @@ class AutoGainNotSettledError(Fault, CaptureError):
 
     def __init__(self):
         super().__init__(
-            'The camera reported no usable exposure or gain when auto-gain was '
-            'locked, so the previous settings were kept and any capture was taken '
-            'without an exposure check. Check the live view, then try again.',
+            'Auto-gain did not finish, so any capture used the previous settings. '
+            'Please check the live view, then try again.',
             'auto_gain_not_settled',
         )
 
@@ -4518,10 +4493,7 @@ class FileWriterNotStuckError(Refusal, Exception):
             state = f'{pending} image(s) are still being written and the writer is making progress'
         else:
             state = 'nothing is waiting to be written'
-        super().__init__(
-            f'The file writer is not stuck: {state}. Recovery would discard images, '
-            'so it is offered only when a write stops making progress.'
-        )
+        super().__init__(f'The file writer is not stuck: {state}.')
         self.pending = pending
 
 
@@ -4586,10 +4558,7 @@ class FileWriterStalledError(Fault, CaptureError):
     @staticmethod
     def cost_sentence(unsaved: int) -> str:
         """What recovering loses."""
-        return (
-            f'its {unsaved} unsaved image(s) will be lost, and a partial file from the '
-            'stuck write may remain on disk, locked until that write releases it.'
-        )
+        return f'its {unsaved} unsaved image(s) will be lost.'
 
     @staticmethod
     def recovery(unsaved: int) -> Remedy:
@@ -4664,14 +4633,13 @@ class FrameHandlerRemovedNotice(Notice, Exception):  # noqa: N818 -- a notice, n
                 f'exceeded the {budget_ms}ms budget for {drop_k} consecutive frames '
                 f'(last: {last_ms:.0f}ms)'
             )
-            fix = "Reduce the handler's per-frame cost"
+            fix = "Please reduce the handler's per-frame cost"
         else:
             cause = f'raised an error on {drop_k} consecutive frames'
-            fix = f"Fix the handler's error (the first: {first_error})"
+            fix = f"Please fix the handler's error (the first: {first_error})"
         super().__init__(
-            f"The frame handler '{name}' {cause}. It has been disabled to "
-            f'protect the imaging pipeline. {fix} and re-register, or restart the '
-            'application.'
+            f"The frame handler '{name}' {cause}, so it was disabled. {fix} and "
+            're-register it, or restart the application.'
         )
         self.name = name
         self.reason = reason
@@ -4766,10 +4734,9 @@ class PluginProcessorSkippedError(Fault, PluginError):
 
     def __init__(self, plugin_name: str, run: str, folder: str):
         super().__init__(
-            f'The "{plugin_name}" plugin did not process the run "{run}": it had been '
-            f"unloaded before the run finished, as LumaViewPro's close does first. The "
-            f"run's images are all in {folder}; process them with the plugin when it is "
-            'next loaded.',
+            f'The "{plugin_name}" plugin was unloaded before the run "{run}" finished, so '
+            f'it did not process it. The images are in {folder}; please process them when '
+            'the plugin is next loaded.',
         )
         self.plugin_name = plugin_name
         self.run = run
@@ -4820,14 +4787,10 @@ class PluginRunRefusedError(Refusal, PluginError):
         if reason == 'plugin_run_live':
             sentence = (
                 f'The "{plugin_name}" run was not started: "{live_run}" of the '
-                f'"{live_plugin}" plugin is running, and one plugin run runs at a time. '
-                'Start it again once that run has ended.'
+                f'"{live_plugin}" plugin is running. Please start it again when that ends.'
             )
         elif reason == 'plugin_unloaded':
-            sentence = (
-                f'The "{plugin_name}" run was not started: the plugin has been unloaded, '
-                'as LumaViewPro does when it closes.'
-            )
+            sentence = f'The "{plugin_name}" run was not started: the plugin has been unloaded.'
         else:
             sentence = (
                 f'The "{plugin_name}" run was not started: this plugin registry runs no '
@@ -5304,10 +5267,7 @@ class SessionClosingError(Refusal, Exception):
         if (activity is None) == (work is None):
             raise TypeError('a SessionClosingError names an activity or a piece of work, not both')
         if activity is not None:
-            sentence = (
-                f'{the_activity_named(activity)} was not started: LumaViewPro is closing, and '
-                'finishes what is already under way before it lets go of the microscope.'
-            )
+            sentence = f'{the_activity_named(activity)} was not started: LumaViewPro is closing.'
         else:
             sentence = 'The work was not done: LumaViewPro is closing.'
         super().__init__(sentence)

@@ -75,10 +75,7 @@ def test_a_run_a_recording_a_home_and_a_diagnostic_are_each_refused(sim_session,
 
 def test_the_refusal_says_what_was_not_started_and_why():
     refused = SessionClosingError('home')
-    assert str(refused) == (
-        'A home was not started: LumaViewPro is closing, and finishes what is already '
-        'under way before it lets go of the microscope.'
-    )
+    assert str(refused) == 'A home was not started: LumaViewPro is closing.'
     assert refused.title == 'Closing'
 
 

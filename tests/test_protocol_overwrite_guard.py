@@ -197,7 +197,7 @@ def _step_row(name, well, tile, z_slice, tile_group, x, y, z):
 def test_load_warns_on_duplicate_filename_keys_and_loads(tmp_path, centre_posts):
     """Two rows whose captures render the same filename (the user-reported
     #636 case where the second image silently overwrote the first) load
-    WITH one warning saying the run will be refused. The load never
+    WITH one warning saying to rename them before a run. The load never
     rejects: that would block the in-app rename which is the remedy; the
     data-loss gate is validate_for_run at run start.
     """
@@ -214,8 +214,7 @@ def test_load_warns_on_duplicate_filename_keys_and_loads(tmp_path, centre_posts)
     assert proto.num_steps == 2, 'the colliding file must load so the steps can be renamed'
     captured = [n.detail for n in centre_posts]
     assert len(captured) == 1, captured
-    assert 'refused' in captured[0].lower()
-    assert 'rename' in captured[0].lower()
+    assert 'rename them before running the protocol' in captured[0]
 
 
 def test_load_accepts_same_name_in_different_tile_groups(tmp_path):
@@ -242,8 +241,8 @@ def test_load_warns_on_cross_tgid_filename_collision(tmp_path, centre_posts):
     across DIFFERENT Tile Group IDs. The hard check PASSES (TGID is part
     of its key, so all 4 tuples are unique). The softer check must
     detect the cross-TGID collision and fire a user-facing notification
-    telling the user the RUN will be refused until the steps are renamed
-    -- the file still loads so the names can be edited.
+    telling the user to rename the steps before running the protocol --
+    the file still loads so the names can be edited.
     """
 
     rows = ''
@@ -267,14 +266,9 @@ def test_load_warns_on_cross_tgid_filename_collision(tmp_path, centre_posts):
         f'notifications.warning at load time. Captured: {captured_notifications}'
     )
     _category, _title, message = captured_notifications[0]
-    assert 'refused' in message.lower(), (
-        'Notification must say the RUN will be refused (the approved '
-        'refuse-at-run-start policy) -- no more "we will add a suffix" '
-        'framing that normalized colliding names.'
-    )
-    assert 'rename' in message.lower(), (
-        'Notification must give the actionable fix: rename the colliding '
-        'steps (per Rule 28 -- direct + action-focused).'
+    assert 'rename them before running the protocol' in message, (
+        'Notification must say what to do, and that it comes before a run '
+        '(a run of colliding names is refused at its start).'
     )
 
 

@@ -345,7 +345,7 @@ class TestAnUpdateCannotDoubleAChannelInItsAdd:
 
         assert refused.value.reason == 'channel_already_in_add'
         # The words tell a caller with no window what to do instead.
-        assert str(refused.value).endswith('Add BF as a new step.')
+        assert str(refused.value).endswith('Please add BF as a new step.')
         pd.testing.assert_frame_equal(protocol.steps(), before)
 
     def test_a_step_from_before_the_column_has_no_add_to_check(self, scope):

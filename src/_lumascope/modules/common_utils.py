@@ -1636,17 +1636,19 @@ def room_to_start(
         )
     if fits:
         return None
+    logger.info(f'[Disk] {_short_of(free_mb, folder, what, needs_mb, "to start")}')
     return NoRoomToStart(
         reason='disk_space_insufficient',
         message=(
-            f'{_short_of(free_mb, folder, what, needs_mb, "to start")} Free space or choose '
-            'another save location, then try again.'
+            f'There is not enough room at {folder} for {what}, which needs '
+            f'{format_disk_size_mb(needs_mb)}. Please free space or switch to a different '
+            'drive to continue.'
         ),
     )
 
 
 def _short_of(free_mb: float, folder, what: str, needs_mb: float, when: str) -> str:
-    """The judges' sentence: what is free, where, what is needed, and the shortfall.
+    """The judges' log line: what is free, where, what is needed, and the shortfall.
 
     The shortfall is stated whole because the two sizes are rounded for
     the reader, and near the line they round to the same figure.

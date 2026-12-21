@@ -1289,8 +1289,8 @@ def _refuse_a_name_that_would_be_false(scope, channel: str) -> None:
         raise RecordingRefusedError(
             reason='other_led_lit',
             message=(
-                f'{", ".join(others)} is lit while {channel} is shown, and a recording is '
-                'named for the shown channel. Turn it off, or show its channel, then record.'
+                f'{", ".join(others)} is lit while {channel} is shown. Please turn it off, or '
+                'show its channel, then record.'
             ),
         )
     held = scope.camera.get_held_channel()
@@ -1298,8 +1298,8 @@ def _refuse_a_name_that_would_be_false(scope, channel: str) -> None:
         raise RecordingRefusedError(
             reason='camera_holds_another_channel',
             message=(
-                f"The camera holds {held}'s settings while {channel} is shown. Show "
-                f'{channel} again to put its settings on the camera, then record.'
+                f"The camera is still on {held}'s settings. Please show {channel} again, "
+                'then record.'
             ),
         )
 

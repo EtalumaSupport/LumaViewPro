@@ -6869,9 +6869,8 @@ class ScopeSession:
             raise PathRefusedError(
                 'inside_installation',
                 name,
-                f"{name!r} is inside LumaViewPro's installation folder {installation}, which "
-                f'the live folder {root} holds. Over REST only the files outside it are '
-                'reached; choose a live folder of its own to reach every file in it.',
+                f"{name!r} is inside LumaViewPro's installation folder, which REST cannot "
+                'reach. Please choose a live folder outside it.',
             )
         return path
 

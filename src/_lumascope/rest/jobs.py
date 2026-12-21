@@ -563,8 +563,7 @@ class JobRegistry:
         if job.operation is None:
             raise problems.not_held(
                 loc,
-                f'Job {job_id} is a call held as a job when it outlived its wait: it is no '
-                'operation.',
+                f'Job {job_id} is not an operation.',
             )
         return job.operation
 
@@ -587,8 +586,7 @@ class JobRegistry:
         if job.operation is None:
             raise ServerRefusedError(
                 'not_stoppable',
-                f'Job {job_id} is a call held as a job when it outlived its wait: it '
-                'holds no operation to stop.',
+                f'Job {job_id} cannot be stopped.',
             )
         with calling(Caller.REST):
             job.operation.stop()

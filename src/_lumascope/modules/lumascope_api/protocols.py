@@ -579,9 +579,8 @@ class ProtocolsAPI:
             self._refuse(
                 reason='channel_already_in_add',
                 message=(
-                    f'Another step added with this one already takes {channel}, and steps '
-                    f'added together are one composite with one image per channel. '
-                    f'Add {channel} as a new step.'
+                    'A composite has one image per channel, and this one already has '
+                    f'{channel}. Please add {channel} as a new step.'
                 ),
             )
 

@@ -270,7 +270,7 @@ def test_a_run_too_big_for_its_disk_is_refused_at_its_start(executor, tmp_path):
     assert refusal.value.reason == 'disk_space_insufficient'
     message = refusal.value.message
     assert '60,000,000 scans' in message, message
-    assert 'is free at' in message and str(tmp_path) in message, message
+    assert f'not enough room at {tmp_path}' in message, message
 
 
 def _sized(executor, tmp_path, protocol, monkeypatch, **overrides):

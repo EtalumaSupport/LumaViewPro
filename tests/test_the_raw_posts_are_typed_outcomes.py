@@ -24,7 +24,7 @@ from tests.settings_fixtures import complete_settings
 
 _NOTICES = [
     (exc.ExposureAtMaximumNotice(200.0, 20.0), 'exposure_at_maximum'),
-    (exc.ExposureAtMinimumNotice(0.01, 0.05), 'exposure_at_minimum'),
+    (exc.ExposureAtMinimumNotice(0.05), 'exposure_at_minimum'),
     (exc.CapturePositionNotRecordedNotice(), 'position_not_recorded'),
     (
         exc.RecordingPositionNotRecordedNotice(unknown_axes=['X', 'Z'], has_plate=False),
@@ -245,9 +245,9 @@ def test_an_exposure_exactly_at_the_floor_is_not_called_below_it():
     # The lock calls an exposure at the floor AT_MINIMUM (<=); on the
     # simulator a fluorescence channel at its 1 ms slider minimum is
     # exactly the 1 ms floor, and the words must not say "below" it.
-    words = str(exc.ExposureAtMinimumNotice(1.0, 1.0))
+    words = str(exc.ExposureAtMinimumNotice(1.0))
 
-    assert 'settled at 1 ms, at or below the 1 ms usable floor' in words
+    assert 'auto-exposure is at its 1 ms minimum' in words
 
 
 def test_a_notice_is_headed_by_its_level_under_its_types_title(centre_posts):

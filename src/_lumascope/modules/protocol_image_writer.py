@@ -1371,11 +1371,8 @@ class ProtocolImageWriter:
                 RunStatus.FAILED,
                 'file_writer_stalled',
                 f'Saving stopped making progress ({stuck}), so the protocol '
-                f'was stopped to avoid losing more captures. Check that the '
-                f'save drive is connected and responsive, then run the '
-                f'protocol again. A partial file from the stuck write may '
-                f'remain on disk and stay locked until the writer releases '
-                f'it.',
+                f'was stopped. Please check that the save drive is connected and '
+                f'responsive, then run the protocol again.',
             ),
             'Protocol',
         )

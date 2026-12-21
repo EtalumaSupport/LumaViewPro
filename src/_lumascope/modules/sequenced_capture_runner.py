@@ -1709,9 +1709,8 @@ class SequencedCaptureRunner:
             self._refuse(
                 reason='camera_not_delivering',
                 message=(
-                    'The camera is not delivering frames, so the disk a video step will '
-                    "write cannot be sized. Start the camera's live feed, or set a maximum "
-                    'recording frame rate, and try again.'
+                    'The camera is not delivering frames, so the run did not start. Please '
+                    "start the camera's live feed, then run again."
                 ),
             )
 
@@ -1775,10 +1774,8 @@ class SequencedCaptureRunner:
                     self._refuse(
                         reason='no_room_above_the_floor',
                         message=(
-                            f'Find focus has no room to search with the {objective_id}: its '
-                            f'safe maximum Z, {ceiling_um / 1000:.2f} mm, is not above the '
-                            f'{floor_um / 1000:.2f} mm where the optics focus on the stage '
-                            'floor. Focus it with Autofocus from near its focus instead.'
+                            f'Find Focus has no room to search with the {objective_id}. '
+                            'Please use Autofocus from near its focus instead.'
                         ),
                     )
 
@@ -1865,8 +1862,8 @@ class SequencedCaptureRunner:
                 self._refuse(
                     reason='frame_size_unread',
                     message=(
-                        "The camera's frame size is not known, so the disk this run will "
-                        "write cannot be sized. Start the camera's live feed and try again."
+                        "The camera's frame size is not known, so the run did not start. "
+                        "Please start the camera's live feed, then run again."
                     ),
                 )
             scan_mb = protocol.estimate_write_mb(

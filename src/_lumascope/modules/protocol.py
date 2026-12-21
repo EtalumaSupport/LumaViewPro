@@ -4453,7 +4453,7 @@ class Protocol:
             if file_size > PROTOCOL_FILE_CEILING_BYTES:
                 raise ProtocolFormatError(
                     f'it is larger than the {PROTOCOL_FILE_CEILING_BYTES // (1024 * 1024)} MB a protocol '
-                    f'may be ({file_size:,} bytes) and cannot be loaded without exhausting memory.',
+                    'may be.',
                     file=file_path,
                 )
         except OSError as e:

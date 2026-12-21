@@ -68,7 +68,7 @@ class TestAFileThatIsNotAProtocol:
         huge = tmp_path / 'huge.tsv'
         huge.write_bytes(b'x' * (PROTOCOL_FILE_CEILING_BYTES + 1))
 
-        with pytest.raises(ProtocolFormatError, match='exhausting memory') as refused:
+        with pytest.raises(ProtocolFormatError, match='larger than the') as refused:
             _load(huge)
 
         assert 'corrupt' not in str(refused.value).lower()

@@ -2193,8 +2193,8 @@ class PostProcessingAPI:
                 operation=operation,
                 reason='scope_held',
                 message=(
-                    f'{the_holder_named(holder)} is using the microscope, and a build now '
-                    'would slow it down. Try again when it ends.'
+                    f'{the_holder_named(holder)} is using the microscope. Please try again '
+                    'when it ends.'
                 ),
                 holder=holder.kind,
                 holder_trigger=holder.run_started_by,

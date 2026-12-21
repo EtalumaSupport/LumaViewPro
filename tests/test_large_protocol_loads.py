@@ -151,7 +151,7 @@ def test_the_file_ceiling_still_refuses_and_blames_memory_not_corruption(tmp_pat
     huge = tmp_path / 'huge_protocol.tsv'
     huge.write_bytes(b'x' * (PROTOCOL_FILE_CEILING_BYTES + 1))
 
-    with pytest.raises(ProtocolFormatError, match='exhausting memory') as exc_info:
+    with pytest.raises(ProtocolFormatError, match='larger than the') as exc_info:
         protocol_from_file(
             file_path=huge,
         )

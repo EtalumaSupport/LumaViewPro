@@ -292,7 +292,7 @@ def write_new_file(path: pathlib.Path, data: bytes) -> None:
         raise PathRefusedError(
             'file_exists',
             str(path),
-            f'{path.name} is already there; an upload never replaces a file. Give a new name.',
+            f'{path.name} already exists. Please give a new name.',
         ) from e
     except BaseException:
         path.unlink(missing_ok=True)

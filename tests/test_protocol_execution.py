@@ -771,7 +771,7 @@ class TestARunsSlowVideoSaveIsToldAtItsEnd:
         assert waited_s is not None and waited_s > 0.2
         (told,) = [n for n in centre_posts if n.title == 'Recording Saved Slowly']
         assert told.detail.startswith(
-            f'Every frame was kept. The run waited {waited_s:.0f} s at its end'
+            f'Every frame was kept, but the run waited {waited_s:.0f} s at its end'
         )
 
 
