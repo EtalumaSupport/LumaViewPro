@@ -51,7 +51,10 @@ where it is explained in full.
   `start_` member returns ([Operations](python.md#operations)); the reference
   also calls it a running call, and REST a job ([Jobs](rest.md#jobs)).
 - **outcome** -- every end of a call but a returned value: a `LumascopeError`
-  of one kind, carrying a `reason` ([Outcomes](#outcomes)).
+  of one kind, carrying a `reason` ([Outcomes](#outcomes)). A run's end is
+  returned, not raised: its operation's `result()` is a `RunOutcome`, whose
+  `status` says how it ended; only a run refused before it starts raises
+  ([Runs](runs.md)).
 - **position to keep** -- a position read while its axes are still, for work
   that acts on it later
   ([A position to keep is read at rest](motion.md#a-position-to-keep-is-read-at-rest)).
@@ -283,7 +286,9 @@ What each step does:
    streaming. It moves nothing.
 2. `session.startup_motion()` runs the startup motion: every axis
    homed, then the turret moved to slot 1, then, on the simulator, Z moved to
-   the simulated sample's plane. `start_startup_motion()`
+   the simulated sample's plane. A real scope is left with Z where its
+   board's home ends it (on the LS850, 4000 µm), not at the sample's focus:
+   focus before a still ([Motion](motion.md)). `start_startup_motion()`
    starts it and returns its [`Operation`](python.md#operations) without
    waiting. The home holds the scope ([The holders](#the-holders)); a logs
    zip or support report started meanwhile (`start_make_logs_zip`,

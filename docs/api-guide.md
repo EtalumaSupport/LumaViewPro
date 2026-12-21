@@ -118,7 +118,9 @@ interactive reference at `/docs`, both served by the server itself.
   events; the waiting form, `move_z`, is in-process, and a REST client reads
   the `start_` form's job instead. Each part's commands, from every caller, run one at a time, in order.
 - **A call that works returns its value; every other outcome is a typed
-  exception** with a `reason`. It is raised to the caller or reported to
+  exception** with a `reason`. A run is the one exception: how it ended is
+  the `RunOutcome` its operation's `result()` returns, and only a run
+  refused before it starts raises. It is raised to the caller or reported to
   listeners. It is a refusal (nothing was done), a fault (something broke), a
   notice (something the caller should know, a stopped move among them) or
   quiet (an expected answer, such as a wait that ran out).
