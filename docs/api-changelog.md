@@ -6,6 +6,11 @@ level it raised and the first version that carries it. Before the freeze the API
 freely, and nothing from then is recorded here. What the API is, and
 what freezes, is the guide's ([`api-guide.md`](api-guide.md)).
 
+The API froze at level 330, before 4.0.0 shipped. The rows at version
+4.0.0 are the changes between the freeze and the release: they matter only
+to code written against a pre-release, and the rules below apply from 4.0.0
+on.
+
 - **Type** `additive` (a new optional argument, field or member): a minor
   version bump (4.x.0); a patch bump is fixes only.
 - **Type** `behavior-change`: a minor version bump.
