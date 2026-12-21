@@ -156,7 +156,7 @@ class BoxLayer(QWidget):
         box.setAttribute(Qt.WidgetAttribute.WA_Moved)
         # Headed now, before the box sizes itself to what it holds.
         _head(box)
-        # Its ground is the layer's rounded one (``paintEvent``), so it fills none of its own.
+        # Its ground is rounded, drawn as it paints (``_ground``), so it fills no rectangle of its own.
         box.setAutoFillBackground(False)
         box.installEventFilter(self)
 
@@ -175,14 +175,10 @@ class BoxLayer(QWidget):
             watched, QWidget
         ):
             self._centre(watched)
-        if event.type() in (
-            QEvent.Type.Show,
-            QEvent.Type.Hide,
-            QEvent.Type.Move,
-            QEvent.Type.Resize,
-        ):
-            # Its outline is drawn by the layer, around where it now is.
-            self.update()
+        elif event.type() == QEvent.Type.Paint and isinstance(watched, QWidget):
+            # Its ground is drawn with it, before it paints its words and
+            # buttons over it, so it covers every box beneath it.
+            _ground(watched)
         return False
 
     def resizeEvent(self, event: QResizeEvent) -> None:
@@ -208,15 +204,18 @@ class BoxLayer(QWidget):
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.fillRect(self.rect(), _DIM)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(MESSAGE_OUTLINE)
-        painter.setBrush(MESSAGE_GROUND)
-        for box in self.boxes():
-            if box.isVisible():
-                # Under the box, its ground and outline rounded as a strip line's.
-                painter.drawRoundedRect(
-                    QRectF(box.geometry()).adjusted(0.5, 0.5, -0.5, -0.5),
-                    MESSAGE_RADIUS_PX,
-                    MESSAGE_RADIUS_PX,
-                )
         painter.end()
+
+
+def _ground(box: QWidget) -> None:
+    """Draw ``box``'s ground and outline, rounded as a strip line's, across the whole box."""
+    painter = QPainter(box)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(MESSAGE_OUTLINE)
+    painter.setBrush(MESSAGE_GROUND)
+    painter.drawRoundedRect(
+        QRectF(box.rect()).adjusted(0.5, 0.5, -0.5, -0.5),
+        MESSAGE_RADIUS_PX,
+        MESSAGE_RADIUS_PX,
+    )
+    painter.end()

@@ -139,6 +139,25 @@ def test_a_box_shown_over_a_held_box_holds_it_too():
     window.close()
 
 
+def test_a_box_over_a_held_box_covers_it_so_nothing_of_it_shows_through():
+    """The box on top is drawn whole over the box beneath it: inside it, the window looks as with it alone."""
+    _app()
+    window, _stop, _other, _pressed = _window()
+    under = _held_box(window, 'Under: words beneath')
+    over = _held_box(
+        window, 'Over: a box taller and wider than the one beneath it,\n\nso it covers it whole.'
+    )
+    assert over.geometry().contains(under.geometry())
+    stacked = window.grab(over.geometry()).toImage()
+
+    under.hide()
+    QApplication.processEvents()
+    alone = window.grab(over.geometry()).toImage()
+    assert stacked == alone
+    over.hide()
+    window.close()
+
+
 def test_a_box_kept_on_top_is_drawn_above_a_box_shown_after_it_and_takes_its_presses():
     """A notice that holds the window stays above a question opened after it, as Kivy's: drawn over it, it is
     what a press at their overlap reaches, and once it closes the question is on top."""
