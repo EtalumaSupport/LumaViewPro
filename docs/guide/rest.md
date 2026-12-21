@@ -504,7 +504,10 @@ the top of the picture, as LumaViewPro's window and its saved files have it.
   `Control-Session` under a held session. Its size, how many are read at once
   and its deadline are [Limits](#limits).
 - `GET /api/v1/previews/<name>` -- a saved image downscaled to a JPEG for
-  display (`max_width` as for `/live`).
+  display (`max_width` as for `/live`), `ScopeSession.live_folder_preview`
+  on the wire: a stack of several planes is shown as its first, and a name
+  that names nothing is refused as the member refuses it
+  (`'path_not_found'`, `422`).
 - `POST /api/v1/still` -- a still at the camera's own depth, saved nowhere
   (`ScopeSession.capture_still`): the body is the still's record as JSON,
   `X-Record-Length` bytes, then its pixels, row by row, little-endian, shaped

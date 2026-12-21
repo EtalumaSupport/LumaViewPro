@@ -769,20 +769,16 @@ def _add_preview_route(app: fastapi.FastAPI, session: ScopeSession) -> None:
 
         Display only, as the live view is: 8-bit gray, lossy, no metadata. It
         is rendered from the file's own depth and white, so a summed still
-        is as bright as it is shown; the data is the file (``/files``).
+        is as bright as it is shown, and a stack of several planes as its
+        first; the data is the file (``/files``).
         """
         max_width = _max_width(request)
         try:
-            path = await asyncio.to_thread(session.live_folder_path, name)
-        except Exception as e:
-            return problems.answered_by_member(e, request.state.request_id).response()
-        if not await asyncio.to_thread(path.is_file):
-            raise problems.not_found(f'No file {name} is in the live folder.')
-        try:
-            jpeg = await asyncio.to_thread(_preview_of, path, max_width)
+            pixels = await asyncio.to_thread(session.live_folder_preview, name, max_width)
         except Exception as e:
             # A file that is no image is refused as a Python reader of it is.
             return problems.answered_by_member(e, request.state.request_id).response()
+        jpeg = await asyncio.to_thread(image_utils.encode_image, pixels, 'jpeg')
         return fastapi.Response(jpeg, media_type='image/jpeg')
 
     app.add_api_route(
@@ -795,11 +791,6 @@ def _add_preview_route(app: fastapi.FastAPI, session: ScopeSession) -> None:
         openapi_extra=_MAX_WIDTH,
         **_not_json('image/jpeg', 'The image, downscaled.', {'type': 'string', 'format': 'binary'}),
     )
-
-
-def _preview_of(path: pathlib.Path, max_width: int | None) -> bytes:
-    image, significant_bits, white_bits = image_utils.load_pixels(path)
-    return image_utils.preview_jpeg(image, significant_bits, max_width, white_bits=white_bits)
 
 
 def _add_event_route(

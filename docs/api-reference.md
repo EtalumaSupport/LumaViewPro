@@ -480,6 +480,7 @@ Session things are its members; hardware is `scope`
 | [`light_shown_channel`](#ScopeSession.light_shown_channel) | Light the shown channel's LED at its stored current, or darken it, then put its stored camera settings on the camera. |
 | [`live_folder_listing`](#ScopeSession.live_folder_listing) | What the folder `name` under the live folder holds, one level, sorted by name. |
 | [`live_folder_path`](#ScopeSession.live_folder_path) | The absolute path that `name`, a name under the live folder, names. |
+| [`live_folder_preview`](#ScopeSession.live_folder_preview) | The saved image `name` under the live folder as it is shown: 2-D 8-bit gray, for display only. |
 | [`live_work`](#ScopeSession.live_work) | Everything the session is still doing, each piece from its owner. |
 | [`load_plugins`](#ScopeSession.load_plugins) | Load the installed plugins and the built-ins into this session. |
 | [`load_protocol`](#ScopeSession.load_protocol) | Load the protocol at `file_path` and put the scope on its plate. |
@@ -2185,6 +2186,44 @@ or a stale setting.
 **Outcomes**
 
 - [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder), [`inside_installation`](#reason-inside_installation)
+
+<a id="ScopeSession.live_folder_preview"></a>
+### `ScopeSession.live_folder_preview`
+
+```python
+def live_folder_preview(self, name: str, max_width: int | None = None) -> ndarray
+```
+
+Marks: in-process; reads (changes nothing).
+
+The saved image `name` under the live folder as it is shown: 2-D 8-bit gray, for display only.
+
+A display, never the data: the image shrunk to `max_width`, then
+scaled from the file's own depth and white to 0-255, so a summed
+still is as bright as it was shown; a color image is shown as the
+mean of its channels, and a stack of several planes as its first.
+It is made without holding the whole image, so a stitched mosaic of
+any size previews in about the memory of the preview. On the wire
+it is `GET /api/v1/previews/<name>`, as a JPEG.
+
+**Args**
+
+- `name`: The image's name under the live folder, as `live_folder_path` takes it: a TIFF, PNG or JPEG.
+- `max_width`: The widest the result may be, in pixels; never wider than the image. None, the default, is half the image's width.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'out_of_range'`, a `max_width` below 1.
+- `PathRefusedError`: `'outside_live_folder'`, `'inside_installation'` and `'capture_location_unusable'`, as `live_folder_path` raises them; `'path_not_found'`, `name` names nothing; `'not_a_file'`, `name` is a folder.
+- `InputFramesUnusableError`: `'image_unreadable'`, the file will not decode as an image, or states a depth or white no frame has.
+- `FrameDepthError`: a pixel value above the depth the file states.
+
+**Outcomes**
+
+- [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder), [`inside_installation`](#reason-inside_installation), [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range)
+- [`InputFramesUnusableError`](#InputFramesUnusableError): [`image_unreadable`](#reason-image_unreadable)
+- [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 
 <a id="ScopeSession.live_work"></a>
 ### `ScopeSession.live_work`

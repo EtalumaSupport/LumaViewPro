@@ -279,17 +279,24 @@ def decimate_for_preview(
     is_color = image.ndim == 3 and image.shape[2] in (3, 4)
     if not (is_luma or is_color):
         return image
+    h, w = image.shape[:2]
+    fitted = _contain_fit((w, h), target_wh)
+    if fitted is None:
+        return image
+    interpolation = cv2.INTER_NEAREST if categorical else cv2.INTER_LINEAR
+    return cv2.resize(image, fitted, interpolation=interpolation)
+
+
+def _contain_fit(size_wh: tuple[int, int], target_wh: tuple[int, int]) -> tuple[int, int] | None:
+    """The ``(width, height)`` an image of *size_wh* shrinks to inside *target_wh*, aspect kept; None for no shrink."""
     tw, th = target_wh
     if tw < 1 or th < 1:
-        return image
-    h, w = image.shape[:2]
+        return None
+    w, h = size_wh
     factor = min(tw / w, th / h)
     if factor >= 1.0:
-        return image  # frame already <= widget on the limiting axis; never upscale
-    interpolation = cv2.INTER_NEAREST if categorical else cv2.INTER_LINEAR
-    new_w = max(1, round(w * factor))
-    new_h = max(1, round(h * factor))
-    return cv2.resize(image, (new_w, new_h), interpolation=interpolation)
+        return None  # frame already <= widget on the limiting axis; never upscale
+    return max(1, round(w * factor)), max(1, round(h * factor))
 
 
 def scaled_preview_target(base_wh: tuple[int, int] | None, scale: float) -> tuple[int, int] | None:
@@ -418,23 +425,33 @@ def _collapse_legacy_false_color(img: np.ndarray, path: pathlib.Path) -> np.ndar
     logic, instead of opening the file a second time. See
     read_tiff_with_legacy_collapse for the detection rule and rationale.
     """
-    global _legacy_collapse_warned
     if img.ndim == 3 and img.shape[2] == 3:
-        nonzero_channels = [i for i in range(3) if img[..., i].any()]
-        # Considered tightening this to a known-LUT match or a metadata
-        # marker so a genuine single-color composite is never collapsed;
-        # rejected because every 3-channel input that reaches this reader is
-        # a false-color replica (a legacy mono->RGB save, or a
-        # false-color-mode save) -- real composites carry signal in
-        # multiple channels -- and the one-shot log line flags any collapse.
-        # Revisit if a true single-channel RGB output ever feeds VideoBuilder
-        # or CompositeGeneration.
-        if len(nonzero_channels) == 1:
-            if not _legacy_collapse_warned:
-                logger.info(f'Legacy false-color TIFF detected at {path}; loaded as mono')
-                _legacy_collapse_warned = True
-            return img[..., nonzero_channels[0]].copy()
+        kept = _legacy_false_color_channel([bool(img[..., i].any()) for i in range(3)], path)
+        if kept is not None:
+            return img[..., kept].copy()
     return img
+
+
+def _legacy_false_color_channel(populated: list[bool], path: pathlib.Path) -> int | None:
+    """The one channel a 3-channel file is collapsed to, given which of its channels hold any signal; None to keep all three.
+
+    Judged over the whole image, by a whole read or a read in bands alike.
+    """
+    global _legacy_collapse_warned
+    # Considered tightening this to a known-LUT match or a metadata
+    # marker so a genuine single-color composite is never collapsed;
+    # rejected because every 3-channel input that reaches this reader is
+    # a false-color replica (a legacy mono->RGB save, or a
+    # false-color-mode save) -- real composites carry signal in
+    # multiple channels -- and the one-shot log line flags any collapse.
+    # Revisit if a true single-channel RGB output ever feeds VideoBuilder
+    # or CompositeGeneration.
+    if sum(populated) != 1:
+        return None
+    if not _legacy_collapse_warned:
+        logger.info(f'Legacy false-color TIFF detected at {path}; loaded as mono')
+        _legacy_collapse_warned = True
+    return populated.index(True)
 
 
 # The depths, in bits, a frame has: every frame LVP takes, sums or saves fits a
@@ -2353,11 +2370,185 @@ def preview_pixels(
         if peak >= 1 << int(significant_bits):
             raise FrameDepthError(peak, significant_bits)
     height, width = image.shape[:2]
-    target = max(1, width // 2) if max_width is None else max_width
-    image = decimate_for_preview(image, (target, max(1, round(height * target / width))))
+    image = decimate_for_preview(image, _preview_box(width, height, max_width))
     if image.ndim == 3:
         image = image.mean(axis=2).astype(image.dtype)
     return convert_to_8bit(image, significant_bits, white_bits=white_bits)
+
+
+def _preview_box(width: int, height: int, max_width: int | None) -> tuple[int, int]:
+    """The ``(width, height)`` a preview of an image this size fits in: *max_width* wide, or half the image's width."""
+    target = max(1, width // 2) if max_width is None else max_width
+    return target, max(1, round(height * target / width))
+
+
+# The compressed bytes a file's preview reads at a time, where tifffile's own
+# default reads hundreds of MB. Its strips are decoded one at a time, on one
+# worker: tifffile's pool decodes every strip of a read at once, and a dark
+# mosaic's 1 MB compressed is nearly the whole image decoded.
+_PREVIEW_READ_BYTES = 1 << 20
+
+
+def file_preview_pixels(path: pathlib.Path, max_width: int | None) -> np.ndarray:
+    """A saved image file as it is shown, for display only: 2-D 8-bit gray, no wider than *max_width*.
+
+    The pixels of ``preview_pixels`` for the file's first plane (a stack
+    of several is previewed as its first), made without holding the whole
+    image: a TIFF is read a band of rows at a time, each output pixel
+    blended in floating point from the source pixels a bilinear shrink
+    takes, so a mosaic of any size costs about the preview and a band.
+    A PNG or JPEG, which has no bands, is read whole into the same shrink.
+    A 3-channel TIFF with one populated channel is that channel, as
+    ``load_pixels`` reads it.
+
+    Raises:
+        InputFramesUnusableError: ``'image_unreadable'``, as ``load_pixels``.
+        FrameDepthError: a value above the file's stated depth anywhere in
+            the plane.
+    """
+    path = pathlib.Path(path)
+    if not is_tiff(path):
+        image, significant_bits, white_bits = load_pixels(path)
+        height, width = image.shape[:2]
+        whole = image.reshape(height, width, -1)
+        shrunk, _ = _shrunk_in_bands(iter([(0, whole)]), whole.shape, significant_bits, max_width)
+        return _shown_gray(shrunk, None, image.dtype, significant_bits, white_bits)
+    with _open_saved_tiff(path) as tif:
+        significant_bits = _significant_bits_from_open(tif, path)
+        white_bits = _white_bits_from_open(tif, path, significant_bits)
+        page = tif.pages[0]
+        shape = (page.imagelength, page.imagewidth, page.samplesperpixel)
+        shrunk, populated = _shrunk_in_bands(
+            _tiff_bands(page, path), shape, significant_bits, max_width
+        )
+    kept = _legacy_false_color_channel(populated, path) if shape[2] == 3 else None
+    return _shown_gray(shrunk, kept, page.dtype, significant_bits, white_bits)
+
+
+def _tiff_bands(page: 'tf.TiffPage', path: pathlib.Path) -> Iterator[tuple[int, np.ndarray]]:
+    """A TIFF page's pixels as bands of whole rows, top first: each band's first row and its ``(rows, width, channels)`` pixels.
+
+    A band is one strip, or one row of tiles; a file whose channels are
+    stored as separate planes completes its bands only once its last
+    channel is read, so it holds its plane, as no file LVP writes does.
+    """
+    height, width, channels = page.imagelength, page.imagewidth, page.samplesperpixel
+    separate = page.planarconfig == tf.PLANARCONFIG.SEPARATE
+    if page.is_tiled:
+        band_rows, per_band = page.tilelength, -(-width // page.tilewidth)
+    else:
+        band_rows, per_band = min(page.rowsperstrip or height, height), 1
+    if separate:
+        per_band *= channels
+    filling: dict[int, list] = {}
+    next_row = 0
+    try:
+        segments = page.segments(maxworkers=1, buffersize=_PREVIEW_READ_BYTES, fillvalue=0)
+        for segment, (channel, _, top, left, _), _ in segments:
+            rows = min(band_rows, height - top)
+            band = filling.setdefault(top, [np.empty((rows, width, channels), page.dtype), 0])
+            # A tile past the image's edge is decoded whole; its padding is not the image.
+            cols = min(segment.shape[2], width - left)
+            into = slice(channel, channel + 1) if separate else slice(None)
+            band[0][:, left : left + cols, into] = segment[0, :rows, :cols, :]
+            band[1] += 1
+            while next_row in filling and filling[next_row][1] == per_band:
+                pixels = filling.pop(next_row)[0]
+                yield next_row, pixels
+                next_row += len(pixels)
+    except (RuntimeError, ValueError) as ex:
+        # Pixel data cut short, as load_pixels reads it.
+        raise _unreadable(path, str(ex)) from ex
+
+
+def _linear_taps(size: int, new_size: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Where each of *new_size* output samples reads a line of *size*: its two source indices and the second's weight.
+
+    The samples of ``cv2.INTER_LINEAR``: centers aligned, an edge sample
+    taking its edge pixel whole.
+    """
+    center = (np.arange(new_size) + 0.5) * (size / new_size) - 0.5
+    low = np.floor(center).astype(np.intp)
+    weight = center - low
+    before = low < 0
+    low[before], weight[before] = 0, 0.0
+    past = low >= size - 1
+    low[past], weight[past] = size - 1, 0.0
+    return low, np.minimum(low + 1, size - 1), weight
+
+
+def _shrunk_in_bands(
+    bands: Iterator[tuple[int, np.ndarray]],
+    shape: tuple[int, int, int],
+    significant_bits: int,
+    max_width: int | None,
+) -> tuple[np.ndarray, list[bool]]:
+    """An image given as bands of rows, shrunk bilinearly to its preview size: the ``(height, width, channels)`` floats, and which channels hold any signal.
+
+    Each band is let go once its rows are used, keeping one row for the
+    next band's first output. Every band is judged for depth, so a value
+    above *significant_bits* anywhere raises ``FrameDepthError``, as
+    ``preview_pixels`` judges the whole image.
+    """
+    height, width, channels = shape
+    new_width, new_height = _contain_fit(
+        (width, height), _preview_box(width, height, max_width)
+    ) or (width, height)
+    row_low, row_high, row_weight = _linear_taps(height, new_height)
+    col_low, col_high, col_weight = _linear_taps(width, new_width)
+    shrunk = np.empty((new_height, new_width, channels))
+    populated = np.zeros(channels, bool)
+    done = 0
+    previous_row = None
+    for top, band in bands:
+        if band.dtype != np.uint8:
+            peak = int(band.max())
+            if peak >= 1 << int(significant_bits):
+                raise FrameDepthError(peak, significant_bits)
+        populated |= band.any(axis=(0, 1))
+        # The output rows whose lower source row is in this band; their upper
+        # one is here too, or is the last band's last row.
+        end = int(np.searchsorted(row_high, top + len(band)))
+        if end > done:
+            wanted = slice(done, end)
+            upper = _source_rows(band, top, previous_row, row_low[wanted])
+            lower = _source_rows(band, top, previous_row, row_high[wanted])
+            rows = upper + (lower - upper) * row_weight[wanted, None, None]
+            left, right = rows[:, col_low], rows[:, col_high]
+            shrunk[wanted] = left + (right - left) * col_weight[None, :, None]
+            done = end
+        previous_row = band[-1]
+    return shrunk, populated.tolist()
+
+
+def _source_rows(
+    band: np.ndarray, top: int, previous_row: np.ndarray | None, rows: np.ndarray
+) -> np.ndarray:
+    """The source rows *rows* as floats, from *band* (its first row *top*) or, one above it, the band before's last row."""
+    lines = band[np.maximum(rows - top, 0)].astype(np.float64)
+    if previous_row is not None:
+        lines[rows < top] = previous_row
+    return lines
+
+
+def _shown_gray(
+    shrunk: np.ndarray,
+    kept: int | None,
+    dtype: np.dtype,
+    significant_bits: int,
+    white_bits: int | None,
+) -> np.ndarray:
+    """Shrunk float pixels as shown, as ``preview_pixels`` shows its shrunk image: back in the file's *dtype*, a color image the mean of its channels, then 8-bit."""
+    if kept is not None:
+        shrunk = shrunk[..., kept : kept + 1]
+    if np.issubdtype(dtype, np.integer):
+        shrunk = np.rint(shrunk)
+    whole = shrunk.astype(dtype)
+    if whole.shape[2] == 1:
+        gray = whole[..., 0]
+    else:
+        gray = whole.mean(axis=2).astype(whole.dtype)
+    return convert_to_8bit(gray, significant_bits, white_bits=white_bits)
 
 
 def encode_image(image: np.ndarray, fmt: str = 'png', jpeg_quality: int = 80) -> bytes:

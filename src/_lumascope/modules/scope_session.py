@@ -37,6 +37,8 @@ import typing
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 import _lumascope.modules.settings_init as settings_init
 from _lumascope.drivers.exceptions import HardwareError
 from _lumascope.drivers.simulated_camera import SimulatedStall
@@ -45,6 +47,7 @@ from _lumascope.modules import (
     common_utils,
     host_network,
     host_resources,
+    image_utils,
     ui_queue,
     live_work,
     path_utils,
@@ -151,6 +154,7 @@ from _lumascope.modules.lumascope_api.illumination import (
 from _lumascope.modules.finite_number import (
     SUM_COUNT_RANGE,
     cap_stored_value,
+    refuse_unless_count,
     refuse_unless_wait_s,
 )
 from _lumascope.modules.lumascope_api.camera import CameraAPI
@@ -6957,6 +6961,41 @@ class ScopeSession:
                 )
             )
         return tuple(entries)
+
+    @api(in_process=True, reads=True)
+    def live_folder_preview(self, name: str, max_width: int | None = None) -> np.ndarray:
+        """The saved image ``name`` under the live folder as it is shown: 2-D 8-bit gray, for display only.
+
+        A display, never the data: the image shrunk to ``max_width``, then
+        scaled from the file's own depth and white to 0-255, so a summed
+        still is as bright as it was shown; a color image is shown as the
+        mean of its channels, and a stack of several planes as its first.
+        It is made without holding the whole image, so a stitched mosaic of
+        any size previews in about the memory of the preview. On the wire
+        it is ``GET /api/v1/previews/<name>``, as a JPEG.
+
+        Args:
+            name: The image's name under the live folder, as
+                ``live_folder_path`` takes it: a TIFF, PNG or JPEG.
+            max_width: The widest the result may be, in pixels; never
+                wider than the image. None, the default, is half the
+                image's width.
+
+        Raises:
+            ArgumentRefusedError: ``'out_of_range'``, a ``max_width`` below 1.
+            PathRefusedError: ``'outside_live_folder'``,
+                ``'inside_installation'`` and ``'capture_location_unusable'``,
+                as ``live_folder_path`` raises them; ``'path_not_found'``,
+                ``name`` names nothing; ``'not_a_file'``, ``name`` is a folder.
+            InputFramesUnusableError: ``'image_unreadable'``, the file will
+                not decode as an image, or states a depth or white no frame
+                has.
+            FrameDepthError: a pixel value above the depth the file states.
+        """
+        if max_width is not None:
+            refuse_unless_count(max_width, 'max_width')
+        path = path_utils.existing_file(self.live_folder_path(name), given=name)
+        return image_utils.file_preview_pixels(path, max_width)
 
     @property
     def shown_protocol(self) -> 'Protocol':

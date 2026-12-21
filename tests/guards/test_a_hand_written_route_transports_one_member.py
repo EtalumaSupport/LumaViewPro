@@ -20,8 +20,9 @@ meets it. So:
 2. **Decides nothing.** The routes' code -- the ``_add_*`` builders in
    ``rest/app.py``, the helpers of that file they reach, and
    ``rest/live.py`` -- calls no ``_lumascope`` function outside ``rest/``
-   but the wire's own form: ``wire_encoding``, ``wall_time``,
-   ``image_utils.preview_jpeg``, the display JPEG of a frame,
+   or hands on but the wire's own form: ``wire_encoding``, ``wall_time``,
+   ``image_utils.preview_jpeg`` and ``image_utils.encode_image``, a frame's
+   and a member's display pixels as JPEG,
    ``real_numbers.whole_number_in``, a whole number read off the text a
    request carries, and ``api_surface.markdown_of``, a route's own words
    as its description publishes them. A member
@@ -71,7 +72,7 @@ _TRANSPORTS = {
     '_add_file_route.<locals>.download': ((ScopeSession, 'live_folder_path', None),),
     '_add_upload_route.<locals>.upload': ((ScopeSession, 'put_live_folder_file', None),),
     '_add_still_route.<locals>.still': ((ScopeSession, 'capture_still', None),),
-    '_add_preview_route.<locals>.preview': ((ScopeSession, 'live_folder_path', None),),
+    '_add_preview_route.<locals>.preview': ((ScopeSession, 'live_folder_preview', None),),
     '_add_live_routes.<locals>.watch': _FRAME_SUBSCRIPTION,
     '_add_live_routes.<locals>.snapshot': _FRAME_SUBSCRIPTION,
     '_add_event_route.<locals>.events': _SERVER,
@@ -88,21 +89,19 @@ _TRANSPORTS = {
 _BUILT = '_add.<locals>.'
 
 # The wire's own form, which a route may call: encoding, the wall clock,
-# a frame's display JPEG, a whole number read off a request's text, and a
+# display pixels as JPEG, a whole number read off a request's text, and a
 # route's words as Markdown.
 _WIRE_OWN_MODULES = {wire_encoding.__name__, wall_time.__name__}
 _WIRE_OWN_FUNCTIONS = {
     image_utils.preview_jpeg,
+    image_utils.encode_image,
     real_numbers.whole_number_in,
     api_surface.markdown_of,
 }
 
 # The calls the routes' code makes that decide a capability in rest/: an
-# equality list, so a fix that forgets its row fails too. GAP-14: a preview
-# of a saved image has no member yet; its pixels are read from the file here.
-_DECIDED_IN_REST = {
-    'app.py: _lumascope.modules.image_utils.load_pixels',
-}
+# equality list, so a fix that forgets its row fails too.
+_DECIDED_IN_REST: set[str] = set()
 
 
 @pytest.fixture(scope='module')
@@ -165,7 +164,7 @@ def _routes_code() -> list[tuple[str, dict[str, object], ast.AST]]:
     """The routes' code: each piece's file name, its module's names, and its tree.
 
     In ``rest/app.py``, the ``_add_*`` builders and every function of the
-    file they name, called or handed on (``asyncio.to_thread(_preview_of,
+    file they name, called or handed on (``asyncio.to_thread(_helper,
     ...)``); the built routes' ``_add`` is not one. All of ``rest/live.py``.
     """
     top = {
@@ -189,7 +188,7 @@ def _routes_code() -> list[tuple[str, dict[str, object], ast.AST]]:
 
 
 def _target(func: ast.expr, names: dict[str, object]) -> object:
-    """What a call's ``f`` or ``module.f`` names in its module; None for anything else."""
+    """What an ``f`` or ``module.f`` names in its module; None for anything else."""
     if isinstance(func, ast.Name):
         return names.get(func.id)
     if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
@@ -200,11 +199,15 @@ def _target(func: ast.expr, names: dict[str, object]) -> object:
 
 
 def _calls_outside_rest() -> tuple[set[str], set[str]]:
-    """The routes' calls to a ``_lumascope`` function outside ``rest/``: those deciding something, and the wire's own."""
+    """The ``_lumascope`` functions outside ``rest/`` the routes' code calls or hands on: those deciding something, and the wire's own.
+
+    Every name read counts, not only a call's: a function handed to
+    ``asyncio.to_thread`` runs as surely as one called.
+    """
     decided, wire_own = set(), set()
     for file, names, tree in _routes_code():
-        for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
-            target = _target(call.func, names)
+        for named in (n for n in ast.walk(tree) if isinstance(n, (ast.Name, ast.Attribute))):
+            target = _target(named, names)
             module = getattr(target, '__module__', None) or ''
             if not isinstance(target, types.FunctionType) or not module.startswith('_lumascope.'):
                 continue
@@ -240,6 +243,6 @@ def test_the_read_sees_the_wire_s_own_calls_it_passes():
     _, wire_own = _calls_outside_rest()
     assert {
         'app.py: _lumascope.modules.wire_encoding.encode',
-        'app.py: _lumascope.modules.image_utils.preview_jpeg',
+        'app.py: _lumascope.modules.image_utils.encode_image',
         'live.py: _lumascope.modules.image_utils.preview_jpeg',
     } <= wire_own

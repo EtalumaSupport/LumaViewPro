@@ -3,8 +3,10 @@
 
 ``GET /api/v1/previews/<name>?max_width=`` answers the file downscaled, as a
 JPEG for display: 8-bit grey, as the live view is, rendered from the file's
-own depth and white, so a summed still is as bright as it is shown. The name
-goes through ``ScopeSession.live_folder_path``, as a download's does.
+own depth and white, so a summed still is as bright as it is shown. The
+route carries ``ScopeSession.live_folder_preview``, which reads a file a band
+of rows at a time, so a stitched mosaic of any size previews without the
+server holding the whole image, and a stack previews as its first plane.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from __future__ import annotations
 import os
 import pathlib
 import sys
+import tracemalloc
 
 import cv2
 import numpy as np
@@ -101,7 +104,7 @@ def test_a_name_that_is_no_file_or_no_image_is_refused(summed):
     unreadable = client.get('/api/v1/previews/notes.txt')
     outside = client.get('/api/v1/previews/..%2Fescape.tiff')
 
-    assert missing.status_code == 404
+    assert missing.json()['reason'] == 'path_not_found', missing.json()
     assert unreadable.json()['reason'] == 'image_unreadable', unreadable.json()
     assert outside.json()['reason'] == 'outside_live_folder', outside.json()
 
@@ -154,3 +157,40 @@ def test_a_file_the_system_will_not_open_is_refused_as_unreadable_and_the_server
     assert refused.status_code == 422, refused.text
     assert refused.json()['reason'] == 'image_unreadable', refused.json()
     _jpeg(client.get(f'/api/v1/previews/{_name(session, still)}?max_width=100'))
+
+
+def test_a_mosaic_previews_without_the_server_holding_the_whole_image(tmp_path):
+    # A 6000 x 6000 16-bit mosaic, 72 MB of pixels, stored in strips as LVP stores every TIFF.
+    rows = np.linspace(0, 4000, 6000, dtype=np.uint16)
+    mosaic = np.broadcast_to(rows[:, None], (6000, 6000))
+    with _open_session(_settings(tmp_path)) as session:
+        tf.imwrite(
+            pathlib.Path(session.setting('live_folder')) / 'mosaic.tif',
+            mosaic,
+            compression='adobe_deflate',
+        )
+        with TestClient(build_app(session)) as client:
+            tracemalloc.start()
+            try:
+                shown = _jpeg(client.get('/api/v1/previews/mosaic.tif?max_width=600'))
+                peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+
+    assert shown.shape == (600, 600)
+    assert peak < mosaic.nbytes / 4, (
+        f'{peak / 2**20:.0f} MB held for a {mosaic.nbytes / 2**20:.0f} MB image'
+    )
+
+
+def test_a_stack_previews_as_its_first_plane(tmp_path):
+    # Five planes of 300 x 400: the first lit, the rest dark.
+    stack = np.zeros((5, 300, 400), np.uint16)
+    stack[0] = 60000
+    with _open_session(_settings(tmp_path)) as session:
+        tf.imwrite(pathlib.Path(session.setting('live_folder')) / 'stack.ome.tif', stack, ome=True)
+        with TestClient(build_app(session)) as client:
+            shown = _jpeg(client.get('/api/v1/previews/stack.ome.tif?max_width=200'))
+
+    assert shown.shape == (150, 200)
+    assert shown.min() > 200, 'the first plane, lit, is shown'
