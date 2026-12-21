@@ -26,6 +26,11 @@ the well it was taken over (`labware.well_label`,
 [Saved files](captures-and-files.md#saved-files)). A `new_protocol` step is
 named for its well (`A1_BF`).
 
+A scope with no XY stage is on the plate `Center Plate` and runs its steps at
+one place: leave out `move_to_well`. A scope with no Z motor runs no
+autofocus and no z-stack: a protocol asking for either is refused
+`'positions_unreachable'`.
+
 ```python
 session.set_channel_settings('BF', acquire='image', illumination_ma=5)   # BF is captured by every step
 
@@ -191,9 +196,17 @@ print(outcome.captures)                     # asked, captured, failed, saturated
 print(started.files.result(timeout=60))     # the run's images: written, or how many were not
 ```
 
+Over REST: `POST /api/v1/create_empty_protocol` answers the protocol's
+`handle`; `POST /api/v1/add_step` and `POST
+/api/v1/protocol_runner/start_single_scan` take it as `{"protocol": "<id>"}`,
+and the start answers its job ([`scan.sh`](../api_examples/scan.sh)).
+
 A run that cannot start is refused before it takes the scope, mostly
 `ProtocolRunRefusedError`, its `reason` naming why (`'position_unknown'`,
-`'zstack_not_configured'`, `'scope_held'`, ...). Each start's
+`'zstack_not_configured'`, `'scope_held'`, ...), or, on a new install,
+`ObjectiveUnknownError` (`'objective_not_confirmed'`) until the objective
+question is answered ([The plate, the objective and the
+model](concepts.md#the-plate-the-objective-and-the-model)). Each start's
 `Raises:` lists the rest. Once started, a run
 always ends with a `RunOutcome` -- it does not raise -- whose `status` is one of
 `completed`, `incomplete`, `aborted`, `failed` or `failed_at_start`, with a
@@ -244,18 +257,22 @@ is below; a step's name is as [Protocols](#protocols) says). It holds the protoc
 capture after a short header naming that protocol file. A build from the
 folder adds `protocol_post_record.tsv`, its record of each output it made and
 how, which the next build reads; a client reads what was built from the
-build's answer or the folder's listing.
+build's answer or the listing of the folder each build writes into under
+the run's (`ZProject/`, `Stitched/`, ...).
 
 The record's columns are `Filename`, `Step Name`, `Step Index`, `Scan Count`,
 `Timestamp`, `Frame Count` and `Duration (s)`. `Step Name` is the step's own
-name, the protocol file's `Name` column, never its file's. `Step Index` is the
+name, the protocol file's `Name` column, never its file's: its label or
+well and channel, with its tile and slice. `Step Index` is the
 step's row and `Scan Count` the scan, each from 0. `Timestamp` carries its UTC
 offset. `Frame Count` is 1 for a still, the frames written for a video step,
 and 0 for a capture that left no file. `Duration (s)` is a video step's. A
 capture taken with saving off is named `unsaved`.
 
 An image's name is built from its step, in this order:
-`[<file name prefix>_]<step name>[_T<tile>][_<objective>][_Slot<slot>][_Z<slice>]_<scan>[_video]`.
+`[<file name prefix>_]<label or well>_<channel>[_T<tile>][_<objective>][_Slot<slot>][_Z<slice>]_<scan>[_video]`.
+The step's `Name` is this without the prefix, the objective, the slot and the
+scan.
 A tiled step's image carries its tile, `T<row><column>`: rows lettered from A,
 columns numbered from 1 (`custom0000_BF_TA1_0000.tiff`); the tile is a place
 in the step's grid, not a well. On a scope with a turret it carries the
@@ -272,7 +289,7 @@ record's `Filename` column, as [`scan.sh`](../api_examples/scan.sh) does.
 
 ### Where a run stands
 
-Where a run stands is its operation's `progress`, a
+Where a run stands is its operation's `progress()`, a
 [`RunProgress`](../api-reference.md#RunProgress) -- `is_live`, `step_index`,
 `scans_remaining`, `run_dir` and the rest. Over REST it is the run's job's
 `progress`, as a poll of the job reads it. Its `period_s` is how often the run
@@ -282,8 +299,8 @@ says. The scan events' `period_s` is the same answer.
 `is_scanning` is whether a scan is running. `next_scan_at` is when the run's
 schedule starts its next scan: local time with its offset, to the whole second
 (ISO 8601 over REST). It is None while the last scan runs, or once the run has
-ended or is ending. Once the run has ended, `step_index`, `num_steps` and
-`scans_remaining` are None. Scans are a period apart start to start, the first anchored
+ended or is ending. Once the run has ended, `step_index`, `num_steps`,
+`scans_remaining` and `period_s` are None. Scans are a period apart start to start, the first anchored
 at its first capture. A `next_scan_at` in the past means at once, after a scan
 that ran past its period.
 `files_left` is how many of the run's writes -- its images and the rows of its
@@ -303,10 +320,14 @@ Each step of the answer's `built` names the files it made, in its result's
 `artifact_paths`. Each build takes only what the one before it in the call carried forward, so
 `zproject` and `stitch` together stitch the projections. The
 [`z_stack_saved.py`](../api_examples/z_stack_saved.py) example ends with a build: its
-stack's maximum projection. The same call made
+stack's maximum projection. Each argument is a record, `ZProject`, `Stitch`
+or `Video`, or `composite=True`. Over REST it is `POST
+/api/v1/post_processing/start_build` with `{"folder": "<run's folder>",
+"zproject": {"method": "max"}}`, answered its job. The same call made
 again rebuilds nothing already made, and resumes where it stopped. Its
 `artifact_paths` name only what that call made, so a call that made nothing
-answers none: what an earlier call built is in the folder's listing. A build does
+answers none: what an earlier call built is in the listing of its own
+folder under the run's (`ZProject/`, `Stitched/`, ...). A build does
 not start while a run, a recording, a home or a diagnostic holds the scope
 (`'scope_held'`, naming the holder), or while a run's files are being
 written (`'files_writing'`; `'files_writing_stalled'` with the writer's recovery, as a run's
