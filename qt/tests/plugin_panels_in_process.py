@@ -7,9 +7,10 @@ run state is asked in a box on the main window and answered by its id, and
 the strip draws ``panel_state``. Each check runs over a simulated session
 with one plugin loaded through the session's own discovery, its panel
 drawn by ``qt.plugin_panels.PluginPanels`` as a section of the window's
-left accordion (``qt.main_window.LeftSections``) on a main window of its
-own, after a built-in section; a run is the test's ``_Runs``, which waits
-on its own events. A ``Facts``
+left accordion (``qt.main_window.LeftSections``) in the window's left side
+panel (``qt.main_window.SidePanel``, its width, face and button sheet) on a
+main window of its own, after a built-in section; a run is the test's
+``_Runs``, which waits on its own events. A ``Facts``
 read that raises is reported on purpose, so the session's errors are not
 judged here (``faults_injected``); that check reads the plugin's health.
 
@@ -28,6 +29,8 @@ import types  # noqa: E402
 from unittest.mock import patch  # noqa: E402
 
 import pytest  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QCheckBox,
     QComboBox,
@@ -35,9 +38,12 @@ from PySide6.QtWidgets import (  # noqa: E402
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QTabWidget,
+    QGroupBox,
+    QToolBox,
     QToolButton,
     QWidget,
 )
@@ -93,6 +99,11 @@ class _Facts:
         return [f'objective {session.scope.runtime_state.optics_status.objective}']
 
 
+# Wider than the side panel on one line: the check's words must wrap.
+_LONG_CHECK_LABEL = 'Subtract a dark frame from every frame of the run before it is saved'
+# Wider than the side panel beside its box: a field's label must wrap too.
+_LONG_FIELD_LABEL = 'Gap between the short and the long exposure (ms)'
+
 _RUNS = _Runs()
 _MAIN_FACTS = _Facts()
 _OTHER_FACTS = _Facts()
@@ -120,9 +131,9 @@ def _panel():
                     Choice('mode', 'Mode', ('fast', 'slow'), 'slow'),
                     NumberField('count', 'Count', integer=True, hint='frames'),
                     TextField('note', 'Note', hint='a note'),
-                    Check('dark', 'Dark'),
+                    Check('dark', _LONG_CHECK_LABEL),
                     Facts(_MAIN_FACTS),
-                    Folded('More', (NumberField('gap', 'Gap'),)),
+                    Folded('More', (NumberField('gap', _LONG_FIELD_LABEL),)),
                     RunButton('go', 'Go', _RUNS),
                 ),
             ),
@@ -166,18 +177,23 @@ def started():
 
 @contextlib.contextmanager
 def _drawn(app, session):
-    """The panels drawn as sections of a left accordion, after a built-in section, on a main window that holds boxes; released after."""
-    from qt.main_window import LeftSections
-    from qt.panels import Section
+    """The panels drawn as sections of the left side panel's accordion, after a built-in section, on a main window at its minimum width that holds boxes; released after."""
+    from qt.main_window import LeftSections, SidePanel
+    from qt.panels import Place, Section
     from qt.panels.motion_stage_map import StageMap
     from qt.plugin_panels import PluginPanels
 
     window = QMainWindow()
-    window.resize(1200, 800)
+    window.resize(1024, 768)
     box_window(window)
     panels = PluginPanels(session, window)
     built_in = Section('Built In', 'built_in', QWidget())
-    window.setCentralWidget(LeftSections([built_in, *panels.sections], StageMap(session)))
+    canvas = QWidget()
+    window.setCentralWidget(canvas)
+    sections = LeftSections([built_in, *panels.sections], StageMap(session))
+    side = SidePanel(Place.LEFT, sections, 'LEFT_PANEL', canvas)
+    side.place(canvas.width(), canvas.height())
+    side.show()
     app.processEvents()
     try:
         yield window, panels
@@ -205,7 +221,18 @@ def _drawn_panel(panels):
 
 
 def _sections(window):
-    return window.centralWidget()
+    from qt.main_window import LeftSections
+
+    return window.findChild(LeftSections)
+
+
+def _tabs(panel) -> list[QGroupBox]:
+    """The panel's tabs, each a framed box, in their order."""
+    return panel.findChildren(QGroupBox)
+
+
+def _main(panel) -> QGroupBox:
+    return _tabs(panel)[0]
 
 
 def _button(widget, text: str) -> QPushButton:
@@ -247,9 +274,9 @@ def test_the_panel_is_a_left_section_after_the_built_in_ones_its_run_strip_in_vi
 def test_every_button_and_box_is_its_own_size_not_the_panels_width(drawn):
     app, _session, _window, panels = drawn
     panel = _drawn_panel(panels)
-    main = panel.findChild(QTabWidget).widget(0)
+    main = _main(panel)
     # The folded field shown too, so it is laid out.
-    main.findChild(QToolButton).click()
+    _button(main, 'More').click()
     app.processEvents()
     sized = [_button(panel, 'Go'), panel._stop, main.findChild(QComboBox)]
     sized += main.findChildren(QLineEdit)
@@ -285,30 +312,76 @@ def test_a_persons_open_of_the_section_is_recorded_once_and_reads_its_facts(star
 
 def test_every_control_kind_is_drawn_from_its_description(drawn):
     _app, session, _window, panels = drawn
-    tabs = _drawn_panel(panels).findChild(QTabWidget)
-    assert [tabs.tabText(i) for i in range(tabs.count())] == ['Main', 'Other']
-    main = tabs.widget(0)
+    tabs = _tabs(_drawn_panel(panels))
+    # Every tab open, a framed box titled with the tab's title.
+    assert [tab.title() for tab in tabs] == ['Main', 'Other']
+    assert all(tab.isVisible() for tab in tabs)
+    main, other = tabs
+    assert ['objective' in label.text() for label in other.findChildren(QLabel)].count(True) == 1
     (choice,) = main.findChildren(QComboBox)
     assert [choice.itemText(i) for i in range(choice.count())] == ['fast', 'slow']
     assert choice.currentText() == 'slow'
     assert [f.placeholderText() for f in main.findChildren(QLineEdit)] == ['frames', 'a note', '']
-    assert [c.text() for c in main.findChildren(QCheckBox)] == ['Dark']
+    assert len(main.findChildren(QCheckBox)) == 1
+    labels = [label.text() for label in main.findChildren(QLabel)]
+    assert _LONG_CHECK_LABEL in labels
     objective = session.scope.runtime_state.optics_status.objective
-    assert f'objective {objective}' in [label.text() for label in main.findChildren(QLabel)]
+    assert f'objective {objective}' in labels
     assert _button(main, 'Go').isEnabled()
-    # The fold's controls are hidden until its heading is opened.
-    (heading,) = main.findChildren(QToolButton)
+
+
+def test_the_panel_is_drawn_as_the_windows_own_sections_are(drawn):
+    """No stock tab pane, accordion, fold button or progress bar: each control is drawn as the built-in panels draw theirs."""
+    from qt.commit_box import CommitBox
+
+    _app, _session, _window, panels = drawn
+    panel = _drawn_panel(panels)
+    for stock in (QTabWidget, QToolBox, QToolButton, QProgressBar):
+        assert panel.findChildren(stock) == [] and panel.strip.findChildren(stock) == [], stock
+    main = _main(panel)
+    fields = main.findChildren(QLineEdit)
+    assert fields and all(isinstance(f, CommitBox) and f.height() == 30 for f in fields)
+    choice = main.findChild(QComboBox)
+    assert choice.height() == 30
+    assert choice.sizeAdjustPolicy() == QComboBox.SizeAdjustPolicy.AdjustToContents
+    # A check is a bare box beside its own label, which wraps.
+    (check,) = main.findChildren(QCheckBox)
+    assert check.text() == ''
+    (label,) = [w for w in main.findChildren(QLabel) if w.text() == _LONG_CHECK_LABEL]
+    assert label.wordWrap()
+    for button in (_button(main, 'Go'), panel._stop):
+        assert button.height() == 30, button.text()
+
+
+def test_nothing_in_the_section_scrolls_sideways_at_the_side_panels_width(drawn):
+    app, _session, window, panels = drawn
+    panel = _drawn_panel(panels)
+    _button(_main(panel), 'More').click()
+    app.processEvents()
+    scrolls = _sections(window).findChildren(QScrollArea)
+    assert scrolls
+    sideways = [s for s in scrolls if s.isVisibleTo(window) and s.horizontalScrollBar().isVisible()]
+    assert sideways == []
+    # The section's own scroll the one in it: no tab scrolls inside the section.
+    assert [s for s in scrolls if _drawn_panel(panels).isAncestorOf(s)] == []
+
+
+def test_a_fold_starts_closed_and_its_header_opens_and_closes_it(drawn):
+    _app, _session, _window, panels = drawn
+    main = _main(_drawn_panel(panels))
+    heading = _button(main, 'More')
     gap = main.findChildren(QLineEdit)[2]
-    assert heading.text() == 'More' and not gap.isVisibleTo(main)
+    assert not gap.isVisibleTo(main)
     heading.click()
     assert gap.isVisibleTo(main)
+    heading.click()
+    assert not gap.isVisibleTo(main)
 
 
 def test_a_press_hands_the_run_its_own_tabs_typed_values_and_the_strip_follows_the_run(drawn):
     app, _session, _window, panels = drawn
     panel = _drawn_panel(panels)
-    tabs = panel.findChild(QTabWidget)
-    main = tabs.widget(0)
+    main, other = _tabs(panel)
     choice = main.findChild(QComboBox)
     count, note, gap = main.findChildren(QLineEdit)
     choice.setCurrentText('fast')
@@ -316,7 +389,7 @@ def test_a_press_hands_the_run_its_own_tabs_typed_values_and_the_strip_follows_t
     note.setText('hello')
     main.findChild(QCheckBox).setChecked(True)
     gap.setText('2.5')
-    tabs.widget(1).findChild(QCheckBox).setChecked(True)
+    other.findChild(QCheckBox).setChecked(True)
     go = _button(main, 'Go')
 
     go.click()
@@ -335,7 +408,7 @@ def test_a_press_hands_the_run_its_own_tabs_typed_values_and_the_strip_follows_t
 
 def test_a_number_box_holding_no_number_is_refused_and_the_run_is_never_called(drawn, caplog):
     app, _session, _window, panels = drawn
-    main = _drawn_panel(panels).findChild(QTabWidget).widget(0)
+    main = _main(_drawn_panel(panels))
     main.findChildren(QLineEdit)[0].setText('seven')
     go = _button(main, 'Go')
 
@@ -407,16 +480,17 @@ def test_the_run_buttons_grey_while_the_controls_are_locked_with_no_run(drawn):
 
 def test_every_widget_action_is_recorded_once(drawn, caplog):
     _app, _session, _window, panels = drawn
-    main = _drawn_panel(panels).findChild(QTabWidget).widget(0)
+    main = _main(_drawn_panel(panels))
     choice = main.findChild(QComboBox)
     count = main.findChildren(QLineEdit)[0]
     caplog.clear()
 
     choice.activated.emit(0)
-    count.setText('3')
-    count.editingFinished.emit()
+    # Typed and committed with Enter, as a person commits a box.
+    QTest.keyClicks(count, '3')
+    QTest.keyClick(count, Qt.Key.Key_Return)
     main.findChild(QCheckBox).click()
-    main.findChild(QToolButton).click()
+    _button(main, 'More').click()
 
     recorded = [
         r.getMessage()
@@ -434,7 +508,7 @@ def test_every_widget_action_is_recorded_once(drawn, caplog):
 
 def test_a_facts_block_is_read_again_on_an_optics_change_while_shown(drawn):
     app, session, _window, panels = drawn
-    main = _drawn_panel(panels).findChild(QTabWidget).widget(0)
+    main = _main(_drawn_panel(panels))
     now = session.scope.runtime_state.optics_status.objective
     other = '20x Oly' if now != '20x Oly' else '4x Oly'
     try:
@@ -458,7 +532,8 @@ def test_a_runs_progress_redraws_the_strip_and_reads_no_facts(drawn):
     reads = _MAIN_FACTS.reads
     for tick in range(1, 6):
         _RUNS.tick.release()
-        pump_until(app, lambda tick=tick: _status(panel) == f'Go: tick {tick}')
+        # The run, its percent and its phase, in words, as Protocol's footer states its progress.
+        pump_until(app, lambda tick=tick: _status(panel) == f'Go {20 * tick}%: tick {tick}')
     # A tick changes the run's state, not the scope's: no facts are read for it.
     assert _MAIN_FACTS.reads == reads
     _RUNS.release.set()
@@ -466,24 +541,24 @@ def test_a_runs_progress_redraws_the_strip_and_reads_no_facts(drawn):
 
 
 def test_a_facts_read_that_raises_is_the_plugins_failure_once_and_is_not_read_again(drawn):
-    app, session, window, panels = drawn
-    tabs = _drawn_panel(panels).findChild(QTabWidget)
+    app, session, window, _panels = drawn
     sections = _sections(window)
     _OTHER_FACTS.raises = True
     try:
-        tabs.setCurrentIndex(1)
+        # The section folded and opened again: its facts are read, and the read raises.
+        before = _OTHER_FACTS.reads
+        sections.setCurrentIndex(0)
+        sections.setCurrentIndex(1)
         app.processEvents()
         reads = _OTHER_FACTS.reads
-        tabs.setCurrentIndex(0)
-        tabs.setCurrentIndex(1)
-        # Nor at the section folded and opened again.
+        assert reads > before
+        # Nor read again at the next open.
         sections.setCurrentIndex(0)
         sections.setCurrentIndex(1)
         app.processEvents()
         assert _OTHER_FACTS.reads == reads
     finally:
         _OTHER_FACTS.raises = False
-        tabs.setCurrentIndex(0)
     health = {ns.namespace: ns for ns in session.plugins.health().namespaces}
     failures = [f for f in health['panels'].runtime_failures if f.plugin_name == _PLUGIN]
     assert [(f.hook, f.exc_type) for f in failures] == [('facts', 'RuntimeError')]

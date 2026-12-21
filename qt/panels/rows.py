@@ -1,11 +1,21 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The panels' shared row shapes: a section heading, a framed section under it, a narrow centered row, and an advisory."""
+"""The panels' shared row shapes: a section heading, a framed section under it, a fold, a narrow centered row, and an advisory."""
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QWidget
+from PySide6.QtCore import QSize
+from PySide6.QtWidgets import (
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QStyle,
+    QVBoxLayout,
+    QWidget,
+)
 
-from qt.style import KIVY_LAYOUT_PX
+from _lumascope.modules import gui_logger
+from qt.style import FOLD_HEADER_NAME, KIVY_LAYOUT_PX, TOOL_HEADERS, triangle
 
 # Kivy's section headings (Adjust Focus, Turret Selection, Acquire Z Stack): 16 sp, in its cyan.
 _HEADING_STYLE = 'color: rgb(51, 181, 229); font-size: 16px;'
@@ -45,6 +55,37 @@ def section_box(text: str) -> QGroupBox:
     box = QGroupBox(text)
     box.setStyleSheet(_SECTION_BOX_STYLE)
     return box
+
+
+def fold(title: str, body: QWidget, log_name: str) -> QWidget:
+    """``body`` under a header titled ``title``, drawn as a tool header, closed until a person opens it.
+
+    Each press on the header opens or closes the body, recorded as a toggle
+    under ``log_name``. A header that closes, where a section's tool box
+    always holds one page open.
+    """
+    header = QPushButton(title)
+    header.setObjectName(FOLD_HEADER_NAME)
+    header.setStyleSheet(TOOL_HEADERS.sheet)
+    header.setCheckable(True)
+    icon_px = header.style().pixelMetric(QStyle.PixelMetric.PM_SmallIconSize, None, header)
+    header.setIconSize(QSize(icon_px, icon_px))
+
+    def drawn(is_open: bool) -> None:
+        header.setIcon(triangle(is_open, TOOL_HEADERS, icon_px))
+        body.setVisible(is_open)
+
+    # clicked fires for a person's press only, never for setChecked.
+    header.clicked.connect(lambda is_open: gui_logger.toggle(log_name, bool(is_open)))
+    header.toggled.connect(drawn)
+    header.setIcon(triangle(False, TOOL_HEADERS, icon_px))
+    body.setVisible(False)
+    folded = QWidget()
+    column = QVBoxLayout(folded)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.addWidget(header)
+    column.addWidget(body)
+    return folded
 
 
 def narrow(widget: QWidget) -> QWidget:

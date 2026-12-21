@@ -21,6 +21,14 @@ A section, not a dock beside the image: a dock at the right edge crowded
 the channel and LED settings, and a floated one re-docked at any edge it
 was dragged near, moving the whole window's layout.
 
+Drawn as the built-in sections are, so nothing marks it as a plugin's:
+each tab is a framed box under the section, its title on the frame, as
+Settings' sections are, every one open, so nothing is a header inside a
+header; a number or text field is a ``CommitBox``, a choice a drop-down as
+wide as its words, a check a bare box, every label wrapping, so nothing
+scrolls sideways; a fold is ``rows.fold``; the strip states a run's
+progress in words, as Protocol's footer does.
+
 Each run button is the panel's own, not ``qt.panels.run_button.RunButton``:
 that routine sends a starter whose return it does not follow, so a panel
 run's end would never be reported, and its press on a live run is that
@@ -39,14 +47,10 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QLabel,
-    QLineEdit,
     QMainWindow,
     QMessageBox,
-    QProgressBar,
     QPushButton,
-    QTabWidget,
     QSizePolicy,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -68,13 +72,25 @@ from _lumascope.modules.plugins.panel import (
 )
 from _lumascope.modules.scope_session import ScopeSession
 from qt import questions
+from qt.commit_box import CommitBox
 from qt.panels import Section
+from qt.panels.rows import fold, section_box
+from qt.style import kivy_padded
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.runtime_state import OpticsChanged
 
 # What the strip says once a run has ended, by how it ended.
 _ENDED = {RunEnd.DONE: 'Done', RunEnd.STOPPED: 'Stopped', RunEnd.FAILED: 'Failed'}
+# A typed box's, a drop-down's and a button's height, as the built-in panels' are.
+_ROW_PX = 30
+
+
+def _label(text: str) -> QLabel:
+    """A control's label, wrapping: a label on one line beside its control can be wider than the panel."""
+    label = QLabel(text)
+    label.setWordWrap(True)
+    return label
 
 
 def _form(widget: QWidget) -> QFormLayout:
@@ -82,6 +98,16 @@ def _form(widget: QWidget) -> QFormLayout:
     form = QFormLayout(widget)
     form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
     return form
+
+
+def _said(state: PanelRunState) -> str:
+    """The strip's status line: the live run, its percent and its phase ("Camera tests 42%: dark frames"), else how the last run ended."""
+    if state.run_label is None:
+        return _ENDED.get(state.last_end, '')
+    words = state.run_label
+    if state.progress_pct is not None:
+        words = f'{words} {round(state.progress_pct)}%'
+    return f'{words}: {state.status}' if state.status else words
 
 
 class PluginPanels:
@@ -163,21 +189,19 @@ class _PluginPanel(QWidget):
         self._session = session
         self._window = window
         self.setObjectName(f'PLUGIN_PANEL_{plugin}')
-        # Each tab's values, read from its widgets at a press; the run buttons; each facts label by its tab.
+        # Each tab's values, read from its widgets at a press; the run buttons; each facts label.
         self._values: dict[str, Callable[[], dict[str, object]]] = {}
         self._run_buttons: list[QPushButton] = []
-        self._facts: list[tuple[int, Facts, QLabel]] = []
+        self._facts: list[tuple[Facts, QLabel]] = []
         # Set from a press until the run state's next change or the request's end.
         self._pressed = False
         self._question: tuple[int, QMessageBox] | None = None
 
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
-        self._tabs = QTabWidget()
-        for index, tab in enumerate(panel.tabs):
-            self._tabs.addTab(self._page(index, tab), tab.title)
-        self._tabs.currentChanged.connect(lambda _index: self.redraw())
-        column.addWidget(self._tabs)
+        for tab in panel.tabs:
+            column.addWidget(self._box(tab))
+        column.addStretch(1)
         self.strip = self._strip()
         self.redraw()
 
@@ -189,42 +213,32 @@ class _PluginPanel(QWidget):
 
     # ---- drawing the description ----
 
-    def _page(self, index: int, tab: Tab) -> QWidget:
-        page = QWidget()
-        form = _form(page)
+    def _box(self, tab: Tab) -> QWidget:
+        """One tab, framed: its controls one under another, each run of them a form, each fold the width of the box."""
+        page = section_box(tab.title)
+        column = QVBoxLayout(page)
         readers: dict[str, Callable[[], object]] = {}
+        form: QFormLayout | None = None
         for control in tab.controls:
             if isinstance(control, Folded):
                 inner = QWidget()
                 inner_form = _form(inner)
                 for folded in control.controls:
-                    self._add(index, tab, folded, inner_form, readers)
-                inner.setVisible(False)
-                form.addRow(self._fold(control.title, inner))
-                form.addRow(inner)
-            else:
-                self._add(index, tab, control, form, readers)
+                    self._add(tab, folded, inner_form, readers)
+                column.addWidget(fold(control.title, inner, f'{self.plugin}.{control.title}'))
+                form = None
+                continue
+            if form is None:
+                holder = QWidget()
+                form = _form(holder)
+                column.addWidget(holder)
+            self._add(tab, control, form, readers)
+        column.addStretch(1)
         self._values[tab.title] = lambda: {key: read() for key, read in readers.items()}
         return page
 
-    def _fold(self, title: str, inner: QWidget) -> QToolButton:
-        heading = QToolButton()
-        heading.setText(title)
-        heading.setCheckable(True)
-        heading.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        heading.setArrowType(Qt.ArrowType.RightArrow)
-
-        def opened(shown: bool) -> None:
-            gui_logger.toggle(f'{self.plugin}.{title}', shown)
-            heading.setArrowType(Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
-            inner.setVisible(shown)
-
-        heading.toggled.connect(opened)
-        return heading
-
     def _add(
         self,
-        index: int,
         tab: Tab,
         control: Control,
         form: QFormLayout,
@@ -234,56 +248,63 @@ class _PluginPanel(QWidget):
         if isinstance(control, Choice):
             name = f'{self.plugin}.{control.key}'
             box = QComboBox()
+            box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+            box.setFixedHeight(_ROW_PX)
             box.addItems(list(control.options))
             box.setCurrentText(control.default)
             box.activated.connect(lambda _i: gui_logger.select(name, box.currentText()))
             readers[control.key] = box.currentText
-            form.addRow(control.label, box)
+            form.addRow(_label(control.label), box)
         elif isinstance(control, (NumberField, TextField)):
             name = f'{self.plugin}.{control.key}'
-            field = QLineEdit()
+            field = CommitBox()
             field.setPlaceholderText(control.hint)
-            field.editingFinished.connect(lambda: gui_logger.text_input(name, field.text()))
+            field.setFixedHeight(_ROW_PX)
+            field.committed.connect(lambda text: gui_logger.text_input(name, text))
             readers[control.key] = field.text
-            form.addRow(control.label, field)
+            form.addRow(_label(control.label), field)
         elif isinstance(control, Check):
             name = f'{self.plugin}.{control.key}'
-            check = QCheckBox(control.label)
+            # A bare box beside its own label, which wraps, as every label here does.
+            check = QCheckBox()
             check.setChecked(control.default)
             check.clicked.connect(lambda checked: gui_logger.toggle(name, bool(checked)))
             readers[control.key] = check.isChecked
-            form.addRow(check)
+            form.addRow(_label(control.label), check)
         elif isinstance(control, Facts):
             lines = QLabel()
             lines.setTextFormat(Qt.TextFormat.PlainText)
             lines.setWordWrap(True)
-            self._facts.append((index, control, lines))
+            self._facts.append((control, lines))
             form.addRow(lines)
         elif isinstance(control, RunButton):
             button = QPushButton(control.label)
             button.clicked.connect(lambda _checked=False: self._press(tab, control))
             self._run_buttons.append(button)
             button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            button.setFixedHeight(_ROW_PX)
             form.addRow(button)
             form.setAlignment(button, Qt.AlignmentFlag.AlignHCenter)
 
     def _strip(self) -> QWidget:
         strip = QWidget()
-        column = QVBoxLayout(strip)
-        self._progress = QProgressBar()
-        self._progress.setRange(0, 100)
+        column = kivy_padded(QVBoxLayout(strip))
+        # The run, its percent and its phase in words, as Protocol's footer states its progress.
         self._status = QLabel()
         self._status.setTextFormat(Qt.TextFormat.PlainText)
+        self._status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._status.setWordWrap(True)
         self._stop = QPushButton('Stop')
+        self._stop.setFixedHeight(_ROW_PX)
         self._stop.clicked.connect(self._press_stop)
         self._result = QLabel()
         self._result.setTextFormat(Qt.TextFormat.PlainText)
         self._result.setWordWrap(True)
         self._result.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        for widget in (self._progress, self._status, self._result):
-            column.addWidget(widget)
+        column.addWidget(self._status)
         # As wide as its words and centred, as every button of the panel is.
-        column.insertWidget(2, self._stop, 0, Qt.AlignmentFlag.AlignHCenter)
+        column.addWidget(self._stop, 0, Qt.AlignmentFlag.AlignHCenter)
+        column.addWidget(self._result)
         return strip
 
     # ---- requests ----
@@ -340,7 +361,7 @@ class _PluginPanel(QWidget):
         self._draw_strip()
 
     def redraw(self) -> None:
-        """Draw the run strip and the shown tab's facts: at its drawing, a tab shown, a status edge or an optics change."""
+        """Draw the run strip and the facts: at its drawing, the section shown, a status edge or an optics change."""
         self._draw_strip()
         self._draw_facts()
 
@@ -351,12 +372,7 @@ class _PluginPanel(QWidget):
         for button in self._run_buttons:
             button.setEnabled(not (live or locked or self._pressed))
         self._stop.setEnabled(live)
-        self._progress.setValue(round(state.progress_pct or 0) if live else 0)
-        if live:
-            words = state.run_label if not state.status else f'{state.run_label}: {state.status}'
-        else:
-            words = _ENDED.get(state.last_end, '')
-        self._status.setText(words)
+        self._status.setText(_said(state))
         result = state.last_result
         self._result.setText(
             '' if result is None else '\n'.join((result.summary, *map(str, result.files)))
@@ -390,12 +406,9 @@ class _PluginPanel(QWidget):
         box.done(QMessageBox.StandardButton.Cancel)
 
     def _draw_facts(self) -> None:
-        shown = self._tabs.currentIndex()
         registry = self._session.plugins
         for entry in list(self._facts):
-            index, facts, label = entry
-            if index != shown:
-                continue
+            facts, label = entry
             read: list[str] = []
             if not registry.call_plugin(
                 self.plugin,
