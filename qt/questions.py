@@ -33,7 +33,7 @@ _NO_BUTTON = 'dismissed_without_button'
 _BOX_WINDOW_TITLE = 'LumaViewPro'
 
 # The box's heading and body, by the object names Qt gives them.
-_TEXT_LABELS = 'QLabel#qt_msgbox_label, QLabel#qt_msgbox_informativelabel'
+_TEXT_LABELS = ('qt_msgbox_label', 'qt_msgbox_informativelabel')
 
 # The heading a title, bigger and bold over its words, which are not bold.
 _TEXT_SHEET = (
@@ -62,6 +62,9 @@ def headed(box: QMessageBox, title: str, body: str) -> QMessageBox:
     words = box.findChild(QLabel, 'qt_msgbox_informativelabel')
     if words is not None:
         words.setTextFormat(Qt.TextFormat.PlainText)
+    # Styled once, here: a box restyled as it shows hides and re-shows its
+    # buttons, and the keyboard leaves the box with them.
+    box.setStyleSheet(_TEXT_SHEET)
     box.installEventFilter(_SizedAtShow(box))
     return box
 
@@ -116,7 +119,11 @@ def _size(box: QMessageBox) -> None:
 
 
 def _text_width(box: QMessageBox, width: int) -> None:
-    box.setStyleSheet(f'{_TEXT_SHEET} {_TEXT_LABELS} {{ min-width: {width}px; }}')
+    # A minimum width, not a style: it leaves the box's buttons as they are.
+    for name in _TEXT_LABELS:
+        label = box.findChild(QLabel, name)
+        if label is not None:
+            label.setMinimumWidth(width)
 
 
 def _box(

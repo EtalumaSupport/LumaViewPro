@@ -16,7 +16,7 @@ import pytest
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger
 from qt import modality, questions
@@ -115,6 +115,57 @@ def test_a_confirmation_holds_the_window_and_records_its_answer_in_kivys_words(m
     _pump_until(app, lambda: len(answers) == 2)
     assert answers == ['confirm', 'cancel']
     assert records[1:] == [('Unsaved Changes', 'CANCEL:Cancel'), ('closed', 'Unsaved Changes')]
+
+
+def test_return_answers_the_box_on_top_with_the_keyboard_in_a_field_behind_it():
+    """A question, a notice that holds the window and a question over a question each take the keyboard as they open.
+
+    Asked while a field behind holds the keyboard, as a panel's does, the box
+    on top has a button with the keyboard, and Return answers it.
+    """
+    app = QApplication.instance()
+    shown = QWidget()
+    shown.resize(1200, 800)
+    field = QLineEdit(shown)
+    modality.box_layer(shown)
+    shown.show()
+    answered: list[str] = []
+
+    def lone_question() -> QMessageBox:
+        return questions.ask(shown, 'Q', 'a question', 'Yes', 'No', lambda: answered.append('Q'))
+
+    def notice() -> QMessageBox:
+        # Made as the window makes a notice that interrupts (``qt.notifications``).
+        box = questions.headed(QMessageBox(shown), 'N', 'a notice')
+        modality.hold(box, stays_on_top=True)
+        box.setStandardButtons(QMessageBox.StandardButton.Ok)
+        box.accepted.connect(lambda: answered.append('N'))
+        box.show()
+        return box
+
+    def question_over_a_question() -> QMessageBox:
+        questions.ask(shown, 'Under', 'beneath', 'Yes', 'No', lambda: answered.append('Under'))
+        app.processEvents()
+        return questions.ask(shown, 'Over', 'on top', 'Yes', 'No', lambda: answered.append('Over'))
+
+    unanswered = []
+    for opened, answer in ((lone_question, 'Q'), (notice, 'N'), (question_over_a_question, 'Over')):
+        field.setFocus()
+        app.processEvents()
+        box = opened()
+        app.processEvents()
+        focused = QApplication.focusWidget()
+        QTest.keyClick(focused, Qt.Key.Key_Return)
+        app.processEvents()
+        if answer not in answered:
+            unanswered.append((answer, type(focused).__name__))
+        box.close()
+        for held in [b for b in shown.findChildren(QMessageBox) if b.isVisible()]:
+            held.close()
+        app.processEvents()
+    assert unanswered == []
+    shown.close()
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def test_a_box_shows_its_heading_and_words_as_written_never_as_markup(window):
