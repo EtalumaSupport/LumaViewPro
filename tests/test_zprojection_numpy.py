@@ -103,3 +103,104 @@ def test_output_dtype_matches_input(dtype):
 
 def test_empty_input_returns_none():
     assert zproject([], ZProjectMethod.MAX) is None
+
+
+def _stacked_reference(images_data, method):
+    """The projection as LVP 4.0.0 computed it, over one stacked copy of the slices.
+
+    Kept as the reference the held-slice reduction must equal byte for byte.
+    """
+    stack = np.stack(images_data, axis=0)
+    out_dtype = (
+        np.uint16 if method == ZProjectMethod.SUM and stack.dtype == np.uint8 else stack.dtype
+    )
+    if method == ZProjectMethod.MIN:
+        result = stack.min(axis=0)
+    elif method == ZProjectMethod.MAX:
+        result = stack.max(axis=0)
+    elif method == ZProjectMethod.AVERAGE:
+        result = stack.mean(axis=0, dtype=np.float64).round()
+    elif method == ZProjectMethod.MEDIAN:
+        result = np.median(stack, axis=0).round()
+    elif method == ZProjectMethod.SUM:
+        result = np.clip(stack.sum(axis=0, dtype=np.uint64), 0, np.iinfo(out_dtype).max)
+    else:
+        result = stack.std(axis=0, dtype=np.float64).round()
+    return result.astype(out_dtype)
+
+
+def _stacks():
+    """Stacks named for what they hold: random 8-, 12- and 16-bit, the extremes, half-count ties, colour planes."""
+    rng = np.random.default_rng(20261220)
+    stacks = {}
+    for name, dtype, top in (
+        ('8-bit', np.uint8, 255),
+        ('12-bit', np.uint16, 4095),
+        ('16-bit', np.uint16, 65535),
+    ):
+        for count in (1, 2, 5, 33):
+            stacks[f'{name} random, {count} slices'] = [
+                rng.integers(0, top + 1, (23, 31)).astype(dtype) for _ in range(count)
+            ]
+        stacks[f'{name} at its ceiling'] = [np.full((9, 7), top, dtype) for _ in range(17)]
+        stacks[f'{name} at 0 and its ceiling'] = [
+            rng.choice([0, top], (9, 7)).astype(dtype) for _ in range(16)
+        ]
+        stacks[f'{name} within a count of the middle'] = [
+            rng.integers(top // 2 - 1, top // 2 + 2, (9, 7)).astype(dtype) for _ in range(64)
+        ]
+        colour = [rng.integers(0, top + 1, (11, 13, 3)).astype(dtype) for _ in range(6)]
+        stacks[f'{name} one colour plane'] = [image[:, :, 1] for image in colour]
+    return stacks
+
+
+def test_every_method_projects_what_the_stacked_projection_did():
+    stacks = _stacks()
+
+    def check(case):
+        name, method = case
+        expected = _stacked_reference(stacks[name], method)
+        result = zproject(stacks[name], method)
+        assert result.dtype == expected.dtype
+        assert result.tobytes() == expected.tobytes()
+
+    failed = failing_cases([(name, method) for name in stacks for method in ZProjectMethod], check)
+    assert not failed, failed
+
+
+def test_a_projection_holds_no_second_copy_of_its_slices():
+    """Beside the slices it is handed, a projection holds a running result, never a stack.
+
+    20 slices of 256x256 uint16: Std Dev holds under 4 float64 slices where a
+    float64 copy of the stack is 80 input slices; Sum and Average under 6 input
+    slices, their wide accumulator and their output; Min and Max under 3.
+    """
+    import tracemalloc
+
+    rng = np.random.default_rng(3)
+    slices = [rng.integers(0, 4096, (256, 256)).astype(np.uint16) for _ in range(20)]
+    one_slice = slices[0].nbytes
+    bounds = {
+        ZProjectMethod.STD_DEV: 4 * 4 * one_slice,
+        ZProjectMethod.SUM: 6 * one_slice,
+        ZProjectMethod.AVERAGE: 6 * one_slice,
+        ZProjectMethod.MIN: 3 * one_slice,
+        ZProjectMethod.MAX: 3 * one_slice,
+    }
+
+    def check(method):
+        tracemalloc.start()
+        try:
+            tracemalloc.reset_peak()
+            before, _ = tracemalloc.get_traced_memory()
+            zproject(slices, method)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        held = peak - before
+        assert held < bounds[method], (
+            f'peak {held / one_slice:.1f} slices, bound {bounds[method] / one_slice:.0f}'
+        )
+
+    failed = failing_cases(list(bounds), check)
+    assert not failed, failed

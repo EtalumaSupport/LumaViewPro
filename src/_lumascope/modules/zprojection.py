@@ -68,27 +68,73 @@ def zproject(images_data: list[np.ndarray], method: ZProjectMethod) -> np.ndarra
 
     orig_dtype = images_data[0].dtype
     out_dtype = projected_dtype(method, orig_dtype)
-    stack = np.stack(images_data, axis=0)
 
+    # Every method but Median reduces over the slices as held, beside one
+    # running result: a stacked copy of the slices, or a float64 copy of that
+    # stack, would hold the whole stack again several times over. Each sum
+    # adds the slices in list order, the order numpy's axis-0 reduction adds
+    # them, so every output is byte-for-byte what the stacked form gives.
     if method == ZProjectMethod.MIN:
-        result = stack.min(axis=0)
+        result = _running(images_data, np.minimum, orig_dtype)
     elif method == ZProjectMethod.MAX:
-        result = stack.max(axis=0)
+        result = _running(images_data, np.maximum, orig_dtype)
     elif method == ZProjectMethod.AVERAGE:
-        result = stack.mean(axis=0, dtype=np.float64).round()
+        result = _mean(images_data)
+        result.round(out=result)
     elif method == ZProjectMethod.MEDIAN:
-        result = np.median(stack, axis=0).round()
+        # A median needs every value of a pixel at once: one stacked copy,
+        # partitioned in place.
+        result = np.median(np.stack(images_data, axis=0), axis=0, overwrite_input=True).round()
     elif method == ZProjectMethod.SUM:
         # Accumulate in a wide integer so the sum itself never overflows, then
         # saturate at the 16-bit container's ceiling. A uint16 stack would need
         # ~2.8e14 frames to overflow uint64.
         acc_dtype = np.uint64 if np.issubdtype(orig_dtype, np.unsignedinteger) else np.int64
-        summed = stack.sum(axis=0, dtype=acc_dtype)
-        result = np.clip(summed, 0, np.iinfo(out_dtype).max)
+        result = _running(images_data, np.add, acc_dtype)
+        np.clip(result, 0, np.iinfo(out_dtype).max, out=result)
     elif method == ZProjectMethod.STD_DEV:
-        result = stack.std(axis=0, dtype=np.float64).round()
+        result = _std(images_data)
+        result.round(out=result)
     else:
         logger.error(f'[ZProject] Unknown method: {method!r}')
         return None
 
     return result.astype(out_dtype)
+
+
+def _running(
+    images_data: list[np.ndarray], combine: np.ufunc, dtype: np.typing.DTypeLike
+) -> np.ndarray:
+    """``combine`` folded over the slices in list order into one ``dtype`` array."""
+    result = images_data[0].astype(dtype)
+    for image in images_data[1:]:
+        combine(result, image, out=result, casting='unsafe')
+    return result
+
+
+def _mean(images_data: list[np.ndarray]) -> np.ndarray:
+    """The slices' float64 mean, as ``np.mean(stack, axis=0, dtype=np.float64)``: the sum, then one divide."""
+    mean = _running(images_data, np.add, np.float64)
+    mean /= len(images_data)
+    return mean
+
+
+def _std(images_data: list[np.ndarray]) -> np.ndarray:
+    """The slices' population standard deviation in float64, in numpy's two passes.
+
+    ``np.std(stack, axis=0, dtype=np.float64)`` takes the mean, then sums the
+    squared deviations from it in slice order, divides by the count and takes
+    the root; this takes the same steps, holding the mean, the sum and one
+    deviation where numpy holds the whole stack's deviations.
+    """
+    mean = _mean(images_data)
+    squares = np.zeros_like(mean)
+    deviation = np.empty_like(mean)
+    for image in images_data:
+        np.subtract(image, mean, out=deviation)
+        np.multiply(deviation, deviation, out=deviation)
+        squares += deviation
+    del mean, deviation
+    squares /= len(images_data)
+    np.sqrt(squares, out=squares)
+    return squares
