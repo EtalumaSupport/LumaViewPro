@@ -349,8 +349,11 @@ replayed too: retry a `409` with a new key. How long a key is held is
   connection has 20 s for each request's headers, from its opening and from
   each answer, or is closed. A request that has arrived is never ended by it,
   however long its answer takes.
-- **Idempotency keys.** A key is held for 24 hours, and at most 10,000, the
-  oldest let go first.
+- **Idempotency keys.** A key is held for 24 hours, and at most 10,000.
+  Past that count the address holding the most keys lets go its oldest
+  first, so a client that keys every call lets go its own keys, never
+  another client's answer. A key sent again from any address is answered
+  the first answer.
 
 ## The control session
 

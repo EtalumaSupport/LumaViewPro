@@ -7,16 +7,19 @@ was answered -- the same status and body, marked ``Idempotent-Replayed``,
 waiting for that answer when the first is still running. The same key with
 another member or body is refused ``idempotency_key_reused``; a body's
 keys in another order are the same body. Keys are held apart from jobs,
-for a day and up to a count, the oldest let go first; a request refused
-before it ran holds no key.
+for a day and up to a count; past the count the address holding the most
+keys lets go its oldest first, so one busy client never pushes out
+another's answer. A request refused before it ran holds no key.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 
 import pytest
+import fastapi
 from fastapi.testclient import TestClient
 
 import _lumascope.rest.idempotency
@@ -169,3 +172,44 @@ def test_a_request_refused_before_it_ran_holds_no_key(client, counted, monkeypat
     assert refused.status_code == 503
     assert (ran.status_code, 'Idempotent-Replayed' in ran.headers) == (200, False)
     assert len(counted.calls) == 1
+
+
+def _answered_by(keys, sends):
+    """Each ``(key, address)`` of *sends* answered in turn by *keys*; which ran, and which were replayed."""
+    ran = []
+
+    async def send_all():
+        replayed = []
+        for key, address in sends:
+
+            async def respond(key=key):
+                ran.append(key)
+                return fastapi.Response(key)
+
+            answer = await keys.answer(key, 'asked', address, respond)
+            replayed.append('Idempotent-Replayed' in answer.headers)
+        return replayed
+
+    return ran, asyncio.run(send_all())
+
+
+def test_past_the_count_the_busiest_address_lets_go_its_own_oldest_key(monkeypatch):
+    monkeypatch.setattr(_lumascope.rest.idempotency, 'KEY_LIMIT', 3)
+    keys = _lumascope.rest.idempotency.IdempotencyKeys()
+    quiet, busy = '10.0.0.1', '10.0.0.2'
+    sends = [('q1', quiet), ('b1', busy), ('b2', busy), ('b3', busy), ('q1', quiet), ('b1', busy)]
+
+    ran, replayed = _answered_by(keys, sends)
+
+    # The busy address's fourth key let its own first go, never the quiet one's.
+    assert ran == ['q1', 'b1', 'b2', 'b3', 'b1']
+    assert replayed == [False, False, False, False, True, False]
+
+
+def test_a_key_sent_again_from_another_address_is_answered_the_first_answer():
+    keys = _lumascope.rest.idempotency.IdempotencyKeys()
+
+    ran, replayed = _answered_by(keys, [('k', '10.0.0.1'), ('k', '10.0.0.2')])
+
+    assert ran == ['k']
+    assert replayed == [False, True]

@@ -564,7 +564,9 @@ def _add_upload_route(
                 return await put()
             # The body is held as its hash: a retry sends the same bytes.
             sent = {'sha256': hashlib.sha256(data).hexdigest()}
-            return await keys.answer(key, idempotency.digest(request.url.path, sent), put)
+            return await keys.answer(
+                key, idempotency.digest(request.url.path, sent), _peer(request), put
+            )
         finally:
             # Nothing once the write has started: its thread gives the place back.
             place.give_back()
@@ -1270,7 +1272,7 @@ def _admitted_by(
         request: fastapi.Request,
         call_next: Callable[[fastapi.Request], Awaitable[fastapi.Response]],
     ) -> fastapi.Response:
-        peer = request.client.host if request.client else None
+        peer = _peer(request)
         if not served.admits(peer):
             return problems.refused_by_server(
                 problems.client_not_allowed(peer), request.state.request_id
@@ -1278,6 +1280,11 @@ def _admitted_by(
         return await call_next(request)
 
     return admitted
+
+
+def _peer(request: fastapi.Request) -> str | None:
+    """The address *request* came from; None when the server was not told it."""
+    return request.client.host if request.client else None
 
 
 def _addressed_to(
@@ -1511,6 +1518,7 @@ def _add(
         return await keys.answer(
             key,
             idempotency.digest(request.url.path, sent),
+            _peer(request),
             lambda: respond(request, handle_id, act),
         )
 
