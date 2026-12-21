@@ -84,7 +84,7 @@ where it is explained in full.
 
 ## Architecture
 
-The layers, the session and the scope's areas are the hub's
+The layers, the session and the scope's areas are the API guide's
 [architecture at a glance](../api-guide.md#the-architecture-at-a-glance);
 this is their detail.
 

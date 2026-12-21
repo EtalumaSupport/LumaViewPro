@@ -20,7 +20,7 @@ specimen, not a fault; raise the current, the exposure or the gain to see it.
 The simulator's surface -- `SimulationAPI` (`scope.simulation`),
 `SimulatedScope` (the `simulated_scope=` of `create`) and every type only those two
 take, hold or return -- is outside the freeze: it may change in any
-4.x release ([the hub](../api-guide.md)). It carries no version of its own: it
+4.x release ([the API guide's What freezes](../api-guide.md)). It carries no version of its own: it
 ships with the release.
 
 ### Tiers
@@ -58,7 +58,11 @@ it after. The settings it hands `create` are only what the test changes;
 new install does, whatever this computer's own settings are. With no
 `settings_file`, nothing the test writes is saved, and the live folder in the
 test's own folder keeps its captures there. `configure_logging(log_files=False)`
-opens no log file. `pytest` is not in what the install script puts in place:
+opens no log file; LumaViewPro's warnings and errors still reach the logging
+of the process, under the `LVP` logger, so in a script with no logging of its
+own they print to the terminal (Python's fallback for a record nothing
+handles), an injected fault's among them, and under `pytest` they are the
+test's captured log. `logging.getLogger('LVP')` routes or quiets them. `pytest` is not in what the install script puts in place:
 `venv/bin/python -m pip install -r requirements-dev.txt` in the LumaViewPro
 folder installs it (`venv\Scripts\python` on Windows):
 
@@ -115,7 +119,9 @@ On the firmware tiers the LED board's lost line is its echo, so its command
 still succeeds; `drop_replies`' `count=None` and `command=` are the fast motor
 board's alone, refused `'argument_not_on_board'` elsewhere.
 
-On a Classic the TMCM-6110 is `Board.MOTOR` and the FX2 `Board.LED`.
+On a Classic the TMCM-6110 is `Board.MOTOR` and the FX2 `Board.LED`, so
+`remove_camera()` there takes the LEDs with the camera, as pulling a Classic's
+one cable does.
 
 `start_hold_axis` halts the axis's next move part of the way and returns an
 operation done once it has halted there (over REST, a job). So a caller acts
@@ -128,7 +134,7 @@ A fault is armed for the next command, not the one in flight. A removed camera
 stays removed after `clear()`, as on a real scope: nothing reconnects a part
 during a session.
 
-```python
+```python tier=realistic
 scope.simulation.drop_replies('motor', 1)   # the motor board misses its next reply
 print(scope.simulation.injected)
 ```
@@ -172,13 +178,15 @@ Its fields, each with its reference entry:
   `microscope` in the settings too.
 - `camera_present=False` brings it up with no camera.
 - `camera_supports_high_conversion_gain=True` gives the camera a switchable
-  conversion gain, as an IDS camera has.
+  conversion gain, as an IDS camera has. The simulated camera's alone: it is
+  refused `'needs_simulated_camera'` on a Classic model or with
+  `camera_present=False`.
 - `classic_running_lumaview_firmware=True`, on a Classic, finds the FX2 still
   running LumaView's firmware, as a Classic LumaView ran last is until it is
   power-cycled.
-- `slide` puts a Ronchi ruling on the stage in place of the cells
-  (`ronchi_lines_per_mm` its pitch), or a folder of pictures, one per channel
-  (`slide_images`).
+- `slide=Slide.RONCHI` puts a Ronchi ruling on the stage in place of the
+  cells (`ronchi_lines_per_mm` its pitch), and `slide=Slide.IMAGES` a folder
+  of pictures, one per channel (`slide_images`); `Slide.CELLS` is the default.
 - `drift=True` moves the slide a pixel a frame, so a stream looks alive; a
   measurement wants the default, a still slide.
 - `focal_spread_um` puts the sample's focus up to that far from where the
@@ -186,7 +194,9 @@ Its fields, each with its reference entry:
   it the simulator's startup motion ends with Z at the sample's plane, so a
   frame is in focus with no autofocus; a real scope's leaves Z where its
   board's home ends it (on the LS850, 4000 µm), not at the sample's focus.
-- `file_stall` stalls the save drive.
+  Like the conversion gain, it is the simulated camera's alone.
+- `file_stall=SimulatedStall(after_s=..., for_s=...)` stalls the save drive
+  `after_s` seconds after bring-up, for `for_s` seconds.
 - `refused_camera_writes` has the camera refuse a setting's writes from
   bring-up on, so bring-up meets them.
 - `unidentified_usb_devices` adds devices whose descriptor Windows could not
@@ -209,8 +219,9 @@ Its fields, each with its reference entry:
   beside the motor board, which only its firmware reads.
 
 `python -m lumascope.rest --simulate` takes no `SimulatedScope`, so a REST
-client has none of them; the server reads the tier from its source folder's
-settings ([Serving it](rest.md#serving-it)). Over REST the faults are at
+client has none of them; the server reads the tier from its installation's
+settings (`--installation`, else the source folder's; [Serving
+it](rest.md#serving-it)). Over REST the faults are at
 `/api/v1/scope/simulation/<member>`.
 
 LumaViewPro and the REST server started with `--simulate` read the
