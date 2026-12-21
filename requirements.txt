@@ -34,13 +34,13 @@ idna==3.21
     # via
     #   anyio
     #   requests
-ids-peak==1.17.0 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' or platform_machine == 'AMD64' and sys_platform == 'win32'
+ids-peak==2.0.0.1 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' or platform_machine == 'AMD64' and sys_platform == 'win32'
     # via -r requirements.in
 ids-peak-common==2.1.0 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' or platform_machine == 'AMD64' and sys_platform == 'win32'
     # via
     #   ids-peak
     #   ids-peak-ipl
-ids-peak-ipl==1.18.0 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' or platform_machine == 'AMD64' and sys_platform == 'win32'
+ids-peak-ipl==1.18.0.1 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' or platform_machine == 'AMD64' and sys_platform == 'win32'
     # via
     #   -r requirements.in
     #   ids-peak
