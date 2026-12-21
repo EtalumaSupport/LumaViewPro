@@ -215,7 +215,7 @@ async def on_a_thread_of_its_own[T](work: Callable[[], T], name: str) -> T:
 
     Never on the loop's default pool, which every preview and live-view
     encode in flight fills: a job's stop and the server's close must not
-    wait behind them. A route cancelled while *work* runs leaves it running.
+    wait behind them. A route canceled while *work* runs leaves it running.
     """
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix=f'rest {name}')
     try:

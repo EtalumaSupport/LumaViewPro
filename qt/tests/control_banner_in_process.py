@@ -72,7 +72,8 @@ def test_a_long_or_marked_up_holders_name_is_shown_as_written_and_never_moves_ta
     holder.resize(900, 600)
     holder.show()
     banner = ControlBanner(session, holder)
-    name = '<b>' + 'a client with a very long name ' * 20 + '</b>'
+    # The longest name a take accepts (80 characters), of wide letters.
+    name = '<b>a client with ' + 'W' * 59 + '</b>'
     try:
         session.take_control(name)
         pump_until(app, banner.isVisible, 10)
