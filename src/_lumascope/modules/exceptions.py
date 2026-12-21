@@ -755,7 +755,8 @@ class SimulatorTierFallbackNotice(Notice, Exception):  # noqa: N818 -- a notice,
     def __init__(self, declared: str, missing: str):
         super().__init__(
             f'The simulator runs the fast tier, not {declared}: this computer has no '
-            f'MicroPython runtime for the firmware ({missing}). Moves and homes end at once.'
+            f'MicroPython runtime for the firmware ({missing}). Moves and homes end at once, '
+            'except on a Classic scope, which is simulated the same on every tier.'
         )
         self.declared = declared
         self.missing = missing

@@ -218,8 +218,9 @@ LumaViewPro" (`'low_system_resources'`) names what the host is short of,
 often the free space on a development machine. On Windows, and on Linux
 until its runtime is built ([The simulator](simulator.md)), the simulator
 runs only its fast tier, said once as "Simulator on the Fast Tier"
-(`'simulator_tier_fallback'`): moves and homes end at once, so a scan may
-end before its Stop is pressed.
+(`'simulator_tier_fallback'`): moves and homes end at once, except on a
+Classic, which is simulated the same on every tier, so a scan may end before
+its Stop is pressed.
 
 The window's controls read their state from the session, never from a copy
 of their own. `session.something_to_stop` says whether
