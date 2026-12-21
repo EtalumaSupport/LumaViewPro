@@ -257,7 +257,8 @@ def test_a_quit_waits_while_a_box_holds_the_window_and_closes_it_once_the_box_is
 
     def quit_then_end() -> None:
         app.quit()
-        # Reached only when the quit did not end the loop.
+        # Ends the loop a refused quit left running; after a quit that ended
+        # it, it changes only the code exec returns.
         app.exit(7)
 
     QTimer.singleShot(0, quit_then_end)
