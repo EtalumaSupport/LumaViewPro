@@ -15,7 +15,6 @@ the next from ``files_written``; from ``run_ended`` it can be refused
 """
 
 import threading
-import time
 
 import _lumascope.modules.protocol_image_writer as protocol_image_writer
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
@@ -135,14 +134,17 @@ def test_a_run_started_from_run_ended_while_its_writes_land_is_refused(
     # one is still landing when run_ended comes, the next run is refused for
     # it, by name, as a refusal the caller may retry.
     original = protocol_image_writer.ProtocolImageWriter.write_capture
+    # The write lands only once the subscriber has tried its start, so the
+    # write is still landing when run_ended comes, however slow the host.
+    tried = threading.Event()
 
     # a stand-in by design: a slow save drive, which the simulator cannot
     # produce (its file lane writes as fast as the host's disk).
-    def slow(self, *args, **kwargs):
-        time.sleep(0.5)
+    def held(self, *args, **kwargs):
+        tried.wait(COMPLETION_TIMEOUT)
         return original(self, *args, **kwargs)
 
-    monkeypatch.setattr(protocol_image_writer.ProtocolImageWriter, 'write_capture', slow)
+    monkeypatch.setattr(protocol_image_writer.ProtocolImageWriter, 'write_capture', held)
     told, refused = threading.Event(), []
 
     def start_the_next(*_args):
@@ -150,12 +152,19 @@ def test_a_run_started_from_run_ended_while_its_writes_land_is_refused(
             executor.start(_prepare(executor, tmp_path, RunEvents(), enable_image_saving=False))
         except ProtocolRunRefusedError as ex:
             refused.append(ex.reason)
-        told.set()
+        finally:
+            tried.set()
+            told.set()
 
-    executor.start(
-        _prepare(executor, tmp_path, RunEvents(run_ended=start_the_next), enable_image_saving=False)
-    )
-    assert told.wait(COMPLETION_TIMEOUT), 'run_ended never came'
+    try:
+        executor.start(
+            _prepare(
+                executor, tmp_path, RunEvents(run_ended=start_the_next), enable_image_saving=False
+            )
+        )
+        assert told.wait(COMPLETION_TIMEOUT), 'run_ended never came'
+    finally:
+        tried.set()
     assert refused == ['files_writing']
 
 
