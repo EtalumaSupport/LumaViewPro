@@ -574,7 +574,7 @@ case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) jq() { command jq -b "$@"; } ;; 
 
 call $API/status                                         # 200: the scope's work, axes and camera
 call "$API/scope/motion/axis_limits?axis=W"          # 422 not_offered: offered X, Y, Z, T
-MOVE=$(call --json '{"z_um": 4000.0}' $API/scope/motion/start_move_z | jq -r .id)   # 202
+MOVE=$(call --json '{"z_um": 4000.0}' $API/scope/motion/start_move_z | jq -r .id)   # its job: 202 while it runs, 200 once it has ended
 call -H 'Prefer: wait=60' $API/jobs/$MOVE               # 200: "status": "completed"
 call --json '{"channel": "BF", "illumination_ma": 5.0}' $API/scope/illumination/led_on   # 200: 5.0
 call --json '{}' $API/scope/illumination/leds_off        # 200
@@ -596,10 +596,10 @@ SLOT=$(call $API/current_slot_objective_question | jq -r .turret_slot)    # 200:
 call --json "{\"objective_id\": \"$OBJECTIVE\", \"slot\": $SLOT}" $API/confirm_objective   # 200
 call -X PUT --json '{"channel": "BF", "acquire": "image"}' $API/channel_settings   # 200: BF's settings
 PROTOCOL=$(call --json '{}' $API/create_empty_protocol | jq -r .handle)        # 200
-MOVE=$(call --json '{"well": "B2"}' $API/scope/motion/start_move_to_well | jq -r .id)   # 202
+MOVE=$(call --json '{"well": "B2"}' $API/scope/motion/start_move_to_well | jq -r .id)   # its job: 202 while it runs, 200 once it has ended
 call -H 'Prefer: wait=60' $API/jobs/$MOVE               # 200: "status": "completed"
 call --json "{\"protocol\": \"$PROTOCOL\", \"channels\": [\"BF\"]}" $API/add_step   # 200: [0], the new step's index
-JOB=$(call --json "{\"protocol\": \"$PROTOCOL\"}" $API/protocol_runner/start_single_scan | jq -r .id)   # 202
+JOB=$(call --json "{\"protocol\": \"$PROTOCOL\"}" $API/protocol_runner/start_single_scan | jq -r .id)   # its job: 202 while it runs, 200 once it has ended
 call -H 'Prefer: respond-async' $API/jobs/$JOB           # 200: the job as it stands, its "progress" where the run has got
 FILES=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -r .files.id)   # 200: "status": "completed", "result" the RunOutcome
 call -H 'Prefer: wait=60' $API/jobs/$FILES               # 200: "result" the RunFiles, once the images are on disk
@@ -611,7 +611,7 @@ Take the control session, and see another write refused while it is held.
 ```bash
 CONTROL=$(call --json '{"name": "walkthrough"}' $API/take_control | jq -r .control_session_id)   # 200: the id, for this client alone
 call --json '{"z_um": 3000.0}' $API/scope/motion/start_move_z                    # 409 control_session_held
-MOVE=$(call -H "Control-Session: $CONTROL" --json '{"z_um": 3000.0}' $API/scope/motion/start_move_z | jq -r .id)   # 202
+MOVE=$(call -H "Control-Session: $CONTROL" --json '{"z_um": 3000.0}' $API/scope/motion/start_move_z | jq -r .id)   # its job: 202 while it runs, 200 once it has ended
 call -H 'Prefer: wait=60' $API/jobs/$MOVE               # 200: "status": "completed"
 call --json "{\"control_session_id\": \"$CONTROL\"}" $API/end_control                    # 200
 call $API/events/held                                    # 200: where a poll of the events begins
