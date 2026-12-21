@@ -17,11 +17,12 @@ axis records it.
 from __future__ import annotations
 
 import csv
+import math
 
 import pytest
 
 from _lumascope.modules.coord_transformations import PlateLocation
-from _lumascope.modules.exceptions import ProtocolRunRefusedError
+from _lumascope.modules.exceptions import ArgumentRefusedError, ProtocolRunRefusedError
 from _lumascope.modules.protocol import ProtocolFormatError
 from tests.test_a_command_for_absent_motion_hardware_is_refused import make_session  # noqa: F401
 from _lumascope.modules.protocol import StoredNames
@@ -119,6 +120,16 @@ def test_a_step_without_x_and_y_is_never_the_nearest(make_session, tmp_path):
     protocol = stage.load_protocol(path)
 
     assert protocol.nearest_step_index(x_mm=0.0, y_mm=0.0) == 1
+
+
+def test_a_point_that_is_not_a_number_has_no_nearest_step(make_session, tmp_path):
+    session = make_session('LS850')
+    protocol = session.load_protocol(_saved_steps(session, tmp_path / 'placed.tsv', 2))
+
+    for point in ({'x_mm': math.nan, 'y_mm': 0.0}, {'x_mm': 0.0, 'y_mm': math.inf}):
+        with pytest.raises(ArgumentRefusedError) as refused:
+            protocol.nearest_step_index(**point)
+        assert refused.value.reason == 'not_a_number'
 
 
 def test_with_no_step_placed_no_step_is_the_nearest(make_session, tmp_path):

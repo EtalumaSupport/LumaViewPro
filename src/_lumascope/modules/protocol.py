@@ -3524,7 +3524,7 @@ class Protocol:
 
     @api(reads=True)
     def nearest_step_index(self, x_mm: float, y_mm: float) -> int | None:
-        """The index of the step nearest a point on the plate, as a right-click on the map asks.
+        """The index of the step nearest a point on the plate.
 
         A step with no X and Y is at no place on the plate, so it is never
         the nearest.
@@ -3537,8 +3537,11 @@ class Protocol:
             The nearest step's index; None when no step has a place.
 
         Raises:
-            Nothing.
+            ArgumentRefusedError: ``'not_a_number'``, ``x_mm`` or ``y_mm`` is
+                not a finite number, which is near no step.
         """
+        for name, value in (('x_mm', x_mm), ('y_mm', y_mm)):
+            refuse_unless_finite_number(value, name)
         placed = self._config['steps'][['X', 'Y']].dropna()
         if placed.empty:
             return None

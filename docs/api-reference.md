@@ -14154,7 +14154,7 @@ A protocol: its steps, its plate and its schedule, and the file it is read from 
 | [`file_path`](#Protocol.file_path) | The file this protocol was last loaded from or saved to; None when it has none. |
 | [`has_unsaved_changes`](#Protocol.has_unsaved_changes) | Whether the protocol has changed since it was last built, loaded or saved. |
 | [`labware_id`](#Protocol.labware_id) | The catalog key of the plate the protocol's steps are placed on. |
-| [`nearest_step_index`](#Protocol.nearest_step_index) | The index of the step nearest a point on the plate, as a right-click on the map asks. |
+| [`nearest_step_index`](#Protocol.nearest_step_index) | The index of the step nearest a point on the plate. |
 | [`num_scans`](#Protocol.num_scans) | How many scans a full run of the protocol takes: its duration over its period, whole. |
 | [`num_steps`](#Protocol.num_steps) | How many steps the protocol holds. |
 | [`period_s`](#Protocol.period_s) | How often the protocol scans, in seconds; 0 or None for one scan. |
@@ -14290,10 +14290,9 @@ def nearest_step_index(self, x_mm: float, y_mm: float) -> int | None
 ```
 
 Marks: reads (changes nothing).  
-Route: `GET /api/v1/handles/Protocol/{handle_id}/nearest_step_index`.  
-Raises nothing.
+Route: `GET /api/v1/handles/Protocol/{handle_id}/nearest_step_index`.
 
-The index of the step nearest a point on the plate, as a right-click on the map asks.
+The index of the step nearest a point on the plate.
 
 A step with no X and Y is at no place on the plate, so it is never
 the nearest.
@@ -14306,6 +14305,10 @@ the nearest.
 **Returns**
 
 The nearest step's index; None when no step has a place.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_a_number'`, `x_mm` or `y_mm` is not a finite number, which is near no step.
 
 <a id="Protocol.num_scans"></a>
 ### `Protocol.num_scans`
