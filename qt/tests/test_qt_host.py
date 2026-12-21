@@ -179,6 +179,8 @@ spec = PluginSpec(
 started = threading.Event()
 # What each call of the held run's stop was told: True for the close's.
 stop_told = []
+# What each question of the asking run was answered.
+answers = []
 
 
 def _build():
@@ -200,6 +202,11 @@ def _hold(inputs):
     return RunResult('held')
 
 
+def _ask(inputs):
+    answers.append(inputs.ask('Go on?'))
+    return RunResult('asked')
+
+
 def register(ctx):
     ctx.plugins.panels.register(
         spec,
@@ -212,6 +219,7 @@ def register(ctx):
                         NumberField('n', 'N'),
                         RunButton('go', 'Go', lambda i: RunResult('ok')),
                         RunButton('hold', 'Hold', _hold),
+                        RunButton('ask', 'Ask', _ask),
                     ),
                 ),
             ),
@@ -327,6 +335,15 @@ def test_the_close_stops_a_live_panel_run_for_the_close_and_names_it_while_it_wa
     ]
 
 
+def test_an_exit_confirmed_over_a_plugin_runs_question_answers_it_nothing_and_stops_the_run():
+    """The exit question opens over a run's own question; confirmed, the run is stopped, never answered yes or no."""
+    report = _plugins_read('--no-engineering', '--question-at-close', test_plugins=True)
+    assert report['question_shown'] is True
+    assert report['on_top'] == 'Confirm Exit'
+    assert report['answers'] == []
+    assert report['run_end'] == 'stopped'
+
+
 def test_the_stop_sign_is_lit_during_a_panel_run_and_a_press_stops_it():
     """A plugin's panel run lights the window's stop sign, and pressing it stops the run, as its panel's Stop does.
 
@@ -342,7 +359,8 @@ def test_the_stop_sign_is_lit_during_a_panel_run_and_a_press_stops_it():
 def test_the_closing_box_holds_the_window_until_the_close_ends():
     """While LumaViewPro closes, its Closing box stays and nothing behind it can be pressed, as Kivy's.
 
-    The box holds the whole window, drawn inside it with no title bar; a
+    The box holds the whole window, drawn inside it with no title bar, over
+    a notice still up, so its Discard is in reach; a
     close event, Escape and a platform quit leave it on the screen, the quit
     asking the window no second close, and a
     press on a panel button behind it reaches nothing; its progress is
@@ -357,6 +375,7 @@ def test_the_closing_box_holds_the_window_until_the_close_ends():
         assert report['box_shown'] is True
         assert report['holds'] is True
         assert report['is_window'] is False
+        assert report['over_the_notice'] is True
         assert report['after_window_system_close'] is True
         assert report['after_escape'] is True
         assert report['after_platform_quit'] is True
@@ -393,10 +412,12 @@ def test_the_closing_boxs_discard_drops_a_recordings_owed_frames_through_the_ses
         installation.remove()
 
 
-def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved_changes():
-    """A typed interval is committed before the close asks, and the question names the unsaved protocol.
+def test_a_close_always_asks_commits_the_typed_protocol_and_stops_on_a_refusal():
+    """A close with nothing running or unsaved asks too, and a typed interval is committed before the close asks.
 
-    One Cancel answers it. A refused interval stops the close and asks nothing; after a press on
+    A second request while the question is up asks nothing more, so one
+    Cancel answers it; asked over a notice, the question is on top, and its
+    Cancel leaves the notice up. With a protocol unsaved the question names it. A refused interval stops the close and asks nothing; after a press on
     the panel's background, a later input, the close asks Save, Don't Save
     or Cancel: for a protocol with no file, a Save whose Save As is
     cancelled stops it, and Don't Save closes.
@@ -414,6 +435,13 @@ def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved
         # The drive's own premise: the interval is the window's focus widget, as a person's typing leaves it.
         assert report['focused'][0] is True
 
+        idle = report['idle']
+        assert idle == {
+            'questions_up': 1,
+            'asked': ['Are you sure you want to exit?'],
+            'closing': False,
+        }
+
         valid = report['valid']
         assert valid['period_s'] == 240
         assert valid['questions_up'] == 1
@@ -423,6 +451,13 @@ def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved
         assert report['focused'] == [True, True, True]
 
         assert report['refused'] == {'asked': [], 'closing': False}
+
+        over = report['over_the_notice']
+        assert over['on_top'] == 'Confirm Exit'
+        assert over['questions_up'] == 1
+        assert len(over['asked']) == 1
+        assert over['notice_still_up'] is True
+        assert over['closing'] is False
 
         cancelled = report['save_cancelled']
         assert len(cancelled['asked']) == 1
@@ -438,6 +473,9 @@ def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved
         closed_at_start = [f'{heading}=CLOSE' for heading in report.get('start_notices_closed', [])]
         assert report['responses'] == [
             *closed_at_start,
+            'Confirm Exit=CANCEL:Cancel',
+            'Confirm Exit=CANCEL:Cancel',
+            # Asked over the refused interval's box.
             'Confirm Exit=CANCEL:Cancel',
             # The refused interval's box, read and dismissed as a person dismisses it.
             'Protocol Refused=OK',

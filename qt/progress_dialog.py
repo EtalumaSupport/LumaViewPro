@@ -68,7 +68,7 @@ class _OnlyItsWorkClosesIt(QObject):
         )
 
 
-def hold_the_window(dialog: QDialog, *, escape_closes: bool) -> None:
+def hold_the_window(dialog: QDialog, *, escape_closes: bool, stays_on_top: bool = False) -> None:
     """Make ``dialog`` hold the whole application until its own work takes it away, as Kivy's blocking popups do.
 
     Holding the window (``modality.hold``), drawn inside it with no title
@@ -77,9 +77,10 @@ def hold_the_window(dialog: QDialog, *, escape_closes: bool) -> None:
     and, when ``escape_closes``, Escape (the dialog's ``reject()``) take it
     off the screen. Each caller says what Escape does: a box with a button
     that takes it away answers Escape as that button, one that only its
-    work ends refuses it. Called before the dialog is shown.
+    work ends refuses it. ``stays_on_top`` is ``modality.hold``'s. Called
+    before the dialog is shown.
     """
-    modality.hold(dialog)
+    modality.hold(dialog, stays_on_top=stays_on_top)
     dialog.installEventFilter(_OnlyItsWorkClosesIt(dialog, escape_closes=escape_closes))
 
 

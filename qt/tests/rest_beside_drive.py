@@ -50,7 +50,7 @@ def _drive(host, arguments) -> None:
         panel.open_advanced_settings()
         _report['advanced_line'] = panel._advanced._rest.text()
         panel._advanced.close()
-        host.request_close()
+        host.request_close(confirmed=True)
 
     @steps.closing_on_raise
     def when_started(session) -> None:

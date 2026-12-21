@@ -104,7 +104,7 @@ def _drive(host, arguments) -> None:
         def ended(hidden: bool) -> None:
             _report['hidden_after'] = hidden
             # This drive replaces the automatic finish, so it closes the window itself.
-            host.request_close()
+            host.request_close(confirmed=True)
 
         def taken() -> bool:
             """Take control as a client does: again while a setting or file write refuses it."""

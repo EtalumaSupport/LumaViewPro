@@ -46,7 +46,7 @@ def _drive(host, arguments) -> None:
 
         # A stand-in by design: no simulator fault makes the take-back raise.
         session.take_back_control = _refused
-        host.request_close()
+        host.request_close(confirmed=True)
 
     host.run_when_started(when_started)
 

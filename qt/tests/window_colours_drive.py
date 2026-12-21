@@ -154,7 +154,7 @@ def _drive(host, arguments) -> None:
     def open_next(drop_downs) -> None:
         if not drop_downs:
             # This drive replaces the automatic finish, so it closes the window itself.
-            host.request_close()
+            host.request_close(confirmed=True)
             return
         (title, combo), rest = drop_downs[0], drop_downs[1:]
         host.window.select_panel(title)

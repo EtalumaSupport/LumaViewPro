@@ -131,6 +131,8 @@ def _box(
     title: str,
     message: str,
     answer: Callable[[QAbstractButton | None], None],
+    *,
+    stays_on_top: bool = False,
 ) -> QMessageBox:
     """The box, answered from its close: ``answer`` gets the button clicked, or None for a close without one.
 
@@ -139,7 +141,7 @@ def _box(
     connected before the close's record, so the record reads answer, then close.
     """
     box = headed(QMessageBox(parent), title, message)
-    modality.hold(box)
+    modality.hold(box, stays_on_top=stays_on_top)
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     box.finished.connect(lambda _result: answer(box.clickedButton()))
     # Recorded leaving the screen however it closed, as Kivy's every popup is.
@@ -154,6 +156,8 @@ def _confirm_or_cancel(
     confirms: Sequence[tuple[str, QMessageBox.ButtonRole, Callable[[], None], bool]],
     cancel_text: str,
     on_cancel: Callable[[], None] | None,
+    *,
+    stays_on_top: bool,
 ) -> QMessageBox:
     """Ask ``message`` with a button per confirm, each ``(words, role, on_confirm, enabled)``, and a cancel button."""
     buttons: list[tuple[QAbstractButton, str, Callable[[], None]]] = []
@@ -170,7 +174,7 @@ def _confirm_or_cancel(
         if on_cancel is not None:
             on_cancel()
 
-    box = _box(parent, title, message, answered)
+    box = _box(parent, title, message, answered, stays_on_top=stays_on_top)
     for words, role, on_confirm, enabled in confirms:
         confirm = box.addButton(words, role)
         confirm.setEnabled(enabled)
@@ -189,8 +193,13 @@ def ask(
     cancel_text: str,
     on_confirm: Callable[[], None],
     on_cancel: Callable[[], None] | None = None,
+    *,
+    stays_on_top: bool = False,
 ) -> QMessageBox:
-    """Ask ``message`` with a confirm and a cancel button; ``on_confirm`` or ``on_cancel`` runs with the answer."""
+    """Ask ``message`` with a confirm and a cancel button; ``on_confirm`` or ``on_cancel`` runs with the answer.
+
+    ``stays_on_top`` is ``modality.hold``'s: the question opens over a notice.
+    """
     return _confirm_or_cancel(
         parent,
         title,
@@ -198,6 +207,7 @@ def ask(
         [(confirm_text, QMessageBox.ButtonRole.AcceptRole, on_confirm, True)],
         cancel_text,
         on_cancel,
+        stays_on_top=stays_on_top,
     )
 
 
@@ -209,12 +219,14 @@ def ask_to_save(
     on_discard: Callable[[], None],
     *,
     can_save: bool,
+    stays_on_top: bool = False,
 ) -> QMessageBox:
     """Ask Save, Don't Save or Cancel before unsaved work is lost, as a desktop app asks; Cancel runs nothing.
 
     Recorded ``CONFIRM:Save``, ``CONFIRM:Don't Save`` or ``CANCEL:Cancel``.
     Save is greyed when ``can_save`` is False, as the panel's own Save is
     while a run holds the scope, leaving Don't Save and Cancel.
+    ``stays_on_top`` is ``modality.hold``'s: the question opens over a notice.
     """
     return _confirm_or_cancel(
         parent,
@@ -226,6 +238,7 @@ def ask_to_save(
         ],
         'Cancel',
         None,
+        stays_on_top=stays_on_top,
     )
 
 

@@ -122,7 +122,7 @@ def _arguments(argv: list[str]):
 
 
 def _finish_automatically(host, arguments: argparse.Namespace) -> None:
-    """Save the screenshot and figures the flags ask for, then close as a person would."""
+    """Save the screenshot and figures the flags ask for, then close, asking nothing."""
     from PySide6.QtCore import QTimer
 
     def finish() -> None:
@@ -151,7 +151,8 @@ def _finish_automatically(host, arguments: argparse.Namespace) -> None:
             pathlib.Path(arguments.stats).write_text(
                 json.dumps(figures, indent=2), encoding='utf-8'
             )
-        host.request_close()
+        # Nobody is there to answer the exit question.
+        host.request_close(confirmed=True)
 
     def when_started(session) -> None:
         if arguments.light:

@@ -110,7 +110,7 @@ def _drive(host, arguments) -> None:
 
         def next_page() -> None:
             if not pages:
-                host.request_close()
+                host.request_close(confirmed=True)
                 return
             page = pages.pop(0)
             page.open()

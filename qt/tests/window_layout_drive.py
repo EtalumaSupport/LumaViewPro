@@ -102,7 +102,7 @@ def _drive(host, arguments) -> None:
         def unfolded() -> None:
             _report['unfolded'] = left.x() == 0 and right.x() == canvas.width() - right.width()
             # This drive replaces the automatic finish, so it closes the window itself.
-            host.request_close()
+            host.request_close(confirmed=True)
 
         steps.later(xy_open)
 

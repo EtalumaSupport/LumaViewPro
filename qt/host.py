@@ -65,6 +65,7 @@ from qt.progress_dialog import hold_the_window
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.simulation import SimulatedScope
     from _lumascope.modules.operation import Operation
+    from PySide6.QtWidgets import QMessageBox
 
     from qt.panels import Panel
 
@@ -146,7 +147,8 @@ class ClosingBox(QDialog):
         layout.addWidget(self._words)
         layout.addWidget(bar)
         layout.addWidget(self._discard, 0, Qt.AlignmentFlag.AlignRight)
-        hold_the_window(self, escape_closes=False)
+        # On top as the exit question is: a notice still up would cover its Discard.
+        hold_the_window(self, escape_closes=False, stays_on_top=True)
 
     def words(self) -> str:
         """What the box says the close waits for."""
@@ -222,6 +224,9 @@ class QtHost:
         self._start_questions_done = False
         self._close_request: Operation | None = None
         self._close_dialog: ClosingBox | None = None
+        # The close's question until its answer has been acted on, so a second
+        # request asks no second one.
+        self._exit_question: QMessageBox | None = None
 
     @property
     def session(self) -> ScopeSession:
@@ -410,11 +415,20 @@ class QtHost:
 
     # ---- the close ----
 
-    def request_close(self) -> None:
-        """A person asked to close: commit what was typed, confirm when the session is still doing something or a protocol is unsaved, then close.
+    def request_close(self, *, confirmed: bool = False) -> None:
+        """A close asked for: commit what was typed, ask whether to exit, then close.
 
-        The request is an input of its own, as a press is, so a refusal left
-        by an earlier press is not taken as this input's.
+        Every close a person asks for is asked about, over whatever box is
+        up, whether or not anything is running or unsaved, and once: a
+        request while the question is up asks nothing. A close during
+        bring-up has nothing to ask about and does not. The request is an
+        input of its own, as a press is, so a refusal left by an earlier
+        press is not taken as this input's.
+
+        Args:
+            confirmed: The request carries its own answer, for automation
+                with nobody to ask: recorded as any request is, it closes
+                without the question, unsaved changes discarded.
         """
         advance_input()
         # Recorded before anything is decided, the second request of a close
@@ -431,6 +445,10 @@ class QtHost:
             gui_logger.window_event('close-requested', 'bringing up')
         if self._closing_begun:
             logger.info('[LVP Qt    ] close already in progress; ignoring the request')
+            return
+        if self._exit_question is not None:
+            # A second question would need two Cancels.
+            logger.info('[LVP Qt    ] the exit question is already up; ignoring the request')
             return
         if not self._fitted:
             logger.info(
@@ -457,6 +475,9 @@ class QtHost:
                 f'{" ".join(text for _panel, text in unsaved)}'
             )
         session = self.session
+        if confirmed:
+            self._close(session)
+            return
         work = session.live_work.work
         told = []
         if work:
@@ -471,26 +492,32 @@ class QtHost:
             # whichever is chosen; only the protocol's fate is asked.
             told.extend(text for _panel, text in unsaved)
             saving = [panel for panel, _text in unsaved]
-            questions.ask_to_save(
+            told.append('Save them before exiting?')
+            question = questions.ask_to_save(
                 self.window,
                 'Confirm Exit',
-                '\n\n'.join(told) + '\n\nSave them before exiting?',
+                '\n\n'.join(told),
                 on_save=lambda: self._save_each_then_close(saving, session),
                 on_discard=lambda: self._close(session),
                 can_save=not session.controls_lock.controls_locked,
+                stays_on_top=True,
             )
-            return
-        if work:
-            questions.ask(
+        else:
+            told.append('Are you sure you want to exit?')
+            question = questions.ask(
                 self.window,
                 'Confirm Exit',
-                '\n\n'.join(told) + '\n\nAre you sure you want to exit?',
+                '\n\n'.join(told),
                 'Confirm Exit',
                 'Cancel',
                 on_confirm=lambda: self._close(session),
+                stays_on_top=True,
             )
-            return
-        self._close(session)
+        self._exit_question = question
+        question.finished.connect(self._exit_answered)
+
+    def _exit_answered(self, _result: int) -> None:
+        self._exit_question = None
 
     def _save_each_then_close(self, panels: list[Panel], session: ScopeSession) -> None:
         """Save each panel's unsaved changes in turn, then close; a save cancelled or refused stops the close."""

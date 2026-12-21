@@ -90,7 +90,7 @@ def _drive(host, arguments) -> None:
             return
         closed[0] = True
         REPORT.write_text(json.dumps(report, indent=2, default=str), encoding='utf-8')
-        host.request_close()
+        host.request_close(confirmed=True)
 
     def when_started(session) -> None:
         session.add_outcome_listener(

@@ -9,10 +9,12 @@ PYTHONPATH:
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
 the start has finished and its notice of this PC's resources, when the
 host's reading owes one, is closed as a person closes it (a line in the
-window's notice strip), closes three times as the title bar does
-(``request_close``), each with the Protocol panel's interval typed and still
-focused: a valid interval, its question answered Cancel; a refused one; and, its
-refusal's notice read, a refused one followed by a press on the panel's
+window's notice strip), closes as the title bar does (``request_close``):
+twice over with nothing running or unsaved, its one question answered
+Cancel; then with the Protocol panel's interval typed and still
+focused: a valid interval, its question answered Cancel; a refused one,
+and twice over its refusal's notice, answered Cancel; and, the
+notice read, a refused one followed by a press on the panel's
 background. The installation remembers
 no protocol, so the panel's has no file: that close is answered Save, and its
 Save As cancelled, which stops it; then Don't Save, which closes.
@@ -39,6 +41,7 @@ def _drive(host, arguments) -> None:
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
+    from qt import modality
     from qt.panels.protocol import ProtocolPanel
     from qt.tests.host_drive import Steps
 
@@ -58,6 +61,12 @@ def _drive(host, arguments) -> None:
         real_response(title, response)
 
     gui_logger.popup_response = popup_response
+
+    def questions_up() -> int:
+        return sum(
+            box.isVisible() and box.text() == 'Confirm Exit'
+            for box in host.window.findChildren(QMessageBox)
+        )
 
     def answer(words: str) -> None:
         """Record each close's question on screen, if any, and press its ``words`` button."""
@@ -90,18 +99,26 @@ def _drive(host, arguments) -> None:
             # The window's focus widget, whether or not the window is in front.
             _report.setdefault('focused', []).append(panel.period is host.window.focusWidget())
 
+        # Nothing running, nothing unsaved, and asked twice.
+        host.request_close()
+        host.request_close()
+        up = questions_up()
+        answer('Cancel')
+        _report['idle'] = {
+            'questions_up': up,
+            'asked': list(asked),
+            'closing': host._closing_begun,
+        }
+        asked.clear()
+
         # A valid interval, typed and still focused: committed, then the question names the unsaved protocol.
         type_period('4')
         host.request_close()
-        questions_up = [
-            box
-            for box in host.window.findChildren(QMessageBox)
-            if box.isVisible() and box.text() == 'Confirm Exit'
-        ]
+        up = questions_up()
         answer('Cancel')
         _report['valid'] = {
             'period_s': panel.protocol.period_s,
-            'questions_up': len(questions_up),
+            'questions_up': up,
             'asked': list(asked),
             'closing': host._closing_begun,
         }
@@ -116,9 +133,31 @@ def _drive(host, arguments) -> None:
         # The refusal's notice, posted to the window's thread, holds the window
         # and has the keyboard: read, as a person does, before typing again.
         app.processEvents()
-        for box in host.window.findChildren(QMessageBox):
-            if box.isVisible() and box.text() != 'Confirm Exit':
-                box.button(QMessageBox.StandardButton.Ok).click()
+
+        def notices() -> list[QMessageBox]:
+            return [
+                box
+                for box in host.window.findChildren(QMessageBox)
+                if box.isVisible() and box.text() != 'Confirm Exit'
+            ]
+
+        # A close asked over the notice, twice; the refused interval is out of the box by now.
+        asked.clear()
+        host.request_close()
+        host.request_close()
+        up = questions_up()
+        on_top = modality.held_by().text()
+        answer('Cancel')
+        _report['over_the_notice'] = {
+            'on_top': on_top,
+            'questions_up': up,
+            'asked': list(asked),
+            'notice_still_up': len(notices()) == 1,
+            'closing': host._closing_begun,
+        }
+
+        for box in notices():
+            box.button(QMessageBox.StandardButton.Ok).click()
         app.processEvents()
 
         # A refused interval, a press on the panel's background, then the close: it goes ahead.

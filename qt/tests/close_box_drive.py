@@ -8,9 +8,9 @@ PYTHONPATH:
 
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
 the start has finished and its notice of this PC's resources, when the
-host's reading owes one, is closed, holds the session's close open and
+host's reading owes one, is closed, opens a notice, holds the session's close open and
 closes the window as a person would. While the Closing box shows it reads
-the box's modality and whether it is a window of its own, sends it a
+whether it is over the notice, the box's modality and whether it is a window of its own, sends it a
 close event as the window system's close would, presses Escape, quits as the platform's quit does
 (reading that the window's close is not asked again), and
 presses a panel button on the main window the way the window system
@@ -42,9 +42,10 @@ def _drive(host, arguments) -> None:
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QCloseEvent
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QPushButton
+    from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
     from _lumascope.modules import host_resources
+    from qt import questions
     from qt.host import ClosingBox
     from qt.tests.host_drive import Steps
 
@@ -81,6 +82,7 @@ def _drive(host, arguments) -> None:
             app = QApplication.instance()
             box = closing_box()
             _report['holds'] = modality.holds(box)
+            _report['over_the_notice'] = modality.held_by() is box
             # Drawn inside the window, it has no title bar to close it from.
             _report['is_window'] = box.isWindow()
             app.sendEvent(box, QCloseEvent())
@@ -153,7 +155,11 @@ def _drive(host, arguments) -> None:
                 return real_display(name, value, *args, stage=stage, **kwargs)
 
             gui_logger.display = display
-            host.request_close()
+            # A stand-in by design: held as the window's notice is, its report not the subject.
+            notice = questions.headed(QMessageBox(host.window), 'Notice', 'still up at the close')
+            modality.hold(notice, stays_on_top=True)
+            notice.show()
+            host.request_close(confirmed=True)
             steps.wait(lambda: closing_box() is not None, read_the_box, seconds=30)
 
         steps.wait(lambda: start_noticed(session), then, seconds=30)

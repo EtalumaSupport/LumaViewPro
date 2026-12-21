@@ -68,7 +68,7 @@ def _drive(host, arguments) -> None:
             }
         finally:
             # This drive replaces the automatic finish, so it closes the window itself.
-            host.request_close()
+            host.request_close(confirmed=True)
 
     host.run_when_started(when_started)
 

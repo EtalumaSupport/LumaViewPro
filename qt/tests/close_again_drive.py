@@ -60,7 +60,7 @@ def _drive(host, arguments, mode: str) -> None:
     def when_started(session) -> None:
         record_the_shutdowns(session)
         if mode == '--close-raises':
-            host.request_close()
+            host.request_close(confirmed=True)
             return
         asked = [
             button
