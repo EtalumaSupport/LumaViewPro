@@ -115,10 +115,10 @@ Built since that count:
 - The macOS menu's Settings... (Cmd+,) and About.
 - Every box recorded once where it opens, in the main log as well as the
   GUI log; window events and keys recorded as Kivy's are.
-- A plugin's panel, described as data (`lumascope.Panel`), docked at the
-  window's right edge with a Window menu entry, its runs driven through
-  `session.plugins.panels`; a plugin with only a Kivy mount is named in the
-  log. The engineering plugin moves onto it next.
+- A plugin's panel, described as data (`lumascope.Panel`), a section of
+  the left panel after the built-in ones, its run strip in view under it,
+  its runs driven through `session.plugins.panels`; a plugin with only a
+  Kivy mount is named in the log. The engineering plugin is its first user.
 - Ten reads moved onto published members: the turret's slots, Save
   Focus, whether the camera is connected, MB/s, the live view's swap time,
   the depth hints, the plate conversion, the nearest step to a click, the

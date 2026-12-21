@@ -342,7 +342,8 @@ from any folder.
 A plugin gives the person controls in LumaViewPro's window by describing a
 panel as data: tabs of controls, from the kinds `lumascope` publishes
 (`Choice`, `NumberField`, `TextField`, `Check`, `Facts`, `RunButton` and
-`Folded`). The window draws it, docked at its right edge, so the plugin
+`Folded`). The window draws it as a section of its left panel, after its
+own sections, with the run strip in view under it, so the plugin
 writes no window code and its panel survives a change of window. The
 description is checked whole when it is registered: a key used twice, an
 empty tab, a `Folded` inside a `Folded` or a choice's default it does not

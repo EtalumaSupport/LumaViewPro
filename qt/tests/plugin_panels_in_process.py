@@ -1,13 +1,15 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""A plugin's panel drawn by the Qt window: each control from its description, the run strip from the run state.
+"""A plugin's panel drawn by the Qt window: a left section, each control from its description, the run strip from the run state.
 
 The panel decides nothing: a press hands the typed values to
 ``PanelRegistry.start_run``, Stop sends ``stop_run``, a question in the
 run state is asked in a box on the main window and answered by its id, and
 the strip draws ``panel_state``. Each check runs over a simulated session
 with one plugin loaded through the session's own discovery, its panel
-drawn by ``qt.plugin_panels.PluginPanels`` on a main window of its own; a
-run is the test's ``_Runs``, which waits on its own events. A ``Facts``
+drawn by ``qt.plugin_panels.PluginPanels`` as a section of the window's
+left accordion (``qt.main_window.LeftSections``) on a main window of its
+own, after a built-in section; a run is the test's ``_Runs``, which waits
+on its own events. A ``Facts``
 read that raises is reported on purpose, so the session's errors are not
 judged here (``faults_injected``); that check reads the plugin's health.
 
@@ -34,6 +36,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QTabWidget,
     QToolButton,
     QWidget,
@@ -163,14 +166,18 @@ def started():
 
 @contextlib.contextmanager
 def _drawn(app, session):
-    """The panels drawn on a main window that holds boxes, as the window draws them; released after."""
+    """The panels drawn as sections of a left accordion, after a built-in section, on a main window that holds boxes; released after."""
+    from qt.main_window import LeftSections
+    from qt.panels import Section
+    from qt.panels.motion_stage_map import StageMap
     from qt.plugin_panels import PluginPanels
 
     window = QMainWindow()
-    window.setCentralWidget(QWidget())
     window.resize(1200, 800)
     box_window(window)
     panels = PluginPanels(session, window)
+    built_in = Section('Built In', 'built_in', QWidget())
+    window.setCentralWidget(LeftSections([built_in, *panels.sections], StageMap(session)))
     app.processEvents()
     try:
         yield window, panels
@@ -184,23 +191,30 @@ def _drawn(app, session):
 
 @pytest.fixture
 def drawn(started):
+    """The panels drawn, the plugin's section opened as the app opens one."""
     app, session = started
     with _drawn(app, session) as (window, panels):
+        assert _sections(window).choose('Check Panel')
+        app.processEvents()
         yield app, session, window, panels
 
 
-def _dock(panels):
-    (dock,) = panels.docks
-    return dock
+def _drawn_panel(panels):
+    (panel,) = panels.drawn
+    return panel
+
+
+def _sections(window):
+    return window.centralWidget()
 
 
 def _button(widget, text: str) -> QPushButton:
     return next(b for b in widget.findChildren(QPushButton) if b.text() == text)
 
 
-def _status(dock) -> str:
+def _status(panel) -> str:
     # The strip's status line, as the person reads it.
-    return dock._status.text()
+    return panel._status.text()
 
 
 def _by_another_client(work) -> None:
@@ -215,11 +229,63 @@ def _boxes(window) -> list[QMessageBox]:
     return [box for box in window.findChildren(QMessageBox) if box.isVisible()]
 
 
+def test_the_panel_is_a_left_section_after_the_built_in_ones_its_run_strip_in_view_under_its_scroll(
+    drawn,
+):
+    _app, _session, window, panels = drawn
+    panel = _drawn_panel(panels)
+    sections = _sections(window)
+    assert [sections.itemText(i) for i in range(sections.count())] == ['Built In', 'Check Panel']
+    # The tabs scroll; the strip, Stop in it, stays in view under them, outside
+    # their scroll, as Protocol's run buttons do.
+    tabs_scroll = _scrolled_by(panel)
+    assert isinstance(tabs_scroll, QScrollArea)
+    assert not tabs_scroll.isAncestorOf(panel.strip)
+    assert panel.strip.isVisible() and _button(panel.strip, 'Stop').isVisible()
+
+
+def test_every_button_and_box_is_its_own_size_not_the_panels_width(drawn):
+    app, _session, _window, panels = drawn
+    panel = _drawn_panel(panels)
+    main = panel.findChild(QTabWidget).widget(0)
+    # The folded field shown too, so it is laid out.
+    main.findChild(QToolButton).click()
+    app.processEvents()
+    sized = [_button(panel, 'Go'), panel._stop, main.findChild(QComboBox)]
+    sized += main.findChildren(QLineEdit)
+    assert [w.width() for w in sized] == [w.sizeHint().width() for w in sized]
+    assert all(w.width() < panel.width() // 2 for w in sized)
+    # Each button centred in its row.
+    for button in sized[:2]:
+        middle = button.parentWidget().width() // 2
+        assert abs(button.geometry().center().x() - middle) <= 2, button.text()
+
+
+def _scrolled_by(widget: QWidget) -> QScrollArea | None:
+    parent = widget.parentWidget()
+    while parent is not None and not isinstance(parent, QScrollArea):
+        parent = parent.parentWidget()
+    return parent
+
+
+def test_a_persons_open_of_the_section_is_recorded_once_and_reads_its_facts(started, caplog):
+    app, session = started
+    with _drawn(app, session) as (window, _panels):
+        sections = _sections(window)
+        assert sections.currentIndex() == 0
+        reads = _MAIN_FACTS.reads
+        caplog.clear()
+        # As a person's press on its header opens it.
+        sections.setCurrentIndex(1)
+        app.processEvents()
+        assert _MAIN_FACTS.reads > reads
+        opened = [r.getMessage() for r in caplog.records if r.getMessage().startswith('SELECT ')]
+        assert opened == [f'SELECT SETTINGS_SECTION {_PLUGIN}']
+
+
 def test_every_control_kind_is_drawn_from_its_description(drawn):
     _app, session, _window, panels = drawn
-    dock = _dock(panels)
-    assert dock.windowTitle() == 'Check Panel'
-    tabs = dock.findChild(QTabWidget)
+    tabs = _drawn_panel(panels).findChild(QTabWidget)
     assert [tabs.tabText(i) for i in range(tabs.count())] == ['Main', 'Other']
     main = tabs.widget(0)
     (choice,) = main.findChildren(QComboBox)
@@ -240,8 +306,8 @@ def test_every_control_kind_is_drawn_from_its_description(drawn):
 
 def test_a_press_hands_the_run_its_own_tabs_typed_values_and_the_strip_follows_the_run(drawn):
     app, _session, _window, panels = drawn
-    dock = _dock(panels)
-    tabs = dock.findChild(QTabWidget)
+    panel = _drawn_panel(panels)
+    tabs = panel.findChild(QTabWidget)
     main = tabs.widget(0)
     choice = main.findChild(QComboBox)
     count, note, gap = main.findChildren(QLineEdit)
@@ -255,22 +321,21 @@ def test_a_press_hands_the_run_its_own_tabs_typed_values_and_the_strip_follows_t
 
     go.click()
     assert _RUNS.started.wait(_WAIT_S)
-    pump_until(app, lambda: dock._stop.isEnabled())
+    pump_until(app, lambda: panel._stop.isEnabled())
     # The typed texts as the contract reads them; the other tab's box is not handed over.
     assert _RUNS.seen == [{'mode': 'fast', 'count': 7, 'note': 'hello', 'dark': True, 'gap': 2.5}]
     assert not go.isEnabled()
-    assert _status(dock) == 'Go'
+    assert _status(panel) == 'Go'
 
     _RUNS.release.set()
-    pump_until(app, lambda: _status(dock) == 'Done')
-    assert go.isEnabled() and not dock._stop.isEnabled()
-    assert dock._result.text() == 'done'
+    pump_until(app, lambda: _status(panel) == 'Done')
+    assert go.isEnabled() and not panel._stop.isEnabled()
+    assert panel._result.text() == 'done'
 
 
 def test_a_number_box_holding_no_number_is_refused_and_the_run_is_never_called(drawn, caplog):
     app, _session, _window, panels = drawn
-    dock = _dock(panels)
-    main = dock.findChild(QTabWidget).widget(0)
+    main = _drawn_panel(panels).findChild(QTabWidget).widget(0)
     main.findChildren(QLineEdit)[0].setText('seven')
     go = _button(main, 'Go')
 
@@ -283,57 +348,55 @@ def test_a_number_box_holding_no_number_is_refused_and_the_run_is_never_called(d
 
 def test_stop_reaches_a_run_a_script_started(drawn):
     app, session, _window, panels = drawn
-    dock = _dock(panels)
+    panel = _drawn_panel(panels)
     started = session.plugins.panels.start_run(_PLUGIN, 'go', {})
     assert _RUNS.started.wait(_WAIT_S)
-    pump_until(app, lambda: dock._stop.isEnabled())
+    pump_until(app, lambda: panel._stop.isEnabled())
 
-    dock._stop.click()
-    pump_until(app, lambda: _status(dock) == 'Stopped')
+    panel._stop.click()
+    pump_until(app, lambda: _status(panel) == 'Stopped')
     from lumascope import PanelRunStoppedError
 
     with pytest.raises(PanelRunStoppedError):
         started.result(_WAIT_S)
 
 
-def test_a_question_is_asked_on_the_main_window_docked_and_floated_and_answered_by_its_id(drawn):
+def test_a_question_is_asked_on_the_main_window_titled_for_the_panel_and_answered_by_its_id(drawn):
     app, _session, window, panels = drawn
-    dock = _dock(panels)
+    panel = _drawn_panel(panels)
     _RUNS.ask = 'Is the slide in?'
-    for floated, press, answer in ((False, 'Yes', True), (True, 'No', False)):
-        dock.setFloating(floated)
+    for press, answer in (('Yes', True), ('No', False)):
         _RUNS.started.clear()
         _RUNS.release.clear()
-        _button(dock, 'Go').click()
+        _button(panel, 'Go').click()
         pump_until(app, lambda: len(_boxes(window)) == 1)
         (box,) = _boxes(window)
         assert box.informativeText() == 'Is the slide in?'
-        assert box.window() is window
+        assert box.window() is window and box.text() == 'Check Panel'
         _button(box, press).click()
         pump_until(app, lambda answer=answer: len(_RUNS.answers) == (1 if answer else 2))
         assert _RUNS.answers[-1] is answer
         _RUNS.release.set()
-        pump_until(app, lambda: _status(dock) == 'Done')
-    dock.setFloating(False)
+        pump_until(app, lambda: _status(panel) == 'Done')
 
 
 def test_a_question_that_leaves_the_state_is_taken_down_answering_nothing(drawn):
     app, session, window, panels = drawn
-    dock = _dock(panels)
+    panel = _drawn_panel(panels)
     _RUNS.ask = 'Is the slide in?'
-    _button(dock, 'Go').click()
+    _button(panel, 'Go').click()
     pump_until(app, lambda: len(_boxes(window)) == 1)
 
     # The stop takes the question out of the state; the box goes with it.
     session.plugins.panels.stop_run(_PLUGIN)
     pump_until(app, lambda: _boxes(window) == [])
-    pump_until(app, lambda: _status(dock) == 'Stopped')
+    pump_until(app, lambda: _status(panel) == 'Stopped')
     assert _RUNS.answers == []
 
 
 def test_the_run_buttons_grey_while_the_controls_are_locked_with_no_run(drawn):
     app, session, _window, panels = drawn
-    go = _button(_dock(panels), 'Go')
+    go = _button(_drawn_panel(panels), 'Go')
     taken = session.take_control('a script')
     try:
         pump_until(app, lambda: not go.isEnabled())
@@ -344,8 +407,7 @@ def test_the_run_buttons_grey_while_the_controls_are_locked_with_no_run(drawn):
 
 def test_every_widget_action_is_recorded_once(drawn, caplog):
     _app, _session, _window, panels = drawn
-    dock = _dock(panels)
-    main = dock.findChild(QTabWidget).widget(0)
+    main = _drawn_panel(panels).findChild(QTabWidget).widget(0)
     choice = main.findChild(QComboBox)
     count = main.findChildren(QLineEdit)[0]
     caplog.clear()
@@ -355,33 +417,24 @@ def test_every_widget_action_is_recorded_once(drawn, caplog):
     count.editingFinished.emit()
     main.findChild(QCheckBox).click()
     main.findChild(QToolButton).click()
-    dock.setFloating(True)
-    dock.toggleViewAction().trigger()
-    dock.toggleViewAction().trigger()
-    dock.close()
 
     recorded = [
         r.getMessage()
         for r in caplog.records
-        if r.getMessage().split(' ', 1)[0] in ('SELECT', 'TEXT_INPUT', 'TOGGLE', 'WINDOW')
+        if r.getMessage().split(' ', 1)[0] in ('SELECT', 'TEXT_INPUT', 'TOGGLE')
         and _PLUGIN in r.getMessage()
     ]
-    # A float is recorded as a float, never as the dock closed and shown again.
     assert [line.split(' ', 1)[1] for line in recorded] == [
         f'{_PLUGIN}.mode slow',
         f'{_PLUGIN}.count 3',
         f'{_PLUGIN}.dark ON',
         f'{_PLUGIN}.More ON',
-        f'plugin-panel {_PLUGIN} floated',
-        f'plugin-panel {_PLUGIN} closed',
-        f'plugin-panel {_PLUGIN} shown',
-        f'plugin-panel {_PLUGIN} closed',
     ]
 
 
 def test_a_facts_block_is_read_again_on_an_optics_change_while_shown(drawn):
     app, session, _window, panels = drawn
-    main = _dock(panels).findChild(QTabWidget).widget(0)
+    main = _drawn_panel(panels).findChild(QTabWidget).widget(0)
     now = session.scope.runtime_state.optics_status.objective
     other = '20x Oly' if now != '20x Oly' else '4x Oly'
     try:
@@ -396,25 +449,26 @@ def test_a_facts_block_is_read_again_on_an_optics_change_while_shown(drawn):
 
 def test_a_runs_progress_redraws_the_strip_and_reads_no_facts(drawn):
     app, _session, _window, panels = drawn
-    dock = _dock(panels)
+    panel = _drawn_panel(panels)
     _RUNS.ticks = 5
-    _button(dock, 'Go').click()
+    _button(panel, 'Go').click()
     assert _RUNS.started.wait(_WAIT_S)
-    pump_until(app, lambda: dock._stop.isEnabled())
+    pump_until(app, lambda: panel._stop.isEnabled())
     drain_redraws(app)
     reads = _MAIN_FACTS.reads
     for tick in range(1, 6):
         _RUNS.tick.release()
-        pump_until(app, lambda tick=tick: _status(dock) == f'Go: tick {tick}')
+        pump_until(app, lambda tick=tick: _status(panel) == f'Go: tick {tick}')
     # A tick changes the run's state, not the scope's: no facts are read for it.
     assert _MAIN_FACTS.reads == reads
     _RUNS.release.set()
-    pump_until(app, lambda: _status(dock) == 'Done')
+    pump_until(app, lambda: _status(panel) == 'Done')
 
 
 def test_a_facts_read_that_raises_is_the_plugins_failure_once_and_is_not_read_again(drawn):
-    app, session, _window, panels = drawn
-    tabs = _dock(panels).findChild(QTabWidget)
+    app, session, window, panels = drawn
+    tabs = _drawn_panel(panels).findChild(QTabWidget)
+    sections = _sections(window)
     _OTHER_FACTS.raises = True
     try:
         tabs.setCurrentIndex(1)
@@ -422,6 +476,9 @@ def test_a_facts_read_that_raises_is_the_plugins_failure_once_and_is_not_read_ag
         reads = _OTHER_FACTS.reads
         tabs.setCurrentIndex(0)
         tabs.setCurrentIndex(1)
+        # Nor at the section folded and opened again.
+        sections.setCurrentIndex(0)
+        sections.setCurrentIndex(1)
         app.processEvents()
         assert _OTHER_FACTS.reads == reads
     finally:
@@ -432,32 +489,13 @@ def test_a_facts_read_that_raises_is_the_plugins_failure_once_and_is_not_read_ag
     assert [(f.hook, f.exc_type) for f in failures] == [('facts', 'RuntimeError')]
 
 
-def test_the_window_menu_shows_and_hides_the_dock_and_greys_while_a_box_holds_the_window(drawn):
-    app, _session, window, panels = drawn
-    from qt import questions
-
-    dock = _dock(panels)
-    (entry,) = panels.menu.actions()
-    assert entry.text() == 'Check Panel' and dock.isVisible()
-    entry.trigger()
-    assert not dock.isVisible()
-    entry.trigger()
-    assert dock.isVisible()
-
-    box = questions.ask(window, 'Held', 'A box holds the window', 'Yes', 'No', lambda: None)
-    pump_until(app, lambda: not entry.isEnabled())
-    box.done(QMessageBox.StandardButton.Cancel)
-    pump_until(app, lambda: entry.isEnabled())
-
-
-def test_release_takes_the_window_menu_off_and_the_panel_hears_nothing_more(started):
+def test_after_release_the_panel_hears_nothing_more(started):
     app, session = started
-    with _drawn(app, session) as (window, panels):
-        dock = _dock(panels)
+    with _drawn(app, session) as (_window, panels):
+        panel = _drawn_panel(panels)
         panels.release()
-        assert 'Window' not in [a.text() for a in window.menuBar().actions()]
-        before = _status(dock)
+        before = _status(panel)
         session.plugins.panels.start_run(_PLUGIN, 'go', {})
         assert _RUNS.started.wait(_WAIT_S)
         drain_redraws(app)
-        assert _status(dock) == before
+        assert _status(panel) == before

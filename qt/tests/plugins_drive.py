@@ -11,8 +11,8 @@ once the start has finished, reads the session's plugin health and
 engineering mode, then closes the window. It prints, on one line after
 the mark, the window's exit code, what it read and the window's warnings.
 A plugin the test installed in the installation's root reports whether its
-panel's builder was called (``MOUNT_PLUGIN``). The window's plugin docks are
-read by their titles, and its Window menu by its entries. With
+panel's builder was called (``MOUNT_PLUGIN``). The window's left sections
+are read by their titles, with its docks and whether it has a Window menu. With
 ``--run-at-close`` it starts the panel plugin's held run (``PANEL_PLUGIN``)
 before it closes the window, and records the close's progress lines
 (``CLOSE_PROGRESS``) and what the run's stop was told.
@@ -53,11 +53,13 @@ def _drive(host, arguments) -> None:
             )
             _report['not_loaded'] = [repr(each) for each in health.not_loaded]
         _report['engineering_mode'] = session.engineering_mode
-        panels = host.window.plugin_panels
-        _report['docks'] = [dock.windowTitle() for dock in panels.docks]
-        _report['window_menu'] = (
-            None if panels.menu is None else [a.text() for a in panels.menu.actions()]
-        )
+        from PySide6.QtWidgets import QDockWidget
+
+        window = host.window
+        sections = window._left
+        _report['sections'] = [sections.itemText(i) for i in range(sections.count())]
+        _report['docks'] = len(window.findChildren(QDockWidget))
+        _report['window_menu'] = 'Window' in [a.text() for a in window.menuBar().actions()]
         if RUN_AT_CLOSE in arguments:
             _close_with_a_run(host, session)
         else:

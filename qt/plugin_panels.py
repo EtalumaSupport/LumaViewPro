@@ -1,24 +1,25 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The plugins' panels, each drawn from its description in a dock at the window's right edge.
+"""The plugins' panels, each drawn from its description as a section of the window's left panel.
 
 A plugin describes its panel as data (``lumascope.Panel``) and registers it
 in ``session.plugins.panels``, where the description is checked whole; this
-window draws each one, one widget routine per control kind, and the
-window's Window menu shows and hides each dock. The panel decides nothing:
+window draws each one, one widget routine per control kind, as a left
+section after the built-in ones, where Kivy appended a plugin's item to its
+accordion. The panel decides nothing:
 its run buttons send the person's values to ``PanelRegistry.start_run``,
 which checks them and refuses what it refuses, its Stop sends
 ``stop_run``, and a question in the panel's ``PanelRunState`` is asked in a
 box on the main window and answered by its id. The run strip under the
-tabs draws the state: progress, status, Stop, the last result. The one
+tabs draws the state: progress, status, Stop, the last result; it is the
+section's footer, in view under the scrolled tabs as Protocol's run
+buttons are, so Stop is always reachable while the section is open. The one
 plugin code run here is a ``Facts`` read, through
 ``PluginRegistry.call_plugin``: a read that raises is the plugin's failure,
 and its lines are not read again until the panel is drawn again.
 
-A departure from the window's layout, where the image fills the client
-area and the panels are drawn over it: a dock takes the right edge from the
-image, because an engineer watches the image and the panel side by side
-for a whole run, which a panel drawn over the image would cover. A window
-with no plugin panel has no dock and no Window menu.
+A section, not a dock beside the image: a dock at the right edge crowded
+the channel and LED settings, and a floated one re-docked at any edge it
+was dragged near, moving the whole window's layout.
 
 Each run button is the panel's own, not ``qt.panels.run_button.RunButton``:
 that routine sends a starter whose return it does not follow, so a panel
@@ -32,20 +33,19 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDockWidget,
     QFormLayout,
     QLabel,
     QLineEdit,
     QMainWindow,
-    QMenu,
     QMessageBox,
     QProgressBar,
     QPushButton,
     QTabWidget,
+    QSizePolicy,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -68,7 +68,7 @@ from _lumascope.modules.plugins.panel import (
 )
 from _lumascope.modules.scope_session import ScopeSession
 from qt import questions
-from qt.box_layer import BoxLayer
+from qt.panels import Section
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.runtime_state import OpticsChanged
@@ -77,56 +77,53 @@ if TYPE_CHECKING:
 _ENDED = {RunEnd.DONE: 'Done', RunEnd.STOPPED: 'Stopped', RunEnd.FAILED: 'Failed'}
 
 
+def _form(widget: QWidget) -> QFormLayout:
+    """A form whose every field keeps its own size, never stretched across the panel."""
+    form = QFormLayout(widget)
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+    return form
+
+
 class PluginPanels:
-    """Every registered plugin panel, docked at the main window's right edge; built over the session, released with the window."""
+    """Every registered plugin panel, a left section each, in the order the plugins registered; built over the session, released with the window."""
 
     def __init__(self, session: ScopeSession, window: QMainWindow) -> None:
         self._session = session
-        self._window = window
-        self._docks = [
-            _PanelDock(session, plugin, panel, window)
+        self._drawn = [
+            _PluginPanel(session, plugin, panel, window)
             for plugin, panel in session.plugins.panels.panels
         ]
-        self._menu: QMenu | None = None
-        self._layer = window.findChild(BoxLayer)
-        if not self._docks:
+        self._sections = tuple(
+            Section(title=drawn.title, log_item=drawn.plugin, widget=drawn, footer=drawn.strip)
+            for drawn in self._drawn
+        )
+        self._listening = bool(self._drawn)
+        if not self._listening:
             return
-        self._menu = window.menuBar().addMenu('Window')
-        for dock in self._docks:
-            window.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
-            self._menu.addAction(dock.toggleViewAction())
-        self._layer.holding_changed.connect(self._grey_the_menu)
         session.plugins.panels.add_panel_state_listener(self._state_told)
         session.add_status_listener(self._status_edge)
         session.scope.runtime_state.add_optics_listener(self._optics_changed)
 
     @property
-    def docks(self) -> tuple[QDockWidget, ...]:
-        return tuple(self._docks)
+    def sections(self) -> tuple[Section, ...]:
+        """The left sections the window lays out after its own: one per panel, its run strip the footer."""
+        return self._sections
 
     @property
-    def menu(self) -> QMenu | None:
-        """The Window menu; None for a window with no plugin panel."""
-        return self._menu
+    def drawn(self) -> tuple[_PluginPanel, ...]:
+        return tuple(self._drawn)
 
     def release(self) -> None:
-        """Remove every listener the panels added, the Window menu and any open question; on the UI thread."""
-        if self._menu is None:
+        """Remove every listener the panels added and any open question; on the UI thread."""
+        if not self._listening:
             return
+        self._listening = False
         session = self._session
         session.plugins.panels.remove_panel_state_listener(self._state_told)
         session.remove_status_listener(self._status_edge)
         session.scope.runtime_state.remove_optics_listener(self._optics_changed)
-        self._layer.holding_changed.disconnect(self._grey_the_menu)
-        self._window.menuBar().removeAction(self._menu.menuAction())
-        self._menu = None
-        for dock in self._docks:
-            dock.take_down_the_question()
-
-    def _grey_the_menu(self) -> None:
-        held = self._layer.holds()
-        for action in self._menu.actions():
-            action.setEnabled(not held)
+        for drawn in self._drawn:
+            drawn.take_down_the_question()
 
     def _state_told(self, state: PanelRunState) -> None:
         # On the thread that changed it: a state, so the UI thread draws the newest.
@@ -141,44 +138,31 @@ class PluginPanels:
         ScopeSession.post_state_to_ui((self, 'optics'), self._redraw)
 
     def _draw_state(self, plugin: str) -> None:
-        if self._menu is None:
+        if not self._listening:
             return
-        for dock in self._docks:
-            if dock.plugin == plugin:
-                dock.state_changed()
+        for drawn in self._drawn:
+            if drawn.plugin == plugin:
+                drawn.state_changed()
 
     def _redraw(self) -> None:
-        if self._menu is None:
+        if not self._listening:
             return
-        for dock in self._docks:
-            dock.redraw()
+        for drawn in self._drawn:
+            drawn.redraw()
 
 
-class _PanelDock(QDockWidget):
-    """One plugin's panel: its tabs drawn from the description, and the run strip under them."""
+class _PluginPanel(QWidget):
+    """One plugin's panel: its tabs drawn from the description, the section's body; and the run strip, its footer."""
 
     def __init__(
         self, session: ScopeSession, plugin: str, panel: Panel, window: QMainWindow
     ) -> None:
-        super().__init__(panel.title, window)
+        super().__init__()
         self.plugin = plugin
+        self.title = panel.title
         self._session = session
         self._window = window
         self.setObjectName(f'PLUGIN_PANEL_{plugin}')
-        self.setFeatures(
-            QDockWidget.DockWidgetFeature.DockWidgetMovable
-            | QDockWidget.DockWidgetFeature.DockWidgetFloatable
-            | QDockWidget.DockWidgetFeature.DockWidgetClosable
-        )
-        self.topLevelChanged.connect(
-            lambda floating: gui_logger.window_event(
-                'plugin-panel', f'{plugin} {"floated" if floating else "docked"}'
-            )
-        )
-        # The person's own picks, not the dock's visibility, which a float
-        # hides and shows: a show from the Window menu's entry here, and a
-        # close, from the entry or the dock's close button, in closeEvent.
-        self.toggleViewAction().triggered.connect(self._shown_from_the_menu)
         # Each tab's values, read from its widgets at a press; the run buttons; each facts label by its tab.
         self._values: dict[str, Callable[[], dict[str, object]]] = {}
         self._run_buttons: list[QPushButton] = []
@@ -187,35 +171,32 @@ class _PanelDock(QDockWidget):
         self._pressed = False
         self._question: tuple[int, QMessageBox] | None = None
 
-        body = QWidget()
-        column = QVBoxLayout(body)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
         self._tabs = QTabWidget()
         for index, tab in enumerate(panel.tabs):
             self._tabs.addTab(self._page(index, tab), tab.title)
         self._tabs.currentChanged.connect(lambda _index: self.redraw())
         column.addWidget(self._tabs)
-        column.addWidget(self._strip())
-        self.setWidget(body)
+        self.strip = self._strip()
         self.redraw()
 
-    def _shown_from_the_menu(self, shown: bool) -> None:
-        if shown:
-            gui_logger.window_event('plugin-panel', f'{self.plugin} shown')
-
-    def closeEvent(self, event: QCloseEvent) -> None:
-        gui_logger.window_event('plugin-panel', f'{self.plugin} closed')
-        super().closeEvent(event)
+    def showEvent(self, event: QShowEvent) -> None:
+        # Its section opened, or the left panel unfolded: the facts are read
+        # for what is shown now, as at a tab shown.
+        super().showEvent(event)
+        self.redraw()
 
     # ---- drawing the description ----
 
     def _page(self, index: int, tab: Tab) -> QWidget:
         page = QWidget()
-        form = QFormLayout(page)
+        form = _form(page)
         readers: dict[str, Callable[[], object]] = {}
         for control in tab.controls:
             if isinstance(control, Folded):
                 inner = QWidget()
-                inner_form = QFormLayout(inner)
+                inner_form = _form(inner)
                 for folded in control.controls:
                     self._add(index, tab, folded, inner_form, readers)
                 inner.setVisible(False)
@@ -282,7 +263,9 @@ class _PanelDock(QDockWidget):
             button = QPushButton(control.label)
             button.clicked.connect(lambda _checked=False: self._press(tab, control))
             self._run_buttons.append(button)
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             form.addRow(button)
+            form.setAlignment(button, Qt.AlignmentFlag.AlignHCenter)
 
     def _strip(self) -> QWidget:
         strip = QWidget()
@@ -297,8 +280,10 @@ class _PanelDock(QDockWidget):
         self._result.setTextFormat(Qt.TextFormat.PlainText)
         self._result.setWordWrap(True)
         self._result.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        for widget in (self._progress, self._status, self._stop, self._result):
+        for widget in (self._progress, self._status, self._result):
             column.addWidget(widget)
+        # As wide as its words and centred, as every button of the panel is.
+        column.insertWidget(2, self._stop, 0, Qt.AlignmentFlag.AlignHCenter)
         return strip
 
     # ---- requests ----
@@ -387,7 +372,7 @@ class _PanelDock(QDockWidget):
         question_id = asked.question_id
         box = questions.ask(
             self._window,
-            self.windowTitle(),
+            self.title,
             asked.message,
             'Yes',
             'No',

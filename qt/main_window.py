@@ -438,14 +438,14 @@ class MainWindow(QMainWindow):
             built.append((panel_class.order, index, panel_class(context)))
         built.sort(key=lambda entry: (entry[0], entry[1]))
         self.panels = [panel for _order, _index, panel in built]
+        # Each registered plugin panel, a left section after the built-in ones.
+        self.plugin_panels = PluginPanels(session, self)
         self._lay_out(stage_map)
         # Over the image's top center, drawn over the panels, as Kivy's banner is.
         self.control_banner = ControlBanner(session, self._canvas)
         # Over the middle of the window while a home holds the scope, as Kivy's.
         self.homing_banner = HomingBanner(session, self._canvas)
         self._canvas.add_banners(self.control_banner, self.homing_banner)
-        # Each registered plugin panel, docked at the right edge.
-        self.plugin_panels = PluginPanels(session, self)
 
         self._ticks.append(self.scheduler.schedule_interval(self._draw_status, STATUS_TICK_S))
         self._ticks.append(
@@ -457,7 +457,8 @@ class MainWindow(QMainWindow):
         """Kivy's layout: the image the whole client area, the panels drawn over it.
 
         The left panel is an accordion of every left panel's sections in
-        ``order`` (Kivy's ``MotionSettings``); the right panel is the one
+        ``order`` (Kivy's ``MotionSettings``), then each plugin's panel, as
+        Kivy appends a plugin's item to the accordion; the right panel is the one
         right panel (Kivy's ``ImageSettings``); both open, each with its fold
         tab. The camera row lies over the image's bottom center.
         """
@@ -468,6 +469,7 @@ class MainWindow(QMainWindow):
             if panel.place == Place.LEFT
             for section in panel.sections()
         ]
+        sections.extend(self.plugin_panels.sections)
         self._left = LeftSections(sections, stage_map)
         canvas.side_panels.append(
             SidePanel(Place.LEFT, self._left, 'MOTION_SETTINGS_PANEL', canvas)

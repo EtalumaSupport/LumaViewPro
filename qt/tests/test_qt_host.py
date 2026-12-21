@@ -160,7 +160,7 @@ def register(ctx):
 
 
 # A plugin that registers both: a panel described as data, which the window
-# docks, and a panel at the Kivy mount, which it neither builds nor names.
+# draws as a left section, and a panel at the Kivy mount, which it neither builds nor names.
 _PANEL_PLUGIN = """
 import threading
 import time
@@ -236,7 +236,7 @@ def _install_plugin(root, module: str, source: str) -> None:
 
 
 def _plugins_read(*flags: str, test_plugins: bool = False) -> dict:
-    """Start the window with ``flags``; the plugins its session loaded, its engineering mode, its plugin docks and its warnings at the start's end.
+    """Start the window with ``flags``; the plugins its session loaded, its engineering mode, its left sections, docks and Window menu, and its warnings at the start's end.
 
     ``test_plugins`` installs two plugins first: one that registers a panel
     at the Kivy window's mount only, and one that registers a described
@@ -300,17 +300,17 @@ def test_a_plugin_panel_the_window_cannot_attach_is_named_once_in_the_log_and_ne
     ]
 
 
-def test_a_described_panel_is_docked_with_its_window_menu_entry_and_its_kivy_mount_is_not_named(
-    left_out,
-):
-    """A plugin that registered a described panel has it docked, shown and hidden from the Window menu.
+def test_a_described_panel_is_the_last_left_section_and_its_kivy_mount_is_not_named(left_out):
+    """A plugin that registered a described panel has it as a section of the left panel, after every built-in one.
 
-    The same plugin's Kivy mount is never built, and the log does not name
-    it as missing: the plugin's panel is shown.
+    Where Kivy appended a plugin's item to its accordion. The window has no
+    dock and no Window menu for it. The same plugin's Kivy mount is never
+    built, and the log does not name it as missing: the plugin's panel is shown.
     """
     assert 'qt_test_panel_plugin' in left_out['loaded']
-    assert left_out['docks'] == ['Test Panel']
-    assert left_out['window_menu'] == ['Test Panel']
+    assert left_out['sections'][-2:] == ['Session', 'Test Panel']
+    assert left_out['docks'] == 0
+    assert left_out['window_menu'] is False
     assert [w for w in left_out['warnings'] if 'qt_test_panel_plugin' in w] == []
 
 
