@@ -2040,7 +2040,8 @@ class Camera(ABC):
 
     def get_link_info(self) -> dict | None:
         """Read the camera's link, live: ``{transport, link_speed,
-        link_speed_unit, packet_size_bytes, inter_packet_delay_ticks}``
+        link_speed_unit, packet_size_bytes, inter_packet_delay_ticks,
+        host_address}``
         (``link_info``), None where
         the camera does not report a field. The default describes a camera
         that reports none.

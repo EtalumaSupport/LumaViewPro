@@ -4,6 +4,7 @@ import contextlib
 import faulthandler
 import importlib.metadata
 import io
+import ipaddress
 import math
 import sys
 import threading
@@ -3219,8 +3220,9 @@ class IDSCamera(Camera):
             ) from e
 
     def get_link_info(self) -> dict | None:
-        """DeviceTLType, DeviceLinkSpeed and, on GigE, the stream packet size
-        and inter-packet delay, live. See ``Camera.get_link_info``."""
+        """DeviceTLType, DeviceLinkSpeed and, on GigE, the stream packet size,
+        inter-packet delay and the host adapter's address, live. See
+        ``Camera.get_link_info``."""
         if not self.active or self.remote_nodemap is None:
             return None
         try:
@@ -3242,9 +3244,26 @@ class IDSCamera(Camera):
                 link_speed=speed,
                 packet_size_bytes=_read('GevSCPSPacketSize'),
                 inter_packet_delay_ticks=_read('GevSCPD'),
+                host_address=self._host_address() if transport == 'GigEVision' else None,
             )
         except _IDS_ERRORS as e:
             raise CameraReadFailedError(f'Link info read failed: {type(e).__name__}: {e}') from e
+
+    def _host_address(self) -> str | None:
+        """The IPv4 address of the PC adapter this GigE camera streams to;
+        None when its interface states none.
+
+        The camera's GenTL interface is that adapter, and its
+        ``GevInterfaceSubnetIPAddress`` (GenTL SFNC 1.1, 3.2.1.11, mandatory
+        for GigE Vision) is an address the adapter holds, at the subnet its
+        selector stands on. Any address an adapter holds names that adapter,
+        so the selector is left where it stands.
+        """
+        maps = self.active.ParentInterface().NodeMaps()
+        if not maps:
+            return None
+        node = self._node_in(maps[0], 'GevInterfaceSubnetIPAddress')
+        return None if node is None else str(ipaddress.IPv4Address(node.Value()))
 
     def set_black_level(self, value: float) -> float | None:
         """Set BlackLevel. Returns as ``gain`` does: the level read back.

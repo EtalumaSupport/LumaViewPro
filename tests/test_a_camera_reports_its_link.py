@@ -202,6 +202,36 @@ def test_ids_without_the_nodes_reports_none_for_each():
     assert cam.get_link_info() == link_info()
 
 
+def _on_an_interface(cam, interface_nodes):
+    """``cam`` opened through a GenTL interface whose nodemap holds ``interface_nodes``."""
+    interface_map = MagicMock()
+    interface_map.HasNode.side_effect = lambda name: name in interface_nodes
+    interface_map.FindNode.side_effect = interface_nodes.__getitem__
+    cam.active = MagicMock()
+    cam.active.ParentInterface.return_value.NodeMaps.return_value = [interface_map]
+
+
+def test_ids_gige_reports_the_host_adapters_address_its_interface_states():
+    cam, _nodes = _ids({'GevSCPSPacketSize': 9000, 'GevSCPD': 0}, tl_type='GigEVision')
+    subnet_address = MagicMock()
+    subnet_address.Value.return_value = 0xA9FE0A01
+    _on_an_interface(cam, {'GevInterfaceSubnetIPAddress': subnet_address})
+    assert cam.get_link_info() == {
+        'transport': 'GigE',
+        'link_speed': None,
+        'link_speed_unit': None,
+        'packet_size_bytes': 9000,
+        'inter_packet_delay_ticks': 0,
+        'host_address': '169.254.10.1',
+    }
+
+
+def test_ids_gige_whose_interface_states_no_address_reports_none():
+    cam, _nodes = _ids({}, tl_type='GigEVision')
+    _on_an_interface(cam, {})
+    assert cam.get_link_info()['host_address'] is None
+
+
 def test_ids_failed_read_raises():
     cam, nodes = _ids({'DeviceLinkSpeed': 0})
     nodes['DeviceLinkSpeed'].Value.side_effect = ids_peak.IOException('peak: read failed')
