@@ -2,7 +2,7 @@
 
 <!-- Generated from the code; do not edit. Regenerate: LVP_WRITE_API_REFERENCE=1 python3 -m pytest tests/guards/test_the_api_is_declared.py -k reference -->
 
-Every member and field of the API, rendered from the source: a member is API when it carries `@api` and is not marked `engineering` (a bench or support member, which this reference leaves out), a field when its class names it in `@api_fields`. Anything else is not API, whatever its name, and can change in any release. A member marked *in-process* is API for a caller in the same process (Python) and is kept off the wire. How the API fits together, and how to use it, is the guide: [`api-guide.md`](api-guide.md), and the files its map names under `guide/`.
+Every member and field of the API, rendered from the source: a member is API when it carries `@api` and is not marked `engineering` (a bench or support member, which this reference leaves out), a field when its class names it in `@api_fields`. Anything else is not API, whatever its name, and can change in any release. A member marked *in-process* is API for a caller in the same process (Python) and is kept off the wire. How the API fits together, and how to use it, is the guide: [`api-guide.md`](api-guide.md), and the files its map names under `guide/`. A word used here in a sense of its own (lane, door, holder, activity, arm, committed, chained and the rest) is defined in [Words this guide uses](guide/concepts.md#words-this-guide-uses).
 
 Every name with a section of its own is imported from `lumascope`, as its heading says: `from lumascope import ScopeSession`.
 
@@ -706,7 +706,7 @@ Tell `listener` the `ShownChannel` each time the shown channel moves, or the ses
 The session's own acts are told: `show_channel`,
 `light_shown_channel` and `go_to_step`, and a run's step when it
 moves the shown channel. Every LED change, whoever made it -- a raw
-LED write, a run's light, its end policy -- is an `led` event
+LED write, a run's light, what its end leaves lit -- is an `led` event
 (`scope.illumination.add_led_listener`).
 
 **Args**
@@ -3187,7 +3187,7 @@ The window's Set All Bookmarks. Returns the Z bookmark stored, as
 - `AxisStateUnknownError`: `'position_unknown'`, Z is homing or lost its reference. Nothing is written.
 - `AxisMovingError`: `'axis_moving'`, Z is moving, so its number is a place it is passing through. Nothing is written.
 - `HardwareCommandRefusedError`: `'scope_disconnected'` or `'not_connected'`, Z's motor controller is out of reach. Nothing is written.
-- `PositionOutOfRangeError`: `'position_out_of_range'`, the live Z lies outside Z's travel (an in-process move past the limits), so no step could be born at it. Nothing is written.
+- `PositionOutOfRangeError`: `'position_out_of_range'`, the live Z lies outside Z's travel (an in-process move past the limits), so no step could be saved at it. Nothing is written.
 
 **Outcomes by REST status**
 
@@ -6409,7 +6409,7 @@ A one-position, one-channel run with autofocus on, saving no images
 and no run artifacts, that leaves the stage at the focus it found.
 
 The Z it chose is saved as `channel`'s focus, the Z every new step
-of the channel is born at, before the run lets go of the scope, so
+of the channel starts with, before the run lets go of the scope, so
 it is saved when `result()` returns; the outcome's
 `focus_written` says whether it was. A run that chose no Z leaves
 the focus as it was, however it ended. A run under a `claim` saves
@@ -6429,7 +6429,7 @@ runs, which it must do anyway for the measurements to be comparable.
 
 - `channel`: Which channel to focus on ('BF', 'Ex488', ...).
 - `from_the_floor`: Find focus: search from the floor focus (where the optics focus on the stage floor, `floor_focus_z_um`) up to the objective's safe maximum Z (`max_safe_z_um`) at the objective's autofocus half-range, whatever Z the stage stands at, then autofocus at the best of that sweep, its first window twice the objective's autofocus half-range either side, so a second surface the sweep merged with the first is searched too. No move it chooses goes above the safe maximum; a final pass scoring highest there ends the run `failed`, `'autofocus_failed'`, its message saying the best focus lay at the safe maximum, and the stage goes back to where the run found it. False autofocuses about the Z the stage stands at.
-- `save_characterization_data`: Whether to write the per-position focus scores this sweep measured; None follows the session's `engineering_mode`, read once when the run starts, so a caller outside engineering mode that does not ask gets no folder. When the data is saved, the run's outcome names the file once it was written (autofocus_data_path), which is the only way a headless caller can tell a delivered file from a requested one.
+- `save_characterization_data`: Whether to write the per-position focus scores this sweep measured; None follows the session's `engineering_mode`, read once when the run starts, so a caller outside engineering mode that does not ask gets no folder. When the data is saved, the run's outcome names the file once it was written (autofocus_data_path), which is the only way a script or a REST client can tell a delivered file from a requested one.
 - `parent_dir`: The folder the characterization data is written in; None for `Autofocus Characterization` under the live folder, where LumaViewPro's window puts it too. Unused when no data is saved: that run writes nowhere, so where it would have written cannot refuse it.
 - `events`: The run's event handlers (`RunEvents`); None for none.
 - `claim`: A claim the caller holds -- the one `session.diagnostic_claim()` yields -- to run under instead of taking the scope. The run acts inside the caller's activity and cannot release its claim; it is refused if that claim no longer holds. None takes the scope for this run alone. A run under a claim reports nothing on its own: the caller reads its outcome; one that takes the scope has its failures shown.
@@ -12072,7 +12072,8 @@ Held in: [`FrameRecord.clock_mapping`](#FrameRecord.clock_mapping).
 
 The camera's timestamp clock against the host's steady and wall clocks, measured once.
 
-The host latches the camera's clock between two reads of the scope's
+To latch the clock is to have the camera note its reading at one
+instant. The host latches it between two reads of the scope's
 steady clock (`ScopeSession.host_steady_ns`); the latch fell somewhere inside
 that bracket, so its middle is the host time the latched value belongs to
 and half its width is how far off that can be. The read of the latched
@@ -12083,7 +12084,7 @@ middle by the steady clock.
 
 **Fields**
 
-- <a id="ClockMapping.camera_ticks"></a>`camera_ticks`: `int` -- The camera's clock the latch latched.
+- <a id="ClockMapping.camera_ticks"></a>`camera_ticks`: `int` -- The camera's clock at the latch, in ticks.
 - <a id="ClockMapping.host_ns"></a>`host_ns`: `int` -- The scope's steady clock (`ScopeSession.host_steady_ns`) at the middle of the bracket.
 - <a id="ClockMapping.tick_hz"></a>`tick_hz`: `int` -- Ticks per second of the camera's clock, read from `ScopeCapabilities.camera_timestamp_tick_hz`.
 - <a id="ClockMapping.uncertainty_ns"></a>`uncertainty_ns`: `int` -- Half the bracket.
@@ -18989,7 +18990,7 @@ builder for a z-stack asked for with no range. Each of those raises it
 without reporting it: the boundary the caller sits behind reports it
 once, so a REST caller is answered and a GUI user is shown it.
 
-Its message is the sentence a person reads, so a headless caller that
+Its message is the sentence a person reads, so a script that
 prints it prints what the GUI shows.
 
 **Attributes**

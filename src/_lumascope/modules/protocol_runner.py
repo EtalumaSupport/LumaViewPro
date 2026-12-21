@@ -367,7 +367,7 @@ class ProtocolRunner:
         and no run artifacts, that leaves the stage at the focus it found.
 
         The Z it chose is saved as ``channel``'s focus, the Z every new step
-        of the channel is born at, before the run lets go of the scope, so
+        of the channel starts with, before the run lets go of the scope, so
         it is saved when ``result()`` returns; the outcome's
         ``focus_written`` says whether it was. A run that chose no Z leaves
         the focus as it was, however it ended. A run under a ``claim`` saves
@@ -404,7 +404,7 @@ class ProtocolRunner:
                 caller outside engineering mode that does not ask gets no
                 folder. When the data is saved, the
                 run's outcome names the file once it was written
-                (autofocus_data_path), which is the only way a headless caller
+                (autofocus_data_path), which is the only way a script or a REST client
                 can tell a delivered file from a requested one.
             parent_dir: The folder the characterization data is written in;
                 None for ``Autofocus Characterization`` under the live

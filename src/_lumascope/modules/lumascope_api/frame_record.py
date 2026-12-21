@@ -38,7 +38,8 @@ BLOWN_FRACTION = 0.98
 class ClockMapping:
     """The camera's timestamp clock against the host's steady and wall clocks, measured once.
 
-    The host latches the camera's clock between two reads of the scope's
+    To latch the clock is to have the camera note its reading at one
+    instant. The host latches it between two reads of the scope's
     steady clock (``ScopeSession.host_steady_ns``); the latch fell somewhere inside
     that bracket, so its middle is the host time the latched value belongs to
     and half its width is how far off that can be. The read of the latched
@@ -50,7 +51,7 @@ class ClockMapping:
     Attributes:
         host_ns: The scope's steady clock (``ScopeSession.host_steady_ns``) at the
             middle of the bracket.
-        camera_ticks: The camera's clock the latch latched.
+        camera_ticks: The camera's clock at the latch, in ticks.
         tick_hz: Ticks per second of the camera's clock, read from
             ``ScopeCapabilities.camera_timestamp_tick_hz``.
         uncertainty_ns: Half the bracket.

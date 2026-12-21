@@ -4998,7 +4998,7 @@ class ScopeSession:
                 ``'not_connected'``, Z's motor controller is out of reach.
                 Nothing is written.
             PositionOutOfRangeError: ``'position_out_of_range'``, the live Z lies outside Z's travel (an
-                in-process move past the limits), so no step could be born
+                in-process move past the limits), so no step could be saved
                 at it. Nothing is written.
         """
         z = self.scope.protocols.focus_z_um(then='save the bookmarks')
@@ -6146,7 +6146,7 @@ class ScopeSession:
         The session's own acts are told: ``show_channel``,
         ``light_shown_channel`` and ``go_to_step``, and a run's step when it
         moves the shown channel. Every LED change, whoever made it -- a raw
-        LED write, a run's light, its end policy -- is an ``led`` event
+        LED write, a run's light, what its end leaves lit -- is an ``led`` event
         (``scope.illumination.add_led_listener``).
 
         Args:

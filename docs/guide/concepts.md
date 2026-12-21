@@ -7,12 +7,23 @@ What every task uses: the words the guide uses, the architecture's detail, outco
 Each word is used throughout the guide in the sense given here; the link is
 where it is explained in full.
 
+- **activity** -- work that holds the scope for its length: a run, an
+  autofocus, a recording, a diagnostic or a home
+  ([The holders](#the-holders)).
+- **arm** -- continuous auto-gain with what it aims for: `set_auto_gain`
+  arms it, and it stands until it is turned off or locked
+  ([Camera](light-and-camera.md#camera)).
 - **bring-up** -- what `ScopeSession.create` does: it connects the scope and
   configures it from the stored settings, moving nothing
   ([Bringing a session up](#bringing-a-session-up)).
+- **chained** -- an outcome chained from another was raised because of it: in
+  Python the first is its `__cause__`.
 - **Classic** -- a Lumascope Classic, the FX2 models LS460, LS560, LS620 and
   LS720, one USB device for camera and LEDs
   ([Supported Lumascopes](../api-guide.md#supported-lumascopes)).
+- **committed** -- said of a run or a recording that has passed every refusal
+  and taken the scope. One refused before that changed nothing: "nothing is
+  committed".
 - **control session** -- a client's claim to be the scope's only writer
   ([The control session](#the-control-session)).
 - **diagnostic** -- work that drives the hardware directly to measure it, inside
@@ -38,7 +49,9 @@ where it is explained in full.
   `logs/`; for a program run from source, the source folder
   ([The installation](#the-installation)).
 - **lane** -- a thread that runs one kind of command, one at a time, in the
-  order the commands arrived ([The lanes](#the-lanes)).
+  order the commands arrived: the IO lane (the LEDs), the motion lane, the
+  camera lane, the file lane, the post-processing lane and the diagnostics lane
+  ([The lanes](#the-lanes)).
 - **Layer Settings** -- a protocol file's block of each channel's settings,
   which a Load puts into the session's
   ([The protocol file](runs.md#the-protocol-file)).
@@ -100,7 +113,8 @@ the window, a REST client. A command waits until the hardware has it, so
 calling the API from several threads is safe. Commands for different boards
 do not wait on each other: an LED write answers at once while the turret
 turns. The session adds a FILE lane for
-saving images, a post-processing lane for builds, a worker pool, and the thread
+saving images, a post-processing lane for builds, a diagnostics lane for the
+startup motion, a support report and a logs ZIP, a worker pool, and the thread
 that runs protocols.
 
 ### What is API

@@ -2746,7 +2746,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
     without reporting it: the boundary the caller sits behind reports it
     once, so a REST caller is answered and a GUI user is shown it.
 
-    Its message is the sentence a person reads, so a headless caller that
+    Its message is the sentence a person reads, so a script that
     prints it prints what the GUI shows.
 
     Attributes:
