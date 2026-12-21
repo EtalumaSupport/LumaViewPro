@@ -432,8 +432,8 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
     ),
     'mode': (
         '`engineering` starts the GUI in engineering mode: a still or run image on a turret '
-        'scope names its slot, and system metrics are logged each minute. Read by the GUI '
-        'alone.'
+        'scope names its slot, and system metrics are logged every five minutes. Read by the '
+        'GUI alone.'
     ),
     'debug_mode': (
         'Every log at DEBUG from its first line, in place of `logging.default.level`; read '
@@ -458,8 +458,8 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
     ),
     'profiling.open_files_enabled': "The process's open-file count in each system-metrics line.",
     'profiling.metrics_interval_s': (
-        'How often system metrics are logged, in seconds; null, hourly, or each minute in '
-        'engineering mode.'
+        'How often system metrics are logged, in seconds; null, hourly, or every five '
+        'minutes in engineering mode.'
     ),
     'lvp_lock_port': (
         'The local port the single-instance lock holds, so one program at a time drives a '

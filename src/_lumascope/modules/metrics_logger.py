@@ -4,8 +4,8 @@
 
 Collects what was previously scattered across lumaviewpro.py:
 
-- 60 s system metrics (CPU, memory, handles, GC, buffer churn) via
-  ``config_helpers.log_system_metrics``.
+- System metrics (CPU, memory, handles, GC, buffer churn), hourly or at
+  engineering mode's own cadence, via ``config_helpers.log_system_metrics``.
 - 60 s executor queue depth snapshot + auto-prune of SCOPEDISPLAY
   backlog (was the ``_executor_watchdog`` closure).
 - 4 hr camera temperatures via ``Lumascope._log_camera_temps``.
@@ -49,10 +49,10 @@ from _lumascope.modules.scheduler import Scheduler
 # when the real number arrived. That probe is now opt-in, and this
 # returns to the hourly cadence production always meant to run.
 #
-# Sub-minute sampling still exists where it is needed: a bench soak
+# Faster sampling still exists where it is needed: a bench soak
 # wants it, because the leak-rate budgets in PERFORMANCE_BUDGETS.md are
 # per-hour figures and an hourly tick yields one sample. So engineering
-# mode selects 60 s automatically -- the alternative, asking every bench
+# mode selects its own cadence -- the alternative, asking every bench
 # operator to remember a settings override, is exactly the arrangement
 # whose being forgotten produced a 38-minute soak with a single snapshot
 # and no measurable handle-growth rate.
@@ -63,9 +63,11 @@ from _lumascope.modules.scheduler import Scheduler
 # snapshot_* on demand, and any caller can override via
 # settings.profiling.metrics_interval_s.
 DEFAULT_SYSTEM_METRICS_INTERVAL_S = 3600.0
-# What engineering mode selects instead: sub-minute, so a soak shorter than
-# an hour still produces the several samples a per-hour leak rate needs.
-ENGINEERING_METRICS_INTERVAL_S = 60.0
+# What engineering mode selects instead: twelve samples an hour, enough for a
+# per-hour leak rate, and few enough that metrics.log's backups
+# (lvp_logger.LOG_CAPS) hold a week, so a soak of days still has its first
+# hours when it ends. A short test that wants more sets metrics_interval_s.
+ENGINEERING_METRICS_INTERVAL_S = 300.0
 DEFAULT_EXECUTOR_WATCHDOG_INTERVAL_S = 60.0
 DEFAULT_CAMERA_TEMP_INTERVAL_S = 14400.0
 

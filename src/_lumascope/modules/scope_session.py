@@ -9005,8 +9005,8 @@ class ScopeSession:
         # Cadence resolution, in precedence order: an explicit setting wins
         # everywhere (a bench operator asking for a specific interval must be
         # honoured even on an engineering machine); otherwise engineering mode
-        # takes the sub-minute bench cadence, for the gen2 depth and the
-        # handle and thread counts a short leak hunt reads; otherwise nothing
+        # takes the bench cadence, several samples an hour, for the gen2 depth
+        # and the handle and thread counts a leak hunt reads; otherwise nothing
         # is passed and the logger's own hourly default applies.
         #
         # The engineering flag is the session's, not settings['mode']: the

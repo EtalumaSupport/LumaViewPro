@@ -168,6 +168,25 @@ def test_every_log_at_its_cap_fits_the_bundle_budget(tmp_path):
     assert whole <= budget, f'the logs at every cap hold {whole} bytes, past the {budget} budget'
 
 
+def test_the_metrics_log_holds_a_week_of_engineering_ticks(tmp_path):
+    """A soak's log still has its first hours when the soak ends. Right after
+    a rotation only the backups hold history, so they alone must hold it."""
+    # One tick's bytes on a Windows host with the GUI up, where every line has
+    # a reading: 2,096,909 bytes over 556 ticks of a three-day run's log.
+    tick_bytes = 3772
+    code = (
+        'import json, _lumascope.lvp_logger\n'
+        'from _lumascope.modules.metrics_logger import ENGINEERING_METRICS_INTERVAL_S\n'
+        "size, backups = _lumascope.lvp_logger.LOG_CAPS['metrics.log']\n"
+        'print(json.dumps([size * backups, ENGINEERING_METRICS_INTERVAL_S]))\n'
+    )
+
+    held_bytes, interval_s = _run_with_data_root(tmp_path, code)
+
+    held_days = held_bytes / tick_bytes * interval_s / 86400
+    assert held_days >= 7, f'metrics.log is sure to hold only {held_days:.1f} days'
+
+
 def test_a_backup_past_its_logs_count_is_removed_when_the_log_starts(tmp_path):
     log_dir = tmp_path / 'logs' / 'LVP_Log'
     log_dir.mkdir(parents=True)

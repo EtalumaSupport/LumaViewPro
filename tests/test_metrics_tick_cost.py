@@ -183,13 +183,13 @@ class TestCadence:
     def test_production_default_is_hourly(self, system_tick_interval):
         assert system_tick_interval() == 3600.0
 
-    def test_engineering_mode_keeps_sixty_seconds(self, system_tick_interval):
+    def test_engineering_mode_samples_every_five_minutes(self, system_tick_interval):
         # The session's own flag, the one a plugin turns on when it loads.
-        assert system_tick_interval(engineering_mode=True) == 60.0
+        assert system_tick_interval(engineering_mode=True) == 300.0
 
     def test_explicit_override_beats_engineering_mode(self, system_tick_interval):
         # A bench operator naming an interval is honoured even on a machine
-        # engineering mode would otherwise pin to 60 s.
+        # engineering mode would otherwise pin to its own cadence.
         assert system_tick_interval(42, engineering_mode=True) == 42.0
 
 

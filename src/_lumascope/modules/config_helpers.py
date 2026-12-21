@@ -728,9 +728,10 @@ def _process_io_line(tick: _Tick) -> str | None:
     # Rates give the steady-state save rate to compare against
     # camera_data_rate in [BUFFER METRICS] and Defender's read rate.
     # The rates are averages over the gap since the previous tick, so they
-    # mean different things at different cadences: at the 60 s engineering
-    # interval they read as MB/sec of TIFF writes; at the hourly production
-    # interval they are hour-averages and will flatten any burst.
+    # mean different things at different cadences: at the engineering
+    # interval they read as MB/sec of TIFF writes over a few minutes; at the
+    # hourly production interval they are hour-averages and will flatten any
+    # burst.
     proc = common_utils.self_process()
     if not hasattr(proc, 'io_counters'):  # psutil has none on macOS
         return None
@@ -755,7 +756,7 @@ def _page_fault_line(tick: _Tick) -> str | None:
     # working set in/out). If pf/sec stays low while standby grows, the
     # slowdown is allocator/standby-cache, not real paging. If pf/sec
     # spikes during slow state, real paging.
-    # That threshold only means anything at the sub-minute engineering
+    # That threshold only means anything at the engineering
     # cadence: averaged over an hour, a paging storm lasting minutes
     # disappears into the mean.
     mem = common_utils.self_process().memory_info()
