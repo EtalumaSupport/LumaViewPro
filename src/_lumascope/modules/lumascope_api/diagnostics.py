@@ -732,12 +732,15 @@ class DiagnosticsAPI:
 
         For each: where it is, the driver Windows bound to it and whether
         Windows started it, the speed it negotiated and the best its port
-        can do, each layer the host can read; on Windows, every other
-        present device with a problem code too. The census bring-up logs,
-        read again, so a device plugged since is in it. Read without
-        elevation; takes no lane: it asks the host's device list, not the
-        scope. A simulated scope's is its own parts, never the host's. A
-        host whose device list cannot be read answers a census that says why.
+        can do; on Windows, every other present device with a problem code
+        too. Off Windows the host reads less: the bus and port path, with
+        no driver, instance ID or port speed (each None).
+
+        Read from the host's device list now, not from the scope, so it is
+        never queued behind or refused for the scope's work, and a device
+        plugged since startup is in it. Needs no administrator rights. A
+        simulated scope's is its own parts, never the host's. A host whose
+        device list cannot be read answers a census that says why.
 
         Raises:
             Nothing.

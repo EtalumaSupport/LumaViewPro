@@ -450,6 +450,13 @@ class ImagingAPI:
     """Live frames: frame listeners, streaming on and off, the delivered
     rate, and whether a frame counts after a change. A still is
     ``ScopeSession.capture_still``; the camera's settings are ``CameraAPI``'s.
+
+    A change is a write that alters the next frames (an LED, a gain, an
+    exposure, a move, ...), recorded under its source
+    (``FrameValiditySource``). A frame counts for a change once the frames
+    its source's rule asks for (``capabilities.frame_rules``) have arrived
+    after it, and for a move once its axis has settled: judged in frames,
+    never by time.
     """
 
     def __init__(self, scope: Lumascope, camera: CameraAPI, frame_validity: FrameValidity) -> None:
@@ -1398,7 +1405,8 @@ class ImagingAPI:
         frame period, with a margin, and a floor for one grab's timeout.
 
         Args:
-            exclude_sources: Sources whose changes are not waited for.
+            exclude_sources: The sources (``FrameValiditySource``) whose
+                changes are not waited for, as for ``changes_in_force``.
 
         Returns:
             float: Seconds, measured from now.
@@ -1416,14 +1424,14 @@ class ImagingAPI:
     def changes_in_force(self, exclude_sources: tuple[FrameValiditySource, ...] = ()) -> bool:
         """Whether every change recorded is in force, so a frame arriving now counts.
 
-        The one answer to whether a frame would count: a capture's drain
-        ends on it, a recording waits on it before its first frame, and the
-        live view, a REST client and a plugin ask it, so none waits on
-        anything else: no frame is owed. It is
-        never a camera command.
+        A capture waits for it before it keeps a frame, and a recording
+        before its first frame. It asks the camera nothing.
 
         Args:
-            exclude_sources: Sources whose changes are not waited for.
+            exclude_sources: The sources (``FrameValiditySource``) whose
+                changes are not waited for, such as
+                ``FrameValiditySource.LED`` for a caller that does not need
+                the light settled.
 
         Returns:
             bool: True when a frame arriving now counts for every change.
@@ -2059,7 +2067,7 @@ class ImagingAPI:
     def judge_frame(self, frame: Frame) -> tuple[Judgment, ...]:
         """Whether ``frame`` counts for each source's last change, as a capture waits on it.
 
-        The one decision, asked of every change
+        Asked of every change
         recorded so far (gain, exposure, black level, LED, a move, ...), by
         each change's source's count (``capabilities.frame_rules``): a
         capture's record carries it for the frame it returns, and a frame
@@ -2071,6 +2079,11 @@ class ImagingAPI:
 
         Args:
             frame: A frame the camera delivered (a frame listener's ``Frame``).
+
+        Returns:
+            One ``Judgment`` per source with a recorded change: whether
+            ``frame`` counts for it (``counts``), and the facts that decided
+            it.
 
         Raises:
             Nothing.
@@ -2344,7 +2357,7 @@ class ImagingAPI:
         """The depth of the frames the camera delivers now, in bits.
 
         12 for a 12-bit pixel format, 8 for an 8-bit one; it follows
-        ``set_image_mode``, answered from the pixel format the camera last
+        ``CameraAPI.set_image_mode``, answered from the pixel format the camera last
         reported or took, with no camera read. A frame states its own
         (``Frame.significant_bits``), and so does a summed still
         (``CapturedStill.significant_bits``). The depth a full-depth image
@@ -2436,10 +2449,10 @@ class ImagingAPI:
     def read_streaming(self) -> bool:
         """Whether the camera is currently acquiring frames.
 
-        Queries the driver directly, unlike the scope's connected parts
-        (``unconnected_parts``), which read each driver's connection flag
-        and ask the camera nothing. False when no camera is attached, or
-        one its driver declared removed.
+        Asked of the camera's driver now, not queued behind camera
+        commands: while a binning or frame-size write restarts the feed,
+        it answers False until the restart ends. False when no
+        camera is attached, or one its driver declared removed.
 
         Raises:
             CameraReadFailedError: The camera did not answer its grab state,
@@ -2757,11 +2770,12 @@ class ImagingAPI:
     def delivered_rate(self) -> DeliveredRate:
         """Read the rate the camera delivered frames, and their bytes on the link.
 
-        Measured over the last second from the frames every driver stores,
-        in every host, so it is the camera's rate whether a display is
-        drawing, paused or absent. A window older than two checks -- the
-        camera stopped streaming, was disconnected, or the check stopped --
-        reads 0, never the last rate seen.
+        Measured once a second over the second before, from the frames the
+        camera delivered, so it is the camera's rate whether a display is
+        drawing, paused or absent. It reads 0, never the last rate seen,
+        when the newest measurement is over 2 s old (the camera stopped
+        streaming or was disconnected), and before the first measurement
+        after the feed starts.
 
         Returns:
             DeliveredRate: Frames and link bytes per second; both 0 when

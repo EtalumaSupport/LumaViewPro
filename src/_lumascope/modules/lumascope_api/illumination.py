@@ -528,8 +528,16 @@ class _Held:
 
 
 class IlluminationAPI:
-    """Illumination sub-API. Owns LED state, ownership tracking, and
-    listener registry.
+    """The scope's LEDs: light and darken a channel, read which are lit, and listen for changes.
+
+    What the API reports lit is what it last wrote to the LED board, which
+    is never asked: a channel is believed lit from the write that lit it to
+    the write that darkens it, and a write whose answer was lost leaves its
+    LED unknown until a later write settles it. While a run or another
+    activity holds the scope, it holds the LEDs too: a write from anyone
+    else is refused ``'scope_held'``, as is lighting a dark LED during a
+    manual recording. Each write is one command on
+    the LED board's lane, waited for.
     """
 
     def _refuse_not_a_board_address(self, address: int, argument: str) -> None:
@@ -1229,7 +1237,8 @@ class IlluminationAPI:
         ``ScopeSession.light_shown_channel(True)``.
 
         Args:
-            channel: The channel to light, by its name in this release.
+            channel: The channel to light, by its name, exact in case
+                (``'BF'``, ``'Ex488'``, ...).
             illumination_ma: The current in mA, 0 or above; one above the
                 attached board's maximum is lit at the maximum.
 
@@ -1237,9 +1246,9 @@ class IlluminationAPI:
             The commanded current in mA.
 
         Raises:
-            ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a
-                channel of this release, refused at the door whatever the
-                scope is doing; ``'not_a_number'``, ``illumination_ma`` is
+            ArgumentRefusedError: ``'channel_unknown'``, ``channel`` names
+                no channel LumaViewPro knows, its ``offered`` the names it
+                does, refused whatever the scope is doing; ``'not_a_number'``, ``illumination_ma`` is
                 not a finite number; ``'out_of_range'``, it is
                 below 0; ``'led_total_exceeded'``, the light would take the
                 currents lit across the board past
@@ -1290,12 +1299,13 @@ class IlluminationAPI:
         channel believed lit asks for the controller.
 
         Args:
-            channel: The channel to darken, by its name in this release.
+            channel: The channel to darken, by its name, exact in case
+                (``'BF'``, ``'Ex488'``, ...).
 
         Raises:
-            ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a
-                channel of this release, refused at the door whatever the
-                scope is doing; nothing was sent.
+            ArgumentRefusedError: ``'channel_unknown'``, ``channel`` names
+                no channel LumaViewPro knows, its ``offered`` the names it
+                does, refused whatever the scope is doing; nothing was sent.
             HardwareCommandRefusedError: ``'not_connected'``, the channel is
                 believed lit and no LED controller is connected to darken it;
                 ``'scope_held'``, another activity holds the

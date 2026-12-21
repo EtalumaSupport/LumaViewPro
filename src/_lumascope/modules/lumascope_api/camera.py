@@ -1183,6 +1183,14 @@ class CameraAPI:
     ``CameraSettingFailedError``. The gain, exposure and auto-mode setters
     write the camera alone: a capture of a channel uses that channel's
     stored settings (``ScopeSession.set_channel_settings``).
+
+    An arm is continuous auto-gain with what it aims for:
+    ``set_auto_gain(CONTINUOUS, settings)`` arms it, and it stands until
+    ``set_auto_gain(OFF)`` turns it off or ``lock_auto_gain`` holds the
+    values it chose. A value past the camera's range is set at the range's
+    end and told: the clamp is reported as a ``'value_clamped'`` notice
+    (over REST an ``outcome`` event, never in the answer), and the setter
+    answers the value set.
     """
 
     def __init__(self, scope: Lumascope, frame_validity: FrameValidity) -> None:
@@ -2104,7 +2112,7 @@ class CameraAPI:
         write is a raw one: afterwards the camera holds no channel's stored
         settings until a channel's are put on again, and a still taken
         meanwhile, one naming a channel included, keeps the raw values and
-        records ``held_channel`` None. A channel's own gain, which a capture
+        its ``FrameRecord.held_channel`` is None. A channel's own gain, which a capture
         of that channel uses, is its stored setting
         (``ScopeSession.set_channel_settings(channel, gain_db=...)``).
 
@@ -2131,8 +2139,7 @@ class CameraAPI:
                 whether it took the gain is not known; ``'camera_read_failed'``,
                 a read the write needs failed, the camera's range among them
                 when its last read failed (``setting_limits``), so nothing was
-                sent. It carries the words its reporter shows; nothing is
-                shown here.
+                sent. No notification is published: the raise is the report.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected or one removed during the write.
         """
@@ -2187,8 +2194,8 @@ class CameraAPI:
                 whether it took the exposure is not known;
                 ``'camera_read_failed'``, a read the write needs failed, the
                 camera's range among them when its last read failed
-                (``setting_limits``), so nothing was sent. It carries the
-                words its reporter shows; nothing is shown here.
+                (``setting_limits``), so nothing was sent. No notification
+                is published: the raise is the report.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected or one removed during the write.
         """
@@ -2234,6 +2241,11 @@ class CameraAPI:
                 ``CONTINUOUS``, and only with it. A capture that locks the
                 arm re-arms it afterwards, as live view does.
 
+        Returns:
+            Nothing: the mode in effect is ``auto_gain``. Over REST it is a
+            ``POST`` rather than a ``PUT`` of ``auto_gain``, since it takes
+            ``settings`` with the mode.
+
         Raises:
             CameraSettingFailedError: ``'camera_rejected'``, the camera refused
                 the change or its driver raised from it (chained);
@@ -2241,7 +2253,8 @@ class CameraAPI:
                 whether it took the change is not known;
                 ``'camera_read_failed'``, the camera's range, which an arm's
                 exposure ceiling is held to, could not be read, so nothing
-                was sent. Nothing was recorded, and nothing is shown here.
+                was sent. Nothing was recorded, and no notification is
+                published: the raise is the report.
             CameraSettingUnsupportedError: ``'auto_gain_unsupported'``,
                 turning auto-gain on for a camera without it.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -2249,7 +2262,7 @@ class CameraAPI:
                 one removed during the write; turning it off is satisfied
                 either way.
             ArgumentRefusedError: ``'not_offered'``, a ``mode`` other than
-                those two: a one-shot is not set here. ``'missing_key'``,
+                those two (``ONCE`` is not settable). ``'missing_key'``,
                 ``CONTINUOUS`` without ``settings``; ``'not_read'``, ``OFF``
                 with them. ``'not_a_number'``, one of the settings is not a
                 number; ``'out_of_range'``, one is outside its range;
@@ -2668,12 +2681,12 @@ class CameraAPI:
 
         Raises:
             ArgumentRefusedError: ``'not_offered'``, for any other
-                ``mode``: a one-shot is not set here. Nothing is sent.
+                ``mode`` (``ONCE`` is not settable). Nothing is sent.
             CameraSettingFailedError: ``'camera_rejected'``, the camera refused
                 the change or its driver raised from it (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so
-                whether it took the change is not known. Nothing is shown
-                here.
+                whether it took the change is not known. No notification is
+                published: the raise is the report.
             CameraSettingUnsupportedError: ``'auto_exposure_unsupported'``,
                 turning auto-exposure on for a camera without it.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -2768,8 +2781,8 @@ class CameraAPI:
         """Turn the camera's high conversion gain on or off, then save it.
 
         High conversion gain lowers the sensor's read-noise floor at the cost
-        of dynamic range. The one writer of ``camera.high_conversion_gain``:
-        the setting is saved only once the camera took it, so the saved
+        of dynamic range. ``camera.high_conversion_gain`` is saved only
+        once the camera took the mode, so the saved
         settings never name a mode the camera is not in. Off on a camera
         without the mode is its state, and is saved.
 
@@ -2810,8 +2823,8 @@ class CameraAPI:
     def set_line_noise_reduction(self, enabled: bool) -> bool | None:
         """Turn the camera's line-noise filter on or off, then save it.
 
-        The one writer of ``camera.line_noise_reduction``, saved only once
-        the camera took it, as ``set_high_conversion_gain`` is.
+        ``camera.line_noise_reduction`` is saved only once the camera took
+        it, as ``set_high_conversion_gain``'s setting is.
 
         Args:
             enabled: True to turn the filter on, False to turn it off.
@@ -2850,7 +2863,7 @@ class CameraAPI:
     def set_image_mode(self, mode: ImageMode) -> ImageMode:
         """Capture in ``mode``: apply the camera format it needs, then save it.
 
-        The one writer of ``image_mode`` for every host. The mode names a
+        The mode names a
         capture depth, and the format is chosen from the ones this camera
         reports, so a sensor is never asked for a format it lacks; a pixel
         format is set only this way, so a capture's depth and its save
@@ -2901,7 +2914,7 @@ class CameraAPI:
     def set_binning(self, binning: int) -> int:
         """Bin the camera by ``binning``, keep the framed region, and save both.
 
-        The one writer of the binning for every host. The framed region is
+        The framed region is
         saved unbinned (``frame.native_width`` / ``frame.native_height``), so
         a new binning divides that region by the new factor rather than
         rescaling the last displayed size, and cycling the binning
@@ -2966,7 +2979,7 @@ class CameraAPI:
     def set_frame_size(self, width: int, height: int) -> FrameSize:
         """Frame the camera at ``width`` x ``height`` at the binning it holds, and save it.
 
-        The one writer of the frame for every host. The size is what the
+        The size is what the
         person sees and captures (post-binning); the unbinned region it
         implies is saved beside it. A size the camera already delivers is
         not written again.
@@ -3278,9 +3291,9 @@ class CameraAPI:
                 differ from the request.
 
         Raises:
-            CameraSettingFailedError: A live driver rejected the apply. It
-                carries the words its reporter shows; nothing is shown here.
-                Its ``reason`` says how.
+            CameraSettingFailedError: A live driver rejected the apply; its
+                ``reason`` says how. No notification is published: the raise
+                is the report.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none active or one removed during the write.
         """
@@ -3552,7 +3565,9 @@ class CameraAPI:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
                 the scope's shutdown.
-            CameraReadFailedError: The camera did not answer the read.
+            CameraReadFailedError: ``'camera_read_failed'``, the driver raised
+                from the read or answered a value that is no black level; the
+                value held is left as it was.
         """
         return self._read_on_lane(self._read_black_level_impl, 'read_black_level')
 
@@ -3606,7 +3621,8 @@ class CameraAPI:
         The camera's own figure: Basler's resulting acquisition frame rate,
         IDS's AcquisitionFrameRate maximum, the simulator's pacing rate. The
         FX2 reports none. It is what the camera says it can do, not what
-        reaches the host; what reaches the host is ``delivered_rate``.
+        reaches the host; what reaches the host is
+        ``ImagingAPI.delivered_rate``.
 
         Returns:
             float | None: Frames per second; None when the camera reports
@@ -3616,7 +3632,8 @@ class CameraAPI:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
                 the scope's shutdown.
-            CameraReadFailedError: The camera did not answer the read.
+            CameraReadFailedError: ``'camera_read_failed'``, the driver raised
+                from the read.
         """
         return self._read_on_lane(
             lambda: self._read_unheld(
@@ -3834,7 +3851,9 @@ class CameraAPI:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
                 the scope's shutdown.
-            CameraReadFailedError: The camera did not answer the read.
+            CameraReadFailedError: ``'camera_read_failed'``, the driver raised
+                from the read or answered a value that is no gain; the
+                value held is left as it was.
         """
         return self._read_on_lane(self._read_fresh, 'read_gain_db', args=('gain_db',))
 
@@ -3851,7 +3870,9 @@ class CameraAPI:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
                 the scope's shutdown.
-            CameraReadFailedError: The camera did not answer the read.
+            CameraReadFailedError: ``'camera_read_failed'``, the driver raised
+                from the read or answered a value that is no exposure; the
+                value held is left as it was.
         """
         return self._read_on_lane(self._read_fresh, 'read_exposure_ms', args=('exposure_ms',))
 
@@ -3869,7 +3890,9 @@ class CameraAPI:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
                 the scope's shutdown.
-            CameraReadFailedError: The camera did not answer the read.
+            CameraReadFailedError: ``'camera_read_failed'``, the driver raised
+                from the read or answered a value that is no auto-gain mode; the
+                value held is left as it was.
         """
         return self._read_on_lane(self._read_fresh, 'read_auto_gain', args=('auto_gain',))
 
@@ -3887,7 +3910,9 @@ class CameraAPI:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
                 the scope's shutdown.
-            CameraReadFailedError: The camera did not answer the read.
+            CameraReadFailedError: ``'camera_read_failed'``, the driver raised
+                from the read or answered a value that is no auto-exposure mode; the
+                value held is left as it was.
         """
         return self._read_on_lane(self._read_fresh, 'read_auto_exposure', args=('auto_exposure',))
 
@@ -3904,7 +3929,9 @@ class CameraAPI:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
                 the scope's shutdown.
-            CameraReadFailedError: The camera did not answer the read.
+            CameraReadFailedError: ``'camera_read_failed'``, the driver raised
+                from the read or answered a value that is no binning; the
+                value held is left as it was.
         """
         return self._read_on_lane(self._read_fresh, 'read_binning', args=('binning',))
 
@@ -3921,7 +3948,9 @@ class CameraAPI:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
                 the scope's shutdown.
-            CameraReadFailedError: The camera did not answer the read.
+            CameraReadFailedError: ``'camera_read_failed'``, the driver raised
+                from the read or answered a value that is no frame size; the
+                value held is left as it was.
         """
         size = self._read_on_lane(self._read_fresh, 'read_frame_size', args=('frame_size',))
         return FrameSize(size['width'], size['height'])
@@ -3941,7 +3970,9 @@ class CameraAPI:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; ``'scope_disconnected'`` after
                 the scope's shutdown.
-            CameraReadFailedError: The camera did not answer the read.
+            CameraReadFailedError: ``'camera_read_failed'``, the driver raised
+                from the read or answered a value that is no pixel format; the
+                value held is left as it was.
         """
         return self._read_on_lane(self._read_fresh, 'read_pixel_format', args=('pixel_format',))
 
@@ -4011,7 +4042,8 @@ class CameraAPI:
 
         Read from the camera at connect and after each change of its
         readout (pixel format, binning, frame size, conversion gain,
-        line-noise reduction, and the restore that writes them), so it is
+        line-noise reduction, and a restore of saved camera settings that
+        writes them), so it is
         the range in force. Each setter clamps a value to it.
 
         Returns:
@@ -4142,9 +4174,10 @@ class CameraAPI:
     @property
     def auto_gain(self) -> CameraAutoMode | None:
         """The camera's auto-gain mode, as the camera last reported or took it;
-        None when unknown. Its writers: an arm, the lock that ends it, a
-        one-shot (``ONCE`` until a read finds it ended), and a fresh read
-        of the camera's mode.
+        None when unknown. It changes with ``set_auto_gain`` and
+        ``lock_auto_gain``, and reads ``ONCE`` while a one-shot auto-gain
+        LumaViewPro's window started runs, until a read of the camera finds
+        it ended.
 
         Raises:
             Nothing.
@@ -4155,9 +4188,9 @@ class CameraAPI:
     @property
     def auto_exposure(self) -> CameraAutoMode | None:
         """The camera's auto-exposure mode, as the camera last reported or took
-        it; None when unknown. Its writers: ``set_auto_exposure``; auto-gain,
-        whose arm, lock and one-shot switch exposure with the gain; and a
-        fresh read of the camera's mode.
+        it; None when unknown. It changes with ``set_auto_exposure``, and
+        with auto-gain, which switches exposure with the gain
+        (``set_auto_gain``, ``lock_auto_gain`` and a one-shot).
 
         Raises:
             Nothing.
@@ -4256,6 +4289,11 @@ class CameraAPI:
         Args:
             stored_gain_db: The gain a channel stores, in dB.
 
+        Returns:
+            An ``AppliedGain``: the stored gain, the gain the camera would
+            run, and whether they differ. With no camera connected nothing
+            is clamped.
+
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, the gain is not a
                 finite number.
@@ -4270,11 +4308,17 @@ class CameraAPI:
     def applied_exposure_ms_for(self, stored_exposure_ms: float) -> AppliedExposure:
         """What a stored exposure becomes on the attached camera.
 
-        See ``applied_gain_db_for``; the same contract for the other
-        quantity, so both travel the same path to hardware and to display.
+        The stored exposure clamped to the attached camera's range, the
+        exposure a channel's settings put on it, as ``applied_gain_db_for``
+        is for the gain. The stored value is left as it is.
 
         Args:
             stored_exposure_ms: The exposure a channel stores, in milliseconds.
+
+        Returns:
+            An ``AppliedExposure``: the stored exposure, the exposure the
+            camera would run, and whether they differ. With no camera
+            connected nothing is clamped.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, the exposure is not a
@@ -4394,13 +4438,16 @@ class CameraAPI:
     def applied_auto_gain_for(self, stored_auto_gain: bool) -> AppliedAutoGain:
         """What a stored auto-gain preference becomes on the attached camera.
 
-        See ``applied_gain_db_for``; the same contract for the mode. A camera
-        without hardware auto-gain runs manual whatever the channel stored, and
-        the stored preference is left alone so a camera that has the mode
-        takes it again.
+        A camera without hardware auto-gain runs manual whatever the channel
+        stored, and the stored preference is left alone so a camera that has
+        the mode takes it again.
 
         Args:
             stored_auto_gain: Whether a channel stores auto-gain on.
+
+        Returns:
+            An ``AppliedAutoGain``: the stored preference, whether the camera
+            would run auto-gain, and whether they differ.
 
         Raises:
             Nothing.
@@ -5345,9 +5392,9 @@ class CameraAPI:
         exposure bounds, under its profile; it records no arm.
 
         Raises:
-            CameraSettingFailedError: The camera refused the one-shot; nothing
-                is shown here.
-                Its ``reason`` says how.
+            CameraSettingFailedError: The camera refused the one-shot; its
+                ``reason`` says how. No notification is published: the raise
+                is the report.
             CameraSettingUnsupportedError: The camera has no hardware
                 auto-gain.
             HardwareCommandRefusedError: ``'not_connected'``, naming the

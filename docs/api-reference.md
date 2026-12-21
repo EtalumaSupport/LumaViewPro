@@ -6935,17 +6935,15 @@ Raises nothing.
 
 The parts this scope needs that are not connected.
 
-Each term is the one the matching single-board question asks, so
-a run gate and a per-board gate cannot disagree about the same
-hardware. Each term reads its driver's own flags, with no exchange
-with the board or the camera.
+No hardware is asked: each part's answer is the connection its
+driver last recorded, so it is cheap to poll.
 
 A scope whose model has no motor board is not asked for one: a
 manual scope is complete without it.
 
 **Returns**
 
-Each of `LED`, `MOTOR` and `CAMERA` that is not connected, in that order; empty when all are. A sentence names them the LED controller, the motor controller and the camera.
+Each of `LED`, `MOTOR` and `CAMERA` that is not connected, in that order; empty when all are.
 
 <a id="CameraAPI"></a>
 ## `lumascope.CameraAPI`
@@ -6964,13 +6962,21 @@ waited for; a write the camera does not take raises
 write the camera alone: a capture of a channel uses that channel's
 stored settings (`ScopeSession.set_channel_settings`).
 
+An arm is continuous auto-gain with what it aims for:
+`set_auto_gain(CONTINUOUS, settings)` arms it, and it stands until
+`set_auto_gain(OFF)` turns it off or `lock_auto_gain` holds the
+values it chose. A value past the camera's range is set at the range's
+end and told: the clamp is reported as a `'value_clamped'` notice
+(over REST an `outcome` event, never in the answer), and the setter
+answers the value set.
+
 | Member | Summary |
 |---|---|
 | [`applied_auto_gain_for`](#CameraAPI.applied_auto_gain_for) | What a stored auto-gain preference becomes on the attached camera. |
 | [`applied_exposure_ms_for`](#CameraAPI.applied_exposure_ms_for) | What a stored exposure becomes on the attached camera. |
 | [`applied_gain_db_for`](#CameraAPI.applied_gain_db_for) | What a stored gain becomes on the attached camera. |
-| [`auto_exposure`](#CameraAPI.auto_exposure) | The camera's auto-exposure mode, as the camera last reported or took it; None when unknown. Its writers: `set_auto_exposure`; auto-gain, whose arm, lock and one-shot switch exposure with the gain; and a fresh read of the camera's mode. |
-| [`auto_gain`](#CameraAPI.auto_gain) | The camera's auto-gain mode, as the camera last reported or took it; None when unknown. Its writers: an arm, the lock that ends it, a one-shot (`ONCE` until a read finds it ended), and a fresh read of the camera's mode. |
+| [`auto_exposure`](#CameraAPI.auto_exposure) | The camera's auto-exposure mode, as the camera last reported or took it; None when unknown. It changes with `set_auto_exposure`, and with auto-gain, which switches exposure with the gain (`set_auto_gain`, `lock_auto_gain` and a one-shot). |
+| [`auto_gain`](#CameraAPI.auto_gain) | The camera's auto-gain mode, as the camera last reported or took it; None when unknown. It changes with `set_auto_gain` and `lock_auto_gain`, and reads `ONCE` while a one-shot auto-gain LumaViewPro's window started runs, until a read of the camera finds it ended. |
 | [`binning`](#CameraAPI.binning) | The binning factor the camera last reported or took; None when unknown. |
 | [`black_level`](#CameraAPI.black_level) | The black level the camera last reported or took (see `read_black_level`); None when unknown or the camera reports none. |
 | [`exposure_ms`](#CameraAPI.exposure_ms) | The exposure in ms the camera last reported or took; None when unknown. |
@@ -7017,14 +7023,17 @@ Raises nothing.
 
 What a stored auto-gain preference becomes on the attached camera.
 
-See `applied_gain_db_for`; the same contract for the mode. A camera
-without hardware auto-gain runs manual whatever the channel stored, and
-the stored preference is left alone so a camera that has the mode
-takes it again.
+A camera without hardware auto-gain runs manual whatever the channel
+stored, and the stored preference is left alone so a camera that has
+the mode takes it again.
 
 **Args**
 
 - `stored_auto_gain`: Whether a channel stores auto-gain on.
+
+**Returns**
+
+An `AppliedAutoGain`: the stored preference, whether the camera would run auto-gain, and whether they differ.
 
 <a id="CameraAPI.applied_exposure_ms_for"></a>
 ### `CameraAPI.applied_exposure_ms_for`
@@ -7038,12 +7047,17 @@ Route: `GET /api/v1/scope/camera/applied_exposure_ms_for`.
 
 What a stored exposure becomes on the attached camera.
 
-See `applied_gain_db_for`; the same contract for the other
-quantity, so both travel the same path to hardware and to display.
+The stored exposure clamped to the attached camera's range, the
+exposure a channel's settings put on it, as `applied_gain_db_for`
+is for the gain. The stored value is left as it is.
 
 **Args**
 
 - `stored_exposure_ms`: The exposure a channel stores, in milliseconds.
+
+**Returns**
+
+An `AppliedExposure`: the stored exposure, the exposure the camera would run, and whether they differ. With no camera connected nothing is clamped.
 
 **Raises**
 
@@ -7074,6 +7088,10 @@ so a camera with a wider range takes it again.
 
 - `stored_gain_db`: The gain a channel stores, in dB.
 
+**Returns**
+
+An `AppliedGain`: the stored gain, the gain the camera would run, and whether they differ. With no camera connected nothing is clamped.
+
 **Raises**
 
 - `ArgumentRefusedError`: `'not_a_number'`, the gain is not a finite number.
@@ -7095,9 +7113,9 @@ Route: `GET /api/v1/scope/camera/auto_exposure`.
 Raises nothing.
 
 The camera's auto-exposure mode, as the camera last reported or took
-it; None when unknown. Its writers: `set_auto_exposure`; auto-gain,
-whose arm, lock and one-shot switch exposure with the gain; and a
-fresh read of the camera's mode.
+it; None when unknown. It changes with `set_auto_exposure`, and
+with auto-gain, which switches exposure with the gain
+(`set_auto_gain`, `lock_auto_gain` and a one-shot).
 
 <a id="CameraAPI.auto_gain"></a>
 ### `CameraAPI.auto_gain`
@@ -7111,9 +7129,10 @@ Route: `GET /api/v1/scope/camera/auto_gain`.
 Raises nothing.
 
 The camera's auto-gain mode, as the camera last reported or took it;
-None when unknown. Its writers: an arm, the lock that ends it, a
-one-shot (`ONCE` until a read finds it ended), and a fresh read
-of the camera's mode.
+None when unknown. It changes with `set_auto_gain` and
+`lock_auto_gain`, and reads `ONCE` while a one-shot auto-gain
+LumaViewPro's window started runs, until a read of the camera finds
+it ended.
 
 <a id="CameraAPI.binning"></a>
 ### `CameraAPI.binning`
@@ -7390,7 +7409,7 @@ int: The factor, 1 or more.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected; `'scope_disconnected'` after the scope's shutdown.
-- `CameraReadFailedError`: The camera did not answer the read.
+- `CameraReadFailedError`: `'camera_read_failed'`, the driver raised from the read or answered a value that is no binning; the value held is left as it was.
 
 **Outcomes by REST status**
 
@@ -7425,7 +7444,7 @@ float | None: The black level; None when the camera reports none.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected; `'scope_disconnected'` after the scope's shutdown.
-- `CameraReadFailedError`: The camera did not answer the read.
+- `CameraReadFailedError`: `'camera_read_failed'`, the driver raised from the read or answered a value that is no black level; the value held is left as it was.
 
 **Outcomes by REST status**
 
@@ -7488,7 +7507,7 @@ float: The exposure.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected; `'scope_disconnected'` after the scope's shutdown.
-- `CameraReadFailedError`: The camera did not answer the read.
+- `CameraReadFailedError`: `'camera_read_failed'`, the driver raised from the read or answered a value that is no exposure; the value held is left as it was.
 
 **Outcomes by REST status**
 
@@ -7513,7 +7532,8 @@ Waits behind queued camera work, up to 170 s.
 The camera's own figure: Basler's resulting acquisition frame rate,
 IDS's AcquisitionFrameRate maximum, the simulator's pacing rate. The
 FX2 reports none. It is what the camera says it can do, not what
-reaches the host; what reaches the host is `delivered_rate`.
+reaches the host; what reaches the host is
+`ImagingAPI.delivered_rate`.
 
 **Returns**
 
@@ -7522,7 +7542,7 @@ float | None: Frames per second; None when the camera reports none.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected; `'scope_disconnected'` after the scope's shutdown.
-- `CameraReadFailedError`: The camera did not answer the read.
+- `CameraReadFailedError`: `'camera_read_failed'`, the driver raised from the read.
 
 **Outcomes by REST status**
 
@@ -7550,7 +7570,7 @@ FrameSize: The delivered size, in pixels after binning.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected; `'scope_disconnected'` after the scope's shutdown.
-- `CameraReadFailedError`: The camera did not answer the read.
+- `CameraReadFailedError`: `'camera_read_failed'`, the driver raised from the read or answered a value that is no frame size; the value held is left as it was.
 
 **Outcomes by REST status**
 
@@ -7578,7 +7598,7 @@ float: The gain.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected; `'scope_disconnected'` after the scope's shutdown.
-- `CameraReadFailedError`: The camera did not answer the read.
+- `CameraReadFailedError`: `'camera_read_failed'`, the driver raised from the read or answered a value that is no gain; the value held is left as it was.
 
 **Outcomes by REST status**
 
@@ -7608,7 +7628,7 @@ str: The format.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected; `'scope_disconnected'` after the scope's shutdown.
-- `CameraReadFailedError`: The camera did not answer the read.
+- `CameraReadFailedError`: `'camera_read_failed'`, the driver raised from the read or answered a value that is no pixel format; the value held is left as it was.
 
 **Outcomes by REST status**
 
@@ -7643,8 +7663,8 @@ The camera's auto-exposure mode, as `auto_exposure` reads it; None when it is no
 
 **Raises**
 
-- `ArgumentRefusedError`: `'not_offered'`, for any other `mode`: a one-shot is not set here. Nothing is sent.
-- `CameraSettingFailedError`: `'camera_rejected'`, the camera refused the change or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the change is not known. Nothing is shown here.
+- `ArgumentRefusedError`: `'not_offered'`, for any other `mode` (`ONCE` is not settable). Nothing is sent.
+- `CameraSettingFailedError`: `'camera_rejected'`, the camera refused the change or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the change is not known. No notification is published: the raise is the report.
 - `CameraSettingUnsupportedError`: `'auto_exposure_unsupported'`, turning auto-exposure on for a camera without it.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, for turning auto-exposure on with no camera connected or one removed during the write; turning it off is satisfied either way.
 
@@ -7684,12 +7704,16 @@ that channel uses, is `ScopeSession.set_channel_settings`' `auto_gain`.
 - `mode`: `CameraAutoMode.CONTINUOUS` to arm auto-gain, or `OFF` (`'continuous'` or `'off'` on the wire). Continuous auto-gain runs the camera's exposure loop with it.
 - `settings`: What the arm aims for and settles in; given with `CONTINUOUS`, and only with it. A capture that locks the arm re-arms it afterwards, as live view does.
 
+**Returns**
+
+Nothing: the mode in effect is `auto_gain`. Over REST it is a `POST` rather than a `PUT` of `auto_gain`, since it takes `settings` with the mode.
+
 **Raises**
 
-- `CameraSettingFailedError`: `'camera_rejected'`, the camera refused the change or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the change is not known; `'camera_read_failed'`, the camera's range, which an arm's exposure ceiling is held to, could not be read, so nothing was sent. Nothing was recorded, and nothing is shown here.
+- `CameraSettingFailedError`: `'camera_rejected'`, the camera refused the change or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the change is not known; `'camera_read_failed'`, the camera's range, which an arm's exposure ceiling is held to, could not be read, so nothing was sent. Nothing was recorded, and no notification is published: the raise is the report.
 - `CameraSettingUnsupportedError`: `'auto_gain_unsupported'`, turning auto-gain on for a camera without it.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, for turning auto-gain on with no camera connected or one removed during the write; turning it off is satisfied either way.
-- `ArgumentRefusedError`: `'not_offered'`, a `mode` other than those two: a one-shot is not set here. `'missing_key'`, `CONTINUOUS` without `settings`; `'not_read'`, `OFF` with them. `'not_a_number'`, one of the settings is not a number; `'out_of_range'`, one is outside its range; `'gain_range_inverted'`, their minimum gain is above their maximum; `'not_offered'`, their `profile` is not an `AutoGainProfile`. Nothing is sent.
+- `ArgumentRefusedError`: `'not_offered'`, a `mode` other than those two (`ONCE` is not settable). `'missing_key'`, `CONTINUOUS` without `settings`; `'not_read'`, `OFF` with them. `'not_a_number'`, one of the settings is not a number; `'out_of_range'`, one is outside its range; `'gain_range_inverted'`, their minimum gain is above their maximum; `'not_offered'`, their `profile` is not an `AutoGainProfile`. Nothing is sent.
 
 **Outcomes by REST status**
 
@@ -7710,7 +7734,7 @@ Route: `PUT /api/v1/scope/camera/binning`; it answers [`binning`](#CameraAPI.bin
 
 Bin the camera by `binning`, keep the framed region, and save both.
 
-The one writer of the binning for every host. The framed region is
+The framed region is
 saved unbinned (`frame.native_width` / `frame.native_height`), so
 a new binning divides that region by the new factor rather than
 rescaling the last displayed size, and cycling the binning
@@ -7815,7 +7839,7 @@ float | None: The exposure in milliseconds now in effect, which differs from the
 **Raises**
 
 - `ArgumentRefusedError`: `'not_a_number'`, the exposure is not a finite number; `'out_of_range'`, it is 0 or below. Nothing was sent to the camera.
-- `CameraSettingFailedError`: `'camera_rejected'`, the camera refused the exposure or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the exposure is not known; `'camera_read_failed'`, a read the write needs failed, the camera's range among them when its last read failed (`setting_limits`), so nothing was sent. It carries the words its reporter shows; nothing is shown here.
+- `CameraSettingFailedError`: `'camera_rejected'`, the camera refused the exposure or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the exposure is not known; `'camera_read_failed'`, a read the write needs failed, the camera's range among them when its last read failed (`setting_limits`), so nothing was sent. No notification is published: the raise is the report.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected or one removed during the write.
 
 **Outcomes by REST status**
@@ -7837,7 +7861,7 @@ Route: `PUT /api/v1/scope/camera/frame_size`; it answers [`frame_size`](#CameraA
 
 Frame the camera at `width` x `height` at the binning it holds, and save it.
 
-The one writer of the frame for every host. The size is what the
+The size is what the
 person sees and captures (post-binning); the unbinned region it
 implies is saved beside it. A size the camera already delivers is
 not written again.
@@ -7890,7 +7914,7 @@ returned value is the success and a refusal cannot pass for one. The
 write is a raw one: afterwards the camera holds no channel's stored
 settings until a channel's are put on again, and a still taken
 meanwhile, one naming a channel included, keeps the raw values and
-records `held_channel` None. A channel's own gain, which a capture
+its `FrameRecord.held_channel` is None. A channel's own gain, which a capture
 of that channel uses, is its stored setting
 (`ScopeSession.set_channel_settings(channel, gain_db=...)`).
 
@@ -7909,7 +7933,7 @@ float | None: The gain in dB now in effect, which differs from the request when 
 **Raises**
 
 - `ArgumentRefusedError`: `'not_a_number'`, the gain is not a finite number; `'out_of_range'`, it is below 0. Nothing was sent to the camera.
-- `CameraSettingFailedError`: `'camera_rejected'`, the camera refused the gain or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the gain is not known; `'camera_read_failed'`, a read the write needs failed, the camera's range among them when its last read failed (`setting_limits`), so nothing was sent. It carries the words its reporter shows; nothing is shown here.
+- `CameraSettingFailedError`: `'camera_rejected'`, the camera refused the gain or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the gain is not known; `'camera_read_failed'`, a read the write needs failed, the camera's range among them when its last read failed (`setting_limits`), so nothing was sent. No notification is published: the raise is the report.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected or one removed during the write.
 
 **Outcomes by REST status**
@@ -7932,8 +7956,8 @@ Route: `PUT /api/v1/scope/camera/high_conversion_gain`; it answers [`high_conver
 Turn the camera's high conversion gain on or off, then save it.
 
 High conversion gain lowers the sensor's read-noise floor at the cost
-of dynamic range. The one writer of `camera.high_conversion_gain`:
-the setting is saved only once the camera took it, so the saved
+of dynamic range. `camera.high_conversion_gain` is saved only
+once the camera took the mode, so the saved
 settings never name a mode the camera is not in. Off on a camera
 without the mode is its state, and is saved.
 
@@ -7970,7 +7994,7 @@ Route: `PUT /api/v1/scope/camera/image_mode`; it answers [`image_mode`](#CameraA
 
 Capture in `mode`: apply the camera format it needs, then save it.
 
-The one writer of `image_mode` for every host. The mode names a
+The mode names a
 capture depth, and the format is chosen from the ones this camera
 reports, so a sensor is never asked for a format it lacks; a pixel
 format is set only this way, so a capture's depth and its save
@@ -8010,8 +8034,8 @@ Route: `PUT /api/v1/scope/camera/line_noise_reduction`; it answers [`line_noise_
 
 Turn the camera's line-noise filter on or off, then save it.
 
-The one writer of `camera.line_noise_reduction`, saved only once
-the camera took it, as `set_high_conversion_gain` is.
+`camera.line_noise_reduction` is saved only once the camera took
+it, as `set_high_conversion_gain`'s setting is.
 
 **Args**
 
@@ -8048,7 +8072,8 @@ The gain and exposure the camera takes now; no camera read.
 
 Read from the camera at connect and after each change of its
 readout (pixel format, binning, frame size, conversion gain,
-line-noise reduction, and the restore that writes them), so it is
+line-noise reduction, and a restore of saved camera settings that
+writes them), so it is
 the range in force. Each setter clamps a value to it.
 
 **Returns**
@@ -8191,12 +8216,15 @@ Every device of each vendor a Lumascope is built from, on this host's USB bus, r
 
 For each: where it is, the driver Windows bound to it and whether
 Windows started it, the speed it negotiated and the best its port
-can do, each layer the host can read; on Windows, every other
-present device with a problem code too. The census bring-up logs,
-read again, so a device plugged since is in it. Read without
-elevation; takes no lane: it asks the host's device list, not the
-scope. A simulated scope's is its own parts, never the host's. A
-host whose device list cannot be read answers a census that says why.
+can do; on Windows, every other present device with a problem code
+too. Off Windows the host reads less: the bus and port path, with
+no driver, instance ID or port speed (each None).
+
+Read from the host's device list now, not from the scope, so it is
+never queued behind or refused for the scope's work, and a device
+plugged since startup is in it. Needs no administrator rights. A
+simulated scope's is its own parts, never the host's. A host whose
+device list cannot be read answers a census that says why.
 
 <a id="IlluminationAPI"></a>
 ## `lumascope.IlluminationAPI`
@@ -8204,8 +8232,16 @@ host whose device list cannot be read answers a census that says why.
 Reached through `session.scope.illumination`; on the wire, `/api/v1/scope/illumination/`.  
 Held in: [`Lumascope.illumination`](#Lumascope.illumination).
 
-Illumination sub-API. Owns LED state, ownership tracking, and
-listener registry.
+The scope's LEDs: light and darken a channel, read which are lit, and listen for changes.
+
+What the API reports lit is what it last wrote to the LED board, which
+is never asked: a channel is believed lit from the write that lit it to
+the write that darkens it, and a write whose answer was lost leaves its
+LED unknown until a later write settles it. While a run or another
+activity holds the scope, it holds the LEDs too: a write from anyone
+else is refused `'scope_held'`, as is lighting a dark LED during a
+manual recording. Each write is one command on
+the LED board's lane, waited for.
 
 | Member | Summary |
 |---|---|
@@ -8276,11 +8312,11 @@ channel believed lit asks for the controller.
 
 **Args**
 
-- `channel`: The channel to darken, by its name in this release.
+- `channel`: The channel to darken, by its name, exact in case (`'BF'`, `'Ex488'`, ...).
 
 **Raises**
 
-- `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel of this release, refused at the door whatever the scope is doing; nothing was sent.
+- `ArgumentRefusedError`: `'channel_unknown'`, `channel` names no channel LumaViewPro knows, its `offered` the names it does, refused whatever the scope is doing; nothing was sent.
 - `HardwareCommandRefusedError`: `'not_connected'`, the channel is believed lit and no LED controller is connected to darken it; `'scope_held'`, another activity holds the scope or the LEDs. Nothing was sent.
 - `BoardNoReplyError`: the board did not answer; whether the LED is lit is unknown.
 - `BoardFirmwareStoppedError`: `'firmware_stopped'`, the board's firmware is not running: its MicroPython answered; whether the LED is lit is unknown.
@@ -8318,7 +8354,7 @@ it is shown (`ScopeSession.show_channel`), by
 
 **Args**
 
-- `channel`: The channel to light, by its name in this release.
+- `channel`: The channel to light, by its name, exact in case (`'BF'`, `'Ex488'`, ...).
 - `illumination_ma`: The current in mA, 0 or above; one above the attached board's maximum is lit at the maximum.
 
 **Returns**
@@ -8327,7 +8363,7 @@ The commanded current in mA.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel of this release, refused at the door whatever the scope is doing; `'not_a_number'`, `illumination_ma` is not a finite number; `'out_of_range'`, it is below 0; `'led_total_exceeded'`, the light would take the currents lit across the board past `capabilities.max_led_total_ma`. Nothing was sent.
+- `ArgumentRefusedError`: `'channel_unknown'`, `channel` names no channel LumaViewPro knows, its `offered` the names it does, refused whatever the scope is doing; `'not_a_number'`, `illumination_ma` is not a finite number; `'out_of_range'`, it is below 0; `'led_total_exceeded'`, the light would take the currents lit across the board past `capabilities.max_led_total_ma`. Nothing was sent.
 - `HardwareCommandRefusedError`: `'not_connected'` with no LED controller connected; `'not_on_this_scope'` for a channel whose LED this model does not drive; `'scope_held'`, another activity holds the scope or the LEDs, or a manual recording runs and `illumination_ma` is above 0 mA while the LED is not lit above 0 mA (a recording keeps the light it started under; a lit LED's current may change). Nothing was sent.
 - `BoardNoReplyError`: the board did not answer; whether the LED is lit is unknown.
 - `BoardFirmwareStoppedError`: `'firmware_stopped'`, the board's firmware is not running: its MicroPython answered; whether the LED is lit is unknown.
@@ -8452,6 +8488,13 @@ Live frames: frame listeners, streaming on and off, the delivered
 rate, and whether a frame counts after a change. A still is
 `ScopeSession.capture_still`; the camera's settings are `CameraAPI`'s.
 
+A change is a write that alters the next frames (an LED, a gain, an
+exposure, a move, ...), recorded under its source
+(`FrameValiditySource`). A frame counts for a change once the frames
+its source's rule asks for (`capabilities.frame_rules`) have arrived
+after it, and for a move once its axis has settled: judged in frames,
+never by time.
+
 | Member | Summary |
 |---|---|
 | [`add_frame_listener`](#ImagingAPI.add_frame_listener) | Call `listener(frame)` with every frame the camera delivers. |
@@ -8527,15 +8570,12 @@ Raises nothing.
 
 Whether every change recorded is in force, so a frame arriving now counts.
 
-The one answer to whether a frame would count: a capture's drain
-ends on it, a recording waits on it before its first frame, and the
-live view, a REST client and a plugin ask it, so none waits on
-anything else: no frame is owed. It is
-never a camera command.
+A capture waits for it before it keeps a frame, and a recording
+before its first frame. It asks the camera nothing.
 
 **Args**
 
-- `exclude_sources`: Sources whose changes are not waited for.
+- `exclude_sources`: The sources (`FrameValiditySource`) whose changes are not waited for, such as `FrameValiditySource.LED` for a caller that does not need the light settled.
 
 **Returns**
 
@@ -8554,11 +8594,12 @@ Raises nothing.
 
 Read the rate the camera delivered frames, and their bytes on the link.
 
-Measured over the last second from the frames every driver stores,
-in every host, so it is the camera's rate whether a display is
-drawing, paused or absent. A window older than two checks -- the
-camera stopped streaming, was disconnected, or the check stopped --
-reads 0, never the last rate seen.
+Measured once a second over the second before, from the frames the
+camera delivered, so it is the camera's rate whether a display is
+drawing, paused or absent. It reads 0, never the last rate seen,
+when the newest measurement is over 2 s old (the camera stopped
+streaming or was disconnected), and before the first measurement
+after the feed starts.
 
 **Returns**
 
@@ -8713,7 +8754,7 @@ Raises nothing.
 
 Whether `frame` counts for each source's last change, as a capture waits on it.
 
-The one decision, asked of every change
+Asked of every change
 recorded so far (gain, exposure, black level, LED, a move, ...), by
 each change's source's count (`capabilities.frame_rules`): a
 capture's record carries it for the frame it returns, and a frame
@@ -8726,6 +8767,10 @@ axis settled.
 **Args**
 
 - `frame`: A frame the camera delivered (a frame listener's `Frame`).
+
+**Returns**
+
+One `Judgment` per source with a recorded change: whether `frame` counts for it (`counts`), and the facts that decided it.
 
 <a id="ImagingAPI.pixels_with_scale_bar"></a>
 ### `ImagingAPI.pixels_with_scale_bar`
@@ -8771,10 +8816,10 @@ Route: `GET /api/v1/scope/imaging/read_streaming`.
 
 Whether the camera is currently acquiring frames.
 
-Queries the driver directly, unlike the scope's connected parts
-(`unconnected_parts`), which read each driver's connection flag
-and ask the camera nothing. False when no camera is attached, or
-one its driver declared removed.
+Asked of the camera's driver now, not queued behind camera
+commands: while a binning or frame-size write restarts the feed,
+it answers False until the restart ends. False when no
+camera is attached, or one its driver declared removed.
 
 **Raises**
 
@@ -8836,7 +8881,7 @@ Route: `GET /api/v1/scope/imaging/significant_bits`.
 The depth of the frames the camera delivers now, in bits.
 
 12 for a 12-bit pixel format, 8 for an 8-bit one; it follows
-`set_image_mode`, answered from the pixel format the camera last
+`CameraAPI.set_image_mode`, answered from the pixel format the camera last
 reported or took, with no camera read. A frame states its own
 (`Frame.significant_bits`), and so does a summed still
 (`CapturedStill.significant_bits`). The depth a full-depth image

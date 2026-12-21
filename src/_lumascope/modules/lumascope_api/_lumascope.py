@@ -3284,18 +3284,15 @@ class Lumascope:
     def unconnected_parts(self) -> tuple[Board, ...]:
         """The parts this scope needs that are not connected.
 
-        Each term is the one the matching single-board question asks, so
-        a run gate and a per-board gate cannot disagree about the same
-        hardware. Each term reads its driver's own flags, with no exchange
-        with the board or the camera.
+        No hardware is asked: each part's answer is the connection its
+        driver last recorded, so it is cheap to poll.
 
         A scope whose model has no motor board is not asked for one: a
         manual scope is complete without it.
 
         Returns:
             Each of ``LED``, ``MOTOR`` and ``CAMERA`` that is not
-            connected, in that order; empty when all are. A sentence names
-            them the LED controller, the motor controller and the camera.
+            connected, in that order; empty when all are.
 
         Raises:
             Nothing.
