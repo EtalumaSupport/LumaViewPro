@@ -11,6 +11,8 @@ by the generation time, so a full-size sim frame (~15 ms to build)
 delivered 25 fps against a 40 fps ceiling.
 """
 
+import itertools
+import threading
 import time
 
 from _lumascope.drivers.simulated_camera import SimulatedCamera
@@ -18,6 +20,11 @@ from _lumascope.drivers.simulated_camera import SimulatedCamera
 # Stand-in for the cost of building a full-size frame; large enough that a
 # pump adding it to the interval misses the ceiling by a wide margin.
 GENERATION_COST_S = 0.015
+
+# Frames whose exposure starts are compared, and the wait for them: the
+# ceiling delivers them in half a second.
+_FRAMES = 20
+_FRAMES_WAIT_S = 10.0
 
 
 def _free_run_rate(cam, seconds=1.0):
@@ -42,12 +49,30 @@ def _slow_generation(cam):
 
 
 def test_short_exposure_free_run_stays_under_the_delivery_ceiling():
+    """No two exposures start closer than the ceiling's period, on the camera's clock.
+
+    Read from each frame's exposure-start chunk, not its arrival at the
+    host: a loaded host hands frames over late and back to back, which
+    reads as a faster rate the camera never ran at.
+    """
     cam = SimulatedCamera(width=32, height=24)
     cam.exposure_t(1.0)
+    starts, enough = [], threading.Event()
+
+    def _stamp(frame):
+        starts.append(frame.chunks['Timestamp'])
+        if len(starts) >= _FRAMES:
+            enough.set()
+
+    cam.register_frame_callback(_stamp)
     cam.start_grabbing()
-    # The pump waits for each frame's due time, so it can only run at or
-    # under the ceiling, never faster.
-    assert _free_run_rate(cam) <= SimulatedCamera._MAX_DELIVERY_FPS * 1.05
+    try:
+        assert enough.wait(_FRAMES_WAIT_S), f'{len(starts)} frames came of {_FRAMES}'
+    finally:
+        cam.stop_grabbing()
+    period_ticks = cam.timestamp_tick_frequency_hz / SimulatedCamera._MAX_DELIVERY_FPS
+    gaps = [later - earlier for earlier, later in itertools.pairwise(starts)]
+    assert min(gaps) >= period_ticks, f'exposures started {min(gaps)} ticks apart: {gaps}'
 
 
 def test_generation_time_does_not_lower_the_delivered_rate():
