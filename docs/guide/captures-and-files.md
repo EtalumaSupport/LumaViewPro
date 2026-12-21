@@ -38,6 +38,10 @@ agree. Its `binning` is the factor the frame was delivered at, as
 `binning.size` holds the selector's label, `'2x2'`, and a label that is not
 `NxN` is refused `'binning_size_invalid'`.
 
+The examples on this page run after `startup_motion()`, on a scope with an
+XY stage (`scope.capabilities.has_xy_stage`); on one without, leave out the
+move.
+
 ```python
 scope.motion.move_to_well('B2')
 session.show_channel('BF')
@@ -50,7 +54,8 @@ assert record.dark is False                 # lit, and light was seen
 assert record.saturated_fraction < 0.98     # measured, because measure_saturation asked
 ```
 
-Over REST: `POST /api/v1/still`, its body the member's arguments, answers the
+Over REST: `POST /api/v1/still`, its body the member's arguments but
+`force_to_8bit` (the route answers the camera's own depth), answers the
 still's record and then its pixels when the still is taken, never as a job
 ([The live view and files](rest.md#the-live-view-and-files)).
 
@@ -100,16 +105,18 @@ dark frame is expected and is not judged (`dark` None). With
 frame 98% saturated or more is returned like any other. Read the record to
 tell; never re-measure the pixels.
 
-**A saved still.** `session.manual_capture.start_save_still(...)` takes the still
+**A saved still.** On a new install answer the objective question first
+([Before the first saved still](#saved-files)).
+`session.manual_capture.start_save_still(...)` takes the still
 LumaViewPro's Capture button takes, and saves it: the summing and the format
 come from the settings. It returns an `Operation` of a `SavedStill` per file
 written, each its `file` and the record of it, `record` (a `FrameRecord`, as
-`capture_still` answers it); `save_still(...)` is the same still waited for, and
+`capture_still` answers it); `save_still(...)` (in-process) is the same still waited for, and
 returns the files. Both take `bullseye` and `crosshairs`, required: with
 either `True`, one marked copy is written beside the plain file, from the same
 frame, carrying the bullseye color map, the center crosshairs or both, and
-named with `_overlay`; a call that leaves either out is refused before
-anything is taken. The file is
+named with `_overlay`; a call that leaves either out raises `TypeError`
+(over REST, a 422 naming the field) before anything is taken. The file is
 `<live folder>/Manual/live_<well>_<channel>_<number>.<ext>`, the well left out
 where the position has none and the number counting up from `000001`. In
 engineering mode (`session.engineering_mode`) on a scope with a turret,
@@ -119,7 +126,8 @@ build saved). The mode is off unless
 turns it on; read it before you rely on a name. With
 `separate_folder_per_channel` set, it is in a folder per channel under
 `Manual/`. The live folder is `live_folder` in the settings, set by
-`session.set_live_folder(folder)`, which creates it. A fluorescence or
+`session.set_live_folder(folder)`, which creates it (in-process; a REST
+server's live folder is its host's). A fluorescence or
 luminescence channel's stored `false_color` setting (`<channel>.false_color`,
 the false-color toggle of LumaViewPro's channel controls) decides how the file
 is rendered: on, it carries the channel's color for display
@@ -144,7 +152,8 @@ whose `result` is the files written ([Jobs](rest.md#jobs)). The answer says
 only that the still started: a still refused once started, such as
 `other_led_lit` with another LED lit, ends the job `failed`, the refusal its
 `error`. Read the job to its end. A file
-downloads by its name in the live folder, `GET /api/v1/files/<name>`
+downloads by its name in the live folder, the job's `result[0].file.name`,
+`GET /api/v1/files/<name>`
 ([The live view and files](rest.md#the-live-view-and-files)).
 
 **A recording.** `session.manual_recording.start()` starts the recording
@@ -181,7 +190,7 @@ never by your program from the array ([Saved files](#saved-files)).
 
 ## Saved files
 
-**Before the first saved still.** A saved still and a run are refused until
+**Before the first saved still.** A saved still, a recording and a run are refused until
 the session knows which objective is in the light path, since the file states
 its scale from it: `ObjectiveUnknownError`, `'objective_not_confirmed'` on a
 scope without a turret and `'slot_unassigned'` on one with a turret, as a new
@@ -209,7 +218,8 @@ saturating at one frame's white. The full-depth modes capture what the camera
 has, 12 bits where it delivers 12. `SCIENTIFIC` saves it right-aligned: a
 12-bit frame is 0 to 4095 in a 16-bit container. `SCALED` shifts it to fill the
 container. `FALSE_COLOR_RGB`, with false color on, saves it as three-channel
-RGB in the channel's color. The file states the depth its values
+RGB in the channel's color; with false color off, or for BF, PC and DF, it
+saves as `SCALED` does. The file states the depth its values
 reach in private tag 65123, and an OME-TIFF also in its schema's
 `SignificantBits`; the record `read_file_record` returns does not carry it.
 It is 12 for a 12-bit `SCIENTIFIC` frame and 16 for a `SCALED` one, so divide
@@ -251,7 +261,7 @@ time, a structured fact such as `objective` a dict of its fields). It answers
 None for a file that carries no record (a PNG, another program's TIFF),
 refuses a path that names nothing (`PathRefusedError`, `'path_not_found'`),
 and refuses a file it cannot open or whose record does not parse
-(`'image_unreadable'`). The reference's saved-file facts table gives each
+(`InputFramesUnusableError`, `'image_unreadable'`). The reference's saved-file facts table gives each
 key's unit. The Plane block is LumaViewPro's own, its names OME's and
 LumaViewPro's, kept for the readers that parse it, so a key and its Plane name
 can differ in one file (`camera_timestamp_tick_hz` and
@@ -296,7 +306,9 @@ and its `skip` is only the ceiling, for a loop that never holds still.
 Read a saved file's record with `read_file_record`, or keep the `SavedStill`
 or the run's record the capture answered. A `SavedStill` carries no scale:
 the file's `pixel_size_um` does, as `scope.runtime_state.pixel_size_um` did at
-the capture. In Python:
+the capture. Over REST there is no read of a file's record: keep the job's
+`result[0].record`, or read the downloaded TIFF's own description (above).
+In Python:
 
 ```python
 import lumascope
