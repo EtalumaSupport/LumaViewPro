@@ -131,6 +131,7 @@ def test_enhance_progress_is_counted_and_each_saved_image_reaches_the_main_viewe
         lambda image, significant_bits: shown.append(significant_bits),
         channel_colors=release_colors(),
         settings=quick_enhance_settings(),
+        save_encoding='right_aligned',
     )
 
     assert texts == ['Image 1 of 2', 'Image 2 of 2']
@@ -151,7 +152,12 @@ def test_enhance_completion_hides_the_derived_output_path(tmp_path):
     _write_source(source)
 
     result = PostProcessingAPI._enhance(
-        source, None, None, channel_colors=release_colors(), settings=quick_enhance_settings()
+        source,
+        None,
+        None,
+        channel_colors=release_colors(),
+        settings=quick_enhance_settings(),
+        save_encoding='right_aligned',
     )
 
     assert result.message == 'Enhance complete.'
@@ -217,6 +223,57 @@ def test_a_started_enhance_ends_with_the_derived_file_and_a_missing_target_in_it
     assert made.output_path.is_file()
     assert made.output_path.parent == tmp_path
     assert caught.value.reason == 'path_not_found'
+
+
+def test_an_enhance_is_written_in_the_image_mode_settings_hold(tmp_path):
+    """The image mode is read from settings when the enhance is asked, as the
+    switches are: a 12-bit image enhanced under the 8-bit mode is an 8-bit
+    file, under the Scaled mode one filling the 16-bit container."""
+    import numpy as np
+
+    from _lumascope.modules import image_utils
+    from _lumascope.modules.image_mode import ImageMode
+    from _lumascope.modules.scope_session import ScopeSession
+    from tests.settings_fixtures import complete_settings
+
+    source = tmp_path / 'source.tif'
+    image_utils.write_tiff(
+        data=np.linspace(0, 4095, 64, dtype=np.uint16).reshape(8, 8),
+        file_loc=source,
+        metadata={
+            'pixel_size_um': 0.5,
+            'channel': 'BF',
+            'objective': {'id': '10x'},
+            'exposure_ms': 50.0,
+            'gain_db': 0.0,
+            'illumination_ma': 100.0,
+            'z_um': 0.0,
+            'plate_pos_mm': {'x': 0.0, 'y': 0.0},
+            'datetime': datetime.datetime(2026, 12, 20),
+        },
+        ome=False,
+        color=release_color('BF'),
+        significant_bits=12,
+        save_encoding='right_aligned',
+        white_bits=None,
+    )
+    written = {}
+    session = ScopeSession.create(
+        complete_settings(live_folder=str(tmp_path / 'live')), simulate=True
+    )
+    try:
+        for mode in (ImageMode.EIGHT_BIT, ImageMode.SCALED):
+            session.scope.camera.set_image_mode(mode)
+            made = session.post_processing.start_enhance(source).result(timeout=30).created[0]
+            pixels, bits, _ = image_utils.load_pixels(made.output_path)
+            written[mode] = (pixels.dtype, bits)
+    finally:
+        session.shutdown()
+
+    assert written == {
+        ImageMode.EIGHT_BIT: (np.dtype(np.uint8), 8),
+        ImageMode.SCALED: (np.dtype(np.uint16), 16),
+    }
 
 
 def test_the_mode_router_keeps_a_stitcher_for_every_mode():

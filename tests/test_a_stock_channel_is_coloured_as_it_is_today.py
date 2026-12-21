@@ -23,9 +23,7 @@ import tifffile
 
 from _lumascope.modules import image_utils
 from _lumascope.modules.channel_record import release_color
-from _lumascope.modules.quick_enhance import QuickEnhancer
 from _lumascope.modules.video_writer import VideoWriter
-from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED0, LED1, LED2
 
 # None is grey.
@@ -77,18 +75,6 @@ def test_false_colour_puts_each_channel_on_its_plane_or_grey():
         want = _MONO if colour is None else _rgb(_MONO, colour)
         if not np.array_equal(added, want):
             wrong.append(f'add_false_color {channel}')
-    assert wrong == []
-
-
-def test_quick_enhance_colours_a_fluorescence_image_and_leaves_a_transmitted_one_grey():
-    wrong = []
-    for channel, colour in _COLOUR.items():
-        got = QuickEnhancer.colorize_mono_for_visual_output(
-            _MONO, channel, channel_colors=release_colors()
-        )
-        want = _MONO if colour is None else _rgb(_MONO, colour)
-        if not np.array_equal(got, want):
-            wrong.append(channel)
     assert wrong == []
 
 

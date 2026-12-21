@@ -19,7 +19,7 @@ import numpy as np
 from _lumascope.lib.real_numbers import is_integer_number
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import image_mode, image_utils, path_utils, wall_time
-from _lumascope.modules.channel_record import GRAY, ChannelColors, image_color
+from _lumascope.modules.channel_record import ChannelColors, image_color
 from _lumascope.modules.common_utils import causes_in_words, room_to_write
 from _lumascope.modules.notification_center import cause_in_words
 from _lumascope.modules.exceptions import (
@@ -178,22 +178,6 @@ class QuickEnhancer:
             if re.search(rf'(?<![A-Za-z]){token}(?![A-Za-z])', source_path.stem, re.IGNORECASE):
                 return label
         return None
-
-    @staticmethod
-    def colorize_mono_for_visual_output(
-        image: np.ndarray, channel: str | None, channel_colors: ChannelColors
-    ) -> np.ndarray:
-        """Return RGB false color for a mono derived image of a colored channel.
-
-        Quick Enhance is a visual-export path. It retains mono images of a
-        gray channel (transmitted light, an unknown source) as mono, while
-        a colored channel receives its display color only in the derived
-        output.
-        """
-        color = image_color(channel, channel_colors)
-        if image.ndim == 2 and color != GRAY:
-            return image_utils.mono_to_rgb_falsecolor(image, color)
-        return image
 
     @staticmethod
     def _apply_guarded_unsharp(
@@ -413,8 +397,14 @@ class QuickEnhancer:
         display_callback: Callable[[np.ndarray, int], None] | None = None,
         *,
         channel_colors: ChannelColors,
+        save_encoding: str,
     ) -> dict:
         """Enhance *source_path* to its own derived file and recipe beside it.
+
+        The file is written as a capture under the image mode whose
+        *save_encoding* this is: 8 bits under the 8-bit mode, the payload
+        right-aligned or filling its container, and a channel's color
+        applied by the writer as that mode applies it.
 
         Raises:
             PostProcessingRefusedError: ``'image_unreadable'``, the source cannot
@@ -460,13 +450,19 @@ class QuickEnhancer:
             )
             or 'Unknown'
         )
+        output_for_write = output
+        written_bits = significant_bits
+        if save_encoding == image_mode.SAVE_ENCODING_8BIT and output.dtype != np.uint8:
+            # As a capture under the 8-bit mode is brought to 8 bits: the
+            # enhance stretches across the depth, so the depth is the white.
+            output_for_write = image_utils.convert_to_8bit(output, significant_bits)
+            written_bits = 8
         metadata = image_utils.build_postproc_output_metadata(
             input_records=[source_record],
             channel=channel,
-            significant_bits=significant_bits,
+            significant_bits=written_bits,
             adds_frames=False,
         )
-        output_for_write = self.colorize_mono_for_visual_output(output, channel, channel_colors)
         if output_for_write.ndim == 3 and output_for_write.shape[2] == 4:
             # The TIFF writer supports RGB samples, not RGBA. Alpha is a
             # display-only component for these composite inputs, so retain
@@ -497,8 +493,8 @@ class QuickEnhancer:
                 # The format its name states, its source's.
                 ome=image_utils.is_ome_tiff(output_path),
                 color=render_color,
-                significant_bits=significant_bits,
-                save_encoding='right_aligned',
+                significant_bits=written_bits,
+                save_encoding=save_encoding,
                 white_bits=None,
             )
             recipe = self.recipe_dict(
@@ -506,15 +502,21 @@ class QuickEnhancer:
                 output_path=output_path,
                 settings=settings,
                 input_dtype=image.dtype,
-                output_dtype=output.dtype,
-                significant_bits=significant_bits,
+                output_dtype=output_for_write.dtype,
+                # The depth the file is stamped with, after the encoding's fill.
+                significant_bits=image_utils.written_significant_bits(
+                    save_encoding,
+                    written_bits,
+                    output_for_write.dtype,
+                    image_utils.is_color_image(output_for_write),
+                ),
             )
             with path_utils.written_whole(recipe_path) as temp_recipe:
                 temp_recipe.write_text(json.dumps(recipe, indent=2), encoding='utf-8')
 
         if display_callback is not None:
             try:
-                display_callback(output_for_write, significant_bits)
+                display_callback(output_for_write, written_bits)
             except Exception:
                 logger.warning(
                     '[QuickEnhance] Could not queue derived image for display', exc_info=True
@@ -530,9 +532,12 @@ class QuickEnhancer:
         display_callback: Callable[[np.ndarray, int], None] | None = None,
         *,
         channel_colors: ChannelColors,
+        save_encoding: str,
         stop_requested: Callable[[], bool] | None = None,
     ) -> dict:
         """Enhance every supported image in *folder*, each to its own derived file.
+
+        Each is written as ``export_file`` writes it, in *save_encoding*.
 
         An enhance's own copy, the image with its recipe beside it
         (``recipe_of``), is not enhanced again.
@@ -583,6 +588,7 @@ class QuickEnhancer:
                         settings,
                         display_callback=display_callback,
                         channel_colors=channel_colors,
+                        save_encoding=save_encoding,
                     )
                 )
             except PostProcessingFaultError as no_room:

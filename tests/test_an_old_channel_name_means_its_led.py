@@ -307,14 +307,16 @@ def test_an_old_runs_false_colour_images_stack_as_baked(old_session, run_folder)
 
 
 def test_an_old_names_image_is_enhanced_in_its_stock_keys_colour(old_session, run_folder):
-    """Quick Enhance of an old run's ``Blue`` image shows it in ``Ex405``'s
-    blue, not the grey of a channel it does not know."""
+    """Quick Enhance of an old run's ``Blue`` image writes it in ``Ex405``'s
+    blue, not the grey of a channel it does not know: under the 8-bit mode,
+    as a capture is, an 8-bit image whose palette runs to blue."""
     source = sorted(run_folder.glob('custom0001_Blue_*.tiff'))[0]
 
     result = old_session.post_processing.enhance(source)
 
     (made,) = result.created
-    shown = image_utils.load_pixels(made.output_path, collapse_legacy_false_color=False)[0]
-    assert shown.ndim == 3
-    assert (shown[..., 0].max(), shown[..., 1].max()) == (0, 0)
-    assert shown[..., 2].max() > 0
+    with tifffile.TiffFile(made.output_path) as written:
+        page = written.pages[0]
+        pixels, photometric, palette = page.asarray(), int(page.photometric), page.colormap
+    assert (pixels.ndim, pixels.dtype, photometric) == (2, np.uint8, 3)
+    assert [int(v) for v in palette[:, -1]] == [0, 0, 65535]

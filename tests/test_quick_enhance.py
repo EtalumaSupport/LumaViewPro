@@ -20,7 +20,7 @@ from _lumascope.modules.quick_enhance import (
 from _lumascope.modules.channel_record import GRAY, release_color
 from _lumascope.modules.channel_record import release_colors
 from tests.settings_fixtures import quick_enhance_settings, shipped_template
-from tests.stock_channels import LED0, LED1, LED2
+from tests.stock_channels import LED1
 
 
 def _metadata(significant_bits: int, channel: str = LED1) -> dict:
@@ -97,7 +97,7 @@ def test_rgb_images_use_one_shared_tone_curve_without_changing_shape_or_dtype():
 def test_representative_bf_fluorescence_and_composite_exports_preserve_sources(tmp_path):
     fixtures = {
         'bf': (np.arange(256, dtype=np.uint16).reshape(16, 16), 'BF', (16, 16)),
-        'green': (np.arange(256, dtype=np.uint16).reshape(16, 16), LED1, (16, 16, 3)),
+        'green': (np.arange(256, dtype=np.uint16).reshape(16, 16), LED1, (16, 16)),
         'composite': (
             np.dstack([np.arange(256, dtype=np.uint16).reshape(16, 16)] * 3),
             'Composite',
@@ -111,7 +111,10 @@ def test_representative_bf_fluorescence_and_composite_exports_preserve_sources(t
         _write_source(source, pixels, 12, channel=channel)
         original = source.read_bytes()
         exported = enhancer.export_file(
-            source, quick_enhance_settings(), channel_colors=release_colors()
+            source,
+            quick_enhance_settings(),
+            channel_colors=release_colors(),
+            save_encoding='right_aligned',
         )
         output, bits, _ = image_utils.load_pixels(
             exported['output_path'], collapse_legacy_false_color=False
@@ -133,7 +136,10 @@ def test_png_and_jpeg_export_as_derived_tiff(tmp_path, suffix):
     assert cv2.imwrite(str(source), image)
 
     exported = QuickEnhancer().export_file(
-        source, quick_enhance_settings(), channel_colors=release_colors()
+        source,
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
     )
 
     assert exported['output_path'].suffix == '.tiff'
@@ -344,7 +350,9 @@ def test_each_number_a_step_reads_changes_the_copy_and_is_stated_in_its_recipe(t
     enhancer = QuickEnhancer()
 
     def enhance(settings):
-        made = enhancer.export_file(source, settings, channel_colors=release_colors())
+        made = enhancer.export_file(
+            source, settings, channel_colors=release_colors(), save_encoding='right_aligned'
+        )
         pixels, _bits, _white = image_utils.load_pixels(
             made['output_path'], collapse_legacy_false_color=False
         )
@@ -385,7 +393,9 @@ def test_each_step_switch_moved_from_its_shipped_value_changes_the_copy_and_is_s
     enhancer = QuickEnhancer()
 
     def enhance(settings):
-        made = enhancer.export_file(source, settings, channel_colors=release_colors())
+        made = enhancer.export_file(
+            source, settings, channel_colors=release_colors(), save_encoding='right_aligned'
+        )
         pixels, _bits, _white = image_utils.load_pixels(
             made['output_path'], collapse_legacy_false_color=False
         )
@@ -513,8 +523,18 @@ def test_export_preserves_tiff_depth_writes_recipe_and_never_overwrites(tmp_path
     original_bytes = source.read_bytes()
     enhancer = QuickEnhancer()
 
-    first = enhancer.export_file(source, quick_enhance_settings(), channel_colors=release_colors())
-    second = enhancer.export_file(source, quick_enhance_settings(), channel_colors=release_colors())
+    first = enhancer.export_file(
+        source,
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
+    )
+    second = enhancer.export_file(
+        source,
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
+    )
 
     assert source.read_bytes() == original_bytes
     assert first['output_path'].name == 'original_enhanced.tiff'
@@ -537,7 +557,10 @@ def test_a_recipe_alone_at_a_name_still_takes_it(tmp_path):
     (tmp_path / 'original_enhanced.recipe.json').write_text('{"left": "behind"}')
 
     exported = QuickEnhancer().export_file(
-        source, quick_enhance_settings(), channel_colors=release_colors()
+        source,
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
     )
 
     assert exported['output_path'].name == 'original_enhanced_001.tiff'
@@ -564,7 +587,10 @@ def test_an_export_stopped_after_its_image_is_written_leaves_nothing_beside_the_
     monkeypatch.setattr(pathlib.Path, 'write_text', refuse_the_recipe)
     with pytest.raises(RuntimeError, match='scripted'):
         QuickEnhancer().export_file(
-            source, quick_enhance_settings(), channel_colors=release_colors()
+            source,
+            quick_enhance_settings(),
+            channel_colors=release_colors(),
+            save_encoding='right_aligned',
         )
 
     assert sorted(p.name for p in tmp_path.iterdir()) == ['original.tif']
@@ -576,7 +602,10 @@ def test_brightfield_tiff_stays_monochrome_and_preserves_payload_depth(tmp_path)
     _write_source(source, source_data, 12, channel='BF')
 
     exported = QuickEnhancer().export_file(
-        source, quick_enhance_settings(), channel_colors=release_colors()
+        source,
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
     )
     output, significant_bits, _ = image_utils.load_pixels(exported['output_path'])
 
@@ -594,7 +623,10 @@ def test_composite_tiff_stays_rgb_and_retains_composite_channel_metadata(tmp_pat
     _write_source(source, source_data, 12, channel='Composite')
 
     exported = QuickEnhancer().export_file(
-        source, quick_enhance_settings(), channel_colors=release_colors()
+        source,
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
     )
     output, significant_bits, _ = image_utils.load_pixels(exported['output_path'])
     metadata = image_utils.read_file_record(exported['output_path'])
@@ -614,7 +646,10 @@ def test_rgba_composite_exports_as_rgb_without_rejecting_composite_metadata(tmp_
     tf.imwrite(source, source_data, photometric='rgb')
 
     exported = QuickEnhancer().export_file(
-        source, quick_enhance_settings(), channel_colors=release_colors()
+        source,
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
     )
     output, significant_bits, _ = image_utils.load_pixels(
         exported['output_path'], collapse_legacy_false_color=False
@@ -633,7 +668,10 @@ def test_rgba_composite_png_drops_alpha_before_rgb_tiff_export(tmp_path):
     assert cv2.imwrite(str(source), source_data)
 
     exported = QuickEnhancer().export_file(
-        source, quick_enhance_settings(), channel_colors=release_colors()
+        source,
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
     )
     output, significant_bits, _ = image_utils.load_pixels(
         exported['output_path'], collapse_legacy_false_color=False
@@ -644,49 +682,70 @@ def test_rgba_composite_png_drops_alpha_before_rgb_tiff_export(tmp_path):
     assert significant_bits == 8
 
 
-@pytest.mark.parametrize(
-    ('channel', 'color_index'),
-    [(LED2, 0), (LED1, 1), (LED0, 2)],
-)
-def test_fluorescence_mono_output_is_false_colored_without_changing_bf_rules(channel, color_index):
-    enhancer = QuickEnhancer()
-    mono = np.arange(64, dtype=np.uint16).reshape(8, 8)
+def test_an_enhance_is_written_as_a_capture_under_the_image_mode(tmp_path):
+    """A 12-bit green image's enhance, under each image mode's save encoding:
+    8 bits under the 8-bit mode; mono under Scientific (right-aligned, 12
+    bits) and Scaled (filling the 16-bit container); false-colour RGB, filled,
+    only under the false-colour mode. The colour is the writer's, as a
+    capture's is."""
+    from tests.case_walk import failing_cases
 
-    colored = enhancer.colorize_mono_for_visual_output(
-        mono, channel, channel_colors=release_colors()
-    )
-    grayscale_bf = enhancer.colorize_mono_for_visual_output(
-        mono, 'BF', channel_colors=release_colors()
-    )
+    source = tmp_path / 'green.tif'
+    _write_source(source, np.linspace(0, 4095, 64, dtype=np.uint16).reshape(8, 8), 12)
+    expected = {
+        '8bit': ((8, 8), np.uint8, 8),
+        'right_aligned': ((8, 8), np.uint16, 12),
+        'msb_aligned': ((8, 8), np.uint16, 16),
+        'rgb': ((8, 8, 3), np.uint16, 16),
+    }
 
-    assert colored.shape == (8, 8, 3)
-    assert np.array_equal(colored[..., color_index], mono)
-    assert all(not colored[..., index].any() for index in range(3) if index != color_index)
-    assert grayscale_bf.ndim == 2
+    def check(save_encoding):
+        exported = QuickEnhancer().export_file(
+            source,
+            quick_enhance_settings(),
+            channel_colors=release_colors(),
+            save_encoding=save_encoding,
+        )
+        output, bits, _ = image_utils.load_pixels(
+            exported['output_path'], collapse_legacy_false_color=False
+        )
+        recipe = json.loads(exported['recipe_path'].read_text(encoding='utf-8'))
+        shape, dtype, written_bits = expected[save_encoding]
+        assert (output.shape, output.dtype, bits) == (shape, dtype, written_bits)
+        assert int(output.max()) > (1 << written_bits) // 2, 'the enhance does not fill its depth'
+        assert recipe['significant_bits'] == written_bits
+        assert image_utils.read_file_record(exported['output_path'])['channel'] == LED1
+        if output.ndim == 3:
+            assert output[..., 1].any() and not output[..., 0].any() and not output[..., 2].any()
+
+    failed = failing_cases(list(expected), check)
+    assert not failed, failed
 
 
-def test_green_export_is_rgb_and_a_second_run_keeps_green_metadata(tmp_path):
+def test_a_green_export_stays_mono_and_keeps_green_metadata(tmp_path):
     source = tmp_path / 'green_sample.tiff'
     source_data = np.linspace(0, 4095, 64, dtype=np.uint16).reshape(8, 8)
     _write_source(source, source_data, 12, channel=LED1)
     enhancer = QuickEnhancer()
 
-    first = enhancer.export_file(source, quick_enhance_settings(), channel_colors=release_colors())
+    first = enhancer.export_file(
+        source,
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
+    )
     output, significant_bits, _ = image_utils.load_pixels(
         first['output_path'], collapse_legacy_false_color=False
     )
     metadata = image_utils.read_file_record(first['output_path'])
 
-    assert output.shape == (8, 8, 3)
+    assert output.shape == (8, 8)
     assert output.dtype == np.uint16
     assert significant_bits == 12
-    assert output[..., 1].any()
-    assert not output[..., 0].any()
-    assert not output[..., 2].any()
     assert metadata['channel'] == LED1
 
 
-def test_metadata_less_legacy_green_rgb_with_numeric_prefix_exports_green(tmp_path):
+def test_metadata_less_legacy_green_rgb_with_numeric_prefix_exports_its_green_plane(tmp_path):
     source = tmp_path / '0green_s.tiff'
     source_data = np.zeros((32, 32, 3), dtype=np.uint8)
     source_data[..., 1] = np.arange(32, dtype=np.uint8)[:, np.newaxis] * 8
@@ -694,7 +753,10 @@ def test_metadata_less_legacy_green_rgb_with_numeric_prefix_exports_green(tmp_pa
     original = source.read_bytes()
 
     exported = QuickEnhancer().export_file(
-        source, quick_enhance_settings(), channel_colors=release_colors()
+        source,
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
     )
     output, significant_bits, _ = image_utils.load_pixels(
         exported['output_path'], collapse_legacy_false_color=False
@@ -702,16 +764,14 @@ def test_metadata_less_legacy_green_rgb_with_numeric_prefix_exports_green(tmp_pa
     metadata = image_utils.read_file_record(exported['output_path'])
 
     assert source.read_bytes() == original
-    assert output.shape == source_data.shape
+    assert output.shape == source_data.shape[:2]
     assert output.dtype == np.uint8
     assert significant_bits == 8
-    assert output[..., 1].any()
-    assert not output[..., 0].any()
-    assert not output[..., 2].any()
+    assert output.any()
     assert metadata['channel'] == 'Green'
 
 
-def test_a_red_png_exports_red_and_states_red(tmp_path):
+def test_a_red_png_exports_its_red_plane_and_states_red(tmp_path):
     source = tmp_path / 'red_picture.png'
     red = np.zeros((32, 32, 3), dtype=np.uint8)
     red[..., 0] = np.arange(32, dtype=np.uint8)[:, np.newaxis] * 8
@@ -720,34 +780,37 @@ def test_a_red_png_exports_red_and_states_red(tmp_path):
     assert cv2.imwrite(str(source), red[..., ::-1])
 
     exported = QuickEnhancer().export_file(
-        source, quick_enhance_settings(), channel_colors=release_colors()
+        source,
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
     )
     output, _bits, _ = image_utils.load_pixels(
         exported['output_path'], collapse_legacy_false_color=False
     )
 
     assert image_utils.read_file_record(exported['output_path'])['channel'] == 'Red'
-    assert output[..., 0].any()
-    assert not output[..., 1].any()
-    assert not output[..., 2].any()
+    assert output.shape == (32, 32)
+    assert output.any()
 
 
-def test_a_mono_png_named_for_blue_exports_blue(tmp_path):
+def test_a_mono_png_named_for_blue_states_blue(tmp_path):
     source = tmp_path / 'cells_Blue.png'
     mono = (np.arange(32, dtype=np.uint8)[:, np.newaxis] * 8).repeat(32, axis=1)
     assert cv2.imwrite(str(source), mono)
 
     exported = QuickEnhancer().export_file(
-        source, quick_enhance_settings(), channel_colors=release_colors()
+        source,
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
     )
     output, _bits, _ = image_utils.load_pixels(
         exported['output_path'], collapse_legacy_false_color=False
     )
 
-    assert output.shape == (32, 32, 3)
-    assert output[..., 2].any()
-    assert not output[..., 0].any(), 'the blue picture was written red'
-    assert not output[..., 1].any()
+    assert output.shape == (32, 32)
+    assert image_utils.read_file_record(exported['output_path'])['channel'] == 'Blue'
 
 
 def test_fixed_recipe_deepens_a_close_bead_pair_saddle_without_lifting_background():
@@ -774,7 +837,10 @@ def test_a_folder_of_only_undecodable_images_is_refused_as_the_count_refuses_it(
 
     with pytest.raises(PostProcessingRefusedError) as refused:
         QuickEnhancer().export_folder(
-            tmp_path, quick_enhance_settings(), channel_colors=release_colors()
+            tmp_path,
+            quick_enhance_settings(),
+            channel_colors=release_colors(),
+            save_encoding='right_aligned',
         )
 
     assert refused.value.reason == 'no_data'
@@ -799,6 +865,7 @@ def test_folder_batch_skips_unreadable_file_and_continues(tmp_path):
                 (completed, total, path.name)
             ),
             channel_colors=release_colors(),
+            save_encoding='right_aligned',
         )
 
     assert raised.value.produced_paths == (str(tmp_path / 'valid_enhanced.tiff'),)
@@ -816,11 +883,17 @@ def test_a_folder_enhance_skips_only_an_enhance_copy_by_its_recipe_not_by_its_na
     _write_source(tmp_path / 'a.tif', pixels, significant_bits=12)
     _write_source(tmp_path / 'cells_enhanced.tif', pixels, significant_bits=12)
     copy = QuickEnhancer().export_file(
-        tmp_path / 'a.tif', quick_enhance_settings(), channel_colors=release_colors()
+        tmp_path / 'a.tif',
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
     )
 
     result = QuickEnhancer().export_folder(
-        tmp_path, quick_enhance_settings(), channel_colors=release_colors()
+        tmp_path,
+        quick_enhance_settings(),
+        channel_colors=release_colors(),
+        save_encoding='right_aligned',
     )
 
     enhanced = sorted(pathlib.Path(item['source_path']).name for item in result['created'])
@@ -861,6 +934,7 @@ def test_a_folder_enhance_stops_at_the_first_image_the_disk_has_no_room_for(tmp_
             quick_enhance_settings(),
             progress_callback=on_progress,
             channel_colors=release_colors(),
+            save_encoding='right_aligned',
         )
 
     assert raised.value.reason == 'post_processing_incomplete'
@@ -892,7 +966,10 @@ def test_a_write_the_disk_has_room_for_that_fails_skips_only_that_image(tmp_path
     monkeypatch.setattr(os, 'replace', refuse_b)
     with pytest.raises(PostProcessingFailedError) as raised:
         QuickEnhancer().export_folder(
-            tmp_path, quick_enhance_settings(), channel_colors=release_colors()
+            tmp_path,
+            quick_enhance_settings(),
+            channel_colors=release_colors(),
+            save_encoding='right_aligned',
         )
 
     assert raised.value.produced_paths == (
@@ -939,6 +1016,7 @@ def test_mixed_folder_exports_bf_composite_png_jpeg_and_skips_bad_or_derived_fil
                 (image.shape, significant_bits)
             ),
             channel_colors=release_colors(),
+            save_encoding='right_aligned',
         )
 
     assert len(raised.value.produced_paths) == 4

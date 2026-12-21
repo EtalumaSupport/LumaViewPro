@@ -5509,7 +5509,12 @@ Each step -- auto-levels, gamma, illumination correction, denoise,
 sharpening -- runs as its switch in the `quick_enhance` settings
 says, read when the enhance is asked, so a folder is enhanced one way
 throughout. A switch is changed through `set_setting`:
-`set_setting('quick_enhance.sharpen_enabled', False)`.
+`set_setting('quick_enhance.sharpen_enabled', False)`. Each file is
+written as a capture under the `image_mode` in settings, read at the
+same time: 8 bits under the 8-bit mode, the payload right-aligned under
+Scientific, filling its container under Scaled, and a channel's color
+as that mode gives it (false-color RGB only under the false-color
+mode).
 
 **Args**
 

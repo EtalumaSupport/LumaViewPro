@@ -1462,7 +1462,12 @@ class PostProcessingAPI:
         sharpening -- runs as its switch in the ``quick_enhance`` settings
         says, read when the enhance is asked, so a folder is enhanced one way
         throughout. A switch is changed through ``set_setting``:
-        ``set_setting('quick_enhance.sharpen_enabled', False)``.
+        ``set_setting('quick_enhance.sharpen_enabled', False)``. Each file is
+        written as a capture under the ``image_mode`` in settings, read at the
+        same time: 8 bits under the 8-bit mode, the payload right-aligned under
+        Scientific, filling its container under Scaled, and a channel's color
+        as that mode gives it (false-color RGB only under the false-color
+        mode).
 
         Args:
             target: The image file, or the folder of images, to enhance.
@@ -1562,8 +1567,12 @@ class PostProcessingAPI:
         stop: threading.Event | None = None,
     ):
         """``enhance`` put on the lane: answered, or *waiter* returned (``_on_lane``); *stop* ends it."""
+        import _lumascope.modules.config_helpers as config_helpers
         from _lumascope.modules.quick_enhance import QuickEnhanceSettings
 
+        # One snapshot for the switches and the image mode, so a folder is
+        # enhanced and written one way throughout.
+        snapshot = self._settings_snapshot()
         return self._run(
             self._enhance,
             'enhance',
@@ -1575,7 +1584,10 @@ class PostProcessingAPI:
             on_progress=on_progress,
             on_derived_image=on_derived_image,
             channel_colors=self._channel_colors(),
-            settings=QuickEnhanceSettings(**self._settings_snapshot()['quick_enhance']),
+            settings=QuickEnhanceSettings(**snapshot['quick_enhance']),
+            save_encoding=config_helpers.get_image_capture_config_from_settings(
+                snapshot
+            ).save_encoding,
             waiter=waiter,
             stop=stop,
         )
@@ -2414,6 +2426,7 @@ class PostProcessingAPI:
         on_derived_image: Callable[[np.ndarray, int], None] | None,
         channel_colors: ChannelColors,
         settings: QuickEnhanceSettings,
+        save_encoding: str,
         stop_requested: Callable[[], bool] | None = None,
     ) -> EnhanceResult:
         import cv2
@@ -2436,6 +2449,7 @@ class PostProcessingAPI:
                 progress_callback=_progress,
                 display_callback=on_derived_image,
                 channel_colors=channel_colors,
+                save_encoding=save_encoding,
                 stop_requested=stop_requested,
             )
             created = result['created']
@@ -2455,6 +2469,7 @@ class PostProcessingAPI:
                         settings,
                         display_callback=on_derived_image,
                         channel_colors=channel_colors,
+                        save_encoding=save_encoding,
                     )
                 ]
             except (OSError, ValueError, cv2.error, MemoryError) as e:

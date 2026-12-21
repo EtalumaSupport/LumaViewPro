@@ -307,7 +307,10 @@ def test_a_failed_results_write_raises_and_keeps_the_previous_results(
 def test_an_enhance_of_a_folder_with_no_images_is_refused(tmp_path):
     with pytest.raises(PostProcessingRefusedError):
         QuickEnhancer().export_folder(
-            tmp_path, quick_enhance_settings(), channel_colors=release_colors()
+            tmp_path,
+            quick_enhance_settings(),
+            channel_colors=release_colors(),
+            save_encoding='right_aligned',
         )
 
 
@@ -316,7 +319,10 @@ def test_an_enhance_that_skips_an_image_is_incomplete_with_what_it_saved(tmp_pat
     (tmp_path / 'broken.tif').write_bytes(b'not a tiff')
     with pytest.raises(PostProcessingFailedError) as raised:
         QuickEnhancer().export_folder(
-            tmp_path, quick_enhance_settings(), channel_colors=release_colors()
+            tmp_path,
+            quick_enhance_settings(),
+            channel_colors=release_colors(),
+            save_encoding='right_aligned',
         )
     assert len(raised.value.produced_paths) == 1
     assert 'good_enhanced' in raised.value.produced_paths[0]
@@ -335,6 +341,7 @@ def test_an_enhance_of_one_image_answers_with_its_folder_progress_and_display(tm
         lambda image, significant_bits: shown.append(significant_bits),
         channel_colors=release_colors(),
         settings=quick_enhance_settings(),
+        save_encoding='right_aligned',
     )
 
     assert result.output_folder == tmp_path
@@ -361,7 +368,12 @@ def test_an_enhance_of_one_image_that_fails_is_typed(tmp_path, monkeypatch):
 
     with pytest.raises(PostProcessingFailedError) as failure:
         PostProcessingAPI._enhance(
-            source, None, None, channel_colors=release_colors(), settings=quick_enhance_settings()
+            source,
+            None,
+            None,
+            channel_colors=release_colors(),
+            settings=quick_enhance_settings(),
+            save_encoding='right_aligned',
         )
     assert failure.value.produced_paths == ()
 
@@ -377,7 +389,12 @@ def test_an_enhance_of_one_file_that_cannot_be_decoded_is_refused_as_the_count_r
 
     with pytest.raises(PostProcessingRefusedError) as enhance:
         PostProcessingAPI._enhance(
-            source, None, None, channel_colors=release_colors(), settings=quick_enhance_settings()
+            source,
+            None,
+            None,
+            channel_colors=release_colors(),
+            settings=quick_enhance_settings(),
+            save_encoding='right_aligned',
         )
     with pytest.raises(PostProcessingRefusedError) as count:
         read_cell_count_image(source)
