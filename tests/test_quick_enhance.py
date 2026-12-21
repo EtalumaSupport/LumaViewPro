@@ -19,6 +19,7 @@ from _lumascope.modules.quick_enhance import (
 )
 from _lumascope.modules.channel_record import GRAY, release_color
 from _lumascope.modules.channel_record import release_colors
+from tests.peak_memory import measured_alone
 from tests.settings_fixtures import quick_enhance_settings, shipped_template
 from tests.stock_channels import LED1
 
@@ -236,48 +237,42 @@ def test_illumination_plane_avoids_full_resolution_coordinate_grids(monkeypatch)
     assert plane.dtype == np.float32
 
 
-def test_an_enhance_works_in_float32_whatever_its_switches():
+# Prints each switch combination's peak, as a multiple of the image.
+_ENHANCE_PEAKS = """
+import itertools, json
+import numpy as np
+from _lumascope.modules.quick_enhance import QuickEnhanceSettings, QuickEnhancer
+from tests.peak_memory import peak_of
+
+image = np.random.default_rng(2).integers(0, 4096, (512, 512)).astype(np.uint16)
+switches = (
+    'auto_levels_enabled',
+    'gamma_enabled',
+    'illumination_correction_enabled',
+    'denoise_enabled',
+    'sharpen_enabled',
+)
+peaks = {}
+for case in itertools.product((False, True), repeat=len(switches)):
+    settings = QuickEnhanceSettings(**dict(zip(switches, case, strict=True)))
+    name = '+'.join(n for n, on in zip(switches, case, strict=True) if on) or 'none'
+    peaks[name] = peak_of(lambda: QuickEnhancer().apply(image, settings, 12)) / image.nbytes
+print(json.dumps(peaks))
+"""
+
+
+def test_an_enhance_works_in_float32_whatever_its_switches(tmp_path):
     """Every step keeps the float32 work array: no switch combination holds float64 copies.
 
     A 12-bit image's enhance holds about nine float32 copies of it at its
     peak, under 20 times the uint16 image; a numpy float64 scalar in a step
     promotes each array after it to float64, up to 32 times the image.
     """
-    import itertools
-    import tracemalloc
+    peaks = measured_alone(tmp_path, _ENHANCE_PEAKS)
 
-    from tests.case_walk import failing_cases
-
-    image = np.random.default_rng(2).integers(0, 4096, (512, 512)).astype(np.uint16)
-    switches = (
-        'auto_levels_enabled',
-        'gamma_enabled',
-        'illumination_correction_enabled',
-        'denoise_enabled',
-        'sharpen_enabled',
-    )
-
-    def check(case):
-        settings = QuickEnhanceSettings(**dict(zip(switches, case, strict=True)))
-        tracemalloc.start()
-        try:
-            before, _ = tracemalloc.get_traced_memory()
-            QuickEnhancer().apply(image, settings, 12)
-            _, peak = tracemalloc.get_traced_memory()
-        finally:
-            tracemalloc.stop()
-        held = (peak - before) / image.nbytes
-        assert held < 20, f'peak {held:.1f} times the image'
-
-    cases = list(itertools.product((False, True), repeat=len(switches)))
-    failed = failing_cases(
-        cases,
-        check,
-        label=lambda case: (
-            '+'.join(n for n, on in zip(switches, case, strict=True) if on) or 'none'
-        ),
-    )
-    assert not failed, failed
+    assert len(peaks) == 32
+    over = {name: f'{peak:.1f} times the image' for name, peak in peaks.items() if peak >= 20}
+    assert not over, over
 
 
 def test_tiny_images_with_denoise_are_safe():

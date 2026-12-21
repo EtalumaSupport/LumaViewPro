@@ -14,6 +14,7 @@ import pytest
 from _lumascope.modules.zproject_method import ZProjectMethod
 from _lumascope.modules.zprojection import zproject
 from tests.case_walk import failing_cases
+from tests.peak_memory import measured_alone
 
 
 def _stack(frames, dtype):
@@ -168,39 +169,37 @@ def test_every_method_projects_what_the_stacked_projection_did():
     assert not failed, failed
 
 
-def test_a_projection_holds_no_second_copy_of_its_slices():
+# Prints the peak over 20 slices, in slices, of each method it is handed.
+_PROJECTION_PEAKS = """
+import json, sys
+import numpy as np
+from _lumascope.modules.zproject_method import ZProjectMethod
+from _lumascope.modules.zprojection import zproject
+from tests.peak_memory import peak_of
+
+rng = np.random.default_rng(3)
+slices = [rng.integers(0, 4096, (256, 256)).astype(np.uint16) for _ in range(20)]
+print(json.dumps({
+    name: peak_of(lambda: zproject(slices, ZProjectMethod[name])) / slices[0].nbytes
+    for name in sys.argv[1:]
+}))
+"""
+
+
+def test_a_projection_holds_no_second_copy_of_its_slices(tmp_path):
     """Beside the slices it is handed, a projection holds a running result, never a stack.
 
     20 slices of 256x256 uint16: Std Dev holds under 4 float64 slices where a
     float64 copy of the stack is 80 input slices; Sum and Average under 6 input
     slices, their wide accumulator and their output; Min and Max under 3.
     """
-    import tracemalloc
+    bounds = {'STD_DEV': 4 * 4, 'SUM': 6, 'AVERAGE': 6, 'MIN': 3, 'MAX': 3}
 
-    rng = np.random.default_rng(3)
-    slices = [rng.integers(0, 4096, (256, 256)).astype(np.uint16) for _ in range(20)]
-    one_slice = slices[0].nbytes
-    bounds = {
-        ZProjectMethod.STD_DEV: 4 * 4 * one_slice,
-        ZProjectMethod.SUM: 6 * one_slice,
-        ZProjectMethod.AVERAGE: 6 * one_slice,
-        ZProjectMethod.MIN: 3 * one_slice,
-        ZProjectMethod.MAX: 3 * one_slice,
+    peaks = measured_alone(tmp_path, _PROJECTION_PEAKS, *bounds)
+
+    over = {
+        method: f'peak {peak:.1f} slices, bound {bounds[method]}'
+        for method, peak in peaks.items()
+        if peak >= bounds[method]
     }
-
-    def check(method):
-        tracemalloc.start()
-        try:
-            tracemalloc.reset_peak()
-            before, _ = tracemalloc.get_traced_memory()
-            zproject(slices, method)
-            _, peak = tracemalloc.get_traced_memory()
-        finally:
-            tracemalloc.stop()
-        held = peak - before
-        assert held < bounds[method], (
-            f'peak {held / one_slice:.1f} slices, bound {bounds[method] / one_slice:.0f}'
-        )
-
-    failed = failing_cases(list(bounds), check)
-    assert not failed, failed
+    assert not over, over

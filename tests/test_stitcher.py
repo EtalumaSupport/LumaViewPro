@@ -2,6 +2,7 @@
 """Tests for stitcher modules -- stitch_algorithms.py (feature-based) and stitcher.py (grid-based)."""
 
 import datetime
+import json
 import logging
 import pathlib
 import re
@@ -48,6 +49,7 @@ from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED1, LED2
 from tests.case_walk import failing_cases
 from tests.installation_fixtures import shipped_grids
+from tests.peak_memory import measured_alone
 
 
 def _tiles_read_as(monkeypatch, pixels: np.ndarray) -> None:
@@ -1480,6 +1482,20 @@ class TestAStitchFallsBackOnlyFromItsAlgorithmsOwnFailures:
         assert 'a.tiff 100x100' in str(refused.value) and 'b.tiff 100x100x3' in str(refused.value)
 
 
+# Prints the peak of placing the tiles in the folder and records it is handed.
+_STAGE_PLACEMENT_PEAK = """
+import json, pathlib, sys
+import pandas as pd
+from _lumascope.modules.channel_record import release_colors
+from _lumascope.modules.stitching_core import stage_position_stitcher
+from tests.peak_memory import peak_of
+
+folder, df = pathlib.Path(sys.argv[1]), pd.DataFrame(json.loads(sys.argv[2]))
+colors = release_colors()
+print(peak_of(lambda: stage_position_stitcher(folder, df, pixel_size_um=1.0, channel_colors=colors)))
+"""
+
+
 class TestAStagePositionStitchPlacesEachTileAsItReadsIt:
     """Stage placement holds its canvas beside one tile, never beside every tile,
     and its mosaic is what placing every tile in record order gives."""
@@ -1520,25 +1536,18 @@ class TestAStagePositionStitchPlacesEachTileAsItReadsIt:
         assert not failed, failed
 
     def test_the_canvas_is_held_beside_one_tile_not_every_tile(self, tmp_path):
-        import tracemalloc
-
-        df = self._grid(tmp_path)
+        tiles = tmp_path / 'tiles'
+        tiles.mkdir()
+        df = self._grid(tiles)
         one_tile = 256 * 256 * 2
         canvas = 856 * 856 * 2
 
-        tracemalloc.start()
-        try:
-            before, _ = tracemalloc.get_traced_memory()
-            stage_position_stitcher(
-                tmp_path, df, pixel_size_um=1.0, channel_colors=release_colors()
-            )
-            _, peak = tracemalloc.get_traced_memory()
-        finally:
-            tracemalloc.stop()
+        held = measured_alone(
+            tmp_path, _STAGE_PLACEMENT_PEAK, str(tiles), json.dumps(df.to_dict('records'))
+        )
 
         # One read holds a tile and its decode's copy; holding every tile
         # first, as the placement once did, is 16 tiles beside the canvas.
-        held = peak - before
         assert held < canvas + 3 * one_tile, (
             f'held {(held - canvas) / one_tile:.1f} tiles beside the canvas'
         )

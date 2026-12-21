@@ -1,12 +1,15 @@
 # Copyright Etaluma, Inc.
 """Tests for src/_lumascope/modules/composite_builder.py -- shared composite image builder."""
 
+import json
+
 import numpy as np
 import pytest
 
 import _lumascope.modules.image_utils as image_utils
 import _lumascope.modules.channel_record as channel_record
 from _lumascope.modules.composite_builder import CompositeChannel, TransmittedBase, build_composite
+from tests.peak_memory import measured_alone
 from tests.stock_channels import LED0, LED1, LED2
 
 
@@ -271,55 +274,43 @@ class TestChannelsAdd:
         assert self._pixel(channels, base=90) == [60, 50, 150]
 
 
-def test_the_builds_peak_memory_does_not_grow_with_the_channel_count():
+# Prints the build's peak in bytes a pixel, for each list of channels it is handed.
+_BUILD_PEAKS = """
+import json, sys
+import numpy as np
+from _lumascope.modules.channel_record import release_color
+from _lumascope.modules.composite_builder import CompositeChannel, build_composite
+from tests.peak_memory import peak_of
+
+rng = np.random.default_rng(0)
+side = 1000
+
+def peak_per_pixel(keys):
+    channels = {
+        key: CompositeChannel(
+            rng.integers(0, 4096, (side, side), dtype=np.uint16), release_color(key), 12, None
+        )
+        for key in keys
+    }
+    return peak_of(lambda: build_composite(channels=channels)) / side / side
+
+print(json.dumps([peak_per_pixel(keys) for keys in json.loads(sys.argv[1])]))
+"""
+
+
+def test_the_builds_peak_memory_does_not_grow_with_the_channel_count(tmp_path):
     """A stitched composite can be hundreds of megapixels, so the build holds
     one 8-bit total, one coloured channel and one channel's 8-bit copy at a
     time: five 12-bit channels peak under 10 bytes a pixel, as three do.
 
     The 16-bit total it replaced, with every channel converted up front,
     peaked at 16 bytes a pixel for three channels and grew with each one.
-
-    The peak is measured in a Python of its own: tracemalloc counts every
-    thread's allocations, so in a test worker a simulated camera another
-    test left streaming added one frame (3.61 bytes a pixel) to the build's
-    peak whenever a frame landed during it.
     """
-    import pathlib
-    import subprocess
-    import sys
+    channels = [LED2, LED1, LED0]
 
-    script = (
-        'import tracemalloc, numpy as np\n'
-        'import _lumascope.modules.channel_record as channel_record\n'
-        'from _lumascope.modules.composite_builder import CompositeChannel, build_composite\n'
-        'rng = np.random.default_rng(0)\n'
-        'side = 1000\n'
-        'def peak_per_pixel(keys):\n'
-        '    channels = {\n'
-        '        key: CompositeChannel(\n'
-        '            rng.integers(0, 4096, (side, side), dtype=np.uint16),\n'
-        '            channel_record.release_color(key),\n'
-        '            12,\n'
-        '            None,\n'
-        '        )\n'
-        '        for key in keys\n'
-        '    }\n'
-        '    tracemalloc.start()\n'
-        '    try:\n'
-        '        build_composite(channels=channels)\n'
-        '        return tracemalloc.get_traced_memory()[1] / side / side\n'
-        '    finally:\n'
-        '        tracemalloc.stop()\n'
-        f'print(peak_per_pixel(({LED2!r}, {LED1!r}, {LED0!r})),\n'
-        f"      peak_per_pixel(({LED2!r}, {LED1!r}, {LED0!r}, 'Lumi', 'BF')))\n"
+    three, five = measured_alone(
+        tmp_path, _BUILD_PEAKS, json.dumps([channels, [*channels, 'Lumi', 'BF']])
     )
-    measured = subprocess.run(
-        [sys.executable, '-c', script],
-        capture_output=True,
-        text=True,
-        cwd=pathlib.Path(__file__).resolve().parents[1],
-    )
-    assert measured.returncode == 0, measured.stderr
-    three, five = (float(peak) for peak in measured.stdout.split())
+
     assert five < 10, five
     assert five - three < 1, (three, five)

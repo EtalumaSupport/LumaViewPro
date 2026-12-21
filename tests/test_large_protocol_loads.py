@@ -12,8 +12,6 @@ of the size a customer asked for (a 96-well plate, 4 channels, 200 Z slices:
 """
 
 import pathlib
-import subprocess
-import sys
 
 import pandas as pd
 import pytest
@@ -22,7 +20,7 @@ from _lumascope.modules import common_utils
 from _lumascope.modules.labware_loader import WellPlateLoader
 from _lumascope.modules.objectives_loader import ObjectiveLoader
 from _lumascope.modules.protocol import PROTOCOL_FILE_CEILING_BYTES, Protocol, ProtocolFormatError
-from tests.bench_results import launched_from, linked_checkout
+from tests.peak_memory import measured_alone
 from tests.protocol_drives import a_frame_sizing
 from tests.protocol_fixtures import protocol_from_file
 from tests.scope_fakes import home_sim_scope
@@ -74,18 +72,14 @@ PEAK_STEPS = 2_000
 # the file's lines once and held each distinct cell text once.
 PEAK_BYTES_A_STEP = 2_000
 
-# The load, measured in a process of its own: tracemalloc counts every
-# allocation in its process, so in a test worker it also counts the other
-# threads and the garbage earlier tests left (10.5 MB at 2,000 steps in a CI
-# worker, against 3.3 MB alone).
-_MEASURED_LOAD = """
-import gc, sys, tracemalloc
+_LOAD_PEAK = """
+import json, sys
+from tests.peak_memory import peak_of
 from tests.protocol_fixtures import protocol_from_file
-gc.collect()
-tracemalloc.start()
-loaded = protocol_from_file(file_path=sys.argv[1])
-_, peak = tracemalloc.get_traced_memory()
-print(loaded.num_steps, peak)
+
+loaded = []
+peak = peak_of(lambda: loaded.append(protocol_from_file(file_path=sys.argv[1])))
+print(json.dumps([loaded[0].num_steps, peak]))
 """
 
 
@@ -95,17 +89,8 @@ def test_a_load_peaks_under_two_kilobytes_a_step(tmp_path):
     path = tmp_path / 'protocol.tsv'
     _build_protocol(steps).to_file(path)
 
-    folder = linked_checkout(tmp_path)
-    child = subprocess.run(
-        [sys.executable, '-c', _MEASURED_LOAD, str(path)],
-        cwd=str(folder),
-        env=launched_from(folder),
-        capture_output=True,
-        text=True,
-    )
+    num_steps, peak = measured_alone(tmp_path, _LOAD_PEAK, str(path))
 
-    assert child.returncode == 0, child.stderr
-    num_steps, peak = map(int, child.stdout.split())
     assert num_steps == PEAK_STEPS
     assert peak / PEAK_STEPS < PEAK_BYTES_A_STEP, f'{peak / PEAK_STEPS:,.0f} bytes a step'
 
