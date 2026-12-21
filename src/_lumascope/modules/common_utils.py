@@ -1675,7 +1675,10 @@ def room_to_write(folder: str | os.PathLike, what: str, write_mb: float) -> str 
 
     Returns:
         None when it fits or the free space could not be read, else the
-        words for the person: what is free, where, and what was needed.
+        words for the person: the drive is too full for *what*, and what
+        to do. They state no size: a write's need counts the room kept free
+        as well as the write, so a figure for it reads as the write's own
+        size. The figures are the log's.
     """
     needs_mb = write_mb + MIN_PER_WRITE_DISK_MB
     try:
@@ -1685,12 +1688,11 @@ def room_to_write(folder: str | os.PathLike, what: str, write_mb: float) -> str 
         return None
     if fits:
         return None
-    message = (
-        f'{_short_of(free_mb, folder, what, needs_mb, "to write")} Stopped so that what '
-        'is on disk is kept.'
+    logger.error(f'[Disk] {_short_of(free_mb, folder, what, needs_mb, "free to write")}')
+    return (
+        f'The drive at {folder} is too full for {what}: LumaViewPro keeps space free there '
+        'so that what is on disk is kept. Free space on that drive.'
     )
-    logger.error(f'[Disk] {message}')
-    return message
 
 
 def recording_write_mb(frames_mb: float = 0.0) -> float:

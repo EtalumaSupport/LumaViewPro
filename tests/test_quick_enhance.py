@@ -944,7 +944,7 @@ def test_a_folder_enhance_stops_at_the_first_image_the_disk_has_no_room_for(tmp_
     assert not (tmp_path / 'c_enhanced.tiff').exists()
     words = str(raised.value)
     assert 'stopped at b.tif' in words
-    assert 'the enhanced b.tif needs' in words
+    assert 'is too full for the enhanced b.tif' in words
     assert '1 image(s) were not reached' in words
     assert [item for item, _ in raised.value.errors] == ['b.tif']
 

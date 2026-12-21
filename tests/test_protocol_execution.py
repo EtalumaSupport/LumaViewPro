@@ -1996,7 +1996,7 @@ class TestDiskSpaceCheck:
         assert completed
         outcome = ended['outcome']
         assert (outcome.status, outcome.reason) == ('failed', 'disk_space_critical'), outcome
-        assert 'the video step needs' in outcome.message, outcome.message
+        assert 'is too full for the video step' in outcome.message, outcome.message
 
     def test_a_video_step_short_of_the_room_its_frames_keep_records_nothing(
         self, executor, scope, tmp_path, monkeypatch
