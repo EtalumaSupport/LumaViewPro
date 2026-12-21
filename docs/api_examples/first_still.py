@@ -15,10 +15,10 @@ It prints something like this (the file's number and path, and the
 brightness, vary):
 
     Saved .../capture/Manual/live_B2_BF_000001.tiff
-    channel BF, well B2
-    exposure 2.0 ms, gain 1.0 dB
-    lit: True
-    brightest pixel 52 of 255
+      channel BF, well B2
+      exposure 2.0 ms, gain 1.0 dB
+      lit: True
+      brightest pixel 52 of 255
 
 The same still over REST is ``first_still.sh``.
 """

@@ -123,10 +123,10 @@ number and path, and the brightness, vary):
 
 ```text
 Saved .../capture/Manual/live_B2_BF_000001.tiff
-channel BF, well B2
-exposure 2.0 ms, gain 1.0 dB
-lit: True
-brightest pixel 52 of 255
+  channel BF, well B2
+  exposure 2.0 ms, gain 1.0 dB
+  lit: True
+  brightest pixel 52 of 255
 ```
 
 It saves into your LumaViewPro folder's own `capture/`.
@@ -179,7 +179,10 @@ reference of every route (`/docs`), and its Try it out sends a request.
 
 A REST client first checks the server answers: in another terminal,
 `curl http://127.0.0.1:8000/api/v1/app_version` prints LumaViewPro's version
-(in MATLAB, `webread('http://127.0.0.1:8000/api/v1/app_version')`).
+as JSON, a quoted string such as `"4.1.0"` (in MATLAB,
+`webread('http://127.0.0.1:8000/api/v1/app_version')`). A
+connection refused (`curl`'s `Failed to connect`, MATLAB's error that it could
+not connect) means no server serves that address and port.
 
 | Client | How to run it |
 |---|---|
