@@ -45,10 +45,10 @@ from qt.style import POPUP_SHARE_OF_THE_WINDOW
 class _OnlyItsWorkClosesIt(QObject):
     """Refuses the ways the window system, and when told the cancel key, close the box it watches.
 
-    A close event (a platform quit), and when
-    ``escape_closes`` is False the cancel key (Escape, and Command+period on
-    macOS), which a dialog answers with ``reject()``. The key reaches the
-    box's filter as it passes up from the focused button.
+    A close event, and when ``escape_closes`` is False the cancel key
+    (Escape, and Command+period on macOS), which a dialog answers with
+    ``reject()``. The key reaches the box's filter as it passes up from
+    the focused button.
     """
 
     def __init__(self, parent: QObject, *, escape_closes: bool) -> None:

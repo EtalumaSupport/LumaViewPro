@@ -11,7 +11,7 @@ own STOP behind a question is pinned in ``test_capture_panel``.
 
 import pytest
 from PySide6.QtCore import QEvent, QEventLoop, QObject, QPoint, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -55,20 +55,6 @@ def _held_box(parent: QWidget, words: str, *, stays_on_top: bool = False) -> QMe
     box.show()
     QApplication.processEvents()
     return box
-
-
-class _Closes(QObject):
-    """Counts the close events that reach ``window`` past the hold, the window's own close being asked."""
-
-    def __init__(self, window: QWidget) -> None:
-        super().__init__(window)
-        self.asked = 0
-        window.installEventFilter(self)
-
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if event.type() == QEvent.Type.Close:
-            self.asked += 1
-        return False
 
 
 def _drawn_at(window: QWidget, point: QPoint) -> QWidget | None:
@@ -243,34 +229,72 @@ def test_a_titled_dialog_is_headed_inside_the_window_and_stays_centred_as_it_gro
     window.close()
 
 
-def test_a_quit_waits_while_a_box_holds_the_window_and_closes_it_once_the_box_is_gone():
+def test_a_quit_asks_the_window_to_close_with_a_box_up_and_leaves_the_box():
     """Cmd+Q, the menu's Quit and the Dock's reach the application as the Quit ``QApplication.quit()`` sends.
 
-    While a box holds the window the quit is refused: the window is not
-    asked to close and the loop runs on. Once the box is gone the same quit
-    closes the window and ends the loop, as before.
+    The window is asked to close once, box or no box, and refusing, as the
+    main window does until its exit question is answered, it stays with the
+    box still up.
     """
     app = _app()
     window, _stop, _other, _pressed = _window()
-    closes = _Closes(window)
+    asked: list[bool] = []
+
+    class Refuses(QObject):
+        def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+            if event.type() != QEvent.Type.Close:
+                return False
+            asked.append(True)
+            event.ignore()
+            return True
+
+    refuses = Refuses(window)
+    window.installEventFilter(refuses)
     box = _held_box(window, 'Held')
 
     def quit_then_end() -> None:
         app.quit()
-        # Ends the loop a refused quit left running; after a quit that ended
-        # it, it changes only the code exec returns.
+        # Ends the loop the refused quit left running.
         app.exit(7)
 
     QTimer.singleShot(0, quit_then_end)
     assert app.exec() == 7
-    assert closes.asked == 0
+    assert asked == [True]
     assert box.isVisible()
+    assert modality.held_by() is box
+
+    window.removeEventFilter(refuses)
+    window.close()
+
+
+class _PersonsClose(QCloseEvent):
+    """A close as the window system sends it for a press on the close button.
+
+    A stand-in by design: only a real window's close button makes a
+    spontaneous close; the offscreen platform sends the program's own.
+    """
+
+    def spontaneous(self) -> bool:
+        return True
+
+
+def test_a_persons_close_passes_a_box_for_the_window_it_is_in_and_no_other():
+    """The window's close button is a quit, so the box lets it through; another window's stays shut behind the box."""
+    _app()
+    window, _stop, _other, _pressed = _window()
+    settings = QDialog(window)
+    settings.show()
+    box = _held_box(window, 'Held')
+    hold = modality._the_hold()
+
+    assert hold.eventFilter(window, _PersonsClose()) is False
+    refused = _PersonsClose()
+    assert hold.eventFilter(settings, refused) is True
+    assert not refused.isAccepted()
 
     box.hide()
-    QApplication.processEvents()
-    QTimer.singleShot(0, quit_then_end)
-    app.exec()
-    assert closes.asked == 1
+    settings.close()
+    window.close()
 
 
 def test_a_box_with_no_window_to_draw_it_in_is_refused():

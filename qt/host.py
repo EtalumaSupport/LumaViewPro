@@ -609,8 +609,8 @@ class QtHost:
             self.window.allow_close()
             self.window.close()
             self.closed.set_result(None)
-            # exit, not quit: a quit is refused while any box holds the
-            # window (``qt.modality``), and the close is done whatever is up.
+            # exit, not quit: a quit asks every window to close first, and the
+            # close is done whatever is still up.
             QApplication.instance().exit(0)
 
         timer.timeout.connect(watch)

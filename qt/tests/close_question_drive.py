@@ -13,7 +13,8 @@ window's notice strip), closes as the title bar does (``request_close``):
 twice over with nothing running or unsaved, its one question answered
 Cancel; then with the Protocol panel's interval typed and still
 focused: a valid interval, its question answered Cancel; a refused one,
-and twice over its refusal's notice, answered Cancel; and, the
+the quit key's and another shortcut's override sent to its refusal's
+notice, and twice over that notice, answered Cancel; and, the
 notice read, a refused one followed by a press on the panel's
 background. The installation remembers
 no protocol, so the panel's has no file: that close is answered Save, and its
@@ -37,7 +38,8 @@ _report: dict = {}
 
 
 def _drive(host, arguments) -> None:
-    from PySide6.QtCore import QPoint, Qt, QTimer
+    from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
+    from PySide6.QtGui import QKeyEvent, QKeySequence
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
@@ -140,6 +142,23 @@ def _drive(host, arguments) -> None:
                 for box in host.window.findChildren(QMessageBox)
                 if box.isVisible() and box.text() != 'Confirm Exit'
             ]
+
+        # The quit key over the notice, read here because only the real
+        # platform has one: kept, its override is accepted and the menu's Quit never fires.
+        def kept_by_the_box(sequence: QKeySequence) -> bool:
+            combination = sequence[0]
+            event = QKeyEvent(
+                QEvent.Type.ShortcutOverride, combination.key(), combination.keyboardModifiers()
+            )
+            event.ignore()
+            app.sendEvent(notices()[0].buttons()[0], event)
+            return event.isAccepted()
+
+        _report['quit_keys_kept'] = {
+            sequence.toString(): kept_by_the_box(sequence)
+            for sequence in QKeySequence.keyBindings(QKeySequence.StandardKey.Quit)
+        }
+        _report['other_key_kept'] = kept_by_the_box(QKeySequence('Ctrl+K'))
 
         # A close asked over the notice, twice; the refused interval is out of the box by now.
         asked.clear()

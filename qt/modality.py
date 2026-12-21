@@ -5,11 +5,13 @@ A held box (a notice that interrupts, a question, the objective question,
 a progress popup, a popup over the window) is drawn inside the window, a
 child of its box layer (``qt.box_layer``), and takes every mouse press,
 key, shortcut and wheel turn while it is on the screen; the window behind
-it takes none, so no second piece of work is pressed behind it, and no
-close or quit a person asks for reaches it until the box is answered. The one
-exception is a control kept live (``keep_live``): STOP, which stops the
-stage whatever is on the screen, whenever it is lit. Qt's own modality
-cannot make that exception: a modal box blocks every widget of every other
+it takes none, so no second piece of work is pressed behind it. Two things
+pass. A control kept live (``keep_live``): STOP, which stops the
+stage whatever is on the screen, whenever it is lit. And a person's quit,
+by the window's close button, the platform's quit key or its menus: it is
+asked of the program, not of the window behind, and the host answers it
+with a question over the box. Qt's own modality cannot make the first
+exception: a modal box blocks every widget of every other
 window. So a held box is not modal to Qt; one application event filter
 drops the input meant for anything outside the box on top.
 
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 import shiboken6
 from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton, QWidget
 
 from qt.box_layer import BoxLayer
@@ -130,17 +133,6 @@ class _Hold(QObject):
                 # STOP's included (a press on STOP passes, its focus does not): back in.
                 _focus_into(top)
             return False
-        if kind == QEvent.Type.Quit:
-            # Every quit (Cmd+Q, the application menu's Quit, the Dock's, the
-            # program's own ``quit()``) reaches the application as one
-            # spontaneous Quit, which Qt answers by closing each window as the
-            # program's own close, past the close's test below: so a box
-            # keeps it out here. Ignored, so the platform reads the quit as
-            # refused. The host ends its own loop with ``exit``, which sends none.
-            if watched is QApplication.instance() and self.top() is not None:
-                event.ignore()
-                return True
-            return False
         if kind not in _INPUT:
             return False
         # A shortcut is delivered to itself, not a widget: it is judged by its owner.
@@ -149,7 +141,14 @@ class _Hold(QObject):
             return False
         if kind == QEvent.Type.Close and not event.spontaneous():
             # The program's own close (a box replaced by a newer outcome of
-            # its operation, a take-down), not a person's: it passes.
+            # its operation, a take-down), not a person's: it passes. So does
+            # each window's close that Qt answers a quit with.
+            return False
+        if kind == QEvent.Type.Close and self._holds_boxes(target):
+            # The close button of the window the boxes are in: a quit.
+            return False
+        if kind == QEvent.Type.ShortcutOverride and event.matches(QKeySequence.StandardKey.Quit):
+            # Left unaccepted, so the platform's menu takes the key as its Quit.
             return False
         top = self.top()
         if top is None or _within(target, top):
@@ -168,6 +167,9 @@ class _Hold(QObject):
             # brings the window holding the box back in front of it.
             _to_front(top)
         return True
+
+    def _holds_boxes(self, window: QWidget) -> bool:
+        return any(layer.window() is window for layer in self.layers)
 
     def _is_live(self, widget: QWidget) -> bool:
         return any(_within(widget, control) for control in self.live)

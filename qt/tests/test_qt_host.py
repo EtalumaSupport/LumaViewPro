@@ -362,7 +362,7 @@ def test_the_closing_box_holds_the_window_until_the_close_ends():
     The box holds the whole window, drawn inside it with no title bar, over
     a notice still up, so its Discard is in reach; a
     close event, Escape and a platform quit leave it on the screen, the quit
-    asking the window no second close, and a
+    recorded and asking nothing more, and a
     press on a panel button behind it reaches nothing; its progress is
     recorded as Kivy's (``CLOSE_PROGRESS``). The close then ends and the
     window exits.
@@ -379,8 +379,8 @@ def test_the_closing_box_holds_the_window_until_the_close_ends():
         assert report['after_window_system_close'] is True
         assert report['after_escape'] is True
         assert report['after_platform_quit'] is True
-        # The quit never reached the window to ask the close a second time.
-        assert report['closes_the_quit_asked'] == []
+        assert report['closes_the_quit_asked'] == 1
+        assert report['questions_up'] == 0
         assert report['presses_behind_the_box'] == []
         # The close's progress is recorded as Kivy's, its stage the work waited on.
         assert report['close_progress'][:1] == ['Closing LumaViewPro...']
@@ -451,6 +451,13 @@ def test_a_close_always_asks_commits_the_typed_protocol_and_stops_on_a_refusal()
         assert report['focused'] == [True, True, True]
 
         assert report['refused'] == {'asked': [], 'closing': False}
+
+        # The box leaves the quit key to the platform's menu and keeps every other
+        # shortcut. Windows has no quit key: its Alt+F4 is the window's close.
+        if sys.platform == 'darwin':
+            assert report['quit_keys_kept']['Ctrl+Q'] is False
+        assert not any(report['quit_keys_kept'].values())
+        assert report['other_key_kept'] is True
 
         over = report['over_the_notice']
         assert over['on_top'] == 'Confirm Exit'

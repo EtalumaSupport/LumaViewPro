@@ -12,7 +12,7 @@ host's reading owes one, is closed, opens a notice, holds the session's close op
 closes the window as a person would. While the Closing box shows it reads
 whether it is over the notice, the box's modality and whether it is a window of its own, sends it a
 close event as the window system's close would, presses Escape, quits as the platform's quit does
-(reading that the window's close is not asked again), and
+(reading that the request is recorded and changes nothing), and
 presses a panel button on the main window the way the window system
 delivers a press, and records the close's progress lines (``CLOSE_PROGRESS``).
 Then it lets the close end. With ``discard``
@@ -92,7 +92,7 @@ def _drive(host, arguments) -> None:
             app.processEvents()
             _report['after_escape'] = box.isVisible()
             # The quit the operating system sends (Cmd+Q, the Dock's Quit) is
-            # the one ``quit()`` sends; the box keeps it from the window.
+            # the one ``quit()`` sends; the close already running ignores it.
             from _lumascope.modules import gui_logger
 
             real_window_event = gui_logger.window_event
@@ -109,7 +109,11 @@ def _drive(host, arguments) -> None:
             app.processEvents()
             gui_logger.window_event = real_window_event
             _report['after_platform_quit'] = box.isVisible()
-            _report['closes_the_quit_asked'] = asked
+            _report['closes_the_quit_asked'] = len(asked)
+            _report['questions_up'] = sum(
+                w.isVisible() and w.text() == 'Confirm Exit'
+                for w in host.window.findChildren(QMessageBox)
+            )
             button = next(
                 b
                 for b in host.window.findChildren(QPushButton)
