@@ -15,6 +15,9 @@ the camera now ([Camera](light-and-camera.md#camera)). `scope.illumination.led_o
 illumination_ma)` and `led_off(channel)` light and darken a channel's LEDs at
 the current the engine names ([Illumination](light-and-camera.md#illumination)). `start_move_xy` and
 `start_move_z` move the stage, and `start_move_turret` the turret ([Motion](motion.md#motion)).
+Which of them the scope has is `scope.capabilities` (`axes`, `has_xy_stage`,
+`has_focus`, `has_turret`); a move or a home of a part it lacks is refused
+`'axis_absent'` ([Parts a scope does not have](concepts.md#parts-a-scope-does-not-have)).
 `session.capture_still()`, with no channel, takes a frame with the camera and
 the LEDs as they are ([A still](captures-and-files.md#a-still)). None of
 them reads or writes a channel's stored settings, so the engine's exposures and
@@ -31,7 +34,7 @@ After a raw camera write, a still's record says the camera holds no channel's
 
 ### A still exposed after the call
 
-Frame validity waits out every change
+Frame validity ([Frames and captures](captures-and-files.md#frames-and-captures)) waits out every change
 LumaViewPro recorded. A change it did not make -- another program's light or
 shutter, an illuminator on its own driver -- is not recorded, so a still taken
 just after it can keep a frame exposed before it. An engine that changed what
@@ -111,7 +114,9 @@ call, as the `Control-Session` header over REST
 ([The control session](rest.md#the-control-session)). A session in which nothing has
 acted for 180 s, with nothing it started still running, is silent and ends
 ([The control session](concepts.md#the-control-session)), so an engine idle
-between time points longer than that renews it (`session.renew_control(control_session_id)`). A refused `take_control` and an ended session are the engine's to report.
+between time points longer than that renews it (`session.renew_control(control_session_id)`; over REST any request
+carrying the header, or `POST /api/v1/renew_control` with
+`{"control_session_id": ...}`). A refused `take_control` and an ended session are the engine's to report.
 Neither is retried behind its back.
 
 ## Micro-Manager: Etaluma's device adapter (experimental)
