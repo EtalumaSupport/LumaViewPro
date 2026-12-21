@@ -21,25 +21,39 @@ classdef lvp
         function answer = call(method, path, body, varargin)
         % The answer to one request, decoded from JSON. An answer it did not
         % expect, a problem among them, ends the script, printed. A call that
-        % starts an operation, or any call still running after 2 s, answers
-        % its job (202), which lvp.wait waits for.
+        % starts an operation answers its job, which lvp.wait waits for; any
+        % other call is waited for however long it runs, and its own answer
+        % handed back. VARARGIN is header names and values; a Prefer header
+        % among them is the wait asked for in place of that, and a call that
+        % outlives it answers its job (202).
             if nargin < 3
                 body = [];
             end
-            [status, answer] = lvp.request(method, path, body, varargin{:});
+            waits = ~any(strcmpi(varargin(1:2:end), 'Prefer'));
+            if waits
+                varargin = [varargin, {'Prefer', 'wait=60'}];
+            end
+            [status, answer, response] = lvp.request(method, path, body, varargin{:});
             if status >= 300
                 error('%s %s answered %d:\n%s', method, path, status, jsonencode(answer));
             end
+            % The server names the wait it applied on the job of a call that
+            % outlived it, and never on an operation's, answered at once.
+            if waits && status == 202 && ~isempty(response.getFields('Preference-Applied'))
+                job = lvp.ended_as(lvp.wait(answer), 'completed');
+                answer = job.result;
+            end
         end
 
-        function [status, answer] = request(method, path, body, varargin)
-        % One request: its status, and its answer decoded from JSON (empty for
-        % none), a refusal's problem among them. BODY is a struct sent as
-        % JSON, or [] for none; VARARGIN is header names and values.
+        function [status, answer, response] = request(method, path, body, varargin)
+        % One request: its status, its answer decoded from JSON (empty for
+        % none), a refusal's problem among them, and the response, for its
+        % headers. BODY is a struct sent as JSON, or [] for none; VARARGIN is
+        % header names and values.
             if nargin < 3
                 body = [];
             end
-            [status, bytes] = lvp.send(method, path, body, varargin{:});
+            [status, bytes, response] = lvp.send(method, path, body, varargin{:});
             answer = [];
             if ~isempty(bytes)
                 answer = jsondecode(native2unicode(bytes(:)', 'UTF-8'));

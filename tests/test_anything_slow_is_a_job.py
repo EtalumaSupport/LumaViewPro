@@ -228,6 +228,20 @@ def test_a_call_inside_the_wait_is_answered_and_the_wait_is_capped(client):
     assert 'Preference-Applied' not in unsaid.headers
 
 
+def test_an_operations_job_names_no_wait_applied_as_a_slow_calls_does(client, session, held):
+    """``Preference-Applied`` on a 202 tells a call that outlived its wait from an operation's job, as ``lvp.call`` reads it."""
+    home_sim_scope(session.scope)
+    wait = {'Prefer': 'wait=0'}
+
+    started = client.post('/api/v1/scope/motion/start_move_z', json={'z_um': 3000.0}, headers=wait)
+    slow = client.post('/api/v1/scope/illumination/leds_off', headers=wait)
+
+    assert started.json()['member'] == 'scope/motion/start_move_z'
+    assert 'Preference-Applied' not in started.headers
+    assert slow.status_code == 202
+    assert slow.headers['Preference-Applied'] == 'wait=0'
+
+
 def test_a_job_that_fails_reads_200_with_its_problem(client, session, monkeypatch):
     release = threading.Event()
 

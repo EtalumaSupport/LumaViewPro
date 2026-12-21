@@ -57,7 +57,8 @@ with `matlab.net.http.RequestMessage` comes back whatever its status, with
 its body. [`lvp.m`](../api_examples/lvp.m) is a class of such helpers,
 and a program of your own uses it by keeping a copy in its folder:
 `lvp.request` sends one request and answers its status and its body decoded
-from JSON; `lvp.call` answers the body, and ends the script, printing the
+from JSON; `lvp.call` answers the body, waiting for a call that runs long
+([Jobs](#jobs)), and ends the script, printing the
 problem, on any status from `300` up; `lvp.download` saves a file the server
 answers; `lvp.still` takes a still saved nowhere, as an array with its record
 ([The live view](#the-live-view)); `lvp.live_frame` reads the live view's newest frame
@@ -116,7 +117,10 @@ What `jsonencode` sends and `jsondecode` answers:
 ### Jobs
 
 A route that starts an operation -- a move, a still, a run -- answers its
-job, `202` while it runs; so does any call still running after 2 s. `GET
+job, `202` while it runs. So does any other call still running after 2 s, or
+after the wait its `Prefer` header asks for; `lvp.call` waits such a call out
+and hands back its own answer, never its job, unless you send it a `Prefer`
+of your own. `GET
 /api/v1/jobs/<id>` with `Prefer: wait=60` waits up to 60 s for it to end, the
 most the server waits, and answers the job as it is then: `running` if it has
 not ended ([Jobs](rest.md#jobs)). `lvp.wait(job)` repeats that read until the

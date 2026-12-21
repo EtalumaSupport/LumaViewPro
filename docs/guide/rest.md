@@ -264,7 +264,10 @@ job:
 
 A member that returns an operation -- a run's start, `start_move_to_well`,
 `start_home`, a saved still's `start_save_still` -- is answered the operation's
-job as soon as it has started, whatever the wait. A job in an answer's body is
+job as soon as it has started, whatever the wait, so its answer carries no
+`Preference-Applied`: with a `Prefer` sent, that header on a `202` is how a
+program tells a call that ran past its wait, whose `result` is the call's own
+answer, from an operation's job. A job in an answer's body is
 `202`, with `Location` and `Retry-After`, while it runs, and `200` once it has
 ended: a move to where the axis already is has ended when it is answered. The route's description
 names the job's model, and its `result` the record the operation ends with
