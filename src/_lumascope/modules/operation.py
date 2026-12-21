@@ -350,7 +350,9 @@ class Operation[T](concurrent.futures.Future[T]):
 
         Args:
             timeout: The longest wait for the operation to end, in seconds,
-                0 to 30 days; None waits for as long as it takes.
+                0 to 30 days; None waits for as long as it takes. Named as
+                Python's ``concurrent.futures.Future`` names it, where the
+                rest of the API says ``timeout_s``.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
@@ -376,7 +378,9 @@ class Operation[T](concurrent.futures.Future[T]):
 
         Args:
             timeout: The longest wait for the operation to end, in seconds,
-                0 to 30 days; None waits for as long as it takes.
+                0 to 30 days; None waits for as long as it takes. Named as
+                Python's ``concurrent.futures.Future`` names it, where the
+                rest of the API says ``timeout_s``.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,

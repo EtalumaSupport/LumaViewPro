@@ -13421,7 +13421,7 @@ What the operation raised, waiting up to `timeout` for it; None when it ended wi
 
 **Args**
 
-- `timeout`: The longest wait for the operation to end, in seconds, 0 to 30 days; None waits for as long as it takes.
+- `timeout`: The longest wait for the operation to end, in seconds, 0 to 30 days; None waits for as long as it takes. Named as Python's `concurrent.futures.Future` names it, where the rest of the API says `timeout_s`.
 
 **Raises**
 
@@ -13464,7 +13464,7 @@ can raise.
 
 **Args**
 
-- `timeout`: The longest wait for the operation to end, in seconds, 0 to 30 days; None waits for as long as it takes.
+- `timeout`: The longest wait for the operation to end, in seconds, 0 to 30 days; None waits for as long as it takes. Named as Python's `concurrent.futures.Future` names it, where the rest of the API says `timeout_s`.
 
 **Raises**
 
