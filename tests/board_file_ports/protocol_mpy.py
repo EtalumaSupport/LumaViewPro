@@ -87,7 +87,18 @@ class Serial:
         for byte in sent:
             if byte in (1, 2):
                 self._in_raw_repl = byte == 1
-        self._process.stdin.write(sent)
+        try:
+            self._process.stdin.write(sent)
+        except BrokenPipeError:
+            # The runtime ended before the write: its soft reset, caught
+            # mid-write. A board's USB shows a write no such fault, and the
+            # bytes are lost as a board loses them in its reset, as they are
+            # when the write reaches the runtime just before it ends.
+            self._process.wait()
+            fd = self._process.stdout.fileno()
+            while arrived := os.read(fd, 65536):
+                self._took(arrived)
+            self._restart()
         return len(data)
 
     def _pull(self) -> None:
@@ -97,12 +108,21 @@ class Serial:
             return
         if not arrived:
             # End of output: the runtime ended, which is its soft reset.
-            self._end(self._process)
-            self._held += b'MPY: soft reboot\r\n'
-            self._start()
-            if self._in_raw_repl:
-                self._process.stdin.write(b'\x01')
+            self._restart()
             return
+        self._took(arrived)
+
+    def _restart(self) -> None:
+        """The runtime's soft reset: a new process on the same folder, put
+        back in the raw REPL when the reset was asked from it."""
+        self._end(self._process)
+        self._held += b'MPY: soft reboot\r\n'
+        self._start()
+        if self._in_raw_repl:
+            self._process.stdin.write(b'\x01')
+
+    def _took(self, arrived: bytes) -> None:
+        """What the runtime printed, held for the host to read."""
         if self._board.to_host is not None:
             arrived = arrived.replace(*self._board.to_host)
         self._held += arrived
