@@ -390,8 +390,9 @@ Every answer that is not a result is an RFC 9457 problem,
 {"type": "urn:lumascope:problem:not_offered", "title": "Not One of the Values Offered",
  "detail": "axis must be one of X, Y, Z, T; 'W' is not one.", "status": 422,
  "instance": "urn:uuid:3faa1296-...", "kind": "refusal", "reason": "not_offered",
- "cause": "request", "remedy": null, "argument": "axis", "offered": ["X", "Y", "Z", "T"],
- "board": null, "labware_id": null, "limits": null, "member": null, "takes": null}
+ "cause": "request", "notice_level": null, "remedy": null, "argument": "axis",
+ "offered": ["X", "Y", "Z", "T"], "board": null, "labware_id": null, "limits": null,
+ "member": null, "takes": null}
 ```
 
 `title` and `detail` are the words a person is shown. `reason` is the code to
