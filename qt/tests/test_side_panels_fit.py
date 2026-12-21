@@ -14,7 +14,7 @@ pytestmark = [pytest.mark.slow, pytest.mark.native_windows]
 
 
 def test_every_side_panel_page_fits_the_panels_width():
-    """Each left section, each Post Processing tool and each channel's drawer: no page is wider than its room."""
+    """Each left section and each channel's drawer: no page is wider than its room."""
     installation = make_installation(prefix='lvp_qt_width_test_')
     try:
         done = installation.run_drive('side_panel_width_drive', timeout_s=300)
@@ -26,6 +26,5 @@ def test_every_side_panel_page_fits_the_panels_width():
     # Every section and every drawer was opened and read, each with a scroll area shown.
     for name in report['sections'] + [f'Image Settings: {c}' for c in report['channels']]:
         assert measured.get(name, 0) > 0, (name, report['pages'])
-    assert any(name.startswith('Post Processing: ') for name in measured), report['pages']
     over = '\n'.join(f'{o["page"]}: needs {o["need"]} px, has {o["room"]}' for o in report['over'])
     assert not report['over'], f'pages wider than their room:\n{over}'

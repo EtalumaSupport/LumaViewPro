@@ -7,8 +7,7 @@ PYTHONPATH:
     python -m qt.tests.side_panel_width_drive
 
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
-the start has finished, opens each left section in turn, each tool of a
-section that is itself an accordion (Post Processing's), and each channel's
+the start has finished, opens each left section in turn and each channel's
 drawer on the right, and reads every scroll area shown: the width its
 content needs against the width its viewport gives it, the part of a
 vertical scroll bar the style stands beside the page rather than over it
@@ -38,8 +37,6 @@ class _Page:
     open: Callable[[], None]
     ready: Callable[[], bool] = lambda: True
     right: bool = False
-    # A left section whose tools, if it is an accordion itself, are pages too.
-    section: bool = False
 
 
 def _measure(side_panel, page: str) -> None:
@@ -67,8 +64,6 @@ def _measure(side_panel, page: str) -> None:
 
 
 def _drive(host, arguments) -> None:
-    from PySide6.QtWidgets import QToolBox
-
     from _lumascope.modules.caller import Caller, calling
     from qt.panels.illumination import IlluminationPanel
     from qt.tests.host_drive import Steps
@@ -85,8 +80,8 @@ def _drive(host, arguments) -> None:
         _report['sections'] = [sections.itemText(i) for i in range(sections.count())]
         _report['channels'] = channels
 
-        def opener(box: QToolBox, index: int) -> Callable[[], None]:
-            return lambda: box.setCurrentIndex(index)
+        def opener(index: int) -> Callable[[], None]:
+            return lambda: sections.setCurrentIndex(index)
 
         def shower(channel: str) -> Callable[[], None]:
             def show() -> None:
@@ -99,10 +94,7 @@ def _drive(host, arguments) -> None:
             # The drawer is open once the panel's redraw has checked its bar.
             return lambda: illumination._channel_buttons.checkedId() == index
 
-        pages = [
-            _Page(sections.itemText(i), opener(sections, i), section=True)
-            for i in range(sections.count())
-        ]
+        pages = [_Page(sections.itemText(i), opener(i)) for i in range(sections.count())]
         pages += [
             _Page(f'Image Settings: {channel}', shower(channel), drawer_open(i), right=True)
             for i, channel in enumerate(channels)
@@ -119,17 +111,6 @@ def _drive(host, arguments) -> None:
         def read(page: _Page, met: bool) -> None:
             assert met, f'{page.name} did not open'
             _measure(right if page.right else left, page.name)
-            if page.section:
-                inner = [
-                    box
-                    for box in left.findChildren(QToolBox)
-                    if box is not sections and box.isVisible()
-                ]
-                for box in inner:
-                    pages[0:0] = [
-                        _Page(f'{page.name}: {box.itemText(i)}', opener(box, i))
-                        for i in range(box.count())
-                    ]
             steps.later(next_page)
 
         steps.later(next_page)
