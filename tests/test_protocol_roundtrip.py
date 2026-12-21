@@ -33,7 +33,7 @@ from _lumascope.modules.labware_loader import WellPlateLoader
 from _lumascope.modules.channel_record import release_catalog
 from _lumascope.modules.objectives_loader import ObjectiveLoader
 from _lumascope.modules.protocol import ChannelSettings, Protocol, ProtocolFormatError
-from _lumascope.modules.run_events import RunEvents
+from _lumascope.modules.run_events import RunEvents, VideoPhase
 from _lumascope.modules.sequenced_capture_runner import (
     SequencedCaptureRunner,
     SequencedCaptureRunMode,
@@ -2209,19 +2209,45 @@ class TestFeedLossEndsVideoStep:
         # at the delivered rate.
         measure_delivery_like_a_session(scope)
 
-        def _kill_feed_soon():
-            time.sleep(1.5)
+        # Mid-step: the feed dies once the recording has seen a frame,
+        # whatever the host's pace. Two frames delivered after it started: the
+        # recording's listener has had at least one, whichever is called first.
+        # Killed from a thread of its own, since neither event's sender waits.
+        recording, two_frames = threading.Event(), threading.Event()
+        delivered = []
+
+        def _once_recording(progress):
+            if progress.phase is VideoPhase.RECORDING:
+                recording.set()
+
+        def _count(frame):
+            delivered.append(frame)
+            if len(delivered) >= 2:
+                two_frames.set()
+
+        def _kill_feed_once_recording():
+            if not recording.wait(COMPLETION_TIMEOUT):
+                return
+            scope.imaging.add_frame_listener(_count)
+            try:
+                if not two_frames.wait(COMPLETION_TIMEOUT):
+                    return
+            finally:
+                scope.imaging.remove_frame_listener(_count)
             # The body, not the member: the run holds the camera lane, and a
             # feed that dies asks no one's leave.
             scope.imaging._disable_streaming_impl()
 
-        killer = threading.Thread(target=_kill_feed_soon, daemon=True)
+        killer = threading.Thread(target=_kill_feed_once_recording, daemon=True)
         killer.start()
         t0 = time.monotonic()
-        completed, _ = _run_and_wait(executor, proto, tmp_path)
+        completed, _ = _run_and_wait(
+            executor, proto, tmp_path, events=RunEvents(video_progress=_once_recording)
+        )
         elapsed = time.monotonic() - t0
         killer.join(timeout=5)
 
+        assert two_frames.is_set(), 'the step never recorded a frame, so the feed was never killed'
         assert completed, 'run must survive a video-step feed death'
         assert elapsed < 40, 'the stall bound, not the 60 s wall cap, must end the step'
         manifests = list((tmp_path / 'output').rglob('*manifest.json'))
