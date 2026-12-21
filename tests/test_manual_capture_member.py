@@ -785,10 +785,11 @@ class TestTheStillIsMadeAfterThePendingWrites:
     def test_a_still_after_an_led_write_is_drained_past_it(self, still_session):
         """A manual still saves a frame made after every pending change: an
         LED change (the owner's ``invalidate('led')``, which every LED write
-        makes) leaves 'led' pending for its skip count, and the capture
-        drains that many frames before the one it saves. A still grabbed
-        without the drain (a bare capture_image) would save a frame that may
-        have integrated before the LED changed, and records no drain."""
+        makes) is owed its frames, and the still saves a frame that counts
+        for it, as its record says. A still grabbed without the wait (a bare
+        capture_image) would save a frame that may have integrated before
+        the LED changed. The record, not the frames the drain took: frames
+        delivered between the change and the capture count toward it too."""
         session, _ = still_session
         imaging = session.scope.imaging
         # A first still drains whatever bring-up left pending, so the
@@ -796,13 +797,10 @@ class TestTheStillIsMadeAfterThePendingWrites:
         _capture(session, bullseye=False, crosshairs=False)
         imaging._frame_validity.invalidate('led', began_ns=None)
 
-        _capture(session, bullseye=False, crosshairs=False)
+        (still,) = _capture(session, bullseye=False, crosshairs=False)
 
-        info = imaging.last_capture_info
-        assert info is not None, 'the still was not captured through the drain'
-        assert info['drained'] >= imaging._frame_validity.SKIP_FRAMES['led'], (
-            f'the still was not drained past the LED write: {info}'
-        )
+        led = next(j for j in still.record.judgments if j.change.source == 'led')
+        assert led.counts, f'the still was not made past the LED write: {led}'
 
 
 class TestAStillReturnsItsRecord:
