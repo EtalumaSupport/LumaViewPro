@@ -63,7 +63,7 @@ Over REST the same still is `POST /api/v1/still` with
 ### A move's outcome comes before the next frame's position
 
 A started move
-returns at once with its `Operation`, which ends arrived or raises
+returns its `Operation` without waiting to arrive; the operation ends arrived or raises
 ([How a move ends](motion.md#how-a-move-ends)). The person at LumaViewPro's window can
 stop a move the engine started. An engine reads the move's outcome before it
 records a frame at the position it asked for. Over REST that is the move's job,

@@ -1187,8 +1187,9 @@ class CameraAPI:
 
     An arm is continuous auto-gain with what it aims for:
     ``set_auto_gain(CONTINUOUS, settings)`` arms it, and it stands until
-    ``set_auto_gain(OFF)`` turns it off or ``lock_auto_gain`` holds the
-    values it chose. A value past the camera's range is set at the range's
+    ``set_auto_gain(OFF)`` turns it off, ``lock_auto_gain`` holds the
+    values it chose, or a channel's stored settings are put on the camera.
+    A value past the camera's range is set at the range's
     end and told: the clamp is reported as a ``'value_clamped'`` notice
     (over REST an ``outcome`` event, never in the answer), and the setter
     answers the value set.
@@ -2254,8 +2255,9 @@ class CameraAPI:
                 whether it took the change is not known;
                 ``'camera_read_failed'``, the camera's range, which an arm's
                 exposure ceiling is held to, could not be read, so nothing
-                was sent. Nothing was recorded, and no notification is
-                published: the raise is the report.
+                was sent. Nothing was recorded, and the raise is this
+                refusal's report; another write the camera refuses while
+                auto-gain is turned on or off is reported on its own.
             CameraSettingUnsupportedError: ``'auto_gain_unsupported'``,
                 turning auto-gain on for a camera without it.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -4175,10 +4177,11 @@ class CameraAPI:
     @property
     def auto_gain(self) -> CameraAutoMode | None:
         """The camera's auto-gain mode, as the camera last reported or took it;
-        None when unknown. It changes with ``set_auto_gain`` and
-        ``lock_auto_gain``, and reads ``ONCE`` while a one-shot auto-gain
-        LumaViewPro's window started runs, until a read of the camera finds
-        it ended.
+        None when unknown. It changes with ``set_auto_gain``,
+        ``lock_auto_gain``, a channel's stored settings put on the camera
+        and a fresh read of the camera, and reads ``ONCE`` while the one-shot
+        auto-gain of a run's video step runs, until a read of the camera
+        finds it ended.
 
         Raises:
             Nothing.
@@ -4191,7 +4194,8 @@ class CameraAPI:
         """The camera's auto-exposure mode, as the camera last reported or took
         it; None when unknown. It changes with ``set_auto_exposure``, and
         with auto-gain, which switches exposure with the gain
-        (``set_auto_gain``, ``lock_auto_gain`` and a one-shot).
+        (``set_auto_gain``, ``lock_auto_gain``, a channel's stored settings
+        put on the camera and a one-shot).
 
         Raises:
             Nothing.
@@ -5394,8 +5398,9 @@ class CameraAPI:
 
         Raises:
             CameraSettingFailedError: The camera refused the one-shot; its
-                ``reason`` says how. No notification is published: the raise
-                is the report.
+                ``reason`` says how. The raise is this refusal's report;
+                turning auto-gain off after it, refused too, is reported on
+                its own.
             CameraSettingUnsupportedError: The camera has no hardware
                 auto-gain.
             HardwareCommandRefusedError: ``'not_connected'``, naming the

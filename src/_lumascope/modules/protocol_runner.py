@@ -88,7 +88,7 @@ class ProtocolRunner:
         enable_image_saving: bool = True,
         events: RunEvents | None = None,
     ) -> 'Operation[RunOutcome]':
-        """Start one scan of ``protocol``'s steps; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start one scan of ``protocol``'s steps; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         The scan visits every step once, whatever the protocol's period and
         duration. With ``enable_image_saving`` False it captures and saves
@@ -166,7 +166,7 @@ class ProtocolRunner:
         enable_image_saving: bool = True,
         events: RunEvents | None = None,
     ) -> 'Operation[RunOutcome]':
-        """Start a full run of ``protocol``; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start a full run of ``protocol``; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         The run scans every step of ``protocol``, a scan each ``period_s``
         start to start, ``num_scans`` scans in all: its duration over its
@@ -242,7 +242,7 @@ class ProtocolRunner:
         parent_dir: FilePath | None = None,
         events: RunEvents | None = None,
     ) -> 'Operation[RunOutcome]':
-        """Start a composite at the current stage position; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start a composite at the current stage position; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         A composite captures one frame per channel set to acquire an image,
         at the current stage position, each at its own stored focus, and
@@ -361,7 +361,7 @@ class ProtocolRunner:
         events: RunEvents | None = None,
         claim: HeldClaim | None = None,
     ) -> 'Operation[RunOutcome]':
-        """Start an autofocus on ``channel`` at the current stage position; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start an autofocus on ``channel`` at the current stage position; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         A one-position, one-channel run with autofocus on, saving no images
         and no run artifacts, that leaves the stage at the focus it found.
@@ -417,9 +417,9 @@ class ProtocolRunner:
                 instead of taking the scope. The run acts inside the
                 caller's activity and cannot release its claim; it is
                 refused if that claim no longer holds. None takes the scope
-                for this run alone. A run under a claim reports nothing on
-                its own: the caller reads its outcome; one that takes the
-                scope has its failures shown.
+                for this run alone. A run under a claim shows a person none
+                of its non-fatal failures: the caller reads its outcome; one
+                that takes the scope has its failures shown.
 
         Returns:
             The run's ``Operation``: its ``result()`` is the run's
@@ -536,7 +536,7 @@ class ProtocolRunner:
         *,
         events: RunEvents | None = None,
     ) -> 'Operation[RunOutcome]':
-        """Start an autofocus at every step of ``protocol``, writing the focus into it; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start an autofocus at every step of ``protocol``, writing the focus into it; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         One scan that visits each step with autofocus on, whatever each
         step's own autofocus setting, and captures nothing. Each step whose
@@ -624,7 +624,7 @@ class ProtocolRunner:
         events: RunEvents | None = None,
         enable_image_saving: bool = True,
     ) -> 'Operation[RunOutcome]':
-        """Start a z-stack on ``channel`` around the current stage position; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start a z-stack on ``channel`` around the current stage position; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         The one implementation of a z-stack run, for a script and for
         LumaViewPro's window alike: a one-position, one-channel run that

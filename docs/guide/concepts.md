@@ -83,8 +83,8 @@ where it is explained in full.
   a move and the rest, each with its own count of frames
   ([Frames and captures](captures-and-files.md#frames-and-captures)).
 - **`start_` form** and **waiting form** -- most work has two members.
-  `start_x` starts it and returns at once with its `Operation` (over REST,
-  its job); the bare name `x` does the same work and returns when it has
+  `start_x` starts it and returns its `Operation` (over REST, its job)
+  without waiting for it to end; the bare name `x` does the same work and returns when it has
   ended, in-process only. A protocol runner's waiting forms are named `run_x`
   ([Operations](python.md#operations)).
 - **startup motion** -- every axis homed, then the turret moved to slot 1

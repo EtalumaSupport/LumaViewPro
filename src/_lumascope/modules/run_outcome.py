@@ -139,8 +139,8 @@ class EndingKind(enum.StrEnum):
 class RunEndReason(enum.StrEnum):
     """Why a run ended: every reason a run can end with.
 
-    The run's outcome, and the failure raised to a caller, give one ending
-    the same reason and title.
+    The run's outcome, and the notification that tells a person of the
+    ending, give it the same title.
     """
 
     _heading: str

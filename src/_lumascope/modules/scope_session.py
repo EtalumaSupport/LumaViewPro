@@ -511,7 +511,9 @@ class ControlsLock:
     It locks two sets of controls: the run controls, those that would
     start other work or change the scope's settings under the work that
     holds it (a run, a recording, the camera's and the scope's settings),
-    and every control a person works.
+    and the capture, stage, channel and protocol controls, which a live
+    recording locks as well: it leaves the run controls free, its own stop
+    among them.
 
     Attributes:
         run_named: What holds the run controls -- a run, a diagnostic, a
@@ -565,7 +567,7 @@ class ControlsLock:
     @api
     @property
     def controls_locked(self) -> bool:
-        """True while every control locks: the run controls are held, or a recording is live.
+        """True while the capture, stage, channel and protocol controls lock: the run controls are held, or a recording is live.
 
         Raises:
             Nothing.
@@ -2136,8 +2138,8 @@ class ScopeSession:
         The run controls are held by a run by its kind, a diagnostic as one
         (a characterization and the support report share its claim), a
         home, a finished run's files still writing, or a control session;
-        every control also by a live manual recording. A wire client reads
-        it in ``status``. It locks for the holder of a control session too:
+        the capture, stage, channel and protocol controls also by a live
+        manual recording. A wire client reads it in ``status``. It locks for the holder of a control session too:
         it is the GUI's editing policy, and the GUI is never the holder.
 
         Raises:
@@ -2581,8 +2583,8 @@ class ScopeSession:
         first, so every host logs as its settings say, bring-up included.
 
         The scope is brought up before this returns (configured from the
-        settings, and only then the camera's frames started) and is torn down by
-        ``shutdown()``. A recording scratch an earlier release left in the
+        settings, the camera's frames started, then BF's stored settings put
+        on the camera) and is torn down by ``shutdown()``. A recording scratch an earlier release left in the
         live folder is deleted before anything records.
 
         Every raise from this call, a refused argument or setting included,
@@ -2972,7 +2974,7 @@ class ScopeSession:
         on_progress: ProgressCallback | None = None,
         drawing_gpu: DrawingGpu | None = None,
     ) -> 'Operation[ScopeSession]':
-        """Start a window's bring-up; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start a window's bring-up; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         A window's bring-up, not ``create`` started: ``create`` is the one
         bring-up a host hands its settings to, and refuses a host that
@@ -3693,7 +3695,8 @@ class ScopeSession:
                 which this release does not perform.
             ProtocolScheduleRefusedError: ``'schedule_not_runnable'``, a
                 ``ProtocolFormatError``: the file's period is below a second
-                and not 0, or its duration is below 0.
+                and not 0, its duration is below 0, or either is not a
+                finite number.
             ProtocolRunRefusedError: ``'validation_failed'``, a step names an
                 objective this installation's catalog lacks;
                 ``'objective_not_mounted'``,
@@ -3889,8 +3892,8 @@ class ScopeSession:
 
         The block holds each channel set to acquire an image or a video, with
         the values its controls hold now. The window's Load puts them back;
-        ``load_protocol`` reads the steps alone and leaves the channels'
-        settings as they are.
+        ``load_protocol`` hands them back in ``Protocol.channel_settings``
+        and leaves the channels' settings as they are.
         A save of the protocol the person has open (the window's Save and
         Save As) makes the file the one the next start opens; a save of any
         other protocol leaves that file as it was: a script's scratch save
@@ -4428,7 +4431,8 @@ class ScopeSession:
                 ``'slot_objective_not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
                 with no turret, no person has confirmed the objective.
             ProtocolScheduleRefusedError: ``'schedule_not_runnable'``,
-                ``period_s`` is below 1 and not 0, or ``duration_s`` is below 0.
+                ``period_s`` is below 1 and not 0, ``duration_s`` is below 0,
+                or either is not a finite number.
             AxisStateUnknownError: ``'position_unknown'``, an acquiring channel has no saved focus, so
                 its steps would save the current Z, and Z does not know its
                 position. Reported once.
@@ -4797,7 +4801,7 @@ class ScopeSession:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_go_to_bookmark(self, axes: 'Iterable[StageAxis]') -> 'Operation[None]':
-        """Start ``axes`` moving to the bookmark; returns at once with its ``Operation``, whose ``result()`` waits for it (the window's go-to-bookmark buttons).
+        """Start ``axes`` moving to the bookmark; returns its ``Operation`` without waiting for it to end, and ``result()`` waits (the window's go-to-bookmark buttons).
 
         Reads ``bookmark`` for the axes given, as ``save_bookmark`` wrote
         them: X and Y in mm on the selected plate (``start_move_to_plate``,
@@ -4899,7 +4903,7 @@ class ScopeSession:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_go_to_channel_focus(self, channel: str) -> 'Operation[None]':
-        """Start Z moving to ``channel``'s saved focus; returns at once with its ``Operation``, whose ``result()`` waits for it (the window's Go To Focus).
+        """Start Z moving to ``channel``'s saved focus; returns its ``Operation`` without waiting for it to end, and ``result()`` waits (the window's Go To Focus).
 
         Reads the focus ``channel_settings`` answers as ``focus_z_um`` and
         moves Z there (``MotionAPI.start_move_z``). A channel whose focus
@@ -5124,7 +5128,8 @@ class ScopeSession:
 
         Raises:
             ProtocolScheduleRefusedError: ``'schedule_not_runnable'``,
-                ``period_s`` is below 1 and not 0, or ``duration_s`` is below 0;
+                ``period_s`` is below 1 and not 0, ``duration_s`` is below 0,
+                or either is not a finite number;
                 the protocol keeps the schedule it had.
         """
         from _lumascope.modules.protocol import schedule_from_units
@@ -7760,8 +7765,9 @@ class ScopeSession:
     ) -> 'SupportReportSaved':
         """Zip the logs, the data folder, the settings the session runs on, the recent protocols and the recent recordings' records.
 
-        A recent recording's record is its manifests, a list of its frames
-        and the record of the run that made it, never the frames themselves.
+        A recent recording's record is its manifests, the count of its
+        frames with their first and last numbers, and the record of the run
+        that made it, if one did, never the frames themselves.
 
         Touches no hardware and does not hold the scope: it is for sending
         the record of what already happened.
@@ -7806,7 +7812,7 @@ class ScopeSession:
         output_dir: FilePath,
         on_progress: ProgressCallback | None = None,
     ) -> 'Operation[SupportReportSaved]':
-        """Start ``make_support_report``; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start ``make_support_report``; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         The same report, on the diagnostics lane, so a Stop never waits
         behind it; the operation is done with what ``make_support_report``
@@ -7844,7 +7850,7 @@ class ScopeSession:
         output_dir: FilePath,
         on_progress: ProgressCallback | None = None,
     ) -> 'Operation[SupportReportSaved]':
-        """Start ``make_logs_zip``; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start ``make_logs_zip``; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         The same zip, on the diagnostics lane; the operation is done with
         what ``make_logs_zip`` would have returned or raised. The lane is
@@ -8535,7 +8541,7 @@ class ScopeSession:
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_SUBMIT, Admission.GUARDED_WRITE))
     @_guarded_write
     def start_select_objective(self, objective_id: str) -> Operation[str]:
-        """Start the pick ``select_objective`` makes; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start the pick ``select_objective`` makes; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         For a caller that must not block for a turret change, such as a
         UI thread.
@@ -9311,7 +9317,7 @@ class ScopeSession:
         *,
         skip_motion: bool = False,
     ) -> 'Operation[None]':
-        """Start the standard startup motion; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start the standard startup motion; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         The motion, in order:
 

@@ -5886,8 +5886,8 @@ class PositionOutOfRangeError(Refusal, ValueError):
         limits: The lowest and highest value ``bound`` allows, in ``unit``.
         bound: Which limit refused it: ``'travel range'``, the axis's own;
             ``'reachable range'``, the plate positions the stage reaches;
-            ``'turret slots'``; or ``'safety limit'``, the bound no axis's
-            travel comes near, which a mistyped number meets first.
+            ``'turret slots'``; or ``'safety limit'``, 1 m either way, which
+            refuses a distance to move by before the travel range is asked.
         quantity: What was refused: ``'position'``, ``'distance'``,
             ``'plate position'`` or ``'slot'``.
     """

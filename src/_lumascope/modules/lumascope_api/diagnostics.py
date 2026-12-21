@@ -733,8 +733,9 @@ class DiagnosticsAPI:
         For each: where it is, the driver Windows bound to it and whether
         Windows started it, the speed it negotiated and the best its port
         can do; on Windows, every other present device with a problem code
-        too. Off Windows the host reads less: the bus and port path, with
-        no driver, instance ID or port speed (each None).
+        too. Off Windows the host reads less: the bus and port path and the
+        speed negotiated, with no driver, instance ID or best speed of the
+        port (each None).
 
         Read from the host's device list now, not from the scope, so it is
         never queued behind or refused for the scope's work, and a device

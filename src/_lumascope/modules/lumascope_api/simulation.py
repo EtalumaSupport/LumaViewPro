@@ -84,10 +84,11 @@ CameraWriteAnswer.__doc__ = """What a camera write a simulated fault refuses ans
 Attributes:
     RAISE: The write fails and nothing changes: ``'camera_rejected'`` to
         the caller.
-    REMOVED: The same, with the camera gone from the bus during the write;
-        it stays removed for the session.
-    NO_ANSWER: The write times out and nothing changes:
-        ``'camera_no_answer'``. The camera stays on the bus.
+    REMOVED: The write fails with the camera gone from the bus:
+        ``'not_connected'`` to the caller; it stays removed for the session.
+    NO_ANSWER: The write times out and nothing changes. It is sent once
+        more, and ``'camera_no_answer'`` is the caller's when that is not
+        answered either. The camera stays on the bus.
     UNREPORTED: The write is made, and what it set is not reported.
 """
 CameraReadNode = enum.StrEnum(
@@ -1045,10 +1046,12 @@ class SimulationAPI:
             answer: What the node write answers: ``'raise'`` (the
                 driver's failed node write, ``CameraSettingFailedError``
                 ``'camera_rejected'`` to the caller); ``'removed'`` (the
-                same, with the camera gone from the bus during the write;
-                it stays removed for the session, as after
-                ``remove_camera``); ``'no_answer'`` (the write timed out,
-                ``'camera_no_answer'``, and the camera stays on the bus). Each moves nothing. Or
+                camera gone from the bus during the write,
+                ``'not_connected'`` to the caller; it stays removed for the
+                session, as after ``remove_camera``); ``'no_answer'`` (the
+                write timed out, and the camera stays on the bus;
+                ``'camera_no_answer'`` once the write sent again is not
+                answered either). Each moves nothing. Or
                 ``'unreported'``: the write is made and answers nothing, as
                 a driver's whose read-back failed after the write took (not
                 for ``'frame_size'``, whose write answers the window it
@@ -1468,7 +1471,8 @@ class SimulationAPI:
 
         Dropped replies, a held move, refused camera writes, the interlock
         inputs and outside light each end, and so do the engineering
-        plugin's faults. A part that found itself disconnected stays
+        plugin's faults, but that a Classic's silenced camera stays silent.
+        A part that found itself disconnected stays
         disconnected for the rest of the session, as a real one does:
         nothing reconnects a part during a session. So a removed camera
         stays removed (``remove_camera``, or ``refuse_camera_write``'s

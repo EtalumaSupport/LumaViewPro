@@ -206,7 +206,7 @@ class ManualCaptureController:
         crosshairs: bool,
         events: RunEvents | None = None,
     ) -> 'Operation[tuple[SavedStill, ...]]':
-        """Start one still, saved into the live folder; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start one still, saved into the live folder; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         ``ScopeSession.capture_still`` hands back the array instead.
 

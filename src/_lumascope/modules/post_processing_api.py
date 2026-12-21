@@ -1089,7 +1089,7 @@ class PostProcessingAPI:
         video: Video | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> Operation[BuildsResult]:
-        """Start ``build``; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start ``build``; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         The same builds, in the same order, as one task on the
         post-processing lane; the operation is done with what ``build`` would
@@ -1522,7 +1522,7 @@ class PostProcessingAPI:
         on_progress: ProgressCallback | None = None,
         on_derived_image: Callable[[np.ndarray, int], None] | None = None,
     ) -> Operation[EnhanceResult]:
-        """Start ``enhance``; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start ``enhance``; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         The same enhance, its settings read when it is asked, as one task on
         the post-processing lane; the operation is done with what ``enhance``
@@ -1742,7 +1742,7 @@ class PostProcessingAPI:
             A ``CellCountSizeScale``: ``pixels_per_um``, the scale the count
             measures at (None when it counts in pixels), and ``area`` and
             ``perimeter``, each slider's stops, whose ``reach`` is the
-            largest size the image holds.
+            largest size the image holds (100 with no ``shape``).
 
         Raises:
             ArgumentRefusedError: ``'wrong_kind'``, ``shape`` is not an
@@ -1944,7 +1944,7 @@ class PostProcessingAPI:
         channel: str | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> Operation[CellCountResult]:
-        """Start ``count_cells``; returns at once with its ``Operation``, whose ``result()`` waits for it.
+        """Start ``count_cells``; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         The same count, as one task on the post-processing lane; the
         operation is done with what ``count_cells`` would have returned or

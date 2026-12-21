@@ -486,9 +486,9 @@ Session things are its members; hardware is `scope`
 | [`load_protocol`](#ScopeSession.load_protocol) | Load the protocol at `file_path` and put the scope on its plate. |
 | [`load_user_settings`](#ScopeSession.load_user_settings) | The user's configuration, as the GUI would configure a scope from it. |
 | [`make_logs_zip`](#ScopeSession.make_logs_zip) | Zip the logs, the data folder, the settings the session runs on, the recent protocols and the recent recordings' records. |
-| [`start_make_logs_zip`](#ScopeSession.start_make_logs_zip) | Start `make_logs_zip`; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_make_logs_zip`](#ScopeSession.start_make_logs_zip) | Start `make_logs_zip`; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`make_support_report`](#ScopeSession.make_support_report) | Make the full Tech Support Report: the boards, the motors, the camera and the files. |
-| [`start_make_support_report`](#ScopeSession.start_make_support_report) | Start `make_support_report`; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_make_support_report`](#ScopeSession.start_make_support_report) | Start `make_support_report`; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`model_at_next_start`](#ScopeSession.model_at_next_start) | The model this scope's next start runs as, when it is not the one running, else None. |
 | [`new_protocol`](#ScopeSession.new_protocol) | Build a protocol from this session's settings (the window's New). |
 | [`objective_id`](#ScopeSession.objective_id) | The active objective's catalog key. |
@@ -521,7 +521,7 @@ Session things are its members; hardware is `scope`
 | [`select_labware`](#ScopeSession.select_labware) | Make `labware_id` the current plate. Returns the plate selected, as `labware_id` reads it. |
 | [`select_model`](#ScopeSession.select_model) | Save the operator's scope model, for a scope that does not report its own; returns it, as `selected_model` reads it. |
 | [`select_objective`](#ScopeSession.select_objective) | Make `objective_id` the active objective. Returns it, as `objective_id` reads it. |
-| [`start_select_objective`](#ScopeSession.start_select_objective) | Start the pick `select_objective` makes; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_select_objective`](#ScopeSession.start_select_objective) | Start the pick `select_objective` makes; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`selected_model`](#ScopeSession.selected_model) | The saved scope model: the one `select_model` saved. |
 | [`set_channel_settings`](#ScopeSession.set_channel_settings) | Write any of `channel`'s settings, judged whole: all of them are stored, or none. |
 | [`set_engineering_mode`](#ScopeSession.set_engineering_mode) | Turn engineering mode on or off. |
@@ -541,12 +541,12 @@ Session things are its members; hardware is `scope`
 | [`shutdown`](#ScopeSession.shutdown) | Finish what the session is doing, then tear down everything it constructed. |
 | [`something_to_stop`](#ScopeSession.something_to_stop) | Whether `MotionAPI.stop_motion` has anything to stop now (the window's STOP lights on it). |
 | [`start_fan_watch`](#ScopeSession.start_fan_watch) | Start reading the fans, now and once a second after, handing each answer to `listener`; returns its `Operation`, whose `stop()` ends it. |
-| [`start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark) | Start `axes` moving to the bookmark; returns at once with its `Operation`, whose `result()` waits for it (the window's go-to-bookmark buttons). |
-| [`start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus) | Start Z moving to `channel`'s saved focus; returns at once with its `Operation`, whose `result()` waits for it (the window's Go To Focus). |
+| [`start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark) | Start `axes` moving to the bookmark; returns its `Operation` without waiting for it to end, and `result()` waits (the window's go-to-bookmark buttons). |
+| [`start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus) | Start Z moving to `channel`'s saved focus; returns its `Operation` without waiting for it to end, and `result()` waits (the window's Go To Focus). |
 | [`start_request`](#ScopeSession.start_request) | Start a person's request from a window, off its UI thread; report what it raises, then redraw. |
-| [`start_window_bring_up`](#ScopeSession.start_window_bring_up) | Start a window's bring-up; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_window_bring_up`](#ScopeSession.start_window_bring_up) | Start a window's bring-up; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`startup_motion`](#ScopeSession.startup_motion) | Run the standard startup motion, and wait for it. |
-| [`start_startup_motion`](#ScopeSession.start_startup_motion) | Start the standard startup motion; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_startup_motion`](#ScopeSession.start_startup_motion) | Start the standard startup motion; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`status`](#ScopeSession.status) | What the scope is doing: its work, its axes and its camera, in one read. |
 | [`support_report_moves_the_stage`](#ScopeSession.support_report_moves_the_stage) | Whether a support report started now would home and move the stage. |
 | [`take_back_control`](#ScopeSession.take_back_control) | End whatever control session is held, and stop the run or recording taken in it, as `end_control`. |
@@ -1353,8 +1353,8 @@ Which of a person's controls the Session locks now, and why: its editing policy,
 The run controls are held by a run by its kind, a diagnostic as one
 (a characterization and the support report share its claim), a
 home, a finished run's files still writing, or a control session;
-every control also by a live manual recording. A wire client reads
-it in `status`. It locks for the holder of a control session too:
+the capture, stage, channel and protocol controls also by a live
+manual recording. A wire client reads it in `status`. It locks for the holder of a control session too:
 it is the GUI's editing policy, and the GUI is never the holder.
 
 <a id="ScopeSession.create"></a>
@@ -1392,8 +1392,8 @@ level and autofocus score log are applied to the process's logging
 first, so every host logs as its settings say, bring-up included.
 
 The scope is brought up before this returns (configured from the
-settings, and only then the camera's frames started) and is torn down by
-`shutdown()`. A recording scratch an earlier release left in the
+settings, the camera's frames started, then BF's stored settings put
+on the camera) and is torn down by `shutdown()`. A recording scratch an earlier release left in the
 live folder is deleted before anything records.
 
 Every raise from this call, a refused argument or setting included,
@@ -2323,7 +2323,7 @@ the protocol reads as changed, so a save keeps it so.
 - `ProtocolNotLoadedError`: `'protocol_not_loaded'`, the file is there and cannot be read.
 - `ProtocolFormatError`: `'protocol_invalid'`, the file is not a protocol LumaViewPro can take, or names a plate this installation's labware catalog does not have; refused before any protocol exists.
 - `ProtocolAsksForStimulationError`: `'stimulation_not_performed'`, a `ProtocolFormatError`: the file asks for stimulation, which this release does not perform.
-- `ProtocolScheduleRefusedError`: `'schedule_not_runnable'`, a `ProtocolFormatError`: the file's period is below a second and not 0, or its duration is below 0.
+- `ProtocolScheduleRefusedError`: `'schedule_not_runnable'`, a `ProtocolFormatError`: the file's period is below a second and not 0, its duration is below 0, or either is not a finite number.
 - `ProtocolRunRefusedError`: `'validation_failed'`, a step names an objective this installation's catalog lacks; `'objective_not_mounted'`, `'objectives_require_turret'`, `'turret_objectives_unassigned'` or `'not_on_this_scope'`: the file holds a step this scope cannot perform; `'channel_unknown'`, a step names a channel no release has; `'values_out_of_range'`, its Layer Settings hold a value no channel setting takes; each the reason a run would give for the same file.
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved, so no step can run.
 - `HardwareCommandRefusedError`: `'scope_held'`, as `select_labware`; the scope stays on the plate it had.
@@ -2389,8 +2389,9 @@ Marks: in-process.
 
 Zip the logs, the data folder, the settings the session runs on, the recent protocols and the recent recordings' records.
 
-A recent recording's record is its manifests, a list of its frames
-and the record of the run that made it, never the frames themselves.
+A recent recording's record is its manifests, the count of its
+frames with their first and last numbers, and the record of the run
+that made it, if one did, never the frames themselves.
 
 Touches no hardware and does not hold the scope: it is for sending
 the record of what already happened.
@@ -2431,7 +2432,7 @@ def start_make_logs_zip(
 Marks: in-process arguments: `on_progress`.  
 Route: `POST /api/v1/start_make_logs_zip`.
 
-Start `make_logs_zip`; returns at once with its `Operation`, whose `result()` waits for it.
+Start `make_logs_zip`; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 The same zip, on the diagnostics lane; the operation is done with
 what `make_logs_zip` would have returned or raised. The lane is
@@ -2516,7 +2517,7 @@ def start_make_support_report(
 Marks: in-process arguments: `on_progress`.  
 Route: `POST /api/v1/start_make_support_report`.
 
-Start `make_support_report`; returns at once with its `Operation`, whose `result()` waits for it.
+Start `make_support_report`; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 The same report, on the diagnostics lane, so a Stop never waits
 behind it; the operation is done with what `make_support_report`
@@ -2600,7 +2601,7 @@ which `add_step` fills at the current position.
 
 - `ProtocolRunRefusedError`: `'no_acquiring_channel'`, no channel acquires; `'tiling_unknown'`, a grid this installation does not offer; `'overlap_out_of_range'`, the stored tile overlap outside 0 to 50; `'tiling_scale_unknown'`, the optics give no field of view to space the tiles by; `'tiles_outside_travel'`, a tile past the X or Y travel; `'zstack_not_configured'`, a z-stack with no extent; `'positions_unreachable'`, a grid on a scope with no X/Y motor or a z-stack on one with no Z motor; `'zslices_outside_travel'`, a slice past the Z travel.
 - `ObjectiveUnknownError`: the objective in the light path is unknown, so the config cannot be assembled: `'slot_unknown'`, `'slot_unassigned'` or `'slot_objective_not_in_catalog'` on a turret scope; `'objective_not_confirmed'` with no turret, no person has confirmed the objective.
-- `ProtocolScheduleRefusedError`: `'schedule_not_runnable'`, `period_s` is below 1 and not 0, or `duration_s` is below 0.
+- `ProtocolScheduleRefusedError`: `'schedule_not_runnable'`, `period_s` is below 1 and not 0, `duration_s` is below 0, or either is not a finite number.
 - `AxisStateUnknownError`: `'position_unknown'`, an acquiring channel has no saved focus, so its steps would save the current Z, and Z does not know its position. Reported once.
 - `AxisMovingError`: `'axis_moving'`, Z is moving, so the current Z is a place it is passing through. Nothing is built.
 
@@ -3282,8 +3283,8 @@ Write a protocol to a file, with this session's Layer Settings.
 
 The block holds each channel set to acquire an image or a video, with
 the values its controls hold now. The window's Load puts them back;
-`load_protocol` reads the steps alone and leaves the channels'
-settings as they are.
+`load_protocol` hands them back in `Protocol.channel_settings`
+and leaves the channels' settings as they are.
 A save of the protocol the person has open (the window's Save and
 Save As) makes the file the one the next start opens; a save of any
 other protocol leaves that file as it was: a script's scratch save
@@ -3467,7 +3468,7 @@ def start_select_objective(self, objective_id: str) -> Operation[str]
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_submit`, `guarded_write`.  
 Route: `POST /api/v1/start_select_objective`.
 
-Start the pick `select_objective` makes; returns at once with its `Operation`, whose `result()` waits for it.
+Start the pick `select_objective` makes; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 For a caller that must not block for a turret change, such as a
 UI thread.
@@ -3750,7 +3751,7 @@ Set `protocol`'s period and duration, in seconds; 0 for both is one scan.
 
 **Raises**
 
-- `ProtocolScheduleRefusedError`: `'schedule_not_runnable'`, `period_s` is below 1 and not 0, or `duration_s` is below 0; the protocol keeps the schedule it had.
+- `ProtocolScheduleRefusedError`: `'schedule_not_runnable'`, `period_s` is below 1 and not 0, `duration_s` is below 0, or either is not a finite number; the protocol keeps the schedule it had.
 
 **Outcomes by REST status**
 
@@ -4238,7 +4239,7 @@ def start_go_to_bookmark(self, axes: Iterable[StageAxis]) -> Operation[None]
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/start_go_to_bookmark`.
 
-Start `axes` moving to the bookmark; returns at once with its `Operation`, whose `result()` waits for it (the window's go-to-bookmark buttons).
+Start `axes` moving to the bookmark; returns its `Operation` without waiting for it to end, and `result()` waits (the window's go-to-bookmark buttons).
 
 Reads `bookmark` for the axes given, as `save_bookmark` wrote
 them: X and Y in mm on the selected plate (`start_move_to_plate`,
@@ -4281,7 +4282,7 @@ def start_go_to_channel_focus(self, channel: str) -> Operation[None]
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/start_go_to_channel_focus`.
 
-Start Z moving to `channel`'s saved focus; returns at once with its `Operation`, whose `result()` waits for it (the window's Go To Focus).
+Start Z moving to `channel`'s saved focus; returns its `Operation` without waiting for it to end, and `result()` waits (the window's Go To Focus).
 
 Reads the focus `channel_settings` answers as `focus_z_um` and
 moves Z there (`MotionAPI.start_move_z`). A channel whose focus
@@ -4395,7 +4396,7 @@ def start_window_bring_up(
 
 Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
 
-Start a window's bring-up; returns at once with its `Operation`, whose `result()` waits for it.
+Start a window's bring-up; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 A window's bring-up, not `create` started: `create` is the one
 bring-up a host hands its settings to, and refuses a host that
@@ -4500,7 +4501,7 @@ def start_startup_motion(self, *, skip_motion: bool = False) -> Operation[None]
 
 Marks: in-process; stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.
 
-Start the standard startup motion; returns at once with its `Operation`, whose `result()` waits for it.
+Start the standard startup motion; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 The motion, in order:
 
@@ -4935,7 +4936,7 @@ One still at a time: taken on the camera lane, its files written on the file lan
 | Member | Summary |
 |---|---|
 | [`save_still`](#ManualCaptureController.save_still) | Take one still and save it into the live folder, and wait for it. |
-| [`start_save_still`](#ManualCaptureController.start_save_still) | Start one still, saved into the live folder; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_save_still`](#ManualCaptureController.start_save_still) | Start one still, saved into the live folder; returns its `Operation` without waiting for it to end, and `result()` waits. |
 
 <a id="ManualCaptureController.save_still"></a>
 ### `ManualCaptureController.save_still`
@@ -5006,7 +5007,7 @@ def start_save_still(
 Marks: in-process arguments: `events`; enters: `lane_submit`.  
 Route: `POST /api/v1/manual_capture/start_save_still`.
 
-Start one still, saved into the live folder; returns at once with its `Operation`, whose `result()` waits for it.
+Start one still, saved into the live folder; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 `ScopeSession.capture_still` hands back the array instead.
 
@@ -5164,15 +5165,15 @@ The post-processing builds, each run on the post-processing lane.
 | Member | Summary |
 |---|---|
 | [`build`](#PostProcessingAPI.build) | Run the chosen builds over `folder` in one call, in the order that keeps the data honest: z-project, stitch, composite, video. |
-| [`start_build`](#PostProcessingAPI.start_build) | Start `build`; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_build`](#PostProcessingAPI.start_build) | Start `build`; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`cell_count_limits`](#PostProcessingAPI.cell_count_limits) | The values a cell-count method's threshold, sphericity and intensity bounds may take. |
 | [`cell_count_size_scale`](#PostProcessingAPI.cell_count_size_scale) | The scale `method` counts an image of `shape` at, and what its size sliders stand for. |
 | [`count_cells`](#PostProcessingAPI.count_cells) | Count the cells in the images directly in `folder` by `method`, writing `results.csv` into the folder and `method` beside it as `results_method.json`. |
-| [`start_count_cells`](#PostProcessingAPI.start_count_cells) | Start `count_cells`; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_count_cells`](#PostProcessingAPI.start_count_cells) | Start `count_cells`; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`default_cell_count_method`](#PostProcessingAPI.default_cell_count_method) | The default cell-count method, for `count_cells(method=)`: `CellCountMethod()`. |
 | [`draw_graph`](#PostProcessingAPI.draw_graph) | The figure `graph` saves for the same arguments, for a GUI in this process to show. |
 | [`enhance`](#PostProcessingAPI.enhance) | Quick Enhance `target` -- one image, or every image in a folder -- each to its own derived file beside its source. |
-| [`start_enhance`](#PostProcessingAPI.start_enhance) | Start `enhance`; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_enhance`](#PostProcessingAPI.start_enhance) | Start `enhance`; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`folder_to_choose_from`](#PostProcessingAPI.folder_to_choose_from) | Where a window opens its question for the folder `operation` is to build from. |
 | [`graph`](#PostProcessingAPI.graph) | Save the graph of column `y` against column `x` of the cell-count `results` file to `file_path` as a PNG. |
 | [`graph_options`](#PostProcessingAPI.graph_options) | The columns of the cell-count `results` file a graph can take, and the trendlines the axes given so far take. |
@@ -5282,7 +5283,7 @@ def start_build(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `on_progress`; enters: `post_processing`, `guarded_write`.  
 Route: `POST /api/v1/post_processing/start_build`.
 
-Start `build`; returns at once with its `Operation`, whose `result()` waits for it.
+Start `build`; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 The same builds, in the same order, as one task on the
 post-processing lane; the operation is done with what `build` would
@@ -5372,7 +5373,7 @@ methods bound get most of the travel.
 
 **Returns**
 
-A `CellCountSizeScale`: `pixels_per_um`, the scale the count measures at (None when it counts in pixels), and `area` and `perimeter`, each slider's stops, whose `reach` is the largest size the image holds.
+A `CellCountSizeScale`: `pixels_per_um`, the scale the count measures at (None when it counts in pixels), and `area` and `perimeter`, each slider's stops, whose `reach` is the largest size the image holds (100 with no `shape`).
 
 **Raises**
 
@@ -5457,7 +5458,7 @@ def start_count_cells(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `on_progress`; enters: `post_processing`, `guarded_write`.  
 Route: `POST /api/v1/post_processing/start_count_cells`.
 
-Start `count_cells`; returns at once with its `Operation`, whose `result()` waits for it.
+Start `count_cells`; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 The same count, as one task on the post-processing lane; the
 operation is done with what `count_cells` would have returned or
@@ -5631,7 +5632,7 @@ def start_enhance(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `on_progress`, `on_derived_image`; enters: `post_processing`, `guarded_write`.  
 Route: `POST /api/v1/post_processing/start_enhance`.
 
-Start `enhance`; returns at once with its `Operation`, whose `result()` waits for it.
+Start `enhance`; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 The same enhance, its settings read when it is asked, as one task on
 the post-processing lane; the operation is done with what `enhance`
@@ -5990,12 +5991,12 @@ runs through the same one.
 | [`run_protocol`](#ProtocolRunner.run_protocol) | `start_protocol`, waited for: returns the run's outcome once it has let go of the scope. |
 | [`run_single_scan`](#ProtocolRunner.run_single_scan) | `start_single_scan`, waited for: returns the run's outcome once it has let go of the scope. |
 | [`run_zstack`](#ProtocolRunner.run_zstack) | `start_zstack`, waited for: returns the run's outcome once it has let go of the scope. |
-| [`start_autofocus`](#ProtocolRunner.start_autofocus) | Start an autofocus on `channel` at the current stage position; returns at once with its `Operation`, whose `result()` waits for it. |
-| [`start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps) | Start an autofocus at every step of `protocol`, writing the focus into it; returns at once with its `Operation`, whose `result()` waits for it. |
-| [`start_composite`](#ProtocolRunner.start_composite) | Start a composite at the current stage position; returns at once with its `Operation`, whose `result()` waits for it. |
-| [`start_protocol`](#ProtocolRunner.start_protocol) | Start a full run of `protocol`; returns at once with its `Operation`, whose `result()` waits for it. |
-| [`start_single_scan`](#ProtocolRunner.start_single_scan) | Start one scan of `protocol`'s steps; returns at once with its `Operation`, whose `result()` waits for it. |
-| [`start_zstack`](#ProtocolRunner.start_zstack) | Start a z-stack on `channel` around the current stage position; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_autofocus`](#ProtocolRunner.start_autofocus) | Start an autofocus on `channel` at the current stage position; returns its `Operation` without waiting for it to end, and `result()` waits. |
+| [`start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps) | Start an autofocus at every step of `protocol`, writing the focus into it; returns its `Operation` without waiting for it to end, and `result()` waits. |
+| [`start_composite`](#ProtocolRunner.start_composite) | Start a composite at the current stage position; returns its `Operation` without waiting for it to end, and `result()` waits. |
+| [`start_protocol`](#ProtocolRunner.start_protocol) | Start a full run of `protocol`; returns its `Operation` without waiting for it to end, and `result()` waits. |
+| [`start_single_scan`](#ProtocolRunner.start_single_scan) | Start one scan of `protocol`'s steps; returns its `Operation` without waiting for it to end, and `result()` waits. |
+| [`start_zstack`](#ProtocolRunner.start_zstack) | Start a z-stack on `channel` around the current stage position; returns its `Operation` without waiting for it to end, and `result()` waits. |
 
 <a id="ProtocolRunner.run_autofocus"></a>
 ### `ProtocolRunner.run_autofocus`
@@ -6398,7 +6399,7 @@ def start_autofocus(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`, `claim`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_autofocus`.
 
-Start an autofocus on `channel` at the current stage position; returns at once with its `Operation`, whose `result()` waits for it.
+Start an autofocus on `channel` at the current stage position; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 A one-position, one-channel run with autofocus on, saving no images
 and no run artifacts, that leaves the stage at the focus it found.
@@ -6427,7 +6428,7 @@ runs, which it must do anyway for the measurements to be comparable.
 - `save_characterization_data`: Whether to write the per-position focus scores this sweep measured; None follows the session's `engineering_mode`, read once when the run starts, so a caller outside engineering mode that does not ask gets no folder. When the data is saved, the run's outcome names the file once it was written (autofocus_data_path), which is the only way a script or a REST client can tell a delivered file from a requested one.
 - `parent_dir`: The folder the characterization data is written in; None for `Autofocus Characterization` under the live folder, where LumaViewPro's window puts it too. Unused when no data is saved: that run writes nowhere, so where it would have written cannot refuse it.
 - `events`: The run's event handlers (`RunEvents`); None for none.
-- `claim`: A claim the caller holds -- the one `session.diagnostic_claim()` yields -- to run under instead of taking the scope. The run acts inside the caller's activity and cannot release its claim; it is refused if that claim no longer holds. None takes the scope for this run alone. A run under a claim reports nothing on its own: the caller reads its outcome; one that takes the scope has its failures shown.
+- `claim`: A claim the caller holds -- the one `session.diagnostic_claim()` yields -- to run under instead of taking the scope. The run acts inside the caller's activity and cannot release its claim; it is refused if that claim no longer holds. None takes the scope for this run alone. A run under a claim shows a person none of its non-fatal failures: the caller reads its outcome; one that takes the scope has its failures shown.
 
 **Returns**
 
@@ -6471,7 +6472,7 @@ def start_autofocus_all_steps(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_autofocus_all_steps`.
 
-Start an autofocus at every step of `protocol`, writing the focus into it; returns at once with its `Operation`, whose `result()` waits for it.
+Start an autofocus at every step of `protocol`, writing the focus into it; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 One scan that visits each step with autofocus on, whatever each
 step's own autofocus setting, and captures nothing. Each step whose
@@ -6532,7 +6533,7 @@ def start_composite(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_composite`.
 
-Start a composite at the current stage position; returns at once with its `Operation`, whose `result()` waits for it.
+Start a composite at the current stage position; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 A composite captures one frame per channel set to acquire an image,
 at the current stage position, each at its own stored focus, and
@@ -6598,7 +6599,7 @@ def start_protocol(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_protocol`.
 
-Start a full run of `protocol`; returns at once with its `Operation`, whose `result()` waits for it.
+Start a full run of `protocol`; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 The run scans every step of `protocol`, a scan each `period_s`
 start to start, `num_scans` scans in all: its duration over its
@@ -6654,7 +6655,7 @@ def start_single_scan(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_single_scan`.
 
-Start one scan of `protocol`'s steps; returns at once with its `Operation`, whose `result()` waits for it.
+Start one scan of `protocol`'s steps; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 The scan visits every step once, whatever the protocol's period and
 duration. With `enable_image_saving` False it captures and saves
@@ -6709,7 +6710,7 @@ def start_zstack(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_zstack`.
 
-Start a z-stack on `channel` around the current stage position; returns at once with its `Operation`, whose `result()` waits for it.
+Start a z-stack on `channel` around the current stage position; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 The one implementation of a z-stack run, for a script and for
 LumaViewPro's window alike: a one-position, one-channel run that
@@ -6961,8 +6962,9 @@ stored settings (`ScopeSession.set_channel_settings`).
 
 An arm is continuous auto-gain with what it aims for:
 `set_auto_gain(CONTINUOUS, settings)` arms it, and it stands until
-`set_auto_gain(OFF)` turns it off or `lock_auto_gain` holds the
-values it chose. A value past the camera's range is set at the range's
+`set_auto_gain(OFF)` turns it off, `lock_auto_gain` holds the
+values it chose, or a channel's stored settings are put on the camera.
+A value past the camera's range is set at the range's
 end and told: the clamp is reported as a `'value_clamped'` notice
 (over REST an `outcome` event, never in the answer), and the setter
 answers the value set.
@@ -6972,8 +6974,8 @@ answers the value set.
 | [`applied_auto_gain_for`](#CameraAPI.applied_auto_gain_for) | What a stored auto-gain preference becomes on the attached camera. |
 | [`applied_exposure_ms_for`](#CameraAPI.applied_exposure_ms_for) | What a stored exposure becomes on the attached camera. |
 | [`applied_gain_db_for`](#CameraAPI.applied_gain_db_for) | What a stored gain becomes on the attached camera. |
-| [`auto_exposure`](#CameraAPI.auto_exposure) | The camera's auto-exposure mode, as the camera last reported or took it; None when unknown. It changes with `set_auto_exposure`, and with auto-gain, which switches exposure with the gain (`set_auto_gain`, `lock_auto_gain` and a one-shot). |
-| [`auto_gain`](#CameraAPI.auto_gain) | The camera's auto-gain mode, as the camera last reported or took it; None when unknown. It changes with `set_auto_gain` and `lock_auto_gain`, and reads `ONCE` while a one-shot auto-gain LumaViewPro's window started runs, until a read of the camera finds it ended. |
+| [`auto_exposure`](#CameraAPI.auto_exposure) | The camera's auto-exposure mode, as the camera last reported or took it; None when unknown. It changes with `set_auto_exposure`, and with auto-gain, which switches exposure with the gain (`set_auto_gain`, `lock_auto_gain`, a channel's stored settings put on the camera and a one-shot). |
+| [`auto_gain`](#CameraAPI.auto_gain) | The camera's auto-gain mode, as the camera last reported or took it; None when unknown. It changes with `set_auto_gain`, `lock_auto_gain`, a channel's stored settings put on the camera and a fresh read of the camera, and reads `ONCE` while the one-shot auto-gain of a run's video step runs, until a read of the camera finds it ended. |
 | [`binning`](#CameraAPI.binning) | The binning factor the camera last reported or took; None when unknown. |
 | [`black_level`](#CameraAPI.black_level) | The black level the camera last reported or took (see `read_black_level`); None when unknown or the camera reports none. |
 | [`exposure_ms`](#CameraAPI.exposure_ms) | The exposure in ms the camera last reported or took; None when unknown. |
@@ -7112,7 +7114,8 @@ Raises nothing.
 The camera's auto-exposure mode, as the camera last reported or took
 it; None when unknown. It changes with `set_auto_exposure`, and
 with auto-gain, which switches exposure with the gain
-(`set_auto_gain`, `lock_auto_gain` and a one-shot).
+(`set_auto_gain`, `lock_auto_gain`, a channel's stored settings
+put on the camera and a one-shot).
 
 <a id="CameraAPI.auto_gain"></a>
 ### `CameraAPI.auto_gain`
@@ -7126,10 +7129,11 @@ Route: `GET /api/v1/scope/camera/auto_gain`.
 Raises nothing.
 
 The camera's auto-gain mode, as the camera last reported or took it;
-None when unknown. It changes with `set_auto_gain` and
-`lock_auto_gain`, and reads `ONCE` while a one-shot auto-gain
-LumaViewPro's window started runs, until a read of the camera finds
-it ended.
+None when unknown. It changes with `set_auto_gain`,
+`lock_auto_gain`, a channel's stored settings put on the camera
+and a fresh read of the camera, and reads `ONCE` while the one-shot
+auto-gain of a run's video step runs, until a read of the camera
+finds it ended.
 
 <a id="CameraAPI.binning"></a>
 ### `CameraAPI.binning`
@@ -7707,7 +7711,7 @@ Nothing: the mode in effect is `auto_gain`. Over REST it is a `POST` rather than
 
 **Raises**
 
-- `CameraSettingFailedError`: `'camera_rejected'`, the camera refused the change or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the change is not known; `'camera_read_failed'`, the camera's range, which an arm's exposure ceiling is held to, could not be read, so nothing was sent. Nothing was recorded, and no notification is published: the raise is the report.
+- `CameraSettingFailedError`: `'camera_rejected'`, the camera refused the change or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the change is not known; `'camera_read_failed'`, the camera's range, which an arm's exposure ceiling is held to, could not be read, so nothing was sent. Nothing was recorded, and the raise is this refusal's report; another write the camera refuses while auto-gain is turned on or off is reported on its own.
 - `CameraSettingUnsupportedError`: `'auto_gain_unsupported'`, turning auto-gain on for a camera without it.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, for turning auto-gain on with no camera connected or one removed during the write; turning it off is satisfied either way.
 - `ArgumentRefusedError`: `'not_offered'`, a `mode` other than those two (`ONCE` is not settable). `'missing_key'`, `CONTINUOUS` without `settings`; `'not_read'`, `OFF` with them. `'not_a_number'`, one of the settings is not a number; `'out_of_range'`, one is outside its range; `'gain_range_inverted'`, their minimum gain is above their maximum; `'not_offered'`, their `profile` is not an `AutoGainProfile`. Nothing is sent.
@@ -8214,8 +8218,9 @@ Every device of each vendor a Lumascope is built from, on this host's USB bus, r
 For each: where it is, the driver Windows bound to it and whether
 Windows started it, the speed it negotiated and the best its port
 can do; on Windows, every other present device with a problem code
-too. Off Windows the host reads less: the bus and port path, with
-no driver, instance ID or port speed (each None).
+too. Off Windows the host reads less: the bus and port path and the
+speed negotiated, with no driver, instance ID or best speed of the
+port (each None).
 
 Read from the host's device list now, not from the scope, so it is
 never queued behind or refused for the scope's work, and a device
@@ -8906,9 +8911,10 @@ an `Operation` to wait on or stop (over REST, a job); its blocking
 form, `move_*` or `home`, waits and is in-process only.
 `stop_motion` stops every axis and ends the live run.
 
-A move's operation is done once every axis it drives has ended, at
-rest or given up. Its `result()` answers when every axis arrived, and
-otherwise raises the first move's ending: `MoveFaultError`, the move
+A move's operation is done once every axis it drives has ended: at
+rest, given up, or taken by another move or a home. Its `result()`
+answers when every axis arrived, and otherwise raises the ending of the
+first axis, X before Y, that did not: `MoveFaultError`, the move
 failed and left its axis UNKNOWN; `MoveStoppedError`, a stop or the
 lid ended it; `MoveSupersededError`, another move or a home took its
 axis. Its `stop()` sends the board's STOP, which halts every axis;
@@ -8925,25 +8931,25 @@ run.
 | [`floor_focus_z_um`](#MotionAPI.floor_focus_z_um) | The Z, in um, at which the optics focus on the stage floor. |
 | [`halt`](#MotionAPI.halt) | The scope's own stop of every motor move, for a run's end: `stop_motion` without its withholding. |
 | [`home`](#MotionAPI.home) | Home the given target, and wait for it. |
-| [`start_home`](#MotionAPI.start_home) | Start the home `home` runs; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_home`](#MotionAPI.start_home) | Start the home `home` runs; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`jog_step_um`](#MotionAPI.jog_step_um) | The jog step for `axis` under the active objective, in um. |
 | [`max_safe_z_um`](#MotionAPI.max_safe_z_um) | The highest Z, in um, LVP drives to on its own with `objective_id` mounted. |
 | [`move_to_plate`](#MotionAPI.move_to_plate) | Move X and Y to `at` on the selected plate, and return once they have arrived. |
-| [`start_move_to_plate`](#MotionAPI.start_move_to_plate) | Start X and Y moving to `at` on the selected plate; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_move_to_plate`](#MotionAPI.start_move_to_plate) | Start X and Y moving to `at` on the selected plate; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest) | Move X and Y to `at` on the selected plate, or as near it as the stage reaches; return where they went, once arrived. |
-| [`start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest) | Start X and Y moving to `at` on the selected plate, or as near it as the stage reaches; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest) | Start X and Y moving to `at` on the selected plate, or as near it as the stage reaches; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`move_to_well`](#MotionAPI.move_to_well) | Move X and Y to the center of `well` on the selected plate, and return once they have arrived. |
-| [`start_move_to_well`](#MotionAPI.start_move_to_well) | Start X and Y moving to the center of `well` on the selected plate; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_move_to_well`](#MotionAPI.start_move_to_well) | Start X and Y moving to the center of `well` on the selected plate; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`move_turret`](#MotionAPI.move_turret) | Move the turret to a slot, and wait for it; a turret already there is not moved. |
-| [`start_move_turret`](#MotionAPI.start_move_turret) | Start the turret change `move_turret` makes; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_move_turret`](#MotionAPI.start_move_turret) | Start the turret change `move_turret` makes; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`move_xy`](#MotionAPI.move_xy) | Move X and Y to a place, in um, each that is given, and return once they have arrived. |
-| [`start_move_xy`](#MotionAPI.start_move_xy) | Start X and Y moving to a place, in um, each that is given; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_move_xy`](#MotionAPI.start_move_xy) | Start X and Y moving to a place, in um, each that is given; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`move_xy_by`](#MotionAPI.move_xy_by) | Move X and Y by a distance, in um, each that is given, and return once they have arrived. |
-| [`start_move_xy_by`](#MotionAPI.start_move_xy_by) | Start X and Y moving by a distance, in um, each that is given; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_move_xy_by`](#MotionAPI.start_move_xy_by) | Start X and Y moving by a distance, in um, each that is given; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`move_z`](#MotionAPI.move_z) | Move Z to a place, in um, and return once it has arrived. |
-| [`start_move_z`](#MotionAPI.start_move_z) | Start Z moving to a place, in um; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_move_z`](#MotionAPI.start_move_z) | Start Z moving to a place, in um; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`move_z_by`](#MotionAPI.move_z_by) | Move Z by a distance, in um, and return once it has arrived. |
-| [`start_move_z_by`](#MotionAPI.start_move_z_by) | Start Z moving by a distance, in um; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_move_z_by`](#MotionAPI.start_move_z_by) | Start Z moving by a distance, in um; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`on_off_fan`](#MotionAPI.on_off_fan) | The on/off fan's stored setting, which every bring-up sets; None when none is stored and the fan runs as the board starts it (high). |
 | [`plate_reach`](#MotionAPI.plate_reach) | The band of plate coordinates on `axis` the stage reaches, in mm. |
 | [`positions_to_keep`](#MotionAPI.positions_to_keep) | The positions of `axes`, each one an axis at rest whose reference is known. |
@@ -8955,8 +8961,8 @@ run.
 | [`set_on_off_fan`](#MotionAPI.set_on_off_fan) | Set the on/off fan high, low or off, and store it. |
 | [`set_precision_mode`](#MotionAPI.set_precision_mode) | Set Z's precision mode: how tightly the focus motor stops. |
 | [`set_pwm_fan_pct`](#MotionAPI.set_pwm_fan_pct) | Set the PWM fan to a whole percent, and store it. |
-| [`start_center_on`](#MotionAPI.start_center_on) | Start X and Y moving so a point of the camera's frame comes to its center; returns at once with its `Operation`, whose `result()` waits for it. |
-| [`start_jog`](#MotionAPI.start_jog) | Start `axis` moving by `steps` of the active objective's jog step; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_center_on`](#MotionAPI.start_center_on) | Start X and Y moving so a point of the camera's frame comes to its center; returns its `Operation` without waiting for it to end, and `result()` waits. |
+| [`start_jog`](#MotionAPI.start_jog) | Start `axis` moving by `steps` of the active objective's jog step; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`stop_motion`](#MotionAPI.stop_motion) | Stop all in-flight motor moves. |
 | [`target_positions`](#MotionAPI.target_positions) | The target of every stage axis the scope has a position for (where it is commanded to go), by axis name, in um. |
 | [`turret_status`](#MotionAPI.turret_status) | The turret's state and the slot in the light path, read together; None on a scope with no turret. |
@@ -9246,7 +9252,7 @@ def start_home(
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_submit`.  
 Route: `POST /api/v1/scope/motion/start_home`.
 
-Start the home `home` runs; returns at once with its `Operation`, whose `result()` waits for it.
+Start the home `home` runs; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 For a caller that must not block for the length of a home -- a
 button. The home is asked, and refused or put on the motion lane, before
@@ -9411,7 +9417,7 @@ def start_move_to_plate(self, at: PlateLocation) -> Operation[None]
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_to_plate`.
 
-Start X and Y moving to `at` on the selected plate; returns at once with its `Operation`, whose `result()` waits for it.
+Start X and Y moving to `at` on the selected plate; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 `at` is in mm from the plate's top-left, at the live stage
 offset. An axis that
@@ -9428,7 +9434,7 @@ this stage can reach, and refused in mm, before either moves.
 
 **Returns**
 
-One `Operation` for the moves started, done once every one has ended; its `result()` is None when every axis arrived, else it raises the first move's ending. With no axis given nothing moves and it is done at once.
+One `Operation` for the moves started, done once every one has ended; its `result()` is None when every axis arrived, else it raises the ending of the first axis, X before Y, that did not arrive. With no axis given nothing moves and it is done at once.
 
 **Raises**
 
@@ -9511,7 +9517,7 @@ def start_move_to_plate_nearest(self, at: PlateLocation) -> Operation[PlateLocat
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_to_plate_nearest`.
 
-Start X and Y moving to `at` on the selected plate, or as near it as the stage reaches; returns at once with its `Operation`, whose `result()` waits for it.
+Start X and Y moving to `at` on the selected plate, or as near it as the stage reaches; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 For a point a person picks on a picture of the plate, which is
 drawn wider than the stage reaches: each axis given whose target is
@@ -9528,7 +9534,7 @@ the stage cannot reach it (`start_move_to_plate`).
 
 **Returns**
 
-One `Operation` for the moves started, done once every one is; its `result()` is the point on the plate the stage went to, in mm, an axis not given None, or raises the first move's ending.
+One `Operation` for the moves started, done once every one is; its `result()` is the point on the plate the stage went to, in mm, an axis not given None, or raises the ending of the first axis, X before Y, that did not arrive.
 
 **Raises**
 
@@ -9608,7 +9614,7 @@ def start_move_to_well(self, well: str) -> Operation[None]
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_to_well`.
 
-Start X and Y moving to the center of `well` on the selected plate; returns at once with its `Operation`, whose `result()` waits for it.
+Start X and Y moving to the center of `well` on the selected plate; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 `well` is the label the plate gives it (`'A1'`, `'H12'`),
 read from the plate selected when the move is on the lane, so the
@@ -9621,7 +9627,7 @@ Otherwise as `start_move_to_plate` for both axes.
 
 **Returns**
 
-One `Operation` for the X and Y moves, done once both have ended; its `result()` is None when both arrived, else it raises the first move's ending.
+One `Operation` for the X and Y moves, done once both have ended; its `result()` is None when both arrived, else it raises the ending of the first axis, X before Y, that did not arrive.
 
 **Raises**
 
@@ -9699,7 +9705,7 @@ def start_move_turret(self, slot: int, *, restore_z: bool = True) -> Operation[N
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_submit`.  
 Route: `POST /api/v1/scope/motion/start_move_turret`.
 
-Start the turret change `move_turret` makes; returns at once with its `Operation`, whose `result()` waits for it.
+Start the turret change `move_turret` makes; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 For a caller that must not block for the three moves of a turret
 change -- a button. The change is refused, or put on the motion lane,
@@ -9802,7 +9808,7 @@ def start_move_xy(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `ignore_limits`; enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_xy`.
 
-Start X and Y moving to a place, in um, each that is given; returns at once with its `Operation`, whose `result()` waits for it.
+Start X and Y moving to a place, in um, each that is given; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 One request: every axis given is refused before either drives, so
 a refusal of one moves neither. An axis that is None is left as it
@@ -9818,7 +9824,7 @@ move is done at once.
 
 **Returns**
 
-One `Operation` for the axes given, done once every one has ended; its `result()` is None when every axis arrived, else it raises the first axis's ending. Its `stop()` sends the board's STOP while a move still has its axis, which halts every axis; it is no press of Stop: unlike `stop_motion` it ends neither a manual recording nor the live run.
+One `Operation` for the axes given, done once every one has ended; its `result()` is None when every axis arrived, else it raises the ending of the first axis, X before Y, that did not. Its `stop()` sends the board's STOP while a move still has its axis, which halts every axis; it is no press of Stop: unlike `stop_motion` it ends neither a manual recording nor the live run.
 
 **Raises**
 
@@ -9901,7 +9907,7 @@ def start_move_xy_by(
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_xy_by`.
 
-Start X and Y moving by a distance, in um, each that is given; returns at once with its `Operation`, whose `result()` waits for it.
+Start X and Y moving by a distance, in um, each that is given; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 As `start_move_xy`. Each distance is added to the axis's board
 target, so a move still under way on it is added to, and every
@@ -9917,7 +9923,7 @@ another, only the last one's operation ends with the motion.
 
 **Returns**
 
-One `Operation` for the axes given, done once every one has ended; its `result()` is None when every axis arrived, else it raises the first axis's ending.
+One `Operation` for the axes given, done once every one has ended; its `result()` is None when every axis arrived, else it raises the ending of the first axis, X before Y, that did not.
 
 **Raises**
 
@@ -10007,7 +10013,7 @@ def start_move_z(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `ignore_limits`; enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_z`.
 
-Start Z moving to a place, in um; returns at once with its `Operation`, whose `result()` waits for it.
+Start Z moving to a place, in um; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 A move of Z to a place approaches it from below, so the backlash
 is always taken the same way. Returns once the move is started,
@@ -10103,7 +10109,7 @@ def start_move_z_by(
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_z_by`.
 
-Start Z moving by a distance, in um; returns at once with its `Operation`, whose `result()` waits for it.
+Start Z moving by a distance, in um; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 The distance is added to Z's board target, so a move still under
 way is added to: that move then ends `MoveSupersededError`
@@ -10119,7 +10125,7 @@ unless `approach_from_below` asks for one.
 
 **Returns**
 
-The move's `Operation`, done once Z has been set at rest or given up; its `result()` is None when Z arrived, else it raises the move's ending, with the reasons `start_move_z` names.
+The move's `Operation`, done once Z has been set at rest, given up, or taken by another move or a home; its `result()` is None when Z arrived, else it raises the move's ending, with the reasons `start_move_z` names.
 
 **Raises**
 
@@ -10513,7 +10519,7 @@ def start_center_on(self, x_fraction: float, y_fraction: float) -> Operation[Non
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_center_on`.
 
-Start X and Y moving so a point of the camera's frame comes to its center; returns at once with its `Operation`, whose `result()` waits for it.
+Start X and Y moving so a point of the camera's frame comes to its center; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 The point is `x_fraction` of the frame's width from its column 0
 and `y_fraction` of its height from its row 0, in the frame as the
@@ -10549,7 +10555,7 @@ the old Y.
 
 **Returns**
 
-One `Operation` for the X and Y moves, done once both have ended; its `result()` is None when both arrived, else it raises the first move's ending.
+One `Operation` for the X and Y moves, done once both have ended; its `result()` is None when both arrived, else it raises the ending of the first axis, X before Y, that did not arrive.
 
 **Raises**
 
@@ -10583,7 +10589,7 @@ def start_jog(self, axis: StageAxis, steps: float, *, coarse: bool) -> Operation
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_jog`.
 
-Start `axis` moving by `steps` of the active objective's jog step; returns at once with its `Operation`, whose `result()` waits for it.
+Start `axis` moving by `steps` of the active objective's jog step; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 A jog is a move by a distance (`start_move_z_by`, or
 `start_move_xy_by` for X or Y) of `steps` times `jog_step_um`.
@@ -10613,7 +10619,7 @@ would be a wrong result.
 
 **Returns**
 
-The move's `Operation`, done once the axis has been set at rest or given up; its `result()` is None when the jog ended, at its distance or at the end of the travel, else it raises the move's ending.
+The move's `Operation`, done once the axis has been set at rest, given up, or taken by another move or a home; its `result()` is None when the jog ended, at its distance or at the end of the travel, else it raises the move's ending.
 
 **Raises**
 
@@ -10658,8 +10664,8 @@ its end.
 A call -- taken, failed or refused -- withholds every move asked
 before it that has not yet driven, from any client and any queue.
 It ends the live run and a manual recording and stops a plugin's
-live run, even when the STOP itself is refused or fails: those are
-ended before the STOP is sent. Work that stops its own moves under
+live run, even when the STOP itself is refused or fails: each is
+told to end before the STOP is sent. Work that stops its own moves under
 the claim it holds uses `halt`, which ends none of them. On a
 scope with no motors the call ends them and sends nothing: there
 is no board to send a STOP to, and nothing moves.
@@ -11194,7 +11200,8 @@ Every injected fault taken back, newest first.
 
 Dropped replies, a held move, refused camera writes, the interlock
 inputs and outside light each end, and so do the engineering
-plugin's faults. A part that found itself disconnected stays
+plugin's faults, but that a Classic's silenced camera stays silent.
+A part that found itself disconnected stays
 disconnected for the rest of the session, as a real one does:
 nothing reconnects a part during a session. So a removed camera
 stays removed (`remove_camera`, or `refuse_camera_write`'s
@@ -11352,7 +11359,7 @@ The camera's next `count` writes of `node` answer `answer`.
 **Args**
 
 - `node`: The setting written: `'gain'`, `'exposure'`, `'auto_exposure'`, `'frame_size'`, `'binning'`, `'pixel_format'`, `'black_level'`, `'auto_gain'`, or `'auto_gain_once'`.
-- `answer`: What the node write answers: `'raise'` (the driver's failed node write, `CameraSettingFailedError` `'camera_rejected'` to the caller); `'removed'` (the same, with the camera gone from the bus during the write; it stays removed for the session, as after `remove_camera`); `'no_answer'` (the write timed out, `'camera_no_answer'`, and the camera stays on the bus). Each moves nothing. Or `'unreported'`: the write is made and answers nothing, as a driver's whose read-back failed after the write took (not for `'frame_size'`, whose write answers the window it delivers).
+- `answer`: What the node write answers: `'raise'` (the driver's failed node write, `CameraSettingFailedError` `'camera_rejected'` to the caller); `'removed'` (the camera gone from the bus during the write, `'not_connected'` to the caller; it stays removed for the session, as after `remove_camera`); `'no_answer'` (the write timed out, and the camera stays on the bus; `'camera_no_answer'` once the write sent again is not answered either). Each moves nothing. Or `'unreported'`: the write is made and answers nothing, as a driver's whose read-back failed after the write took (not for `'frame_size'`, whose write answers the window it delivers).
 - `count`: How many writes in a row meet it, 1 or more: the API sends a write the camera did not answer once more, so a second unanswered write takes 2.
 
 **Raises**
@@ -12136,11 +12143,13 @@ and what the API refuses it refuses whatever this says.
 It locks two sets of controls: the run controls, those that would
 start other work or change the scope's settings under the work that
 holds it (a run, a recording, the camera's and the scope's settings),
-and every control a person works.
+and the capture, stage, channel and protocol controls, which a live
+recording locks as well: it leaves the run controls free, its own stop
+among them.
 
 | Member | Summary |
 |---|---|
-| [`controls_locked`](#ControlsLock.controls_locked) | True while every control locks: the run controls are held, or a recording is live. |
+| [`controls_locked`](#ControlsLock.controls_locked) | True while the capture, stage, channel and protocol controls lock: the run controls are held, or a recording is live. |
 | [`named`](#ControlsLock.named) | The sentence for what locks the controls now, None while nothing does. |
 | [`run_lockout`](#ControlsLock.run_lockout) | True while something holds the run controls: `run_named` or `control_named`. |
 
@@ -12160,7 +12169,7 @@ controls_locked: bool  # property
 Marks: reads (changes nothing).  
 Raises nothing.
 
-True while every control locks: the run controls are held, or a recording is live.
+True while the capture, stage, channel and protocol controls lock: the run controls are held, or a recording is live.
 
 <a id="ControlsLock.named"></a>
 ### `ControlsLock.named`
@@ -12615,7 +12624,7 @@ The frames a source's changes wait, and where the count came from.
 **Fields**
 
 - <a id="FrameRule.provenance"></a>`provenance`: `Mapping[str, str] | None` -- The run that measured the count, naming the microscope it was measured on; None for a shipped count.
-- <a id="FrameRule.skip"></a>`skip`: `int` -- The frames a change of the source needs counted after it, before the first that counts: the most the counts measured for this camera (its shipped timing record) show for the source, over its directions and the microscopes it was measured on, a move taking the most over every move; else the shipped count. With a `steady` rule it is the ceiling: the count that meets a change whose frames never held still.
+- <a id="FrameRule.skip"></a>`skip`: `int` -- The frames a change of the source needs counted after it, before the first that counts: the most the counts measured for this camera (its shipped timing record) show for the source, over its directions and the microscopes it was measured on, a Z or turret move taking the most over both; else the shipped count, as an X or Y move always is. With a `steady` rule it is the ceiling: the count that meets a change whose frames never held still.
 - <a id="FrameRule.steady"></a>`steady`: `SteadyRule | None` -- The source's own steady rule, which meets a change before its count once its frames hold still: shipped for an auto-gain arm alone, whatever count was measured for it; None for a source met by its count alone.
 
 <a id="FrameSize"></a>
@@ -13357,7 +13366,8 @@ starts one says it (`Operation[RunOutcome]` for a run,
 
 A REST client holds one as a job: `GET /api/v1/jobs/{id}` reads it,
 `POST /api/v1/jobs/{id}/stop` is its `stop()`, and the job's
-`progress` is its `progress()` (the REST guide's Jobs).
+`progress` is its `progress()`, or, for a member that takes
+`on_progress`, what it last reported there (the REST guide's Jobs).
 
 | Member | Summary |
 |---|---|
@@ -13454,9 +13464,10 @@ Marks: in-process.
 
 What the operation ended with, waiting up to `timeout` for it; the Future's `result`.
 
-An operation that failed, was stopped or was replaced raises that
-here: the `Returns` of the member that started it names what it
-can raise.
+An operation that ended in a raise raises it here: the entry of the
+member that started it names what it can raise. A run that failed or
+was stopped raises nothing: its `RunOutcome` says how it ended, as
+a stopped recording's `RecordingFinished` does.
 
 **Args**
 
@@ -13615,7 +13626,7 @@ panels and refuses a start.
 | [`panels`](#PanelRegistry.panels) | Every registered panel, as `(plugin name, Panel)`, in the order they registered. |
 | [`register`](#PanelRegistry.register) | Register the plugin's panel, which the window draws; one panel per plugin. |
 | [`remove_panel_state_listener`](#PanelRegistry.remove_panel_state_listener) | Stop telling `listener`; a listener never added is a no-op. |
-| [`start_run`](#PanelRegistry.start_run) | Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_run`](#PanelRegistry.start_run) | Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`stop_run`](#PanelRegistry.stop_run) | Stop the plugin's live run, whoever started it; only asks, and the run ends through its own exit. |
 
 <a id="PanelRegistry.add_panel_state_listener"></a>
@@ -13751,7 +13762,7 @@ def start_run(
 
 Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
 
-Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker; returns at once with its `Operation`, whose `result()` waits for it.
+Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker; returns its `Operation` without waiting for it to end, and `result()` waits.
 
 The values are checked here, before anything is started; the run is
 then live until its `Operation` settles, and its run function is
@@ -16230,8 +16241,8 @@ What a camera write a simulated fault refuses answers.
 **Attributes**
 
 - `RAISE`: The write fails and nothing changes: `'camera_rejected'` to the caller.
-- `REMOVED`: The same, with the camera gone from the bus during the write; it stays removed for the session.
-- `NO_ANSWER`: The write times out and nothing changes: `'camera_no_answer'`. The camera stays on the bus.
+- `REMOVED`: The write fails with the camera gone from the bus: `'not_connected'` to the caller; it stays removed for the session.
+- `NO_ANSWER`: The write times out and nothing changes. It is sent once more, and `'camera_no_answer'` is the caller's when that is not answered either. The camera stays on the bus.
 - `UNREPORTED`: The write is made, and what it set is not reported.
 
 - `raise`
@@ -16557,7 +16568,7 @@ Why a change no longer holds a capture back.
 **Attributes**
 
 - `COUNT`: The frames its rule asks for (`FrameRule.skip`) were counted after it.
-- `STEADY`: The frames after it held still, before that count was reached (`FrameRule.steady`).
+- `STEADY`: The frames after it held still by the time that count was reached (`FrameRule.steady`).
 - `END`: The change itself ended, so nothing is left to wait out.
 
 - `count`
@@ -16881,8 +16892,8 @@ Held in: [`RunOutcome.reason`](#RunOutcome.reason).
 
 Why a run ended: every reason a run can end with.
 
-The run's outcome, and the failure raised to a caller, give one ending
-the same reason and title.
+The run's outcome, and the notification that tells a person of the
+ending, give it the same title.
 
 - `completed` -- the run reached its end with every capture it was asked for.
 - `stopped` -- the run's own stop ended it: its `Operation.stop()`, whoever called it.
@@ -18741,7 +18752,7 @@ request and the range that refused it, rounded to two decimals;
 
 **Attributes**
 
-- `bound`: Which limit refused it: `'travel range'`, the axis's own; `'reachable range'`, the plate positions the stage reaches; `'turret slots'`; or `'safety limit'`, the bound no axis's travel comes near, which a mistyped number meets first.
+- `bound`: Which limit refused it: `'travel range'`, the axis's own; `'reachable range'`, the plate positions the stage reaches; `'turret slots'`; or `'safety limit'`, 1 m either way, which refuses a distance to move by before the travel range is asked.
 - `quantity`: What was refused: `'position'`, `'distance'`, `'plate position'` or `'slot'`.
 
 **Fields**

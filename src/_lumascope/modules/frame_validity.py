@@ -216,9 +216,10 @@ class FrameRule:
         skip: The frames a change of the source needs counted after it,
             before the first that counts: the most the counts measured for
             this camera (its shipped timing record) show for the source, over
-            its directions and the microscopes it was measured on, a move
-            taking the most over every move; else the shipped count. With a ``steady`` rule it
-            is the ceiling: the count that meets a change whose frames
+            its directions and the microscopes it was measured on, a Z or
+            turret move taking the most over both; else the shipped count,
+            as an X or Y move always is. With a ``steady`` rule it is the
+            ceiling: the count that meets a change whose frames
             never held still.
         provenance: The run that measured the count, naming the microscope
             it was measured on; None for a shipped count.
@@ -246,7 +247,7 @@ class MetBy(enum.StrEnum):
     Attributes:
         COUNT: The frames its rule asks for (``FrameRule.skip``) were
             counted after it.
-        STEADY: The frames after it held still, before that count was
+        STEADY: The frames after it held still by the time that count was
             reached (``FrameRule.steady``).
         END: The change itself ended, so nothing is left to wait out.
     """

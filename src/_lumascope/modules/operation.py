@@ -150,7 +150,8 @@ class Operation[T](concurrent.futures.Future[T]):
 
     A REST client holds one as a job: ``GET /api/v1/jobs/{id}`` reads it,
     ``POST /api/v1/jobs/{id}/stop`` is its ``stop()``, and the job's
-    ``progress`` is its ``progress()`` (the REST guide's Jobs).
+    ``progress`` is its ``progress()``, or, for a member that takes
+    ``on_progress``, what it last reported there (the REST guide's Jobs).
 
     Attributes:
         files: A run's files, as their own operation: done once the run's
@@ -344,9 +345,10 @@ class Operation[T](concurrent.futures.Future[T]):
     def result(self, timeout: float | None = None) -> T:
         """What the operation ended with, waiting up to ``timeout`` for it; the Future's ``result``.
 
-        An operation that failed, was stopped or was replaced raises that
-        here: the ``Returns`` of the member that started it names what it
-        can raise.
+        An operation that ended in a raise raises it here: the entry of the
+        member that started it names what it can raise. A run that failed or
+        was stopped raises nothing: its ``RunOutcome`` says how it ended, as
+        a stopped recording's ``RecordingFinished`` does.
 
         Args:
             timeout: The longest wait for the operation to end, in seconds,
