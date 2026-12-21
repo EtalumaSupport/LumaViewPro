@@ -104,7 +104,10 @@ settings file back as it runs and when it closes, over an edit made meanwhile;
 run with `--simulate`, neither saves. A source
 folder neither has run in has no `current.json`, and serves from the template's
 `rest_api`; to make one, start LumaViewPro there once on the scope and close it
-([Getting started, A real scope](getting-started.md#5-a-real-scope)). The port is
+([Getting started, A real scope](getting-started.md#5-a-real-scope)). A
+simulated server on a copy of `data/` saves nothing and has no
+`current.json`: its `rest_api` is edited in the copy's `data/settings.json`
+([Getting started, A simulated scope](getting-started.md#3-a-simulated-scope)). The port is
 `rest_api.port`, 1024 to 65535, and the command takes no port of its own: to
 serve on another, change the setting. The lock that lets one of LumaViewPro and the
 server run at a time on a computer is a port too, `lvp_lock_port` (shipped
@@ -209,7 +212,9 @@ own member and route, refused and answered its own way
   (`'outside_live_folder'`); `"."` is the live folder itself. An answered path is
   `{"name": ..., "host_path": ...}`, `name` null for a path outside it;
   `host_path` is the path on the scope PC in its own form, for a program
-  running there.
+  running there to open. One folder can answer in two forms (a link and
+  its target: `/tmp` and `/private/tmp` on macOS), so a program compares or
+  matches answered paths by their `name`, never by `host_path`.
 - **Units are the API's**: an axis position crosses as
   `{"position_um": ..., "state": ...}`, a duration as a number of seconds, and
   a time as ISO 8601 with its offset.

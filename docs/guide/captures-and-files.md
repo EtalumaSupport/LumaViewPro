@@ -230,8 +230,11 @@ black level and binning, whether high conversion gain was on, and whether the fr
 records the timestamps and where they came from, whether the camera held the
 channel's settings, and the frame-validity judgments. An OME-TIFF keeps the
 exposure and position in its OME `Plane` and the rest in a `MapAnnotation`
-(namespace `etaluma.com/lvp`). A plain TIFF carries the same keys as JSON, its
-`Plane` block, in its second `ImageDescription`. Every file also
+(namespace `etaluma.com/lvp`). A TIFF that is not OME keeps the same facts
+under their `Plane` names (`ExposureTime`, `PositionZ`): an 8-bit or color
+TIFF as JSON in its second `ImageDescription`, a full-depth mono TIFF (an
+ImageJ TIFF) in its `ImageJ=` description, where the blocks' own names are
+lowercased (`plane`). Every file also
 carries the record as a person reads it, its view: plain `key = value` pairs (a plain
 TIFF's first `ImageDescription`, an ImageJ TIFF's `Info`), which an image
 viewer lists with the file's metadata (in Fiji, the Bio-Formats importer's
