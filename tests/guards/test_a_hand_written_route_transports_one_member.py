@@ -9,7 +9,8 @@ hand-written route can do what a built one cannot: reach past the API and
 decide a capability in ``rest/``, where a Python, SDK or GUI caller never
 meets it. So:
 
-1. **Named.** Every hand-written route is in ``_TRANSPORTS`` with the one
+1. **Named.** Every hand-written route is in ``TRANSPORTS``
+   (``tests/hand_written_routes.py``) with the one
    capability it carries -- a marked member, or the subscribe and
    unsubscribe pair the live view holds open -- or as the server's own
    (its versions, its events, its handles, its jobs, its reference page,
@@ -47,43 +48,12 @@ import pytest
 from _lumascope.lib import real_numbers
 from _lumascope.modules import api_surface, image_utils, wall_time, wire_encoding
 from _lumascope.modules.api_surface import mark_of
-from _lumascope.modules.lumascope_api.imaging import ImagingAPI
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest import app as rest_app
 from _lumascope.rest import live as rest_live
 from tests import ratchets as _ratchets
+from tests.hand_written_routes import SERVER, TRANSPORTS
 from tests.settings_fixtures import complete_settings
-
-# A route that holds the server's own records, transporting no member.
-_SERVER = 'the server'
-_FRAME_SUBSCRIPTION = (
-    (ImagingAPI, 'add_frame_listener', rest_live.LiveView),
-    (ImagingAPI, 'remove_frame_listener', rest_live.LiveView),
-)
-
-# Each hand-written route's endpoint, by its qualified name, and what it
-# carries: (class, member, where the route's code reaches it -- None for
-# the endpoint itself), or the server's own.
-_TRANSPORTS = {
-    'build_app.<locals>.versions': _SERVER,
-    '_add_reference_page.<locals>.reference': _SERVER,
-    '_add_reference_page.<locals>.to_the_reference': _SERVER,
-    '_served_file.<locals>.file': _SERVER,
-    '_add_file_route.<locals>.download': ((ScopeSession, 'live_folder_path', None),),
-    '_add_upload_route.<locals>.upload': ((ScopeSession, 'put_live_folder_file', None),),
-    '_add_still_route.<locals>.still': ((ScopeSession, 'capture_still', None),),
-    '_add_preview_route.<locals>.preview': ((ScopeSession, 'live_folder_preview', None),),
-    '_add_live_routes.<locals>.watch': _FRAME_SUBSCRIPTION,
-    '_add_live_routes.<locals>.snapshot': _FRAME_SUBSCRIPTION,
-    '_add_event_route.<locals>.events': _SERVER,
-    '_add_event_route.<locals>.held': _SERVER,
-    '_add_handle_routes.<locals>.held': _SERVER,
-    '_add_handle_routes.<locals>.forget': _SERVER,
-    '_add_job_routes.<locals>.listing': _SERVER,
-    '_add_job_routes.<locals>.read': _SERVER,
-    '_add_job_routes.<locals>.stop': _SERVER,
-    '_add_job_routes.<locals>.delete': _SERVER,
-}
 
 # The built routes' endpoints are defined in ``_add``, one per member.
 _BUILT = '_add.<locals>.'
@@ -134,18 +104,18 @@ def _attributes_named(code_of: object) -> set[str]:
 
 
 def test_every_hand_written_route_is_named_with_what_it_transports(hand_written):
-    unnamed = sorted(set(hand_written) - set(_TRANSPORTS))
-    stale = sorted(set(_TRANSPORTS) - set(hand_written))
+    unnamed = sorted(set(hand_written) - set(TRANSPORTS))
+    stale = sorted(set(TRANSPORTS) - set(hand_written))
     assert unnamed == [], (
         'a hand-written route is not named with the member it transports, or as the '
-        "server's own; name it in _TRANSPORTS:\n  "
+        "server's own; name it in TRANSPORTS:\n  "
         + '\n  '.join(f'{n}: {hand_written[n][1]}' for n in unnamed)
     )
-    assert stale == [], 'a _TRANSPORTS row names no hand-written route:\n  ' + '\n  '.join(stale)
+    assert stale == [], 'a TRANSPORTS row names no hand-written route:\n  ' + '\n  '.join(stale)
 
     wrong = []
-    for name, carried in sorted(_TRANSPORTS.items()):
-        if carried == _SERVER:
+    for name, carried in sorted(TRANSPORTS.items()):
+        if carried == SERVER:
             continue
         for cls, member, where in carried:
             if mark_of(vars(cls).get(member)) is None:

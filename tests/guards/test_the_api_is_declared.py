@@ -130,6 +130,7 @@ from tests.api_reference import (
     render,
 )
 from tests.ast_seams import REPO_ROOT, RetiredNames, Words, tracked_files
+from tests.hand_written_routes import called_by_a_route
 from tests.marked_set import (
     Marked,
     declared_classes,
@@ -426,6 +427,19 @@ def test_a_route_that_answers_other_than_its_member_says_so(rendered: str) -> No
                     wrong.append(f'{key}: a PUT that does not say it answers {route.sets.name}')
     assert jobs and puts, 'no job route with outcomes, or no PUT setter: the walk found nothing'
     assert not wrong, '\n'.join(wrong)
+
+
+def test_a_member_a_hand_written_route_calls_lists_its_outcomes_by_status(rendered: str) -> None:
+    """Its entry names the route and gives each outcome the status that route answers, as a generated route's member does."""
+    carried = called_by_a_route()
+    assert (ScopeSession, 'capture_still') in carried
+    lacking = []
+    for cls, member in sorted(carried, key=lambda of: of[1]):
+        entry = rendered.split(f'### `{cls.__name__}.{member}`\n', 1)[1].split('\n<a id=', 1)[0]
+        for said in ('**Outcomes by REST status**', 'On the wire it is'):
+            if said not in ' '.join(entry.split()):
+                lacking.append(f'{cls.__name__}.{member}: {said}')
+    assert not lacking, lacking
 
 
 def test_every_type_alias_the_reference_names_says_what_it_stands_for(rendered: str) -> None:

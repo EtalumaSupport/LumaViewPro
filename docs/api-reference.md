@@ -8,7 +8,7 @@ Every name with a section of its own is imported from `lumascope`, as its headin
 
 Every entry has an anchor: `<a id="ScopeSession">` for a class, a function or an outcome, `<a id="ScopeSession.create">` for a member or a field. Read the one entry a task needs by its anchor, not the whole file; a class's section opens with a table of its members.
 
-A member's **Raises** is its contract: each outcome class it raises, with the reasons it quotes; a member that raises nothing says so beside its marks, *of its own* when its doors' outcomes are listed. A routed member's *in-process arguments*, beside its marks, are parameters its route does not take: a REST client that sends one is refused [`invalid_request`](#reason-invalid_request). Over REST a run's events are [the event stream](guide/rest.md#the-event-stream), and a call's progress is its job's `progress` ([Jobs](guide/rest.md#jobs)). **Outcomes** lists those with the outcomes of the doors the member enters (a hardware lane, a guarded write, a post-processing build's admission), refusals and faults alike; for a member on the wire they are **Outcomes by REST status**, under the HTTP status each answers, which leaves out what no route can meet (a `BlockingCallRefusedError`: a REST call runs its member on a thread of its own). A request can also be refused by the server before its member runs: [`invalid_request`](#reason-invalid_request) (422), arguments that do not fit the member, a NaN or an infinity among them, and the other reasons [Every reason](#every-reason) says the server answers; no route lists those. Every outcome a caller can catch by its class, with each reason's cause and status, is under [Outcomes](#outcomes), and every reason, caught or only reported, under [Every reason](#every-reason).
+A member's **Raises** is its contract: each outcome class it raises, with the reasons it quotes; a member that raises nothing says so beside its marks, *of its own* when its doors' outcomes are listed. A routed member's *in-process arguments*, beside its marks, are parameters its route does not take: a REST client that sends one is refused [`invalid_request`](#reason-invalid_request). Over REST a run's events are [the event stream](guide/rest.md#the-event-stream), and a call's progress is its job's `progress` ([Jobs](guide/rest.md#jobs)). **Outcomes** lists those with the outcomes of the doors the member enters (a hardware lane, a guarded write, a post-processing build's admission), refusals and faults alike; for a member on the wire, or an in-process one whose entry names the route that carries it, they are **Outcomes by REST status**, under the HTTP status each answers, which leaves out what no route can meet (a `BlockingCallRefusedError`: a REST call runs its member on a thread of its own). A request can also be refused by the server before its member runs: [`invalid_request`](#reason-invalid_request) (422), arguments that do not fit the member, a NaN or an infinity among them, and the other reasons [Every reason](#every-reason) says the server answers; no route lists those. Every outcome a caller can catch by its class, with each reason's cause and status, is under [Outcomes](#outcomes), and every reason, caught or only reported, under [Every reason](#every-reason).
 
 A member's doors are named beside its marks (`enters:`):
 
@@ -1098,18 +1098,12 @@ CapturedStill: The image and the instrument's record of its frame.
 - `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer whether it is grabbing, asked before the capture; nothing was captured.
 - `FrameDepthError`: `'frame_depth_exceeded'`, the frame holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it.
 
-**Outcomes**
+**Outcomes by REST status**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`camera_not_streaming`](#reason-camera_not_streaming), [`channel_not_shown`](#reason-channel_not_shown), [`other_led_lit`](#reason-other_led_lit), [`scope_held`](#reason-scope_held), [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`out_of_range`](#reason-out_of_range), [`not_offered`](#reason-not_offered), [`not_a_number`](#reason-not_a_number)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
-- [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved)
-- [`CaptureFailedError`](#CaptureFailedError): [`no_frame`](#reason-no_frame), [`deadline_expired`](#reason-deadline_expired), [`no_fresh_frame`](#reason-no_fresh_frame), [`chunk_rejected`](#reason-chunk_rejected), [`record_read_failed`](#reason-record_read_failed)
-- [`CameraSettingFailedError`](#CameraSettingFailedError): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed)
-- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
-- [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`camera_not_streaming`](#reason-camera_not_streaming), [`channel_not_shown`](#reason-channel_not_shown), [`other_led_lit`](#reason-other_led_lit), [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`out_of_range`](#reason-out_of_range), [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved); [`CaptureFailedError`](#CaptureFailedError): [`no_frame`](#reason-no_frame), [`deadline_expired`](#reason-deadline_expired), [`no_fresh_frame`](#reason-no_fresh_frame), [`chunk_rejected`](#reason-chunk_rejected), [`record_read_failed`](#reason-record_read_failed); [`CameraSettingFailedError`](#CameraSettingFailedError): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="ScopeSession.channel_auto_gain_lock"></a>
 ### `ScopeSession.channel_auto_gain_lock`
@@ -2182,7 +2176,8 @@ A REST bridge passes every path a caller gives through this, so the
 caller reaches the live folder and nothing beside it. A Python or GUI
 caller passes any path straight to the member it calls. The live
 folder is not created here: one that is missing is an unplugged drive
-or a stale setting.
+or a stale setting. On the wire it is `GET /api/v1/files/<name>`,
+answered the file's bytes.
 
 **Args**
 
@@ -2192,9 +2187,10 @@ or a stale setting.
 
 - `PathRefusedError`: `'outside_live_folder'`, `name` is empty, absolute, carries a drive (`C:x`, `C:\x`) or a network share, is no file system's name (a NUL byte), or resolves outside the live folder through `..` or a link; `'inside_installation'`, the live folder is LumaViewPro's installation folder or holds it, and `name` leads into it, whose files no caller over REST reaches; `'capture_location_unusable'`, the live folder is missing or is not a folder.
 
-**Outcomes**
+**Outcomes by REST status**
 
-- [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder), [`inside_installation`](#reason-inside_installation)
+- 409: [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable)
+- 422: [`PathRefusedError`](#PathRefusedError): [`outside_live_folder`](#reason-outside_live_folder), [`inside_installation`](#reason-inside_installation)
 
 <a id="ScopeSession.live_folder_preview"></a>
 ### `ScopeSession.live_folder_preview`
@@ -2227,12 +2223,11 @@ it is `GET /api/v1/previews/<name>`, as a JPEG.
 - `InputFramesUnusableError`: `'image_unreadable'`, the file will not decode as an image, or states a depth or white no frame has.
 - `FrameDepthError`: `'frame_depth_exceeded'`, a pixel value above the depth the file states.
 
-**Outcomes**
+**Outcomes by REST status**
 
-- [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder), [`inside_installation`](#reason-inside_installation), [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file)
-- [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range)
-- [`InputFramesUnusableError`](#InputFramesUnusableError): [`image_unreadable`](#reason-image_unreadable)
-- [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
+- 409: [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`PathRefusedError`](#PathRefusedError): [`outside_live_folder`](#reason-outside_live_folder), [`inside_installation`](#reason-inside_installation), [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file); [`InputFramesUnusableError`](#InputFramesUnusableError): [`image_unreadable`](#reason-image_unreadable)
+- 500: [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 
 <a id="ScopeSession.live_work"></a>
 ### `ScopeSession.live_work`
@@ -2904,12 +2899,12 @@ The file written.
 - `PathRefusedError`: `'outside_live_folder'` and `'capture_location_unusable'`, as `live_folder_path` raises them; `'no_room_to_write'`, the drive has too little room for the file and the last of the disk a run's writes keep, judged as a run's write is; `'file_exists'`, a file is already at the name; `'not_a_folder'`, a file is where one of its folders would be.
 - `LiveFolderFileNotWrittenError`: `'live_folder_file_not_written'`, the disk refused the write; nothing is left at the name.
 
-**Outcomes**
+**Outcomes by REST status**
 
-- [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`no_room_to_write`](#reason-no_room_to_write), [`outside_live_folder`](#reason-outside_live_folder), [`file_exists`](#reason-file_exists), [`not_a_folder`](#reason-not_a_folder)
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError): [`live_folder_file_not_written`](#reason-live_folder_file_not_written)
-- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+- 409: [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`no_room_to_write`](#reason-no_room_to_write); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`PathRefusedError`](#PathRefusedError): [`outside_live_folder`](#reason-outside_live_folder), [`file_exists`](#reason-file_exists), [`not_a_folder`](#reason-not_a_folder)
+- 500: [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError): [`live_folder_file_not_written`](#reason-live_folder_file_not_written)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.remove_objective_question_listener"></a>
 ### `ScopeSession.remove_objective_question_listener`

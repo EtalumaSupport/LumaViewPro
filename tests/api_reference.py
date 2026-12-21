@@ -77,6 +77,7 @@ from _lumascope.rest.events import _OFF_THE_STREAM, STREAM_EVENTS, _event_name
 from _lumascope.rest.routes import Route, routes
 from _lumascope.rest.served import TAKES as SERVED_TAKES
 from tests.ast_seams import REPO_ROOT
+from tests.hand_written_routes import called_by_a_route
 from tests.marked_set import Marked
 from tests.settings_fixtures import shipped_template
 
@@ -113,7 +114,7 @@ Every name with a section of its own is imported from `lumascope`, as its headin
 
 Every entry has an anchor: `<a id="ScopeSession">` for a class, a function or an outcome, `<a id="ScopeSession.create">` for a member or a field. Read the one entry a task needs by its anchor, not the whole file; a class's section opens with a table of its members.
 
-A member's **Raises** is its contract: each outcome class it raises, with the reasons it quotes; a member that raises nothing says so beside its marks, *of its own* when its doors' outcomes are listed. A routed member's *in-process arguments*, beside its marks, are parameters its route does not take: a REST client that sends one is refused [`invalid_request`](#reason-invalid_request). Over REST a run's events are [the event stream](guide/rest.md#the-event-stream), and a call's progress is its job's `progress` ([Jobs](guide/rest.md#jobs)). **Outcomes** lists those with the outcomes of the doors the member enters (a hardware lane, a guarded write, a post-processing build's admission), refusals and faults alike; for a member on the wire they are **Outcomes by REST status**, under the HTTP status each answers, which leaves out what no route can meet (a `BlockingCallRefusedError`: a REST call runs its member on a thread of its own). A request can also be refused by the server before its member runs: [`invalid_request`](#reason-invalid_request) (422), arguments that do not fit the member, a NaN or an infinity among them, and the other reasons [Every reason](#every-reason) says the server answers; no route lists those. Every outcome a caller can catch by its class, with each reason's cause and status, is under [Outcomes](#outcomes), and every reason, caught or only reported, under [Every reason](#every-reason).
+A member's **Raises** is its contract: each outcome class it raises, with the reasons it quotes; a member that raises nothing says so beside its marks, *of its own* when its doors' outcomes are listed. A routed member's *in-process arguments*, beside its marks, are parameters its route does not take: a REST client that sends one is refused [`invalid_request`](#reason-invalid_request). Over REST a run's events are [the event stream](guide/rest.md#the-event-stream), and a call's progress is its job's `progress` ([Jobs](guide/rest.md#jobs)). **Outcomes** lists those with the outcomes of the doors the member enters (a hardware lane, a guarded write, a post-processing build's admission), refusals and faults alike; for a member on the wire, or an in-process one whose entry names the route that carries it, they are **Outcomes by REST status**, under the HTTP status each answers, which leaves out what no route can meet (a `BlockingCallRefusedError`: a REST call runs its member on a thread of its own). A request can also be refused by the server before its member runs: [`invalid_request`](#reason-invalid_request) (422), arguments that do not fit the member, a NaN or an infinity among them, and the other reasons [Every reason](#every-reason) says the server answers; no route lists those. Every outcome a caller can catch by its class, with each reason's cause and status, is under [Outcomes](#outcomes), and every reason, caught or only reported, under [Every reason](#every-reason).
 
 A member's doors are named beside its marks (`enters:`):
 
@@ -609,7 +610,7 @@ def _said(name: str, reasons: list[str]) -> str:
 def _outcomes(doc: str, item: Marked, index: _Index) -> str:
     """The outcomes a member's ``Raises:`` and its doors declare: by the REST status each answers, for a member on the wire."""
     found = index.routes.get((item.owner, item.member), [])
-    on_the_wire = bool(found)
+    on_the_wire = bool(found) or (item.owner, item.member) in called_by_a_route()
     declared = problems.declared(
         doc, index.outcomes, admitted_by_of(item.value), on_the_wire=on_the_wire
     )

@@ -6846,7 +6846,8 @@ class ScopeSession:
         caller reaches the live folder and nothing beside it. A Python or GUI
         caller passes any path straight to the member it calls. The live
         folder is not created here: one that is missing is an unplugged drive
-        or a stale setting.
+        or a stale setting. On the wire it is ``GET /api/v1/files/<name>``,
+        answered the file's bytes.
 
         Args:
             name: A path relative to the live folder, such as
