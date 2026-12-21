@@ -576,7 +576,7 @@ class CameraSettingLimits:
     Read from the camera when it connects and again after each change of its
     readout, since these move with it: the exposure floor rises from Mono8
     to Mono12 on the Baslers and falls at binning 2 on the IDS. A limit the
-    camera does not declare is None, and that end is not checked.
+    camera does not declare is None, and that end is not held.
 
     Attributes:
         min_gain_db: The least gain the camera takes, in dB.
@@ -3083,7 +3083,8 @@ class CameraAPI:
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
-                camera, with none connected.
+                camera, with none connected; ``'scope_disconnected'`` after
+                the scope's shutdown.
             CameraSettingUnsupportedError: ``'binning_unsupported'``, this
                 camera does not offer ``binning``, as ``set_binning`` refuses
                 it.
@@ -3097,7 +3098,8 @@ class CameraAPI:
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
-                camera and ``member``, with none connected.
+                camera and ``member``, with none connected;
+                ``'scope_disconnected'`` after the scope's shutdown.
             CameraSettingUnsupportedError: ``size`` is not one of
                 ``capabilities.camera_binning_sizes``.
         """

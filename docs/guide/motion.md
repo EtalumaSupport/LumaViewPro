@@ -230,8 +230,9 @@ or `TurretStatus('unknown', None)` while it is not known; None means the scope
 has no turret. A turret move is three moves: Z lowered, the turret turned, and
 Z put back (`restore_z=False` leaves Z down, for a caller that sets Z next).
 A recording refuses it. `start_move_turret(slot)` starts the same change and
-returns its `Operation` at once. Its `stop()` is `stop_motion()` while the
-change runs. The objective is the slot's assignment
+returns its `Operation` at once. Its `stop()` sends the board a STOP while
+the change runs, which halts every axis, as a move's does ([Started
+moves](#started-moves)); it is not a press of Stop. The objective is the slot's assignment
 ([Bringing a session up](concepts.md#bringing-a-session-up), `session.objective_id`).
 `session.select_objective(objective_id)` turns the turret to the slot that
 has it. `session.start_select_objective` starts that change without

@@ -1546,8 +1546,8 @@ class IlluminationAPI:
 
         Raises:
             HardwareCommandRefusedError: ``'scope_held'``,
-                another activity holds the scope or the LEDs, raised at the
-                first channel it would change; or a manual recording runs
+                another activity holds the scope or the LEDs, raised before
+                anything is written; or a manual recording runs
                 and the readings light an LED not lit above 0 mA, raised
                 before any change.
                 ``'not_connected'``, no LED controller is connected, or

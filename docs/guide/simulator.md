@@ -184,7 +184,8 @@ Its fields, each with its reference entry:
 - `focal_spread_um` puts the sample's focus up to that far from where the
   startup motion leaves Z, so every session needs a real autofocus. Without
   it the simulator's startup motion ends with Z at the sample's plane, so a
-  frame is in focus with no autofocus; a real scope's leaves Z at the bottom.
+  frame is in focus with no autofocus; a real scope's leaves Z where its
+  board's home ends it (on the LS850, 4000 µm), not at the sample's focus.
 - `file_stall` stalls the save drive.
 - `refused_camera_writes` has the camera refuse a setting's writes from
   bring-up on, so bring-up meets them.

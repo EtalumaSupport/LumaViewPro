@@ -251,9 +251,9 @@ class ChannelSliders:
     Each maximum is the connected part's cap narrowed to the channel's manual
     ceiling, so a slider stops at a useful range while a typed value still
     reaches past it, up to what the camera or the LED board can be asked
-    for. A value above that limit is refused by its writer
-    (``CameraAPI.set_exposure_ms``, the illumination and settings writers),
-    never by this record.
+    for. A value above that limit is set at the limit by its writer
+    (``CameraAPI.set_exposure_ms``, the illumination and settings writers)
+    and told, ``'value_clamped'``; this record refuses nothing.
 
     Attributes:
         exposure_ms: The exposure slider, in milliseconds. Its minimum is

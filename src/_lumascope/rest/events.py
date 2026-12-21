@@ -18,7 +18,8 @@ the fields only, without a live object, with ``run`` on a run event.
 The first event is ``status``, the ``Status`` record, with the current
 ``id:``; ``id:`` is a sequence number. A client that reconnects with
 ``Last-Event-ID`` is sent what it missed from a bounded buffer, or, once the
-buffer has moved past it, ``reset`` and then ``status``. A comment is sent
+buffer has moved past it, ``reset`` and then ``status``; so is a connected
+reader the buffer moves past while it reads slowly. A comment is sent
 every ``KEEPALIVE_S`` so a quiet stream is not taken for a dead one. When
 the server closes, the last event is ``closing`` and the stream ends.
 """
@@ -432,7 +433,7 @@ STREAM_EVENTS: typing.Final[dict[str, str]] = {
         "A job, as `GET /api/v1/jobs/<id>` read it as it ended: a run's `files` as it "
         'stood then, which can still read `running`.'
     ),
-    'reset': "The buffer has moved past a reconnecting reader's `Last-Event-ID`; `status` follows.",
+    'reset': "The buffer has moved past this reader (a reconnect's `Last-Event-ID`, a poll's `after`, or a connected reader that fell behind): events were missed; `status` follows.",
     'closing': 'The server is closing; the read ends.',
 }
 

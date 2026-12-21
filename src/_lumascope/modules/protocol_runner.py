@@ -369,8 +369,9 @@ class ProtocolRunner:
                 half-range either side, so a second surface the sweep
                 merged with the first is searched too. No move it chooses
                 goes above the safe maximum; a final pass scoring highest
-                there fails (``'best_at_safe_max'``), and the stage goes
-                back to where the run found it. False
+                there ends the run ``failed``, ``'autofocus_failed'``, its
+                message saying the best focus lay at the safe maximum, and
+                the stage goes back to where the run found it. False
                 autofocuses about the Z the stage stands at.
             save_characterization_data: Whether to write the per-position
                 focus scores this sweep measured; None follows the session's

@@ -132,24 +132,26 @@ A MATLAB example runs against the same simulated server as a REST example, in
 MATLAB R2016b or later; it uses MATLAB's own `matlab.net.http`, and
 [matlab.md](../guide/matlab.md) says why. GNU Octave does not run it.
 
-1. Start the simulated server on a copy of `data/`, as step 1 of [Running a
-   REST example](#running-a-rest-example) says. An installed LumaViewPro has
-   no such command, so the simulated server needs the source; an installed
-   one serves its scope from its window ([Getting
-   started](../guide/getting-started.md#5-a-real-scope)), and its
-   examples are in its install folder's `docs\api_examples`, to be copied to
-   a folder of your own before running, since they save files beside
-   themselves.
-2. In MATLAB, make the LumaViewPro folder the current folder: choose it in
-   the Current Folder bar, or `cd` to its full path (`pwd` in a terminal in
-   that folder prints it). Run the example by its path from there:
+1. Have a server running. From source, start the simulated server on a copy
+   of `data/`, as step 1 of [Running a REST example](#running-a-rest-example)
+   says. An installed LumaViewPro has no simulated server: it serves its
+   scope from its window, once REST is turned on ([Getting
+   started](../guide/getting-started.md#5-a-real-scope)), and on a scope run
+   `first_still.m` alone (the others write the settings they use into
+   yours).
+2. Make the examples' folder MATLAB's current folder: choose it in the
+   Current Folder bar, or `cd` to its full path. From source it is the
+   LumaViewPro folder's `docs/api_examples`. Installed, copy the install
+   folder's `docs\api_examples` to a folder of your own first, since an
+   example saves files beside itself, and use that copy. Run the example
+   there:
 
    ```
-   run('docs/api_examples/first_still.m')
+   run('first_still.m')
    ```
 
-   `run` runs it in its own folder, where it finds `lvp.m`; `first_still.m`
-   and `scan.m` save the image they download there, beside themselves.
+   It finds `lvp.m` beside it; `first_still.m` and `scan.m` save the image
+   they download there.
 3. Compare what it prints with the printout at the top of its file. A file's
    number, a run's folder and a pixel value vary; the lines do not.
 

@@ -2674,8 +2674,8 @@ class Lumascope:
     def simulation(self) -> 'SimulationAPI':
         """The faults a simulated scope presents, switched on by name.
 
-        On the wire as in-process, but for two members that take or hand
-        out an in-process object. Every member refuses on a real scope.
+        Every published member is on the wire as it is in-process. Every
+        member refuses on a real scope.
 
         Raises:
             Nothing.

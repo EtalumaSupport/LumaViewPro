@@ -187,12 +187,14 @@ A REST client first checks the server answers: in another terminal,
 | `curl` (a shell) | [Running a REST example](../api_examples/README.md#running-a-rest-example) |
 | MATLAB | [Running a MATLAB example](../api_examples/README.md#running-a-matlab-example) |
 
-In MATLAB, make the LumaViewPro folder the current folder (its Current
-Folder bar, or `cd` to its full path), then run an example by its
-path from there:
+In MATLAB, make the examples' folder the current folder (its Current Folder
+bar, or `cd` to its full path) and run an example there: from source, the
+LumaViewPro folder's `docs/api_examples`; installed, the folder of your own
+you copied the install folder's `docs\api_examples` into ([Running a MATLAB
+example](../api_examples/README.md#running-a-matlab-example)):
 
 ```text
-run('docs/api_examples/first_still.m')
+run('first_still.m')
 ```
 
 A new server refuses a saved still or a run until it is told which
@@ -267,7 +269,8 @@ Of the examples, run `first_still` alone on a real scope (`.sh` or `.m` over
 REST, `.py` as above): the others' `.sh` and `.m` forms write the settings
 they use, and on a scope they would write them into your own. On a scope with an XY stage it
 moves to well B2 first; on one with focus alone (an LS820) it takes its still
-where the sample is. On a real scope the startup motion leaves the stage at
-its lowest focus, not at the sample's, so the first still is out of focus
+where the sample is. On a real scope the startup motion leaves Z where the
+board's home ends it (on the LS850, 4000 µm), not at the sample's focus, so
+the first still is out of focus
 until Z is moved to the sample (a stored focus, or an autofocus:
 [Motion](motion.md), [Runs](runs.md)).
