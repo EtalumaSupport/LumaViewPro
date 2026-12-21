@@ -1077,12 +1077,20 @@ def _setting_takes(path: str) -> str:
     return '--'
 
 
+def setting_member_mark(path: str) -> str | None:
+    """The mark of the member that writes *path*: ``API`` or ``IN_PROCESS`` when the reference has its entry, which says what the setting means; None when no member writes it or the one that does is unpublished."""
+    member = settings_paths.member_for(path)
+    if member is None:
+        return None
+    owner = {'ScopeSession': ScopeSession, 'CameraAPI': CameraAPI}[member.owner]
+    return mark_of(getattr(owner, member.name))
+
+
 def _written_by(path: str) -> str:
     member = settings_paths.member_for(path)
     if member is not None:
         # As set_setting refuses it: a member no wire carries is the host's.
-        owner = {'ScopeSession': ScopeSession, 'CameraAPI': CameraAPI}[member.owner]
-        mark = mark_of(getattr(owner, member.name))
+        mark = setting_member_mark(path)
         key = f'{member.owner}.{member.name}'
         if mark == API:
             return f'[`{key}`](#{key})'

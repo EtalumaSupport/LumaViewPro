@@ -95,7 +95,8 @@ class SavedStill:
             overlay copy carries its frame's.
         statistics: The frame's values as captured, in counts at
             ``significant_bits``; a ``SCALED`` file's values are these times
-            2 ** (16 - ``significant_bits``).
+            2 ** (16 - ``significant_bits``); an 8-bit frame, a Classic's in
+            any mode, is saved as it is.
     """
 
     file: pathlib.Path

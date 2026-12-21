@@ -10932,7 +10932,7 @@ The gain and exposure the attached camera takes now (`CameraAPI.setting_limits`)
 Read from the camera when it connects and again after each change of its
 readout, since these move with it: the exposure floor rises from Mono8
 to Mono12 on the Baslers and falls at binning 2 on the IDS. A limit the
-camera does not declare is None, and that end is not checked.
+camera does not declare is None, and that end is not held.
 
 **Fields**
 
@@ -11285,9 +11285,9 @@ The spans of one channel's manual sliders: display hints, never a bound.
 Each maximum is the connected part's cap narrowed to the channel's manual
 ceiling, so a slider stops at a useful range while a typed value still
 reaches past it, up to what the camera or the LED board can be asked
-for. A value above that limit is refused by its writer
-(`CameraAPI.set_exposure_ms`, the illumination and settings writers),
-never by this record.
+for. A value above that limit is set at the limit by its writer
+(`CameraAPI.set_exposure_ms`, the illumination and settings writers)
+and told, `'value_clamped'`; this record refuses nothing.
 
 **Fields**
 
@@ -13483,7 +13483,7 @@ place a JPG's channel, position and frame are stated.
 - <a id="SavedStill.output_format"></a>`output_format`: `OutputFormat` -- The format it was saved in; never the hyperstack, which a single capture has no meaning for.
 - <a id="SavedStill.record"></a>`record`: `FrameRecord` -- The instrument's account of the frame (`FrameRecord`); an overlay copy carries its frame's.
 - <a id="SavedStill.significant_bits"></a>`significant_bits`: `int` -- The frame's depth as captured (12 for a 12-bit frame), or 8 for an overlay copy, the frame's 8-bit rendering. It is not the file's depth: a `SCALED` file stores the frame left-justified in 16 bits and its own record states 16; read the file's record to scale the file's values.
-- <a id="SavedStill.statistics"></a>`statistics`: `ImageStatistics` -- The frame's values as captured, in counts at `significant_bits`; a `SCALED` file's values are these times 2 ** (16 - `significant_bits`).
+- <a id="SavedStill.statistics"></a>`statistics`: `ImageStatistics` -- The frame's values as captured, in counts at `significant_bits`; a `SCALED` file's values are these times 2 ** (16 - `significant_bits`); an 8-bit frame, a Classic's in any mode, is saved as it is.
 - <a id="SavedStill.well_label"></a>`well_label`: `str | None` -- The well at that position; None off the plate's wells, on a plate with none, or at an unknown position.
 - <a id="SavedStill.x_mm"></a>`x_mm`: `float | None` -- The X on the plate where it was taken, in mm; None when the axis had no reference.
 - <a id="SavedStill.y_mm"></a>`y_mm`: `float | None` -- The Y on the plate, likewise.
@@ -13773,12 +13773,10 @@ argument of another type is refused in.
 A record ([`to_dict()`](#to_dict)).  
 Held in: [`SimulatedScope.file_stall`](#SimulatedScope.file_stall).
 
-When a simulated camera's stream stalls, and for how long.
+A stall of one part of a simulated scope: when it begins and how long it lasts.
 
-A stall is a stretch in which the camera stays connected and grabbing
-and no frame arrives -- what a real camera's link or grab loop can fall
-into without the device being removed. Built where it is asked for (a
-launch argument, a test), so a stall that cannot happen is refused there.
+Built where it is asked for (a launch argument, a test), so a stall that
+cannot happen is refused there.
 
 **Raises**
 
@@ -13963,11 +13961,12 @@ event carries it as read at a run-state edge. Each field is read from
 its owner, one after another rather than under one lock, so two fields
 can describe slightly different moments: an axis can read HOMING in
 `axis_positions` a moment before the home appears in `live_work`.
-Each field carries the name of the member it copies but
+Each field that copies a member carries its name, but
 `camera_streaming`: a fresh read of the camera
 (`ImagingAPI.read_streaming`), named for the camera in a session-wide
 record, where `streaming` alone would name a held read that does not
-exist.
+exist. `run_refused`, `slow_camera_stop` and `simulator_tier` are
+read here alone.
 
 **Fields**
 
@@ -15349,7 +15348,11 @@ a server answers from the declaration (REST: 409 for `STATE`, 422 for
 `REQUEST`, 503 for `RESTART`) and never from the exception's base: a
 `ValueError` can be refused for the scope's state, as a live folder on
 an unplugged drive is. A string enum, so the value crosses a wire as
-itself: a REST problem carries it as `cause`.
+itself: a REST problem carries it as `cause`. A refusal the REST
+server gives itself, before any member runs, is sent with a status of
+its own, not its cause's: `'overloaded'` is a 503 with
+`Retry-After` and cause `STATE`. Decide a retry by `cause` and
+`Retry-After`, never by the status alone.
 
 **Attributes**
 
@@ -15676,7 +15679,7 @@ The root of every exception the scope raises: catch it to catch them all.
 - <a id="LumascopeError.reason"></a>`reason`: `str` -- The machine-readable code a client branches on: one of the reasons its class lists under Outcomes, set where the outcome is raised, or the class's one reason.
 - <a id="LumascopeError.cause"></a>`cause`: `RefusalCause | None` -- Whether the same request could succeed later: its reason's cause in its class's list; None for a fault and a notice that is only reported.
 - <a id="LumascopeError.title"></a>`title`: `str` -- The heading a person reads: its class's one title, or its reason's.
-- <a id="LumascopeError.notice_level"></a>`notice_level`: `NoticeLevel` -- How much a notice matters (`NoticeLevel`): its class's one level, or its reason's where its reasons differ. Every notice's type declares it; no other kind states one.
+- <a id="LumascopeError.notice_level"></a>`notice_level`: `NoticeLevel` -- How much a notice matters (`NoticeLevel`): its class's one level, or its reason's where its reasons differ. A notice's alone: every notice's type declares it, and on any other kind reading it raises `AttributeError`; `outcome_of` answers None for those, and a REST problem `null`.
 - <a id="LumascopeError.remedy"></a>`remedy`: `RemedyLike | None` -- The `Remedy` that answers this outcome, when one exists; the reporter then shows it as an offer to take it. Set per instance: one reason of a type can have a remedy that its others do not. None for every outcome that has none, whatever its kind.
 
 <a id="AlreadyStartedError"></a>
@@ -18337,7 +18340,7 @@ The events the event stream sends of its own, which no member delivers.
 |---|---|
 | `closing` | The server is closing; the read ends. |
 | `job_ended` | A job, as `GET /api/v1/jobs/<id>` read it as it ended: a run's `files` as it stood then, which can still read `running`. |
-| `reset` | The buffer has moved past a reconnecting reader's `Last-Event-ID`; `status` follows. |
+| `reset` | The buffer has moved past this reader (a reconnect's `Last-Event-ID`, a poll's `after`, or a connected reader that fell behind): events were missed; `status` follows. |
 
 ## Saved-file facts
 
@@ -18355,7 +18358,7 @@ Then its key in the file's Plane block, the unit written beside it, whether a su
 | Key | Means | Kind | Plane key | Unit | Dropped by a sum | Fields | Formerly |
 |---|---|---|---|---|---|---|---|
 | `objective` | The objective the frame was taken through, as the objective catalog publishes it. | shared | `Objective` | -- | no | `id`, `description`, `manufacturer`, `short_name`, `magnification`, `focal_length_mm`, `numerical_aperture`, `depth_of_field_um`, `working_distance_mm`, `min_autofocus_step_um`, `max_autofocus_step_um`, `autofocus_half_range_um`, `jog_z_fine_um`, `jog_z_coarse_um`, `jog_xy_fine_um`, `jog_xy_coarse_um`, `focus_peak_fwhm_dense_um` | -- |
-| `plate_pos_mm` | The stage's position in plate coordinates when the frame was taken, in mm. | shared | -- | -- | no | `x`, `y` | -- |
+| `plate_pos_mm` | The stage's position in plate coordinates when the frame was taken, in mm: in the Plane block as `PositionX` and `PositionY`, each with its unit `mm`. | shared | -- | -- | no | `x`, `y` | -- |
 | `z_um` | The Z axis's position when the frame was taken. | shared | `PositionZ` | um | no | -- | `z_pos_um` through 4.0.0-beta48, in the view only |
 | `illumination_ma` | The current the named channel's LED was driven at for the grab; absent when it was off. | channel | `Illumination` | mA | no | -- | -- |
 | `illumination_by_channel_ma` | Every LED lit for the grab, its current by the channel it lights; a lit LED no channel names is left out. | channel | `IlluminationByChannel` | mA | no | keyed by channel name | -- |
@@ -18427,7 +18430,7 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.protocol.period_minutes"></a>`protocol.period_minutes` | `20` | number | 0 (one scan) or at least 1/60 (one second) | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | The time between a new protocol's scans, in minutes; a protocol loaded keeps its own. |
 | <a id="setting.protocol.duration_hours"></a>`protocol.duration_hours` | `48` | number | 0 (one scan) or more | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | How long a new protocol's run lasts, in hours; a protocol loaded keeps its own. |
 | <a id="setting.protocol.labware"></a>`protocol.labware` | `"96 well microplate"` | string | -- | [`ScopeSession.select_labware`](#ScopeSession.select_labware) | [`labware_id`](#ScopeSession.labware_id) | -- |
-| <a id="setting.protocol.filepath"></a>`protocol.filepath` | `"./data/new_default_protocol.tsv"` | string | -- | the application hosting the scope only | [`setting`](#ScopeSession.setting) | -- |
+| <a id="setting.protocol.filepath"></a>`protocol.filepath` | `"./data/new_default_protocol.tsv"` | string | -- | the application hosting the scope only | [`setting`](#ScopeSession.setting) | The protocol file the application opens at its next start: the one last opened, made new or saved there (`save_protocol`), stored absolute; `""` opens none. |
 | <a id="setting.binning.size"></a>`binning.size` | `"1x1"` | string | a square label 'NxN', N a whole number of at least 1 | [`CameraAPI.set_binning`](#CameraAPI.set_binning) | [`scope.camera.binning`](#CameraAPI.binning) | -- |
 | <a id="setting.camera.high_conversion_gain"></a>`camera.high_conversion_gain` | `false` | bool | -- | [`CameraAPI.set_high_conversion_gain`](#CameraAPI.set_high_conversion_gain) | [`scope.camera.high_conversion_gain`](#CameraAPI.high_conversion_gain) | -- |
 | <a id="setting.camera.line_noise_reduction"></a>`camera.line_noise_reduction` | `false` | bool | -- | [`CameraAPI.set_line_noise_reduction`](#CameraAPI.set_line_noise_reduction) | [`scope.camera.line_noise_reduction`](#CameraAPI.line_noise_reduction) | -- |
@@ -18451,7 +18454,7 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.quick_enhance.denoise_enabled"></a>`quick_enhance.denoise_enabled` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | Quick Enhance applies a 3-pixel median filter. |
 | <a id="setting.quick_enhance.sharpen_enabled"></a>`quick_enhance.sharpen_enabled` | `true` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | Quick Enhance sharpens the signal with an unsharp mask, leaving the background as it is. |
 | <a id="setting.video_recording_format"></a>`video_recording_format` | `"mp4"` | string | one of `mp4`, `frames`, `hyperstack` | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | How a recording, manual or a run's, is saved: `mp4` one video; `frames` a folder of frame files and their manifest; `hyperstack` the frames and an OME-TIFF hyperstack built from them. |
-| <a id="setting.motion.acceleration_max_pct"></a>`motion.acceleration_max_pct` | `100` | number | a whole number between 1 and 100 | the application hosting the scope only | [`setting`](#ScopeSession.setting) | -- |
+| <a id="setting.motion.acceleration_max_pct"></a>`motion.acceleration_max_pct` | `100` | number | a whole number between 1 and 100 | the application hosting the scope only | [`setting`](#ScopeSession.setting) | The motors' acceleration limit, in percent of the motor firmware's maximum, given to the motor board at bring-up. |
 | <a id="setting.motion.restore_after_home"></a>`motion.restore_after_home` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | A home puts the turret back on its slot and Z at its target, each when its position was known before the home; X and Y are never put back. Read when a home names no `restore`. |
 | <a id="setting.video.max_fps"></a>`video.max_fps` | `0` | number | between 0 and 200 | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | The highest rate a recording, manual or a run's, samples at, in frames per second; 0 keeps every frame the camera delivers. |
 | <a id="setting.video.max_duration_s"></a>`video.max_duration_s` | `300` | number | between 1 and 3600 | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | How long a manual recording runs before it stops, in seconds; a run's recording takes its step's own. |

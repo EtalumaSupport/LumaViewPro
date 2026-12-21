@@ -68,12 +68,10 @@ from _lumascope.lib.log_helpers import VERBOSE
 
 @dataclass(frozen=True)
 class SimulatedStall:
-    """When a simulated camera's stream stalls, and for how long.
+    """A stall of one part of a simulated scope: when it begins and how long it lasts.
 
-    A stall is a stretch in which the camera stays connected and grabbing
-    and no frame arrives -- what a real camera's link or grab loop can fall
-    into without the device being removed. Built where it is asked for (a
-    launch argument, a test), so a stall that cannot happen is refused there.
+    Built where it is asked for (a launch argument, a test), so a stall that
+    cannot happen is refused there.
 
     Attributes:
         after_s: Seconds from the moment it is applied until the stall begins.

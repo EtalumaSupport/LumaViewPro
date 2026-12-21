@@ -569,11 +569,12 @@ class Status:
     its owner, one after another rather than under one lock, so two fields
     can describe slightly different moments: an axis can read HOMING in
     ``axis_positions`` a moment before the home appears in ``live_work``.
-    Each field carries the name of the member it copies but
+    Each field that copies a member carries its name, but
     ``camera_streaming``: a fresh read of the camera
     (``ImagingAPI.read_streaming``), named for the camera in a session-wide
     record, where ``streaming`` alone would name a held read that does not
-    exist.
+    exist. ``run_refused``, ``slow_camera_stop`` and ``simulator_tier`` are
+    read here alone.
 
     Attributes:
         live_work: Everything the session is still doing

@@ -54,7 +54,11 @@ class RefusalCause(StrEnum):
     ``REQUEST``, 503 for ``RESTART``) and never from the exception's base: a
     ``ValueError`` can be refused for the scope's state, as a live folder on
     an unplugged drive is. A string enum, so the value crosses a wire as
-    itself: a REST problem carries it as ``cause``.
+    itself: a REST problem carries it as ``cause``. A refusal the REST
+    server gives itself, before any member runs, is sent with a status of
+    its own, not its cause's: ``'overloaded'`` is a 503 with
+    ``Retry-After`` and cause ``STATE``. Decide a retry by ``cause`` and
+    ``Retry-After``, never by the status alone.
 
     Attributes:
         STATE: The scope's state refused it -- a run is live, an axis is not
@@ -202,7 +206,9 @@ class LumascopeError(BaseException):
             it is a store several classes share.
         notice_level: How much a notice matters (``NoticeLevel``): its
             class's one level, or its reason's where its reasons differ.
-            Every notice's type declares it; no other kind states one.
+            A notice's alone: every notice's type declares it, and on any
+            other kind reading it raises ``AttributeError``; ``outcome_of``
+            answers None for those, and a REST problem ``null``.
         remedy: The ``Remedy`` that answers this outcome, when one exists;
             the reporter then shows it as an offer to take it. Set per
             instance: one reason of a type can have a remedy that its others

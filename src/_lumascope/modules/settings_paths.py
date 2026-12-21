@@ -280,6 +280,10 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
         'stacking is refused.'
     ),
     'zstack.position': "Where a step's Z sits in its z-stack: at the stack's top, center or bottom.",
+    'protocol.filepath': (
+        'The protocol file the application opens at its next start: the one last opened, made '
+        'new or saved there (`save_protocol`), stored absolute; `""` opens none.'
+    ),
     'protocol.period_minutes': (
         "The time between a new protocol's scans, in minutes; a protocol loaded keeps its own."
     ),
@@ -337,6 +341,10 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
         'A home puts the turret back on its slot and Z at its target, each when its position '
         'was known before the home; X and Y are never put back. Read when a home names no '
         '`restore`.'
+    ),
+    'motion.acceleration_max_pct': (
+        "The motors' acceleration limit, in percent of the motor firmware's maximum, given to "
+        'the motor board at bring-up.'
     ),
     'video.max_fps': (
         "The highest rate a recording, manual or a run's, samples at, in frames per second; 0 "

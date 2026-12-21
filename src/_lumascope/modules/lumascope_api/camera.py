@@ -571,7 +571,7 @@ class CameraSettingLimits:
     Read from the camera when it connects and again after each change of its
     readout, since these move with it: the exposure floor rises from Mono8
     to Mono12 on the Baslers and falls at binning 2 on the IDS. A limit the
-    camera does not declare is None, and that end is not checked.
+    camera does not declare is None, and that end is not held.
 
     Attributes:
         min_gain_db: The least gain the camera takes, in dB.

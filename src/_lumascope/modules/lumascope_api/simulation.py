@@ -361,8 +361,10 @@ class SimulatedScope:
     # them; not on the FX2. Empty fails none.
     refused_camera_reads: tuple[SimulatedCameraReadRefusal, ...] = ()
     # A stall for the simulated camera's stream, so the scope shows a
-    # stream that stops delivering; the simulated camera's alone. None
-    # stalls nothing.
+    # stream that stops delivering: the camera stays connected and
+    # grabbing and no frame arrives, what a real camera's link or grab loop
+    # can fall into without the device being removed. The simulated
+    # camera's alone. None stalls nothing.
     camera_stall: SimulatedStall | None = None
     focal_spread_um: float = 0.0
     file_stall: SimulatedStall | None = None

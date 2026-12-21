@@ -576,8 +576,10 @@ class FormerKey:
 class FileFact:
     """One fact a saved file's record can state.
 
-    ``plane`` is its key in the file's Plane block, None for a fact that
-    lives elsewhere in the file; ``unit`` is written beside it as
+    ``plane`` is its key in the file's Plane block, which the writer and
+    the reader key it by; None for a fact that lives elsewhere in the file
+    or that its own code writes to the Plane block (``plate_pos_mm``, a
+    pair), whose ``means`` names its keys. ``unit`` is written beside it as
     ``<plane>Unit``. ``dropped_by_a_sum``: a derivation that adds frames
     no longer states it. A structured fact names ``fields``, each its own
     pair in a file's view (``labware.well_label``), for the published facts
@@ -619,7 +621,7 @@ FILE_FACTS: dict[str, FileFact] = {
     'plate_pos_mm': FileFact(
         FactKind.SHARED,
         fields=('x', 'y'),
-        means="The stage's position in plate coordinates when the frame was taken, in mm.",
+        means="The stage's position in plate coordinates when the frame was taken, in mm: in the Plane block as `PositionX` and `PositionY`, each with its unit `mm`.",
     ),
     'z_um': FileFact(
         FactKind.SHARED,
