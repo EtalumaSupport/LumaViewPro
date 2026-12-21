@@ -297,6 +297,11 @@ class SimulatedFX2Device:
         # How many STARTs from now the firmware refuses, as the Windows
         # bench's device refused the control transfer.
         self.refused_starts = 0
+        # How many STOPs from now the firmware refuses, and whether the
+        # device leaves the bus at the refused STOP ('removed') or stays
+        # on it ('failed').
+        self.refused_stops = 0
+        self.refused_stop_answer = 'failed'
         # How many LED bytes from now the firmware refuses, the device
         # staying on the bus.
         self.refused_led_writes = 0
@@ -332,6 +337,12 @@ class SimulatedFX2Device:
             self._start()
             return 0
         if request == VR_STOP_STREAMING:
+            if self.refused_stops:
+                self.refused_stops -= 1
+                if self.refused_stop_answer == 'removed':
+                    self.leave_bus()
+                    raise OSError('the simulated FX2 is not on the bus')
+                raise OSError('VR_STOP_STREAMING refused: the control pipe stalled')
             self.stop()
             return 0
         raise ValueError(f'the simulated FX2 firmware has no request 0x{request:02X}')
@@ -404,6 +415,11 @@ class SimulatedFX2Device:
         """
         self._streaming.clear()
         self._stop.set()
+
+    def leave_bus(self) -> None:
+        """The cable is pulled: the stream stops with no word, and the device is gone."""
+        self.halt()
+        self.pid = None
 
     def stop(self) -> None:
         """Stop the frame clock; the device stays on the bus."""
@@ -656,8 +672,7 @@ class SimulatedFX2Transport:
         cannot be resubmitted because the device is gone -- the four the B8
         bench unplug logged; the earlier Stage 0 unplug logged none.
         """
-        self.device.halt()
-        self.device.pid = None
+        self.device.leave_bus()
         for _ in range(resubmit_failures):
             if self._stream is not None:
                 self._stream.fail(
@@ -682,6 +697,15 @@ class SimulatedFX2Transport:
 
     def allow_start(self) -> None:
         self.device.refused_starts = 0
+
+    def refuse_stop(self, count: int, answer: str) -> None:
+        """The next ``count`` STOPs are refused: ``'failed'``, the device
+        staying on the bus; ``'removed'``, the device leaving it at the STOP."""
+        self.device.refused_stops = count
+        self.device.refused_stop_answer = answer
+
+    def allow_stop(self) -> None:
+        self.device.refused_stops = 0
 
     def refuse_led_write(self, count: int) -> None:
         """The next ``count`` LED writes are refused; the device stays on the bus."""

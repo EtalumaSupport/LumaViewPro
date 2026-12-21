@@ -127,8 +127,10 @@ _SIM_ONLY_NAME_BUDGET = {
     # the camera at connect; refuse_start and allow_start, the start a real
     # driver does not take, behind the door refuse_stream_start;
     # slow_next_stop, the stalled stop of a 1.1.0 daA3840, behind the door
-    # of the same name.
-    'Camera': 39,
+    # of the same name; refuse_stop and allow_stop, the stop a real driver
+    # does not take, with FAILED_STOP_ANSWERS, the ways it fails, behind the
+    # door refuse_stream_stop.
+    'Camera': 42,
 }
 
 # Parameter divergences that stay until the simulators gain a shared
@@ -177,6 +179,9 @@ _SIM_ONLY_CALL_ALLOWLIST = {
     (_SIMULATION, 'refuse_start'),
     (_SIMULATION, 'allow_start'),
     (_SIMULATION, 'slow_next_stop'),
+    (_SIMULATION, 'refuse_stop'),
+    (_SIMULATION, 'allow_stop'),
+    (_SIMULATION, 'FAILED_STOP_ANSWERS'),
 }
 
 

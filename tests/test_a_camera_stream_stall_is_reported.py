@@ -24,6 +24,7 @@ import time
 
 import pytest
 
+from _lumascope.drivers.exceptions import CameraStreamStopFailedError
 from _lumascope.drivers.simulated_camera import SimulatedCamera
 import _lumascope.modules.video_cadence as video_cadence
 from _lumascope.modules.exceptions import CameraStreamStalledError
@@ -239,23 +240,15 @@ class TestWhatIsNotAStall:
             'precondition: the stream delivered'
         )
 
-        def a_stop_that_fails_after_the_frames_end():
-            driver._stop_acquisition()
-            raise RuntimeError('scripted: the stop failed after the stream ended')
+        session.scope.simulation.refuse_stream_stop()
 
-        # A stand-in by design: the simulator cannot yet fail its own stop.
-        driver._stop_grabbing = a_stop_that_fails_after_the_frames_end
-        try:
-            with caplog.at_level(logging.INFO):
-                with pytest.raises(RuntimeError, match='scripted'):
-                    driver.stop_grabbing()
-                assert driver.is_grabbing(), 'precondition: the driver still says it grabs'
-                # As the not-streaming case above: an absence is waited out
-                # past the floor and several of the check's ticks.
-                time.sleep(1.5)
-        finally:
-            del driver._stop_grabbing
-            driver._grabbing = False
+        with caplog.at_level(logging.INFO):
+            with pytest.raises(CameraStreamStopFailedError):
+                driver.stop_grabbing()
+            assert driver.is_grabbing(), 'precondition: the driver still says it grabs'
+            # As the not-streaming case above: an absence is waited out
+            # past the floor and several of the check's ticks.
+            time.sleep(1.5)
         assert shown == []
         assert _stall_lines(caplog) == []
 

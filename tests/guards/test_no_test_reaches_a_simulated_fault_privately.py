@@ -67,6 +67,8 @@ _DOOR_NAMES = MemberNames(
         'go_silent',
         'refuse_start',
         'allow_start',
+        'refuse_stop',
+        'allow_stop',
         'refuse_led_write',
         'allow_led_write',
     },

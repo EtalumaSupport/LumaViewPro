@@ -8,7 +8,9 @@ configuration guard (``Camera.update_camera_config``), the camera door
 was asked for, so the grab is not wanted, as after any stop, and the stream
 check never tells the same failure again as a stall; a write that needs the
 stream stopped writes nothing and is not restarted, and reaches its caller
-as the stop's failure, not as the setting's refusal.
+as the stop's failure, not as the setting's refusal; a stop that finds its
+camera removed is told as the removal. The simulated scope's stops are
+refused through ``scope.simulation.refuse_stream_stop``.
 """
 
 import time
@@ -19,7 +21,7 @@ from pypylon import genicam
 import _lumascope.modules.video_cadence as video_cadence
 from _lumascope.drivers.camera import ImageHandlerBase
 from _lumascope.drivers.exceptions import CameraStreamStopFailedError
-from _lumascope.modules.exceptions import CameraStreamStalledError
+from _lumascope.modules.exceptions import CameraStreamStalledError, HardwareCommandRefusedError
 from _lumascope.modules.lumascope_api.imaging import ImagingAPI
 from _lumascope.modules.notification_center import Severity, notifications
 from _lumascope.modules.scope_session import ScopeSession
@@ -60,43 +62,51 @@ def test_a_configuration_write_whose_stop_fails_writes_nothing_and_does_not_rest
     assert not cam.grab_wanted
 
 
-def test_a_binning_whose_stop_fails_reaches_its_caller_as_the_stop(sim_scope, monkeypatch):
-    driver = sim_scope.camera._driver
-    assert driver.is_grabbing()
+def test_a_binning_whose_stop_fails_reaches_its_caller_as_the_stop(sim_scope):
+    sim_scope.simulation.refuse_stream_stop()
 
-    def stop_fails():
-        raise CameraStreamStopFailedError('The camera stream did not stop: stalled')
-
-    # a stand-in by design: the simulator cannot fail a stop, a gap the plan
-    # records; the subject is the door's answer to the driver's failed stop
-    monkeypatch.setattr(driver, '_stop_grabbing', stop_fails)
-
-    with pytest.raises(CameraStreamStopFailedError, match='stalled'):
+    with pytest.raises(CameraStreamStopFailedError, match='StopGrabbing refused'):
         sim_scope.camera.set_binning(2)
 
 
-def test_a_binning_whose_stop_meets_a_removed_camera_is_refused_as_no_camera(
-    sim_scope, monkeypatch
-):
+def test_a_binning_whose_stop_meets_a_removed_camera_is_refused_as_no_camera(sim_scope):
     """A camera found removed answers as removed whatever met it: the stop
     that failed on an unplug is told as no camera, not as a stop to retry."""
-    from _lumascope.modules.exceptions import HardwareCommandRefusedError
-
-    driver = sim_scope.camera._driver
-
-    def unplugged_in_the_stop():
-        driver._mark_disconnected()
-        raise CameraStreamStopFailedError('The camera stream did not stop: device gone')
-
-    # a stand-in by design: the simulator cannot fail a stop, a gap the plan
-    # records; the subject is the door's answer to a removal met in the stop
-    monkeypatch.setattr(driver, '_stop_grabbing', unplugged_in_the_stop)
+    sim_scope.simulation.refuse_stream_stop(answer='removed')
 
     with pytest.raises(HardwareCommandRefusedError) as raised:
         sim_scope.camera.set_binning(2)
 
+    assert raised.value.reason == 'not_connected'
     assert raised.value.missing.part.name == 'CAMERA'
     assert isinstance(raised.value.__cause__, CameraStreamStopFailedError)
+
+
+def test_a_stream_stop_that_meets_a_removed_camera_is_satisfied(sim_scope):
+    """An off holds without a camera, so a stop that finds the camera gone
+    satisfies it; the camera is told removed, not the stop failed."""
+    sim_scope.simulation.refuse_stream_stop(answer='removed')
+
+    assert sim_scope.imaging.disable_streaming() is None
+    assert sim_scope.camera.camera_removed is True
+
+
+@pytest.mark.parametrize('microscope', ['LS850T', 'LS620'])
+def test_the_stop_after_a_refused_one_stops(microscope):
+    # parametrize-justified: the simulated camera and the simulated FX2 are
+    # two drivers, each with its own session.
+    session = ScopeSession.create(complete_settings(microscope=microscope), simulate=True)
+    try:
+        imaging = session.scope.imaging
+        session.scope.simulation.refuse_stream_stop(1)
+        with pytest.raises(CameraStreamStopFailedError):
+            imaging.disable_streaming()
+
+        imaging.enable_streaming()
+
+        assert imaging.disable_streaming() is None
+    finally:
+        session.shutdown()
 
 
 @pytest.fixture
@@ -112,26 +122,22 @@ def stalls():
     notifications.remove_listener(listener)
 
 
-def test_a_failed_stop_is_raised_once_and_never_told_again_as_a_stall(monkeypatch, stalls):
+@pytest.mark.parametrize('microscope', ['LS850T', 'LS620'])
+def test_a_failed_stop_is_raised_once_and_never_told_again_as_a_stall(
+    microscope, monkeypatch, stalls
+):
+    # parametrize-justified: the simulated camera and the simulated FX2 are
+    # two drivers, each with its own session.
     # The stall bound and the check's cadence shortened, as the stall's own
     # tests do, so a stall would be reported well inside the wait below.
     monkeypatch.setattr(video_cadence, 'STALL_FLOOR_S', 0.5)
     monkeypatch.setattr(ImagingAPI, '_STREAM_CHECK_INTERVAL_S', 0.1)
-    session = ScopeSession.create(complete_settings(microscope='LS850T'), simulate=True)
+    session = ScopeSession.create(complete_settings(microscope=microscope), simulate=True)
     try:
         imaging = session.scope.imaging
-        driver = session.scope._camera_driver
-        real_stop = driver._stop_grabbing
+        session.scope.simulation.refuse_stream_stop()
 
-        def stop_refused_with_the_feed_frozen():
-            real_stop()
-            raise CameraStreamStopFailedError('The camera stream did not stop: stalled')
-
-        # a stand-in by design: the simulator cannot fail a stop, a gap the
-        # plan records; the feed is stopped so a watched stream would stall
-        monkeypatch.setattr(driver, '_stop_grabbing', stop_refused_with_the_feed_frozen)
-
-        with pytest.raises(CameraStreamStopFailedError, match='stalled'):
+        with pytest.raises(CameraStreamStopFailedError):
             imaging.disable_streaming()
 
         # Three stall bounds: a grab still watched after the failed stop is

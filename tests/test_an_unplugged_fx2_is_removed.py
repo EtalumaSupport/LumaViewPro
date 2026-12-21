@@ -23,7 +23,7 @@ from types import SimpleNamespace
 import pytest
 
 from _lumascope.drivers import fx2driver
-from _lumascope.drivers.exceptions import BoardPortFailedError, CameraWriteFailedError
+from _lumascope.drivers.exceptions import BoardPortFailedError
 from _lumascope.modules.exceptions import (
     CaptureFailedError,
     HardwareCommandRefusedError,
@@ -179,18 +179,10 @@ def test_a_stream_start_on_a_camera_removed_while_it_is_not_streaming_is_refused
         session.shutdown()
 
 
-def test_a_stream_stop_that_finds_its_camera_removed_is_satisfied(session, monkeypatch):
+def test_a_stream_stop_that_finds_its_camera_removed_is_satisfied(session):
     # An off holds without a camera, so finding the camera gone satisfies it.
     scope = session.scope
-    driver = scope._camera_driver
-
-    def stop_that_finds_the_device_gone():
-        # a stand-in by design: the simulated FX2's stop never fails, so
-        # the transfer that finds the device gone is staged here.
-        driver._fx2.report_removed('off the bus during the stop')
-        raise CameraWriteFailedError('The camera did not take the stop')
-
-    monkeypatch.setattr(driver, 'stop_grabbing', stop_that_finds_the_device_gone)
+    scope.simulation.refuse_stream_stop(answer='removed')
 
     assert scope.imaging.disable_streaming() is None
     assert scope.camera.camera_removed is True

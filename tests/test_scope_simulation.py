@@ -258,6 +258,8 @@ def test_the_fast_motor_board_cannot_fail_a_home(scope):
         ('refuse_camera_read', ('high_conversion_gain', 'failed'), 'not_offered', 'node'),
         ('refuse_camera_read', ('gain', 'false'), 'not_offered', 'answer'),
         ('refuse_camera_read', ('gain', 'failed', 0), 'fault_bound', 'count'),
+        ('refuse_stream_stop', (0,), 'fault_bound', 'count'),
+        ('refuse_stream_stop', (1, 'stalled'), 'not_offered', 'answer'),
         ('stall_stream', (0.0, 0.0), 'fault_bound', 'for_s'),
         ('reboot', ('motor', -1.0), 'fault_bound', 'booting_for_s'),
         ('delay_reply', ('motor', 0.0), 'fault_bound', 'delay_s'),

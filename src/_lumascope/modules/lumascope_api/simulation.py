@@ -98,6 +98,12 @@ CameraReadAnswer = enum.StrEnum(
     module=__name__,
 )
 CameraReadAnswer.__doc__ = """How a failed camera read fails."""
+CameraStopAnswer = enum.StrEnum(
+    'CameraStopAnswer',
+    [(answer.upper(), answer) for answer in SimulatedCamera.FAILED_STOP_ANSWERS],
+    module=__name__,
+)
+CameraStopAnswer.__doc__ = """How a refused camera stream stop fails."""
 
 
 # The simulated camera defines the records it hands out and cannot import
@@ -1260,6 +1266,42 @@ class SimulationAPI:
             return
         target.refuse_start(int(count))
         self._record('refuse_stream_start', target.allow_start, count=count)
+
+    @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
+    @_guarded_write
+    def refuse_stream_stop(self, count: int = 1, answer: CameraStopAnswer = 'failed') -> None:
+        """The camera refuses its next ``count`` stream stops.
+
+        A stop the camera refuses raises ``CameraStreamStopFailedError`` to
+        whoever stopped the stream, a caller's or a frame-size, binning or
+        pixel-format change's, after the frames have stopped reaching
+        LumaViewPro; the grab is not wanted, as after any stop, so the
+        stream check does not tell the same failure again as a stall.
+
+        Args:
+            count: How many stream stops in a row are refused, 1 or more.
+            answer: ``'failed'``, the camera staying on the bus; or
+                ``'removed'``, the camera gone from the bus during the stop
+                (it stays removed for the session, as after
+                ``remove_camera``). On the FX2 a stop that finds its camera
+                gone is satisfied and told as the removal, as on a Classic.
+
+        Raises:
+            ArgumentRefusedError: ``'needs_simulated_scope'``;
+                ``'fault_unknown'`` with no camera; ``'not_offered'`` for
+                an answer; ``'not_a_number'`` or ``'fault_bound'`` for
+                fewer than 1 stop.
+        """
+        target = self._camera_board('refuse_stream_stop')
+        self._bound('count', count, 'a number of stops, 1 or more', count >= 1)
+        if isinstance(target, SimulatedFX2):
+            target.transport.refuse_stop(int(count), answer)
+            self._record(
+                'refuse_stream_stop', target.transport.allow_stop, count=count, answer=answer
+            )
+            return
+        target.refuse_stop(int(count), answer)
+        self._record('refuse_stream_stop', target.allow_stop, count=count, answer=answer)
 
     @api(in_process=True, engineering=True, admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write

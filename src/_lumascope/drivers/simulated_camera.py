@@ -39,6 +39,7 @@ from _lumascope.drivers.exceptions import (
     CameraReadFailedError,
     CameraSetupFailedError,
     CameraStreamStartFailedError,
+    CameraStreamStopFailedError,
     CameraWriteFailedError,
     HardwareError,
     _PartAbsentError,
@@ -539,6 +540,9 @@ class SimulatedCamera(Camera):
     # How a read fails: the read's raise, or that raise with the camera gone
     # from the bus during the read.
     FAILED_READ_ANSWERS: ClassVar[tuple[str, ...]] = ('failed', 'removed')
+    # How a refused stop fails: the stop's raise, or that raise with the
+    # camera gone from the bus during the stop.
+    FAILED_STOP_ANSWERS: ClassVar[tuple[str, ...]] = ('failed', 'removed')
 
     def __init__(
         self,
@@ -586,6 +590,9 @@ class SimulatedCamera(Camera):
         self._grabbing = False
         # How many starts in a row are refused (refuse_start).
         self._refused_starts = 0
+        # How many stops in a row are refused (refuse_stop), and how.
+        self._refused_stops = 0
+        self._refused_stop_answer = 'failed'
         # How long the next stop takes (slow_next_stop), in seconds; 0 for a stop at once.
         self._next_stop_s = 0.0
         self._auto_gain_enabled = False
@@ -893,8 +900,19 @@ class SimulatedCamera(Camera):
         self._start_acquisition()
 
     def _stop_grabbing(self) -> None:
-        """Stop acquiring frames in the simulator, timed as a real driver times its SDK's stop."""
+        """Stop acquiring frames in the simulator, timed as a real driver times its SDK's stop.
+
+        Raises:
+            CameraStreamStopFailedError: A stop ``refuse_stop`` refused.
+        """
         started_ns = host_clock.steady_ns()
+        with self._lock:
+            refused = self._refused_stops > 0
+            if refused:
+                self._refused_stops -= 1
+                answer = self._refused_stop_answer
+        if refused:
+            self._refuse_the_stop(answer)
         with self._lock:
             self._grabbing = False
             stall_s, self._next_stop_s = self._next_stop_s, 0.0
@@ -906,6 +924,19 @@ class SimulatedCamera(Camera):
         # own threads that follow, as IDS times its SDK's stop and not its joins.
         self._record_stop((host_clock.steady_ns() - started_ns) / 1e9)
         self._stop_acquisition()
+
+    def _refuse_the_stop(self, answer: str) -> None:
+        """A stop the camera did not take, as the Basler's failed ``StopGrabbing``:
+        no frame reaches the host, the camera still says it grabs, and the
+        stop raises untimed, as a real driver's failed stop is."""
+        self._stop_acquisition()
+        if answer == 'removed':
+            self.leave_bus()
+        _cam_log.info('sim stop_grabbing refused (%s)', answer)
+        logger.info('[CAM Sim   ] stop_grabbing refused (%s)', answer)
+        raise CameraStreamStopFailedError(
+            f'The camera stream did not stop: simulated StopGrabbing refused ({answer})'
+        )
 
     def _start_acquisition(self) -> None:
         """Start a stream, its sensor and delivery threads, unless one is running."""
@@ -1049,6 +1080,31 @@ class SimulatedCamera(Camera):
         real driver's start that does not take does; the camera stays on the bus."""
         with self._lock:
             self._refused_starts = count
+
+    def refuse_stop(self, count: int = 1, answer: str = 'failed') -> None:
+        """The next ``count`` stops raise ``CameraStreamStopFailedError``, as a
+        real driver's stop that does not take does: no frame reaches the host
+        after it, and the camera still says it grabs.
+
+        Args:
+            count: How many stops in a row are refused, 1 or more.
+            answer: One of ``FAILED_STOP_ANSWERS``: ``'failed'``, the stop
+                raises with the camera on the bus; ``'removed'``, the camera
+                taken off the bus first, as a camera pulled during the stop is.
+
+        Raises:
+            ValueError: ``answer`` is not one of those.
+        """
+        if answer not in self.FAILED_STOP_ANSWERS:
+            raise ValueError(f'{answer!r} is not one of {self.FAILED_STOP_ANSWERS}')
+        with self._lock:
+            self._refused_stops = count
+            self._refused_stop_answer = answer
+
+    def allow_stop(self) -> None:
+        """Take back a ``refuse_stop`` that no stop has met yet."""
+        with self._lock:
+            self._refused_stops = 0
 
     def slow_next_stop(self, stop_s: float) -> None:
         """The next stop takes ``stop_s`` before it returns, as a 1.1.0 daA3840's stalled stop does."""
