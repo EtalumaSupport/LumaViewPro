@@ -2155,9 +2155,11 @@ class ScopeSession:
 
         True while anything holds the scope -- a run, a home, a diagnostic,
         a manual recording -- or a run is starting or unwinding with no
-        holder; while any axis or the turret moves or homes; and while any
-        axis's position is unknown on a connected motor board, since the
-        API cannot then say the stage is at rest. False otherwise: while
+        holder; while a plugin's run is live, held or not (its setup
+        question, before its claim, after it); while any axis or the
+        turret moves or homes; and while any axis's position is unknown on
+        a connected motor board, since the API cannot then say the stage
+        is at rest. False otherwise: while
         the only work under way is work STOP does not stop (a finished
         run's files, a build, a still), and with the motor board lost and
         nothing running, when a press would only be refused. A wire client
@@ -2167,6 +2169,8 @@ class ScopeSession:
             Nothing.
         """
         if self._activity_claim.holder is not None or self._sequenced_capture_runner.run_live:
+            return True
+        if self._plugins is not None and self._plugins.panels.live_run_named() is not None:
             return True
         motion = self.scope.motion
         if motion.is_any_axis_moving():

@@ -646,8 +646,9 @@ class RunInputs:
     def on_stop(self, callback: Callable[[bool], None]) -> None:
         """Have ``callback(closing)`` called when the run's stop is asked: for a run with a stop of its own.
 
-        ``closing`` is False for a Stop and True for LumaViewPro's close; a
-        Stop followed by the close calls it twice, so a run stopped and then
+        ``closing`` is False for a Stop -- the panel's, or a press of STOP
+        (``MotionAPI.stop_motion``) from any client -- and True for
+        LumaViewPro's close; a Stop followed by the close calls it twice, so a run stopped and then
         caught by the close still ends as a close. Handed after the stop was
         asked, it is called at once. It runs on the thread that asks the
         stop, which may be the window's, so it only asks its own stop and

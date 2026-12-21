@@ -4118,9 +4118,11 @@ Whether `MotionAPI.stop_motion` has anything to stop now (the window's STOP ligh
 
 True while anything holds the scope -- a run, a home, a diagnostic,
 a manual recording -- or a run is starting or unwinding with no
-holder; while any axis or the turret moves or homes; and while any
-axis's position is unknown on a connected motor board, since the
-API cannot then say the stage is at rest. False otherwise: while
+holder; while a plugin's run is live, held or not (its setup
+question, before its claim, after it); while any axis or the
+turret moves or homes; and while any axis's position is unknown on
+a connected motor board, since the API cannot then say the stage
+is at rest. False otherwise: while
 the only work under way is work STOP does not stop (a finished
 run's files, a build, a still), and with the motor board lost and
 nothing running, when a press would only be refused. A wire client
@@ -8775,6 +8777,7 @@ form, `move_*` or `home`, waits and is in-process only.
 | [`axis_limits`](#MotionAPI.axis_limits) | Get the travel limits for an axis, in um. |
 | [`axis_positions`](#MotionAPI.axis_positions) | Every stage axis's state and its position, or None where the position is not known. |
 | [`floor_focus_z_um`](#MotionAPI.floor_focus_z_um) | The Z, in um, at which the optics focus on the stage floor. |
+| [`halt`](#MotionAPI.halt) | The scope's own stop of every motor move, for a run's end: `stop_motion` without its withholding. |
 | [`home`](#MotionAPI.home) | Home the given target, and wait for it. |
 | [`start_home`](#MotionAPI.start_home) | Start the home `home` runs, without waiting for it; returns its `Operation`. |
 | [`jog_step_um`](#MotionAPI.jog_step_um) | The jog step for `axis` under the active objective. |
@@ -8979,6 +8982,41 @@ to focus on lies below it, so a focus search starts here, and
 
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
+
+<a id="MotionAPI.halt"></a>
+### `MotionAPI.halt`
+
+```python
+def halt(self) -> None
+```
+
+Marks: in-process.
+
+The scope's own stop of every motor move, for a run's end: `stop_motion` without its withholding.
+
+Sends the STOP as `stop_motion` does and is refused as it is, and
+refused `'axis_absent'` on a scope with no motors, but it is no
+one's press: it withholds no move asked before it and tells
+no press listener. A run that ended on its own Stop or a fault halts
+its move here and then puts the stage back, and those moves were
+asked at the run's start, before the halt.
+
+Only the activity holding the scope halts it, acting under its
+taking: a stop that skips the press listeners is the holder's own,
+and anyone else's stop goes through `stop_motion`, which the
+holder hears. Refused before anything is sent otherwise -- the scope
+idle, another activity or the controller holding it, an activity
+that has ended, a scope no session composes.
+
+**Raises**
+
+- `HardwareCommandRefusedError`: `'not_the_activity'`, the caller does not act under the activity holding the scope; `'axis_absent'`, the scope has no motors; else as `stop_motion`.
+- `MotorStopFailedError`: as `stop_motion`.
+
+**Outcomes**
+
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_the_activity`](#reason-not_the_activity), [`axis_absent`](#reason-axis_absent)
+- [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
 
 <a id="MotionAPI.home"></a>
 ### `MotionAPI.home`
@@ -10440,8 +10478,10 @@ its end.
 
 A press -- taken, failed or refused -- withholds every move asked
 before it that has not yet driven, from any client and any queue.
-It ends the live run and a manual recording, even when the STOP
-itself is refused or fails: its press listeners are told first.
+It ends the live run and a manual recording and stops a plugin's
+live run, even when the STOP itself is refused or fails: its press
+listeners are told first. Work that stops its own moves under the
+claim it holds uses `halt`, which is no press.
 On a scope with no motors the press is taken once they are told:
 there is no board to send a STOP to, and nothing moves.
 
@@ -14414,8 +14454,9 @@ Raises nothing.
 
 Have `callback(closing)` called when the run's stop is asked: for a run with a stop of its own.
 
-`closing` is False for a Stop and True for LumaViewPro's close; a
-Stop followed by the close calls it twice, so a run stopped and then
+`closing` is False for a Stop -- the panel's, or a press of STOP
+(`MotionAPI.stop_motion`) from any client -- and True for
+LumaViewPro's close; a Stop followed by the close calls it twice, so a run stopped and then
 caught by the close still ends as a close. Handed after the stop was
 asked, it is called at once. It runs on the thread that asks the
 stop, which may be the window's, so it only asks its own stop and

@@ -15,7 +15,9 @@ panel's builder was called (``MOUNT_PLUGIN``). The window's left sections
 are read by their titles, with its docks and whether it has a Window menu. With
 ``--run-at-close`` it starts the panel plugin's held run (``PANEL_PLUGIN``)
 before it closes the window, and records the close's progress lines
-(``CLOSE_PROGRESS``) and what the run's stop was told.
+(``CLOSE_PROGRESS``) and what the run's stop was told. With ``--stop-sign``
+it starts the held run, presses the window's stop sign once it is lit, and
+records how the run ended and what its stop was told, then closes.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ MOUNT_PLUGIN = 'qt_test_mount_plugin'
 # The module of the plugin that registers a described panel with a held run.
 PANEL_PLUGIN = 'qt_test_panel_plugin'
 RUN_AT_CLOSE = '--run-at-close'
+STOP_SIGN = '--stop-sign'
 
 _report: dict = {}
 _warnings: list[str] = []
@@ -62,6 +65,8 @@ def _drive(host, arguments) -> None:
         _report['window_menu'] = 'Window' in [a.text() for a in window.menuBar().actions()]
         if RUN_AT_CLOSE in arguments:
             _close_with_a_run(host, session)
+        elif STOP_SIGN in arguments:
+            _stop_sign_with_a_run(host, session)
         else:
             host.request_close()
 
@@ -105,9 +110,37 @@ def _close_with_a_run(host, session) -> None:
     Steps(host, _report).later(confirm)
 
 
+def _stop_sign_with_a_run(host, session) -> None:
+    """Start the panel's held run, press the window's stop sign once it is lit, and record how the run ended."""
+    from qt.panels.capture import StopSign
+    from qt.tests.host_drive import Steps
+
+    plugin = sys.modules[PANEL_PLUGIN]
+    steps = Steps(host, _report)
+    panels = session.plugins.panels
+    panels.start_run(PANEL_PLUGIN, 'hold', {})
+    if not plugin.started.wait(30):
+        raise RuntimeError('the held run never started')
+    sign = host.window.findChild(StopSign)
+
+    def ended(met: bool) -> None:
+        end = panels.panel_state(PANEL_PLUGIN).last_end
+        _report['run_end'] = None if end is None else end.value
+        # The confirmed close, asking nothing: a run the press left going
+        # would hold a close question nobody answers.
+        host._close(host.session)
+
+    def press(lit: bool) -> None:
+        _report['stop_sign_lit'] = lit
+        sign.click()
+        steps.wait(lambda: panels.panel_state(PANEL_PLUGIN).last_end is not None, ended, 30)
+
+    steps.wait(sign.isEnabled, press)
+
+
 if __name__ == '__main__':
     logging.getLogger('LVP.qt.host').addHandler(_Warnings(logging.WARNING))
-    flags = [flag for flag in sys.argv[1:] if flag != RUN_AT_CLOSE]
+    flags = [flag for flag in sys.argv[1:] if flag not in (RUN_AT_CLOSE, STOP_SIGN)]
     lumaviewpro_qt._finish_automatically = lambda host, _arguments: _drive(host, sys.argv[1:])
     code = start_host_here(['--simulate', '--quit-after=0', *flags], background=True)
     plugin = sys.modules.get(MOUNT_PLUGIN)

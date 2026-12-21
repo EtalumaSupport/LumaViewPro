@@ -360,8 +360,11 @@ is handed a `RunInputs`:
 - `ask(message)`: a yes or no question to the person, which waits, without
   a time limit, until it is answered or the run is stopped;
 - `stopped`, and `on_stop(callback)` for a run that has a stop of its own:
-  `callback(closing)` is called at Stop, and again with `closing` true if
-  LumaViewPro's close comes after.
+  `callback(closing)` is called at Stop, the panel's or the red STOP's from
+  any client, and again with `closing` true if LumaViewPro's close comes
+  after. A run that stops its own moves, under the claim it holds, calls
+  `session.scope.motion.halt()`: `stop_motion()` is a person's STOP, and
+  stops the run.
 
 It answers a `RunResult`: a summary line for the person and the files it
 wrote. A run closes over the session its plugin's `register` was handed, as

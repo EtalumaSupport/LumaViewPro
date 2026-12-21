@@ -327,6 +327,18 @@ def test_the_close_stops_a_live_panel_run_for_the_close_and_names_it_while_it_wa
     ]
 
 
+def test_the_stop_sign_is_lit_during_a_panel_run_and_a_press_stops_it():
+    """A plugin's panel run lights the window's stop sign, and pressing it stops the run, as its panel's Stop does.
+
+    Pressed in the real window, as a person presses it: the run's stop is
+    told it is a Stop, not the close's, and the run ends Stopped.
+    """
+    report = _plugins_read('--no-engineering', '--stop-sign', test_plugins=True)
+    assert report['stop_sign_lit'] is True
+    assert report['stop_told'] == [False]
+    assert report['run_end'] == 'stopped'
+
+
 def test_the_closing_box_holds_the_window_until_the_close_ends():
     """While LumaViewPro closes, its Closing box stays and nothing behind it can be pressed, as Kivy's.
 

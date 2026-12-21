@@ -1244,8 +1244,10 @@ class MotionAPI:
 
         A press -- taken, failed or refused -- withholds every move asked
         before it that has not yet driven, from any client and any queue.
-        It ends the live run and a manual recording, even when the STOP
-        itself is refused or fails: its press listeners are told first.
+        It ends the live run and a manual recording and stops a plugin's
+        live run, even when the STOP itself is refused or fails: its press
+        listeners are told first. Work that stops its own moves under the
+        claim it holds uses ``halt``, which is no press.
         On a scope with no motors the press is taken once they are told:
         there is no board to send a STOP to, and nothing moves.
 
@@ -1262,6 +1264,7 @@ class MotionAPI:
         logger.info(f'[SCOPE API ] stop_motion pressed by {current_caller().words}')
         self._stop_motion_while(lambda: True, marks=True, pressed=True)
 
+    @api(in_process=True)
     def halt(self) -> None:
         """The scope's own stop of every motor move, for a run's end: ``stop_motion`` without its withholding.
 
@@ -2652,8 +2655,10 @@ class MotionAPI:
     def add_stop_press_listener(self, listener: Callable[[], None]) -> None:
         """Register a callback for each press of ``stop_motion`` (not part of the L2 API surface).
 
-        The run engine's hook, registered once for the engine's life: a
-        press ends the live run, for every client that presses STOP.
+        The hook of the work a press ends, for every client that presses
+        STOP, each registered once for its owner's life: the run engine's
+        (the live run), the session's (a manual recording) and the plugin
+        registry's (a plugin's live run).
 
         Called with no arguments as STOP is pressed, before the STOP is sent
         and whether or not the board takes it, on the presser's thread, so a

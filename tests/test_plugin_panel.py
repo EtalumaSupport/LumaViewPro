@@ -44,6 +44,7 @@ from _lumascope.modules.plugins.panel import (
     Tab,
     TextField,
 )
+from tests.scope_fakes import home_sim_scope
 
 _WAIT_S = 30
 
@@ -626,6 +627,73 @@ def test_a_raising_on_stop_is_the_plugins_failure_under_panels_and_the_stop_goes
     health = {ns.namespace: ns for ns in sim_session.plugins.health().namespaces}
     assert [f.hook for f in health['panels'].runtime_failures] == ['on_stop']
     assert [p.title for p in centre_posts if '"badstop"' in p.detail] == ['Plugin Error']
+
+
+def test_a_press_of_stop_stops_the_live_run_as_its_panels_stop_does(sim_session):
+    heard = []
+    run = _Held(then=lambda inputs: RunResult('ended'))
+
+    def first(inputs):
+        inputs.on_stop(heard.append)
+        return run(inputs)
+
+    panels = _load(sim_session, ('pressed', _one_run_panel(first)))
+    started = panels.start_run('pressed', 'go', {})
+    assert run.started.wait(_WAIT_S)
+
+    sim_session.scope.motion.stop_motion()
+    run.release.set()
+
+    assert isinstance(started.exception(timeout=_WAIT_S), PanelRunStoppedError)
+    assert heard == [False]
+    assert panels.panel_state('pressed').last_end is RunEnd.STOPPED
+
+
+def test_a_press_of_stop_takes_the_setup_question_down_and_the_run_ends_stopped(sim_session):
+    panels = _load(
+        sim_session, ('pressq', _one_run_panel(lambda inputs: RunResult(str(inputs.ask('Go?')))))
+    )
+    _told, wait_for, heard = _states(panels)
+
+    started = panels.start_run('pressq', 'go', {})
+    wait_for(lambda s: s.question is not None)
+    sim_session.scope.motion.stop_motion()
+
+    assert isinstance(started.exception(timeout=_WAIT_S), PanelRunStoppedError)
+    assert panels.panel_state('pressq').question is None
+    panels.remove_panel_state_listener(heard)
+
+
+def test_a_run_that_halts_its_own_moves_under_its_claim_is_not_stopped(sim_session):
+    def halts(inputs):
+        with sim_session.diagnostic_claim():
+            sim_session.scope.motion.halt()
+        return RunResult('halted')
+
+    panels = _load(sim_session, ('halts', _one_run_panel(halts)))
+    started = panels.start_run('halts', 'go', {})
+
+    assert started.result(timeout=_WAIT_S).summary == 'halted'
+    assert panels.panel_state('halts').last_end is RunEnd.DONE
+
+
+def test_stop_is_lit_while_a_plugin_run_is_live_its_question_up_and_no_claim_held(sim_session):
+    home_sim_scope(sim_session.scope)
+    panels = _load(
+        sim_session, ('lit', _one_run_panel(lambda inputs: RunResult(str(inputs.ask('Go?')))))
+    )
+    _told, wait_for, heard = _states(panels)
+    assert sim_session.something_to_stop is False
+
+    started = panels.start_run('lit', 'go', {})
+    question = wait_for(lambda s: s.question is not None).question
+    assert sim_session.controls_lock.run_named is None  # no claim held
+    assert sim_session.something_to_stop is True
+
+    panels.answer('lit', question.question_id, True)
+    started.result(timeout=_WAIT_S)
+    panels.remove_panel_state_listener(heard)
+    assert sim_session.something_to_stop is False
 
 
 def test_stop_run_stops_a_run_another_client_started(sim_session):

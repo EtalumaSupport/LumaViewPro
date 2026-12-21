@@ -85,7 +85,7 @@ ENTRY_POINT_GROUP = 'lvp.plugins'
 # fail mid-use. A host change the plugin must follow raises the value
 # here, in the same commit, to the plugin version that follows it.
 MINIMUM_PLUGIN_VERSIONS = {
-    'etaluma_engineering': '1.0.261',
+    'etaluma_engineering': '1.0.265',
 }
 
 # Etaluma's bench tool. Once installed it cannot be disabled any other way,
@@ -101,7 +101,7 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # reads it at its own entry through session.plugin_api_level and refuses
 # below what it needs; a host older than the level has no such member,
 # which the plugin reads as 0.
-PLUGIN_API_LEVEL = 366
+PLUGIN_API_LEVEL = 367
 
 
 class UIMountPoint(enum.StrEnum):
@@ -825,6 +825,17 @@ class PanelRegistry(_BaseNamespace):
         if live is not None and live.plugin == plugin:
             live.ask_stop(closing=False)
 
+    def _stop_for_press(self) -> None:
+        """A press of STOP, from any client: the live run asked to stop as its panel's Stop asks it, whichever plugin's.
+
+        The session's press listener (``MotionAPI.add_stop_press_listener``).
+        Only asks, so the STOP it is told before is never held behind it.
+        """
+        with self._lock:
+            live = self._live
+        if live is not None:
+            live.ask_stop(closing=False)
+
     def live_run_named(self) -> str | None:
         """The live run as the session's live work names it, its plugin and its label; None when none is live."""
         with self._lock:
@@ -996,6 +1007,11 @@ class PluginRegistry:
             call=self.call_plugin,
             record=self._record_runtime_failure,
         )
+        if run_starter is not None:
+            # A press of STOP, from any client, stops a plugin's live run, as
+            # it ends a protocol run and a manual recording. Only a registry
+            # that runs anything listens: the session's, built once.
+            scope.motion.add_stop_press_listener(self.panels._stop_for_press)
         self.ui = UIRegistry()
         self.post_processing = PostProcessingRegistry()
         self.live_processing = LiveProcessingRegistry(scope)
