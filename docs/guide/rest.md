@@ -294,7 +294,8 @@ A move the lid stopped did not end by a command: its job is `failed`. A run
 that ended any other way is `completed`, its `result` saying how it ended. A
 composite's job is `completed` when its merge made no file too: read its
 `result.artifact_path`, None when no composite was made, and then
-`merge_reason` says why; the run's `status` is no word on the merge.
+`merge_reason` says why, and the run's `status` is `failed`, its `reason`
+`composite_failed`, when the run captured everything it was asked for.
 
 A run's job also carries `files`, the job of
 the run's images, its `result` the run's `RunFiles`

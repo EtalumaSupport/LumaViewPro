@@ -120,7 +120,10 @@ class TestCompositeOutcomeIsObservable:
     ):
         runner = _runner()
         settled = PendingRunOutcome()
-        if settle:
+        if settle and artifact_path is None and merge_reason is None:
+            # A run that owes no merge is settled by its cleanup.
+            settled.resolve_if_pending(ending)
+        elif settle:
             token = settled.arm(ending)
             settled.resolve(
                 token,

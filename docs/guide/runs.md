@@ -227,7 +227,7 @@ another:
 |---|---|
 | a scan or a protocol | `ProtocolData/<date>_<time>`: an image per step and channel, the protocol it ran, a record of each capture |
 | a z-stack | `Manual/Z-Stacks/<date>_<time>` |
-| a composite | `Manual/Composites/<date>_<time>`; the merged image is `RunOutcome.artifact_path`, None when the merge made none, `merge_reason` saying why (the run's `status` does not) |
+| a composite | `Manual/Composites/<date>_<time>`; the merged image is `RunOutcome.artifact_path`, None when the merge made none, `merge_reason` saying why; a run that reached its end with every capture and made none ends `failed`, `composite_failed` |
 | an autofocus | nothing, unless `save_characterization_data` asks or, left unsaid, the session is in engineering mode: `Autofocus Characterization/<date>_<time>`, the file `RunOutcome.autofocus_data_path` |
 
 A run's video steps record as a manual recording does

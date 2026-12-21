@@ -6093,7 +6093,7 @@ The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed'
 - `AxisMovingError`: `'axis_moving'`, as `start_composite`. Nothing was started.
 - `HardwareCommandRefusedError`: `'not_connected'`, as `start_composite`. Nothing was started.
 - `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'slot_objective_not_in_catalog'` or `'objective_not_confirmed'`, as `start_composite`. Nothing was started.
-- `CompositeFailedError`: no composite was produced, so a caller can tell an aborted run from a failed merge: `'run_not_completed'`, the run ended before it completed, its ending in `run_ending`; or the merge produced no file, `'no_run_dir'`, the run has no folder to merge from, `'no_composite_config'`, it carries no composite thresholds, `'merge_wrote_no_file'`, the merge finished without writing a file, `'merge_raised'`, the merge raised, what it raised in `merge_failure`, `'merge_not_started'`, the merge did not start, or `'settling_raised'`, settling the run's outcome after it ended raised.
+- `CompositeFailedError`: no composite was produced, so a caller can tell an aborted run from a failed merge: `'run_not_completed'`, the run ended before it completed, its ending in `run_ending`; or the merge produced no file, `'no_run_dir'`, the run has no folder to merge from, `'no_composite_config'`, it carries no composite thresholds, `'merge_wrote_no_file'`, the merge finished without writing a file, `'merge_raised'`, the merge raised, what it raised in `merge_failure`, or `'settling_raised'`, settling the run's outcome after it ended raised.
 - `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out before the run or its merge ended; its `operation` holds the run, still going.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_composite`. Nothing was started.
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
@@ -6114,7 +6114,7 @@ The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed'
 - [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
 - [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
 - [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
-- [`CompositeFailedError`](#CompositeFailedError): [`run_not_completed`](#reason-run_not_completed), [`no_run_dir`](#reason-no_run_dir), [`no_composite_config`](#reason-no_composite_config), [`merge_wrote_no_file`](#reason-merge_wrote_no_file), [`merge_raised`](#reason-merge_raised), [`merge_not_started`](#reason-merge_not_started), [`settling_raised`](#reason-settling_raised)
+- [`CompositeFailedError`](#CompositeFailedError): [`run_not_completed`](#reason-run_not_completed), [`no_run_dir`](#reason-no_run_dir), [`no_composite_config`](#reason-no_composite_config), [`merge_wrote_no_file`](#reason-merge_wrote_no_file), [`merge_raised`](#reason-merge_raised), [`settling_raised`](#reason-settling_raised)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -6468,8 +6468,11 @@ its operation or not.
 The operation does not raise when the merge made no file, as
 `run_composite` does: check the result's `artifact_path`. None
 means no composite was made, and `merge_reason` (with
-`merge_failure`) says why; the run's `status` and `reason` say
-how the run itself ended, and are no word on the merge.
+`merge_failure`) says why. A run that reached its end with every
+capture and made no composite ends `'failed'`,
+`'composite_failed'`; one that ended any other way keeps its
+ending (`'incomplete'`, `'captures_failed'`, for a channel that
+captured nothing).
 
 **Args**
 
@@ -16253,6 +16256,8 @@ Held in: [`RunOutcome.merge_reason`](#RunOutcome.merge_reason).
 
 Why a run's merge produced no file: `CompositeFailedError`'s reasons, each meaning its own.
 
+Each carries its words, the ones `CompositeFailedError` and a
+`'composite_failed'` ending both state, so the two say one thing.
 For `MERGE_RAISED` the reason of what the merge failed with, when that
 had one, is the outcome's `merge_failure`.
 
@@ -16260,7 +16265,6 @@ had one, is the outcome's `merge_failure`.
 - `no_composite_config`
 - `merge_wrote_no_file`
 - `merge_raised`
-- `merge_not_started`
 - `settling_raised`
 
 <a id="MetBy"></a>
@@ -16597,6 +16601,7 @@ and nothing else.
 - `stage_stopped` -- a STOP was sent while the run was live, or a stop cut a move the run made.
 - `shutdown` -- the session closed while the run was live.
 - `captures_failed` -- the run reached its end without every capture it was asked for.
+- `composite_failed` -- a composite run that reached its end made no composite; merge_reason says why.
 - `start_failed` -- the run's setup raised a fault of no other reason after the run was committed.
 - `dispatch_refused` -- the run loop was refused when it was dispatched, so it never ran.
 - `capture_location_failed` -- the run's folder could not be made at the capture location.
@@ -17457,14 +17462,14 @@ words are its reason's, the same from every raise.
 
 **Attributes**
 
-- `reason`: `'run_not_completed'` -- the run ended before a composite was made. Otherwise the run's `MergeReason`, why the merge produced no file: `'no_run_dir'` -- the run has no folder to merge from. `'no_composite_config'` -- the run carries no composite thresholds. `'merge_wrote_no_file'` -- the merge finished without writing a file. `'merge_raised'` -- the merge raised. `'merge_not_started'` -- the merge did not start. `'settling_raised'` -- settling the run's outcome after it ended raised, so no merge was waited for.
+- `reason`: `'run_not_completed'` -- the run ended before a composite was made. Otherwise the run's `MergeReason`, why the merge produced no file: `'no_run_dir'` -- the run has no folder to merge from. `'no_composite_config'` -- the run carries no composite thresholds. `'merge_wrote_no_file'` -- the merge finished without writing a file. `'merge_raised'` -- the merge raised. `'settling_raised'` -- settling the run's outcome after it ended raised, so no merge was waited for.
 
 **Fields**
 
 - <a id="CompositeFailedError.merge_failure"></a>`merge_failure`: `str | None` -- The reason of the outcome the merge failed with, for `'merge_raised'` when it had one; otherwise None.
 - <a id="CompositeFailedError.run_ending"></a>`run_ending`: `str | None` -- The run's ending reason, for `'run_not_completed'`; otherwise None.
 
-Reasons `merge_not_started`, `merge_raised`, `merge_wrote_no_file`, `no_composite_config`, `no_run_dir`, `run_not_completed`, `settling_raised`: no cause, REST 500.
+Reasons `merge_raised`, `merge_wrote_no_file`, `no_composite_config`, `no_run_dir`, `run_not_completed`, `settling_raised`: no cause, REST 500.
 
 <a id="ConfigError"></a>
 ### `lumascope.ConfigError`
@@ -19373,7 +19378,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-logging_configured_otherwise"></a>`logging_configured_otherwise` | refusal | restart | REST 503 | Logging Already Configured | -- | [`LoggingConfigurationRefusedError`](#LoggingConfigurationRefusedError) |
 | <a id="reason-low_system_resources"></a>`low_system_resources` | notice | -- | reported, never an answer | This PC May Slow LumaViewPro | caution | -- |
 | <a id="reason-manifest_unreadable"></a>`manifest_unreadable` | refusal | request | REST 422 | Recording Details Unreadable | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
-| <a id="reason-merge_not_started"></a>`merge_not_started` | fault | -- | REST 500 | Composite Failed | -- | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-merge_raised"></a>`merge_raised` | fault | -- | REST 500 | Composite Failed | -- | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-merge_wrote_no_file"></a>`merge_wrote_no_file` | fault | -- | REST 500 | Composite Failed | -- | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-method_invalid"></a>`method_invalid` | refusal | request | REST 422 | Method Not Usable | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |

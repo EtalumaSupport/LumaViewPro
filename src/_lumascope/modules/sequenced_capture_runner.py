@@ -2828,18 +2828,17 @@ class SequencedCaptureRunner:
             ):
                 outcome.resolve_if_pending(ending)
                 return
-            if self._start_composite_merge(outcome, ending) is None:
-                # Either something already settled the run, or the merge
-                # declined to start and said why. Both leave the outcome
-                # resolved; neither leaves it armed with nothing coming.
-                outcome.resolve_if_pending(ending, MergeReason.MERGE_NOT_STARTED)
+            # A merge that does not start has nothing left to settle: arm()
+            # found the run settled already, or the merge declined to start
+            # and settled it, saying why.
+            self._start_composite_merge(outcome, ending)
         except Exception:
             logger.error(
                 f'[{self.LOGGER_NAME}] Failed to settle the run outcome; '
                 'resolving it so no caller waits on a run that ended',
                 exc_info=True,
             )
-            outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=ending)
+            outcome.force_resolve(fallback=ending)
 
     def _last_run(self) -> 'EngineRun | None':
         """The live or last run, or None when no run has started."""
@@ -3513,7 +3512,13 @@ class SequencedCaptureRunner:
             # above included -- but a composite whose merge is still owed,
             # whose run_ended waits for the merge to settle its outcome.
             after_end.append(
-                lambda: send_run_ended(events, run, protocol=protocol, run_dir=run_dir)
+                lambda: send_run_ended(
+                    events,
+                    run,
+                    protocol=protocol,
+                    run_dir=run_dir,
+                    logger_name=self.LOGGER_NAME,
+                )
             )
             after_end.append(lambda: write_batch.when_complete(files_written))
             # Settle (or arm) the run's merge outcome before the releases

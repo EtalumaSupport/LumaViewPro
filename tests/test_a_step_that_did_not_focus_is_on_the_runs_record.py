@@ -168,8 +168,10 @@ def test_every_settle_path_carries_the_focus_failures():
     ending = RunEnding('completed', 'completed', 'm')
     for settle in (
         lambda pending: pending.resolve_if_pending(ending),
-        lambda pending: pending.force_resolve('settling_raised', fallback=ending),
-        lambda pending: pending.resolve(pending.arm(ending), artifact_path=None, merge_reason=None),
+        lambda pending: pending.force_resolve(fallback=ending),
+        lambda pending: pending.resolve(
+            pending.arm(ending), artifact_path=None, merge_reason='merge_wrote_no_file'
+        ),
     ):
         pending = PendingRunOutcome()
         pending.record_focus_failures(failures)

@@ -81,7 +81,7 @@ def _end_the_run(kwargs, events, run_dir):
     run._pending.when_settled = lambda tell: tell(MagicMock(status='completed'))
     files_written = SequencedCaptureRunner._close_run_writes(runner, batch, kwargs['ending'], run)
     # After the release.
-    send_run_ended(events, run, protocol=None, run_dir=run_dir)
+    send_run_ended(events, run, protocol=None, run_dir=run_dir, logger_name='PROTOCOL')
     batch.when_complete(files_written)
 
 

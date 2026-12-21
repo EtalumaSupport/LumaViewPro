@@ -99,16 +99,33 @@ class FilesOutcome(enum.StrEnum):
 class MergeReason(enum.StrEnum):
     """Why a run's merge produced no file: ``CompositeFailedError``'s reasons, each meaning its own.
 
+    Each carries its words, the ones ``CompositeFailedError`` and a
+    ``'composite_failed'`` ending both state, so the two say one thing.
     For ``MERGE_RAISED`` the reason of what the merge failed with, when that
     had one, is the outcome's ``merge_failure``.
     """
 
-    NO_RUN_DIR = 'no_run_dir'
-    NO_COMPOSITE_CONFIG = 'no_composite_config'
-    MERGE_WROTE_NO_FILE = 'merge_wrote_no_file'
-    MERGE_RAISED = 'merge_raised'
-    MERGE_NOT_STARTED = 'merge_not_started'
-    SETTLING_RAISED = 'settling_raised'
+    words: str
+
+    def __new__(cls, value: str, words: str) -> MergeReason:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.words = words
+        return member
+
+    NO_RUN_DIR = ('no_run_dir', 'the run has no folder to merge from')
+    NO_COMPOSITE_CONFIG = ('no_composite_config', 'the run carries no composite thresholds')
+    MERGE_WROTE_NO_FILE = ('merge_wrote_no_file', 'the merge finished without writing a file')
+    MERGE_RAISED = ('merge_raised', 'the merge failed')
+    SETTLING_RAISED = (
+        'settling_raised',
+        "the run's ending could not be settled, so no merge was waited for",
+    )
+
+
+def no_composite_made(words: str) -> str:
+    """The sentence a composite that made no file is told in, from why it made none."""
+    return f"No composite was made: {words}. The run's own images stand."
 
 
 class EndingKind(enum.StrEnum):
@@ -169,6 +186,12 @@ class RunEndReason(enum.StrEnum):
         'Run Incomplete',
         EndingKind.FAILURE,
         'the run reached its end without every capture it was asked for',
+    )
+    COMPOSITE_FAILED = (
+        'composite_failed',
+        'Composite Failed',
+        EndingKind.FAILURE,
+        'a composite run that reached its end made no composite; merge_reason says why',
     )
     START_FAILED = (
         'start_failed',
@@ -310,12 +333,14 @@ START_FAILURE_REASONS: tuple[str, ...] = tuple(
         RunEndReason.CAMERA_DISCONNECTED,
     }
 )
-# The failures a run that took a step ends with (``FAILED``): every failure
-# but those only a start meets.
+# The failures a run that took a step ends with (``FAILED``) while it runs:
+# every failure but those only a start meets, and ``COMPOSITE_FAILED``, the
+# one decided after the run's steps, from what its merge made.
 RUNNING_FAILURE_REASONS: tuple[str, ...] = tuple(
     reason
     for reason in FAILURE_REASONS
-    if reason not in START_FAILURE_REASONS or reason == RunEndReason.CAMERA_DISCONNECTED
+    if (reason not in START_FAILURE_REASONS or reason == RunEndReason.CAMERA_DISCONNECTED)
+    and reason != RunEndReason.COMPOSITE_FAILED
 )
 
 
@@ -909,10 +934,8 @@ class PendingRunOutcome:
             self._state = ARMED
             return self._token
 
-    def resolve_if_pending(
-        self, ending: RunEnding, merge_reason: MergeReason | None = None
-    ) -> bool:
-        """Settle a run whose merge never started. PENDING only.
+    def resolve_if_pending(self, ending: RunEnding) -> bool:
+        """Settle a run that owes no merge. PENDING only.
 
         Cleanup's resolver. Deliberately powerless over an ARMED outcome:
         the second cleanup pass of a normal run arrives carrying a
@@ -922,30 +945,34 @@ class PendingRunOutcome:
         with self._lock:
             if self._state != PENDING:
                 return False
-            outcome, told = self._settle(ending, artifact_path=None, merge_reason=merge_reason)
+            outcome, told = self._settle(ending, artifact_path=None, merge_reason=None)
         for tell in told:
             tell(outcome)
         return True
 
-    def force_resolve(self, merge_reason: MergeReason, *, fallback: RunEnding) -> bool:
+    def force_resolve(self, *, fallback: RunEnding) -> bool:
         """Settle from PENDING or ARMED, because nothing will finish it.
 
         For a run's cleanup that failed while settling its outcome: nothing
         is coming to finish it, so the outcome settles here rather than
         leaving a caller blocked on a result that is never coming.
 
-        From ARMED the run already reported its own ending to the
-        run-complete subscribers, so that ending stands and merge_reason
-        is the only new fact; from PENDING the run recorded no ending of
-        its own before its cleanup failed, so ``fallback`` -- the ending the
-        caller is imposing -- becomes it. Choosing between them inside the
-        lock is what keeps a concurrent arm() from
-        stamping the fallback over a real ending.
+        From ARMED the run recorded its ending at ``arm()``, so that ending
+        stands, settled as a merge that made no file (``SETTLING_RAISED``);
+        from PENDING the run recorded no ending of its own before its
+        cleanup failed, so ``fallback`` -- the ending the caller is
+        imposing -- becomes it, with no merge reason, since no merge was
+        owed. Choosing between them inside the lock is what keeps a
+        concurrent arm() from stamping the fallback over a real ending.
         """
         with self._lock:
             if self._state == RESOLVED:
                 return False
-            ending = self._ending if self._ending is not None else fallback
+            if self._state == ARMED:
+                assert self._ending is not None, 'ARMED without the ending arm() stores'
+                ending, merge_reason = self._ending, MergeReason.SETTLING_RAISED
+            else:
+                ending, merge_reason = fallback, None
             outcome, told = self._settle(ending, artifact_path=None, merge_reason=merge_reason)
         for tell in told:
             tell(outcome)
@@ -961,8 +988,10 @@ class PendingRunOutcome:
     ) -> bool:
         """Record what the merge produced. Only the arming token holder may.
 
-        States no run status: the ending stored at arm() is the run's,
-        and a merge thread is in no position to revise it. Returns False
+        States no run status: the ending stored at arm() is the run's, and
+        what the merge made is the one fact the merge thread adds, from
+        which ``_settle`` composes a run that completed and made no
+        composite as ``'composite_failed'``. Returns False
         when the token does not match -- a stale merge thread reporting
         into a run that teardown already settled, which is a no-op
         rather than an error.
@@ -997,14 +1026,30 @@ class PendingRunOutcome:
         what was recorded. The listeners are returned, to be told outside
         the lock.
 
-        The run's status and reason are copied from the ending, never
-        restated at a settle site, so the word a caller reads is always the
-        one the thing that ended the run recorded.
+        The run's status and reason are the ending's, never restated at a
+        settle site, so the word a caller reads is always the one the thing
+        that ended the run recorded, but one: a composite whose merge was
+        owed (settled from ARMED) over a ``'completed'`` ending that made no
+        file ends ``'failed'``, ``'composite_failed'``, in its merge
+        reason's words, since its product is made after its steps. An
+        ``'incomplete'`` one keeps its ending, its shortfall the cause.
 
         Composed before the state is marked: a raise while composing leaves
         the outcome unsettled, where ``force_resolve`` can still settle it
         and a ``wait`` is not blocked for ever.
         """
+        if merge_reason is not None:
+            merge_reason = MergeReason(merge_reason)
+        if self._state == ARMED:
+            if (artifact_path is None) == (merge_reason is None):
+                raise TypeError(
+                    f'a merge that was owed settles with a file or a reason it made none, '
+                    f'never {artifact_path!r} and {merge_reason!r}'
+                )
+            if artifact_path is None and ending.status == RunStatus.COMPLETED:
+                ending = RunEnding(
+                    RunStatus.FAILED, 'composite_failed', no_composite_made(merge_reason.words)
+                )
         outcome = RunOutcome(
             status=ending.status,
             reason=ending.reason,

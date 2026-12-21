@@ -301,7 +301,7 @@ class TestEverySettlePathCarriesTheRecordedData:
     def test_teardowns_force_resolve_carries_it(self):
         pending = PendingRunOutcome()
         pending.record_autofocus_data(pathlib.Path('/tmp/af.csv'))
-        assert pending.force_resolve('settling_raised', fallback=_ending('failed')) is True
+        assert pending.force_resolve(fallback=_ending('failed')) is True
         outcome = pending.wait(timeout_s=1.0)
         assert outcome.autofocus_data_path == pathlib.Path('/tmp/af.csv')
 
@@ -640,14 +640,16 @@ class TestEverySettlePathCarriesTheRecordedFocus:
     def test_teardowns_force_resolve_carries_it(self):
         pending = PendingRunOutcome()
         pending.record_autofocus_focus(4321.5)
-        assert pending.force_resolve('settling_raised', fallback=_ending('failed')) is True
+        assert pending.force_resolve(fallback=_ending('failed')) is True
         assert pending.wait(timeout_s=1.0).autofocus_z_um == 4321.5
 
     def test_the_merge_threads_resolver_carries_it(self):
         pending = PendingRunOutcome()
         pending.record_autofocus_focus(4321.5)
         token = pending.arm(_ending())
-        assert pending.resolve(token, artifact_path=None, merge_reason=None) is True
+        assert (
+            pending.resolve(token, artifact_path=None, merge_reason='merge_wrote_no_file') is True
+        )
         assert pending.wait(timeout_s=1.0).autofocus_z_um == 4321.5
 
     def test_a_run_that_records_no_focus_reports_none(self):

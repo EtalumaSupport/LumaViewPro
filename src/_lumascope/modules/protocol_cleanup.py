@@ -57,7 +57,12 @@ if TYPE_CHECKING:
 
 
 def send_run_ended(
-    events: RunEvents, run: EngineRun, *, protocol: Protocol, run_dir: pathlib.Path | None
+    events: RunEvents,
+    run: EngineRun,
+    *,
+    protocol: Protocol,
+    run_dir: pathlib.Path | None,
+    logger_name: str,
 ) -> None:
     """Send the run's one ``run_ended`` once its outcome settles; settle *run*'s operation after it.
 
@@ -72,10 +77,14 @@ def send_run_ended(
     the handler its ``result()`` answers at once, and every other observer
     sees the run done once the handler has returned. A protocol run's
     ``run_start.log`` window ends here, before the delivery; a window a
-    successor has opened since is not this run's and stays open.
+    successor has opened since is not this run's and stays open. The
+    run-end log line is written here too, from the settled outcome, inside
+    that window: ``run_ended``, the run-end log and the outcome carry one
+    word, a composite's merge's included.
     """
 
     def _send(outcome) -> None:
+        logger.info(f'[{logger_name}] Run ended: status={outcome.status} reason={outcome.reason}')
         log_helpers.end_window(log_helpers.LogWindow.RUN_START, owner=run)
         deliver(
             events,
@@ -493,8 +502,7 @@ def run_cleanup(
         )
 
     # run_ended and files_written are the run's to send, once it has let go
-    # of the scope.
-    logger.info(f'[{logger_name}] Run ended: status={ending.status} reason={ending.reason}')
+    # of the scope; the run-end line is written as run_ended is sent.
     logger.info(f'[{logger_name}] Cleanup: pending_writes={write_batch.pending}')
 
     # Map the footprint right after a protocol run. No-op unless the memory

@@ -51,6 +51,7 @@ from _lumascope.modules.run_outcome import (
     RUNNING_FAILURE_REASONS,
     START_FAILURE_REASONS,
     MergeReason,
+    no_composite_made,
 )
 
 if TYPE_CHECKING:
@@ -4317,8 +4318,7 @@ class CompositeFailedError(Fault, CaptureError):
             merge from. ``'no_composite_config'`` -- the run carries no
             composite thresholds. ``'merge_wrote_no_file'`` -- the merge
             finished without writing a file. ``'merge_raised'`` -- the merge
-            raised. ``'merge_not_started'`` -- the merge did not start.
-            ``'settling_raised'`` -- settling the run's outcome after it
+            raised. ``'settling_raised'`` -- settling the run's outcome after it
             ended raised, so no merge was waited for.
         run_ending: The run's ending reason, for ``'run_not_completed'``;
             otherwise None.
@@ -4333,14 +4333,11 @@ class CompositeFailedError(Fault, CaptureError):
         ('run_not_completed', *MergeReason)
     )
 
+    # A merge reason's words are its member's, which a 'composite_failed'
+    # ending states too.
     _WORDS: ClassVar[dict[str, str]] = {
         'run_not_completed': 'the run ended before it finished',
-        'no_run_dir': 'the run has no folder to merge from',
-        'no_composite_config': 'the run carries no composite thresholds',
-        'merge_wrote_no_file': 'the merge finished without writing a file',
-        'merge_raised': 'the merge failed',
-        'merge_not_started': 'the merge did not start',
-        'settling_raised': ("the run's ending could not be settled, so no merge was waited for"),
+        **{reason: reason.words for reason in MergeReason},
     }
 
     def __init__(
@@ -4353,10 +4350,7 @@ class CompositeFailedError(Fault, CaptureError):
         # Set first: the declared-reason check refuses an undeclared one
         # before its words are looked up.
         self.reason = reason
-        super().__init__(
-            f"No composite was made: {self._WORDS[reason]}. The run's own images stand.",
-            reason,
-        )
+        super().__init__(no_composite_made(self._WORDS[reason]), reason)
         self.run_ending = run_ending
         self.merge_failure = merge_failure
 

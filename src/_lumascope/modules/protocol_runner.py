@@ -231,8 +231,11 @@ class ProtocolRunner:
         The operation does not raise when the merge made no file, as
         ``run_composite`` does: check the result's ``artifact_path``. None
         means no composite was made, and ``merge_reason`` (with
-        ``merge_failure``) says why; the run's ``status`` and ``reason`` say
-        how the run itself ended, and are no word on the merge.
+        ``merge_failure``) says why. A run that reached its end with every
+        capture and made no composite ends ``'failed'``,
+        ``'composite_failed'``; one that ended any other way keeps its
+        ending (``'incomplete'``, ``'captures_failed'``, for a channel that
+        captured nothing).
 
         Args:
             parent_dir: Parent directory for output. Defaults to
@@ -1197,8 +1200,7 @@ class ProtocolRunner:
                 ``'no_composite_config'``, it carries no composite
                 thresholds, ``'merge_wrote_no_file'``, the merge finished
                 without writing a file, ``'merge_raised'``, the merge raised,
-                what it raised in ``merge_failure``, ``'merge_not_started'``,
-                the merge did not start, or ``'settling_raised'``, settling
+                what it raised in ``merge_failure``, or ``'settling_raised'``, settling
                 the run's outcome after it ended raised.
             OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out before the run or its merge ended;

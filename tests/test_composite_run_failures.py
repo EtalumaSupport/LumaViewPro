@@ -251,6 +251,68 @@ class TestAChannelThatCapturesNothing:
             )
 
 
+class TestAMergeThatFailsAfterEveryCapture:
+    """Every channel captured; the merge made no composite."""
+
+    def test_the_run_ends_composite_failed_in_every_answer(self, tmp_path, caplog):
+        """A composite's product is made after its steps, so a run that
+        captured every channel and made no composite ends ``failed`` /
+        ``composite_failed``, alike in the outcome, ``run_ended`` and the
+        run-end log line, its merge's word kept in ``merge_reason``; the
+        merge's failure is reported once, by the merge.
+
+        The lever is the run folder itself: a file where the merge writes its
+        ``Composite`` folder, put there as the last step starts, so every
+        capture lands and the merge alone fails."""
+        from _lumascope.modules.notification_center import Severity, notifications
+
+        step_colors = ('BF', _FAILING)
+        settings = headless_settings(tmp_path, acquiring=step_colors)
+        ended = []
+        told = []
+
+        def step_started(started):
+            if started.step_index == len(step_colors) - 1:
+                (single_run_dir(tmp_path) / 'Composite').write_text('not a folder')
+
+        notifications.add_listener(told.append, min_severity=Severity.DEBUG)
+        try:
+            with (
+                open_composite_session(settings) as (_session, runner),
+                caplog.at_level(logging.INFO),
+            ):
+                settled = runner.start_composite(
+                    parent_dir=str(tmp_path),
+                    events=RunEvents(step_started=step_started, run_ended=ended.append),
+                ).result(timeout=120)
+        finally:
+            notifications.remove_listener(told.append)
+
+        assert settled.captures.captured == settled.captures.asked == 2, settled.captures
+        assert settled.artifact_path is None, settled
+        assert (settled.status, settled.reason, settled.title) == (
+            'failed',
+            'composite_failed',
+            'Composite Failed',
+        ), settled
+        assert settled.merge_reason == 'merge_raised', settled
+        ((run_ended,),) = [ended]
+        assert (run_ended.outcome.status, run_ended.outcome.reason) == (
+            'failed',
+            'composite_failed',
+        )
+        end_lines = [line for line in caplog.messages if 'Run ended: status=' in line]
+        assert end_lines == ['[SeqCapExec] Run ended: status=failed reason=composite_failed'], (
+            end_lines
+        )
+        # The merge reports its own failure; the run's ending is not told again.
+        failures = [n for n in told if n.severity.level >= Severity.ERROR.level]
+        assert len(failures) == 1, [(n.title, n.reason) for n in told]
+        assert all(n.reason != 'composite_failed' for n in told), [
+            (n.title, n.reason) for n in told
+        ]
+
+
 class TestTheThreeStrikeFatalAbort:
     """Three consecutive failed captures stop the run outright."""
 

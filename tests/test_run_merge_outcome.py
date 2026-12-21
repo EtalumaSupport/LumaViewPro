@@ -29,7 +29,7 @@ import threading
 
 import pytest
 
-from _lumascope.modules.exceptions import ArgumentRefusedError
+from _lumascope.modules.exceptions import ArgumentRefusedError, CompositeFailedError
 from _lumascope.modules.run_outcome import (
     ARMED,
     PENDING,
@@ -51,6 +51,7 @@ _FAILED = RunEnding(
     'failed', 'position_lost', 'The stage did not arrive.', axes_without_position={'Z': 'unknown'}
 )
 _SHUTDOWN = RunEnding('aborted', 'shutdown', 'The session shut down.')
+_INCOMPLETE = RunEnding('incomplete', 'captures_failed', 'One channel captured nothing.')
 
 _ARTIFACT = '/runs/1/Composite/A1_Composite_1.tiff'
 
@@ -135,15 +136,6 @@ class TestCleanupResolver:
             f'as the reason its merge produced nothing'
         )
 
-    def test_a_completed_run_whose_merge_never_started_says_so(self):
-        outcome = PendingRunOutcome()
-        outcome.resolve_if_pending(_COMPLETED, MergeReason.MERGE_NOT_STARTED)
-        settled = outcome.wait(timeout_s=0.1)
-        assert settled.status == 'completed', (
-            'the merge failing to start does not retroactively fail the run'
-        )
-        assert settled.merge_reason == 'merge_not_started'
-
     def test_the_second_cleanup_pass_cannot_touch_an_armed_outcome(self):
         # THE row this machine exists for. On a normal run the loop's
         # 'completed' pass arms, then the safety net's 'failed' pass
@@ -192,19 +184,45 @@ class TestMergeThreadResolver:
             'write_batch_timeout',
         )
 
-    def test_the_merge_thread_cannot_restate_how_the_run_ended(self):
-        # The merge reports on the merge. The run's status and reason come
-        # from the ending recorded at arm() -- a thread that could set them
-        # would be free to call a completed run failed because its own
-        # step went wrong, which is the collapse this shape exists to stop.
+    def test_a_completed_composite_that_made_no_file_ends_composite_failed(self):
+        """A composite's product is made after its steps, so one that reached
+        its end with every capture and made no composite ends ``failed`` /
+        ``composite_failed``, in ``CompositeFailedError``'s words for its merge
+        reason, the merge reason kept beside it; never ``completed``, which
+        told a caller only by ``artifact_path`` None."""
         outcome = PendingRunOutcome()
         token = outcome.arm(_COMPLETED)
         outcome.resolve(token, artifact_path=None, merge_reason=MergeReason.MERGE_RAISED)
         settled = outcome.wait(timeout_s=0.1)
-        assert (settled.status, settled.reason) == ('completed', 'completed'), (
-            f'a failed merge rewrote the run as {settled.status!r}/{settled.reason!r}'
+        assert (settled.status, settled.reason, settled.title) == (
+            'failed',
+            'composite_failed',
+            'Composite Failed',
+        )
+        assert settled.message == str(CompositeFailedError('merge_raised'))
+        assert settled.merge_reason == 'merge_raised'
+
+    def test_an_incomplete_composite_that_made_no_file_keeps_its_ending(self):
+        """A composite missing a capture made no file because the merge refuses
+        a missing frame: its shortfall is the cause, so it keeps
+        ``incomplete`` / ``captures_failed`` and its own words."""
+        outcome = PendingRunOutcome()
+        token = outcome.arm(_INCOMPLETE)
+        outcome.resolve(token, artifact_path=None, merge_reason=MergeReason.MERGE_RAISED)
+        settled = outcome.wait(timeout_s=0.1)
+        assert (settled.status, settled.reason, settled.message) == (
+            'incomplete',
+            'captures_failed',
+            _INCOMPLETE.message,
         )
         assert settled.merge_reason == 'merge_raised'
+
+    def test_a_composite_that_made_its_file_stays_completed(self):
+        outcome = PendingRunOutcome()
+        _record_merge(outcome, outcome.arm(_COMPLETED))
+        settled = outcome.wait(timeout_s=0.1)
+        assert (settled.status, settled.reason) == ('completed', 'completed')
+        assert settled.merge_reason is None
 
     def test_a_wrong_token_is_refused(self):
         outcome = PendingRunOutcome()
@@ -216,7 +234,7 @@ class TestMergeThreadResolver:
         # merge finishing afterward must not reopen it.
         outcome = PendingRunOutcome()
         token = outcome.arm(_COMPLETED)
-        outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN)
+        outcome.force_resolve(fallback=_SHUTDOWN)
 
         assert _record_merge(outcome, token) is False
         assert outcome.wait(timeout_s=0.1).merge_reason == 'settling_raised'
@@ -230,40 +248,36 @@ class TestMergeThreadResolver:
 
 
 class TestTeardownResolver:
-    def test_shutdown_settles_a_pending_run_with_the_callers_ending(self):
-        # PENDING means the run never reached cleanup, so it recorded no
-        # ending of its own; the teardown is the only thing that knows why
-        # it stopped, and its ending is the run's.
+    def test_teardown_settles_a_pending_run_with_the_callers_ending_and_no_merge_reason(self):
+        """PENDING means the run never reached cleanup, so it recorded no
+        ending of its own; the teardown's ending is the run's, and since no
+        merge was owed the outcome carries no merge reason."""
         outcome = PendingRunOutcome()
-        assert outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN) is True
+        assert outcome.force_resolve(fallback=_SHUTDOWN) is True
         settled = outcome.wait(timeout_s=0.1)
         assert (settled.status, settled.reason) == ('aborted', 'shutdown')
-        assert settled.merge_reason == 'settling_raised'
+        assert settled.merge_reason is None
 
-    def test_shutdown_keeps_the_ending_an_armed_run_already_reported(self):
-        # The executors are about to be torn down without waiting, so the
-        # merge cannot finish and a blocked caller must be released. But
-        # ARMED means cleanup already told the run-complete subscribers
-        # this run completed; answering a waiter with 'aborted' would put
-        # the two channels in contradiction about the same run.
+    def test_teardown_of_an_armed_completed_run_ends_it_composite_failed(self):
+        """The merge cannot finish, so a blocked caller must be released. ARMED
+        means the run recorded its ending at arm(), so the teardown's
+        fallback is not the run's: the composite reached its end and made no
+        composite, ``composite_failed``, its merge reason ``settling_raised``."""
         outcome = PendingRunOutcome()
         outcome.arm(_COMPLETED)
-        assert outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN) is True
+        assert outcome.force_resolve(fallback=_SHUTDOWN) is True
         assert outcome.state == RESOLVED
         settled = outcome.wait(timeout_s=0.1)
-        assert (settled.status, settled.reason) == ('completed', 'completed'), (
-            f'teardown overwrote the ending the run had already reported: '
-            f'{settled.status!r}/{settled.reason!r}'
+        assert (settled.status, settled.reason) == ('failed', 'composite_failed'), (
+            f'teardown settled the armed run as {settled.status!r}/{settled.reason!r}'
         )
-        assert settled.merge_reason == 'settling_raised', (
-            'what settled it is why no artifact followed, not how the run ended'
-        )
+        assert settled.merge_reason == 'settling_raised'
 
     def test_teardown_does_not_overwrite_a_finished_merge(self):
         outcome = PendingRunOutcome()
         token = outcome.arm(_COMPLETED)
         _record_merge(outcome, token, '/done.tiff')
-        assert outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN) is False
+        assert outcome.force_resolve(fallback=_SHUTDOWN) is False
         assert outcome.wait(timeout_s=0.1).artifact_path == pathlib.Path('/done.tiff')
 
 
@@ -313,7 +327,7 @@ def _settle_by_cleanup(pending):
 
 
 def _settle_by_teardown(pending):
-    pending.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN)
+    pending.force_resolve(fallback=_SHUTDOWN)
 
 
 def _settle_by_merge(pending):
@@ -398,7 +412,7 @@ def _race_three_resolvers() -> tuple[int, str]:
         threading.Thread(target=_try, args=(lambda: _record_merge(outcome, token),)),
         threading.Thread(
             target=_try,
-            args=(lambda: outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN),),
+            args=(lambda: outcome.force_resolve(fallback=_SHUTDOWN),),
         ),
         threading.Thread(target=_try, args=(lambda: outcome.resolve_if_pending(_FAILED),)),
     ]

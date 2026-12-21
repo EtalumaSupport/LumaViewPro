@@ -928,3 +928,48 @@ def test_a_job_reads_stopped_only_when_a_stop_or_a_later_command_ended_it():
         **{f'{type(e).__name__} {e.reason}': True for e in stops},
         **{f'{type(e).__name__} {getattr(e, "reason", "")}': False for e in others},
     }
+
+
+def test_a_composite_whose_merge_made_no_file_is_a_completed_job_whose_run_failed(tmp_path):
+    """The job's status is the call's and the run's is in its result: a
+    composite that captured every channel and made no composite is a
+    ``completed`` job whose ``result`` reads ``failed`` / ``composite_failed``,
+    ``merge_reason`` saying why and ``artifact_path`` None.
+
+    The lever is the run folder: a file where the merge writes its
+    ``Composite`` folder, put there as the camera delivers each frame, so
+    every capture lands and the merge alone fails."""
+    from tests.stock_channels import LED0
+    from tests.test_composite_run_e2e import headless_settings, open_composite_session
+
+    runs = tmp_path / 'runs'
+    runs.mkdir()
+    settings = headless_settings(tmp_path, acquiring=('BF', LED0))
+    with open_composite_session(settings) as (session, _runner):
+        camera = session.scope._camera_driver
+        real_grab = camera.grab_new_capture
+
+        def grab_beside_a_file_where_the_composite_goes(timeout_s):
+            for run_dir in runs.iterdir():
+                if not (run_dir / 'Composite').exists():
+                    (run_dir / 'Composite').write_text('not a folder')
+            return real_grab(timeout_s)
+
+        camera.grab_new_capture = grab_beside_a_file_where_the_composite_goes
+        with TestClient(build_app(session)) as client:
+            started = client.post(
+                '/api/v1/protocol_runner/start_composite', json={'parent_dir': 'runs'}
+            )
+            job = started.json()
+            assert started.status_code in (200, 202), job
+            ended = client.get(f'/api/v1/jobs/{job["id"]}', headers={'Prefer': 'wait=60'}).json()
+
+    assert ended['status'] == 'completed', ended
+    result = ended['result']
+    assert (result['status'], result['reason'], result['merge_reason']) == (
+        'failed',
+        'composite_failed',
+        'merge_raised',
+    ), result
+    assert result['artifact_path'] is None, result
+    assert result['captures']['captured'] == result['captures']['asked'] == 2, result
