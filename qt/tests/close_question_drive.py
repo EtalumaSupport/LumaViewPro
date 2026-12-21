@@ -11,8 +11,7 @@ the start has finished and its notice of this PC's resources, when the
 host's reading owes one, is closed as a person closes it (a line in the
 window's notice strip), closes three times as the title bar does
 (``request_close``), each with the Protocol panel's interval typed and still
-focused: a valid interval, closed a second time while its question is up
-and answered Cancel; a refused one; and, its
+focused: a valid interval, its question answered Cancel; a refused one; and, its
 refusal's notice read, a refused one followed by a press on the panel's
 background. The installation remembers
 no protocol, so the panel's has no file: that close is answered Save, and its
@@ -92,9 +91,7 @@ def _drive(host, arguments) -> None:
             _report.setdefault('focused', []).append(panel.period is host.window.focusWidget())
 
         # A valid interval, typed and still focused: committed, then the question names the unsaved protocol.
-        # A second request while it is up, a second press on the title bar's X, asks nothing more.
         type_period('4')
-        host.request_close()
         host.request_close()
         questions_up = [
             box

@@ -65,7 +65,6 @@ from qt.progress_dialog import hold_the_window
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.simulation import SimulatedScope
     from _lumascope.modules.operation import Operation
-    from PySide6.QtWidgets import QMessageBox
 
     from qt.panels import Panel
 
@@ -223,9 +222,6 @@ class QtHost:
         self._start_questions_done = False
         self._close_request: Operation | None = None
         self._close_dialog: ClosingBox | None = None
-        # The close's question while it is on the screen: a box held inside
-        # the window, so a second close or quit waits for its answer (``qt.modality``).
-        self._exit_question: QMessageBox | None = None
 
     @property
     def session(self) -> ScopeSession:
@@ -436,10 +432,6 @@ class QtHost:
         if self._closing_begun:
             logger.info('[LVP Qt    ] close already in progress; ignoring the request')
             return
-        if self._exit_question is not None:
-            # A second press on the X would stack a second question, needing two Cancels.
-            logger.info('[LVP Qt    ] the exit question is already up; ignoring the request')
-            return
         if not self._fitted:
             logger.info(
                 f'[LVP Qt    ] close during bring-up; step={self.window.bring_up_view.step!r}'
@@ -479,38 +471,26 @@ class QtHost:
             # whichever is chosen; only the protocol's fate is asked.
             told.extend(text for _panel, text in unsaved)
             saving = [panel for panel, _text in unsaved]
-            self._asking(
-                questions.ask_to_save(
-                    self.window,
-                    'Confirm Exit',
-                    '\n\n'.join(told) + '\n\nSave them before exiting?',
-                    on_save=lambda: self._save_each_then_close(saving, session),
-                    on_discard=lambda: self._close(session),
-                    can_save=not session.controls_lock.controls_locked,
-                )
+            questions.ask_to_save(
+                self.window,
+                'Confirm Exit',
+                '\n\n'.join(told) + '\n\nSave them before exiting?',
+                on_save=lambda: self._save_each_then_close(saving, session),
+                on_discard=lambda: self._close(session),
+                can_save=not session.controls_lock.controls_locked,
             )
             return
         if work:
-            self._asking(
-                questions.ask(
-                    self.window,
-                    'Confirm Exit',
-                    '\n\n'.join(told) + '\n\nAre you sure you want to exit?',
-                    'Confirm Exit',
-                    'Cancel',
-                    on_confirm=lambda: self._close(session),
-                )
+            questions.ask(
+                self.window,
+                'Confirm Exit',
+                '\n\n'.join(told) + '\n\nAre you sure you want to exit?',
+                'Confirm Exit',
+                'Cancel',
+                on_confirm=lambda: self._close(session),
             )
             return
         self._close(session)
-
-    def _asking(self, question: QMessageBox) -> None:
-        """Hold the close's question until it is answered, however it closes, so a request meanwhile asks nothing."""
-        self._exit_question = question
-        question.finished.connect(self._exit_answered)
-
-    def _exit_answered(self, _result: int) -> None:
-        self._exit_question = None
 
     def _save_each_then_close(self, panels: list[Panel], session: ScopeSession) -> None:
         """Save each panel's unsaved changes in turn, then close; a save cancelled or refused stops the close."""
