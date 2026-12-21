@@ -31,6 +31,20 @@ from _lumascope.modules.axes import AxisState
 # under 20 s). The setting is judged against this set and the constructor
 # dispatches on it.
 class SimulatorTier(enum.StrEnum):
+    """How a simulated scope is built: how much of the real scope it runs, and its timing.
+
+    A Classic model is simulated as its own devices, the same on every
+    tier.
+
+    Attributes:
+        FAST: A stand-in for each board, with no timing: a move or a home
+            ends at once.
+        FIRMWARE: The driver a real scope runs on, talking to the boards'
+            own firmware; the motors move at once.
+        REALISTIC: The same firmware, its motors moving at the speed
+            measured on a stage, so a move or a home takes seconds.
+    """
+
     FAST = 'fast'
     FIRMWARE = 'firmware'
     REALISTIC = 'realistic'

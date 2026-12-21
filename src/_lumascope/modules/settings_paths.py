@@ -431,7 +431,7 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
         'whose firmware stimulates.'
     ),
     'mode': (
-        '`engineering` starts the GUI in engineering mode: a still or run image on a turret '
+        '`normal` or `engineering`, which starts the GUI in engineering mode: a still or run image on a turret '
         'scope names its slot, and system metrics are logged every five minutes. Read by the '
         'GUI alone.'
     ),

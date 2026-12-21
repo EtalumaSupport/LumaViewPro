@@ -80,7 +80,12 @@ TIMING_MICROSCOPE = 'microscope'
 
 
 class FrameValiditySource(enum.StrEnum):
-    """What changed, for a capture to wait out."""
+    """What changed, for a capture to wait out.
+
+    Each is a change LumaViewPro made to the camera, the light or the
+    stage, but ``CALLER``: a change the caller made outside LumaViewPro and
+    declared at the call (``capture_still``'s ``exposed_after_call``).
+    """
 
     LED = 'led'
     GAIN = 'gain'
@@ -95,8 +100,6 @@ class FrameValiditySource(enum.StrEnum):
     BLACK_LEVEL = 'black_level'
     HIGH_CONVERSION_GAIN = 'high_conversion_gain'
     LINE_NOISE_REDUCTION = 'line_noise_reduction'
-    # A change the caller made outside LVP, declared at the call
-    # (``capture_still``'s ``exposed_after_call``).
     CALLER = 'caller'
 
 
@@ -238,7 +241,15 @@ class FrameRule:
 
 
 class MetBy(enum.StrEnum):
-    """What met a change: its count, its steady rule, or its end."""
+    """Why a change no longer holds a capture back.
+
+    Attributes:
+        COUNT: The frames its rule asks for (``FrameRule.skip``) were
+            counted after it.
+        STEADY: The frames after it held still, before that count was
+            reached (``FrameRule.steady``).
+        END: The change itself ended, so nothing is left to wait out.
+    """
 
     COUNT = 'count'
     STEADY = 'steady'

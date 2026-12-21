@@ -72,8 +72,8 @@ class RunStatus(enum.StrEnum):
     ``INCOMPLETE`` is a run that reached its end without every capture it
     was asked for; ``ABORTED`` is an ending someone asked for (a Stop, or
     the application tearing the run down); ``FAILED`` is one the
-    instrument imposed, including the strike ceiling for scans that kept
-    failing; ``FAILED_AT_START`` is a run that could not begin after it
+    instrument imposed, a run ended because its scans kept failing among
+    them; ``FAILED_AT_START`` is a run that could not begin after it
     committed.
     """
 
@@ -139,10 +139,8 @@ class EndingKind(enum.StrEnum):
 class RunEndReason(enum.StrEnum):
     """Why a run ended: every reason a run can end with.
 
-    The one place an ending is named, titled and classed, so the popup, the
-    run's outcome and the failure raised to a caller title one ending one
-    way wherever it was recorded, and the run's faults carry the failures
-    and nothing else.
+    The run's outcome, and the failure raised to a caller, give one ending
+    the same reason and title.
     """
 
     _heading: str

@@ -72,12 +72,20 @@ class HomeTarget(enum.StrEnum):
 
 
 class AxisState(enum.StrEnum):
-    """Possible states for a motion axis."""
+    """What a motion axis is doing, and whether its position is known.
 
-    UNKNOWN = 'unknown'  # Not homed / state not known
-    IDLE = 'idle'  # At known position, not moving
-    MOVING = 'moving'  # Move commanded, not yet arrived
-    HOMING = 'homing'  # Homing sequence in progress
+    Attributes:
+        UNKNOWN: Its position is not known: it has not been homed, or lost
+            its position since. A move is refused while any axis is.
+        IDLE: At a known position, not moving.
+        MOVING: A move was commanded and has not yet arrived.
+        HOMING: A home is in progress.
+    """
+
+    UNKNOWN = 'unknown'
+    IDLE = 'idle'
+    MOVING = 'moving'
+    HOMING = 'homing'
 
 
 def axis_states(states: Mapping[str, str] | None) -> dict[Axis, AxisState]:

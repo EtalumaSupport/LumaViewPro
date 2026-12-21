@@ -79,7 +79,17 @@ CameraWriteAnswer = enum.StrEnum(
     [(answer.upper(), answer) for answer in SimulatedCamera.REFUSED_WRITE_ANSWERS],
     module=__name__,
 )
-CameraWriteAnswer.__doc__ = """What a refused camera write answers."""
+CameraWriteAnswer.__doc__ = """What a camera write a simulated fault refuses answers.
+
+Attributes:
+    RAISE: The write fails and nothing changes: ``'camera_rejected'`` to
+        the caller.
+    REMOVED: The same, with the camera gone from the bus during the write;
+        it stays removed for the session.
+    NO_ANSWER: The write times out and nothing changes:
+        ``'camera_no_answer'``. The camera stays on the bus.
+    UNREPORTED: The write is made, and what it set is not reported.
+"""
 CameraReadNode = enum.StrEnum(
     'CameraReadNode',
     [(node.upper(), node) for node in SimulatedCamera.FAILED_READS],

@@ -804,7 +804,7 @@ FILE_FACTS: dict[str, FileFact] = {
     ),
     'pixel_size_um': FileFact(
         FactKind.SHARED,
-        means="The size of one pixel at the sample, in um, with the binning folded in; None when a derived file's inputs agree on no scale.",
+        means='The size of one pixel at the sample, in um, with the binning folded in; None when the file states no scale: a capture taken with no known pixel size, or a derived file whose inputs agree on none.',
     ),
     # serial_number is the motor board's, as the board reports it; the
     # camera's serial is a recording manifest's camera.serial.

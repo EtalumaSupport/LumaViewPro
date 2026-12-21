@@ -49,7 +49,15 @@ import numpy as np
 
 
 class Slide(enum.StrEnum):
-    """The slide a simulated scope is brought up with."""
+    """The slide a simulated scope is brought up with.
+
+    Attributes:
+        CELLS: A sample of cells, the default.
+        RONCHI: A Ronchi ruling: evenly spaced bars, at
+            ``SimulatedScope.ronchi_lines_per_mm``.
+        IMAGES: A folder of pictures, one per channel
+            (``SimulatedScope.slide_images``).
+    """
 
     CELLS = 'cells'
     RONCHI = 'ronchi'

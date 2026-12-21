@@ -183,8 +183,8 @@ class PathRefusedError(Refusal, ValueError):
     Raised by ``ScopeSession.live_folder_path`` for a wire caller's name,
     which may reach only the live folder: a name that is a path of its own,
     or that climbs out, reaches the rest of the machine. Raised by the
-    ``path_utils`` checks for any caller's path that is missing or of the
-    wrong kind, before the member reads or writes it.
+    members that take a path, for one that is missing or of the wrong
+    kind, before the member reads or writes it.
 
     Attributes:
         reason: ``'outside_live_folder'`` -- the name is empty, absolute,
@@ -2223,8 +2223,8 @@ class ObjectiveUnknownError(Refusal, ConfigError):
             not been homed or moved since its slot was last lost, or a
             turret command is still under way. The sentence names the two
             remedies that work in both: wait for the turret, or home the
-            scope. A turret home or move is not one of them, since the
-            motion gate refuses both while any axis has no known position.
+            scope. A turret home or move is not one of them, since both
+            are refused while any axis has no known position.
             ``'slot_unassigned'`` -- the slot in the light path has no
             objective assigned. ``'slot_objective_not_in_catalog'`` -- the slot in the
             light path is assigned an objective that is not in the objective
@@ -2536,12 +2536,11 @@ class SettingRefusedError(Refusal, ConfigError):
 class SettingsFileNotReplacedError(Fault, ConfigError):
     """The unreadable settings file could not be moved aside after the user chose to start over.
 
-    Raised by the retire, chained from the ``OSError`` the rename raised, so
-    the words name the file and the operating system's own reason rather
-    than guessing one: a lock by another program is the common cause on
-    Windows, but a permissions or disk fault reads the same to a guess. The
-    settings stay provisional, so nothing is lost and the question can be
-    answered again.
+    Raised by ``ScopeSession.retire_set_aside_settings``, chained from the
+    operating system's ``OSError``, whose own reason the words give: another
+    program holding the file is the common cause on Windows. The settings
+    stay provisional, so nothing is lost and the question can be answered
+    again.
 
     Attributes:
         file: The settings file that is still in place.
@@ -2585,6 +2584,9 @@ class SettingsFileNotWrittenError(Fault, ConfigError):
         self.file = file
 
 
+# ``reason`` is required rather than defaulted: a default would let a new
+# raise site stay untyped while every caller still had to guess which raises
+# carry a usable code and which a placeholder.
 class CaptureError(_Umbrella, Exception):
     """Image capture, save or processing.
 
@@ -2593,10 +2595,6 @@ class CaptureError(_Umbrella, Exception):
             failures to responses (REST status codes, UI branches).
             Without it a caller has to regex the prose to tell a timeout
             from a failed merge from a camera that returned nothing.
-
-    ``reason`` is required rather than defaulted. A default would let a
-    new raise site stay untyped while every caller still had to guess
-    which raises carry a usable code and which carry a placeholder.
 
     ``title`` is the heading the reporter shows above the message, which is
     written for the person. It is each child's, read from its own table; the
@@ -2740,7 +2738,7 @@ class CaptureFailedError(Fault, CaptureError):
 class ProtocolRunRefusedError(Refusal, ProtocolError):
     """A sequenced run, or the protocol it would run, was refused before any state was committed.
 
-    Raised by SequencedCaptureRunner.prepare() when a run cannot start
+    Raised by a ``ProtocolRunner`` start when a run cannot begin
     (already running, files still writing, empty protocol, validation
     errors, hardware not connected), by the protocols API when a protocol
     or a step names something this scope cannot do, and by the protocol
@@ -3058,13 +3056,12 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
 class RunCheckFailedError(Fault, ProtocolError):
     """A run could not be checked before it started: a check itself crashed.
 
-    Raised by SequencedCaptureRunner.prepare() when validating the protocol
+    Raised by a ``ProtocolRunner`` start when validating the protocol
     raised instead of answering. Not a refusal: nothing was declined -- the
     question could not be asked, and the crash that stopped it is chained as
     ``__cause__`` so its traceback is logged with this. Nothing is committed
     and nothing needs unwinding, as for a refusal. Not reported where it is
-    raised: the caller that asked for the run reports it where its flight
-    ends. A hardware read the check makes is not wrapped: what the camera or
+    raised: the caller that asked for the run reports it. A hardware read the check makes is not wrapped: what the camera or
     the stage raises reaches the caller as itself, in that part's own words.
 
     Attributes:
@@ -3127,7 +3124,7 @@ class RecordingRefusedError(Refusal, CaptureError):
     insufficient disk. Mirrors the
     ProtocolRunRefusedError shape so callers reconcile state the same way
     in both directions. Nothing reports it as it is raised: the caller that
-    asked for the recording reports it where its flight ends.
+    asked for the recording reports it.
 
     Attributes:
         reason: Machine-readable refusal code for callers that map
@@ -4835,12 +4832,11 @@ class HardwareCommandRefusedError(Refusal, Exception):
     """A hardware command was refused: something else has the scope, the lane is closed, or nothing is connected to take it.
 
     Raised to whoever made the command -- a public hardware member (LED,
-    camera and motion commands), a raw task on a lane, the Session's
-    objective writers -- and never dropped: a command refused without a
+    camera and motion commands), the Session's objective writers, a task
+    handed to a hardware lane -- and never dropped: a command refused without a
     raise reaches no hardware and reports success. While a run, a
     diagnostic or a home holds the scope, a lane refuses any task not made under
-    the holder's taking with this; so do the run's own executor fences,
-    which cannot say who closed them. While a control session is held, a
+    the holder's taking with this. While a control session is held, a
     lane refuses any task not made for its holder with
     ``ControlSessionRefusedError``, as a guarded write is refused.
 
@@ -5865,36 +5861,20 @@ _UNIT_OF_QUANTITY: dict[str, PositionUnit] = {
 
 
 @api_fields('axis', 'requested', 'unit', 'limits')
+# ``bound`` and ``quantity`` are an optional argument each rather than a
+# second exception class: the refusal is the same event, and only the
+# sentence differs. ``unit`` is derived from ``quantity``, never passed, so
+# the two cannot disagree. The words state a plate position to two decimals,
+# since one converted from a click is a float of sixteen digits; the
+# attributes keep the exact values.
 class PositionOutOfRangeError(Refusal, ValueError):
     """An absolute move was commanded beyond the axis's travel.
 
-    The driver's own response to an out-of-travel target is to clamp it
-    to the nearest limit and drive there, which reports success at a
-    position nobody asked for: a protocol step saved beyond this scope's
-    travel images the wrong place, and nothing in the log distinguishes
-    that from a step that went where it was told. Refusing by name makes
-    the substitution impossible rather than silent.
-
-    Subclasses ValueError because an out-of-travel target is the same
-    kind of bad argument as a non-numeric one, and callers already
-    written to catch ValueError from this call keep working.
-
-    The message reaches the user verbatim, so it names the axis, the
-    request, and the range that refused it, each in its unit and each a
-    whole number as one and any other to two decimals: a plate position
-    converted from a click is a float of sixteen digits, and the range it
-    is refused against is rounded to two. The attributes keep the exact
-    values. A slot states no unit after its number: the sentence already
-    calls it a slot.
-
-    ``bound`` names WHICH limit refused, because two of them can: the
-    axis's own travel, and the coarse safety ceiling that rejects a
-    nonsense magnitude before any axis is consulted. Telling someone
-    their entry is "outside the travel range 0.0 to 80000.0" when it was
-    really refused as absurd points them at the wrong number. ``quantity``
-    likewise distinguishes a position from a relative distance. One
-    optional argument each rather than a second exception class: the
-    refusal is the same event, and only the sentence differs.
+    The move is not made: the stage is not sent to the nearest limit
+    in place of the position asked for. The message names the axis, the
+    request and the range that refused it, rounded to two decimals;
+    ``requested`` and ``limits`` are exact. Correct the move from them and
+    ``unit``, which a REST problem carries too. Also a ``ValueError``.
 
     Attributes:
         axis: The axis whose position or distance was refused.
@@ -5903,15 +5883,12 @@ class PositionOutOfRangeError(Refusal, ValueError):
             quantity refused: ``'um'`` for a stage position or distance,
             ``'mm'`` for a plate position, ``'slot'`` for a turret slot.
         limits: The lowest and highest value ``bound`` allows, in ``unit``.
-        bound: Which limit refused it.
-        quantity: What was refused: a position, a distance, a plate
-            position or a slot.
-
-    ``axis``, ``requested``, ``unit`` and ``limits`` are published, so a
-    client corrects the move without reading the words. ``requested`` names
-    no unit of its own because one field holds three quantities; ``unit``
-    beside it is derived from ``quantity``, never passed, so the two cannot
-    disagree.
+        bound: Which limit refused it: ``'travel range'``, the axis's own;
+            ``'reachable range'``, the plate positions the stage reaches;
+            ``'turret slots'``; or ``'safety limit'``, the bound no axis's
+            travel comes near, which a mistyped number meets first.
+        quantity: What was refused: ``'position'``, ``'distance'``,
+            ``'plate position'`` or ``'slot'``.
     """
 
     axis: Axis
@@ -6063,12 +6040,9 @@ def unknown_positions_sentence(axes: dict[str, str], then: str) -> str:
 class AxisStateUnknownError(Refusal, Exception):
     """An axis whose position is not known was asked to move, or to be recorded.
 
-    Raised by the motion pre-drive gate while any axis of the scope is
-    UNKNOWN, whichever axis was asked to move: a home failed, the board
-    vanished mid-move, or a move stalled out. A move against a reference
-    frame the scope knows is partly gone is never a valid request, so
-    refusing it discards nothing legitimate and makes the failure loud
-    instead of letting the stage travel somewhere nobody asked for. Also raised when
+    Raised to a move while any axis of the scope is ``UNKNOWN``, whichever
+    axis was asked to move: a home failed, the board vanished mid-move, or
+    a move stalled out. Home the scope and send it again. Also raised when
     a position is about to be saved (a step, a focus, a bookmark) while
     an axis does not know where it is: the cached number is the last one
     the axis reported, real-looking and no longer true.
@@ -6376,13 +6350,13 @@ class MoveBehindAFailureError(Quiet, MoveNotCompletedError):
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
 
 
+# ``TimeoutError`` is the last base, so its ``OSError`` constructor never
+# reads the axis and reason as an errno.
 class MoveWaitExpiredError(MoveNotCompletedError, Quiet, TimeoutError):
     """The caller's own wait ran out with the axis still moving: nothing failed.
 
     A ``TimeoutError``, as a caller's own wait expiring always is, and quiet:
     the move goes on, and the axis keeps the state its own move gives it.
-    ``TimeoutError`` is the last base, so its ``OSError`` constructor never
-    reads the axis and reason as an errno.
 
     Attributes:
         reason: ``'still_moving'``.
@@ -6477,8 +6451,8 @@ class MotorStopFailedError(Fault, Exception):
 
     Raised by ``stop_motion`` when the board did not take the STOP, chained
     from the driver's error. A failure, not a refusal: the STOP was sent
-    and nothing vouches that it landed. The stop generation has already
-    moved, so no waited move reads itself as arrived.
+    and nothing vouches that it landed. A move being waited for at the time
+    does not answer that it arrived.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'motor_stop_failed': None}
@@ -6809,9 +6783,7 @@ class CameraSettingFailedError(Fault, Exception):
     ``'camera_rejected'``, chained from the driver's fault.
 
     A fault, not a refusal: the camera did not take a value it should
-    have, and the words say so. They are written for the person, so the
-    one reporter shows them where the flight stops; no setter logs or
-    notifies it.
+    have, and the words, written for a person, say so.
 
     Attributes:
         reason: ``'camera_rejected'`` -- the camera refused the write, or
@@ -6959,12 +6931,9 @@ class FrameDepthError(Fault, Exception):
     """A frame carries a payload value above its declared significant-bits depth.
 
     The downconvert to 8-bit scales against ``significant_bits`` -- the meaningful
-    payload range the frame was captured under. A pixel larger than that range is
-    a depth-contract violation: the significant-bits value is wrong for the data.
-    Raised explicitly so the failure is loud and typed regardless of the
-    downconvert arithmetic underneath -- a value-indexed LUT happens to raise
-    IndexError today, but a scale-and-clip converter would silently map the
-    over-range frame to white instead.
+    payload range the frame was captured under. A pixel larger than that range
+    means the significant-bits value is wrong for the data, so the frame is
+    refused rather than converted, which would turn it white.
 
     Attributes:
         value: The offending pixel value.
@@ -7017,11 +6986,10 @@ class SupportReportNotSavedError(Fault, Exception):
 class AlreadyStartedError(Refusal, RuntimeError):
     """A start a session makes once was asked of a session that has made it.
 
-    A host's lifecycle call, refused before anything is started twice: a
-    second plugin load would register every plugin again, and a scope's
-    composition wiring, given again,
-    would point it at a claim or settings its session does not hold. Still
-    a ``RuntimeError``, as it was documented.
+    A host's one-time call, refused before anything is
+    started twice: a second plugin load would register every plugin again,
+    and a scope already given to a session would be given another's
+    settings. Also a ``RuntimeError``.
 
     Attributes:
         reason: ``'plugins_loaded'`` -- this session already loaded its
@@ -7076,8 +7044,6 @@ class OperationWaitExpiredError(Quiet, TimeoutError):
     run. A ``TimeoutError``, as a caller's own wait expiring always is, and
     quiet: the operation goes on, to be waited on again or stopped. An operation
     that ended in a ``TimeoutError`` of its own raises that one instead.
-    ``TimeoutError`` is the last base, so its ``OSError`` constructor never
-    reads the words as an errno.
 
     Attributes:
         reason: ``'still_running'``.

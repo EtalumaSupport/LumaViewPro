@@ -87,14 +87,20 @@ class GpuHybridType(enum.StrEnum):
     display outputs discrete: the GPU its Graphics setting names High
     performance. A PC of one GPU, or of cards that each drive a monitor,
     has neither.
+
+    Attributes:
+        INTEGRATED: The integrated GPU of a hybrid PC.
+        DISCRETE: The discrete GPU of a hybrid PC.
+        NEITHER: Not a GPU of a hybrid PC.
+        BOTH: Windows typed it as both; recorded as read, and nothing is
+            decided from it.
+        UNREAD: Windows did not answer when asked this GPU's type.
     """
 
     INTEGRATED = 'integrated'
     DISCRETE = 'discrete'
     NEITHER = 'neither'
-    # Both bits set: recorded as read, never judged.
     BOTH = 'both'
-    # Windows did not answer the type query for this GPU.
     UNREAD = 'unread'
 
 

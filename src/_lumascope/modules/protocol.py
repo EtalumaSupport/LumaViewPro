@@ -565,12 +565,13 @@ class ProtocolFormatError(Refusal, ProtocolError):
         self.file = file
 
 
+# A refusal, so a Delete on an empty protocol is answered in words and never
+# reported as a fault with a traceback.
 class StepNotFoundError(Refusal, ProtocolError):
     """A step index the protocol does not have, refused before anything is read or written.
 
     A refusal: the caller named a step, and the words say which steps there
-    are. Unmarked, a Delete on an empty protocol was reported as a fault --
-    "Operation failed", an ERROR and a traceback for a designed answer.
+    are.
 
     The words name no index: the index is the API's, zero-based, and a
     person who typed a step number into the panel counts from 1. A Python

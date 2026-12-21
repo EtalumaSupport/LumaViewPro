@@ -289,7 +289,15 @@ class ChannelSliders:
 
 
 class IdentitySource(enum.StrEnum):
-    """Where a scope's channels came from (``ChannelIdentity.source``)."""
+    """Where a scope's channels came from (``ChannelIdentity.source``).
+
+    Attributes:
+        MOTORCONFIG: The motor board's own channel list.
+        SCOPES: The catalog's rows for the scope's model.
+        STOCK: The rows of the standard optics module every OEM unit
+            carries, for a model the catalog does not list.
+        UNRESOLVED: Nowhere: the scope has no known channels.
+    """
 
     MOTORCONFIG = 'motorconfig'
     SCOPES = 'scopes'

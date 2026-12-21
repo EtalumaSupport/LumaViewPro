@@ -16133,7 +16133,14 @@ that answers a position takes a `StageAxis`.
 Returned by: [`MotionAPI.axes_without_position`](#MotionAPI.axes_without_position).  
 Held in: [`AxisPosition.state`](#AxisPosition.state), [`AxisStateUnknownError.axes_without_position`](#AxisStateUnknownError.axes_without_position), [`ProtocolRunRefusedError.axes_without_position`](#ProtocolRunRefusedError.axes_without_position), [`RunOutcome.axes_without_position`](#RunOutcome.axes_without_position), [`TurretStatus.state`](#TurretStatus.state).
 
-Possible states for a motion axis.
+What a motion axis is doing, and whether its position is known.
+
+**Attributes**
+
+- `UNKNOWN`: Its position is not known: it has not been homed, or lost its position since. A move is refused while any axis is.
+- `IDLE`: At a known position, not moving.
+- `MOVING`: A move was commanded and has not yet arrived.
+- `HOMING`: A home is in progress.
 
 - `unknown`
 - `idle`
@@ -16174,7 +16181,13 @@ value, so `Part(board)` is the board's part.
 
 Held in: [`ControlSession.taken_by`](#ControlSession.taken_by), [`ControlSessionRefusedError.holder_trigger`](#ControlSessionRefusedError.holder_trigger), [`DiagnosticRefusedError.holder_trigger`](#DiagnosticRefusedError.holder_trigger), [`HardwareCommandRefusedError.holder_trigger`](#HardwareCommandRefusedError.holder_trigger), [`PostProcessingRefusedError.holder_trigger`](#PostProcessingRefusedError.holder_trigger), [`ProtocolRunRefusedError.holder_trigger`](#ProtocolRunRefusedError.holder_trigger), [`RecordingRefusedError.holder_trigger`](#RecordingRefusedError.holder_trigger).
 
-Which host a call came through.
+Who made a call.
+
+**Attributes**
+
+- `GUI`: LumaViewPro's window.
+- `REST`: A REST client.
+- `API`: Code in the same process: a script, a plugin, or LumaViewPro's own work, as when a run's ending stops the stage.
 
 - `gui`
 - `rest`
@@ -16211,7 +16224,14 @@ How a camera's sensor exposes a frame, as its datasheet entry says.
 Held in: [`SimulatedCameraWriteRefusal.answer`](#SimulatedCameraWriteRefusal.answer).  
 Taken by: [`SimulationAPI.refuse_camera_write`](#SimulationAPI.refuse_camera_write).
 
-What a refused camera write answers.
+What a camera write a simulated fault refuses answers.
+
+**Attributes**
+
+- `RAISE`: The write fails and nothing changes: `'camera_rejected'` to the caller.
+- `REMOVED`: The same, with the camera gone from the bus during the write; it stays removed for the session.
+- `NO_ANSWER`: The write times out and nothing changes: `'camera_no_answer'`. The camera stays on the bus.
+- `UNREPORTED`: The write is made, and what it set is not reported.
 
 - `raise`
 - `removed`
@@ -16326,6 +16346,10 @@ Taken by: [`ImagingAPI.changes_in_force`](#ImagingAPI.changes_in_force).
 
 What changed, for a capture to wait out.
 
+Each is a change LumaViewPro made to the camera, the light or the
+stage, but `CALLER`: a change the caller made outside LumaViewPro and
+declared at the call (`capture_still`'s `exposed_after_call`).
+
 - `led`
 - `gain`
 - `exposure`
@@ -16353,6 +16377,14 @@ driving the built-in panel, integrated, and the one beside it with no
 display outputs discrete: the GPU its Graphics setting names High
 performance. A PC of one GPU, or of cards that each drive a monitor,
 has neither.
+
+**Attributes**
+
+- `INTEGRATED`: The integrated GPU of a hybrid PC.
+- `DISCRETE`: The discrete GPU of a hybrid PC.
+- `NEITHER`: Not a GPU of a hybrid PC.
+- `BOTH`: Windows typed it as both; recorded as read, and nothing is decided from it.
+- `UNREAD`: Windows did not answer when asked this GPU's type.
 
 - `integrated`
 - `discrete`
@@ -16392,6 +16424,13 @@ X and Y home only with the rest.
 Held in: [`ChannelIdentity.source`](#ChannelIdentity.source).
 
 Where a scope's channels came from (`ChannelIdentity.source`).
+
+**Attributes**
+
+- `MOTORCONFIG`: The motor board's own channel list.
+- `SCOPES`: The catalog's rows for the scope's model.
+- `STOCK`: The rows of the standard optics module every OEM unit carries, for a model the catalog does not list.
+- `UNRESOLVED`: Nowhere: the scope has no known channels.
 
 - `motorconfig`
 - `scopes`
@@ -16512,7 +16551,13 @@ had one, is the outcome's `merge_failure`.
 
 Held in: [`AutoGainLock.settle`](#AutoGainLock.settle).
 
-What met a change: its count, its steady rule, or its end.
+Why a change no longer holds a capture back.
+
+**Attributes**
+
+- `COUNT`: The frames its rule asks for (`FrameRule.skip`) were counted after it.
+- `STEADY`: The frames after it held still, before that count was reached (`FrameRule.steady`).
+- `END`: The change itself ended, so nothing is left to wait out.
 
 - `count`
 - `steady`
@@ -16835,10 +16880,8 @@ Held in: [`RunOutcome.reason`](#RunOutcome.reason).
 
 Why a run ended: every reason a run can end with.
 
-The one place an ending is named, titled and classed, so the popup, the
-run's outcome and the failure raised to a caller title one ending one
-way wherever it was recorded, and the run's faults carry the failures
-and nothing else.
+The run's outcome, and the failure raised to a caller, give one ending
+the same reason and title.
 
 - `completed` -- the run reached its end with every capture it was asked for.
 - `stopped` -- the run's own stop ended it: its `Operation.stop()`, whoever called it.
@@ -16876,8 +16919,8 @@ How a run ended, in five words.
 `INCOMPLETE` is a run that reached its end without every capture it
 was asked for; `ABORTED` is an ending someone asked for (a Stop, or
 the application tearing the run down); `FAILED` is one the
-instrument imposed, including the strike ceiling for scans that kept
-failing; `FAILED_AT_START` is a run that could not begin after it
+instrument imposed, a run ended because its scans kept failing among
+them; `FAILED_AT_START` is a run that could not begin after it
 committed.
 
 - `completed`
@@ -16922,6 +16965,17 @@ READ: a read of the camera's setting beside the grab, for a frame that
 
 Held in: [`Status.simulator_tier`](#Status.simulator_tier).
 
+How a simulated scope is built: how much of the real scope it runs, and its timing.
+
+A Classic model is simulated as its own devices, the same on every
+tier.
+
+**Attributes**
+
+- `FAST`: A stand-in for each board, with no timing: a move or a home ends at once.
+- `FIRMWARE`: The driver a real scope runs on, talking to the boards' own firmware; the motors move at once.
+- `REALISTIC`: The same firmware, its motors moving at the speed measured on a stage, so a move or a home takes seconds.
+
 - `fast`
 - `firmware`
 - `realistic`
@@ -16932,6 +16986,12 @@ Held in: [`Status.simulator_tier`](#Status.simulator_tier).
 Held in: [`SimulatedScope.slide`](#SimulatedScope.slide).
 
 The slide a simulated scope is brought up with.
+
+**Attributes**
+
+- `CELLS`: A sample of cells, the default.
+- `RONCHI`: A Ronchi ruling: evenly spaced bars, at `SimulatedScope.ronchi_lines_per_mm`.
+- `IMAGES`: A folder of pictures, one per channel (`SimulatedScope.slide_images`).
 
 - `cells`
 - `ronchi`
@@ -17134,7 +17194,7 @@ The root of every exception the scope raises: catch it to catch them all.
 - <a id="LumascopeError.cause"></a>`cause`: `RefusalCause | None` -- Whether the same request could succeed later: its reason's cause in its class's list; None for a fault and a notice that is only reported.
 - <a id="LumascopeError.title"></a>`title`: `str` -- The heading a person reads: its class's one title, or its reason's.
 - <a id="LumascopeError.notice_level"></a>`notice_level`: `NoticeLevel` -- How much a notice matters (`NoticeLevel`): its class's one level, or its reason's where its reasons differ. A notice's alone: every notice's type declares it, and on any other kind reading it raises `AttributeError`; `outcome_of` answers None for those, and a REST problem `null`.
-- <a id="LumascopeError.remedy"></a>`remedy`: `RemedyLike | None` -- The `Remedy` that answers this outcome, when one exists; the reporter then shows it as an offer to take it. Set per instance: one reason of a type can have a remedy that its others do not. None for every outcome that has none, whatever its kind.
+- <a id="LumascopeError.remedy"></a>`remedy`: `Remedy | None` -- The `Remedy` that answers this outcome, when one exists; the reporter then shows it as an offer to take it. Set per instance: one reason of a type can have a remedy that its others do not. None for every outcome that has none, whatever its kind.
 
 <a id="AlreadyStartedError"></a>
 ### `lumascope.AlreadyStartedError`
@@ -17143,11 +17203,10 @@ A refusal; bases `Refusal`, `RuntimeError`.
 
 A start a session makes once was asked of a session that has made it.
 
-A host's lifecycle call, refused before anything is started twice: a
-second plugin load would register every plugin again, and a scope's
-composition wiring, given again,
-would point it at a claim or settings its session does not hold. Still
-a `RuntimeError`, as it was documented.
+A host's one-time call, refused before anything is
+started twice: a second plugin load would register every plugin again,
+and a scope already given to a session would be given another's
+settings. Also a `RuntimeError`.
 
 **Attributes**
 
@@ -17320,12 +17379,9 @@ Held in: [`FramePointPlate.location`](#FramePointPlate.location).
 
 An axis whose position is not known was asked to move, or to be recorded.
 
-Raised by the motion pre-drive gate while any axis of the scope is
-UNKNOWN, whichever axis was asked to move: a home failed, the board
-vanished mid-move, or a move stalled out. A move against a reference
-frame the scope knows is partly gone is never a valid request, so
-refusing it discards nothing legitimate and makes the failure loud
-instead of letting the stage travel somewhere nobody asked for. Also raised when
+Raised to a move while any axis of the scope is `UNKNOWN`, whichever
+axis was asked to move: a home failed, the board vanished mid-move, or
+a move stalled out. Home the scope and send it again. Also raised when
 a position is about to be saved (a step, a focus, a bookmark) while
 an axis does not know where it is: the cached number is the last one
 the axis reported, real-looking and no longer true.
@@ -17516,9 +17572,7 @@ A driver's failed node write reaches a caller as this,
 `'camera_rejected'`, chained from the driver's fault.
 
 A fault, not a refusal: the camera did not take a value it should
-have, and the words say so. They are written for the person, so the
-one reporter shows them where the flight stops; no setter logs or
-notifies it.
+have, and the words, written for a person, say so.
 
 **Attributes**
 
@@ -17603,10 +17657,6 @@ Image capture, save or processing.
 **Attributes**
 
 - `reason`: Machine-readable failure code for callers that map failures to responses (REST status codes, UI branches). Without it a caller has to regex the prose to tell a timeout from a failed merge from a camera that returned nothing.
-
-`reason` is required rather than defaulted. A default would let a
-new raise site stay untyped while every caller still had to guess
-which raises carry a usable code and which carry a placeholder.
 
 `title` is the heading the reporter shows above the message, which is
 written for the person. It is each child's, read from its own table; the
@@ -17978,12 +18028,9 @@ A fault; bases `Fault`, `Exception`.
 A frame carries a payload value above its declared significant-bits depth.
 
 The downconvert to 8-bit scales against `significant_bits` -- the meaningful
-payload range the frame was captured under. A pixel larger than that range is
-a depth-contract violation: the significant-bits value is wrong for the data.
-Raised explicitly so the failure is loud and typed regardless of the
-downconvert arithmetic underneath -- a value-indexed LUT happens to raise
-IndexError today, but a scale-and-clip converter would silently map the
-over-range frame to white instead.
+payload range the frame was captured under. A pixel larger than that range
+means the significant-bits value is wrong for the data, so the frame is
+refused rather than converted, which would turn it white.
 
 **Attributes**
 
@@ -18001,12 +18048,11 @@ Held in: [`FramePointPlate.location`](#FramePointPlate.location), [`OpticsStatus
 A hardware command was refused: something else has the scope, the lane is closed, or nothing is connected to take it.
 
 Raised to whoever made the command -- a public hardware member (LED,
-camera and motion commands), a raw task on a lane, the Session's
-objective writers -- and never dropped: a command refused without a
+camera and motion commands), the Session's objective writers, a task
+handed to a hardware lane -- and never dropped: a command refused without a
 raise reaches no hardware and reports success. While a run, a
 diagnostic or a home holds the scope, a lane refuses any task not made under
-the holder's taking with this; so do the run's own executor fences,
-which cannot say who closed them. While a control session is held, a
+the holder's taking with this. While a control session is held, a
 lane refuses any task not made for its holder with
 `ControlSessionRefusedError`, as a guarded write is refused.
 
@@ -18306,8 +18352,8 @@ The motor STOP command failed, so the stage may still be moving.
 
 Raised by `stop_motion` when the board did not take the STOP, chained
 from the driver's error. A failure, not a refusal: the STOP was sent
-and nothing vouches that it landed. The stop generation has already
-moved, so no waited move reads itself as arrived.
+and nothing vouches that it landed. A move being waited for at the time
+does not answer that it arrived.
 
 Reason `motor_stop_failed`: no cause, REST 500.
 
@@ -18416,8 +18462,6 @@ The caller's own wait ran out with the axis still moving: nothing failed.
 
 A `TimeoutError`, as a caller's own wait expiring always is, and quiet:
 the move goes on, and the axis keeps the state its own move gives it.
-`TimeoutError` is the last base, so its `OSError` constructor never
-reads the axis and reason as an errno.
 
 **Attributes**
 
@@ -18502,7 +18546,7 @@ a stored one the catalog does not hold, is not known to be mounted.
 
 **Attributes**
 
-- `reason`: `'slot_unknown'` -- the turret is in no known slot: it has not been homed or moved since its slot was last lost, or a turret command is still under way. The sentence names the two remedies that work in both: wait for the turret, or home the scope. A turret home or move is not one of them, since the motion gate refuses both while any axis has no known position. `'slot_unassigned'` -- the slot in the light path has no objective assigned. `'slot_objective_not_in_catalog'` -- the slot in the light path is assigned an objective that is not in the objective catalog. `'objective_not_confirmed'` -- no objective has been confirmed, as on a scope with no turret before a person says which objective is installed; `ScopeSession.confirm_objective` answers it.
+- `reason`: `'slot_unknown'` -- the turret is in no known slot: it has not been homed or moved since its slot was last lost, or a turret command is still under way. The sentence names the two remedies that work in both: wait for the turret, or home the scope. A turret home or move is not one of them, since both are refused while any axis has no known position. `'slot_unassigned'` -- the slot in the light path has no objective assigned. `'slot_objective_not_in_catalog'` -- the slot in the light path is assigned an objective that is not in the objective catalog. `'objective_not_confirmed'` -- no objective has been confirmed, as on a scope with no turret before a person says which objective is installed; `ScopeSession.confirm_objective` answers it.
 - `slot`: The slot in the light path, or None when that is what is unknown.
 
 Reasons `objective_not_confirmed`, `slot_objective_not_in_catalog`, `slot_unassigned`, `slot_unknown`: cause state, REST 409.
@@ -18519,8 +18563,6 @@ Raised by `Operation.result` and `Operation.exception`, and by a
 run. A `TimeoutError`, as a caller's own wait expiring always is, and
 quiet: the operation goes on, to be waited on again or stopped. An operation
 that ended in a `TimeoutError` of its own raises that one instead.
-`TimeoutError` is the last base, so its `OSError` constructor never
-reads the words as an errno.
 
 **Attributes**
 
@@ -18563,8 +18605,8 @@ A path the caller gave was refused: it cannot be used as the member uses it.
 Raised by `ScopeSession.live_folder_path` for a wire caller's name,
 which may reach only the live folder: a name that is a path of its own,
 or that climbs out, reaches the rest of the machine. Raised by the
-`path_utils` checks for any caller's path that is missing or of the
-wrong kind, before the member reads or writes it.
+members that take a path, for one that is missing or of the wrong
+kind, before the member reads or writes it.
 
 **Attributes**
 
@@ -18690,44 +18732,16 @@ A refusal; bases `Refusal`, `ValueError`.
 
 An absolute move was commanded beyond the axis's travel.
 
-The driver's own response to an out-of-travel target is to clamp it
-to the nearest limit and drive there, which reports success at a
-position nobody asked for: a protocol step saved beyond this scope's
-travel images the wrong place, and nothing in the log distinguishes
-that from a step that went where it was told. Refusing by name makes
-the substitution impossible rather than silent.
-
-Subclasses ValueError because an out-of-travel target is the same
-kind of bad argument as a non-numeric one, and callers already
-written to catch ValueError from this call keep working.
-
-The message reaches the user verbatim, so it names the axis, the
-request, and the range that refused it, each in its unit and each a
-whole number as one and any other to two decimals: a plate position
-converted from a click is a float of sixteen digits, and the range it
-is refused against is rounded to two. The attributes keep the exact
-values. A slot states no unit after its number: the sentence already
-calls it a slot.
-
-`bound` names WHICH limit refused, because two of them can: the
-axis's own travel, and the coarse safety ceiling that rejects a
-nonsense magnitude before any axis is consulted. Telling someone
-their entry is "outside the travel range 0.0 to 80000.0" when it was
-really refused as absurd points them at the wrong number. `quantity`
-likewise distinguishes a position from a relative distance. One
-optional argument each rather than a second exception class: the
-refusal is the same event, and only the sentence differs.
+The move is not made: the stage is not sent to the nearest limit
+in place of the position asked for. The message names the axis, the
+request and the range that refused it, rounded to two decimals;
+`requested` and `limits` are exact. Correct the move from them and
+`unit`, which a REST problem carries too. Also a `ValueError`.
 
 **Attributes**
 
-- `bound`: Which limit refused it.
-- `quantity`: What was refused: a position, a distance, a plate position or a slot.
-
-`axis`, `requested`, `unit` and `limits` are published, so a
-client corrects the move without reading the words. `requested` names
-no unit of its own because one field holds three quantities; `unit`
-beside it is derived from `quantity`, never passed, so the two cannot
-disagree.
+- `bound`: Which limit refused it: `'travel range'`, the axis's own; `'reachable range'`, the plate positions the stage reaches; `'turret slots'`; or `'safety limit'`, the bound no axis's travel comes near, which a mistyped number meets first.
+- `quantity`: What was refused: `'position'`, `'distance'`, `'plate position'` or `'slot'`.
 
 **Fields**
 
@@ -18965,7 +18979,7 @@ Held in: [`Status.run_refused`](#Status.run_refused).
 
 A sequenced run, or the protocol it would run, was refused before any state was committed.
 
-Raised by SequencedCaptureRunner.prepare() when a run cannot start
+Raised by a `ProtocolRunner` start when a run cannot begin
 (already running, files still writing, empty protocol, validation
 errors, hardware not connected), by the protocols API when a protocol
 or a step names something this scope cannot do, and by the protocol
@@ -19094,7 +19108,7 @@ own: a previous recording still finishing, an inactive camera,
 insufficient disk. Mirrors the
 ProtocolRunRefusedError shape so callers reconcile state the same way
 in both directions. Nothing reports it as it is raised: the caller that
-asked for the recording reports it where its flight ends.
+asked for the recording reports it.
 
 **Attributes**
 
@@ -19156,13 +19170,12 @@ A fault; bases `Fault`, `ProtocolError`.
 
 A run could not be checked before it started: a check itself crashed.
 
-Raised by SequencedCaptureRunner.prepare() when validating the protocol
+Raised by a `ProtocolRunner` start when validating the protocol
 raised instead of answering. Not a refusal: nothing was declined -- the
 question could not be asked, and the crash that stopped it is chained as
 `__cause__` so its traceback is logged with this. Nothing is committed
 and nothing needs unwinding, as for a refusal. Not reported where it is
-raised: the caller that asked for the run reports it where its flight
-ends. A hardware read the check makes is not wrapped: what the camera or
+raised: the caller that asked for the run reports it. A hardware read the check makes is not wrapped: what the camera or
 the stage raises reaches the caller as itself, in that part's own words.
 
 **Attributes**
@@ -19311,12 +19324,11 @@ A fault; bases `Fault`, `ConfigError`.
 
 The unreadable settings file could not be moved aside after the user chose to start over.
 
-Raised by the retire, chained from the `OSError` the rename raised, so
-the words name the file and the operating system's own reason rather
-than guessing one: a lock by another program is the common cause on
-Windows, but a permissions or disk fault reads the same to a guess. The
-settings stay provisional, so nothing is lost and the question can be
-answered again.
+Raised by `ScopeSession.retire_set_aside_settings`, chained from the
+operating system's `OSError`, whose own reason the words give: another
+program holding the file is the common cause on Windows. The settings
+stay provisional, so nothing is lost and the question can be answered
+again.
 
 **Attributes**
 
@@ -19364,8 +19376,7 @@ A refusal; bases `Refusal`, `ProtocolError`.
 A step index the protocol does not have, refused before anything is read or written.
 
 A refusal: the caller named a step, and the words say which steps there
-are. Unmarked, a Delete on an empty protocol was reported as a fault --
-"Operation failed", an ERROR and a traceback for a designed answer.
+are.
 
 The words name no index: the index is the API's, zero-based, and a
 person who typed a step number into the panel counts from 1. A Python
@@ -19421,7 +19432,7 @@ Reason `no_ui_dispatcher`: cause request, REST 422.
 
 ### Every reason
 
-Every reason an outcome carries, whether a caller can catch its class or not: a reason means one thing wherever it is carried. *Answer* is the HTTP status a member or the server answers it with, or that it is only reported, to a listener and the log; *Class* the published classes that carry it.
+Every reason an outcome carries, whether a caller can catch its class or not: a reason means one thing wherever it is carried. *Answer* is the HTTP status a member or the server answers it with, or that it is only reported, to a listener and the log; *Class* the published classes that carry it. The reasons the server answers are explained in [Problems](guide/rest.md#problems).
 
 | Reason | Kind | Cause | Answer | Title | Level | Class |
 |---|---|---|---|---|---|---|
@@ -19871,7 +19882,12 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 
 ## Routes
 
-Each member's route. The server's own (jobs, handles, events, the live view, files, `/still`, `openapi.json`) are in [REST](guide/rest.md).
+Each member's route. The server also answers routes of its own, which no member has:
+
+- `GET /api`, the API versions served; `GET /docs`, a page that lists and tries every route; `GET /api/v1/openapi.json`, the same as an OpenAPI description ([Routes](guide/rest.md#routes)).
+- `/api/v1/jobs`, a running call or operation ([Jobs](guide/rest.md#jobs)), and `/api/v1/handles`, the objects a client holds ([Handles](guide/rest.md#handles)).
+- `/api/v1/events` and `/api/v1/events/held` ([The event stream](guide/rest.md#the-event-stream)).
+- `/api/v1/live`, `/api/v1/live.jpg`, `/api/v1/files/{name}`, `/api/v1/previews/{name}` and `POST /api/v1/still` ([The live view and files](guide/rest.md#the-live-view-and-files)).
 
 | Method | Path | Member |
 |---|---|---|
@@ -20141,14 +20157,22 @@ The events the event stream sends of its own, which no member delivers.
 
 What a saved file holds is in [Saved files](guide/captures-and-files.md#saved-files). [`read_file_record`](#read_file_record) reads a saved file's record, keyed by these facts.
 
-Every fact a saved file's record can state, by its key, in the order the writer writes them: what it means, or the field of the frame's record that says, and its kind, what it describes:
+Every fact a saved file's record can state, one row each, in the order the writer writes them. The columns:
+
+- **Key**: the fact's name in the record.
+- **Means**: what the fact is; a link is the `FrameRecord` field of the same key, which says.
+- **Kind**: what the fact describes, one of the kinds below.
+- **Plane key** and **Unit**: its name in the file's Plane block, and the unit written beside it there. `--` under Plane key is a fact kept elsewhere in the file, or one whose Means names its Plane keys; its unit, where it has one, is in its key.
+- **Dropped by a sum**: whether an image made by adding frames leaves it out.
+- **Fields**: the parts of a fact that has several. A file states a field only when it has a value, and shows a person each as its own `key.field` pair (`labware.well_label`; an entry of a keyed fact `key.<key>.field`).
+- **Formerly**: a key older files state it under. *Read back*: `read_file_record` returns it under today's key and fields. *In the view only*: only the `key = value` text a person reads has the old key.
+
+The kinds:
 
 - `capture`: the one frame: its time, its id, how it was judged; a derived file states none.
 - `channel`: a channel's settings and light; a derived file states it only on its inputs' channel.
 - `shared`: the scope, the objective, the plate and the place; a derived file states it as all its inputs state it.
 - `file`: the file itself, set by whoever writes it, never read from an input.
-
-Then its key in the file's Plane block, the unit written beside it, whether a sum of frames drops it, the fields of a structured fact, and every other key a shipped file states it under. A file states a field only when it has a value, and shows a person each field as its own `key.field` pair (`labware.well_label`; an entry of a keyed fact `key.<key>.field`). A former key is either read back, from a recorded frame or an OME file's annotation an older build wrote, into the record under today's key and fields, or appears only in the file's view, the pairs a person reads, and is read by a person's own reader as the same fact.
 
 | Key | Means | Kind | Plane key | Unit | Dropped by a sum | Fields | Formerly |
 |---|---|---|---|---|---|---|---|
@@ -20181,7 +20205,7 @@ Then its key in the file's Plane block, the unit written beside it, whether a su
 | `channel_display` | The channel as a person reads it: a fluorescence channel's excitation (`488 nm`), any other channel's name on the unit. | channel | -- | -- | no | -- | -- |
 | `excitation_nm` | The channel's excitation wavelength, in nm; absent for a channel with none. | channel | -- | -- | no | -- | -- |
 | `filterset` | The unit's filter set, `ChannelIdentity.filterset`. | shared | -- | -- | no | -- | -- |
-| `pixel_size_um` | The size of one pixel at the sample, in um, with the binning folded in; None when a derived file's inputs agree on no scale. | shared | -- | -- | no | -- | -- |
+| `pixel_size_um` | The size of one pixel at the sample, in um, with the binning folded in; None when the file states no scale: a capture taken with no known pixel size, or a derived file whose inputs agree on none. | shared | -- | -- | no | -- | -- |
 | `instrument` | The scope: its manufacturer, its model, its motor board's serial number and its camera's model. | shared | -- | -- | no | `manufacturer`, `model`, `serial_number`, `camera_model` | -- |
 | `labware` | The labware the frame was taken on, by its catalog id, with the well it was taken over when there was one; labware with no wells states none. | shared | -- | -- | no | `id`, `rows`, `columns`, `standard`, `well_label` | `plate` through 4.0.0-beta48, `name` as `id`, read back |
 | `datetime` | The TIFF DateTime tag's time: a capture's instant, as `timestamp_iso`; a derived file's build time. | file | -- | -- | no | -- | -- |
@@ -20190,7 +20214,16 @@ Then its key in the file's Plane block, the unit written beside it, whether a su
 
 ## Settings
 
-Every setting a new install holds, by its path: its value on a new install, its kind, what a write of it takes, how it is written, and the read that answers it: [`setting`](#ScopeSession.setting), or for a setting its member owns the member's read, which `setting` refuses it for (`has_member`), naming that read. A setting a member writes means what its member's entry says; the others' meanings are in the last column. [`set_setting`](#ScopeSession.set_setting) writes the rest, a preference by any client even while another holds the control session; one the installation sets is refused to every write: it is edited in the installation's `data/current.json` with LumaViewPro and the REST server closed ([The installation](guide/concepts.md#the-installation)), and the `rest_api` settings are read as [Serving it](guide/rest.md#serving-it) says. A camera or LED limit is not a range here: a value past the attached hardware's is clamped at the write and told. `<channel>` is any of `BF`, `PC`, `DF`, `Ex405`, `Ex488`, `Ex550`, `Ex589`, `Ex640`, `Lumi`; a channel's settings are written together by [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings), each as the field named.
+Every setting a new install holds, one row each. The columns:
+
+- **Path**: the setting's name.
+- **New install** and **Kind**: its value on a new install, and the kind of value it holds.
+- **Takes**: the values a write of it takes; `--` where the member that writes it, or its meaning, says. A camera or LED limit is not here: a value past the attached hardware's is clamped at the write and told.
+- **Written by**: the member that writes it, or [`set_setting`](#ScopeSession.set_setting). A preference is written by any client, even while another holds the control session. One only the installation's settings file sets is refused to every write: edit it in `data/current.json` with LumaViewPro and the REST server closed ([The installation](guide/concepts.md#the-installation)); the `rest_api` settings are read as [Serving it](guide/rest.md#serving-it) says.
+- **Read by**: the read that answers it. [`setting`](#ScopeSession.setting) refuses a setting with a read of its own, `'has_member'`, naming that read.
+- **Meaning**: what it is; `--` where its member's entry says.
+
+`<channel>` is any of `BF`, `PC`, `DF`, `Ex405`, `Ex488`, `Ex550`, `Ex589`, `Ex640`, `Lumi`; a channel's settings are written together by [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings), each as the field named.
 
 | Path | New install | Kind | Takes | Written by | Read by | Meaning |
 |---|---|---|---|---|---|---|
@@ -20227,22 +20260,22 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.protocol.labware"></a>`protocol.labware` | `"96 well microplate"` | string | -- | [`ScopeSession.select_labware`](#ScopeSession.select_labware) | [`labware_id`](#ScopeSession.labware_id) | -- |
 | <a id="setting.protocol.filepath"></a>`protocol.filepath` | `"./data/new_default_protocol.tsv"` | string | -- | the application hosting the scope only | [`setting`](#ScopeSession.setting) | The protocol file the application opens at its next start: the one last opened, made new or saved there (`save_protocol`), stored absolute; `""` opens none. |
 | <a id="setting.binning.size"></a>`binning.size` | `"1x1"` | string | a square label 'NxN', N a whole number of at least 1 | [`CameraAPI.set_binning`](#CameraAPI.set_binning) | [`scope.camera.binning`](#CameraAPI.binning) | -- |
-| <a id="setting.camera.high_conversion_gain"></a>`camera.high_conversion_gain` | `false` | bool | -- | [`CameraAPI.set_high_conversion_gain`](#CameraAPI.set_high_conversion_gain) | [`scope.camera.high_conversion_gain`](#CameraAPI.high_conversion_gain) | -- |
-| <a id="setting.camera.line_noise_reduction"></a>`camera.line_noise_reduction` | `false` | bool | -- | [`CameraAPI.set_line_noise_reduction`](#CameraAPI.set_line_noise_reduction) | [`scope.camera.line_noise_reduction`](#CameraAPI.line_noise_reduction) | -- |
+| <a id="setting.camera.high_conversion_gain"></a>`camera.high_conversion_gain` | `false` | bool | true or false | [`CameraAPI.set_high_conversion_gain`](#CameraAPI.set_high_conversion_gain) | [`scope.camera.high_conversion_gain`](#CameraAPI.high_conversion_gain) | -- |
+| <a id="setting.camera.line_noise_reduction"></a>`camera.line_noise_reduction` | `false` | bool | true or false | [`CameraAPI.set_line_noise_reduction`](#CameraAPI.set_line_noise_reduction) | [`scope.camera.line_noise_reduction`](#CameraAPI.line_noise_reduction) | -- |
 | <a id="setting.logging.default.level"></a>`logging.default.level` | `"VERBOSE"` until a release; `"INFO"` on a release | string | a log level, in any case: CRITICAL, DEBUG, ERROR, FATAL, INFO, NOTICE, NOTSET, VERBOSE, WARN, WARNING | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | The level of the main, serial, camera and API logs; DEBUG instead while `debug_mode` is on. |
 | <a id="setting.logging.autofocus"></a>`logging.autofocus` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | Each autofocus step's focus score logged. |
-| <a id="setting.mode"></a>`mode` | `"normal"` | string | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | `engineering` starts the GUI in engineering mode: a still or run image on a turret scope names its slot, and system metrics are logged every five minutes. Read by the GUI alone. |
-| <a id="setting.debug_mode"></a>`debug_mode` | `false` | bool | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | Every log at DEBUG from its first line, in place of `logging.default.level`; read before the settings are prepared. |
+| <a id="setting.mode"></a>`mode` | `"normal"` | string | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | `normal` or `engineering`, which starts the GUI in engineering mode: a still or run image on a turret scope names its slot, and system metrics are logged every five minutes. Read by the GUI alone. |
+| <a id="setting.debug_mode"></a>`debug_mode` | `false` | bool | true or false | the installation's settings file only | [`setting`](#ScopeSession.setting) | Every log at DEBUG from its first line, in place of `logging.default.level`; read before the settings are prepared. |
 | <a id="setting.focus_score_enabled"></a>`focus_score_enabled` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | The GUI's live view computes and shows each frame's focus score; autofocus is not changed. |
-| <a id="setting.profile_trace_enabled"></a>`profile_trace_enabled` | `false` | bool | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | Timing traces (serial commands, motion polls, frame readiness, camera callbacks, lock waits) written as CSV; read when the session is created, and never turned off in the process. |
+| <a id="setting.profile_trace_enabled"></a>`profile_trace_enabled` | `false` | bool | true or false | the installation's settings file only | [`setting`](#ScopeSession.setting) | Timing traces (serial commands, motion polls, frame readiness, camera callbacks, lock waits) written as CSV; read when the session is created, and never turned off in the process. |
 | <a id="setting.profile_trace_output_dir"></a>`profile_trace_output_dir` | `null` | string or null | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | The folder the timing traces are written to; null, the installation's `logs/profile`. |
-| <a id="setting.memory_profile_enabled"></a>`memory_profile_enabled` | `false` | bool | -- | the installation's settings file only | [`setting`](#ScopeSession.setting) | Resident memory logged on a cadence, and the top allocators at fixed points; read when the session is created. |
+| <a id="setting.memory_profile_enabled"></a>`memory_profile_enabled` | `false` | bool | true or false | the installation's settings file only | [`setting`](#ScopeSession.setting) | Resident memory logged on a cadence, and the top allocators at fixed points; read when the session is created. |
 | <a id="setting.memory_profile_interval_s"></a>`memory_profile_interval_s` | `5.0` | number | above 0 | the installation's settings file only | [`setting`](#ScopeSession.setting) | How often the memory profiler samples, in seconds. |
 | <a id="setting.preview_host_downscale"></a>`preview_host_downscale` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting), a preference | [`setting`](#ScopeSession.setting) | The GUI's live view shrinks each frame on the CPU before it is drawn, in place of the GPU scaling the whole frame, for a computer whose full-size upload stutters. |
 | <a id="setting.profiling.handle_trace_enabled"></a>`profiling.handle_trace_enabled` | `false` | bool | true or false | the installation's settings file only | [`setting`](#ScopeSession.setting) | The growth in the process's open handles logged around saves and camera calls; read when the session is created. |
 | <a id="setting.profiling.open_files_enabled"></a>`profiling.open_files_enabled` | `false` | bool | true or false | the installation's settings file only | [`setting`](#ScopeSession.setting) | The process's open-file count in each system-metrics line. |
 | <a id="setting.profiling.metrics_interval_s"></a>`profiling.metrics_interval_s` | `null` | number or null | None, or above 0 | the installation's settings file only | [`setting`](#ScopeSession.setting) | How often system metrics are logged, in seconds; null, hourly, or every five minutes in engineering mode. |
-| <a id="setting.scale_bar.enabled"></a>`scale_bar.enabled` | `false` | bool | -- | [`ScopeSession.set_scale_bar_enabled`](#ScopeSession.set_scale_bar_enabled) | [`scale_bar_enabled`](#ScopeSession.scale_bar_enabled) | -- |
+| <a id="setting.scale_bar.enabled"></a>`scale_bar.enabled` | `false` | bool | true or false | [`ScopeSession.set_scale_bar_enabled`](#ScopeSession.set_scale_bar_enabled) | [`scale_bar_enabled`](#ScopeSession.scale_bar_enabled) | -- |
 | <a id="setting.quick_enhance.auto_levels_enabled"></a>`quick_enhance.auto_levels_enabled` | `true` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | Quick Enhance stretches an image's 1st to 99th percentile of brightness to the full range. |
 | <a id="setting.quick_enhance.gamma_enabled"></a>`quick_enhance.gamma_enabled` | `true` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | Quick Enhance applies a gamma of 0.9 after the stretch, lifting the midtones; skipped for a flat image. |
 | <a id="setting.quick_enhance.illumination_correction_enabled"></a>`quick_enhance.illumination_correction_enabled` | `true` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | [`setting`](#ScopeSession.setting) | Quick Enhance divides out a brightness plane fitted across the field, flattening uneven illumination. |
@@ -20280,7 +20313,7 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.channel.display_color"></a>`<channel>.display_color` | BF, PC, DF, Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `null` | string or null | None or a '#rrggbb' color | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.display_color`](#ChannelSettings.display_color) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
 | <a id="setting.channel.illumination_ma"></a>`<channel>.illumination_ma` | BF `5.0`; PC, DF `50.0`; Lumi `0.0`; Ex405, Ex488, Ex550, Ex589, Ex640 `250.0` | number | at least 0 | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.illumination_ma`](#ChannelSettings.illumination_ma) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
 | <a id="setting.channel.gain_db"></a>`<channel>.gain_db` | BF, PC, DF `1.0`; Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `10.0` | number | at least 0 | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.gain_db`](#ChannelSettings.gain_db) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
-| <a id="setting.channel.auto_gain"></a>`<channel>.auto_gain` | BF, PC, DF, Ex405, Ex488, Ex550, Ex589, Ex640 `false` | bool | -- | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.auto_gain`](#ChannelSettings.auto_gain) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
+| <a id="setting.channel.auto_gain"></a>`<channel>.auto_gain` | BF, PC, DF, Ex405, Ex488, Ex550, Ex589, Ex640 `false` | bool | true or false | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.auto_gain`](#ChannelSettings.auto_gain) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
 | <a id="setting.channel.exposure_ms"></a>`<channel>.exposure_ms` | BF `2.0`; PC `5.0`; DF `30.0`; Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `100.0` | number | above 0 | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.exposure_ms`](#ChannelSettings.exposure_ms) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
 | <a id="setting.channel.acquire"></a>`<channel>.acquire` | BF, PC, DF, Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `null` | string or null | None, or one of `image`, `video` | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.acquire`](#ChannelSettings.acquire) | [`channel_settings`](#ScopeSession.channel_settings) | -- |
 | <a id="setting.channel.video_duration_s"></a>`<channel>.video_duration_s` | BF, PC, DF, Lumi, Ex405, Ex488, Ex550, Ex589, Ex640 `5` | number | above 0 and at most 3600 | [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings) as [`ChannelSettings.video_duration_s`](#ChannelSettings.video_duration_s) | [`channel_settings`](#ScopeSession.channel_settings) | -- |

@@ -22,7 +22,14 @@ _stamp = threading.local()
 
 
 class Caller(enum.StrEnum):
-    """Which host a call came through."""
+    """Who made a call.
+
+    Attributes:
+        GUI: LumaViewPro's window.
+        REST: A REST client.
+        API: Code in the same process: a script, a plugin, or LumaViewPro's
+            own work, as when a run's ending stops the stage.
+    """
 
     GUI = 'gui'
     REST = 'rest'

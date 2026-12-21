@@ -35,7 +35,13 @@ import sys
 import types
 import typing
 
-from _lumascope.lib.lumascope_error import Fault, LumascopeError, _stated, defined_classes
+from _lumascope.lib.lumascope_error import (
+    Fault,
+    LumascopeError,
+    RemedyLike,
+    _stated,
+    defined_classes,
+)
 from _lumascope.modules import common_utils, settings_paths, wire_encoding
 from _lumascope.modules.api_surface import (
     API,
@@ -60,7 +66,7 @@ from _lumascope.modules.api_surface import (
     sets_of,
     stop_of,
 )
-from _lumascope.modules.exceptions import Notice, Quiet, Refusal, ServerRefusedError
+from _lumascope.modules.exceptions import Notice, Quiet, Refusal, Remedy, ServerRefusedError
 from _lumascope.modules.image_utils import _FORMER_KEYS_READ_BACK, FILE_FACTS, FactKind
 from _lumascope.modules.lumascope_api.frame_record import FrameRecord
 from _lumascope.modules.run_events import RunEvents
@@ -158,7 +164,9 @@ def annotation_text(annotation: object) -> str:
         )
         return f'{annotation_text(origin)}[{inner}]'
     if isinstance(annotation, type):
-        return annotation.__qualname__
+        # The root declares its remedy by a protocol, since it may not
+        # import the one class that satisfies it, which is the published one.
+        return Remedy.__name__ if annotation is RemedyLike else annotation.__qualname__
     # A special form (``ClassVar``, ``Final``) is written by typing as its dotted name.
     if repr(annotation).startswith('typing.'):
         return repr(annotation).removeprefix('typing.')
@@ -1007,19 +1015,23 @@ def _file_facts_table() -> str:
     ]
     kinds = '\n'.join(f'- `{kind.value}`: {kind.meaning}.' for kind in FactKind)
     return (
-        "Every fact a saved file's record can state, by its key, "
-        "in the order the writer writes them: what it means, or the field of the frame's record "
-        'that says, and its kind, what it describes:\n\n'
-        + kinds
-        + "\n\nThen its key in the file's Plane block, the unit written beside it, whether a "
-        'sum of frames drops it, the fields of a structured fact, and every other key a shipped '
-        'file states it under. A file states a field only '
-        'when it has a value, and shows a person each field as its own `key.field` pair '
-        '(`labware.well_label`; an entry of a keyed fact `key.<key>.field`). A former key is '
-        "either read back, from a recorded frame or an OME file's annotation an older build "
-        "wrote, into the record under today's key and fields, or appears only in the file's "
-        "view, the pairs a person reads, and is read by a person's own reader as the same "
-        'fact.\n\n'
+        "Every fact a saved file's record can state, one row each, in the order the writer "
+        'writes them. The columns:\n\n'
+        "- **Key**: the fact's name in the record.\n"
+        '- **Means**: what the fact is; a link is the `FrameRecord` field of the same key, '
+        'which says.\n'
+        '- **Kind**: what the fact describes, one of the kinds below.\n'
+        "- **Plane key** and **Unit**: its name in the file's Plane block, and the unit written "
+        'beside it there. `--` under Plane key is a fact kept elsewhere in the file, or one '
+        'whose Means names its Plane keys; its unit, where it has one, is in its key.\n'
+        '- **Dropped by a sum**: whether an image made by adding frames leaves it out.\n'
+        '- **Fields**: the parts of a fact that has several. A file states a field only when it '
+        'has a value, and shows a person each as its own `key.field` pair '
+        '(`labware.well_label`; an entry of a keyed fact `key.<key>.field`).\n'
+        '- **Formerly**: a key older files state it under. *Read back*: '
+        "`read_file_record` returns it under today's key and fields. *In the view only*: "
+        'only the `key = value` text a person reads has the old key.\n\n'
+        'The kinds:\n\n' + kinds + '\n\n'
         '| Key | Means | Kind | Plane key | Unit | Dropped by a sum | Fields | Formerly |\n'
         '|---|---|---|---|---|---|---|---|\n' + '\n'.join(lines)
     )
@@ -1068,14 +1080,14 @@ def _setting_kind(path: str, shipped: object) -> str:
     return ' or '.join([*(settings_paths.nullable_kinds_for(path) or ()), 'null'])
 
 
-def _setting_takes(path: str) -> str:
+def _setting_takes(path: str, shipped: object) -> str:
     rule = settings_paths._range_for(path)
     if rule is not None:
         return _takes(rule)
-    if settings_paths._pattern_for(settings_paths.KIND_IS_THE_RANGE, path):
-        return 'true or false'
     if path in SERVED_TAKES:
         return SERVED_TAKES[path]
+    if _setting_kind(path, shipped) == 'bool':
+        return 'true or false'
     if path in settings_paths.BOUND_AT_USE:
         return 'any finite number; a move past travel is refused ([`MotionAPI.axis_limits`](#MotionAPI.axis_limits))'
     return '--'
@@ -1145,7 +1157,7 @@ def _settings_table() -> str:
         meaning = settings_paths.SETTING_MEANINGS.get(path, '--')
         rows.append(
             f'| <a id="setting.{path}"></a>`{path}` | {_new_install(path, shipped)} | {_setting_kind(path, shipped)} | '
-            f'{_setting_takes(path)} | {_written_by(path)} | {_read_by(path)} | {meaning} |'
+            f'{_setting_takes(path, shipped)} | {_written_by(path)} | {_read_by(path)} | {meaning} |'
         )
     for key, held in by_channel_key.items():
         shipped_values = collections.defaultdict(list)
@@ -1158,24 +1170,29 @@ def _settings_table() -> str:
         rows.append(
             f'| <a id="setting.channel.{key}"></a>`<channel>.{key}` | {new_install} | '
             f'{_setting_kind(f"{held[0][0]}.{key}", held[0][1])} | '
-            f'{_setting_takes(f"{held[0][0]}.{key}")} | '
+            f'{_setting_takes(f"{held[0][0]}.{key}", held[0][1])} | '
             f'{_written_by(f"{held[0][0]}.{key}")} as [`{field}`](#{field}) | '
             f'{_read_by(f"{held[0][0]}.{key}")} | -- |'
         )
     return (
-        'Every setting a new install holds, by its path: its value on a new install, its kind, '
-        'what a write of it takes, how it is written, and the read that answers it: '
-        "[`setting`](#ScopeSession.setting), or for a setting its member owns the member's read, "
-        'which `setting` refuses it for (`has_member`), naming that read. A setting a member writes means what '
-        "its member's entry says; the others' meanings are in the last column. "
-        '[`set_setting`](#ScopeSession.set_setting) writes the rest, a preference by '
-        'any client even while another holds the control session; one the installation sets '
-        "is refused to every write: it is edited in the installation's `data/current.json` "
-        'with LumaViewPro and the REST server closed '
-        '([The installation](guide/concepts.md#the-installation)), and the `rest_api` '
-        'settings are read as [Serving it](guide/rest.md#serving-it) says. '
-        'A camera or LED limit is not a range here: a value past '
-        "the attached hardware's is clamped at the write and told. `<channel>` is any of "
+        'Every setting a new install holds, one row each. The columns:\n\n'
+        "- **Path**: the setting's name.\n"
+        '- **New install** and **Kind**: its value on a new install, and the kind of value '
+        'it holds.\n'
+        '- **Takes**: the values a write of it takes; `--` where the member that writes it, or '
+        'its meaning, says. A camera or LED limit is not here: a value past the attached '
+        "hardware's is clamped at the write and told.\n"
+        '- **Written by**: the member that writes it, or '
+        '[`set_setting`](#ScopeSession.set_setting). A preference is written by any client, '
+        "even while another holds the control session. One only the installation's settings "
+        'file sets is refused to every write: edit it in `data/current.json` with LumaViewPro '
+        'and the REST server closed '
+        '([The installation](guide/concepts.md#the-installation)); the `rest_api` settings are '
+        'read as [Serving it](guide/rest.md#serving-it) says.\n'
+        '- **Read by**: the read that answers it. [`setting`](#ScopeSession.setting) refuses a '
+        "setting with a read of its own, `'has_member'`, naming that read.\n"
+        "- **Meaning**: what it is; `--` where its member's entry says.\n\n"
+        '`<channel>` is any of '
         f"{', '.join(f'`{c}`' for c in channels)}; a channel's settings are written together "
         'by [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings), each as '
         'the field named.\n\n'
@@ -1387,12 +1404,24 @@ def render(sections: Declared) -> str:
         '### Every reason\n\nEvery reason an outcome carries, whether a caller can catch its '
         'class or not: a reason means one thing wherever it is carried. *Answer* is the HTTP '
         'status a member or the server answers it with, or that it is only reported, to a '
-        'listener and the log; *Class* the published classes that carry it.\n\n'
+        'listener and the log; *Class* the published classes that carry it. The reasons the '
+        'server answers are explained in [Problems](guide/rest.md#problems).\n\n'
         + _reason_table(index)
     )
     sections.append(
-        "## Routes\n\nEach member's route. The server's own (jobs, handles, events, the live view, "
-        'files, `/still`, `openapi.json`) are in [REST](guide/rest.md).\n\n' + _routes_table(index)
+        "## Routes\n\nEach member's route. The server also answers routes of its own, which no "
+        'member has:\n\n'
+        '- `GET /api`, the API versions served; `GET /docs`, a page that lists and tries every '
+        'route; `GET /api/v1/openapi.json`, the same as an OpenAPI description '
+        '([Routes](guide/rest.md#routes)).\n'
+        '- `/api/v1/jobs`, a running call or operation ([Jobs](guide/rest.md#jobs)), and '
+        '`/api/v1/handles`, the objects a client holds ([Handles](guide/rest.md#handles)).\n'
+        '- `/api/v1/events` and `/api/v1/events/held` '
+        '([The event stream](guide/rest.md#the-event-stream)).\n'
+        '- `/api/v1/live`, `/api/v1/live.jpg`, `/api/v1/files/{name}`, `/api/v1/previews/{name}` '
+        'and `POST /api/v1/still` '
+        '([The live view and files](guide/rest.md#the-live-view-and-files)).\n\n'
+        + _routes_table(index)
     )
     sections.append(
         '## Events\n\nHow a listener is registered is in [Events and listeners]'
