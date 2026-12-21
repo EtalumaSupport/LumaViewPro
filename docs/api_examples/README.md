@@ -36,7 +36,11 @@ The examples are written for the shipped model, the LS850, and run as the
 model your settings name. `first_still`, `still_as_array` and `live_view` run on every
 model. `channel_settings`, `scan`, `listen`, `stop_a_run`, `z_stack_saved`,
 `control_session` and the window's scan move to well B2, so they need an XY stage and a well
-plate; a scope without them refuses the move.
+plate; a scope without them refuses the move. `channel_settings` also needs an
+`Ex488` channel, which an LS850-0 has not. `motion` needs focus, which an
+LS460, LS560 and LS620 have not. `refusals_and_faults` runs on every model but
+a Classic (an LS460, LS560, LS620 or LS720), where pulling the camera's cable
+takes the LEDs with it, so lighting the channel after it is refused.
 What each one does is at the top of its file; `first_still.py` and the `.m`
 files show what they print, and a `.sh` file's line comments the status each
 answers. How the API fits
@@ -115,7 +119,11 @@ installed there; in WSL, start the server in WSL too.
 
 Each line prints its answer, and its comment says the status it answers.
 An example stops at the first answer it does not expect, with the problem
-it was answered printed, and exits non-zero. One that shows a refusal on
+it was answered printed, and exits non-zero. A job that ended other than
+`completed` prints through `jq` as `jq: error (at <stdin>:1): the job ended
+<status>: <problem>`. An example stopped part way can leave its channel lit:
+darken it with `{"lit": false}` to `/api/v1/light_shown_channel`, as the
+examples do. One that shows a refusal on
 purpose checks that it is that refusal and goes on, and `curl` prints the
 refusal's status as it does. The server is `http://127.0.0.1:8000`, this
 computer only. A copy of `data/` with another `rest_api.port` serves on
