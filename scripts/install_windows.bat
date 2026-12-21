@@ -124,8 +124,9 @@ echo.
 echo  To run in simulate mode (no hardware):
 echo    Double-click run_simulate.bat
 echo.
-echo  Note: Camera SDK must be installed separately
-echo    Basler: https://docs.baslerweb.com/pylon-software-suite
-echo    IDS:    https://en.ids-imaging.com/ids-peak.html
+echo  For a scope with a Basler or IDS camera, install that camera's SDK separately:
+echo    Basler pylon: https://docs.baslerweb.com/pylon-software-suite
+echo    IDS peak:     https://en.ids-imaging.com/ids-peak.html
+echo  The simulator and a Classic scope need no camera SDK.
 echo.
 pause

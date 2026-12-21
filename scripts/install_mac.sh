@@ -1,7 +1,7 @@
 #!/bin/bash
 # LumaViewPro macOS install script
 # Scans for Python 3.12-3.13, creates a venv, installs dependencies.
-# Camera SDK (Basler Pylon) must be installed separately.
+# A Basler camera needs its SDK, Basler pylon, installed separately.
 #
 # Usage:
 #   bash scripts/install_mac.sh
@@ -189,5 +189,6 @@ echo "  To run in simulate mode (no hardware):"
 echo "    ./run_simulate.sh"
 echo "    or: venv/bin/python lumaviewpro.py --simulate"
 echo ""
-echo "  Note: Basler Pylon SDK must be installed separately"
+echo "  For a scope with a Basler camera, install its SDK, Basler pylon, separately:"
 echo "    https://docs.baslerweb.com/pylon-software-suite"
+echo "  The simulator and a Classic scope need no camera SDK."
