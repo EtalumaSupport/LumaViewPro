@@ -234,20 +234,18 @@ def test_a_turret_change_is_in_force_only_once_the_turret_answers_its_slot(
     assert answered == slot
 
 
-def test_a_capture_asked_before_a_commands_first_move_waits_with_the_command(scope, monkeypatch):
+def test_a_capture_asked_before_a_commands_first_move_waits_with_the_command(scope):
     """While a command is open every move reads as moving, so a capture
     asked before its first move waits with the command, as one asked
     during it does, and its deadline pauses as it does for any move: it
     does not run out while the body is slow to make its first move, or
     makes none."""
-    # A stand-in by design: the deadline's 3 s floor shortened, so a body
-    # held well past the deadline costs two seconds, not six. The floor
-    # stays well above the capture's own work once the command closes, a
-    # grab and its judgment, which a loaded host stretches past 0.1 s.
-    monkeypatch.setattr(scope.imaging, '_CAPTURE_DEADLINE_FLOOR_S', 1.0)
     # The moves before the command in force, their frames counted.
     scope.imaging.capture_still()
-    held_s = 2.0
+    # Past the capture's own deadline (its 3 s floor and the frames a move
+    # owes), which the last assertion checks; the deadline is production's,
+    # so the capture's work once the command closes has what a customer's has.
+    held_s = 5.0
     with concurrent.futures.ThreadPoolExecutor(1) as pool:
         with scope.motion.one_command(('Z',), then='capture'):
             capture = pool.submit(scope.imaging.capture_still)
