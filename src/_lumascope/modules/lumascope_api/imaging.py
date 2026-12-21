@@ -2368,7 +2368,9 @@ class ImagingAPI:
                 no camera, or no frame stored yet.
 
         Raises:
-            Nothing.
+            FrameDepthError: ``'frame_depth_exceeded'``, the frame holds a
+                value above the significant bits it states, so it cannot be
+                converted; a fault in what wrote it.
         """
         sample, frame = self.buffered_image(force_to_8bit=True, stride=HISTOGRAM_STRIDE)
         if sample is None:
@@ -3021,7 +3023,8 @@ class ImagingAPI:
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
-                camera. Nothing is registered.
+                camera; ``'scope_disconnected'`` after the scope's shutdown.
+                Nothing is registered.
         """
         self._camera.refuse_camera_not_connected('add_frame_listener')
         if name is None:
@@ -3103,6 +3106,9 @@ class ImagingAPI:
 
         Raises:
             ArgumentRefusedError: ``'out_of_range'``, a ``max_width`` below 1.
+            FrameDepthError: ``'frame_depth_exceeded'``, the frame holds a
+                value above the significant bits it states, so it cannot be
+                scaled; a fault in what wrote it.
         """
         if max_width is not None:
             refuse_unless_count(max_width, 'max_width')

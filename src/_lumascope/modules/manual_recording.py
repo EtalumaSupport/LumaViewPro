@@ -155,7 +155,7 @@ _guarded_write = guarded_write(lambda controller: controller._claim)
 
 
 class ManualRecordingController:
-    """The manual recording: start it, stop it, and read how far its saving has got; one at a time."""
+    """The manual recording: start it, stop it, and read whether it is taking frames and for how long; one at a time."""
 
     def __init__(
         self,
@@ -314,7 +314,7 @@ class ManualRecordingController:
     @api
     @property
     def elapsed_s(self) -> float:
-        """Seconds since the recording started; 0.0 when idle.
+        """Seconds since the recording started, while it takes frames; 0.0 otherwise, while it saves included.
 
         Raises:
             Nothing.

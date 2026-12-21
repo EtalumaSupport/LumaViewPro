@@ -4014,6 +4014,8 @@ class ScopeSession:
                 whether it took it is not known; ``'camera_read_failed'``, the
                 camera's gain and exposure range could not be read, so none
                 was sent. Nothing was captured.
+            CameraReadFailedError: the camera did not answer whether it is
+                grabbing, asked before the capture; nothing was captured.
             FrameDepthError: ``'frame_depth_exceeded'``, the frame holds a value
                 above the significant bits it states, so it cannot be
                 scaled; a fault in what wrote it.
@@ -4076,8 +4078,10 @@ class ScopeSession:
             ProtocolRunRefusedError: ``'no_acquiring_channel'``, no channel
                 acquires; ``'tiling_unknown'``, a grid this
                 installation does not offer; ``'overlap_out_of_range'``, the
-                stored tile overlap outside 0 to 50; ``'tiles_outside_travel'``,
-                a tile past the X or Y travel; ``'zstack_not_configured'``, a
+                stored tile overlap outside 0 to 50; ``'tiling_scale_unknown'``,
+                the optics give no field of view to space the tiles by;
+                ``'tiles_outside_travel'``, a tile past the X or Y travel;
+                ``'zstack_not_configured'``, a
                 z-stack with no extent; ``'positions_unreachable'``, a grid on
                 a scope with no X/Y motor or a z-stack on one with no Z
                 motor; ``'zslices_outside_travel'``, a slice past the Z travel.
@@ -4226,6 +4230,9 @@ class ScopeSession:
                 no channel named in ``channels``; ``'not_connected'``, with no
                 ``at``, the model's motor controller is not connected, so
                 there is no live position. Nothing is added.
+            CatalogNameRefusedError: ``'labware_unknown'``, with no ``at``,
+                the protocol's plate is not in the catalog, so the live
+                position cannot be stated on it. Nothing is added.
             StepNotFoundError: ``'no_such_step'``, an impossible
                 ``before_step_index`` / ``after_step_index``.
             StepEditRefusedError: ``'step_value_refused'``, both given.
@@ -4288,7 +4295,9 @@ class ScopeSession:
             protocol: The protocol whose step is rewritten.
             step_index: The step rewritten, counted from 0.
             channel: The channel whose settings the step takes.
-            label: The step's new label; None (the default) keeps its label.
+            label: The step's new label, its characters other than letters,
+                digits, dashes and underscores removed, as ``rename_step``
+                takes it; None (the default) keeps its label.
 
         Raises:
             AxisMovingError: ``'axis_moving'``, an axis is moving, so the live
@@ -4296,7 +4305,14 @@ class ScopeSession:
                 unchanged.
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a channel.
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope has
-                no ``channel``. Nothing is changed on either.
+                no ``channel``; ``'not_connected'``, the model's motor
+                controller is not connected, so there is no live position.
+                Nothing is changed on either.
+            ConfigurationDefectError: ``'channels_unresolved'``, this scope's
+                channels could not be resolved. The step is unchanged.
+            CatalogNameRefusedError: ``'labware_unknown'``, the protocol's
+                plate is not in the catalog, so the live position cannot be
+                stated on it. The step is unchanged.
             ObjectiveUnknownError: the objective in the light path is
                 unknown, as ``add_step`` raises it: ``'slot_unknown'``,
                 ``'slot_unassigned'`` or ``'slot_objective_not_in_catalog'`` on
@@ -4311,9 +4327,10 @@ class ScopeSession:
             StepEditRefusedError: ``'step_value_refused'``, the step is a
                 slice of a z-stack and ``channel`` is not its channel: a
                 slice's place in its stack is measured from its channel's
-                reference slice. The step is unchanged.
+                reference slice; or ``label`` has no letter, digit, dash or
+                underscore. The step is unchanged.
             StepNotFoundError: ``'no_such_step'``, ``step_index`` is not a
-                step of ``protocol``, judged before anything else.
+                step of ``protocol``.
         """
         self.scope.channel_identity.refuse_unless_on_scope(
             channel, 'update_step', then='take a step'
@@ -4459,7 +4476,8 @@ class ScopeSession:
             ArgumentRefusedError: ``'not_offered'``, a name in ``axes`` that
                 is not X, Y or Z. Nothing was driven.
             HardwareCommandRefusedError: ``'not_connected'``,
-                ``'axis_absent'``, ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
+                ``'axis_absent'``, ``'position_unread'``,
+                ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
                 ``MotionAPI.start_move_to_plate`` or ``MotionAPI.start_move_z``.
                 Any move already started is stopped.
             PositionOutOfRangeError: The bookmark is outside what this
@@ -4513,7 +4531,8 @@ class ScopeSession:
             ArgumentRefusedError: ``'not_offered'``, as
                 ``start_go_to_bookmark``.
             HardwareCommandRefusedError: ``'not_connected'``,
-                ``'axis_absent'``, ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
+                ``'axis_absent'``, ``'position_unread'``,
+                ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
                 ``start_go_to_bookmark``. Any move already started is stopped.
             PositionOutOfRangeError: The bookmark is outside what this
                 stage can reach. Any move already started is stopped.
@@ -4715,8 +4734,9 @@ class ScopeSession:
         Args:
             protocol: The protocol whose step is renamed.
             step_index: The step renamed, counted from 0.
-            label: The step's new label; it holds at least one letter, digit,
-                dash or underscore.
+            label: The step's new label. Every character that is not a
+                letter, digit, dash or underscore is removed, a space among
+                them; what is left is the label.
 
         Raises:
             StepNotFoundError: ``'no_such_step'``, ``step_index`` is not a
@@ -4897,8 +4917,9 @@ class ScopeSession:
 
         Raises:
             ProtocolRunRefusedError: ``'tiling_unknown'``, ``tiling`` is not
-                a grid this installation offers; ``'already_tiled'``, every
-                step of the protocol is; ``'step_position_missing'``, a step
+                a grid this installation offers; ``'overlap_out_of_range'``,
+                the stored tile overlap outside 0 to 50; ``'already_tiled'``,
+                every step of the protocol is; ``'step_position_missing'``, a step
                 has no position on an axis the tiles move;
                 ``'objective_not_in_catalog'``,
                 a step's objective is not in the catalog;
@@ -8386,7 +8407,8 @@ class ScopeSession:
                 motor controller is not connected.
             AxisMovingError: ``'axis_moving'``, an axis it reads is moving,
                 so its number is a place it is passing through.
-            ConfigError: ``labware_id`` is not a plate the catalog has.
+            CatalogNameRefusedError: ``'labware_unknown'``, ``labware_id``
+                is not a plate the catalog has.
         """
         import _lumascope.modules.config_helpers as config_helpers
 
@@ -8805,8 +8827,10 @@ class ScopeSession:
         Asked under a live
         taking, the motion is that activity's work and takes nothing. The
         claim is released before the operation is done, so a caller told
-        the motion has ended finds the scope free. Its ``stop()`` is
-        ``stop_motion`` while the motion drives, refused ``'home_not_stoppable'``
+        the motion has ended finds the scope free. Its ``stop()`` sends the
+        board's STOP while the motion drives, no press of Stop (unlike
+        ``stop_motion``, it ends neither a manual recording nor the live
+        run), refused ``'home_not_stoppable'``
         while the home drives on a board that cannot stop one -- the home
         runs to its end and nothing after it moves -- and nothing once the
         motion has ended.

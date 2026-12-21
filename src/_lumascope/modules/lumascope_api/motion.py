@@ -1190,8 +1190,9 @@ class MotionAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, this scope's
                 motor controller is out of reach, so a stage it drove may
-                still be moving; ``'home_not_stoppable'`` while a home drives
-                on a board that cannot stop one.
+                still be moving; ``'scope_disconnected'`` after the scope's
+                shutdown; ``'home_not_stoppable'`` while a home drives on a
+                board that cannot stop one.
                 Nothing was sent.
             MotorStopFailedError: the board did not take the STOP, so the
                 stage may still be moving. Chained from the driver's
@@ -2293,6 +2294,7 @@ class MotionAPI:
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'axis_absent'``, no motor controller or no such axis; an
                 axis the scope does not have has no travel to answer with.
+                ``'scope_disconnected'`` after the scope's shutdown.
         """
         self.refuse_absent('axis_limits', axis)
         limits = self._driver.axis_limits(axis=axis)
@@ -2338,7 +2340,8 @@ class MotionAPI:
                 has bound this scope, and ``labware_id`` or
                 ``stage_offset`` was left to the settings.
             HardwareCommandRefusedError: ``'not_connected'`` or
-                ``'axis_absent'``, no motor controller or no such axis, as
+                ``'axis_absent'``, no motor controller or no such axis, or
+                ``'scope_disconnected'`` after the scope's shutdown, as
                 ``axis_limits``.
         """
         limits = self.axis_limits(axis)
@@ -2389,6 +2392,7 @@ class MotionAPI:
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'axis_absent'``, no motor controller or no Z; a scope
                 that cannot move Z has no height to answer with.
+                ``'scope_disconnected'`` after the scope's shutdown.
         """
         self.refuse_absent('max_safe_z_um', 'Z')
         objective = self._scope.objective_helper.get_objective_info(objective_id)
@@ -2413,6 +2417,7 @@ class MotionAPI:
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'axis_absent'``, no motor controller or no Z; a scope
                 that cannot move Z has no floor to answer with.
+                ``'scope_disconnected'`` after the scope's shutdown.
         """
         self.refuse_absent('floor_focus_z_um', 'Z')
         return float(self._driver.floor_focus_z_um())
@@ -3350,9 +3355,9 @@ class MotionAPI:
         ``at`` is in mm from the plate's top-left, at the live stage
         offset. An axis that
         is None is left where it is, a move under way on it included, so a
-        caller moving X alone leaves Y alone. The axes given are asked once
-        whether they know their position and are started on one task of the
-        motion lane, so a capture asked meanwhile never takes the new X at the
+        caller moving X alone leaves Y alone. Every axis of the scope is
+        asked once whether it knows its position, and the axes given are
+        started on one task of the motion lane, so a capture asked meanwhile never takes the new X at the
         old Y. Each is checked against the plate positions
         this stage can reach, and refused in mm, before either moves.
 
@@ -3379,6 +3384,8 @@ class MotionAPI:
                 in plate mm. Nothing was driven.
             AxisStateUnknownError: An axis of the scope does not know its
                 position, whichever axes the move names. Nothing was driven.
+            CatalogNameRefusedError: ``'labware_unknown'``, the selected plate is
+                not in the catalog. Nothing was driven.
             MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
@@ -3422,6 +3429,7 @@ class MotionAPI:
                 ``start_move_to_plate``.
             PositionOutOfRangeError: As ``start_move_to_plate``.
             AxisStateUnknownError: As ``start_move_to_plate``.
+            CatalogNameRefusedError: ``'labware_unknown'``, as ``start_move_to_plate``.
             MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
@@ -3473,6 +3481,7 @@ class MotionAPI:
                 ``'axis_absent'``, ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
                 ``start_move_to_plate``.
             AxisStateUnknownError: As ``start_move_to_plate``.
+            CatalogNameRefusedError: ``'labware_unknown'``, as ``start_move_to_plate``.
             MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
@@ -3519,6 +3528,7 @@ class MotionAPI:
                 ``'axis_absent'``, ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
                 ``start_move_to_plate``.
             AxisStateUnknownError: As ``start_move_to_plate``.
+            CatalogNameRefusedError: ``'labware_unknown'``, as ``start_move_to_plate``.
             MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
@@ -3608,6 +3618,7 @@ class MotionAPI:
                 ``start_move_to_plate``.
             PositionOutOfRangeError: As ``start_move_to_plate``.
             AxisStateUnknownError: As ``start_move_to_plate``.
+            CatalogNameRefusedError: ``'labware_unknown'``, as ``start_move_to_plate``.
             MoveFaultError: ``'driver_failed'`` or ``'board_lost'``, as
                 ``start_move_to_plate``. The operation raises the motion monitor's
                 ``'stalled'``, ``'position_unread_after_move'``, ``'status_unread'`` or
@@ -3649,6 +3660,7 @@ class MotionAPI:
                 ``start_move_to_plate``.
             PositionOutOfRangeError: As ``start_move_to_plate``.
             AxisStateUnknownError: As ``start_move_to_plate``.
+            CatalogNameRefusedError: ``'labware_unknown'``, as ``start_move_to_plate``.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or an axis did not arrive and is UNKNOWN, the motion
                 monitor's ``'stalled'``, ``'board_lost'``,
@@ -3729,7 +3741,10 @@ class MotionAPI:
             One ``Operation`` for the axes given, done once every one is;
             its ``result()`` raises the first
             axis's raise, as ``start_move_z``'s does for Z. Its ``stop()``
-            is ``stop_motion`` while a move still has its axis.
+            sends the board's STOP while a move still has its axis, which
+            halts every axis; it is no press of Stop: unlike
+            ``stop_motion`` it ends neither a manual recording nor the
+            live run.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, an axis given is not a
@@ -3957,9 +3972,11 @@ class MotionAPI:
             it moved, or ``'lid_open_mid_move'``, the lid opened while it moved;
             ``MoveSupersededError`` ``'superseded'``, another move or
             a home took Z first. The outcome is the one the move ended
-            with, however late it is read. Its ``stop()`` is
-            ``stop_motion`` while this move still has Z, and nothing once
-            it has ended; the board's STOP halts every axis. A move down
+            with, however late it is read. Its ``stop()`` sends the board's
+            STOP while this move still has Z, and nothing once it has
+            ended; the board's STOP halts every axis. It is no press of
+            Stop: unlike ``stop_motion`` it ends neither a manual recording
+            nor the live run. A move down
             that has started finishes its approach from below even if
             another session takes control of the scope during it.
 
@@ -4274,11 +4291,12 @@ class MotionAPI:
         logged, never shown) for each axis that moved toward the end, as a
         jog and a click on the plate map are; a place that must be reached
         exactly is ``start_move_xy``'s, which refuses past the travel.
-        Its refusals come in this order: the arguments, the lane's, an
-        absent X or Y, a position X or Y does not know, the motion gate's,
-        the objective's and the scale's, then the board's reading of X and
-        Y. X and Y are asked once whether they know their
-        position, read and started on one task of the motion lane, where
+        Its refusals come in this order: the lane's, the arguments, an
+        absent X or Y, any axis of the scope that does not know its
+        position and the motion gate's, the objective's and the scale's,
+        then the board's reading of X and Y. Every axis is asked once
+        whether it knows its position, X and Y are
+        read and started on one task of the motion lane, where
         every move is started, so no move begins between the reading and
         the drive and a capture asked meanwhile never takes the new X at
         the old Y.
@@ -4492,9 +4510,11 @@ class MotionAPI:
         this returns, so a second home asked while this one is in flight is
         refused at once rather than queued behind it. The operation is done
         once the home has released the scope, with what ``home`` would have
-        returned or raised; its ``stop()`` is ``stop_motion`` while the home
-        drives, refused ``'home_not_stoppable'`` on a board that cannot stop
-        a home, and nothing once the home has ended.
+        returned or raised; its ``stop()`` sends the board's STOP while the
+        home drives, refused ``'home_not_stoppable'`` on a board that cannot
+        stop a home, and nothing once the home has ended. It is no press of
+        Stop: unlike ``stop_motion`` it ends neither a manual recording nor
+        the live run.
 
         Args:
             target: What to home: ``'Z'``, ``'T'`` (the turret) or ``'ALL'``, every axis
@@ -4715,8 +4735,10 @@ class MotionAPI:
         change -- a button. The change is refused, or put on the motion lane,
         before this returns. The operation is done once the change has ended,
         with what ``move_turret`` would have returned or raised; its
-        ``stop()`` is ``stop_motion`` until the change has ended, and nothing
-        after: a stop asked before the change reached the lane withholds it.
+        ``stop()`` sends the board's STOP until the change has ended, and
+        nothing after: a stop asked before the change reached the lane
+        withholds it. It is no press of Stop: unlike ``stop_motion`` it
+        does not end the live run.
 
         Args:
             slot: The turret slot, 1 to 4.
@@ -4797,7 +4819,8 @@ class MotionAPI:
             MoveStoppedError: An axis it waited for ended UNKNOWN after a
                 STOP ended its move, as the close's does: ``'stopped'``.
             MoveSupersededError: ``'superseded'``, an axis it waited for
-                was taken by another move or a home.
+                ended UNKNOWN and its last move had been taken by another
+                move or a home.
             MoveWaitExpiredError: ``'still_moving'``, a ``TimeoutError``: an
                 axis was still moving when ``timeout_s`` ran out; its state
                 is left to its own move.

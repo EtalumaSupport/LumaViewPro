@@ -1101,7 +1101,9 @@ class PostProcessingAPI:
                 ``'protocol_data_unreadable'``, ``'no_images'``,
                 ``'unsupported_source_format'``, ``'output_outside_folder'``,
                 ``'collision'``, ``'excluded_inputs'``, ``'names_exhausted'``
-                or ``'manifest_unreadable'``.
+                or ``'manifest_unreadable'``. Its ``post_processing`` door is
+                asked on the lane, so the door's refusals are the
+                operation's too, never the call's.
             PathRefusedError: ``'path_not_found'``, nothing is at ``folder``;
                 ``'not_a_folder'``, a file is; the operation raises it, never
                 the call.
@@ -1487,7 +1489,9 @@ class PostProcessingAPI:
                 the operation raises it, never the call.
             PostProcessingRefusedError: ``'image_unreadable'``,
                 ``'no_images'`` or ``'no_data'``, as ``enhance``; the
-                operation raises it, never the call.
+                operation raises it, never the call. Its ``post_processing``
+                door is asked on the lane, so the door's refusals are the
+                operation's too, never the call's.
             PostProcessingFailedError: ``'post_processing_failed'`` or
                 ``'post_processing_incomplete'``, as ``enhance``; the
                 operation raises it, never the call.
@@ -1884,7 +1888,9 @@ class PostProcessingAPI:
             PostProcessingRefusedError: ``'method_invalid'``,
                 ``'protocol_data_unreadable'``, ``'names_exhausted'``,
                 ``'no_images'`` or ``'no_data'``, as ``count_cells``; the
-                operation raises it, never the call.
+                operation raises it, never the call. Its ``post_processing``
+                door is asked on the lane, so the door's refusals are the
+                operation's too, never the call's.
             PostProcessingFailedError: ``'post_processing_failed'`` or
                 ``'post_processing_incomplete'``, as ``count_cells``; the
                 operation raises it, never the call.

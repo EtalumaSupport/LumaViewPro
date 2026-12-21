@@ -3070,7 +3070,8 @@ class CameraAPI:
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
-                camera, with none connected.
+                camera, with none connected; ``'scope_disconnected'`` after
+                the scope's shutdown.
             CameraSettingUnsupportedError: ``'binning_unsupported'``, this
                 camera does not offer ``binning``, as ``set_binning`` refuses
                 it.
@@ -3084,7 +3085,8 @@ class CameraAPI:
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
-                camera and ``member``, with none connected.
+                camera and ``member``, with none connected;
+                ``'scope_disconnected'`` after the scope's shutdown.
             CameraSettingUnsupportedError: ``size`` is not one of
                 ``capabilities.camera_binning_sizes``.
         """
