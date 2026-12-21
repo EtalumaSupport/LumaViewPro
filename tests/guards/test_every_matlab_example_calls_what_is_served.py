@@ -8,15 +8,20 @@ rename fails a Python example's run:
 - every request a ``.m`` sends through the helper class ``lvp.m`` --
   ``lvp.call``, ``lvp.request`` or ``lvp.download``, its method and path --
   matches a route of the app, as the app's router matches it, and so does
-  the one route of each helper that reads a route of its own
-  (``lvp.live_frame``'s ``lvp.url('/live.jpg')``), a GET, wherever it is called;
+  the route of each helper that sends a request of its own, wherever it is
+  called, read from the helper with its method: ``lvp.live_frame``'s
+  ``lvp.url('/live.jpg')``, a GET, and ``lvp.still``'s
+  ``lvp.send('POST', '/still', ...)``;
 - every key of a body it sends, a ``struct(...)`` built in the call or in a
   variable before it, is a field of that route's request record, and every
   field that record requires is sent: a body left out, or ``[]``, sends none;
+  a helper's own request sends its first argument as the body;
 - every key it reads off an answer, followed through structs, arrays and
   variables taken from it (``still = job.result(1)``), is a field of that
   route's answer record, the lowest success status's: a job read back by its
-  id (``['/jobs/' job.id]``) answers the record of the job it was read off;
+  id (``['/jobs/' job.id]``) answers the record of the job it was read off,
+  and ``lvp.still``, whose route answers bytes, answers the struct it builds
+  (``image``, ``record``, a ``FrameRecord``, and ``significant_bits``);
   an answer of ``request``, which may be a refusal, is also read as a
   ``Problem``. A key read below a record that declares no fields (a job's
   untyped ``result``, an event's ``data``) is not judged;
@@ -48,9 +53,13 @@ API = '/api/v1'
 
 # The helpers' parameters and the records they are handed.
 _HELPER_RECORDS = {'job': 'Job', 'problem': 'Problem'}
+# What a helper whose route answers no JSON answers instead: each field, with
+# the record it holds, or None for a field that is no record (an array, a number).
+_HELPER_ANSWERS = {'still': {'image': None, 'record': 'FrameRecord', 'significant_bits': None}}
 
 _SENDS = re.compile(r"\b(call|request|download)\(\s*(?:'(GET|POST|PUT|DELETE)',\s*)?")
 _OWN_ROUTE = re.compile(r"lvp\.url\('([^']+)'\)")
+_OWN_SEND = re.compile(r"lvp\.send\(\s*'(GET|POST|PUT|DELETE)',\s*'([^']+)'")
 _FUNCTION = re.compile(r'^\s*function\s+(?:[^=\n]+=\s*)?(\w+)\(', re.M)
 _ASSIGNED = re.compile(r'^\s*(?:\[[^\]]*,\s*(\w+)\]|(\w+))\s*=\s*(.*)$')
 _STRUCT_FIELD = re.compile(r'^\s*(\w+)\.(\w+)\s*=')
@@ -257,21 +266,64 @@ def helper_failures(source, label, described, first_line=1):
 
 
 def own_route_helpers():
-    """Each ``lvp.m`` helper that reads a route of its own, by name, with that route's path: a GET."""
+    """Each ``lvp.m`` helper that sends a request of its own, by name, with its method and path.
+
+    ``lvp.url('<path>')`` is read through ``webread``, a GET;
+    ``lvp.send('<method>', '<path>', ...)`` names its method.
+    """
     source = '\n'.join(_code(line) for line in HELPER.read_text(encoding='utf-8').splitlines())
     starts = list(_FUNCTION.finditer(source))
     helpers = {}
     for at, start in enumerate(starts):
         end = starts[at + 1].start() if at + 1 < len(starts) else len(source)
-        for path in _OWN_ROUTE.findall(source[start.end() : end]):
-            helpers[start.group(1)] = path
+        body = source[start.end() : end]
+        for path in _OWN_ROUTE.findall(body):
+            helpers[start.group(1)] = ('GET', path)
+        for method, path in _OWN_SEND.findall(body):
+            helpers[start.group(1)] = (method, path)
     return helpers
+
+
+def _helper_answer(name, schemas):
+    """The struct a helper whose route answers no JSON builds, as a record, or None."""
+    fields = _HELPER_ANSWERS.get(name)
+    if fields is None:
+        return None
+    return {
+        'type': 'object',
+        'properties': {
+            field: schemas.named(record) if record else {} for field, record in fields.items()
+        },
+    }
+
+
+def _body_failures(body_arg, operation, struct_keys, schemas, where, checked):
+    """Every key the body ``body_arg`` sends that its route's request record lacks, and every one it requires left out."""
+    if not body_arg or body_arg == '[]':
+        sent = []
+    else:
+        sent = _struct_keys(body_arg)
+        if sent is None and body_arg in struct_keys:
+            sent = struct_keys[body_arg]
+    if sent is None:
+        return []
+    content = operation.get('requestBody', {}).get('content', {}).get('application/json')
+    takes = schemas.fields(content['schema']) if content else set()
+    failures = []
+    for key in sent:
+        checked['keys'] += 1
+        if key not in takes:
+            failures.append(f'{where}  sends {key!r}, not a field of its body')
+    needs = schemas.required(content['schema']) if content else set()
+    for key in sorted(needs - set(sent)):
+        failures.append(f'{where}  leaves out {key!r}, a field its body requires')
+    return failures
 
 
 def matlab_failures(source, label, app, described, own_routes=None):
     """Every request, sent key and read key of one ``.m`` that the app does not have.
 
-    ``own_routes`` is the helpers that read a route of their own, as
+    ``own_routes`` is the helpers that send a request of their own, as
     ``own_route_helpers`` reads them from ``lvp.m`` when not given.
     """
     schemas = _Schemas(described)
@@ -302,13 +354,29 @@ def matlab_failures(source, label, app, described, own_routes=None):
         field = _STRUCT_FIELD.match(code)
         if field and field.group(1) in struct_keys:
             struct_keys[field.group(1)].append(field.group(2))
-        for name, path in own_routes.items():
-            for _ in re.finditer(rf'\b{name}\(', code):
+        answer = None
+        for name, (method, path) in own_routes.items():
+            for call in re.finditer(rf'\blvp\.{name}\(', code):
                 checked['requests'] += 1
                 checked['own_route'] += 1
-                if _route(app, 'GET', path) is None:
-                    failures.append(f'{label}:{line_no}  GET {path} ({name})  no route serves it')
-        answer = None
+                route = _route(app, method, path)
+                if route is None:
+                    failures.append(
+                        f'{label}:{line_no}  {method} {path} ({name})  no route serves it'
+                    )
+                    continue
+                if method != 'GET':
+                    args, _ = _args(code, call.end())
+                    failures += _body_failures(
+                        args[0],
+                        described['paths'][route][method.lower()],
+                        struct_keys,
+                        schemas,
+                        f'{label}:{line_no}  {method} {route} ({name})',
+                        checked,
+                    )
+                if answer is None:
+                    answer = _helper_answer(name, schemas)
         for send in _SENDS.finditer(code):
             helper, method = send.group(1), send.group(2) or 'GET'
             args, _ = _args(code, send.end())
@@ -324,28 +392,14 @@ def matlab_failures(source, label, app, described, own_routes=None):
             operation = described['paths'][route][method.lower()]
             body_arg = args[1] if len(args) > 1 else None
             if helper != 'download':
-                if not body_arg or body_arg == '[]':
-                    sent = []
-                else:
-                    sent = _struct_keys(body_arg)
-                    if sent is None and body_arg in struct_keys:
-                        sent = struct_keys[body_arg]
-                if sent is not None:
-                    content = (
-                        operation.get('requestBody', {}).get('content', {}).get('application/json')
-                    )
-                    takes = schemas.fields(content['schema']) if content else set()
-                    for key in sent:
-                        checked['keys'] += 1
-                        if key not in takes:
-                            failures.append(
-                                f'{label}:{line_no}  {method} {route}  sends {key!r}, not a field of its body'
-                            )
-                    needs = schemas.required(content['schema']) if content else set()
-                    for key in sorted(needs - set(sent)):
-                        failures.append(
-                            f'{label}:{line_no}  {method} {route}  leaves out {key!r}, a field its body requires'
-                        )
+                failures += _body_failures(
+                    body_arg,
+                    operation,
+                    struct_keys,
+                    schemas,
+                    f'{label}:{line_no}  {method} {route}',
+                    checked,
+                )
             if helper == 'download' or answer is not None:
                 continue
             read_off = (
@@ -540,13 +594,33 @@ def test_a_planted_route_sent_key_and_read_key_are_reported(served):
 
 def test_a_helpers_own_route_is_read_from_the_helper_and_judged_where_it_is_called(served):
     app, described = served
-    assert own_route_helpers() == {'live_frame': '/live.jpg'}
+    assert own_route_helpers() == {'live_frame': ('GET', '/live.jpg'), 'still': ('POST', '/still')}
     source = 'shown = imagesc(lvp.live_frame());\nshown.CData = lvp.live_frame();\n'
     failures, checked = matlab_failures(
-        source, 'planted.m', app, described, own_routes={'live_frame': '/no_such_frame'}
+        source, 'planted.m', app, described, own_routes={'live_frame': ('GET', '/no_such_frame')}
     )
     assert failures == [
         'planted.m:1  GET /no_such_frame (live_frame)  no route serves it',
         'planted.m:2  GET /no_such_frame (live_frame)  no route serves it',
     ]
     assert checked['requests'] == checked['own_route'] == 2
+
+
+_PLANTED_STILL = """\
+still = lvp.still(struct('chanel', 'BF'));
+fprintf('%g ms\\n', still.record.exposure);
+fprintf('%d bits, %d\\n', still.significant_bits, max(still.imag(:)));
+fprintf('%s\\n', still.record.held_channel);
+"""
+
+
+def test_a_helpers_own_request_is_judged_for_its_body_and_its_answer(served):
+    """``lvp.still`` sends its body to ``POST /still`` and answers the struct it builds, its ``record`` a ``FrameRecord``."""
+    app, described = served
+    failures, checked = matlab_failures(_PLANTED_STILL, 'planted.m', app, described)
+    assert failures == [
+        "planted.m:1  POST /api/v1/still (still)  sends 'chanel', not a field of its body",
+        'planted.m:2  still.record.exposure  no such field in its answer',
+        'planted.m:3  still.imag  no such field in its answer',
+    ]
+    assert checked['own_route'] == 1

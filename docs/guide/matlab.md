@@ -12,11 +12,12 @@ route, header and answer is [rest.md](rest.md)'s, and most of this page is
 what a MATLAB program does with them. Or it calls the API's Python itself,
 in MATLAB ([Python in MATLAB](#python-in-matlab)), and the program is the
 scope's one host.
-Four examples do a task each, as their Python and `curl` forms do:
+Five examples do a task each, as their Python and `curl` forms do:
 [`first_still.m`](../api_examples/first_still.m),
+[`still_as_array.m`](../api_examples/still_as_array.m),
 [`scan.m`](../api_examples/scan.m),
 [`stop_a_run.m`](../api_examples/stop_a_run.m) and
-[`refusals_and_faults.m`](../api_examples/refusals_and_faults.m); a fifth,
+[`refusals_and_faults.m`](../api_examples/refusals_and_faults.m); a sixth,
 [`live_view.m`](../api_examples/live_view.m), shows the live view in a
 figure ([The live view](#the-live-view)). Each sends
 its requests through [`lvp.m`](../api_examples/lvp.m) beside it. How to run
@@ -58,7 +59,8 @@ and a program of your own uses it by keeping a copy in its folder:
 `lvp.request` sends one request and answers its status and its body decoded
 from JSON; `lvp.call` answers the body, and ends the script, printing the
 problem, on any status from `300` up; `lvp.download` saves a file the server
-answers; `lvp.live_frame` reads the live view's newest frame
+answers; `lvp.still` takes a still saved nowhere, as an array with its record
+([The live view](#the-live-view)); `lvp.live_frame` reads the live view's newest frame
 ([The live view](#the-live-view)); `lvp.wait` waits for a job to end, however
 long it runs ([Jobs](#jobs)); `lvp.ended_as` checks how it ended. A
 POST or PUT with nothing to send sends `{}`, since MATLAB warns at one with
@@ -182,15 +184,33 @@ its folder under the live folder (`Manual/live_B2_BF_000001.tiff`). The
 TIFF's bytes are written to a file and read with `imread`
 (`first_still.m`). `POST /api/v1/still`, a still saved nowhere, answers its
 record and pixels in one body ([The live view and files](rest.md#the-live-view-and-files)),
-not an image; the examples read saved files.
+not an image, which `lvp.still` reads (`still_as_array.m`).
 
 ### The live view
 
-A still is a saved acquisition: `first_still.m` confirms the objective,
-shows and lights its channel, waits for the camera's frames to follow the
-change, writes a TIFF, and downloads it. Repeated in a loop, that is a few
-frames a second at best, whatever the client. Framing and focusing by eye
-read the live view instead: `GET /api/v1/live.jpg` answers the camera's
+A saved still is three requests and a file: `first_still.m` starts it,
+waits for its job, which writes a TIFF, and downloads the file. A still
+saved nowhere is one request: `lvp.still` answers its pixels at the
+camera's own depth, rows by columns, with its record and the depth they
+reach, and in a loop each call keeps the next frame the camera delivers,
+which may have been exposed before the call (a light or shutter switched
+outside LumaViewPro is waited for with `exposed_after_call`).
+`still_as_array.m` takes one, then 30, and prints how fast:
+
+```matlab
+still = lvp.still(struct('channel', 'BF'));
+imagesc(still.image); axis image; colormap gray;
+```
+
+The loop keeps the camera's rate while each request and what the program
+does with its frame fit in one frame period, and about half of it past
+that. A 4K frame at 16 bits is about 16 MB a still: from another computer
+over gigabit Ethernet that is about 7 stills a second at most, where a saved
+still's TIFF is compressed, often to far less. With the channel's auto-gain on,
+each still takes about nine frame periods, so set exposure and gain for a
+fast loop.
+
+Framing and focusing by eye read the live view instead: `GET /api/v1/live.jpg` answers the camera's
 newest frame as a JPEG, saved nowhere and changing nothing, and
 `lvp.live_frame` reads it as an image array. `live_view.m` shows it in a
 figure until the figure is closed:
@@ -208,9 +228,7 @@ while true
 end
 ```
 
-A JPEG is for the eye. A frame to measure, saved nowhere, is
-`POST /api/v1/still`, its record and pixels in one body
-([The live view and files](rest.md#the-live-view-and-files)).
+A JPEG is for the eye. A frame to measure, saved nowhere, is `lvp.still`.
 
 ### Python in MATLAB
 
