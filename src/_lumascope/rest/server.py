@@ -42,6 +42,7 @@ from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.exceptions import RestServerNotStartedError
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import Closing, build_app
+from _lumascope.rest.jobs import on_a_thread_of_its_own
 from _lumascope.rest.served import Reach, judged
 
 _log = logging.getLogger('LVP.rest')
@@ -302,14 +303,18 @@ class Server(uvicorn.Server):
         for server in self.servers:
             server.close()
         self._closing.begin()
+        # Each off the loop's shared pool, so the close never waits behind
+        # previews or live-view encodes still in flight.
         try:
-            await asyncio.to_thread(self._shut_down)
+            await on_a_thread_of_its_own(self._shut_down, 'close')
         except Exception as e:
             # Reported where it is read: raised to the host's close(), or
             # by the headless launcher.
             self.close_error = e
         self._closing.finish()
-        running = await asyncio.to_thread(self._closing.join_jobs, JOIN_S)
+        running = await on_a_thread_of_its_own(
+            lambda: self._closing.join_jobs(JOIN_S), 'close jobs'
+        )
         if running:
             _log.error(f'[REST     ] Closing with calls still running: {running}')
         self.should_exit = True

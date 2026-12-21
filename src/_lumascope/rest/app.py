@@ -62,7 +62,7 @@ from _lumascope.rest import events as event_stream
 from _lumascope.rest.events import EventStream
 from _lumascope.rest.handles import HandleRegistry
 from _lumascope.rest.jobs import RETRY_AFTER_S as JOB_RETRY_AFTER_S
-from _lumascope.rest.jobs import JobRegistry, Progress, Wait
+from _lumascope.rest.jobs import JobRegistry, Progress, Wait, on_a_thread_of_its_own
 from _lumascope.rest.problems import Answer
 from _lumascope.rest.routes import (
     ANSWER_CONFIG,
@@ -1809,14 +1809,19 @@ def _add_job_routes(
         ``not_stoppable``. The stop is anyone's, made in no session,
         whatever the request names.
         """
+
+        def stopped() -> dict[str, object]:
+            return jobs.stop(job_id).view()
+
         try:
-            # Off the loop: a stop is sent to the scope.
-            job = await asyncio.to_thread(jobs.stop, job_id)
+            # Off the loop, as the stop is sent to the scope, and off its
+            # shared pool, so the stop never waits behind previews or encodes.
+            view = await on_a_thread_of_its_own(stopped, 'jobs.stop')
         except ServerRefusedError:
             raise
         except Exception as e:
             return problems.answered_by_member(e, request.state.request_id).response()
-        return _job_answered(await asyncio.to_thread(job.view))
+        return _job_answered(view)
 
     app.add_api_route(
         f'{PREFIX}/jobs/{{job_id}}/stop',

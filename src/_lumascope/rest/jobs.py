@@ -35,6 +35,7 @@ the same application.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import dataclasses
 import datetime
 import threading
@@ -207,6 +208,20 @@ class _LetGo:
     member: str
     requested: datetime.datetime
     answer: Answer
+
+
+async def on_a_thread_of_its_own[T](work: Callable[[], T], name: str) -> T:
+    """What *work* returns, run on a thread started for it alone; what it raises, raised.
+
+    Never on the loop's default pool, which every preview and live-view
+    encode in flight fills: a job's stop and the server's close must not
+    wait behind them. A route cancelled while *work* runs leaves it running.
+    """
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix=f'rest {name}')
+    try:
+        return await asyncio.get_running_loop().run_in_executor(pool, work)
+    finally:
+        pool.shutdown(wait=False)
 
 
 def _woken(woken: asyncio.Future[None]) -> None:

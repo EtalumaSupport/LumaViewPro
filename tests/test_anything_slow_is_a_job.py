@@ -27,6 +27,7 @@ jobs hold no thread a new call needs.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import dataclasses
 import gc
 import threading
@@ -590,6 +591,33 @@ def test_a_run_job_stopped_while_it_runs_reads_stopped_its_outcome_kept(
     ended = client.get(location, headers={'Prefer': 'wait=30'}).json()
     assert ended['status'] == 'stopped'
     assert (ended['result']['status'], ended['result']['reason']) == ('aborted', 'stopped')
+
+
+def test_a_stop_is_answered_while_the_loops_shared_pool_is_full(client):
+    """A stop never waits behind the previews and encodes that fill the loop's default pool."""
+    full = threading.Event()
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+
+    async def fill_the_pool():
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(pool)
+        for _ in range(2):
+            loop.run_in_executor(None, full.wait, 30)
+
+    job = _answered_as_its_job(
+        client.post('/api/v1/scope/motion/start_home', headers={'Prefer': 'wait=0'})
+    )
+    client.portal.call(fill_the_pool)
+    try:
+        stopper, answers = _posted(client, f'/api/v1/jobs/{job["id"]}/stop')
+        stopper.join(10)
+
+        # The stop reached the home's operation and came back: this scope
+        # refuses a home's stop, which is the answer.
+        assert [a.json()['reason'] for a in answers] == ['home_not_stoppable']
+    finally:
+        full.set()
+        pool.shutdown()
 
 
 def test_a_runs_job_names_its_files_job_which_ends_once_they_are_written(client, session, live):
