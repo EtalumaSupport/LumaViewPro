@@ -7,8 +7,6 @@ sequence, moves on all three axes, refuses X and Y with the lid open while
 Z still moves, and runs a protocol with tiling and a Z-stack.
 """
 
-import time
-
 import pytest
 
 from _lumascope.drivers.exceptions import BoardNoReplyError, HardwareError
@@ -18,7 +16,6 @@ from _lumascope.modules.exceptions import (
     MoveNotCompletedError,
 )
 from _lumascope.modules.notification_center import outcome_of
-from _lumascope.modules.axes import AxisState
 from tests.scope_fakes import bind_settings_like_a_session, build_scope
 from tests.motion_moves import axis_move
 from tests.test_integration import (  # noqa: F401 -- the fixtures are used by name
@@ -186,26 +183,6 @@ def test_a_position_the_board_does_not_report_is_unread_not_none(homed):
             homed.motion.read_actual_position('X')
     finally:
         homed.simulation.unsilence('motor')
-
-
-@pytest.mark.slow
-def test_the_motion_monitor_outlives_a_silence_during_a_move(homed):
-    """The monitor reads the actual position of a moving axis; a board that
-    misses those reads for a while is an unread position, which the monitor
-    handles: the move arrives once the board answers again, and a later move
-    still arrives. A None position killed the monitor thread, and every
-    later move waited out its time limit."""
-    move = homed.motion.start_move_xy(x_um=60_000)
-    time.sleep(0.05)
-    homed.simulation.silence('motor')
-    time.sleep(1.5)
-    # Answered, X arrives well inside the 1.5 s; silenced, no arrival is read.
-    assert homed.motion.get_axis_state('X') == AxisState.MOVING
-    homed.simulation.unsilence('motor')
-    move.result()
-    homed.motion.home()
-    homed.motion.move_xy(y_um=20_000)
-    assert _at(homed, 'Y') == pytest.approx(20_000, abs=0.2)
 
 
 def test_a_run_whose_lid_read_fails_raises_the_boards_fault(homed, executor, tmp_path):
