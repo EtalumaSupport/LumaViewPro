@@ -176,7 +176,6 @@ def _result(
 
 # Why a stitching method could not make its mosaic, after the method's name.
 _NO_PIXEL_SIZE = "needs the tiles' pixel size, and they state none"
-_NO_CANVAS = "found no mosaic size from the tiles' positions"
 _NO_MEMORY = 'needs more memory than this computer has free'
 
 
@@ -299,8 +298,6 @@ def overlap_stitcher(
         frame['x_pix'] = ((x_max - frame['X']) * 1000 / pixel_size_um).round().astype(int)
         frame['y_pix'] = ((frame['Y'] - y_min) * 1000 / pixel_size_um).round().astype(int)
 
-        if int(frame['x_pix'].max() + image_w) <= 0 or int(frame['y_pix'].max() + image_h) <= 0:
-            return _failure('overlap_stitcher', f'overlap matching {_NO_CANVAS}', center)
         nominal_output_shape = (
             int(frame['y_pix'].max() + image_h),
             int(frame['x_pix'].max() + image_w),
@@ -398,57 +395,37 @@ def stage_position_stitcher(
         frame = df.copy()
         frame['X'] = frame['X'].astype(float)
         frame['Y'] = frame['Y'].astype(float)
-        read_t0 = time.perf_counter()
-        images = {}
-        input_depths = []
-        input_scales = []
-        for _, row in frame.iterrows():
-            image, significant_bits, white_bits = _read_tile_with_depth(path, row['Filepath'])
-            images[row['Filepath']] = image
-            input_depths.append(significant_bits)
-            input_scales.append((significant_bits, white_bits))
-        tile_bytes = sum(int(image.nbytes) for image in images.values())
-        logger.info(
-            '[StitchPerf] stage-position read %.1fms tiles=%d bytes=%d',
-            (time.perf_counter() - read_t0) * 1000.0,
-            len(images),
-            tile_bytes,
-        )
-        sample = images[frame.iloc[0]['Filepath']]
-        image_h = sample.shape[0]
-        image_w = sample.shape[1]
-
         x_max = frame['X'].max()
         y_min = frame['Y'].min()
         frame['x_pix'] = ((x_max - frame['X']) * 1000 / pixel_size_um).round().astype(int)
         frame['y_pix'] = ((frame['Y'] - y_min) * 1000 / pixel_size_um).round().astype(int)
-
         min_x = int(frame['x_pix'].min())
         min_y = int(frame['y_pix'].min())
-        max_x = int(frame['x_pix'].max() + image_w)
-        max_y = int(frame['y_pix'].max() + image_h)
-        if max_x <= min_x or max_y <= min_y:
-            return _failure(
-                'stage_position_stitcher', f'stage-position placement {_NO_CANVAS}', center
-            )
 
-        if image_utils.is_color_image(sample):
-            stitched_img = np.zeros((max_y - min_y, max_x - min_x, 3), dtype=sample.dtype)
-        else:
-            stitched_img = np.zeros((max_y - min_y, max_x - min_x), dtype=sample.dtype)
-
+        # Each tile is placed as it is read, so the canvas is held beside one
+        # tile, never beside every tile: the tiles share one shape (the
+        # chain refuses any other), so the first tile read sizes the canvas.
         place_t0 = time.perf_counter()
+        stitched_img = None
         placements = []
+        input_depths = []
+        input_scales = []
+        tile_bytes = 0
         for _, row in frame.iterrows():
-            image = images[row['Filepath']]
+            image, significant_bits, white_bits = _read_tile_with_depth(path, row['Filepath'])
+            input_depths.append(significant_bits)
+            input_scales.append((significant_bits, white_bits))
+            tile_bytes += int(image.nbytes)
+            if stitched_img is None:
+                height = int(frame['y_pix'].max()) + image.shape[0] - min_y
+                width = int(frame['x_pix'].max()) + image.shape[1] - min_x
+                if image_utils.is_color_image(image):
+                    stitched_img = np.zeros((height, width, 3), dtype=image.dtype)
+                else:
+                    stitched_img = np.zeros((height, width), dtype=image.dtype)
             x0 = int(row['x_pix']) - min_x
             y0 = int(row['y_pix']) - min_y
-            x1 = x0 + image.shape[1]
-            y1 = y0 + image.shape[0]
-            if image.ndim == 3:
-                stitched_img[y0:y1, x0:x1, :] = image
-            else:
-                stitched_img[y0:y1, x0:x1] = image
+            stitched_img[y0 : y0 + image.shape[0], x0 : x0 + image.shape[1]] = image
             placements.append(
                 {
                     'filepath': row['Filepath'],
@@ -458,9 +435,12 @@ def stage_position_stitcher(
                     'height_px': image.shape[0],
                 }
             )
+            del image
         logger.info(
-            '[StitchPerf] stage-position place %.1fms output_shape=%s dtype=%s',
+            '[StitchPerf] stage-position read+place %.1fms tiles=%d bytes=%d output_shape=%s dtype=%s',
             (time.perf_counter() - place_t0) * 1000.0,
+            len(placements),
+            tile_bytes,
             stitched_img.shape,
             stitched_img.dtype,
         )

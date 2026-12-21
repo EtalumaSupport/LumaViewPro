@@ -356,9 +356,11 @@ def stitch_registered_tiles(
         weight_shape = (max_y - min_y, max_x - min_x, 1)
 
     if blend_mode == 'source_preserving':
+        # Where tiles overlap, the earliest tile's pixels are kept: pasted in
+        # reverse order, each tile overwrites the later ones, and the last
+        # paste is the first tile, with no mosaic-sized mask of what is taken.
         output = np.zeros(acc_shape, dtype=sample.dtype)
-        covered = np.zeros((max_y - min_y, max_x - min_x), dtype=bool)
-        for tile in registered:
+        for tile in reversed(registered):
             image = tile['tile']
             x0 = int(tile['registered_x_px']) - min_x
             y0 = int(tile['registered_y_px']) - min_y
@@ -370,14 +372,7 @@ def stitch_registered_tiles(
             src_x0, src_y0 = dst_x0 - x0, dst_y0 - y0
             src_x1 = src_x0 + (dst_x1 - dst_x0)
             src_y1 = src_y0 + (dst_y1 - dst_y0)
-            take = ~covered[dst_y0:dst_y1, dst_x0:dst_x1]
-            destination = output[dst_y0:dst_y1, dst_x0:dst_x1]
-            source = image[src_y0:src_y1, src_x0:src_x1]
-            if sample.ndim == 2:
-                destination[take] = source[take]
-            else:
-                destination[take, :] = source[take, :]
-            covered[dst_y0:dst_y1, dst_x0:dst_x1][take] = True
+            output[dst_y0:dst_y1, dst_x0:dst_x1] = image[src_y0:src_y1, src_x0:src_x1]
         logger.info(
             '[StitchPerf] stitch_registered_tiles register=%.1fms source-preserving '
             'tiles=%d output_shape=%s output_dtype=%s',

@@ -46,6 +46,7 @@ import _lumascope.modules.image_utils as image_utils
 from _lumascope.modules.channel_record import release_color
 from _lumascope.modules.channel_record import release_colors
 from tests.stock_channels import LED1, LED2
+from tests.case_walk import failing_cases
 from tests.installation_fixtures import shipped_grids
 
 
@@ -1477,3 +1478,132 @@ class TestAStitchFallsBackOnlyFromItsAlgorithmsOwnFailures:
 
         assert refused.value.reason == 'images_not_one_shape'
         assert 'a.tiff 100x100' in str(refused.value) and 'b.tiff 100x100x3' in str(refused.value)
+
+
+class TestAStagePositionStitchPlacesEachTileAsItReadsIt:
+    """Stage placement holds its canvas beside one tile, never beside every tile,
+    and its mosaic is what placing every tile in record order gives."""
+
+    @staticmethod
+    def _grid(tmp_path, *, colour=False):
+        """A 4x4 grid of 256-pixel uint16 tiles 200 um apart at 1 um a pixel: each overlaps its neighbours."""
+        rng = np.random.default_rng(11)
+        rows = []
+        for i in range(16):
+            shape = (256, 256, 3) if colour else (256, 256)
+            tifffile.imwrite(tmp_path / f't{i}.tiff', rng.integers(0, 4096, shape, np.uint16))
+            rows.append(
+                {'Filepath': f't{i}.tiff', 'X': 0.2 * (i % 4), 'Y': 0.2 * (i // 4), 'channel': 'BF'}
+            )
+        return pd.DataFrame(rows)
+
+    def test_the_mosaic_is_every_tile_placed_in_record_order(self, tmp_path):
+        def check(colour):
+            folder = tmp_path / ('colour' if colour else 'mono')
+            folder.mkdir()
+            df = self._grid(folder, colour=colour)
+            expected = np.zeros((856, 856, 3) if colour else (856, 856), np.uint16)
+            for _, row in df.iterrows():
+                # +X is placed leftward, +Y downward (the stage's frame).
+                x0 = round((0.6 - row['X']) * 1000)
+                y0 = round(row['Y'] * 1000)
+                expected[y0 : y0 + 256, x0 : x0 + 256] = tifffile.imread(folder / row['Filepath'])
+
+            result = stage_position_stitcher(
+                folder, df, pixel_size_um=1.0, channel_colors=release_colors()
+            )
+
+            assert result['image'].dtype == np.uint16
+            assert result['image'].tobytes() == expected.tobytes()
+
+        failed = failing_cases([False, True], check, label=lambda c: 'colour' if c else 'mono')
+        assert not failed, failed
+
+    def test_the_canvas_is_held_beside_one_tile_not_every_tile(self, tmp_path):
+        import tracemalloc
+
+        df = self._grid(tmp_path)
+        one_tile = 256 * 256 * 2
+        canvas = 856 * 856 * 2
+
+        tracemalloc.start()
+        try:
+            before, _ = tracemalloc.get_traced_memory()
+            stage_position_stitcher(
+                tmp_path, df, pixel_size_um=1.0, channel_colors=release_colors()
+            )
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        # One read holds a tile and its decode's copy; holding every tile
+        # first, as the placement once did, is 16 tiles beside the canvas.
+        held = peak - before
+        assert held < canvas + 3 * one_tile, (
+            f'held {(held - canvas) / one_tile:.1f} tiles beside the canvas'
+        )
+
+
+def _first_tile_kept_by_mask(registered, output_shape):
+    """The source-preserving paste as LVP 4.0.0 made it: a mosaic-sized mask of the pixels taken.
+
+    Kept as the reference the reverse paste must equal byte for byte.
+    """
+    sample = registered[0]['tile']
+    output = np.zeros(output_shape + sample.shape[2:], dtype=sample.dtype)
+    covered = np.zeros(output_shape, dtype=bool)
+    for tile in registered:
+        image = tile['tile']
+        x0, y0 = int(tile['registered_x_px']), int(tile['registered_y_px'])
+        dst_x0, dst_y0 = max(0, x0), max(0, y0)
+        dst_x1 = min(output_shape[1], x0 + image.shape[1])
+        dst_y1 = min(output_shape[0], y0 + image.shape[0])
+        if dst_x1 <= dst_x0 or dst_y1 <= dst_y0:
+            continue
+        take = ~covered[dst_y0:dst_y1, dst_x0:dst_x1]
+        source = image[dst_y0 - y0 : dst_y1 - y0, dst_x0 - x0 : dst_x1 - x0]
+        output[dst_y0:dst_y1, dst_x0:dst_x1][take] = source[take]
+        covered[dst_y0:dst_y1, dst_x0:dst_x1][take] = True
+    return output
+
+
+def test_a_source_preserving_stitch_keeps_the_earliest_tile_where_tiles_overlap():
+    """Registered tiles that overlap, run off the canvas's edge or start before it: the first tile's pixels are kept."""
+    rng = np.random.default_rng(17)
+
+    def check(case):
+        dtype, colour, output_shape = case
+        tiles = [
+            {
+                'tile': rng.integers(0, 250, (20, 24, 3) if colour else (20, 24)).astype(dtype),
+                'x_px': 18 * gx - 2,
+                'y_px': 15 * gy - 1,
+            }
+            for gx in range(3)
+            for gy in range(3)
+        ]
+        jitter = np.random.default_rng(29)
+
+        def estimator(*_args, **_kwargs):
+            # a stand-in by design: the subject is the paste, and a fixed jitter
+            # gives it overlaps and edges a real match would give at random
+            return int(jitter.integers(-6, 7)), int(jitter.integers(-6, 7)), 1.0
+
+        output, registered = stitch_registered_tiles(
+            tiles,
+            output_shape=output_shape,
+            estimator=estimator,
+            blend_mode='source_preserving',
+            min_overlap_px=1,
+        )
+
+        assert output.tobytes() == _first_tile_kept_by_mask(registered, output_shape).tobytes()
+
+    cases = [
+        (dtype, colour, shape)
+        for dtype in (np.uint8, np.uint16)
+        for colour in (False, True)
+        for shape in ((40, 50), (60, 70), (20, 24))
+    ]
+    failed = failing_cases(cases, check)
+    assert not failed, failed
