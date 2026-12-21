@@ -238,8 +238,8 @@ class ManualCaptureController:
             An ``Operation`` whose result is a ``SavedStill`` per file
             written, the unmarked file first: its file and the instrument's
             record of it. A still has no stop: ``stop()`` does nothing.
-            What the operation raises is reported by no one but its
-            reader: a window that sends the still through
+            Nothing else reports what the operation raises: read its
+            result. A window that sends the still through
             ``ScopeSession.start_request`` and returns this operation has
             it reported under its request's label.
 

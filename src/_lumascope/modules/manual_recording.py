@@ -342,7 +342,9 @@ class ManualRecordingController:
         """Start a recording of the shown channel into the live folder; returns its operation.
 
         Reads ``video.max_fps``, ``video.max_duration_s``,
-        ``video_recording_format`` and the live folder as it starts. The
+        ``video.timestamp_overlay``, ``video_recording_format``, the live
+        folder, and the image mode and live image format a still takes, as
+        it starts. The
         channel is the shown channel (``session.show_channel``), read once
         the recording holds the scope, when no light can change and the
         shown channel cannot move; a start that would make the name false is

@@ -1033,6 +1033,11 @@ class PostProcessingAPI:
                 build passes that build's own words. From the thread the
                 builds run on; None for no progress.
 
+        Returns:
+            A ``BuildsResult``: ``built``, each build run and what it made,
+            and ``skipped``, each build with nothing to do and why, both in
+            the order run; ``message``, each build's outcome in words.
+
         Raises:
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_build``.
@@ -1040,8 +1045,9 @@ class PostProcessingAPI:
             PathRefusedError: ``'path_not_found'``, nothing is at
                 ``folder``; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: ``'invalid_setting'``, no build is
-                chosen, or a chosen build's setting is one its own member
-                refuses, before anything is queued; or the refusal of the
+                chosen, or a chosen build's setting is one the build cannot
+                use (a ``Video.frame_rate_fps`` that is not a number of at
+                least 1), before anything is queued; or the refusal of the
                 build that stopped the call, its ``operation`` naming it:
                 ``'protocol_data_unreadable'``, ``'no_images'``,
                 ``'unsupported_source_format'``, ``'output_outside_folder'``,
@@ -1106,8 +1112,9 @@ class PostProcessingAPI:
 
         Raises:
             PostProcessingRefusedError: ``'invalid_setting'``, no build is
-                chosen, or a chosen build's setting is one its own member
-                refuses; nothing was queued. The operation raises the refusal
+                chosen, or a chosen build's setting is one the build cannot
+                use (a ``Video.frame_rate_fps`` that is not a number of at
+                least 1); nothing was queued. The operation raises the refusal
                 of the build that stopped it, as ``build``:
                 ``'protocol_data_unreadable'``, ``'no_images'``,
                 ``'unsupported_source_format'``, ``'output_outside_folder'``,
@@ -1715,6 +1722,9 @@ class PostProcessingAPI:
     ) -> CellCountSizeScale:
         """The scale ``method`` counts an image of ``shape`` at, and what its size sliders stand for.
 
+        For a client that draws the cell count's size sliders: the size each
+        position stands for, and how far the image's sizes reach.
+
         The scale is the one ``preview_cell_count`` and ``count_cells``
         measure at: the method's ``pixels_per_um``, else ``pixel_size_um``, else
         pixels. Each slider's top stop is the largest size the image holds
@@ -1727,6 +1737,12 @@ class PostProcessingAPI:
                 no image yet, when a slider position stands for its own size.
             pixel_size_um: The image's own scale in um per pixel, or
                 None when it states none.
+
+        Returns:
+            A ``CellCountSizeScale``: ``pixels_per_um``, the scale the count
+            measures at (None when it counts in pixels), and ``area`` and
+            ``perimeter``, each slider's stops, whose ``reach`` is the
+            largest size the image holds.
 
         Raises:
             ArgumentRefusedError: ``'wrong_kind'``, ``shape`` is not an
@@ -2101,6 +2117,12 @@ class PostProcessingAPI:
     ) -> GraphResult:
         """Save the graph of column ``y`` against column ``x`` of the cell-count
         ``results`` file to ``file_path`` as a PNG.
+
+        Drawn and written on the post-processing lane, so it waits for a
+        build already running there, and is refused while something holds
+        the scope (``'scope_held'``) or a run's files are still being
+        written; ``draw_graph`` and ``graph_options`` run on the caller's
+        thread and do neither.
 
         Args:
             results: The cell-count results file, as ``count_cells`` writes

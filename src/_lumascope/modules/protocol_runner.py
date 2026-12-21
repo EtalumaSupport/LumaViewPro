@@ -44,13 +44,21 @@ from _lumascope.modules.api_surface import Admission, FilePath, admitted_by_of, 
 
 
 class ProtocolRunner:
-    """GUI-independent protocol runner wrapping the session's
-    SequencedCaptureRunner.
+    """The session's runs: one at a time, each holding the scope from its start to its end.
 
-    One engine per session: the runner wraps the session-composed
-    instance rather than constructing a second one, so the GUI, L2, and
-    REST all drive (and observe) the same run state behind the same
-    claim.
+    Six kinds of run: a full protocol (``start_protocol``), one scan of a
+    protocol (``start_single_scan``), an autofocus at the stage's position
+    (``start_autofocus``), an autofocus at every step of a protocol
+    (``start_autofocus_all_steps``), a z-stack (``start_zstack``) and a
+    composite (``start_composite``). Each ``start_`` form starts its run
+    and returns at once with the run's ``Operation``, whose ``result()``
+    waits for the run's ``RunOutcome``; over REST the operation is the
+    route's job. Each ``run_`` form is its ``start_`` form waited for, in
+    process only.
+
+    The session has one runner (``ScopeSession.protocol_runner``):
+    LumaViewPro's window, a script and a REST client start and watch their
+    runs through the same one.
     """
 
     def __init__(self, session, *, engine: SequencedCaptureRunner):
@@ -80,25 +88,32 @@ class ProtocolRunner:
         enable_image_saving: bool = True,
         events: RunEvents | None = None,
     ) -> 'Operation[RunOutcome]':
-        """Run a single scan through the protocol steps.
+        """Start one scan of ``protocol``'s steps; returns at once with its ``Operation``, whose ``result()`` waits for it.
+
+        The scan visits every step once, whatever the protocol's period and
+        duration. With ``enable_image_saving`` False it captures and saves
+        no image, but its run folder is still made, holding the protocol
+        file and its ``protocol_record.tsv``.
 
         Args:
-            protocol: Protocol defining the steps to execute
-            parent_dir: Parent directory for output (defaults to settings['live_folder']/ProtocolData)
-            enable_image_saving: Whether to save captured images
+            protocol: The protocol whose steps the scan runs; over REST, its
+                handle.
+            parent_dir: The folder the run's own folder is made in; None for
+                ``ProtocolData`` under the live folder.
+            enable_image_saving: Whether the captured images are saved.
             events: The run's event handlers (``RunEvents``); None for none.
 
         Returns:
-            The run's operation. Its result() is the run's outcome -- the
-            status, reason, title and message the run ended with -- once the
-            run has let go of the scope and its run_ended has been delivered.
+            The run's ``Operation``: its ``result()`` is the run's
+            ``RunOutcome`` (the status, reason, title and message it ended
+            with), ready once the run has let go of the scope and its
+            ``run_ended`` has been delivered.
 
         Raises:
-            ProtocolRunRefusedError: The run was refused before any state
-                was committed; no operation is returned and no run is
-                started; ``'positions_outside_travel'`` among the refusals,
-                a step outside the stage's travel.
-                Any run is refused for ``'already_running'``, ``'autofocus_running'``,
+            ProtocolRunRefusedError: The run was refused before anything was
+                committed; no run is started.
+                ``'positions_outside_travel'`` is a step outside the stage's
+                travel. Any run is refused for ``'already_running'``, ``'autofocus_running'``,
                 ``'camera_not_delivering'``, ``'camera_not_streaming'``,
                 ``'camera_range_unread'``, ``'capture_location_unusable'``,
                 ``'channel_unknown'``, ``'controls_not_offered'``,
@@ -151,23 +166,31 @@ class ProtocolRunner:
         enable_image_saving: bool = True,
         events: RunEvents | None = None,
     ) -> 'Operation[RunOutcome]':
-        """Run a full protocol (multiple scans over time).
+        """Start a full run of ``protocol``; returns at once with its ``Operation``, whose ``result()`` waits for it.
+
+        The run scans every step of ``protocol``, a scan each ``period_s``
+        start to start, ``num_scans`` scans in all: its duration over its
+        period, whole. With ``enable_image_saving`` False it captures and
+        saves no image, but its run folder is still made, holding the
+        protocol file and its ``protocol_record.tsv``.
 
         Args:
-            protocol: Protocol defining the steps, period, and duration
-            parent_dir: Parent directory for output
-            enable_image_saving: Whether to save captured images
+            protocol: The protocol whose steps, period and duration the run
+                follows; over REST, its handle.
+            parent_dir: The folder the run's own folder is made in; None for
+                ``ProtocolData`` under the live folder.
+            enable_image_saving: Whether the captured images are saved.
             events: The run's event handlers (``RunEvents``); None for none.
 
         Returns:
-            The run's operation. Its result() is the run's outcome -- the
-            status, reason, title and message the run ended with -- once the
-            run has let go of the scope and its run_ended has been delivered.
+            The run's ``Operation``: its ``result()`` is the run's
+            ``RunOutcome`` (the status, reason, title and message it ended
+            with), ready once the run has let go of the scope and its
+            ``run_ended`` has been delivered.
 
         Raises:
-            ProtocolRunRefusedError: The run was refused before any state
-                was committed; no operation is returned and no run is
-                started. Any run is refused for ``'already_running'``,
+            ProtocolRunRefusedError: The run was refused before anything was
+                committed; no run is started. Any run is refused for ``'already_running'``,
                 ``'autofocus_running'``,
                 ``'camera_not_delivering'``, ``'camera_not_streaming'``,
                 ``'camera_range_unread'``, ``'capture_location_unusable'``,
@@ -219,7 +242,7 @@ class ProtocolRunner:
         parent_dir: FilePath | None = None,
         events: RunEvents | None = None,
     ) -> 'Operation[RunOutcome]':
-        """Assemble a composite run and launch it, returning once committed.
+        """Start a composite at the current stage position; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         A composite captures one frame per channel set to acquire an image,
         at the current stage position, each at its own stored focus, and
@@ -238,15 +261,17 @@ class ProtocolRunner:
         captured nothing).
 
         Args:
-            parent_dir: Parent directory for output. Defaults to
-                'Manual/Composites' under the live folder, where LumaViewPro's
-                window puts its composites too.
+            parent_dir: The folder the run's own folder is made in; None for
+                ``Manual/Composites`` under the live folder, where
+                LumaViewPro's window puts its composites too.
             events: The run's event handlers (``RunEvents``); None for none.
 
         Returns:
-            The run's operation, to wait on or to ignore; its result() is
-            the run's outcome once the merge has settled: ``artifact_path``
-            the merged file, None when none was made.
+            The run's ``Operation``: its ``result()`` is the run's
+            ``RunOutcome`` (the status, reason, title and message it ended
+            with), ready once the run has let go of the scope, its
+            ``run_ended`` has been delivered and its merge has settled:
+            ``artifact_path`` the merged file, None when none was made.
 
         Raises:
             AxisMovingError: ``'axis_moving'``, an axis is moving, so the
@@ -261,8 +286,9 @@ class ProtocolRunner:
                 known, has no objective, or has one the catalog lacks.
                 Without a turret ``'objective_not_confirmed'``: no objective has been
                 confirmed. Nothing is started.
-            ProtocolRunRefusedError: The run was refused before any state
-                was committed. A composite is refused besides for
+            ProtocolRunRefusedError: The run was refused before anything was
+                committed; no run is started. A composite is
+                refused besides for
                 ``'composite_needs_two_channels'``, fewer than two channels
                 are set to capture an image, so nothing could be merged;
                 ``'composite_two_transmitted_channels'`` or
@@ -335,7 +361,7 @@ class ProtocolRunner:
         events: RunEvents | None = None,
         claim: HeldClaim | None = None,
     ) -> 'Operation[RunOutcome]':
-        """Autofocus once on ``channel``, at the current stage position.
+        """Start an autofocus on ``channel`` at the current stage position; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         A one-position, one-channel run with autofocus on, saving no images
         and no run artifacts, that leaves the stage at the focus it found.
@@ -349,9 +375,8 @@ class ProtocolRunner:
         keeps from the outcome's ``autofocus_z_um``.
 
         The channel has no default: an autofocus on a channel nobody chose
-        is not a useful answer. Everything else comes from the settings, so
-        this run and an autofocus in LumaViewPro's window resolve the same
-        way.
+        is not a useful answer. Everything else comes from the settings, as
+        an autofocus in LumaViewPro's window takes it.
 
         The stage is deliberately left where the focus was found, and there
         is no return-to-position input: ending at the focus is the point.
@@ -381,23 +406,26 @@ class ProtocolRunner:
                 run's outcome names the file once it was written
                 (autofocus_data_path), which is the only way a headless caller
                 can tell a delivered file from a requested one.
-            parent_dir: Where characterization data goes. Defaults to
-                'Autofocus Characterization' under the live folder, where
-                LumaViewPro's window puts it too. Unused when no data is saved:
-                that run writes nowhere, so where it would have written
-                cannot refuse it.
+            parent_dir: The folder the characterization data is written in;
+                None for ``Autofocus Characterization`` under the live
+                folder, where LumaViewPro's window puts it too. Unused when
+                no data is saved: that run writes nowhere, so where it would
+                have written cannot refuse it.
             events: The run's event handlers (``RunEvents``); None for none.
             claim: A claim the caller holds -- the one
                 ``session.diagnostic_claim()`` yields -- to run under
                 instead of taking the scope. The run acts inside the
                 caller's activity and cannot release its claim; it is
                 refused if that claim no longer holds. None takes the scope
-                for this run alone. The run is attended -- its failures are
-                shown -- unless it runs under a claim.
+                for this run alone. A run under a claim reports nothing on
+                its own: the caller reads its outcome; one that takes the
+                scope has its failures shown.
 
         Returns:
-            The run's operation, to wait on or to ignore; its result() is
-            the run's outcome.
+            The run's ``Operation``: its ``result()`` is the run's
+            ``RunOutcome`` (the status, reason, title and message it ended
+            with), ready once the run has let go of the scope and its
+            ``run_ended`` has been delivered.
 
         Raises:
             AxisMovingError: ``'axis_moving'``, an axis is moving, so the
@@ -417,8 +445,9 @@ class ProtocolRunner:
                 known, has no objective, or has one the catalog lacks.
                 Without a turret ``'objective_not_confirmed'``: no objective has been
                 confirmed. Nothing is started.
-            ProtocolRunRefusedError: The runner refused the request; no
-                state was committed. Any run is refused for
+            ProtocolRunRefusedError: The run was refused before anything was
+                committed; no run is started. Any run is
+                refused for
                 ``'already_running'``, ``'autofocus_running'``,
                 ``'camera_not_delivering'``, ``'camera_not_streaming'``,
                 ``'camera_range_unread'``, ``'capture_location_unusable'``,
@@ -507,22 +536,22 @@ class ProtocolRunner:
         *,
         events: RunEvents | None = None,
     ) -> 'Operation[RunOutcome]':
-        """Autofocus at every step of ``protocol``, and write the focus into it.
+        """Start an autofocus at every step of ``protocol``, writing the focus into it; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         One scan that visits each step with autofocus on, whatever each
         step's own autofocus setting, and captures nothing. Each step whose
         autofocus found a focus takes it as its Z, written before the run
         lets go of the scope, so it is in the protocol when run_ended is
         sent. A step not reached, or whose autofocus found nothing, keeps
-        its Z. A scan stopped or failed partway keeps what it found and
-        tells how many steps were focused, once ('Autofocus Scan Ended
-        Early').
+        its Z. A scan stopped or failed partway keeps what it found, and a
+        notice says how many steps were focused, once, title 'Autofocus
+        Scan Ended Early'.
 
         The focus belongs to the steps it was found at, so a protocol whose
         steps changed during the scan -- a different number of them, or a
         step at a different position, channel or objective -- is left
-        unchanged, and the person is told once ('Focus Not Written'). The
-        outcome's focus_written says which happened.
+        unchanged: the outcome's ``focus_written`` is False, and a notice
+        says so once, title 'Focus Not Written'.
 
         Args:
             protocol: The protocol to focus. Its autofocus settings are not
@@ -530,12 +559,15 @@ class ProtocolRunner:
             events: The run's event handlers (``RunEvents``); None for none.
 
         Returns:
-            The run's operation, to wait on or to ignore; its result() is
-            the run's outcome.
+            The run's ``Operation``: its ``result()`` is the run's
+            ``RunOutcome`` (the status, reason, title and message it ended
+            with), ready once the run has let go of the scope and its
+            ``run_ended`` has been delivered.
 
         Raises:
-            ProtocolRunRefusedError: The runner refused the request; no
-                state was committed. Any run is refused for
+            ProtocolRunRefusedError: The run was refused before anything was
+                committed; no run is started. Any run is
+                refused for
                 ``'already_running'``, ``'autofocus_running'``,
                 ``'camera_not_delivering'``, ``'camera_not_streaming'``,
                 ``'camera_range_unread'``, ``'capture_location_unusable'``,
@@ -592,7 +624,7 @@ class ProtocolRunner:
         events: RunEvents | None = None,
         enable_image_saving: bool = True,
     ) -> 'Operation[RunOutcome]':
-        """Capture a z-stack on ``channel``, around the current stage position.
+        """Start a z-stack on ``channel`` around the current stage position; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         The one implementation of a z-stack run, for a script and for
         LumaViewPro's window alike: a one-position, one-channel run that
@@ -622,17 +654,19 @@ class ProtocolRunner:
 
         Args:
             channel: Which channel to capture ('BF', 'Ex488', ...).
-            parent_dir: Parent directory for output. Defaults to
-                'Manual/Z-Stacks' under the live folder, where LumaViewPro's
-                window puts its z-stacks too.
+            parent_dir: The folder the run's own folder is made in; None for
+                ``Manual/Z-Stacks`` under the live folder, where
+                LumaViewPro's window puts its z-stacks too.
             events: The run's event handlers (``RunEvents``); None for none.
             enable_image_saving: Whether the slices are written. On by
                 default; off, the stack moves and captures and writes no
                 file, to exercise the stage without filling the disk.
 
         Returns:
-            The run's operation, to wait on or to ignore; its result() is
-            the run's outcome.
+            The run's ``Operation``: its ``result()`` is the run's
+            ``RunOutcome`` (the status, reason, title and message it ended
+            with), ready once the run has let go of the scope and its
+            ``run_ended`` has been delivered.
 
         Raises:
             AxisMovingError: ``'axis_moving'``, an axis is moving, so the
@@ -650,8 +684,9 @@ class ProtocolRunner:
                 known, has no objective, or has one the catalog lacks.
                 Without a turret ``'objective_not_confirmed'``: no objective has been
                 confirmed. Nothing is started.
-            ProtocolRunRefusedError: The runner refused the request; no
-                state was committed. The stack is refused as it is built,
+            ProtocolRunRefusedError: The run was refused before anything was
+                committed; no run is started. The stack is
+                refused as it is built,
                 around the stage's Z, for ``'zstack_not_configured'``, a
                 range or a step size that is not above 0, or
                 ``'zslices_outside_travel'``, a slice past Z's travel. Any run
@@ -1125,33 +1160,24 @@ class ProtocolRunner:
         events: RunEvents | None = None,
         timeout_s: float | None = None,
     ) -> RunOutcome:
-        """Capture one frame per acquiring channel and merge them.
+        """``start_composite``, waited for: returns the run's outcome once its merge has settled, and raises when no composite was made.
 
-        A composite is a single-position run through the same engine as
-        every other run kind: one step per channel at the current stage
-        position, each at its own stored focus, followed by the merge that
-        combines them into one image.
+        One step per channel set to acquire an image, at the current stage
+        position, each at its own stored focus, then the merge into one
+        image. The channels are two or more, at most one of them
+        transmitted, none set to video.
 
-        The channel set, the capture format and the depth all come from the
-        settings snapshot rather than from any widget, so a headless caller
-        gets the same run a GUI click does.
-
-        The merged artifact is the run's real product, so this BLOCKS until
-        the merge settles and returns the run's outcome, the artifact's path
-        on it. A run that reported 'completed' while the merged file was
-        missing would be indistinguishable from a successful one to every
-        headless caller, which is the boundary this run kind exists to fix.
         A composite is merged from every channel asked for or not at all: a
         channel that captured nothing leaves no composite, and this raises
         ``CompositeFailedError`` (``'merge_raised'``); the run's own record
         names the failed channel.
 
         Args:
-            parent_dir: Parent directory for output. Defaults to
-                'Manual/Composites' under the live folder, as start_composite.
+            parent_dir: The folder the run's own folder is made in; None for
+                ``Manual/Composites`` under the live folder.
             events: The run's event handlers (``RunEvents``); None for none.
-            timeout_s: How long to wait for the run and its merge; None
-                waits for them to end.
+            timeout_s: How long to wait for the run and its merge, in
+                seconds, from 0 to 30 days; None waits for their end.
 
         Returns:
             The run's RunOutcome: ``artifact_path`` the merged composite,

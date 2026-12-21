@@ -5031,7 +5031,7 @@ slot.
 
 **Returns**
 
-An `Operation` whose result is a `SavedStill` per file written, the unmarked file first: its file and the instrument's record of it. A still has no stop: `stop()` does nothing. What the operation raises is reported by no one but its reader: a window that sends the still through `ScopeSession.start_request` and returns this operation has it reported under its request's label.
+An `Operation` whose result is a `SavedStill` per file written, the unmarked file first: its file and the instrument's record of it. A still has no stop: `stop()` does nothing. Nothing else reports what the operation raises: read its result. A window that sends the still through `ScopeSession.start_request` and returns this operation has it reported under its request's label.
 
 **Raises**
 
@@ -5110,7 +5110,9 @@ Route: `POST /api/v1/manual_recording/start`.
 Start a recording of the shown channel into the live folder; returns its operation.
 
 Reads `video.max_fps`, `video.max_duration_s`,
-`video_recording_format` and the live folder as it starts. The
+`video.timestamp_overlay`, `video_recording_format`, the live
+folder, and the image mode and live image format a still takes, as
+it starts. The
 channel is the shown channel (`session.show_channel`), read once
 the recording holds the scope, when no light can change and the
 shown channel cannot move; a start that would make the name false is
@@ -5241,11 +5243,15 @@ out.
 - `video`: The video's settings, or None for no video.
 - `on_progress`: Called with the percentage of the whole call and, for a call of several builds, a line naming the build running (that build's own detail on the line below it); a call of one build passes that build's own words. From the thread the builds run on; None for no progress.
 
+**Returns**
+
+A `BuildsResult`: `built`, each build run and what it made, and `skipped`, each build with nothing to do and why, both in the order run; `message`, each build's outcome in words.
+
 **Raises**
 
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_build`. Nothing was started.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
-- `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses, before anything is queued; or the refusal of the build that stopped the call, its `operation` naming it: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'` or `'manifest_unreadable'` (a recording's details file that cannot be read); `'no_data'`, the one build chosen has nothing to do. Beside other builds, a build with nothing to do is skipped, never raised.
+- `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one the build cannot use (a `Video.frame_rate_fps` that is not a number of at least 1), before anything is queued; or the refusal of the build that stopped the call, its `operation` naming it: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'` or `'manifest_unreadable'` (a recording's details file that cannot be read); `'no_data'`, the one build chosen has nothing to do. Beside other builds, a build with nothing to do is skipped, never raised.
 - `PostProcessingFaultError`: the build that stopped the call did not produce everything; its `operation` names it: `'post_processing_failed'`, it produced nothing; `'post_processing_incomplete'`, it produced part, named in `produced_paths`.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 - `FrameDepthError`: `'frame_depth_exceeded'`, a frame holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it.
@@ -5303,7 +5309,7 @@ before anything is queued.
 
 **Raises**
 
-- `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses; nothing was queued. The operation raises the refusal of the build that stopped it, as `build`: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'`, `'manifest_unreadable'`, or `'no_data'` when the one build chosen has nothing to do. Its `post_processing` door is asked on the lane, so the door's refusals are the operation's too, never the call's.
+- `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one the build cannot use (a `Video.frame_rate_fps` that is not a number of at least 1); nothing was queued. The operation raises the refusal of the build that stopped it, as `build`: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'`, `'manifest_unreadable'`, or `'no_data'` when the one build chosen has nothing to do. Its `post_processing` door is asked on the lane, so the door's refusals are the operation's too, never the call's.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is; the operation raises it, never the call.
 - `PostProcessingFaultError`: `'post_processing_failed'` or `'post_processing_incomplete'`, the build that stopped the call did not produce everything, as `build`; the operation raises it, never the call.
 - `PostProcessingStoppedError`: `'stopped'`, `stop()` ended it; `produced_paths` names what it made; the operation raises it, never the call.
@@ -5352,6 +5358,9 @@ Route: `POST /api/v1/post_processing/cell_count_size_scale`.
 
 The scale `method` counts an image of `shape` at, and what its size sliders stand for.
 
+For a client that draws the cell count's size sliders: the size each
+position stands for, and how far the image's sizes reach.
+
 The scale is the one `preview_cell_count` and `count_cells`
 measure at: the method's `pixels_per_um`, else `pixel_size_um`, else
 pixels. Each slider's top stop is the largest size the image holds
@@ -5363,6 +5372,10 @@ methods bound get most of the travel.
 - `method`: The cell-count method the image is counted by.
 - `shape`: The image's rows and columns (and channels), or None for no image yet, when a slider position stands for its own size.
 - `pixel_size_um`: The image's own scale in um per pixel, or None when it states none.
+
+**Returns**
+
+A `CellCountSizeScale`: `pixels_per_um`, the scale the count measures at (None when it counts in pixels), and `area` and `perimeter`, each slider's stops, whose `reach` is the largest size the image holds.
 
 **Raises**
 
@@ -5703,6 +5716,12 @@ Route: `POST /api/v1/post_processing/graph`.
 Save the graph of column `y` against column `x` of the cell-count
 `results` file to `file_path` as a PNG.
 
+Drawn and written on the post-processing lane, so it waits for a
+build already running there, and is refused while something holds
+the scope (`'scope_held'`) or a run's files are still being
+written; `draw_graph` and `graph_options` run on the caller's
+thread and do neither.
+
 **Args**
 
 - `results`: The cell-count results file, as `count_cells` writes it; None is refused.
@@ -5950,28 +5969,36 @@ the count reads each image's own scale.
 Reached through `session.protocol_runner`; on the wire, `/api/v1/protocol_runner/`.  
 Held in: [`ScopeSession.protocol_runner`](#ScopeSession.protocol_runner).
 
-GUI-independent protocol runner wrapping the session's
-SequencedCaptureRunner.
+The session's runs: one at a time, each holding the scope from its start to its end.
 
-One engine per session: the runner wraps the session-composed
-instance rather than constructing a second one, so the GUI, L2, and
-REST all drive (and observe) the same run state behind the same
-claim.
+Six kinds of run: a full protocol (`start_protocol`), one scan of a
+protocol (`start_single_scan`), an autofocus at the stage's position
+(`start_autofocus`), an autofocus at every step of a protocol
+(`start_autofocus_all_steps`), a z-stack (`start_zstack`) and a
+composite (`start_composite`). Each `start_` form starts its run
+and returns at once with the run's `Operation`, whose `result()`
+waits for the run's `RunOutcome`; over REST the operation is the
+route's job. Each `run_` form is its `start_` form waited for, in
+process only.
+
+The session has one runner (`ScopeSession.protocol_runner`):
+LumaViewPro's window, a script and a REST client start and watch their
+runs through the same one.
 
 | Member | Summary |
 |---|---|
 | [`run_autofocus`](#ProtocolRunner.run_autofocus) | `start_autofocus`, waited for: returns the run's outcome once it has let go of the scope. |
 | [`run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps) | `start_autofocus_all_steps`, waited for: returns the run's outcome once it has let go of the scope. |
-| [`run_composite`](#ProtocolRunner.run_composite) | Capture one frame per acquiring channel and merge them. |
+| [`run_composite`](#ProtocolRunner.run_composite) | `start_composite`, waited for: returns the run's outcome once its merge has settled, and raises when no composite was made. |
 | [`run_protocol`](#ProtocolRunner.run_protocol) | `start_protocol`, waited for: returns the run's outcome once it has let go of the scope. |
 | [`run_single_scan`](#ProtocolRunner.run_single_scan) | `start_single_scan`, waited for: returns the run's outcome once it has let go of the scope. |
 | [`run_zstack`](#ProtocolRunner.run_zstack) | `start_zstack`, waited for: returns the run's outcome once it has let go of the scope. |
-| [`start_autofocus`](#ProtocolRunner.start_autofocus) | Autofocus once on `channel`, at the current stage position. |
-| [`start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps) | Autofocus at every step of `protocol`, and write the focus into it. |
-| [`start_composite`](#ProtocolRunner.start_composite) | Assemble a composite run and launch it, returning once committed. |
-| [`start_protocol`](#ProtocolRunner.start_protocol) | Run a full protocol (multiple scans over time). |
-| [`start_single_scan`](#ProtocolRunner.start_single_scan) | Run a single scan through the protocol steps. |
-| [`start_zstack`](#ProtocolRunner.start_zstack) | Capture a z-stack on `channel`, around the current stage position. |
+| [`start_autofocus`](#ProtocolRunner.start_autofocus) | Start an autofocus on `channel` at the current stage position; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps) | Start an autofocus at every step of `protocol`, writing the focus into it; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_composite`](#ProtocolRunner.start_composite) | Start a composite at the current stage position; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_protocol`](#ProtocolRunner.start_protocol) | Start a full run of `protocol`; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_single_scan`](#ProtocolRunner.start_single_scan) | Start one scan of `protocol`'s steps; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_zstack`](#ProtocolRunner.start_zstack) | Start a z-stack on `channel` around the current stage position; returns at once with its `Operation`, whose `result()` waits for it. |
 
 <a id="ProtocolRunner.run_autofocus"></a>
 ### `ProtocolRunner.run_autofocus`
@@ -6112,22 +6139,13 @@ def run_composite(
 
 Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
 
-Capture one frame per acquiring channel and merge them.
+`start_composite`, waited for: returns the run's outcome once its merge has settled, and raises when no composite was made.
 
-A composite is a single-position run through the same engine as
-every other run kind: one step per channel at the current stage
-position, each at its own stored focus, followed by the merge that
-combines them into one image.
+One step per channel set to acquire an image, at the current stage
+position, each at its own stored focus, then the merge into one
+image. The channels are two or more, at most one of them
+transmitted, none set to video.
 
-The channel set, the capture format and the depth all come from the
-settings snapshot rather than from any widget, so a headless caller
-gets the same run a GUI click does.
-
-The merged artifact is the run's real product, so this BLOCKS until
-the merge settles and returns the run's outcome, the artifact's path
-on it. A run that reported 'completed' while the merged file was
-missing would be indistinguishable from a successful one to every
-headless caller, which is the boundary this run kind exists to fix.
 A composite is merged from every channel asked for or not at all: a
 channel that captured nothing leaves no composite, and this raises
 `CompositeFailedError` (`'merge_raised'`); the run's own record
@@ -6135,9 +6153,9 @@ names the failed channel.
 
 **Args**
 
-- `parent_dir`: Parent directory for output. Defaults to 'Manual/Composites' under the live folder, as start_composite.
+- `parent_dir`: The folder the run's own folder is made in; None for `Manual/Composites` under the live folder.
 - `events`: The run's event handlers (`RunEvents`); None for none.
-- `timeout_s`: How long to wait for the run and its merge; None waits for them to end.
+- `timeout_s`: How long to wait for the run and its merge, in seconds, from 0 to 30 days; None waits for their end.
 
 **Returns**
 
@@ -6383,7 +6401,7 @@ def start_autofocus(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`, `claim`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_autofocus`.
 
-Autofocus once on `channel`, at the current stage position.
+Start an autofocus on `channel` at the current stage position; returns at once with its `Operation`, whose `result()` waits for it.
 
 A one-position, one-channel run with autofocus on, saving no images
 and no run artifacts, that leaves the stage at the focus it found.
@@ -6397,9 +6415,8 @@ none: it acts inside the caller's activity, which decides what it
 keeps from the outcome's `autofocus_z_um`.
 
 The channel has no default: an autofocus on a channel nobody chose
-is not a useful answer. Everything else comes from the settings, so
-this run and an autofocus in LumaViewPro's window resolve the same
-way.
+is not a useful answer. Everything else comes from the settings, as
+an autofocus in LumaViewPro's window takes it.
 
 The stage is deliberately left where the focus was found, and there
 is no return-to-position input: ending at the focus is the point.
@@ -6411,13 +6428,13 @@ runs, which it must do anyway for the measurements to be comparable.
 - `channel`: Which channel to focus on ('BF', 'Ex488', ...).
 - `from_the_floor`: Find focus: search from the floor focus (where the optics focus on the stage floor, `floor_focus_z_um`) up to the objective's safe maximum Z (`max_safe_z_um`) at the objective's autofocus half-range, whatever Z the stage stands at, then autofocus at the best of that sweep, its first window twice the objective's autofocus half-range either side, so a second surface the sweep merged with the first is searched too. No move it chooses goes above the safe maximum; a final pass scoring highest there ends the run `failed`, `'autofocus_failed'`, its message saying the best focus lay at the safe maximum, and the stage goes back to where the run found it. False autofocuses about the Z the stage stands at.
 - `save_characterization_data`: Whether to write the per-position focus scores this sweep measured; None follows the session's `engineering_mode`, read once when the run starts, so a caller outside engineering mode that does not ask gets no folder. When the data is saved, the run's outcome names the file once it was written (autofocus_data_path), which is the only way a headless caller can tell a delivered file from a requested one.
-- `parent_dir`: Where characterization data goes. Defaults to 'Autofocus Characterization' under the live folder, where LumaViewPro's window puts it too. Unused when no data is saved: that run writes nowhere, so where it would have written cannot refuse it.
+- `parent_dir`: The folder the characterization data is written in; None for `Autofocus Characterization` under the live folder, where LumaViewPro's window puts it too. Unused when no data is saved: that run writes nowhere, so where it would have written cannot refuse it.
 - `events`: The run's event handlers (`RunEvents`); None for none.
-- `claim`: A claim the caller holds -- the one `session.diagnostic_claim()` yields -- to run under instead of taking the scope. The run acts inside the caller's activity and cannot release its claim; it is refused if that claim no longer holds. None takes the scope for this run alone. The run is attended -- its failures are shown -- unless it runs under a claim.
+- `claim`: A claim the caller holds -- the one `session.diagnostic_claim()` yields -- to run under instead of taking the scope. The run acts inside the caller's activity and cannot release its claim; it is refused if that claim no longer holds. None takes the scope for this run alone. A run under a claim reports nothing on its own: the caller reads its outcome; one that takes the scope has its failures shown.
 
 **Returns**
 
-The run's operation, to wait on or to ignore; its result() is the run's outcome.
+The run's `Operation`: its `result()` is the run's `RunOutcome` (the status, reason, title and message it ended with), ready once the run has let go of the scope and its `run_ended` has been delivered.
 
 **Raises**
 
@@ -6425,7 +6442,7 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 - `ArgumentRefusedError`: `'channel_unknown'`, or `'no_channel_selected'` for None; asked before anything is read from the scope, after the control session.
 - `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone; or `'activity_ended'`, the `claim` no longer holds and nothing else holds the scope. Nothing is started.
 - `ObjectiveUnknownError`: The objective in the light path is unknown, so the focus could not say what it was found with. On a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'slot_objective_not_in_catalog'`: the slot in the light path is not known, has no objective, or has one the catalog lacks. Without a turret `'objective_not_confirmed'`: no objective has been confirmed. Nothing is started.
-- `ProtocolRunRefusedError`: The runner refused the request; no state was committed. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'controls_not_offered'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'scope_held'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'no_room_above_the_floor'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `ProtocolRunRefusedError`: The run was refused before anything was committed; no run is started. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'controls_not_offered'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'scope_held'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'no_room_above_the_floor'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
 - `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
 - `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
 - `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
@@ -6457,22 +6474,22 @@ def start_autofocus_all_steps(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_autofocus_all_steps`.
 
-Autofocus at every step of `protocol`, and write the focus into it.
+Start an autofocus at every step of `protocol`, writing the focus into it; returns at once with its `Operation`, whose `result()` waits for it.
 
 One scan that visits each step with autofocus on, whatever each
 step's own autofocus setting, and captures nothing. Each step whose
 autofocus found a focus takes it as its Z, written before the run
 lets go of the scope, so it is in the protocol when run_ended is
 sent. A step not reached, or whose autofocus found nothing, keeps
-its Z. A scan stopped or failed partway keeps what it found and
-tells how many steps were focused, once ('Autofocus Scan Ended
-Early').
+its Z. A scan stopped or failed partway keeps what it found, and a
+notice says how many steps were focused, once, title 'Autofocus
+Scan Ended Early'.
 
 The focus belongs to the steps it was found at, so a protocol whose
 steps changed during the scan -- a different number of them, or a
 step at a different position, channel or objective -- is left
-unchanged, and the person is told once ('Focus Not Written'). The
-outcome's focus_written says which happened.
+unchanged: the outcome's `focus_written` is False, and a notice
+says so once, title 'Focus Not Written'.
 
 **Args**
 
@@ -6481,11 +6498,11 @@ outcome's focus_written says which happened.
 
 **Returns**
 
-The run's operation, to wait on or to ignore; its result() is the run's outcome.
+The run's `Operation`: its `result()` is the run's `RunOutcome` (the status, reason, title and message it ended with), ready once the run has let go of the scope and its `run_ended` has been delivered.
 
 **Raises**
 
-- `ProtocolRunRefusedError`: The runner refused the request; no state was committed. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'controls_not_offered'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'scope_held'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `ProtocolRunRefusedError`: The run was refused before anything was committed; no run is started. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'controls_not_offered'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'scope_held'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
 - `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
 - `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
 - `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
@@ -6518,7 +6535,7 @@ def start_composite(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_composite`.
 
-Assemble a composite run and launch it, returning once committed.
+Start a composite at the current stage position; returns at once with its `Operation`, whose `result()` waits for it.
 
 A composite captures one frame per channel set to acquire an image,
 at the current stage position, each at its own stored focus, and
@@ -6538,19 +6555,19 @@ captured nothing).
 
 **Args**
 
-- `parent_dir`: Parent directory for output. Defaults to 'Manual/Composites' under the live folder, where LumaViewPro's window puts its composites too.
+- `parent_dir`: The folder the run's own folder is made in; None for `Manual/Composites` under the live folder, where LumaViewPro's window puts its composites too.
 - `events`: The run's event handlers (`RunEvents`); None for none.
 
 **Returns**
 
-The run's operation, to wait on or to ignore; its result() is the run's outcome once the merge has settled: `artifact_path` the merged file, None when none was made.
+The run's `Operation`: its `result()` is the run's `RunOutcome` (the status, reason, title and message it ended with), ready once the run has let go of the scope, its `run_ended` has been delivered and its merge has settled: `artifact_path` the merged file, None when none was made.
 
 **Raises**
 
 - `AxisMovingError`: `'axis_moving'`, an axis is moving, so the position the run is built around is a place it is passing through. Nothing is started.
 - `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone. Nothing is started.
 - `ObjectiveUnknownError`: The objective in the light path is unknown, so no frame could say what it was taken with. On a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'slot_objective_not_in_catalog'`: the slot in the light path is not known, has no objective, or has one the catalog lacks. Without a turret `'objective_not_confirmed'`: no objective has been confirmed. Nothing is started.
-- `ProtocolRunRefusedError`: The run was refused before any state was committed. A composite is refused besides for `'composite_needs_two_channels'`, fewer than two channels are set to capture an image, so nothing could be merged; `'composite_two_transmitted_channels'` or `'composite_video_channel'`. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'controls_not_offered'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'scope_held'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `ProtocolRunRefusedError`: The run was refused before anything was committed; no run is started. A composite is refused besides for `'composite_needs_two_channels'`, fewer than two channels are set to capture an image, so nothing could be merged; `'composite_two_transmitted_channels'` or `'composite_video_channel'`. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'controls_not_offered'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'scope_held'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
 - `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
 - `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
 - `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
@@ -6584,22 +6601,28 @@ def start_protocol(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_protocol`.
 
-Run a full protocol (multiple scans over time).
+Start a full run of `protocol`; returns at once with its `Operation`, whose `result()` waits for it.
+
+The run scans every step of `protocol`, a scan each `period_s`
+start to start, `num_scans` scans in all: its duration over its
+period, whole. With `enable_image_saving` False it captures and
+saves no image, but its run folder is still made, holding the
+protocol file and its `protocol_record.tsv`.
 
 **Args**
 
-- `protocol`: Protocol defining the steps, period, and duration
-- `parent_dir`: Parent directory for output
-- `enable_image_saving`: Whether to save captured images
+- `protocol`: The protocol whose steps, period and duration the run follows; over REST, its handle.
+- `parent_dir`: The folder the run's own folder is made in; None for `ProtocolData` under the live folder.
+- `enable_image_saving`: Whether the captured images are saved.
 - `events`: The run's event handlers (`RunEvents`); None for none.
 
 **Returns**
 
-The run's operation. Its result() is the run's outcome -- the status, reason, title and message the run ended with -- once the run has let go of the scope and its run_ended has been delivered.
+The run's `Operation`: its `result()` is the run's `RunOutcome` (the status, reason, title and message it ended with), ready once the run has let go of the scope and its `run_ended` has been delivered.
 
 **Raises**
 
-- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'controls_not_offered'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'scope_held'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `ProtocolRunRefusedError`: The run was refused before anything was committed; no run is started. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'controls_not_offered'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'scope_held'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
 - `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
 - `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
 - `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
@@ -6634,22 +6657,27 @@ def start_single_scan(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_single_scan`.
 
-Run a single scan through the protocol steps.
+Start one scan of `protocol`'s steps; returns at once with its `Operation`, whose `result()` waits for it.
+
+The scan visits every step once, whatever the protocol's period and
+duration. With `enable_image_saving` False it captures and saves
+no image, but its run folder is still made, holding the protocol
+file and its `protocol_record.tsv`.
 
 **Args**
 
-- `protocol`: Protocol defining the steps to execute
-- `parent_dir`: Parent directory for output (defaults to settings['live_folder']/ProtocolData)
-- `enable_image_saving`: Whether to save captured images
+- `protocol`: The protocol whose steps the scan runs; over REST, its handle.
+- `parent_dir`: The folder the run's own folder is made in; None for `ProtocolData` under the live folder.
+- `enable_image_saving`: Whether the captured images are saved.
 - `events`: The run's event handlers (`RunEvents`); None for none.
 
 **Returns**
 
-The run's operation. Its result() is the run's outcome -- the status, reason, title and message the run ended with -- once the run has let go of the scope and its run_ended has been delivered.
+The run's `Operation`: its `result()` is the run's `RunOutcome` (the status, reason, title and message it ended with), ready once the run has let go of the scope and its `run_ended` has been delivered.
 
 **Raises**
 
-- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started; `'positions_outside_travel'` among the refusals, a step outside the stage's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'controls_not_offered'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'scope_held'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `ProtocolRunRefusedError`: The run was refused before anything was committed; no run is started. `'positions_outside_travel'` is a step outside the stage's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'controls_not_offered'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'scope_held'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
 - `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
 - `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
 - `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
@@ -6684,7 +6712,7 @@ def start_zstack(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `events`; enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/protocol_runner/start_zstack`.
 
-Capture a z-stack on `channel`, around the current stage position.
+Start a z-stack on `channel` around the current stage position; returns at once with its `Operation`, whose `result()` waits for it.
 
 The one implementation of a z-stack run, for a script and for
 LumaViewPro's window alike: a one-position, one-channel run that
@@ -6715,13 +6743,13 @@ looking; a press of STOP (`stop_motion`) leaves it where it stopped.
 **Args**
 
 - `channel`: Which channel to capture ('BF', 'Ex488', ...).
-- `parent_dir`: Parent directory for output. Defaults to 'Manual/Z-Stacks' under the live folder, where LumaViewPro's window puts its z-stacks too.
+- `parent_dir`: The folder the run's own folder is made in; None for `Manual/Z-Stacks` under the live folder, where LumaViewPro's window puts its z-stacks too.
 - `events`: The run's event handlers (`RunEvents`); None for none.
 - `enable_image_saving`: Whether the slices are written. On by default; off, the stack moves and captures and writes no file, to exercise the stage without filling the disk.
 
 **Returns**
 
-The run's operation, to wait on or to ignore; its result() is the run's outcome.
+The run's `Operation`: its `result()` is the run's `RunOutcome` (the status, reason, title and message it ended with), ready once the run has let go of the scope and its `run_ended` has been delivered.
 
 **Raises**
 
@@ -6729,7 +6757,7 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 - `ArgumentRefusedError`: `'channel_unknown'`, or `'no_channel_selected'` for None; asked before anything is read from the scope, after the control session.
 - `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone. Nothing is started.
 - `ObjectiveUnknownError`: The objective in the light path is unknown, so no slice could say what it was taken with. On a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'slot_objective_not_in_catalog'`: the slot in the light path is not known, has no objective, or has one the catalog lacks. Without a turret `'objective_not_confirmed'`: no objective has been confirmed. Nothing is started.
-- `ProtocolRunRefusedError`: The runner refused the request; no state was committed. The stack is refused as it is built, around the stage's Z, for `'zstack_not_configured'`, a range or a step size that is not above 0, or `'zslices_outside_travel'`, a slice past Z's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'controls_not_offered'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'scope_held'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `ProtocolRunRefusedError`: The run was refused before anything was committed; no run is started. The stack is refused as it is built, around the stage's Z, for `'zstack_not_configured'`, a range or a step size that is not above 0, or `'zslices_outside_travel'`, a slice past Z's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'controls_not_offered'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'scope_held'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
 - `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
 - `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
 - `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
