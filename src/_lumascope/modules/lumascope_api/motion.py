@@ -433,6 +433,15 @@ class MotionAPI:
     an ``Operation`` to wait on or stop (over REST, a job); its blocking
     form, ``move_*`` or ``home``, waits and is in-process only.
     ``stop_motion`` stops every axis and ends the live run.
+
+    A move's operation is done once every axis it drives has ended, at
+    rest or given up. Its ``result()`` answers when every axis arrived, and
+    otherwise raises the first move's ending: ``MoveFaultError``, the move
+    failed and left its axis UNKNOWN; ``MoveStoppedError``, a stop or the
+    lid ended it; ``MoveSupersededError``, another move or a home took its
+    axis. Its ``stop()`` sends the board's STOP, which halts every axis;
+    unlike ``stop_motion`` it ends neither a manual recording nor the live
+    run.
     """
 
     _MOTION_POLL_INTERVAL = 0.02  # the wait between polls, not their period
@@ -1242,14 +1251,14 @@ class MotionAPI:
         other, a Stop while the home drives is refused and the home runs to
         its end.
 
-        A press -- taken, failed or refused -- withholds every move asked
+        A call -- taken, failed or refused -- withholds every move asked
         before it that has not yet driven, from any client and any queue.
         It ends the live run and a manual recording and stops a plugin's
-        live run, even when the STOP itself is refused or fails: its press
-        listeners are told first. Work that stops its own moves under the
-        claim it holds uses ``halt``, which is no press.
-        On a scope with no motors the press is taken once they are told:
-        there is no board to send a STOP to, and nothing moves.
+        live run, even when the STOP itself is refused or fails: those are
+        ended before the STOP is sent. Work that stops its own moves under
+        the claim it holds uses ``halt``, which ends none of them. On a
+        scope with no motors the call ends them and sends nothing: there
+        is no board to send a STOP to, and nothing moves.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, this scope's
@@ -1270,18 +1279,18 @@ class MotionAPI:
         """The scope's own stop of every motor move, for a run's end: ``stop_motion`` without its withholding.
 
         Sends the STOP as ``stop_motion`` does and is refused as it is, and
-        refused ``'axis_absent'`` on a scope with no motors, but it is no
-        one's press: it withholds no move asked before it and tells
-        no press listener. A run that ended on its own Stop or a fault halts
+        refused ``'axis_absent'`` on a scope with no motors, but it
+        withholds no move asked before it and ends neither the live run nor
+        a manual recording. A run that ended on its own Stop or a fault halts
         its move here and then puts the stage back, and those moves were
         asked at the run's start, before the halt.
 
         Only the activity holding the scope halts it, acting under its
-        taking: a stop that skips the press listeners is the holder's own,
-        and anyone else's stop goes through ``stop_motion``, which the
-        holder hears. Refused before anything is sent otherwise -- the scope
+        taking: a stop that ends none of that work is the holder's own,
+        and anyone else's stop goes through ``stop_motion``, which ends the
+        holder's. Refused before anything is sent otherwise -- the scope
         idle, another activity or the controller holding it, an activity
-        that has ended, a scope no session composes.
+        that has ended, a scope no session has bound.
 
         Raises:
             HardwareCommandRefusedError: ``'not_the_activity'``, the caller
@@ -1867,7 +1876,7 @@ class MotionAPI:
 
     @api(reads=True)
     def jog_step_um(self, axis: StageAxis, *, coarse: bool) -> float:
-        """The jog step for ``axis`` under the active objective.
+        """The jog step for ``axis`` under the active objective, in um.
 
         A jog's size scales with the objective, so the active objective's
         record answers: ``jog_z_coarse_um`` / ``jog_z_fine_um`` for Z,
@@ -2576,14 +2585,13 @@ class MotionAPI:
     def add_position_listener(self, listener: Callable[[PositionChanged], None]) -> None:
         """Register a callback for position/state changes on a stage axis: X, Y or Z.
 
-        The listener is called with a ``PositionChanged`` whenever the
-        position cache or axis state changes: the axis, its state and its
-        polled position as ``axis_positions`` answers them then, from the
-        same snapshot -- not the target, and no position (None) while the
-        axis is HOMING or UNKNOWN. The turret's changes go to
-        ``add_turret_listener``. It fires from the thread that caused the
-        change (IO executor, motion monitor, etc.), so listeners **must**
-        hand any UI work to their own UI thread.
+        The listener is called with a ``PositionChanged`` whenever an
+        axis's position or state changes: the axis, its state and its
+        position as ``axis_positions`` answers them then -- not the target,
+        and no position (None) while the axis is HOMING or UNKNOWN. The
+        turret's changes go to ``add_turret_listener``. It is called on the
+        thread that made the change, not the caller's, so a listener
+        **must** hand any UI work to its own UI thread.
 
         Args:
             listener: ``callable(changed: PositionChanged)``
@@ -2837,7 +2845,7 @@ class MotionAPI:
         """The Z, in um, at which the optics focus on the stage floor.
 
         The unit's calibration from its motor config (4 mm on the EL-0940
-        scopes, 2 mm on the LS720), a commanded Z after the home. Nothing
+        scopes, 2 mm on the LS720), in the Z every move takes. Nothing
         to focus on lies below it, so a focus search starts here, and
         ``max_safe_z_um`` counts every objective's clearance from it.
 
@@ -3800,8 +3808,8 @@ class MotionAPI:
 
         Returns:
             One ``Operation`` for the moves started, done once every one
-            is; its ``result()`` raises the first move's
-            raise, as ``start_move_xy``'s does. With no axis given
+            has ended; its ``result()`` is None when every axis arrived,
+            else it raises the first move's ending. With no axis given
             nothing moves and it is done at once.
 
         Raises:
@@ -3904,8 +3912,7 @@ class MotionAPI:
         Returns:
             One ``Operation`` for the moves started, done once every one is;
             its ``result()`` is the point on the plate the stage went to, in
-            mm, an axis not given None, or raises the first move's raise, as
-            ``start_move_to_plate``'s does.
+            mm, an axis not given None, or raises the first move's ending.
 
         Raises:
             ArgumentRefusedError: ``'plate_frame_axis'`` or
@@ -4042,6 +4049,11 @@ class MotionAPI:
         Args:
             well: The well's label on the selected plate, such as ``'A1'``.
 
+        Returns:
+            One ``Operation`` for the X and Y moves, done once both have
+            ended; its ``result()`` is None when both arrived, else it
+            raises the first move's ending.
+
         Raises:
             ArgumentRefusedError: ``'well_unknown'``, the selected plate has
                 no well of that label (a plate with no wells has none).
@@ -4051,6 +4063,10 @@ class MotionAPI:
                 ``start_move_to_plate``.
             PositionOutOfRangeError: As ``start_move_to_plate``.
             AxisStateUnknownError: As ``start_move_to_plate``.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             CatalogNameRefusedError: ``'labware_unknown'``, as ``start_move_to_plate``.
             MoveFaultError: ``'driver_failed'`` or ``'board_lost'``, as
                 ``start_move_to_plate``. The operation raises the motion monitor's
@@ -4093,6 +4109,10 @@ class MotionAPI:
                 ``start_move_to_plate``.
             PositionOutOfRangeError: As ``start_move_to_plate``.
             AxisStateUnknownError: As ``start_move_to_plate``.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             CatalogNameRefusedError: ``'labware_unknown'``, as ``start_move_to_plate``.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or an axis did not arrive and is UNKNOWN, the motion
@@ -4167,13 +4187,14 @@ class MotionAPI:
             x_um: Where X goes, in um on the stage; None leaves X as it is.
             y_um: Where Y goes, in um on the stage; None leaves Y as it is.
             ignore_limits: True to drive past the configured travel,
-                never past the motor's safety limit. In-process only: a wire
-                request that sends it is refused as ``invalid_request``.
+                never past the motor's safety limit (1,000,000 um either
+                way). In-process only: a wire request that sends it is
+                refused as ``invalid_request``.
 
         Returns:
-            One ``Operation`` for the axes given, done once every one is;
-            its ``result()`` raises the first
-            axis's raise, as ``start_move_z``'s does for Z. Its ``stop()``
+            One ``Operation`` for the axes given, done once every one has
+            ended; its ``result()`` is None when every axis arrived, else it
+            raises the first axis's ending. Its ``stop()``
             sends the board's STOP while a move still has its axis, which
             halts every axis; it is no press of Stop: unlike
             ``stop_motion`` it ends neither a manual recording nor the
@@ -4194,6 +4215,10 @@ class MotionAPI:
                 is False. Nothing was driven.
             AxisStateUnknownError: An axis of the scope does not know its
                 position, whichever axes the move names. Nothing was driven.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command;
                 ``'board_lost'``, the board is no longer connected. When it
@@ -4235,8 +4260,8 @@ class MotionAPI:
             x_um: Where X goes, in um on the stage; None leaves X as it is.
             y_um: Where Y goes, in um on the stage; None leaves Y as it is.
             ignore_limits: True to drive past the configured travel,
-                never past the motor's safety limit. In-process only: a wire
-                request that sends it is refused as ``invalid_request``.
+                never past the motor's safety limit (1,000,000 um either
+                way).
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, as ``start_move_xy``.
@@ -4245,6 +4270,10 @@ class MotionAPI:
                 ``start_move_xy``.
             PositionOutOfRangeError: ``'position_out_of_range'``, as ``start_move_xy``.
             AxisStateUnknownError: As ``start_move_xy``.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or an axis did not arrive and is UNKNOWN, the motion
                 monitor's ``'stalled'``, ``'board_lost'``,
@@ -4284,6 +4313,11 @@ class MotionAPI:
             dx_um: How far X moves, in um; None leaves X as it is.
             dy_um: How far Y moves, in um; None leaves Y as it is.
 
+        Returns:
+            One ``Operation`` for the axes given, done once every one has
+            ended; its ``result()`` is None when every axis arrived, else it
+            raises the first axis's ending.
+
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, a distance given is not
                 a finite number. Nothing was driven.
@@ -4293,10 +4327,14 @@ class MotionAPI:
                 add to; ``'monitor_ended'``, as ``start_move_xy``. Nothing
                 was driven. ``'lid_open_before_motion'``, as ``start_move_xy``.
             PositionOutOfRangeError: ``'position_out_of_range'``, a distance
-                is beyond the safety limit or its target is outside the
-                axis's travel. Nothing was driven.
+                is beyond the safety limit (1,000,000 um) or its target is
+                outside the axis's travel. Nothing was driven.
             AxisStateUnknownError: An axis of the scope does not know its
                 position, whichever axes the move names. Nothing was driven.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command;
                 ``'board_lost'``, the board is no longer connected. When it
@@ -4341,6 +4379,10 @@ class MotionAPI:
                 ``start_move_xy_by``.
             PositionOutOfRangeError: ``'position_out_of_range'``, as ``start_move_xy_by``.
             AxisStateUnknownError: As ``start_move_xy_by``.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or an axis did not arrive and is UNKNOWN, the motion
                 monitor's ``'stalled'``, ``'board_lost'``,
@@ -4388,14 +4430,15 @@ class MotionAPI:
                 below, taking the backlash the same way each time; True, the
                 default.
             ignore_limits: True to drive past Z's configured travel,
-                never past the motor's safety limit. In-process only: a wire
-                request that sends it is refused as ``invalid_request``.
+                never past the motor's safety limit (1,000,000 um either
+                way). In-process only: a wire request that sends it is
+                refused as ``invalid_request``.
 
         Returns:
             The move's ``Operation``. It is done once Z has been set at
             rest, or given up, and the position listeners told: its
             ``result()`` returns None when Z arrived, and raises
-            ``MoveNotCompletedError`` otherwise -- the monitor's fault
+            otherwise: ``MoveFaultError``
             (``'stalled'``, ``'board_lost'``, ``'position_unread_after_move'``,
             ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
             ``'driver_failed'``, the board did not take the target after a
@@ -4418,9 +4461,8 @@ class MotionAPI:
                 finite number. Nothing was driven.
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'axis_absent'``, no motor controller or no Z;
-                ``'position_unread'``, an approach from below whose start
-                no arrival of Z's last move tells and the board did not
-                report; ``'monitor_ended'``, the motion
+                ``'position_unread'``, an approach from below needs where Z
+                stands, and neither Z's last move nor the board could say; ``'monitor_ended'``, the motion
                 monitor has ended, so nothing would judge the move. Nothing
                 was driven.
             PositionOutOfRangeError: ``'position_out_of_range'``, the target
@@ -4469,8 +4511,8 @@ class MotionAPI:
             approach_from_below: Whether Z approaches the target from
                 below, as ``start_move_z`` says; True, the default.
             ignore_limits: True to drive past Z's configured travel,
-                never past the motor's safety limit. In-process only: a wire
-                request that sends it is refused as ``invalid_request``.
+                never past the motor's safety limit (1,000,000 um either
+                way).
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, as ``start_move_z``.
@@ -4524,7 +4566,9 @@ class MotionAPI:
                 the default.
 
         Returns:
-            The move's ``Operation``, as ``start_move_z``'s.
+            The move's ``Operation``, done once Z has been set at rest or
+            given up; its ``result()`` is None when Z arrived, else it raises
+            the move's ending, with the reasons ``start_move_z`` names.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, the distance is not a
@@ -4535,10 +4579,14 @@ class MotionAPI:
                 to add to (or, approaching from below, the position);
                 ``'monitor_ended'``, as ``start_move_z``. Nothing was driven.
             PositionOutOfRangeError: ``'position_out_of_range'``, the
-                distance is beyond the safety limit or its target is outside
-                Z's travel. Nothing was driven.
+                distance is beyond the safety limit (1,000,000 um) or its
+                target is outside Z's travel. Nothing was driven.
             AxisStateUnknownError: An axis of the scope does not know its
                 position, Z or another. Nothing was driven.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command;
                 ``'board_lost'``, the board is no longer connected. The operation raises
@@ -4579,6 +4627,10 @@ class MotionAPI:
                 ``'monitor_ended'``, as ``start_move_z_by``.
             PositionOutOfRangeError: ``'position_out_of_range'``, as ``start_move_z_by``.
             AxisStateUnknownError: As ``start_move_z_by``.
+            MoveBehindAFailureError: ``'behind_a_failure'``, quiet, raised only to
+                a window's request (``Caller.GUI``) asked before a window's move
+                failed and lost an axis: that failure is its answer. Nothing was
+                driven.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or an axis did not arrive and is UNKNOWN, the motion
                 monitor's ``'stalled'``, ``'board_lost'``,
@@ -4632,7 +4684,10 @@ class MotionAPI:
             coarse: True for the coarse step, False for the fine one.
 
         Returns:
-            The move's ``Operation``, as ``start_move_z_by``'s.
+            The move's ``Operation``, done once the axis has been set at
+            rest or given up; its ``result()`` is None when the jog ended,
+            at its distance or at the end of the travel, else it raises the
+            move's ending.
 
         Raises:
             ArgumentRefusedError: ``'not_offered'``, ``axis`` is not 'X',
@@ -4656,7 +4711,7 @@ class MotionAPI:
                 ``'slot_objective_not_in_catalog'``, or ``'objective_not_confirmed'`` (no turret, no
                 objective confirmed). Nothing was driven.
             PositionOutOfRangeError: ``'position_out_of_range'``, the jog
-                is beyond the safety limit. Nothing was driven.
+                is beyond the safety limit (1,000,000 um). Nothing was driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command; ``'board_lost'``, the board is no longer connected. The
                 operation raises the motion monitor's ``'stalled'``,
@@ -4740,7 +4795,9 @@ class MotionAPI:
                 to 1.
 
         Returns:
-            One ``Operation`` for the moves started, as ``start_move_xy``'s.
+            One ``Operation`` for the X and Y moves, done once both have
+            ended; its ``result()`` is None when both arrived, else it
+            raises the first move's ending.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
@@ -4914,8 +4971,8 @@ class MotionAPI:
                 homed axis keeping the position the home established. The
                 home holds the scope, so no other move takes Z from it.
             ConfigurationDefectError: ``'scope_not_composed'``, ``restore``
-                is None on a scope no session composes, which has no setting
-                to read; nothing was asked of the scope.
+                is None and no session has bound this scope, so there is no
+                setting to read; nothing was asked of the scope.
         """
         refuse_waiting_on_ui_thread('home')
         impl = self._home_body(target)
@@ -5051,7 +5108,7 @@ class MotionAPI:
         Asked under a live activity's taking, the home is that activity's
         work: it is submitted under that taking and takes nothing. Asked by a
         control session's holder, it is the holder's own home, and takes the
-        scope as any home does. On a scope no session composes there is no
+        scope as any home does. On a scope no session has bound there is no
         claim, and the home takes nothing either.
 
         Raises:

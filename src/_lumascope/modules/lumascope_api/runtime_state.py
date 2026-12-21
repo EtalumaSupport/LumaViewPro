@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.coord_transformations as coord_transformations
+from _lumascope.modules.coord_transformations import PlateLocation, StageOffset, StagePosition
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.exceptions import (
     AxisStateUnknownError,
@@ -148,7 +149,7 @@ class FramePointPlate:
     """
 
     location: (
-        coord_transformations.PlateLocation
+        PlateLocation
         | HardwareCommandRefusedError
         | AxisStateUnknownError
         | ObjectiveUnknownError
@@ -771,7 +772,7 @@ class RuntimeState:
     def _frame_point_location(
         self, x_fraction: float, y_fraction: float
     ) -> (
-        coord_transformations.PlateLocation
+        PlateLocation
         | HardwareCommandRefusedError
         | AxisStateUnknownError
         | ObjectiveUnknownError
@@ -825,7 +826,7 @@ class RuntimeState:
 
     @api
     @property
-    def stage_offset(self) -> coord_transformations.StageOffset:
+    def stage_offset(self) -> StageOffset:
         """The stage offset for coordinate transformations, from the settings.
 
         The stored setting ``stage_offset``, as a ``StageOffset``.
@@ -838,13 +839,13 @@ class RuntimeState:
                 this scope.
         """
         stored = self._scope.read_setting('stage_offset')
-        return coord_transformations.StageOffset(x_um=float(stored['x']), y_um=float(stored['y']))
+        return StageOffset(x_um=float(stored['x']), y_um=float(stored['y']))
 
     def _frame(
         self,
         labware_id: str | None,
-        stage_offset: coord_transformations.StageOffset | None,
-    ) -> tuple[Labware, coord_transformations.StageOffset]:
+        stage_offset: StageOffset | None,
+    ) -> tuple[Labware, StageOffset]:
         """The plate and offset a conversion is stated in: the ones given, else the selected plate and the live offset."""
         labware = (
             self.get_labware()
@@ -860,8 +861,8 @@ class RuntimeState:
         y_um: float,
         *,
         labware_id: str | None = None,
-        stage_offset: coord_transformations.StageOffset | None = None,
-    ) -> coord_transformations.PlateLocation:
+        stage_offset: StageOffset | None = None,
+    ) -> PlateLocation:
         """Convert a stage position (um) to a plate position (mm).
 
         ``plate_to_stage`` inverts it. Answered with ``z_um`` None, so the
@@ -899,8 +900,8 @@ class RuntimeState:
         y_mm: float,
         *,
         labware_id: str | None = None,
-        stage_offset: coord_transformations.StageOffset | None = None,
-    ) -> coord_transformations.StagePosition:
+        stage_offset: StageOffset | None = None,
+    ) -> StagePosition:
         """Convert a plate position (mm) to a stage position (um), as ``stage_to_plate`` inverted.
 
         Not bounded: a position off the stage's travel converts, and the
@@ -934,8 +935,8 @@ class RuntimeState:
         self,
         *,
         labware_id: str | None = None,
-        stage_offset: coord_transformations.StageOffset | None = None,
-    ) -> Callable[[float, float], coord_transformations.PlateLocation]:
+        stage_offset: StageOffset | None = None,
+    ) -> Callable[[float, float], PlateLocation]:
         """``stage_to_plate`` bound to one plate and offset, taken when this is called.
 
         ``stage_to_plate`` reads the selected plate and live offset on every
@@ -969,7 +970,7 @@ class RuntimeState:
         transformer = self._coordinate_transformer
         coord_transformations.offset_axes(offset)
 
-        def to_plate(x_um: float, y_um: float) -> coord_transformations.PlateLocation:
+        def to_plate(x_um: float, y_um: float) -> PlateLocation:
             return transformer.stage_to_plate(
                 labware=labware, stage_offset=offset, x_um=x_um, y_um=y_um
             )
@@ -981,7 +982,7 @@ class RuntimeState:
         self,
         *,
         labware_id: str | None = None,
-        stage_offset: coord_transformations.StageOffset | None = None,
+        stage_offset: StageOffset | None = None,
     ) -> TargetWell:
         """The well under where the stage is going on a plate, or why there is none.
 

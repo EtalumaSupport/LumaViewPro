@@ -1981,7 +1981,7 @@ class IlluminationAPI:
                 does not act under the activity holding the scope and no
                 close runs -- the scope idle, another activity or the
                 controller holding it, an activity that has ended, a scope
-                no session composes. Nothing was sent.
+                no session has bound. Nothing was sent.
 
         Returns:
             True when the all-off was written; False when no LED controller

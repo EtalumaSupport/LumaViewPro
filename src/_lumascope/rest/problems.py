@@ -41,6 +41,7 @@ from _lumascope.modules.api_surface import Admission, raises_of
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     BlockingCallRefusedError,
+    MoveBehindAFailureError,
     RefusalCause,
     ServerRefusedError,
     UnfitArgument,
@@ -155,12 +156,15 @@ def outcome_classes() -> dict[str, type[LumascopeError]]:
 # The reasons no route answers, by outcome class. Every REST call runs its
 # member on a thread of its own (``JobRegistry.run``): never the UI thread,
 # an executor's worker or the GUI's inline boundary, the only threads a
-# blocking call is refused on. And the server refuses a number that is not
+# blocking call is refused on. The server refuses a number that is not
 # finite in a body or a query (``invalid_request``) before any member, so no
-# argument a route hands a member is one.
+# argument a route hands a member is one. And a REST call runs as
+# ``Caller.REST``, never ``Caller.GUI``, the one caller a move is refused
+# ``'behind_a_failure'`` for (``MotionAPI._motion_refusal``).
 NOT_ON_THE_WIRE: dict[str, frozenset[str]] = {
     BlockingCallRefusedError.__name__: frozenset(BlockingCallRefusedError.causes),
     ArgumentRefusedError.__name__: frozenset({'not_a_number'}),
+    MoveBehindAFailureError.__name__: frozenset({'behind_a_failure'}),
 }
 
 

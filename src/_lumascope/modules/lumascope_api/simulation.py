@@ -896,9 +896,9 @@ class SimulationAPI:
 
         Returns:
             An operation done once the move has halted at the hold, for a
-            caller acting on a move while it travels: waited on, it
-            replaces a guess with a clock at how far the move has got; over
-            REST it is a job. Its ``result()`` raises ``HoldEndedError``
+            caller acting on a move while it travels: waited on, it says
+            the move is held part way, where a wait timed by the clock
+            would guess; over REST it is a job. Its ``result()`` raises ``HoldEndedError``
             when the hold ended before the move reached it, or
             ``MoveSupersededError`` when a new target ended the held move. It has no stop:
             ``clear`` releases the move, which then travels the rest.
@@ -1452,13 +1452,15 @@ class SimulationAPI:
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def clear(self) -> None:
-        """Every injected fault taken back, newest first: drops, holds,
-        refused writes and stalls lifted, boards plugged back in and
-        answering, faults out of the hardware. A board that found its cable
-        pulled is plugged in but stays disconnected for the rest of the
-        session, as a real one does: nothing reconnects a part during a
-        session. A removed camera, an FX2 unplugged or silenced, and a
-        reboot under way are not undone, as on a real scope.
+        """Every injected fault taken back, newest first.
+
+        Dropped replies, a held move, refused camera writes, the interlock
+        inputs and outside light each end, and so do the engineering
+        plugin's faults. A part that found itself disconnected stays
+        disconnected for the rest of the session, as a real one does:
+        nothing reconnects a part during a session. So a removed camera
+        stays removed (``remove_camera``, or ``refuse_camera_write``'s
+        ``'removed'``), and a reboot under way runs on, as on a real scope.
 
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``.
