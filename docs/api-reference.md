@@ -4625,12 +4625,14 @@ The session's id, told to its taker and to no one else -- what a call in the ses
 
 **Raises**
 
+- `ArgumentRefusedError`: `'control_name_invalid'`, a name that is blank, over 80 characters or not one printable line (a line break, a tab, a control character): the person at the scope reads it beside the button that takes control back. Judged first, so a refused name ends no silent session.
 - `ControlSessionRefusedError`: `'control_session_held'`, another session is held; `'scope_held'`, a run, a recording, a home or a diagnostic holds the scope; `'write_in_flight'`, a setting or a file is being written. Work still finishing after it let the scope go answers as it does elsewhere: a run still ending, or a recording closing its file, `'scope_held'`, naming it; a finished run's images or video, `'files_writing'`, or `'files_writing_stalled'` with the writer's recovery, as a run's start is told; a build on the post-processing lane, which a capture in the session would overlap, `'post_processing_running'`. Nothing was taken.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished.
 
 **Outcomes by REST status**
 
 - 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held), [`scope_held`](#reason-scope_held), [`write_in_flight`](#reason-write_in_flight), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`post_processing_running`](#reason-post_processing_running)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`control_name_invalid`](#reason-control_name_invalid)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.tiling_config"></a>
@@ -16959,6 +16961,7 @@ replaces were, so a caller catching a bad argument keeps working.
   - `'gain_range_inverted'` -- auto-gain settings whose `min_gain_db` is above their `max_gain_db`; `value` holds the two.
   - `'command_moves_a_motor'` -- a diagnostic command to the motor board that moves, stops or repositions a motor, which the motion API carries so the axis and turret record stays true.
   - `'command_changes_an_led'` -- a diagnostic command to the LED board that changes what an LED emits, which the illumination API carries so the LED record stays true.
+  - `'control_name_invalid'` -- a control session's name that is blank, longer than its limit or not one printable line (`takes`, in words): the person at the scope reads it in a banner beside the button that takes control back.
 - `value`: What was given, as given.
 
 `argument`, `offered`, `limits`, `takes`, `board`,
@@ -16973,7 +16976,7 @@ them beside the words; the client already holds the value it sent.
 - <a id="ArgumentRefusedError.limits"></a>`limits`: `Limits | None` -- The lowest and highest value the argument takes, for an `'out_of_range'` whose rule includes both its ends; None otherwise, a rule with one end or an end the value must be past (`'above 0 and at most 1'`) said in `takes` alone.
 - <a id="ArgumentRefusedError.member"></a>`member`: `str | None` -- The member to read instead, for `'has_member'`; None otherwise.
 - <a id="ArgumentRefusedError.offered"></a>`offered`: `tuple[str | int, ...] | None` -- The values the argument takes, where it takes a list; None otherwise.
-- <a id="ArgumentRefusedError.takes"></a>`takes`: `str | None` -- The value the argument takes, in words, for `'out_of_range'`, `'wrong_kind'`, `'fault_bound'` and `'argument_not_on_board'`, the board's total for `'led_total_exceeded'`, and when it is read, for `'not_read'`; None otherwise.
+- <a id="ArgumentRefusedError.takes"></a>`takes`: `str | None` -- The value the argument takes, in words, for `'out_of_range'`, `'wrong_kind'`, `'fault_bound'`, `'argument_not_on_board'` and `'control_name_invalid'`, the board's total for `'led_total_exceeded'`, and when it is read, for `'not_read'`; None otherwise.
 
 | Reason | Cause | REST status |
 |---|---|---|
@@ -16982,6 +16985,7 @@ them beside the words; the client already holds the value it sent.
 | `channel_unknown` | request | 422 |
 | `command_changes_an_led` | request | 422 |
 | `command_moves_a_motor` | request | 422 |
+| `control_name_invalid` | request | 422 |
 | `exposure_not_recorded` | request | 422 |
 | `fault_bound` | request | 422 |
 | `fault_unknown` | request | 422 |
@@ -19277,6 +19281,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-composite_video_channel"></a>`composite_video_channel` | refusal | request | REST 422 | No Video in a Composite | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-config_unread"></a>`config_unread` | fault | -- | reported, never an answer | Board Config Not Read | -- | -- |
 | <a id="reason-connect_failed"></a>`connect_failed` | fault | -- | reported, never an answer | Connection Failed | -- | -- |
+| <a id="reason-control_name_invalid"></a>`control_name_invalid` | refusal | request | REST 422 | Not a Control Session Name | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-control_session_ended"></a>`control_session_ended` | refusal | request | REST 422 | Control Session Ended | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError) |
 | <a id="reason-control_session_held"></a>`control_session_held` | refusal | state | REST 409 | Under Remote Control | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError) |
 | <a id="reason-controls_not_offered"></a>`controls_not_offered` | refusal | request | REST 422 | Protocol Controls Not Offered | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |

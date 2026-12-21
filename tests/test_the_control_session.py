@@ -21,6 +21,7 @@ import pytest
 from _lumascope.drivers import host_clock
 from _lumascope.modules import activity_claim
 from _lumascope.modules.activity_claim import (
+    CONTROL_NAME_MAX_CHARS,
     CONTROL_SILENCE_S,
     ActivityClaim,
     a_guarded_write,
@@ -165,6 +166,39 @@ class TestTheTake:
         claim.begin_closing()
         with pytest.raises(SessionClosingError):
             _take(claim)
+        assert claim.control is None
+
+
+class TestTheName:
+    """The name is a client's words shown to the person at the scope on one
+    line beside Take back control, so a take refuses one no banner can show
+    beside the button: blank, over 80 characters, or not one printable line."""
+
+    def test_a_name_of_the_most_characters_is_taken(self, claim):
+        name = 'W' * CONTROL_NAME_MAX_CHARS
+        assert CONTROL_NAME_MAX_CHARS == 80
+        assert _take(claim, name).session.name == name
+
+    def test_a_name_no_banner_shows_on_one_line_is_refused_and_nothing_is_taken(self, claim):
+        refused_names = {
+            'one character over': 'W' * (CONTROL_NAME_MAX_CHARS + 1),
+            'empty': '',
+            'all spaces': '   ',
+            'a line break': 'plate\nreader',
+            'a tab': 'plate\treader',
+            'a direction override': 'plate\u202ereader',
+        }
+        taken = {}
+        for case, name in refused_names.items():
+            try:
+                controller = _take(claim, name)
+            except ArgumentRefusedError as refused:
+                if refused.reason != 'control_name_invalid' or refused.argument != 'name':
+                    taken[case] = refused.reason
+            else:
+                taken[case] = 'taken'
+                claim.end_control(controller.id)
+        assert taken == {}, f'names a banner cannot show, not refused for the name: {taken}'
         assert claim.control is None
 
 
@@ -1320,6 +1354,14 @@ class TestASessionWhoseHolderGoesSilent:
         with pytest.raises(ControlSessionRefusedError) as refused, claim.calling_in(controller.id):
             pass
         assert refused.value.reason == 'control_session_ended'
+
+    def test_a_take_refused_for_its_name_ends_no_silent_session(self, claim, silence):
+        controller = _take(claim)
+        silence.passes(CONTROL_SILENCE_S)
+        with pytest.raises(ArgumentRefusedError) as refused:
+            _take(claim, 'second client\n')
+        assert refused.value.reason == 'control_name_invalid'
+        assert claim.control is controller.session
 
     def test_short_of_the_interval_it_still_refuses(self, claim, silence):
         controller = _take(claim)

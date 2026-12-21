@@ -1440,6 +1440,11 @@ class ScopeSession:
             taken. ``control`` reads the session without it.
 
         Raises:
+            ArgumentRefusedError: ``'control_name_invalid'``, a name that is
+                blank, over 80 characters or not one printable line (a
+                line break, a tab, a control character): the person at the
+                scope reads it beside the button that takes control back.
+                Judged first, so a refused name ends no silent session.
             ControlSessionRefusedError: ``'control_session_held'``, another
                 session is held; ``'scope_held'``, a run, a
                 recording, a home or a diagnostic holds the scope;

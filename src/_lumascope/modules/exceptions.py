@@ -5576,6 +5576,10 @@ class ArgumentRefusedError(Refusal, ValueError):
             - ``'command_changes_an_led'`` -- a diagnostic command to the LED
               board that changes what an LED emits, which the illumination
               API carries so the LED record stays true.
+            - ``'control_name_invalid'`` -- a control session's name that is
+              blank, longer than its limit or not one printable line
+              (``takes``, in words): the person at the scope reads it in a
+              banner beside the button that takes control back.
         argument: The name of the argument refused.
         value: What was given, as given.
         offered: The values the argument takes, where it takes a list;
@@ -5585,8 +5589,8 @@ class ArgumentRefusedError(Refusal, ValueError):
             otherwise, a rule with one end or an end the value must be past
             (``'above 0 and at most 1'``) said in ``takes`` alone.
         takes: The value the argument takes, in words, for
-            ``'out_of_range'``, ``'wrong_kind'``, ``'fault_bound'`` and
-            ``'argument_not_on_board'``, the board's total for
+            ``'out_of_range'``, ``'wrong_kind'``, ``'fault_bound'``,
+            ``'argument_not_on_board'`` and ``'control_name_invalid'``, the board's total for
             ``'led_total_exceeded'``, and when it is read, for
             ``'not_read'``; None otherwise.
         board: The simulated board, in words, for
@@ -5754,6 +5758,10 @@ class ArgumentRefusedError(Refusal, ValueError):
             'Turret Slot Not Named',
             '{argument} is needed on a scope with a turret: the confirmation records the '
             'objective in a slot.',
+        ),
+        'control_name_invalid': (
+            'Not a Control Session Name',
+            '{argument} must be {takes}; {value!r} is not.',
         ),
     }
     titles: ClassVar[dict[str, str]] = {reason: title for reason, (title, _) in _WORDS.items()}

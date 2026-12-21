@@ -16,6 +16,7 @@ from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.caller import Caller, current_caller
 from _lumascope.modules.live_work import SCOPE_HOLDERS, SessionLifecycle, WorkKind
 from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
     ControlSessionRefusedError,
     HardwareCommandRefusedError,
     RecordingRefusedError,
@@ -38,6 +39,33 @@ if TYPE_CHECKING:
 # client which died holding control leaves the scope held for minutes, not
 # until someone at the scope takes it back.
 CONTROL_SILENCE_S = 180.0
+
+# The longest control session name. The name is a client's own words, shown
+# to the person at the scope on one line beside the one button that takes the
+# scope back, and in every refused write's sentence; with no bound a client's
+# name could run to any length, and a line break or control character breaks
+# the one line it is shown in.
+CONTROL_NAME_MAX_CHARS = 80
+
+
+def refuse_unless_control_name(name: str) -> None:
+    """Refuse a control session name no banner can show beside its button.
+
+    Raises:
+        ArgumentRefusedError: ``'control_name_invalid'``, a name that is
+            blank, longer than ``CONTROL_NAME_MAX_CHARS`` or holds a
+            character ``str.isprintable`` refuses (a line break, a tab, a
+            control or formatting character).
+    """
+    if name.strip() and len(name) <= CONTROL_NAME_MAX_CHARS and name.isprintable():
+        return
+    raise ArgumentRefusedError(
+        'control_name_invalid',
+        argument='name',
+        value=name,
+        takes=f'one line of 1 to {CONTROL_NAME_MAX_CHARS} printable characters, not all spaces',
+    )
+
 
 # The activity kinds that hold the WHOLE scope: a run and a diagnostic both
 # drive every axis, the LEDs and the camera, and a home leaves every axis
@@ -758,12 +786,15 @@ class ActivityClaim:
             The taking the holder's calls act under (``acting``).
 
         Raises:
+            ArgumentRefusedError: ``'control_name_invalid'``, judged before
+                anything else, so a refused name ends no silent session.
             SessionClosingError: the session's close is running or has
                 finished.
             ControlSessionRefusedError: ``'control_session_held'``,
                 ``'scope_held'`` or ``'write_in_flight'``, or
                 what *finishing* answers. Nothing was taken.
         """
+        refuse_unless_control_name(name)
         caller = current_caller()
         self._end_if_silent(current_taking())
         with self._lock:
