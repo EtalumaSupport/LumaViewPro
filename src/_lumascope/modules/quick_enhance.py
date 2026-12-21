@@ -203,13 +203,18 @@ class QuickEnhancer:
         if min(channels.shape[:2]) < 3:
             return channels
         intensity = channels if is_mono else channels.mean(axis=2)
-        finite = intensity[np.isfinite(intensity)]
-        if finite.size == 0:
-            return channels
-        background = float(np.percentile(finite, settings.sharpen_gate_background_percentile))
-        signal_top = float(np.percentile(finite, settings.sharpen_gate_top_percentile))
+        background, signal_top = (
+            float(value)
+            for value in np.percentile(
+                intensity,
+                (
+                    settings.sharpen_gate_background_percentile,
+                    settings.sharpen_gate_top_percentile,
+                ),
+            )
+        )
         if signal_top <= background:
-            signal_top = float(finite.max())
+            signal_top = float(intensity.max())
         if signal_top <= background:
             return channels
 
@@ -257,12 +262,14 @@ class QuickEnhancer:
         # RGB/RGBA uses one corrected luminance plane, then scales its source
         # RGB values together. This preserves colour relationships rather than
         # independently remapping channels into a new composite.
+        # Every value is finite from here on: validate admits only uint8 and
+        # uint16 sources, and each step divides by a floor above 0, clips, or
+        # raises a value in [0, 1] to a power. Every scalar the steps take is a
+        # Python float, so the work stays float32: a numpy float64 scalar
+        # would promote each array it touches to float64, twice the memory.
         work = np.clip(image.astype(np.float32, copy=False), 0.0, source_max) / source_max
         source_channels = work if is_mono else work[..., :3]
-        if not np.isfinite(source_channels).all():
-            source_channels = np.nan_to_num(source_channels, nan=0.0, posinf=1.0, neginf=0.0)
-        channels = source_channels.copy()
-        intensity = channels if is_mono else channels.mean(axis=2)
+        intensity = source_channels if is_mono else source_channels.mean(axis=2)
 
         # The size gates read the spatial size alone: a colour image's channel
         # axis is not a dimension a kernel or a fit runs along.
@@ -294,11 +301,11 @@ class QuickEnhancer:
         levels_found_a_range = True
         if settings.auto_levels_enabled:
             levels_source = channels if is_mono else channels.mean(axis=2)
-            finite = levels_source[np.isfinite(levels_source)]
-            if finite.size == 0:
-                return image.copy()
-            black, white = np.percentile(
-                finite, (float(settings.low_percentile), float(settings.high_percentile))
+            black, white = (
+                float(value)
+                for value in np.percentile(
+                    levels_source, (settings.low_percentile, settings.high_percentile)
+                )
             )
             levels_found_a_range = white > black
             if levels_found_a_range:
@@ -308,12 +315,12 @@ class QuickEnhancer:
         if settings.sharpen_enabled:
             channels = self._apply_guarded_unsharp(channels, is_mono, settings)
 
-        restored = image.copy()
         enhanced_channels = np.rint(np.clip(channels, 0.0, 1.0) * source_max).astype(
             image.dtype, copy=False
         )
         if is_mono:
             return enhanced_channels
+        restored = image.copy()
         restored[..., :3] = enhanced_channels
         return restored
 
@@ -328,29 +335,24 @@ class QuickEnhancer:
         )
         sample = intensity[::stride, ::stride]
         values = sample.reshape(-1)
-        finite = np.isfinite(values)
-        if finite.sum() < 3:
-            return np.full_like(intensity, float(np.nanmedian(intensity)))
-        cutoff = np.percentile(
-            values[finite], 100 - settings.illumination_fit_excludes_upper_percentile
-        )
-        fit_mask = finite & (values <= cutoff)
+        if values.size < 3:
+            return np.full_like(intensity, float(np.median(intensity)))
+        cutoff = np.percentile(values, 100 - settings.illumination_fit_excludes_upper_percentile)
+        fit_mask = values <= cutoff
         if fit_mask.sum() < 3:
-            fit_mask = finite
+            fit_mask = np.ones_like(fit_mask)
         sample_y = np.arange(0, height, stride, dtype=np.float32) / max(height - 1, 1)
         sample_x = np.arange(0, width, stride, dtype=np.float32) / max(width - 1, 1)
         x = np.broadcast_to(sample_x, sample.shape).reshape(-1)
         y = np.broadcast_to(sample_y[:, np.newaxis], sample.shape).reshape(-1)
         design = np.column_stack((x[fit_mask], y[fit_mask], np.ones(fit_mask.sum())))
         coefficients, *_ = np.linalg.lstsq(design, values[fit_mask], rcond=None)
+        # Python floats, so the full-size plane is built in float32, never
+        # built in float64 and cast.
+        slope_x, slope_y, offset = (float(value) for value in coefficients)
         full_y = np.arange(height, dtype=np.float32) / max(height - 1, 1)
         full_x = np.arange(width, dtype=np.float32) / max(width - 1, 1)
-        plane = (
-            coefficients[0] * full_x[np.newaxis, :]
-            + coefficients[1] * full_y[:, np.newaxis]
-            + coefficients[2]
-        )
-        plane = plane.astype(np.float32, copy=False)
+        plane = slope_x * full_x[np.newaxis, :] + slope_y * full_y[:, np.newaxis] + offset
         return np.maximum(plane, 1.0 / 65535.0, out=plane)
 
     def recipe_dict(
