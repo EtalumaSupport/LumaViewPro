@@ -4,8 +4,8 @@
 % Every request goes through lvp.m, beside this file.
 % The scope has already run the startup motion.
 %
-% It prints the file, what its record says and its brightest pixel, read
-% from the file it downloads, still.tiff, beside this file:
+% It prints the file and what its record says, and downloads the file,
+% still.tiff, beside this file:
 %
 %   Saved Manual/live_B2_BF_000001.tiff
 %     channel BF, well B2
@@ -15,7 +15,7 @@
 % The number after BF_ counts the stills saved; the brightest pixel is the
 % simulated specimen's, lit and below 255. On a scope with no XY stage (an
 % LS820) it moves to no well: the file is Manual/live_BF_000001.tiff, and
-% the well is blank.
+% the well prints as -.
 
 % A new install has not been told which objective is mounted, and a saved
 % still and a run are refused until it has. Confirm the objective the
@@ -40,16 +40,24 @@ lvp.call('POST', '/show_channel', struct('channel', 'BF'));
 lvp.call('POST', '/light_shown_channel', struct('lit', true));
 
 % A still is answered its job (202 while it runs, 200 once it has ended); the job's result is the saved files.
+% bullseye and crosshairs are the marks a marked copy carries, written
+% beside the still; with both false no marked copy is written.
 job = lvp.call('POST', '/manual_capture/start_save_still', struct('bullseye', false, 'crosshairs', false));
 job = lvp.ended_as(lvp.wait(job), 'completed');
 lvp.call('POST', '/light_shown_channel', struct('lit', false));
 
 % The pixels come from the saved file, its record inside: a file's name
 % carries its folder under the live folder.
+% The brightest pixel is the record's, in the frame's own bits: a file of a
+% 12-bit frame holds it shifted to fill 16 bits.
 still = job.result(1);
-lvp.download(['/files/' still.file.name], 'still.tiff');
+lvp.download(['/files/' lvp.escaped(still.file.name)], 'still.tiff');
 pixels = imread('still.tiff');
+well = still.well_label;   % [] off the plate's wells
+if isempty(well)
+    well = '-';
+end
 fprintf('Saved %s\n', still.file.name);
-fprintf('  channel %s, well %s\n', still.channel, still.well_label);
+fprintf('  channel %s, well %s\n', still.channel, well);
 fprintf('  exposure %g ms, gain %g dB\n', still.record.exposure_ms, still.record.gain_db);
-fprintf('  brightest pixel %d of %d\n', max(pixels(:)), 2^still.significant_bits - 1);
+fprintf('  brightest pixel %d of %d\n', still.statistics.maximum, 2^still.significant_bits - 1);

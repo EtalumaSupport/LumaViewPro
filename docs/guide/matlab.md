@@ -110,6 +110,8 @@ What `jsonencode` sends and `jsondecode` answers:
   and a still record's `illumination_by_address_ma` `{"3": 5.0}` is `x3`.
   Read such a field by its new name, or with `fieldnames`.
 - An empty list answered is `[]`, not an empty cell: test it with `isempty`.
+- A list of numbers answered is a column vector. A list of one number is
+  sent as a cell, `{5}`, since `jsonencode` writes `5` alone as a number.
 
 ### Jobs
 
@@ -137,7 +139,7 @@ as it does.
 
 ### The control session
 
-While a session holds [the control session](rest.md#the-control-session),
+While your program holds [the control session](rest.md#the-control-session),
 every write it sends carries its id in the `Control-Session` header, a header
 name and value after the body:
 
@@ -147,6 +149,12 @@ control = taken.control_session_id;   % the id, a string
 lvp.call('POST', '/show_channel', struct('channel', 'BF'), 'Control-Session', control);
 lvp.call('POST', '/end_control', struct('control_session_id', control));   % the scope open to all again
 ```
+
+A program that errors before its `end_control` leaves the scope refused to
+everyone else until the session times out. In a function, `ending =
+onCleanup(@() lvp.call('POST', '/end_control', struct('control_session_id',
+control)))` ends it however the function ends; a script's variables outlive
+its error, so a script ends it in a `try`/`catch`.
 
 ### Problems
 
@@ -180,7 +188,10 @@ again from there.
 
 A saved still or a run's image is downloaded from
 `GET /api/v1/files/<name>`, its name the one its record gives, which carries
-its folder under the live folder (`Manual/live_B2_BF_000001.tiff`). The
+its folder under the live folder (`Manual/live_B2_BF_000001.tiff`).
+A name goes into the path, or a query, through `lvp.escaped`, which
+percent-encodes it, so a protocol named with a space, `#` or `%` is read:
+`lvp.download(['/files/' lvp.escaped(still.file.name)], 'still.tiff')`. The
 TIFF's bytes are written to a file and read with `imread`
 (`first_still.m`). `POST /api/v1/still`, a still saved nowhere, answers its
 record and pixels in one body ([The live view and files](rest.md#the-live-view-and-files)),

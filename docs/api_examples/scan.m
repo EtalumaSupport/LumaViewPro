@@ -63,7 +63,7 @@ fprintf('Captured %d of %d\n', outcome.captures.captured, outcome.captures.asked
 fprintf('Images written: %d, in %s\n', files.result.written, run_dir);
 % An image's name is the run's to choose (on a scope with a turret it
 % carries the objective), so it is read from the listing, never built.
-listing = lvp.call('GET', ['/live_folder_listing?name=' run_dir]);
+listing = lvp.call('GET', ['/live_folder_listing?name=' lvp.escaped(run_dir)]);
 first = '';
 for k = 1:numel(listing)
     fprintf('  %s\n', listing(k).name);
@@ -71,4 +71,4 @@ for k = 1:numel(listing)
         first = listing(k).name;
     end
 end
-lvp.download(['/files/' first], 'first.tiff');
+lvp.download(['/files/' lvp.escaped(first)], 'first.tiff');

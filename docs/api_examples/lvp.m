@@ -5,7 +5,7 @@ classdef lvp
 %   job = lvp.call('POST', '/manual_capture/start_save_still', struct('bullseye', false, 'crosshairs', false));
 %   job = lvp.ended_as(lvp.wait(job), 'completed');
 %   [status, problem] = lvp.request('POST', '/scope/motion/start_move_z', struct('z_um', 1000000));
-%   lvp.download(['/files/' name], 'still.tiff');
+%   lvp.download(['/files/' lvp.escaped(name)], 'still.tiff');
 %   still = lvp.still(struct('channel', 'BF'));
 %   pixels = lvp.live_frame();
 %
@@ -107,6 +107,25 @@ classdef lvp
         % (GET /live.jpg, half the camera's width). It ends the script if
         % the camera sends no frame in time.
             pixels = webread(lvp.url('/live.jpg'), weboptions('Timeout', 10));
+        end
+
+        function encoded = escaped(name)
+        % NAME, a name in the live folder, with each part between its
+        % slashes percent-encoded as UTF-8, so a space, # or % in a
+        % protocol's name reaches the server as it is.
+            parts = strsplit(name, '/');
+            for k = 1:numel(parts)
+                part = '';
+                for byte = unicode2native(parts{k}, 'UTF-8')
+                    if isstrprop(char(byte), 'alphanum') && byte < 128 || any(byte == '-._~')
+                        part = [part char(byte)]; %#ok<AGROW>
+                    else
+                        part = [part sprintf('%%%02X', byte)]; %#ok<AGROW>
+                    end
+                end
+                parts{k} = part;
+            end
+            encoded = strjoin(parts, '/');
         end
 
         function job = wait(job)
