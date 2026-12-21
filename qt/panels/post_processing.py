@@ -1,9 +1,9 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The Post Processing section: builds over a folder of captures, Quick Enhance and Object Analysis.
 
-Kivy's ``PostProcessingAccordion``: a nested accordion of six sections in
-Kivy's order, Create Video open at start, a person's open of each recorded
-as Kivy's (``POST_PROCESSING_TOOL``, the section's item): Create Video,
+Kivy's ``PostProcessingAccordion``'s six tools in Kivy's order, each a
+framed box, every one open, as the Engineering section draws a plugin's
+tabs: Create Video,
 Stitch (quality and fast preview), Composite Generation, Z-Projection,
 Quick Enhance of an image or a folder, each one call to
 ``session.post_processing``, and Object Analysis, whose Analyze opens
@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QVBoxLayout,
@@ -58,13 +59,11 @@ from _lumascope.modules.stitch_mode import StitchMode
 from _lumascope.modules.scope_session import ScopeSession
 from qt import modality
 from qt.commit_box import CommitBox
-from qt.logged_sections import LoggedSections
-from qt.panels import Panel, PanelContext, Section, held_frames, show_kept_dialog
+from qt.panels import Panel, PanelContext, held_frames, show_kept_dialog
 from qt.panels.post_processing_cell_count import CellCountPanel
 from qt.panels.post_processing_graphing import GraphingPanel
 from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
-from qt.panels.rows import narrow
-from qt.style import KIVY_LAYOUT_PX, TOOL_HEADERS
+from qt.panels.rows import narrow, section_box
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged
@@ -112,22 +111,15 @@ _STITCH_TIPS = {
 }
 
 
-# How far the tools sit in from their section's edge; the section's own
-# padding (every left section's, ``qt.main_window``) is part of it.
-TOOLS_INDENT_PX = 12
-_TOOLS_MARGIN_PX = TOOLS_INDENT_PX - KIVY_LAYOUT_PX
-
-
-def _page(*rows) -> QWidget:
-    """A section's page: ``rows`` (widgets or layouts) one under another, the rest of its height empty."""
-    page = QWidget()
+def _page(title: str, *rows) -> QGroupBox:
+    """A tool's framed box, titled ``title``: ``rows`` (widgets or layouts) one under another."""
+    page = section_box(title)
     layout = QVBoxLayout(page)
     for row in rows:
         if isinstance(row, QWidget):
             layout.addWidget(row)
         else:
             layout.addLayout(row)
-    layout.addStretch(1)
     return page
 
 
@@ -174,6 +166,7 @@ class PostProcessingPanel(Panel):
             lambda index: gui_logger.select('ZPROJECTION_METHOD', self._method.currentData())
         )
         zproject_page = _page(
+            'Z-Projection',
             narrow(
                 button('Z-Project Folder...', 'Creates single image from Z-stacks', self._zproject)
             ),
@@ -181,6 +174,7 @@ class PostProcessingPanel(Panel):
         )
 
         stitch_page = _page(
+            'Stitch',
             *(
                 narrow(
                     button(
@@ -190,17 +184,18 @@ class PostProcessingPanel(Panel):
                     )
                 )
                 for mode in post.stitch_modes()
-            )
+            ),
         )
 
         composite_page = _page(
+            'Composite Generation',
             narrow(
                 button(
                     'Create Composites...',
                     'Combine fluorescence images and one transmitted image in Protocol data folder',
                     self._composite,
                 )
-            )
+            ),
         )
 
         # Kivy's integer filter: digits only; blank is the recording's own timing.
@@ -220,6 +215,7 @@ class PostProcessingPanel(Panel):
             lambda checked: gui_logger.toggle('VIDEO_TIMESTAMP_OVERLAY_BTN', checked)
         )
         video_page = _page(
+            'Create Video',
             narrow(
                 button(
                     'Create Video...', 'Combines sequential images into a video file', self._video
@@ -239,6 +235,7 @@ class PostProcessingPanel(Panel):
             self._switches[step] = switch
             switch_rows.append(narrow(_switch_row(words, switch, tip)))
         enhance_page = _page(
+            'Quick Enhance',
             narrow(button('Enhance image...', '', self._enhance_image)),
             narrow(button('Enhance folder...', '', self._enhance_folder)),
             *switch_rows,
@@ -254,18 +251,22 @@ class PostProcessingPanel(Panel):
         # Each popup, by its title, made at its first open.
         self._popups: dict[str, QDialog] = {}
         analysis_page = _page(
+            'Object Analysis',
             narrow(button('Analyze', 'Count and measure objects in images', self.open_cell_count)),
             narrow(button('Plot', '', self.open_graphing)),
         )
-        sections = [
-            Section('Create Video', 'VIDEO', video_page),
-            Section('Stitch', 'STITCH', stitch_page),
-            Section('Composite Generation', 'COMPOSITE', composite_page),
-            Section('Z-Projection', 'Z_PROJECTION', zproject_page),
-            Section('Quick Enhance', 'QUICK_ENHANCE', enhance_page),
-            Section('Object Analysis', 'OBJECT_ANALYSIS', analysis_page),
-        ]
-        self.tools = LoggedSections('POST_PROCESSING_TOOL', sections, TOOL_HEADERS)
+        # Each tool's box by its title, in Kivy's order.
+        self.boxes: dict[str, QGroupBox] = {
+            box.title(): box
+            for box in (
+                video_page,
+                stitch_page,
+                composite_page,
+                zproject_page,
+                enhance_page,
+                analysis_page,
+            )
+        }
         # What a person works, grayed together while the session locks it.
         self._locked = (
             video_page,
@@ -274,11 +275,12 @@ class PostProcessingPanel(Panel):
             zproject_page,
         )
 
-        # The tools sit indented under their section, as tall as the open
-        # tool's controls, so the closed tools' headers follow those controls.
+        # The boxes one under another at the section's own padding, each as
+        # tall as its controls, the rest of the section empty below them.
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(_TOOLS_MARGIN_PX, 0, 0, 0)
-        layout.addWidget(self.tools)
+        layout.setContentsMargins(0, 0, 0, 0)
+        for box in self.boxes.values():
+            layout.addWidget(box)
         layout.addStretch(1)
 
         self.session.add_status_listener(self._status_edge)

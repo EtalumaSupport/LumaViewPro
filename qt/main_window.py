@@ -57,7 +57,6 @@ from qt.plugin_panels import PluginPanels
 from qt.style import (
     KIVY_LAYOUT_PX,
     ROUNDED_BUTTON_SHEET,
-    SECTION_HEADERS,
     kivy_font,
     kivy_padded,
 )
@@ -350,7 +349,7 @@ class LeftSections(LoggedSections):
 
     def __init__(self, sections: list[Section], stage_map: StageMap) -> None:
         self._stage_map = stage_map
-        super().__init__('SETTINGS_SECTION', sections, SECTION_HEADERS, page=_section_page)
+        super().__init__('SETTINGS_SECTION', sections, page=_section_page)
         self._place_map()
 
     def opened(self, index: int) -> None:

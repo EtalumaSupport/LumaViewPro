@@ -4,7 +4,7 @@
 The drive (``post_processing_drive.py``) runs in a process of its own, in an
 installation of its own, since it brings a session up from that folder: a
 five-slice brightfield z-stack is saved, then each section's buttons are
-pressed on the offscreen platform, its section opened first. What lands on
+pressed on the offscreen platform. What lands on
 disk is the API's; what the panel shows is its answer. The window check
 runs the panel in the real window on the native platform.
 """
@@ -34,8 +34,9 @@ def _drive(installation) -> dict:
 def test_the_panels_build_count_and_report_on_a_saved_z_stack():
     """Each build's folder asked at the press, Z-Project, Quick Enhance, a switch, a refused folder, a method round trip and a count.
 
-    - The open tool is as tall as its controls: the next tool's header
-      follows its last control, never held down by an empty band.
+    - The six tools are framed boxes in Kivy's order, every one open, with
+      no accordion to open one, each following the box above it with no
+      empty band, as the Engineering section draws a plugin's tabs.
     - Each build runs under Kivy's progress popup, holding the window,
       titled and worded as Kivy's, which shows the build's own words for what
       it made and then goes (PP14-PP16, PP57, PP24-PP40's titles).
@@ -65,18 +66,19 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
     installation = make_installation(prefix='lvp_qt_pp_test_')
     try:
         shown = _drive(installation)
-        # Kivy's six sections, in Kivy's order under Kivy's records, Create Video open at start.
-        assert shown['sections'] == [
-            ['Create Video', 'VIDEO'],
-            ['Stitch', 'STITCH'],
-            ['Composite Generation', 'COMPOSITE'],
-            ['Z-Projection', 'Z_PROJECTION'],
-            ['Quick Enhance', 'QUICK_ENHANCE'],
-            ['Object Analysis', 'OBJECT_ANALYSIS'],
+        # Kivy's six tools in Kivy's order, each a framed box, every one open.
+        assert shown['box_titles'] == [
+            'Create Video',
+            'Stitch',
+            'Composite Generation',
+            'Z-Projection',
+            'Quick Enhance',
+            'Object Analysis',
         ]
-        assert shown['open_at_start'] == 'Create Video'
-        # The open tool is as tall as its controls, so the closed tools' headers follow them.
-        assert shown['gap_under_open_tool'] < 20, shown['gap_under_open_tool']
+        assert shown['every_box_shown']
+        assert shown['tool_boxes'] == 0
+        # Each box follows the one above it, never held down by an empty band.
+        assert shown['widest_gap_between_boxes'] < 20, shown['widest_gap_between_boxes']
         # Each build section's rows in Kivy's order, words and tooltips (PP19, PP21, PP23,
         # PP25, PP27, PP29, PP33; Quick Enhance's buttons carry no tooltip, PP38).
         fps_tip = (

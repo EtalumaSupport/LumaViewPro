@@ -76,7 +76,7 @@ def test_a_scope_with_no_stage_and_no_focus_offers_no_tiling_labware_or_focus_ro
     from qt.panels.post_processing import PostProcessingPanel
 
     post = PostProcessingPanel(panel_context(session))
-    titles = [section.title for section in post.tools.sections]
+    titles = list(post.boxes)
     assert titles == [
         'Create Video',
         'Stitch',

@@ -16,6 +16,7 @@ It prints one JSON line of what the panel showed and what landed on disk.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import json
 import pathlib
 import sys
@@ -28,11 +29,11 @@ sys.path.insert(0, str(ROOT))
 from qt.testing import Installation, isolated_session  # noqa: E402
 
 from PySide6.QtWidgets import (  # noqa: E402
-    QAbstractButton,
     QApplication,
     QCheckBox,
     QLabel,
     QPushButton,
+    QToolBox,
 )
 
 
@@ -198,31 +199,27 @@ def main() -> None:
         panel.setGeometry(0, 0, 460, 600)
         # Its popups are held inside it, as the main window holds them.
         box_window(window)
-        tools = panel.tools
-        sections = [(section.title, section.log_item) for section in tools.sections]
-        open_at_start = tools.itemText(tools.currentIndex())
-        # The open tool is as tall as its controls: the next tool's header
-        # follows its last control, with no empty band between them.
+        # As tall as its boxes, as the window's scrolled section holds it.
+        panel.resize(460, max(600, panel.sizeHint().height()))
         app.processEvents()
-        open_page = tools.widget(tools.currentIndex())
-        last_bottom = max(
-            child.mapTo(panel, child.rect().bottomLeft()).y()
-            for child in open_page.findChildren(QWidget)
-            if child.isVisible()
-        )
-        next_header = [
-            button
-            for button in tools.findChildren(QAbstractButton)
-            if button.objectName() == 'qt_toolbox_toolboxbutton'
-        ][tools.currentIndex() + 1]
-        gap_under_open_tool = (
-            next_header.mapTo(panel, next_header.rect().topLeft()).y() - last_bottom
+        boxes = panel.boxes
+        box_titles = [box.title() for box in boxes.values()]
+        # Every tool open at start, and no accordion left to open one.
+        every_box_shown = all(box.isVisibleTo(panel) for box in boxes.values())
+        tool_boxes = len(panel.findChildren(QToolBox))
+        # Each box follows the one above it, with no empty band between them.
+        tops_and_bottoms = [
+            (
+                box.mapTo(panel, box.rect().topLeft()).y(),
+                box.mapTo(panel, box.rect().bottomLeft()).y(),
+            )
+            for box in boxes.values()
+        ]
+        widest_gap_between_boxes = max(
+            below[0] - above[1] for above, below in itertools.pairwise(tops_and_bottoms)
         )
 
-        pages = {
-            section.title: _controls(tools.widget(index))
-            for index, section in enumerate(tools.sections)
-        }
+        pages = {title: _controls(box) for title, box in boxes.items()}
 
         # A cancelled question starts nothing.
         folders.next.append('')
@@ -230,8 +227,7 @@ def main() -> None:
         from qt.tests.progress_popup_watch import PopupWatch, open_popup
 
         cancelled_idle = open_popup() is None and not session.post_processing.work()
-        # Each build as a person reaches it: its section opened, then its button.
-        tools.setCurrentIndex(3)
+        # Each build as a person reaches it: its button, its box already open.
         folders.next.append(str(run_dir))
         projection_popup = PopupWatch()
         _press(panel, 'Z-Project Folder...')
@@ -241,7 +237,7 @@ def main() -> None:
         enhance_popup = PopupWatch()
         panel.enhance(slices[0])
         # Kivy grays Quick Enhance while its build runs, and gives it back at the answer.
-        enhance_page = tools.widget(4)
+        enhance_page = boxes['Quick Enhance']
         enhance_grayed = not enhance_page.isEnabled()
         enhanced = _wait_for(app, enhance_popup.sample, 120)
         enhance_back = enhance_page.isEnabled()
@@ -287,7 +283,6 @@ def main() -> None:
         # Object Analysis, Post Processing's sixth section: a threshold set on
         # the slider, the method saved and loaded back, then the stack's
         # folder counted by it.
-        tools.setCurrentIndex(5)
         _press(panel, 'Analyze')
         analysis_dialog = _popup_shown(window, 'Post Processing - Object Analysis')
         counting = panel.object_analysis
@@ -483,7 +478,9 @@ def main() -> None:
             json.dumps(
                 {
                     'run_dir': str(run_dir),
-                    'sections': sections,
+                    'box_titles': box_titles,
+                    'every_box_shown': every_box_shown,
+                    'tool_boxes': tool_boxes,
                     'pages': pages,
                     'analysis_dialog': analysis_dialog,
                     'analysis_rows': analysis_rows,
@@ -507,8 +504,7 @@ def main() -> None:
                     'graph_saved': graph_saved,
                     'enhance_grayed': enhance_grayed,
                     'enhance_back': enhance_back,
-                    'open_at_start': open_at_start,
-                    'gap_under_open_tool': gap_under_open_tool,
+                    'widest_gap_between_boxes': widest_gap_between_boxes,
                     'slices': [p.name for p in slices],
                     'projected': projected,
                     'projection_popup': projection_popup.seen(),

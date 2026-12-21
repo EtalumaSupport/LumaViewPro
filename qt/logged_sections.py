@@ -1,34 +1,31 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""An accordion of sections, one open at a time, each open by a person recorded as Kivy records it.
+"""The left panel's accordion of sections, one open at a time, each open by a person recorded as Kivy records it.
 
 Kivy's ``LoggedAccordionItem`` (``ui/ui_helpers.py``) writes
 ``gui_logger.select(log_group, log_item)`` when a person opens a closed
 item, and nothing when the app opens one. The window's left panel
-(``SETTINGS_SECTION``) and Post Processing's tools
-(``POST_PROCESSING_TOOL``) are both this.
+(``SETTINGS_SECTION``) is this.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QAbstractButton, QStyle, QToolBox, QWidget
 
 from _lumascope.modules import gui_logger
 from qt.panels import Section
-from qt.style import HeaderLevel, triangle
+from qt.style import SECTION_HEADERS, triangle
 
 
 class LoggedSections(QToolBox):
-    """``sections`` in order, each page ``page(section)``, headed as ``level`` draws; a person's open recorded under ``log_group``."""
+    """``sections`` in order, each page ``page(section)``, headed as ``SECTION_HEADERS`` draws; a person's open recorded under ``log_group``."""
 
     def __init__(
         self,
         log_group: str,
         sections: list[Section],
-        level: HeaderLevel,
         page: Callable[[Section], QWidget] = lambda section: section.widget,
     ) -> None:
         super().__init__()
@@ -38,25 +35,18 @@ class LoggedSections(QToolBox):
         # Filled, so the room between headers is the panel's, not whatever
         # lies under the tool box (the live view, under a side panel).
         self.setAutoFillBackground(True)
-        if level.gap_px is not None:
-            self.layout().setSpacing(level.gap_px)
-        self.setObjectName(level.name)
-        self.setStyleSheet(level.sheet)
-        self._level = level
+        self.layout().setSpacing(SECTION_HEADERS.gap_px)
+        self.setObjectName(SECTION_HEADERS.name)
+        self.setStyleSheet(SECTION_HEADERS.sheet)
         self._log_group = log_group
         self._sections = sections
         self._choosing = False
         for section in sections:
             self.addItem(page(section), section.title)
-        if level.bar_px is not None:
-            # The tool box sizes a header to its words alone, whatever its
-            # sheet says. Its own headers only: a nested tool box keeps its level's.
-            for header in self.findChildren(
-                QAbstractButton,
-                'qt_toolbox_toolboxbutton',
-                Qt.FindChildOption.FindDirectChildrenOnly,
-            ):
-                header.setFixedHeight(level.bar_px)
+        # The tool box sizes a header to its words alone, whatever its
+        # sheet says.
+        for header in self.findChildren(QAbstractButton, 'qt_toolbox_toolboxbutton'):
+            header.setFixedHeight(SECTION_HEADERS.bar_px)
         self._draw_triangles()
         self.currentChanged.connect(self._changed)
 
@@ -66,7 +56,7 @@ class LoggedSections(QToolBox):
         icon_px = self.style().pixelMetric(QStyle.PixelMetric.PM_SmallIconSize, None, self)
         for index in range(self.count()):
             is_open = index == self.currentIndex()
-            self.setItemIcon(index, triangle(is_open, self._level, icon_px))
+            self.setItemIcon(index, triangle(is_open, SECTION_HEADERS, icon_px))
 
     @property
     def sections(self) -> list[Section]:

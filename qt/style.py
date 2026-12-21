@@ -225,9 +225,7 @@ CHANNEL_BAR_NAME = 'channel_bar'
 # The two levels of the left panel's headers, drawn as most desktop side
 # panels draw theirs, so a header reads as neither a button nor the other
 # level. A tool box draws its bars in the platform's style otherwise, light
-# on Windows. Each sheet names its tool box: a sheet on the outer tool box
-# reaches the nested one for every property the nested one does not set.
-# Neither pads a header top or bottom: a tab's vertical padding moves its
+# on Windows. Neither pads a header top or bottom: a tab's vertical padding moves its
 # icon up by as much and leaves its words, so the triangle would sit above
 # them.
 #
@@ -269,24 +267,23 @@ QPushButton#{CHANNEL_BAR_NAME}:disabled {{ color: rgba(255, 255, 255, 77); }}
 # the tool headers' sheet.
 FOLD_HEADER_NAME = 'fold_header'
 
-# A tool header, under a section: unfilled, its words lighter; the open one
-# white and bold on a faint tint, marked by a blue leading edge.
-#
-# A fold's header is a tool header too, a checkable push button rather than
-# a tab, since a tool box cannot close its only page; the one sheet names
-# both. It states its square corner and its words at its leading edge, since
-# the side panel's button sheet rounds and centres a button that states none.
+# A tool header, under a section: a fold's header, a checkable push button
+# rather than a tab, since a tool box cannot close its only page. Unfilled,
+# its words lighter; the open one white and bold on a faint tint, marked by
+# a blue leading edge. It states its square corner and its words at its
+# leading edge, since the side panel's button sheet rounds and centres a
+# button that states none.
 TOOL_HEADERS = HeaderLevel(
     name='tools',
     sheet=f"""
-QToolBox#tools::tab, QPushButton#{FOLD_HEADER_NAME} {{
+QPushButton#{FOLD_HEADER_NAME} {{
     color: rgb(200, 200, 200);
     background: transparent;
     border: none;
     border-left: 3px solid transparent;
     padding: 0px 4px;
 }}
-QToolBox#tools::tab:selected, QPushButton#{FOLD_HEADER_NAME}:checked {{
+QPushButton#{FOLD_HEADER_NAME}:checked {{
     color: white;
     font-weight: bold;
     background: rgb(38, 44, 48);
