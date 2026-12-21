@@ -54,6 +54,39 @@ def box_window(window=None):
     return window
 
 
+@contextlib.contextmanager
+def the_windows_style(app) -> Iterator[None]:
+    """The application drawn in the window's own style and sheet, as the launch sets them; put back after."""
+    from qt.style import OPTION_LIST_SHEET, KivyLayoutStyle
+
+    style_before, sheet_before = app.style().name(), app.styleSheet()
+    app.setStyle(KivyLayoutStyle())
+    app.setStyleSheet(OPTION_LIST_SHEET)
+    try:
+        yield
+    finally:
+        app.setStyleSheet(sheet_before)
+        app.setStyle(style_before)
+
+
+def inside_by(box) -> int:
+    """How far inside ``box``'s left, right and bottom edges its words and buttons on the screen lie, the nearest of them, in px."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QLabel, QPushButton
+
+    shown = [w for w in box.findChildren(QLabel) + box.findChildren(QPushButton) if w.isVisible()]
+    assert shown, 'the box shows no words and no button'
+    gaps = []
+    for widget in shown:
+        corner = widget.mapTo(box, QPoint(0, 0))
+        gaps += [
+            corner.x(),
+            box.width() - corner.x() - widget.width(),
+            box.height() - corner.y() - widget.height(),
+        ]
+    return min(gaps)
+
+
 def panel_context(session):
     """The context a panel is built with, its live view the stand-in and its objective question asked in a window of its own."""
     from qt.dispatch import QtScheduler

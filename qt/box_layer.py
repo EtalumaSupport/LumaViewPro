@@ -61,7 +61,10 @@ class _Heading(QWidget):
         font = QFont(dialog.font())
         font.setPixelSize(_TITLE_PX)
         self.setFont(font)
-        self._inset = dialog.style().pixelMetric(QStyle.PixelMetric.PM_LayoutLeftMargin)
+        # In line with the contents under it: the dialog's own padding.
+        self._inset = dialog.style().pixelMetric(
+            QStyle.PixelMetric.PM_LayoutLeftMargin, None, dialog
+        )
         margins = dialog.contentsMargins()
         margins.setTop(margins.top() + self.height_needed())
         dialog.setContentsMargins(margins)

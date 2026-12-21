@@ -6,8 +6,10 @@ Kivy's panels space their rows by 5 dp (``ui/lumaviewpro.kv``), and pad a
 box only where it says so: a box's padding is 0 unless stated. The platform
 styles give every layout 6 to 20 px of each, a share of what made the side
 panels' pages wider than the panel. So a layout's spacing is Kivy's 5 dp; a
-window's own layout (a dialog's, a message box's) is padded 5 dp; a layout
-inside a window is padded only where it states its margins, as Kivy's.
+dialog's own layout (a message box's too) is padded 12 dp, as Kivy's popup
+pads what it holds, whether the dialog is a window or drawn inside one
+(``qt.box_layer``); any other window's is padded 5 dp; a layout inside a
+window is padded only where it states its margins, as Kivy's.
 
 The platform's push button is framed and padded wider than its words; Kivy's
 side panels draw every text button as its ``RoundedButton`` (and the toggle
@@ -38,6 +40,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (
+    QDialog,
     QFormLayout,
     QLayout,
     QProxyStyle,
@@ -52,6 +55,9 @@ from _lumascope.modules.exceptions import InstallationFileError
 
 # Kivy's spacing and padding, in dp: a Qt logical pixel.
 KIVY_LAYOUT_PX = 5
+
+# What Kivy's popup pads its title and contents by, in dp (``<Popup>`` in Kivy's ``style.kv``).
+_POPUP_PADDING_PX = 12
 
 # A popup's share of its window's width: Kivy's popups' size_hint 0.6.
 POPUP_SHARE_OF_THE_WINDOW = 0.6
@@ -126,6 +132,9 @@ class KivyLayoutStyle(QProxyStyle):
         if metric in _SPACING:
             return KIVY_LAYOUT_PX
         if metric in _MARGINS:
+            # By what it is, not whether it is a window: a held dialog is not one.
+            if isinstance(widget, QDialog):
+                return _POPUP_PADDING_PX
             # Asked for no widget, or for a window's own layout: padded.
             return KIVY_LAYOUT_PX if widget is None or widget.isWindow() else 0
         if metric == QStyle.PixelMetric.PM_ScrollBarExtent:

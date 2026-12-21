@@ -34,6 +34,7 @@ from qt.tests.in_process import (  # noqa: E402
     panel_context,
     pump_until,
     started_session,
+    the_windows_style,
 )
 
 # Each test's windows, kept until its queued redraws have run (``_windows_outlive_their_redraws``).
@@ -457,56 +458,50 @@ def test_each_field_keeps_its_own_width_and_a_slider_row_fills_its_row(session):
     """
     app, session = session
     from PySide6.QtCore import QPoint
-    from PySide6.QtWidgets import QComboBox, QLineEdit, QStyleFactory
+    from PySide6.QtWidgets import QComboBox, QLineEdit
 
     from qt.panels.settings import _FRAME_DIGITS
     from qt.panels.settings_controls import LIVE_IMAGE_FORMAT
-    from qt.style import OPTION_LIST_SHEET, KivyLayoutStyle
 
-    # The window's own style and sheet, as the launch sets them: under the
-    # sheet a form asks the style through Qt's stylesheet style.
-    style_before, sheet_before = app.style().name(), app.styleSheet()
-    app.setStyle(KivyLayoutStyle())
-    app.setStyleSheet(OPTION_LIST_SHEET)
-    panel, window = _panel(session, _LiveViewStandIn())
-    try:
-        window.resize(420, 1200)
-        # As the window starts each panel: its first redraw lays out its rows.
-        panel.started()
-        pump_until(app, lambda: panel._frame_width.text() != '')
-        live_format = panel._rows.widget(LIVE_IMAGE_FORMAT)
-        live_format.activated.emit(live_format.findText('JPG'))
-        pump_until(app, lambda: panel._jpg_quality_row.isVisibleTo(panel))
-        app.processEvents()
+    # Under the window's sheet a form asks the style through Qt's stylesheet style.
+    with the_windows_style(app):
+        panel, window = _panel(session, _LiveViewStandIn())
+        try:
+            window.resize(420, 1200)
+            # As the window starts each panel: its first redraw lays out its rows.
+            panel.started()
+            pump_until(app, lambda: panel._frame_width.text() != '')
+            live_format = panel._rows.widget(LIVE_IMAGE_FORMAT)
+            live_format.activated.emit(live_format.findText('JPG'))
+            pump_until(app, lambda: panel._jpg_quality_row.isVisibleTo(panel))
+            app.processEvents()
 
-        # A drop-down is no wider than its own hints ask: its words, or its
-        # least width where that is more.
-        stretched = {
-            combo.currentText(): combo.width()
-            for combo in panel.findChildren(QComboBox)
-            if combo.isVisibleTo(panel)
-            and combo.width() > max(combo.sizeHint().width(), combo.minimumSizeHint().width())
-        }
-        assert stretched == {}
+            # A drop-down is no wider than its own hints ask: its words, or its
+            # least width where that is more.
+            stretched = {
+                combo.currentText(): combo.width()
+                for combo in panel.findChildren(QComboBox)
+                if combo.isVisibleTo(panel)
+                and combo.width() > max(combo.sizeHint().width(), combo.minimumSizeHint().width())
+            }
+            assert stretched == {}
 
-        widest = '9' * _FRAME_DIGITS
-        box = panel._frame_width
-        box.setText(widest)
-        box.end(False)
-        app.processEvents()
-        # Right-aligned and unclipped, the left edge is before the first digit.
-        assert box.cursorPositionAt(QPoint(1, box.height() // 2)) == 0
-        assert box.width() < QLineEdit().sizeHint().width()
-        gap = panel._frame_height.x() - box.geometry().right()
-        assert gap < 4 * box.fontMetrics().horizontalAdvance('x')
+            widest = '9' * _FRAME_DIGITS
+            box = panel._frame_width
+            box.setText(widest)
+            box.end(False)
+            app.processEvents()
+            # Right-aligned and unclipped, the left edge is before the first digit.
+            assert box.cursorPositionAt(QPoint(1, box.height() // 2)) == 0
+            assert box.width() < QLineEdit().sizeHint().width()
+            gap = panel._frame_height.x() - box.geometry().right()
+            assert gap < 4 * box.fontMetrics().horizontalAdvance('x')
 
-        saving = panel._jpg_quality_row.parentWidget()
-        assert panel._jpg_quality_row.width() > saving.width() // 2
-    finally:
-        panel.close_panel()
-        window.close()
-        app.setStyleSheet(sheet_before)
-        app.setStyle(QStyleFactory.create(style_before))
+            saving = panel._jpg_quality_row.parentWidget()
+            assert panel._jpg_quality_row.width() > saving.width() // 2
+        finally:
+            panel.close_panel()
+            window.close()
 
 
 def test_microscope_settings_has_kivys_rows_and_says_kivys_words(session):

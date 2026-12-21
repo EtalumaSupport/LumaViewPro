@@ -27,9 +27,11 @@ from qt import modality  # noqa: E402
 from qt.tests.in_process import (  # noqa: E402
     box_window,
     drain_redraws,
+    inside_by,
     panel_context,
     pump_until,
     started_session,
+    the_windows_style,
 )
 
 
@@ -159,6 +161,17 @@ def test_a_told_question_is_one_box_holding_the_window_and_cancel_settles_writin
     assert window.box is None and window.settled == [True, True]
     assert session.turret_objectives[slot] is None
     assert _cancels_recorded(caplog) == 1
+
+
+def test_the_words_and_buttons_are_inside_the_boxs_edge(started, window):
+    app, _session = started
+    with the_windows_style(app):
+        window.asker.ask_to_assign()
+        app.processEvents()
+        assert modality.holds(window.box) and window.box.isVisible()
+        # Kivy's popup pads what it holds 12 dp on every side.
+        assert inside_by(window.box) >= 12
+        _cancel(app, window.box)
 
 
 def test_escape_is_cancel_recorded_once_writing_nothing(started, window, caplog):

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from qt import modality
+from qt.tests.in_process import inside_by, the_windows_style
 
 
 def _app() -> QApplication:
@@ -227,6 +228,35 @@ def test_a_titled_dialog_is_headed_inside_the_window_and_stays_centred_as_it_gro
     assert abs(dialog.geometry().center().x() - layer.rect().center().x()) <= 1
     dialog.hide()
     window.close()
+
+
+def test_what_a_held_box_shows_is_inside_its_edge_by_kivys_popup_padding():
+    """A dialog and a message box alike, though drawn inside the window neither is a window of its own."""
+    app = _app()
+    with the_windows_style(app):
+        window, _stop, _other, _pressed = _window()
+        dialog = QDialog(window)
+        dialog.setWindowTitle('Closing')
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel('Closing LumaViewPro...'))
+        layout.addWidget(QPushButton('Discard'))
+        modality.hold(dialog)
+        dialog.show()
+        app.processEvents()
+        # Kivy's popup pads what it holds 12 dp on every side.
+        assert inside_by(dialog) >= 12
+        # The line under its title, drawn at the foot of the title's room, starts in line with them.
+        drawn = dialog.grab().toImage()
+        foot = dialog.contentsMargins().top() - 1
+        ground = drawn.pixelColor(2, foot)
+        starts = next(x for x in range(2, drawn.width()) if drawn.pixelColor(x, foot) != ground)
+        assert starts == 12
+        dialog.hide()
+
+        box = _held_box(window, 'Held')
+        assert inside_by(box) >= 12
+        box.hide()
+        window.close()
 
 
 def test_a_quit_asks_the_window_to_close_with_a_box_up_and_leaves_the_box():
