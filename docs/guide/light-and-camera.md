@@ -36,8 +36,8 @@ ceiling, `scope.capabilities.max_led_ma`, is lit at the ceiling and reported
 (`'out_of_range'`). A board that limits the current across all its channels
 states it in `scope.capabilities.max_led_total_ma` (None for a board with no
 such limit), and a light that would take the currents lit past it is refused
-`'led_total_exceeded'` with nothing written. A channel this scope lacks, or one with no LED
-(`Lumi`), is refused `'not_on_this_scope'`. One the release does not know is
+`'led_total_exceeded'` with nothing written. Lighting a channel this scope lacks, or one with no LED
+(`Lumi`), is refused `'not_on_this_scope'`; turning one off is done, with nothing written. One the release does not know is
 refused `'channel_unknown'`. A write the LED board does not answer raises
 `BoardNoReplyError`, and the LED then reads `LedState.UNKNOWN` until it is
 written again.
@@ -67,7 +67,8 @@ before it names a capture. `session.show_channel(channel)` makes it the shown
 channel: every other LED is turned off, the channel is lit at its stored
 current if the channel shown before was lit, and its stored gain, exposure and
 auto-gain go on the camera. With no camera connected, the channel is still
-shown and the camera half is skipped. `session.light_shown_channel(lit)`
+shown and the camera half is skipped. A new session shows `BF`, dark.
+`session.light_shown_channel(lit)`
 lights or darkens it at its stored current, and puts its stored camera
 settings back on the camera. A channel's settings reach the camera only these
 two ways, when a run's step or a go-to-step shows it, or when the shown
@@ -100,8 +101,8 @@ range's end and reported once, a `'value_clamped'` notice on the event stream.
 The range for gain and exposure is `scope.camera.setting_limits`, read again
 after each change of the camera's readout, since a pixel format or a binning
 moves it. A window's slider reads `scope.camera.known_setting_limits`: the same
-range, None where `setting_limits` raises (no camera, or a read of the range
-that failed), so a display never fails; a write's bound is never it. A value no range makes sense of -- not a finite number, an exposure
+range, None where `setting_limits` raises (a read of the range that failed),
+and both answer None with no camera, so a display never fails; a write's bound is never it. A value no range makes sense of -- not a finite number, an exposure
 of 0 or below, a gain or black level below 0 -- is refused
 (`ArgumentRefusedError`).
 
@@ -131,7 +132,7 @@ assert gain == scope.camera.setting_limits.max_gain_db
 scope.camera.set_exposure_ms(0.0)           # out_of_range: an exposure takes a number above 0
 ```
 
-Over REST a camera setter is a `PUT` on its read's URL
+Over REST most camera setters are a `PUT` on their read's URL
 ([Routes](rest.md#routes)): `PUT /api/v1/scope/camera/gain_db` with
 `{"gain_db": 3.3}` answers the gain now in effect, and a channel's own
 settings are `PUT /api/v1/channel_settings`.
@@ -162,7 +163,10 @@ sets the channel's settings. A raw write is for work on the camera itself.
 `set_auto_exposure(mode)` take `CameraAutoMode.OFF` or `CONTINUOUS` (`"off"`
 or `"continuous"` over REST), the closed set their reads answer; a read also
 answers `ONCE` while a one-shot auto-gain the window started is still
-running.
+running. Over REST `set_auto_gain` is a `POST`, since it takes its settings
+with the mode: `POST /api/v1/scope/camera/set_auto_gain` with `{"mode":
+"continuous", "settings": {...}}`; `set_auto_exposure` is `PUT
+/api/v1/scope/camera/auto_exposure`.
 Auto-gain is armed with an `AutoGainSettings`,
 its target and the bounds it settles in, given with `CONTINUOUS` and only
 with it. `lock_auto_gain()` fixes the gain and exposure it reached. On a
@@ -171,8 +175,8 @@ refused `CameraSettingUnsupportedError`. A channel stored with `auto_gain`
 (`set_channel_settings(..., auto_gain=True)`) is armed from the settings: its
 target `auto_gain.target_fraction.<transmitted|fluorescence>`
 and its exposure ceiling `auto_gain.max_exposure_ms.<transmitted|fluorescence>`
-for its kind of light, and `min_gain_db` and `max_gain_db`, each written by
-path with `set_setting`
+for its kind of light, and `auto_gain.min_gain_db` and `auto_gain.max_gain_db`,
+each written by path with `set_setting`
 ([Settings](../api-reference.md#settings)). Luminescence offers no auto-gain:
 its `channel_settings` read gives `auto_gain` None, and a write of it is
 refused `'not_offered'`.
@@ -244,9 +248,10 @@ lacks a binning factor or a feature refuses it `CameraSettingUnsupportedError`.
 and `session.scale_bar_enabled` reads it. A window that shows the bar on its
 live picture uploads `scope.imaging.pixels_with_scale_bar(frame)` in place of
 `frame.image`: the same bar a capture of that frame carries, or the frame's
-own pixels when the bar is off or no objective is known. While a run, a
-recording, a home or a diagnostic holds the scope, a change is refused
-(`'scope_held'`), each capturing under the setting it started with.
+own pixels when the bar is off or no objective is known. A change of the
+binning, frame size, image mode or scale bar is refused (`'scope_held'`)
+while a run, a recording, a home or a diagnostic holds the scope, each
+capturing under the setting it started with.
 
 ```python
 from lumascope import ImageMode
@@ -257,9 +262,9 @@ scope.camera.set_binning(1)
 scope.camera.set_image_mode(ImageMode.EIGHT_BIT)
 ```
 
-A camera setting changed while a run, a diagnostic or a home holds the scope is
-refused (`'scope_held'`). During a recording only what would
-falsify its frames -- binning, frame size, image mode -- is refused
+A gain or exposure changed while a run, a diagnostic or a home holds the
+scope is refused (`'scope_held'`); a recording leaves them open, refusing
+only what would falsify its frames
 ([The holders](concepts.md#the-holders) has the whole list).
 
 **Streaming.** The camera streams from bring-up on. `scope.imaging.disable_streaming()`
@@ -269,6 +274,6 @@ answers which, and raises `CameraReadFailedError` when the camera does not
 answer. The session's `status` then carries `camera_streaming` as `null`. While the feed is stopped, a still
 (`session.capture_still`), a saved still (`manual_capture.start_save_still`) and
 every run's start, autofocus included, are refused (`'camera_not_streaming'`)
-until `enable_streaming()`; a move is not. The camera's other members -- the conversion gain,
-line-noise reduction, the longest exposure, the frame rate it reports -- are in
-the [reference](../api-reference.md#CameraAPI).
+until `enable_streaming()`; a move is not. The camera's other members, the
+frame rate it reports (`read_frame_rate_fps`) among them, are in the
+[reference](../api-reference.md#CameraAPI).
