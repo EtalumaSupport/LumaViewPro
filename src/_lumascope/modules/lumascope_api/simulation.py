@@ -896,7 +896,7 @@ class SimulationAPI:
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def start_hold_axis(self, axis: Axis, at_fraction: float = 0.5) -> Operation[None]:
-        """``axis``'s next move halts part of the way and never arrives, until ``clear``.
+        """Start a fault on ``axis``: its next move halts part of the way and never arrives, until ``clear``; returns at once with its ``Operation``, whose ``result()`` waits for the halt.
 
         A stop, a home or a new target on the axis ends the move it holds,
         and with it the hold, as on a real stage.

@@ -687,7 +687,7 @@ class PanelRegistry(_BaseNamespace):
     def start_run(
         self, plugin: str, run_name: str, values: Mapping[str, PanelValue]
     ) -> Operation[RunResult]:
-        """Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker.
+        """Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         The values are checked here, before anything is started; the run is
         then live until its ``Operation`` settles, and its run function is

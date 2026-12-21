@@ -486,9 +486,9 @@ Session things are its members; hardware is `scope`
 | [`load_protocol`](#ScopeSession.load_protocol) | Load the protocol at `file_path` and put the scope on its plate. |
 | [`load_user_settings`](#ScopeSession.load_user_settings) | The user's configuration, as the GUI would configure a scope from it. |
 | [`make_logs_zip`](#ScopeSession.make_logs_zip) | Zip the logs, the data folder, the settings the session runs on, the recent protocols and the recent recordings' records. |
-| [`start_make_logs_zip`](#ScopeSession.start_make_logs_zip) | Start `make_logs_zip` without waiting for it; returns its `Operation`. |
+| [`start_make_logs_zip`](#ScopeSession.start_make_logs_zip) | Start `make_logs_zip`; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`make_support_report`](#ScopeSession.make_support_report) | Make the full Tech Support Report: the boards, the motors, the camera and the files. |
-| [`start_make_support_report`](#ScopeSession.start_make_support_report) | Start `make_support_report` without waiting for it; returns its `Operation`. |
+| [`start_make_support_report`](#ScopeSession.start_make_support_report) | Start `make_support_report`; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`model_at_next_start`](#ScopeSession.model_at_next_start) | The model this scope's next start runs as, when it is not the one running, else None. |
 | [`new_protocol`](#ScopeSession.new_protocol) | Build a protocol from this session's settings (the window's New). |
 | [`objective_id`](#ScopeSession.objective_id) | The active objective's catalog key. |
@@ -521,7 +521,7 @@ Session things are its members; hardware is `scope`
 | [`select_labware`](#ScopeSession.select_labware) | Make `labware_id` the current plate. Returns the plate selected, as `labware_id` reads it. |
 | [`select_model`](#ScopeSession.select_model) | Save the operator's scope model, for a scope that does not report its own; returns it, as `selected_model` reads it. |
 | [`select_objective`](#ScopeSession.select_objective) | Make `objective_id` the active objective. Returns it, as `objective_id` reads it. |
-| [`start_select_objective`](#ScopeSession.start_select_objective) | Start the pick `select_objective` makes, without waiting for the turret; returns its `Operation`. |
+| [`start_select_objective`](#ScopeSession.start_select_objective) | Start the pick `select_objective` makes; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`selected_model`](#ScopeSession.selected_model) | The saved scope model: the one `select_model` saved. |
 | [`set_channel_settings`](#ScopeSession.set_channel_settings) | Write any of `channel`'s settings, judged whole: all of them are stored, or none. |
 | [`set_engineering_mode`](#ScopeSession.set_engineering_mode) | Turn engineering mode on or off. |
@@ -540,13 +540,13 @@ Session things are its members; hardware is `scope`
 | [`shown_channel`](#ScopeSession.shown_channel) | The channel the scope shows: its channel, and whether its LED is lit. |
 | [`shutdown`](#ScopeSession.shutdown) | Finish what the session is doing, then tear down everything it constructed. |
 | [`something_to_stop`](#ScopeSession.something_to_stop) | Whether `MotionAPI.stop_motion` has anything to stop now (the window's STOP lights on it). |
-| [`start_fan_watch`](#ScopeSession.start_fan_watch) | Read the fans now and once a second after, handing each answer to `listener`, until stopped. |
-| [`start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark) | Start `axes` moving to the bookmark; return the started moves (the window's go-to-bookmark buttons). |
-| [`start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus) | Start Z moving to `channel`'s saved focus; return the started move (the window's Go To Focus). |
+| [`start_fan_watch`](#ScopeSession.start_fan_watch) | Start reading the fans, now and once a second after, handing each answer to `listener`; returns its `Operation`, whose `stop()` ends it. |
+| [`start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark) | Start `axes` moving to the bookmark; returns at once with its `Operation`, whose `result()` waits for it (the window's go-to-bookmark buttons). |
+| [`start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus) | Start Z moving to `channel`'s saved focus; returns at once with its `Operation`, whose `result()` waits for it (the window's Go To Focus). |
 | [`start_request`](#ScopeSession.start_request) | Start a person's request from a window, off its UI thread; report what it raises, then redraw. |
-| [`start_window_bring_up`](#ScopeSession.start_window_bring_up) | Start a window's bring-up without waiting for it; returns its `Operation`. |
+| [`start_window_bring_up`](#ScopeSession.start_window_bring_up) | Start a window's bring-up; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`startup_motion`](#ScopeSession.startup_motion) | Run the standard startup motion, and wait for it. |
-| [`start_startup_motion`](#ScopeSession.start_startup_motion) | Start the standard startup motion without waiting for it; returns its `Operation`. |
+| [`start_startup_motion`](#ScopeSession.start_startup_motion) | Start the standard startup motion; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`status`](#ScopeSession.status) | What the scope is doing: its work, its axes and its camera, in one read. |
 | [`support_report_moves_the_stage`](#ScopeSession.support_report_moves_the_stage) | Whether a support report started now would home and move the stage. |
 | [`take_back_control`](#ScopeSession.take_back_control) | End whatever control session is held, and stop the run or recording taken in it, as `end_control`. |
@@ -2436,7 +2436,7 @@ def start_make_logs_zip(
 Marks: in-process arguments: `on_progress`.  
 Route: `POST /api/v1/start_make_logs_zip`.
 
-Start `make_logs_zip` without waiting for it; returns its `Operation`.
+Start `make_logs_zip`; returns at once with its `Operation`, whose `result()` waits for it.
 
 The same zip, on the diagnostics lane; the operation is done with
 what `make_logs_zip` would have returned or raised. The lane is
@@ -2521,7 +2521,7 @@ def start_make_support_report(
 Marks: in-process arguments: `on_progress`.  
 Route: `POST /api/v1/start_make_support_report`.
 
-Start `make_support_report` without waiting for it; returns its `Operation`.
+Start `make_support_report`; returns at once with its `Operation`, whose `result()` waits for it.
 
 The same report, on the diagnostics lane, so a Stop never waits
 behind it; the operation is done with what `make_support_report`
@@ -3472,7 +3472,7 @@ def start_select_objective(self, objective_id: str) -> Operation[str]
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_submit`, `guarded_write`.  
 Route: `POST /api/v1/start_select_objective`.
 
-Start the pick `select_objective` makes, without waiting for the turret; returns its `Operation`.
+Start the pick `select_objective` makes; returns at once with its `Operation`, whose `result()` waits for it.
 
 For a caller that must not block for a turret change, such as a
 UI thread.
@@ -4193,7 +4193,7 @@ def start_fan_watch(self, listener: Callable[[FanState], None]) -> Operation[Non
 
 Marks: in-process.
 
-Read the fans now and once a second after, handing each answer to `listener`, until stopped.
+Start reading the fans, now and once a second after, handing each answer to `listener`; returns its `Operation`, whose `stop()` ends it.
 
 The board counts its tachometer once a second, so the count a set
 leaves settles over the
@@ -4243,7 +4243,7 @@ def start_go_to_bookmark(self, axes: Iterable[StageAxis]) -> Operation[None]
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/start_go_to_bookmark`.
 
-Start `axes` moving to the bookmark; return the started moves (the window's go-to-bookmark buttons).
+Start `axes` moving to the bookmark; returns at once with its `Operation`, whose `result()` waits for it (the window's go-to-bookmark buttons).
 
 Reads `bookmark` for the axes given, as `save_bookmark` wrote
 them: X and Y in mm on the selected plate (`start_move_to_plate`,
@@ -4286,7 +4286,7 @@ def start_go_to_channel_focus(self, channel: str) -> Operation[None]
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/start_go_to_channel_focus`.
 
-Start Z moving to `channel`'s saved focus; return the started move (the window's Go To Focus).
+Start Z moving to `channel`'s saved focus; returns at once with its `Operation`, whose `result()` waits for it (the window's Go To Focus).
 
 Reads the focus `channel_settings` answers as `focus_z_um` and
 moves Z there (`MotionAPI.start_move_z`). A channel whose focus
@@ -4400,7 +4400,7 @@ def start_window_bring_up(
 
 Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
 
-Start a window's bring-up without waiting for it; returns its `Operation`.
+Start a window's bring-up; returns at once with its `Operation`, whose `result()` waits for it.
 
 A window's bring-up, not `create` started: `create` is the one
 bring-up a host hands its settings to, and refuses a host that
@@ -4505,7 +4505,7 @@ def start_startup_motion(self, *, skip_motion: bool = False) -> Operation[None]
 
 Marks: in-process; stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.
 
-Start the standard startup motion without waiting for it; returns its `Operation`.
+Start the standard startup motion; returns at once with its `Operation`, whose `result()` waits for it.
 
 The motion, in order:
 
@@ -4940,7 +4940,7 @@ One still at a time: taken on the camera lane, its files written on the file lan
 | Member | Summary |
 |---|---|
 | [`save_still`](#ManualCaptureController.save_still) | Take one still and save it into the live folder, and wait for it. |
-| [`start_save_still`](#ManualCaptureController.start_save_still) | Take one still and save it into the live folder; returns at once with its operation (`ScopeSession.capture_still` hands back the array instead). |
+| [`start_save_still`](#ManualCaptureController.start_save_still) | Start one still, saved into the live folder; returns at once with its `Operation`, whose `result()` waits for it. |
 
 <a id="ManualCaptureController.save_still"></a>
 ### `ManualCaptureController.save_still`
@@ -5011,7 +5011,9 @@ def start_save_still(
 Marks: in-process arguments: `events`; enters: `lane_submit`.  
 Route: `POST /api/v1/manual_capture/start_save_still`.
 
-Take one still and save it into the live folder; returns at once with its operation (`ScopeSession.capture_still` hands back the array instead).
+Start one still, saved into the live folder; returns at once with its `Operation`, whose `result()` waits for it.
+
+`ScopeSession.capture_still` hands back the array instead.
 
 The still is named for the shown channel (`session.show_channel`),
 read as its frame is taken, and refused while another LED is lit. The
@@ -5167,15 +5169,15 @@ The post-processing builds, each run on the post-processing lane.
 | Member | Summary |
 |---|---|
 | [`build`](#PostProcessingAPI.build) | Run the chosen builds over `folder` in one call, in the order that keeps the data honest: z-project, stitch, composite, video. |
-| [`start_build`](#PostProcessingAPI.start_build) | Start `build` without waiting for it; returns its `Operation`. |
+| [`start_build`](#PostProcessingAPI.start_build) | Start `build`; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`cell_count_limits`](#PostProcessingAPI.cell_count_limits) | The values a cell-count method's threshold, sphericity and intensity bounds may take. |
 | [`cell_count_size_scale`](#PostProcessingAPI.cell_count_size_scale) | The scale `method` counts an image of `shape` at, and what its size sliders stand for. |
 | [`count_cells`](#PostProcessingAPI.count_cells) | Count the cells in the images directly in `folder` by `method`, writing `results.csv` into the folder and `method` beside it as `results_method.json`. |
-| [`start_count_cells`](#PostProcessingAPI.start_count_cells) | Start `count_cells` without waiting for it; returns its `Operation`. |
+| [`start_count_cells`](#PostProcessingAPI.start_count_cells) | Start `count_cells`; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`default_cell_count_method`](#PostProcessingAPI.default_cell_count_method) | The default cell-count method, for `count_cells(method=)`: `CellCountMethod()`. |
 | [`draw_graph`](#PostProcessingAPI.draw_graph) | The figure `graph` saves for the same arguments, for a GUI in this process to show. |
 | [`enhance`](#PostProcessingAPI.enhance) | Quick Enhance `target` -- one image, or every image in a folder -- each to its own derived file beside its source. |
-| [`start_enhance`](#PostProcessingAPI.start_enhance) | Start `enhance` without waiting for it; returns its `Operation`. |
+| [`start_enhance`](#PostProcessingAPI.start_enhance) | Start `enhance`; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`folder_to_choose_from`](#PostProcessingAPI.folder_to_choose_from) | Where a window opens its question for the folder `operation` is to build from. |
 | [`graph`](#PostProcessingAPI.graph) | Save the graph of column `y` against column `x` of the cell-count `results` file to `file_path` as a PNG. |
 | [`graph_options`](#PostProcessingAPI.graph_options) | The columns of the cell-count `results` file a graph can take, and the trendlines the axes given so far take. |
@@ -5285,7 +5287,7 @@ def start_build(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `on_progress`; enters: `post_processing`, `guarded_write`.  
 Route: `POST /api/v1/post_processing/start_build`.
 
-Start `build` without waiting for it; returns its `Operation`.
+Start `build`; returns at once with its `Operation`, whose `result()` waits for it.
 
 The same builds, in the same order, as one task on the
 post-processing lane; the operation is done with what `build` would
@@ -5460,7 +5462,7 @@ def start_count_cells(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `on_progress`; enters: `post_processing`, `guarded_write`.  
 Route: `POST /api/v1/post_processing/start_count_cells`.
 
-Start `count_cells` without waiting for it; returns its `Operation`.
+Start `count_cells`; returns at once with its `Operation`, whose `result()` waits for it.
 
 The same count, as one task on the post-processing lane; the
 operation is done with what `count_cells` would have returned or
@@ -5634,7 +5636,7 @@ def start_enhance(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `on_progress`, `on_derived_image`; enters: `post_processing`, `guarded_write`.  
 Route: `POST /api/v1/post_processing/start_enhance`.
 
-Start `enhance` without waiting for it; returns its `Operation`.
+Start `enhance`; returns at once with its `Operation`, whose `result()` waits for it.
 
 The same enhance, its settings read when it is asked, as one task on
 the post-processing lane; the operation is done with what `enhance`
@@ -8928,25 +8930,25 @@ run.
 | [`floor_focus_z_um`](#MotionAPI.floor_focus_z_um) | The Z, in um, at which the optics focus on the stage floor. |
 | [`halt`](#MotionAPI.halt) | The scope's own stop of every motor move, for a run's end: `stop_motion` without its withholding. |
 | [`home`](#MotionAPI.home) | Home the given target, and wait for it. |
-| [`start_home`](#MotionAPI.start_home) | Start the home `home` runs, without waiting for it; returns its `Operation`. |
+| [`start_home`](#MotionAPI.start_home) | Start the home `home` runs; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`jog_step_um`](#MotionAPI.jog_step_um) | The jog step for `axis` under the active objective, in um. |
 | [`max_safe_z_um`](#MotionAPI.max_safe_z_um) | The highest Z, in um, LVP drives to on its own with `objective_id` mounted. |
 | [`move_to_plate`](#MotionAPI.move_to_plate) | Move X and Y to `at` on the selected plate, and return once they have arrived. |
-| [`start_move_to_plate`](#MotionAPI.start_move_to_plate) | Start X and Y moving to `at` on the selected plate; return the started moves. |
+| [`start_move_to_plate`](#MotionAPI.start_move_to_plate) | Start X and Y moving to `at` on the selected plate; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest) | Move X and Y to `at` on the selected plate, or as near it as the stage reaches; return where they went, once arrived. |
-| [`start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest) | Start X and Y moving to `at` on the selected plate, or as near it as the stage reaches; return the started moves. |
+| [`start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest) | Start X and Y moving to `at` on the selected plate, or as near it as the stage reaches; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`move_to_well`](#MotionAPI.move_to_well) | Move X and Y to the center of `well` on the selected plate, and return once they have arrived. |
-| [`start_move_to_well`](#MotionAPI.start_move_to_well) | Start X and Y moving to the center of `well` on the selected plate; return the started moves. |
+| [`start_move_to_well`](#MotionAPI.start_move_to_well) | Start X and Y moving to the center of `well` on the selected plate; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`move_turret`](#MotionAPI.move_turret) | Move the turret to a slot, and wait for it; a turret already there is not moved. |
-| [`start_move_turret`](#MotionAPI.start_move_turret) | Start the turret change `move_turret` makes, without waiting for it; returns its `Operation`. |
+| [`start_move_turret`](#MotionAPI.start_move_turret) | Start the turret change `move_turret` makes; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`move_xy`](#MotionAPI.move_xy) | Move X and Y to a place, in um, each that is given, and return once they have arrived. |
-| [`start_move_xy`](#MotionAPI.start_move_xy) | Start X and Y moving to a place, in um, each that is given; return the started moves. |
+| [`start_move_xy`](#MotionAPI.start_move_xy) | Start X and Y moving to a place, in um, each that is given; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`move_xy_by`](#MotionAPI.move_xy_by) | Move X and Y by a distance, in um, each that is given, and return once they have arrived. |
-| [`start_move_xy_by`](#MotionAPI.start_move_xy_by) | Start X and Y moving by a distance, in um, each that is given; return the started moves. |
+| [`start_move_xy_by`](#MotionAPI.start_move_xy_by) | Start X and Y moving by a distance, in um, each that is given; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`move_z`](#MotionAPI.move_z) | Move Z to a place, in um, and return once it has arrived. |
-| [`start_move_z`](#MotionAPI.start_move_z) | Start Z moving to a place, in um; return the started move. |
+| [`start_move_z`](#MotionAPI.start_move_z) | Start Z moving to a place, in um; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`move_z_by`](#MotionAPI.move_z_by) | Move Z by a distance, in um, and return once it has arrived. |
-| [`start_move_z_by`](#MotionAPI.start_move_z_by) | Start Z moving by a distance, in um; return the started move. |
+| [`start_move_z_by`](#MotionAPI.start_move_z_by) | Start Z moving by a distance, in um; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`on_off_fan`](#MotionAPI.on_off_fan) | The on/off fan's stored setting, which every bring-up sets; None when none is stored and the fan runs as the board starts it (high). |
 | [`plate_reach`](#MotionAPI.plate_reach) | The band of plate coordinates on `axis` the stage reaches, in mm. |
 | [`positions_to_keep`](#MotionAPI.positions_to_keep) | The positions of `axes`, each one an axis at rest whose reference is known. |
@@ -8958,8 +8960,8 @@ run.
 | [`set_on_off_fan`](#MotionAPI.set_on_off_fan) | Set the on/off fan high, low or off, and store it. |
 | [`set_precision_mode`](#MotionAPI.set_precision_mode) | Set Z's precision mode: how tightly the focus motor stops. |
 | [`set_pwm_fan_pct`](#MotionAPI.set_pwm_fan_pct) | Set the PWM fan to a whole percent, and store it. |
-| [`start_center_on`](#MotionAPI.start_center_on) | Start X and Y moving so a point of the camera's frame comes to its center; return the started moves. |
-| [`start_jog`](#MotionAPI.start_jog) | Start `axis` moving by `steps` of the active objective's jog step; return the started move. |
+| [`start_center_on`](#MotionAPI.start_center_on) | Start X and Y moving so a point of the camera's frame comes to its center; returns at once with its `Operation`, whose `result()` waits for it. |
+| [`start_jog`](#MotionAPI.start_jog) | Start `axis` moving by `steps` of the active objective's jog step; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`stop_motion`](#MotionAPI.stop_motion) | Stop all in-flight motor moves. |
 | [`target_positions`](#MotionAPI.target_positions) | The target of every stage axis the scope has a position for (where it is commanded to go), by axis name, in um. |
 | [`turret_status`](#MotionAPI.turret_status) | The turret's state and the slot in the light path, read together; None on a scope with no turret. |
@@ -9249,7 +9251,7 @@ def start_home(
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_submit`.  
 Route: `POST /api/v1/scope/motion/start_home`.
 
-Start the home `home` runs, without waiting for it; returns its `Operation`.
+Start the home `home` runs; returns at once with its `Operation`, whose `result()` waits for it.
 
 For a caller that must not block for the length of a home -- a
 button. The home is asked, and refused or put on the motion lane, before
@@ -9414,7 +9416,7 @@ def start_move_to_plate(self, at: PlateLocation) -> Operation[None]
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_to_plate`.
 
-Start X and Y moving to `at` on the selected plate; return the started moves.
+Start X and Y moving to `at` on the selected plate; returns at once with its `Operation`, whose `result()` waits for it.
 
 `at` is in mm from the plate's top-left, at the live stage
 offset. An axis that
@@ -9514,7 +9516,7 @@ def start_move_to_plate_nearest(self, at: PlateLocation) -> Operation[PlateLocat
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_to_plate_nearest`.
 
-Start X and Y moving to `at` on the selected plate, or as near it as the stage reaches; return the started moves.
+Start X and Y moving to `at` on the selected plate, or as near it as the stage reaches; returns at once with its `Operation`, whose `result()` waits for it.
 
 For a point a person picks on a picture of the plate, which is
 drawn wider than the stage reaches: each axis given whose target is
@@ -9611,7 +9613,7 @@ def start_move_to_well(self, well: str) -> Operation[None]
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_to_well`.
 
-Start X and Y moving to the center of `well` on the selected plate; return the started moves.
+Start X and Y moving to the center of `well` on the selected plate; returns at once with its `Operation`, whose `result()` waits for it.
 
 `well` is the label the plate gives it (`'A1'`, `'H12'`),
 read from the plate selected when the move is on the lane, so the
@@ -9702,7 +9704,7 @@ def start_move_turret(self, slot: int, *, restore_z: bool = True) -> Operation[N
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_submit`.  
 Route: `POST /api/v1/scope/motion/start_move_turret`.
 
-Start the turret change `move_turret` makes, without waiting for it; returns its `Operation`.
+Start the turret change `move_turret` makes; returns at once with its `Operation`, whose `result()` waits for it.
 
 For a caller that must not block for the three moves of a turret
 change -- a button. The change is refused, or put on the motion lane,
@@ -9805,7 +9807,7 @@ def start_move_xy(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `ignore_limits`; enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_xy`.
 
-Start X and Y moving to a place, in um, each that is given; return the started moves.
+Start X and Y moving to a place, in um, each that is given; returns at once with its `Operation`, whose `result()` waits for it.
 
 One request: every axis given is refused before either drives, so
 a refusal of one moves neither. An axis that is None is left as it
@@ -9904,7 +9906,7 @@ def start_move_xy_by(
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_xy_by`.
 
-Start X and Y moving by a distance, in um, each that is given; return the started moves.
+Start X and Y moving by a distance, in um, each that is given; returns at once with its `Operation`, whose `result()` waits for it.
 
 As `start_move_xy`. Each distance is added to the axis's board
 target, so a move still under way on it is added to, and every
@@ -10010,7 +10012,7 @@ def start_move_z(
 Marks: stopped by [`Operation.stop`](#Operation.stop); in-process arguments: `ignore_limits`; enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_z`.
 
-Start Z moving to a place, in um; return the started move.
+Start Z moving to a place, in um; returns at once with its `Operation`, whose `result()` waits for it.
 
 A move of Z to a place approaches it from below, so the backlash
 is always taken the same way. Returns once the move is started,
@@ -10106,7 +10108,7 @@ def start_move_z_by(
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_move_z_by`.
 
-Start Z moving by a distance, in um; return the started move.
+Start Z moving by a distance, in um; returns at once with its `Operation`, whose `result()` waits for it.
 
 The distance is added to Z's board target, so a move still under
 way is added to: that move then ends `MoveSupersededError`
@@ -10516,7 +10518,7 @@ def start_center_on(self, x_fraction: float, y_fraction: float) -> Operation[Non
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_center_on`.
 
-Start X and Y moving so a point of the camera's frame comes to its center; return the started moves.
+Start X and Y moving so a point of the camera's frame comes to its center; returns at once with its `Operation`, whose `result()` waits for it.
 
 The point is `x_fraction` of the frame's width from its column 0
 and `y_fraction` of its height from its row 0, in the frame as the
@@ -10586,7 +10588,7 @@ def start_jog(self, axis: StageAxis, steps: float, *, coarse: bool) -> Operation
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
 Route: `POST /api/v1/scope/motion/start_jog`.
 
-Start `axis` moving by `steps` of the active objective's jog step; return the started move.
+Start `axis` moving by `steps` of the active objective's jog step; returns at once with its `Operation`, whose `result()` waits for it.
 
 A jog is a move by a distance (`start_move_z_by`, or
 `start_move_xy_by` for X or Y) of `steps` times `jog_step_um`.
@@ -11181,7 +11183,7 @@ it ships with the release.
 | [`light_outside`](#SimulationAPI.light_outside) | The sample is lit from outside the scope from now on, and the scope records no change. |
 | [`refuse_camera_write`](#SimulationAPI.refuse_camera_write) | The camera's next `count` writes of `node` answer `answer`. |
 | [`remove_camera`](#SimulationAPI.remove_camera) | The camera leaves the bus, as a real one does when removed. |
-| [`start_hold_axis`](#SimulationAPI.start_hold_axis) | `axis`'s next move halts part of the way and never arrives, until `clear`. |
+| [`start_hold_axis`](#SimulationAPI.start_hold_axis) | Start a fault on `axis`: its next move halts part of the way and never arrives, until `clear`; returns at once with its `Operation`, whose `result()` waits for the halt. |
 
 <a id="SimulationAPI.clear"></a>
 ### `SimulationAPI.clear`
@@ -11403,7 +11405,7 @@ def start_hold_axis(self, axis: Axis, at_fraction: float = 0.5) -> Operation[Non
 Marks: enters: `guarded_write`.  
 Route: `POST /api/v1/scope/simulation/start_hold_axis`.
 
-`axis`'s next move halts part of the way and never arrives, until `clear`.
+Start a fault on `axis`: its next move halts part of the way and never arrives, until `clear`; returns at once with its `Operation`, whose `result()` waits for the halt.
 
 A stop, a home or a new target on the axis ends the move it holds,
 and with it the hold, as on a real stage.
@@ -13617,7 +13619,7 @@ panels and refuses a start.
 | [`panels`](#PanelRegistry.panels) | Every registered panel, as `(plugin name, Panel)`, in the order they registered. |
 | [`register`](#PanelRegistry.register) | Register the plugin's panel, which the window draws; one panel per plugin. |
 | [`remove_panel_state_listener`](#PanelRegistry.remove_panel_state_listener) | Stop telling `listener`; a listener never added is a no-op. |
-| [`start_run`](#PanelRegistry.start_run) | Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker. |
+| [`start_run`](#PanelRegistry.start_run) | Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker; returns at once with its `Operation`, whose `result()` waits for it. |
 | [`stop_run`](#PanelRegistry.stop_run) | Stop the plugin's live run, whoever started it; only asks, and the run ends through its own exit. |
 
 <a id="PanelRegistry.add_panel_state_listener"></a>
@@ -13753,7 +13755,7 @@ def start_run(
 
 Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
 
-Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker.
+Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker; returns at once with its `Operation`, whose `result()` waits for it.
 
 The values are checked here, before anything is started; the run is
 then live until its `Operation` settles, and its run function is

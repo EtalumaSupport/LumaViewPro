@@ -3401,7 +3401,7 @@ class MotionAPI:
         *,
         member: str,
     ) -> Operation:
-        """Start an axis moving to an absolute position; return the started move.
+        """Start an axis moving to an absolute position; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         Returns once the board has taken the command and the axis is
         MOVING. The returned operation's ``result()`` is the move's outcome;
@@ -3671,7 +3671,7 @@ class MotionAPI:
     def _move_xy_impl(
         self, member: str, x_um: float | None, y_um: float | None, ignore_limits: bool
     ) -> Operation:
-        """Start X and Y moving to a place, each that is asked for; return the started moves.
+        """Start X and Y moving to a place, each that is asked for; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         Every axis asked for is refused before either drives, then each is
         driven, X first, on this one lane task. An axis given as None is
@@ -3690,7 +3690,7 @@ class MotionAPI:
         )
 
     def _move_xy_by_impl(self, dx_um: float | None, dy_um: float | None) -> Operation:
-        """Start X and Y moving by a distance, each that is asked for; return the started moves.
+        """Start X and Y moving by a distance, each that is asked for; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         As ``_move_xy_impl``: every axis asked for has its distance added
         to the board's target and is refused before either drives.
@@ -3719,12 +3719,12 @@ class MotionAPI:
     def _move_z_impl(
         self, z_um: float, approach_from_below: bool, ignore_limits: bool
     ) -> Operation:
-        """Start Z moving to a place, approaching from below as ``approach_from_below`` says (``_backlash_leg``); return the started move."""
+        """Start Z moving to a place, approaching from below as ``approach_from_below`` says (``_backlash_leg``); returns at once with its ``Operation``, whose ``result()`` waits for it."""
         self._refuse_absolute('move_z', 'Z', z_um, 'z_um', ignore_limits)
         return self._drive('move_z', 'Z', z_um, approach_from_below, f'move_abs Z={z_um:.1f}um')
 
     def _move_z_by_impl(self, dz_um: float, approach_from_below: bool) -> Operation:
-        """Start Z moving by a distance, approaching from below as ``approach_from_below`` says; return the started move."""
+        """Start Z moving by a distance, approaching from below as ``approach_from_below`` says; returns at once with its ``Operation``, whose ``result()`` waits for it."""
         target = self._refuse_relative('move_z_by', 'Z', dz_um, 'dz_um')
         return self._drive(
             'move_z_by', 'Z', target, approach_from_below, f'move_rel Z={dz_um:+.1f}um'
@@ -3791,7 +3791,7 @@ class MotionAPI:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_move_to_plate(self, at: PlateLocation) -> Operation[None]:
-        """Start X and Y moving to ``at`` on the selected plate; return the started moves.
+        """Start X and Y moving to ``at`` on the selected plate; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         ``at`` is in mm from the plate's top-left, at the live stage
         offset. An axis that
@@ -3894,7 +3894,7 @@ class MotionAPI:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_move_to_plate_nearest(self, at: PlateLocation) -> Operation[PlateLocation]:
-        """Start X and Y moving to ``at`` on the selected plate, or as near it as the stage reaches; return the started moves.
+        """Start X and Y moving to ``at`` on the selected plate, or as near it as the stage reaches; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         For a point a person picks on a picture of the plate, which is
         drawn wider than the stage reaches: each axis given whose target is
@@ -4039,7 +4039,7 @@ class MotionAPI:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_move_to_well(self, well: str) -> Operation[None]:
-        """Start X and Y moving to the center of ``well`` on the selected plate; return the started moves.
+        """Start X and Y moving to the center of ``well`` on the selected plate; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         ``well`` is the label the plate gives it (``'A1'``, ``'H12'``),
         read from the plate selected when the move is on the lane, so the
@@ -4175,7 +4175,7 @@ class MotionAPI:
         *,
         ignore_limits: bool = False,
     ) -> Operation[None]:
-        """Start X and Y moving to a place, in um, each that is given; return the started moves.
+        """Start X and Y moving to a place, in um, each that is given; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         One request: every axis given is refused before either drives, so
         a refusal of one moves neither. An axis that is None is left as it
@@ -4300,7 +4300,7 @@ class MotionAPI:
     def start_move_xy_by(
         self, dx_um: float | None = None, dy_um: float | None = None
     ) -> Operation[None]:
-        """Start X and Y moving by a distance, in um, each that is given; return the started moves.
+        """Start X and Y moving by a distance, in um, each that is given; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         As ``start_move_xy``. Each distance is added to the axis's board
         target, so a move still under way on it is added to, and every
@@ -4417,7 +4417,7 @@ class MotionAPI:
         approach_from_below: bool = True,
         ignore_limits: bool = False,
     ) -> Operation[None]:
-        """Start Z moving to a place, in um; return the started move.
+        """Start Z moving to a place, in um; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         A move of Z to a place approaches it from below, so the backlash
         is always taken the same way. Returns once the move is started,
@@ -4550,7 +4550,7 @@ class MotionAPI:
     def start_move_z_by(
         self, dz_um: float, *, approach_from_below: bool = False
     ) -> Operation[None]:
-        """Start Z moving by a distance, in um; return the started move.
+        """Start Z moving by a distance, in um; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         The distance is added to Z's board target, so a move still under
         way is added to: that move then ends ``MoveSupersededError``
@@ -4654,7 +4654,7 @@ class MotionAPI:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_jog(self, axis: StageAxis, steps: float, *, coarse: bool) -> Operation[None]:
-        """Start ``axis`` moving by ``steps`` of the active objective's jog step; return the started move.
+        """Start ``axis`` moving by ``steps`` of the active objective's jog step; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         A jog is a move by a distance (``start_move_z_by``, or
         ``start_move_xy_by`` for X or Y) of ``steps`` times ``jog_step_um``.
@@ -4760,7 +4760,7 @@ class MotionAPI:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_center_on(self, x_fraction: float, y_fraction: float) -> Operation[None]:
-        """Start X and Y moving so a point of the camera's frame comes to its center; return the started moves.
+        """Start X and Y moving so a point of the camera's frame comes to its center; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         The point is ``x_fraction`` of the frame's width from its column 0
         and ``y_fraction`` of its height from its row 0, in the frame as the
@@ -4993,7 +4993,7 @@ class MotionAPI:
     def start_home(
         self, target: HomeTarget = HomeTarget.ALL, *, restore: bool | None = None
     ) -> Operation[None]:
-        """Start the home ``home`` runs, without waiting for it; returns its ``Operation``.
+        """Start the home ``home`` runs; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         For a caller that must not block for the length of a home -- a
         button. The home is asked, and refused or put on the motion lane, before
@@ -5219,7 +5219,7 @@ class MotionAPI:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_SUBMIT,))
     def start_move_turret(self, slot: int, *, restore_z: bool = True) -> Operation[None]:
-        """Start the turret change ``move_turret`` makes, without waiting for it; returns its ``Operation``.
+        """Start the turret change ``move_turret`` makes; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         For a caller that must not block for the three moves of a turret
         change -- a button. The change is refused, or put on the motion lane,

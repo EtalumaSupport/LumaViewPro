@@ -206,7 +206,9 @@ class ManualCaptureController:
         crosshairs: bool,
         events: RunEvents | None = None,
     ) -> 'Operation[tuple[SavedStill, ...]]':
-        """Take one still and save it into the live folder; returns at once with its operation (``ScopeSession.capture_still`` hands back the array instead).
+        """Start one still, saved into the live folder; returns at once with its ``Operation``, whose ``result()`` waits for it.
+
+        ``ScopeSession.capture_still`` hands back the array instead.
 
         The still is named for the shown channel (``session.show_channel``),
         read as its frame is taken, and refused while another LED is lit. The

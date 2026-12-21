@@ -2251,7 +2251,7 @@ class ScopeSession:
 
     @api(in_process=True)
     def start_fan_watch(self, listener: Callable[[FanState], None]) -> Operation[None]:
-        """Read the fans now and once a second after, handing each answer to ``listener``, until stopped.
+        """Start reading the fans, now and once a second after, handing each answer to ``listener``; returns its ``Operation``, whose ``stop()`` ends it.
 
         The board counts its tachometer once a second, so the count a set
         leaves settles over the
@@ -2972,7 +2972,7 @@ class ScopeSession:
         on_progress: ProgressCallback | None = None,
         drawing_gpu: DrawingGpu | None = None,
     ) -> 'Operation[ScopeSession]':
-        """Start a window's bring-up without waiting for it; returns its ``Operation``.
+        """Start a window's bring-up; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         A window's bring-up, not ``create`` started: ``create`` is the one
         bring-up a host hands its settings to, and refuses a host that
@@ -4797,7 +4797,7 @@ class ScopeSession:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_go_to_bookmark(self, axes: 'Iterable[StageAxis]') -> 'Operation[None]':
-        """Start ``axes`` moving to the bookmark; return the started moves (the window's go-to-bookmark buttons).
+        """Start ``axes`` moving to the bookmark; returns at once with its ``Operation``, whose ``result()`` waits for it (the window's go-to-bookmark buttons).
 
         Reads ``bookmark`` for the axes given, as ``save_bookmark`` wrote
         them: X and Y in mm on the selected plate (``start_move_to_plate``,
@@ -4899,7 +4899,7 @@ class ScopeSession:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_go_to_channel_focus(self, channel: str) -> 'Operation[None]':
-        """Start Z moving to ``channel``'s saved focus; return the started move (the window's Go To Focus).
+        """Start Z moving to ``channel``'s saved focus; returns at once with its ``Operation``, whose ``result()`` waits for it (the window's Go To Focus).
 
         Reads the focus ``channel_settings`` answers as ``focus_z_um`` and
         moves Z there (``MotionAPI.start_move_z``). A channel whose focus
@@ -7805,7 +7805,7 @@ class ScopeSession:
         output_dir: FilePath,
         on_progress: ProgressCallback | None = None,
     ) -> 'Operation[SupportReportSaved]':
-        """Start ``make_support_report`` without waiting for it; returns its ``Operation``.
+        """Start ``make_support_report``; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         The same report, on the diagnostics lane, so a Stop never waits
         behind it; the operation is done with what ``make_support_report``
@@ -7843,7 +7843,7 @@ class ScopeSession:
         output_dir: FilePath,
         on_progress: ProgressCallback | None = None,
     ) -> 'Operation[SupportReportSaved]':
-        """Start ``make_logs_zip`` without waiting for it; returns its ``Operation``.
+        """Start ``make_logs_zip``; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         The same zip, on the diagnostics lane; the operation is done with
         what ``make_logs_zip`` would have returned or raised. The lane is
@@ -8534,7 +8534,7 @@ class ScopeSession:
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_SUBMIT, Admission.GUARDED_WRITE))
     @_guarded_write
     def start_select_objective(self, objective_id: str) -> Operation[str]:
-        """Start the pick ``select_objective`` makes, without waiting for the turret; returns its ``Operation``.
+        """Start the pick ``select_objective`` makes; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         For a caller that must not block for a turret change, such as a
         UI thread.
@@ -9310,7 +9310,7 @@ class ScopeSession:
         *,
         skip_motion: bool = False,
     ) -> 'Operation[None]':
-        """Start the standard startup motion without waiting for it; returns its ``Operation``.
+        """Start the standard startup motion; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         The motion, in order:
 

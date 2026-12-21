@@ -1089,7 +1089,7 @@ class PostProcessingAPI:
         video: Video | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> Operation[BuildsResult]:
-        """Start ``build`` without waiting for it; returns its ``Operation``.
+        """Start ``build``; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         The same builds, in the same order, as one task on the
         post-processing lane; the operation is done with what ``build`` would
@@ -1522,7 +1522,7 @@ class PostProcessingAPI:
         on_progress: ProgressCallback | None = None,
         on_derived_image: Callable[[np.ndarray, int], None] | None = None,
     ) -> Operation[EnhanceResult]:
-        """Start ``enhance`` without waiting for it; returns its ``Operation``.
+        """Start ``enhance``; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         The same enhance, its settings read when it is asked, as one task on
         the post-processing lane; the operation is done with what ``enhance``
@@ -1944,7 +1944,7 @@ class PostProcessingAPI:
         channel: str | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> Operation[CellCountResult]:
-        """Start ``count_cells`` without waiting for it; returns its ``Operation``.
+        """Start ``count_cells``; returns at once with its ``Operation``, whose ``result()`` waits for it.
 
         The same count, as one task on the post-processing lane; the
         operation is done with what ``count_cells`` would have returned or
