@@ -206,13 +206,14 @@ class FrameRecord:
     Attributes:
         captured_at: When the frame was taken, with what that time is
             (``FrameTime``).
-        exposure_ms: Per-frame exposure. For a summed capture this is each
-            frame's exposure, not the total; ``frames_summed`` says how many.
+        exposure_ms: The frame's exposure, in ms. For a summed capture this
+            is each frame's exposure, not the total; ``frames_summed`` says how many.
             None for a recorded frame that carries no exposure of its own.
         exposure_source: Whether ``exposure_ms`` is the frame's own or the
             setting read beside the grab (``SettingSource``); None exactly
             when ``exposure_ms`` is.
-        gain_db: Gain the frame was taken at; None as ``exposure_ms`` is.
+        gain_db: Gain the frame was taken at, in dB; None as
+            ``exposure_ms`` is.
         gain_source: Whether ``gain_db`` is the frame's own or the setting
             read beside the grab; None exactly when ``gain_db`` is.
         black_level: The camera's black level parameter the frame was taken
@@ -255,9 +256,8 @@ class FrameRecord:
             capture is judged as summed, against one frame's full scale.
             The frame is kept either way. None when the capture did not
             judge it (no LED on, or ``accept_dark``).
-        held_channel: The channel whose stored settings the camera held for the
-            grab; None when it held no
-            channel's, after a raw camera write or with the settings a run's
+        held_channel: The key name of the channel whose stored settings the
+            camera held for the grab; None when it held no channel's, after a raw camera write or with the settings a run's
             step wrote. The frame's own exposure and gain are
             ``exposure_ms`` and ``gain_db`` either way.
         auto_gain_convergence: Where the standing auto-gain arm landed when the capture

@@ -171,12 +171,12 @@ class CellCountImage:
         pixels: The stored pixels, values verbatim (right-aligned, dtype kept).
         significant_bits: Their payload depth, by which a 16-bit image is
             scaled to the 8 bits the count reads.
-        channel: The channel the image was taken in, by this release's key,
-            or None when it states none. An image of a channel is shown in its
+        channel: The key name of the channel the image was taken in, or
+            None when it states none. An image of a channel is shown in its
             color and counted as its mono.
         pixel_size_um: The image's own scale, in um per pixel, or None when
             it states none. A count measures at it unless the method sets
-            its own ``pixels_per_um``.
+            its own ``pixels_per_um``, the reciprocal: pixels per um.
     """
 
     pixels: np.ndarray

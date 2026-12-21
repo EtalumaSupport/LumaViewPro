@@ -246,7 +246,7 @@ class SlowCameraStop:
     exposure by 5 s.
 
     Attributes:
-        stop_s: How long the stop took.
+        stop_s: How long the stop took, in seconds.
         resets_at_connect: Whether LumaViewPro resets the camera when it
             connects to it, so a restart clears what a stall left.
     """

@@ -344,8 +344,9 @@ class Operation[T](concurrent.futures.Future[T]):
     def result(self, timeout: float | None = None) -> T:
         """What the operation ended with, waiting up to ``timeout`` for it; the Future's ``result``.
 
-        An operation that ended in a raise raises it here: what its starting
-        member's ``Returns:`` names.
+        An operation that failed, was stopped or was replaced raises that
+        here: the ``Returns`` of the member that started it names what it
+        can raise.
 
         Args:
             timeout: The longest wait for the operation to end, in seconds,

@@ -1029,7 +1029,7 @@ class StepRecord:
         y_mm: Y in mm on the protocol's plate; None as for X.
         z_um: Z in um; None as for X.
         autofocus: The step is autofocused before its capture.
-        channel: The channel the step captures.
+        channel: The key name of the channel the step captures.
         false_color: The channel's image is false-colored.
         illumination_ma: The LED current, in mA.
         gain_db: The camera gain, in dB.

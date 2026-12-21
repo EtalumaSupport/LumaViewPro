@@ -465,9 +465,9 @@ class LedReading:
 
     Attributes:
         address: The LED board address.
-        channel: The channel the unit's identity names for the address, read at
-            the moment of the reading; None when the identity names none,
-            which never hides the address.
+        channel: The key name of the channel this scope has at the address,
+            read at the moment of the reading; None when it has none there:
+            the address is still listed.
         state: Lit, dark, or unknown.
         illumination_ma: The commanded current in mA when lit; None
             otherwise.

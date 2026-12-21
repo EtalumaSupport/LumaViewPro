@@ -968,11 +968,9 @@ class PluginRegistry:
     """The namespaces a plugin registers in: the session's ``plugins``.
 
     ``rest`` is reserved and not published: a plugin cannot add REST routes
-    in this release, and a registration there is refused. Nor is a widget
-    at the Kivy window's mount points: the one mount is the Kivy window's,
-    which the Qt window replaces, and the Kivy host attaches there what
-    Etaluma's own plugin registers. A plugin's place in the window is its
-    panel, described as data (``panels``).
+    in this release, and a registration there is refused. A plugin cannot
+    add a widget of its own either: its place in the window is its panel,
+    described as data (``panels``) and drawn by the window.
 
     Attributes:
         panels: Panels, described as data and drawn by the window, and

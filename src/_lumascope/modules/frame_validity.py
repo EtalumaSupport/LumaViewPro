@@ -128,7 +128,8 @@ class Credit:
         gain_db: The gain the frame's own chunk reports, in dB; None for a
             frame that carries none.
         exposure_us: The exposure the frame's own chunk reports, in
-            microseconds; None for a frame that carries none.
+            microseconds, the camera's own unit, where the rest of the API
+            is in ms; None for a frame that carries none.
     """
 
     seq: int

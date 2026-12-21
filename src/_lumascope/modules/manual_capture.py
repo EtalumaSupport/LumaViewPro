@@ -81,7 +81,7 @@ class SavedStill:
 
     Attributes:
         file: The file written.
-        channel: The channel it is named and set for.
+        channel: The key name of the channel it is named and set for.
         objective_id: The objective in the light path when it was taken.
         x_mm: The X on the plate where it was taken, in mm; None when the
             axis had no reference.

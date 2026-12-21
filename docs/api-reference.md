@@ -11511,7 +11511,7 @@ Building one judges nothing; the member that takes it
 - <a id="AutoGainSettings.max_gain_db"></a>`max_gain_db`: `float` -- The highest gain the loop may set, in dB, at least `min_gain_db`.
 - <a id="AutoGainSettings.min_exposure_ms"></a>`min_exposure_ms`: `float | None = None` -- The exposure at or below which a lock with gain at its minimum is `AT_MINIMUM`, in ms, above 0; None for no floor. Under `MINIMIZE_EXPOSURE` it is also the loop's lower exposure bound; under `MINIMIZE_GAIN` the loop may go below it, to the camera's shortest.
 - <a id="AutoGainSettings.min_gain_db"></a>`min_gain_db`: `float` -- The lowest gain the loop may set, in dB, 0 or more.
-- <a id="AutoGainSettings.profile"></a>`profile`: `AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN` -- Which axis the loop moves first. `MINIMIZE_GAIN`, the default, is the profile every arm ran under before a channel's arm chose one; a channel's own arm takes its class's.
+- <a id="AutoGainSettings.profile"></a>`profile`: `AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN` -- Which the loop moves first, exposure or gain. A channel's stored auto-gain is armed with `MINIMIZE_GAIN` for a transmitted-light channel, `MINIMIZE_EXPOSURE` for a fluorescence one.
 - <a id="AutoGainSettings.target_brightness"></a>`target_brightness`: `float` -- The brightness the loop drives the frame to, a fraction of full scale: above 0, at most 1.
 
 <a id="AxisLimits"></a>
@@ -11767,8 +11767,8 @@ with them.
 
 **Fields**
 
-- <a id="CellCountImage.channel"></a>`channel`: `str | None` -- The channel the image was taken in, by this release's key, or None when it states none. An image of a channel is shown in its color and counted as its mono.
-- <a id="CellCountImage.pixel_size_um"></a>`pixel_size_um`: `float | None` -- The image's own scale, in um per pixel, or None when it states none. A count measures at it unless the method sets its own `pixels_per_um`.
+- <a id="CellCountImage.channel"></a>`channel`: `str | None` -- The key name of the channel the image was taken in, or None when it states none. An image of a channel is shown in its color and counted as its mono.
+- <a id="CellCountImage.pixel_size_um"></a>`pixel_size_um`: `float | None` -- The image's own scale, in um per pixel, or None when it states none. A count measures at it unless the method sets its own `pixels_per_um`, the reciprocal: pixels per um.
 - <a id="CellCountImage.pixels"></a>`pixels`: `ndarray` -- The stored pixels, values verbatim (right-aligned, dtype kept).
 - <a id="CellCountImage.significant_bits"></a>`significant_bits`: `int` -- Their payload depth, by which a 16-bit image is scaled to the 8 bits the count reads.
 
@@ -12206,7 +12206,7 @@ One frame counted toward a change, who counted it, and what the camera said it h
 **Fields**
 
 - <a id="Credit.by"></a>`by`: `Counter` -- Who counted it: the capture's drain, a grab, or its delivery.
-- <a id="Credit.exposure_us"></a>`exposure_us`: `float | None` -- The exposure the frame's own chunk reports, in microseconds; None for a frame that carries none.
+- <a id="Credit.exposure_us"></a>`exposure_us`: `float | None` -- The exposure the frame's own chunk reports, in microseconds, the camera's own unit, where the rest of the API is in ms; None for a frame that carries none.
 - <a id="Credit.gain_db"></a>`gain_db`: `float | None` -- The gain the frame's own chunk reports, in dB; None for a frame that carries none.
 - <a id="Credit.seq"></a>`seq`: `int` -- The frame's arrival ordinal, from the grab that produced it.
 
@@ -12248,7 +12248,10 @@ camera not streaming, or no recent window measured.
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`ScopeSession.depth_advisories`](#ScopeSession.depth_advisories).
 
-Which depth hints a window shows beside a channel's Sum, the binning and the output formats.
+Which of the present settings save an image with fewer bits than it was taken with.
+
+LumaViewPro shows each as a hint beside its control: the channel's
+Sum, the binning, the output formats.
 
 **Fields**
 
@@ -12585,14 +12588,14 @@ recorded frame's are built the same way.
 - <a id="FrameRecord.captured_at"></a>`captured_at`: `FrameTime` -- When the frame was taken, with what that time is (`FrameTime`).
 - <a id="FrameRecord.clock_mapping"></a>`clock_mapping`: `ClockMapping | None` -- The camera's clock mapped onto the host's, latched by the capture at the top of the cycle that grabbed the frame, before it began waiting for its changes (`ClockMapping`); None on a camera without a latch (`capabilities.camera_has_clock_latch`), and when the latch probe failed as the camera came up.
 - <a id="FrameRecord.dark"></a>`dark`: `bool | None` -- True when the image kept has essentially no pixel above the dark floor while illumination was commanded on; a summed capture is judged as summed, against one frame's full scale. The frame is kept either way. None when the capture did not judge it (no LED on, or `accept_dark`).
-- <a id="FrameRecord.exposure_ms"></a>`exposure_ms`: `float | None` -- Per-frame exposure. For a summed capture this is each frame's exposure, not the total; `frames_summed` says how many. None for a recorded frame that carries no exposure of its own.
+- <a id="FrameRecord.exposure_ms"></a>`exposure_ms`: `float | None` -- The frame's exposure, in ms. For a summed capture this is each frame's exposure, not the total; `frames_summed` says how many. None for a recorded frame that carries no exposure of its own.
 - <a id="FrameRecord.exposure_source"></a>`exposure_source`: `SettingSource | None` -- Whether `exposure_ms` is the frame's own or the setting read beside the grab (`SettingSource`); None exactly when `exposure_ms` is.
 - <a id="FrameRecord.frame_id"></a>`frame_id`: `int | None` -- The camera's frame counter for the frame.
 - <a id="FrameRecord.frame_significant_bits"></a>`frame_significant_bits`: `int` -- The depth each summed frame was delivered at (the driver's per-frame stamp). With `frames_summed` it is what the sum's tag, its rendering and its saturation are worked out from.
 - <a id="FrameRecord.frames_summed"></a>`frames_summed`: `int` -- Number of frames summed into the image.
-- <a id="FrameRecord.gain_db"></a>`gain_db`: `float | None` -- Gain the frame was taken at; None as `exposure_ms` is.
+- <a id="FrameRecord.gain_db"></a>`gain_db`: `float | None` -- Gain the frame was taken at, in dB; None as `exposure_ms` is.
 - <a id="FrameRecord.gain_source"></a>`gain_source`: `SettingSource | None` -- Whether `gain_db` is the frame's own or the setting read beside the grab; None exactly when `gain_db` is.
-- <a id="FrameRecord.held_channel"></a>`held_channel`: `str | None` -- The channel whose stored settings the camera held for the grab; None when it held no channel's, after a raw camera write or with the settings a run's step wrote. The frame's own exposure and gain are `exposure_ms` and `gain_db` either way.
+- <a id="FrameRecord.held_channel"></a>`held_channel`: `str | None` -- The key name of the channel whose stored settings the camera held for the grab; None when it held no channel's, after a raw camera write or with the settings a run's step wrote. The frame's own exposure and gain are `exposure_ms` and `gain_db` either way.
 - <a id="FrameRecord.high_conversion_gain"></a>`high_conversion_gain`: `bool | None` -- Whether the camera's high conversion gain was on, as the camera last took it (`CameraAPI.high_conversion_gain`); False on a camera without the mode; None when not known.
 - <a id="FrameRecord.illumination_by_address_ma"></a>`illumination_by_address_ma`: `Mapping[int, float]` -- Drive current of each LED address lit for the frame, by address. An address that was off is absent.
 - <a id="FrameRecord.illumination_timing"></a>`illumination_timing`: `LightTiming` -- When those currents were read (`LightTiming`).
@@ -12966,7 +12969,7 @@ The answer of every LED read and the `led` event.
 **Fields**
 
 - <a id="LedReading.address"></a>`address`: `int` -- The LED board address.
-- <a id="LedReading.channel"></a>`channel`: `str | None` -- The channel the unit's identity names for the address, read at the moment of the reading; None when the identity names none, which never hides the address.
+- <a id="LedReading.channel"></a>`channel`: `str | None` -- The key name of the channel this scope has at the address, read at the moment of the reading; None when it has none there: the address is still listed.
 - <a id="LedReading.illumination_ma"></a>`illumination_ma`: `float | None` -- The commanded current in mA when lit; None otherwise.
 - <a id="LedReading.state"></a>`state`: `LedState` -- Lit, dark, or unknown.
 
@@ -13453,8 +13456,9 @@ Marks: in-process.
 
 What the operation ended with, waiting up to `timeout` for it; the Future's `result`.
 
-An operation that ended in a raise raises it here: what its starting
-member's `Returns:` names.
+An operation that failed, was stopped or was replaced raises that
+here: the `Returns` of the member that started it names what it
+can raise.
 
 **Args**
 
@@ -13928,11 +13932,9 @@ Returned by: [`ScopeSession.plugins`](#ScopeSession.plugins).
 The namespaces a plugin registers in: the session's `plugins`.
 
 `rest` is reserved and not published: a plugin cannot add REST routes
-in this release, and a registration there is refused. Nor is a widget
-at the Kivy window's mount points: the one mount is the Kivy window's,
-which the Qt window replaces, and the Kivy host attaches there what
-Etaluma's own plugin registers. A plugin's place in the window is its
-panel, described as data (`panels`).
+in this release, and a registration there is refused. A plugin cannot
+add a widget of its own either: its place in the window is its panel,
+described as data (`panels`) and drawn by the window.
 
 Built as `PluginRegistry(scope)`, with the scope whose camera the
 live-processing listeners listen to. A plugin's own test builds one to
@@ -14778,7 +14780,7 @@ place a JPG's channel, position and frame are stated.
 
 **Fields**
 
-- <a id="SavedStill.channel"></a>`channel`: `str` -- The channel it is named and set for.
+- <a id="SavedStill.channel"></a>`channel`: `str` -- The key name of the channel it is named and set for.
 - <a id="SavedStill.file"></a>`file`: `Path` -- The file written.
 - <a id="SavedStill.objective_id"></a>`objective_id`: `str` -- The objective in the light path when it was taken.
 - <a id="SavedStill.output_format"></a>`output_format`: `OutputFormat` -- The format it was saved in; never the hyperstack, which a single capture has no meaning for.
@@ -15244,7 +15246,7 @@ exposure by 5 s.
 **Fields**
 
 - <a id="SlowCameraStop.resets_at_connect"></a>`resets_at_connect`: `bool` -- Whether LumaViewPro resets the camera when it connects to it, so a restart clears what a stall left.
-- <a id="SlowCameraStop.stop_s"></a>`stop_s`: `float` -- How long the stop took.
+- <a id="SlowCameraStop.stop_s"></a>`stop_s`: `float` -- How long the stop took, in seconds.
 
 <a id="StageDistance"></a>
 ## `lumascope.StageDistance`
@@ -15378,7 +15380,7 @@ One step of a protocol, a field per column of its steps table.
 - <a id="StepRecord.auto_gain"></a>`auto_gain`: `bool` -- The camera's auto-gain is on for the step.
 - <a id="StepRecord.auto_named"></a>`auto_named`: `bool` -- The name is rendered from the step's fields.
 - <a id="StepRecord.autofocus"></a>`autofocus`: `bool` -- The step is autofocused before its capture.
-- <a id="StepRecord.channel"></a>`channel`: `str` -- The channel the step captures.
+- <a id="StepRecord.channel"></a>`channel`: `str` -- The key name of the channel the step captures.
 - <a id="StepRecord.channel_group_id"></a>`channel_group_id`: `int | None` -- The steps captured together as one composite share it; None for a step recorded before groups were.
 - <a id="StepRecord.custom_step"></a>`custom_step`: `bool` -- The step was made at a position of the caller's, not at a well of the plate.
 - <a id="StepRecord.exposure_ms"></a>`exposure_ms`: `float` -- The camera exposure, in ms.

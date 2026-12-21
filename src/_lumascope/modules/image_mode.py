@@ -296,7 +296,10 @@ def jpg_depth_warning_active(image_mode_value: str, output_formats: Iterable[Out
 @api_fields('summing', 'binning', 'jpg')
 @dataclasses.dataclass(frozen=True)
 class DepthAdvisories:
-    """Which depth hints a window shows beside a channel's Sum, the binning and the output formats.
+    """Which of the present settings save an image with fewer bits than it was taken with.
+
+    LumaViewPro shows each as a hint beside its control: the channel's
+    Sum, the binning, the output formats.
 
     Attributes:
         summing: The channel sums frames in an 8-bit mode, so the summed

@@ -234,9 +234,10 @@ class AutoGainSettings:
             Under ``MINIMIZE_EXPOSURE`` it is also the loop's lower exposure
             bound; under ``MINIMIZE_GAIN`` the loop may go below it, to the
             camera's shortest.
-        profile: Which axis the loop moves first. ``MINIMIZE_GAIN``, the
-            default, is the profile every arm ran under before a channel's
-            arm chose one; a channel's own arm takes its class's.
+        profile: Which the loop moves first, exposure or gain.
+            A channel's stored auto-gain is armed with ``MINIMIZE_GAIN`` for
+            a transmitted-light channel, ``MINIMIZE_EXPOSURE`` for a
+            fluorescence one.
     """
 
     target_brightness: float
