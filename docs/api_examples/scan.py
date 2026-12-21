@@ -14,7 +14,7 @@ Run it in a LumaViewPro source folder (how, step by step: README.md here):
 The same scan over REST is ``scan.sh``.
 """
 
-from lumascope import ScopeSession
+from lumascope import RunStatus, ScopeSession
 
 WELLS = ('B2', 'B3')
 
@@ -51,6 +51,8 @@ def main():
         files = started.files.result(timeout=60)
         run_dir = files.run_dir
         print(f'Ended: {outcome.status} ({outcome.reason}) -- {outcome.message}')
+        if outcome.status is not RunStatus.COMPLETED:
+            raise SystemExit(f'the run ended {outcome.status}: {outcome.message}')
         print(f'Captured {outcome.captures.captured} of {outcome.captures.asked}')
         print(f'Images written: {files.written}, in {run_dir}')
         for path in sorted(run_dir.iterdir()):

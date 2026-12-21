@@ -19,7 +19,7 @@ Run it in a LumaViewPro source folder (how, step by step: README.md here):
 The same stack over REST is ``z_stack_saved.sh``.
 """
 
-from lumascope import ScopeSession, ZProject, ZProjectMethod
+from lumascope import RunStatus, ScopeSession, ZProject, ZProjectMethod
 
 
 def main():
@@ -49,6 +49,8 @@ def main():
         files = stacking.files.result(timeout=60)
         run_dir = files.run_dir
         print(f'Ended: {outcome.status} ({outcome.reason}) -- {outcome.message}')
+        if outcome.status is not RunStatus.COMPLETED:
+            raise SystemExit(f'the run ended {outcome.status}: {outcome.message}')
         print(f'Slices written: {files.written}, in {run_dir}')
 
         slices = sorted(run_dir.glob('*.tiff'))
