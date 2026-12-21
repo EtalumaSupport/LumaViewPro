@@ -1380,25 +1380,31 @@ class _PyusbTransport:
         dev.ctrl_transfer(0x40, request, value, index, data)
 
     def open(self, dev: Any) -> None:
-        """Detach the kernel driver, configure, claim interface 0; idle control goes here."""
-        # On macOS/Linux, detach the kernel driver if it grabbed the
-        # interface. Windows pyusb raises NotImplementedError here -- ignore.
-        try:
-            if dev.is_kernel_driver_active(0):
-                dev.detach_kernel_driver(0)
-                logger.info('[FX2 Conn  ] detached kernel driver from interface 0')
-        except (usb.core.USBError, NotImplementedError):
-            pass
+        """Detach the kernel driver, configure, claim interface 0; idle control goes here.
 
+        Raises:
+            usb.core.USBError: A step was refused. A device another program
+                holds is refused here (ACCESS at the detach and the claim on
+                macOS), and is never written to: the host passes control
+                requests to a device this process has not claimed, so a
+                sensor set-up past a refused claim resets the holder's camera.
+        """
         try:
+            # On macOS/Linux, detach the kernel driver if it grabbed the
+            # interface. Windows has none to detach: pyusb raises NotImplementedError.
+            try:
+                if dev.is_kernel_driver_active(0):
+                    dev.detach_kernel_driver(0)
+                    logger.info('[FX2 Conn  ] detached kernel driver from interface 0')
+            except NotImplementedError:
+                pass
             dev.set_configuration()
-        except usb.core.USBError:
-            pass  # may already be configured
-
-        try:
             usb.util.claim_interface(dev, 0)
-        except usb.core.USBError:
-            pass  # may already be claimed
+        except BaseException:
+            # The steps open the library's handle; a refused one leaves it
+            # held by nothing that would close it.
+            usb.util.dispose_resources(dev)
+            raise
 
         self._dev = dev
         logger.info('[FX2 Conn  ] USB device configured, interface 0 claimed')

@@ -164,7 +164,13 @@ class _Context:
 _Usb1Error = fx2driver.usb1.USBError
 
 
-def _connection_on_libusb(monkeypatch, events, transport=fx2driver._LibusbTransport):
+def _connection_on_libusb(
+    monkeypatch,
+    events,
+    transport=fx2driver._LibusbTransport,
+    claim=lambda dev, i: None,
+    dispose=lambda dev: None,
+):
     """A real _FX2Connection on a real ``transport``, over stand-in libraries.
 
     The first device found is ``first``; the one the transport reopens after
@@ -212,9 +218,7 @@ def _connection_on_libusb(monkeypatch, events, transport=fx2driver._LibusbTransp
                 USBTimeoutError=TimeoutError,
                 NoBackendError=ValueError,
             ),
-            util=SimpleNamespace(
-                claim_interface=lambda dev, i: None, dispose_resources=lambda dev: None
-            ),
+            util=SimpleNamespace(claim_interface=claim, dispose_resources=dispose),
         ),
     )
     monkeypatch.setattr(
@@ -277,6 +281,27 @@ def test_the_iso_transfers_are_pending_before_the_device_starts_streaming(monkey
 # ---------------------------------------------------------------------------
 # The drivers reach no USB library and no connection private state
 # ---------------------------------------------------------------------------
+
+
+@_EVERY_HOST
+def test_a_classic_another_program_holds_is_refused_at_its_open_and_never_written_to(
+    monkeypatch, transport
+):
+    """A claim refused as ACCESS (the Classic held by another program, as an
+    LS620 answered on macOS) fails the open as the camera's open failure,
+    and nothing reaches the device: past a refused claim the host still
+    passes control requests, and the sensor set-up resets the holder's camera.
+    The handle the refused steps opened is released."""
+    from _lumascope.drivers.exceptions import CameraUsbOpenFailedError
+
+    def held(dev, interface):
+        raise OSError(13, 'Access denied (insufficient permissions)')
+
+    events, released = [], []
+    with pytest.raises(CameraUsbOpenFailedError, match='Access denied'):
+        _connection_on_libusb(monkeypatch, events, transport, claim=held, dispose=released.append)
+    assert events == []
+    assert [d._name for d in released] == ['first']
 
 
 def test_a_connection_that_cannot_connect_closes_its_transport_and_raises_its_own_error():
