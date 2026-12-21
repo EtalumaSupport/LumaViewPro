@@ -169,7 +169,13 @@ def test_the_bar_is_drawn_on_a_copy_of_a_read_only_frame():
 def test_a_capture_draws_the_bar_its_frame_needs_with_no_gui(sim_scope, pattern, bar_is_black):
     """Through the API alone, a white frame's bar is black and a black frame's bar is white."""
     bind_settings_like_a_session(sim_scope, scale_bar={'enabled': True})
+    # The pattern is the scene, set while the stream is stopped: a frame
+    # already in the pipeline when it is written still shows the specimen,
+    # and a capture may take it (``grab_new_capture``), so every frame the
+    # capture can take is one the restarted stream numbered.
+    sim_scope.imaging.disable_streaming()
     sim_scope._camera_driver.set_test_pattern(enabled=True, pattern=pattern)
+    sim_scope.imaging.enable_streaming()
 
     image = sim_scope.imaging.capture_image(force_to_8bit=True)
 
@@ -177,8 +183,6 @@ def test_a_capture_draws_the_bar_its_frame_needs_with_no_gui(sim_scope, pattern,
     bar = image != frame_value
     assert bar.sum() > 20, 'no bar was drawn'
     bar_value = 0 if bar_is_black else 255
-    # Red once in a loaded full suite with values 13 and up beside the bar,
-    # cause unknown: the message carries what the frame held, in full.
     stray = bar & (image != bar_value)
     values, counts = np.unique(image[bar], return_counts=True)
     rows, columns = np.nonzero(stray)
