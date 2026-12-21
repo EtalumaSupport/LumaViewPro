@@ -5,7 +5,8 @@ A held box (a notice that interrupts, a question, the objective question,
 a progress popup, a popup over the window) is drawn inside the window, a
 child of its box layer (``qt.box_layer``), and takes every mouse press,
 key, shortcut and wheel turn while it is on the screen; the window behind
-it takes none, so no second piece of work is pressed behind it. The one
+it takes none, so no second piece of work is pressed behind it, and no
+close or quit a person asks for reaches it until the box is answered. The one
 exception is a control kept live (``keep_live``): STOP, which stops the
 stage whatever is on the screen, whenever it is lit. Qt's own modality
 cannot make that exception: a modal box blocks every widget of every other
@@ -128,6 +129,17 @@ class _Hold(QObject):
                 # Tab walking out of the box, or the focus given behind it,
                 # STOP's included (a press on STOP passes, its focus does not): back in.
                 _focus_into(top)
+            return False
+        if kind == QEvent.Type.Quit:
+            # Every quit (Cmd+Q, the application menu's Quit, the Dock's, the
+            # program's own ``quit()``) reaches the application as one
+            # spontaneous Quit, which Qt answers by closing each window as the
+            # program's own close, past the close's test below: so a box
+            # keeps it out here. Ignored, so the platform reads the quit as
+            # refused. The host ends its own loop with ``exit``, which sends none.
+            if watched is QApplication.instance() and self.top() is not None:
+                event.ignore()
+                return True
             return False
         if kind not in _INPUT:
             return False

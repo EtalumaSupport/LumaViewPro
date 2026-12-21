@@ -11,8 +11,8 @@ the start has finished and its notice of this PC's resources, when the
 host's reading owes one, is closed, holds the session's close open and
 closes the window as a person would. While the Closing box shows it reads
 the box's modality and whether it is a window of its own, sends it a
-close event as the window system's close would, presses Escape, closes every window as a platform
-quit does, and
+close event as the window system's close would, presses Escape, quits as the platform's quit does
+(reading that the window's close is not asked again), and
 presses a panel button on the main window the way the window system
 delivers a press, and records the close's progress lines (``CLOSE_PROGRESS``).
 Then it lets the close end. With ``discard``
@@ -89,9 +89,25 @@ def _drive(host, arguments) -> None:
             QTest.keyClick(box, Qt.Key.Key_Escape)
             app.processEvents()
             _report['after_escape'] = box.isVisible()
-            app.closeAllWindows()
+            # The quit the operating system sends (Cmd+Q, the Dock's Quit) is
+            # the one ``quit()`` sends; the box keeps it from the window.
+            from _lumascope.modules import gui_logger
+
+            real_window_event = gui_logger.window_event
+            asked: list[str] = []
+
+            # A stand-in by design: the record is the subject, as gui_logger's is the product.
+            def window_event(event_name, detail=''):
+                if event_name == 'close-requested':
+                    asked.append(detail)
+                return real_window_event(event_name, detail)
+
+            gui_logger.window_event = window_event
+            app.quit()
             app.processEvents()
+            gui_logger.window_event = real_window_event
             _report['after_platform_quit'] = box.isVisible()
+            _report['closes_the_quit_asked'] = asked
             button = next(
                 b
                 for b in host.window.findChildren(QPushButton)

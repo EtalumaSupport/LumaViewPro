@@ -331,7 +331,8 @@ def test_the_closing_box_holds_the_window_until_the_close_ends():
     """While LumaViewPro closes, its Closing box stays and nothing behind it can be pressed, as Kivy's.
 
     The box holds the whole window, drawn inside it with no title bar; a
-    close event, Escape and a platform quit leave it on the screen, and a
+    close event, Escape and a platform quit leave it on the screen, the quit
+    asking the window no second close, and a
     press on a panel button behind it reaches nothing; its progress is
     recorded as Kivy's (``CLOSE_PROGRESS``). The close then ends and the
     window exits.
@@ -347,6 +348,8 @@ def test_the_closing_box_holds_the_window_until_the_close_ends():
         assert report['after_window_system_close'] is True
         assert report['after_escape'] is True
         assert report['after_platform_quit'] is True
+        # The quit never reached the window to ask the close a second time.
+        assert report['closes_the_quit_asked'] == []
         assert report['presses_behind_the_box'] == []
         # The close's progress is recorded as Kivy's, its stage the work waited on.
         assert report['close_progress'][:1] == ['Closing LumaViewPro...']

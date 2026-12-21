@@ -224,7 +224,7 @@ class QtHost:
         self._close_request: Operation | None = None
         self._close_dialog: ClosingBox | None = None
         # The close's question while it is on the screen: a box held inside
-        # the window, so the title bar's X still reaches ``request_close``.
+        # the window, so a second close or quit waits for its answer (``qt.modality``).
         self._exit_question: QMessageBox | None = None
 
     @property
@@ -602,7 +602,9 @@ class QtHost:
             self.window.allow_close()
             self.window.close()
             self.closed.set_result(None)
-            QApplication.instance().quit()
+            # exit, not quit: a quit is refused while any box holds the
+            # window (``qt.modality``), and the close is done whatever is up.
+            QApplication.instance().exit(0)
 
         timer.timeout.connect(watch)
         timer.start()

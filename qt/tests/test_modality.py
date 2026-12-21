@@ -10,7 +10,7 @@ own STOP behind a question is pinned in ``test_capture_panel``.
 """
 
 import pytest
-from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer
+from PySide6.QtCore import QEvent, QEventLoop, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -55,6 +55,20 @@ def _held_box(parent: QWidget, words: str, *, stays_on_top: bool = False) -> QMe
     box.show()
     QApplication.processEvents()
     return box
+
+
+class _Closes(QObject):
+    """Counts the close events that reach ``window`` past the hold, the window's own close being asked."""
+
+    def __init__(self, window: QWidget) -> None:
+        super().__init__(window)
+        self.asked = 0
+        window.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Close:
+            self.asked += 1
+        return False
 
 
 def _drawn_at(window: QWidget, point: QPoint) -> QWidget | None:
@@ -208,6 +222,35 @@ def test_a_titled_dialog_is_headed_inside_the_window_and_stays_centred_as_it_gro
     assert abs(dialog.geometry().center().x() - layer.rect().center().x()) <= 1
     dialog.hide()
     window.close()
+
+
+def test_a_quit_waits_while_a_box_holds_the_window_and_closes_it_once_the_box_is_gone():
+    """Cmd+Q, the menu's Quit and the Dock's reach the application as the Quit ``QApplication.quit()`` sends.
+
+    While a box holds the window the quit is refused: the window is not
+    asked to close and the loop runs on. Once the box is gone the same quit
+    closes the window and ends the loop, as before.
+    """
+    app = _app()
+    window, _stop, _other, _pressed = _window()
+    closes = _Closes(window)
+    box = _held_box(window, 'Held')
+
+    def quit_then_end() -> None:
+        app.quit()
+        # Reached only when the quit did not end the loop.
+        app.exit(7)
+
+    QTimer.singleShot(0, quit_then_end)
+    assert app.exec() == 7
+    assert closes.asked == 0
+    assert box.isVisible()
+
+    box.hide()
+    QApplication.processEvents()
+    QTimer.singleShot(0, quit_then_end)
+    app.exec()
+    assert closes.asked == 1
 
 
 def test_a_box_with_no_window_to_draw_it_in_is_refused():
