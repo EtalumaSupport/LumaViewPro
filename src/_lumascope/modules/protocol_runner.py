@@ -32,7 +32,7 @@ from _lumascope.modules.channel_record import refuse_unknown_channel
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.run_events import RunEvents
-from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread
+from _lumascope.modules.operation import Operation, refuse_waiting_on_this_thread
 from _lumascope.modules.run_outcome import RunOutcome
 from _lumascope.modules.sequenced_capture_runner import (
     SequencedCaptureRunner,
@@ -818,13 +818,15 @@ class ProtocolRunner:
             BoardReplyUnreadableError: ``'board_reply_unreadable'``, as
                 ``start_single_scan``.
             BoardReportedError: ``'board_reported_error'``, as ``start_single_scan``.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
-                UI thread, whose form is ``start_single_scan``. Nothing was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_single_scan``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was started.
             OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out; its ``operation`` holds the run, still
                 going.
         """
-        refuse_waiting_on_ui_thread('run_single_scan')
+        refuse_waiting_on_this_thread('run_single_scan')
         return self._waited(
             lambda: self.start_single_scan(
                 protocol=protocol,
@@ -889,13 +891,15 @@ class ProtocolRunner:
             BoardReplyUnreadableError: ``'board_reply_unreadable'``, as
                 ``start_protocol``.
             BoardReportedError: ``'board_reported_error'``, as ``start_protocol``.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
-                UI thread, whose form is ``start_protocol``. Nothing was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_protocol``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was started.
             OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out; its ``operation`` holds the run, still
                 going.
         """
-        refuse_waiting_on_ui_thread('run_protocol')
+        refuse_waiting_on_this_thread('run_protocol')
         return self._waited(
             lambda: self.start_protocol(
                 protocol=protocol,
@@ -978,13 +982,15 @@ class ProtocolRunner:
             BoardReplyUnreadableError: ``'board_reply_unreadable'``, as
                 ``start_autofocus``.
             BoardReportedError: ``'board_reported_error'``, as ``start_autofocus``.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
-                UI thread, whose form is ``start_autofocus``. Nothing was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_autofocus``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was started.
             OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out; its ``operation`` holds the run, still
                 going.
         """
-        refuse_waiting_on_ui_thread('run_autofocus')
+        refuse_waiting_on_this_thread('run_autofocus')
         return self._waited(
             lambda: self.start_autofocus(
                 channel=channel,
@@ -1049,13 +1055,15 @@ class ProtocolRunner:
                 ``start_autofocus_all_steps``.
             BoardReportedError: ``'board_reported_error'``, as
                 ``start_autofocus_all_steps``.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
-                UI thread, whose form is ``start_autofocus_all_steps``. Nothing was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_autofocus_all_steps``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was started.
             OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out; its ``operation`` holds the run, still
                 going.
         """
-        refuse_waiting_on_ui_thread('run_autofocus_all_steps')
+        refuse_waiting_on_this_thread('run_autofocus_all_steps')
         return self._waited(
             lambda: self.start_autofocus_all_steps(
                 protocol=protocol,
@@ -1124,13 +1132,15 @@ class ProtocolRunner:
             BoardReplyUnreadableError: ``'board_reply_unreadable'``, as
                 ``start_zstack``.
             BoardReportedError: ``'board_reported_error'``, as ``start_zstack``.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
-                UI thread, whose form is ``start_zstack``. Nothing was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_zstack``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was started.
             OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out; its ``operation`` holds the run, still
                 going.
         """
-        refuse_waiting_on_ui_thread('run_zstack')
+        refuse_waiting_on_this_thread('run_zstack')
         return self._waited(
             lambda: self.start_zstack(
                 channel=channel,
@@ -1232,14 +1242,15 @@ class ProtocolRunner:
             OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out before the run or its merge ended;
                 its ``operation`` holds the run, still going.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_composite``. Nothing
-                was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_composite``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was started.
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
                 ``timeout_s`` is not a wait from 0 to 30 days. Nothing was
                 started.
         """
-        refuse_waiting_on_ui_thread('run_composite')
+        refuse_waiting_on_this_thread('run_composite')
         settled = self._waited(
             lambda: self.start_composite(
                 parent_dir=parent_dir,

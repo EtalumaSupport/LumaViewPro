@@ -155,8 +155,8 @@ def outcome_classes() -> dict[str, type[LumascopeError]]:
 
 # The reasons no route answers, by outcome class. Every REST call runs its
 # member on a thread of its own (``JobRegistry.run``): never the UI thread,
-# an executor's worker or the GUI's inline boundary, the only threads a
-# blocking call is refused on. The server refuses a number that is not
+# the motion monitor's, an executor's worker or the GUI's inline boundary,
+# the only threads a blocking call is refused on. The server refuses a number that is not
 # finite in a body or a query (``invalid_request``) before any member, so no
 # argument a route hands a member is one. And a REST call runs as
 # ``Caller.REST``, never ``Caller.GUI``, the one caller a move is refused

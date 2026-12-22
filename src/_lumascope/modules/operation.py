@@ -27,9 +27,11 @@ and ``asyncio.wrap_future`` behave as a Future's do. What it adds:
   ``result()``, ``exception()`` and ``done()`` answer at once, while every
   other observer sees it done only once the delivery has returned.
 - A ``result()`` or ``exception()`` on the UI thread for an operation not
-  yet done is refused (``BlockingCallRefusedError``, ``'wait_on_ui_thread'``).
-  A waiting form, which starts an operation and then waits on it, is refused
-  the same way before it starts (``refuse_waiting_on_ui_thread``).
+  yet done is refused (``BlockingCallRefusedError``, ``'wait_on_ui_thread'``),
+  and on the motion monitor's thread, which ends every move and calls the
+  position and turret listeners, ``'wait_on_motion_monitor'``. A waiting
+  form, which starts an operation and then waits on it, is refused the same
+  way before it starts (``refuse_waiting_on_this_thread``).
 """
 
 import concurrent.futures
@@ -125,8 +127,21 @@ def join_callback_thread() -> None:
     _callbacks.join(_JOIN_S)
 
 
-def refuse_waiting_on_ui_thread(member: str) -> None:
-    """Refuse a wait on the UI thread, before anything is started.
+# Set on the motion monitor's thread, by that thread as it starts.
+_motion_monitor = threading.local()
+
+
+def this_thread_is_the_motion_monitor() -> None:
+    """Mark the calling thread as the one that ends every move, so no wait is made on it."""
+    _motion_monitor.here = True
+
+
+def refuse_waiting_on_this_thread(member: str) -> None:
+    """Refuse a wait on a thread that must not wait, before anything is started.
+
+    Those are the UI thread, which draws the window, and the motion
+    monitor's, which calls the position and turret listeners and is the only
+    one that ends a move: a wait for a move made there waits for itself.
 
     A waiting form calls it first: refused only at its wait, the caller
     would be told "refused" while the operation it had already started
@@ -134,10 +149,12 @@ def refuse_waiting_on_ui_thread(member: str) -> None:
 
     Raises:
         BlockingCallRefusedError: ``'wait_on_ui_thread'``, this is the UI
-            thread.
+            thread; ``'wait_on_motion_monitor'``, the motion monitor's.
     """
     if threading.current_thread() is ui_queue.ui_thread():
         raise BlockingCallRefusedError('wait_on_ui_thread', member)
+    if getattr(_motion_monitor, 'here', False):
+        raise BlockingCallRefusedError('wait_on_motion_monitor', member)
 
 
 @api_fields('files')
@@ -361,6 +378,9 @@ class Operation[T](concurrent.futures.Future[T]):
                 ``timeout`` is not a wait from 0 to 30 days.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, this is the UI
                 thread and the operation is not done.
+                ``'wait_on_motion_monitor'``, this is the motion monitor's
+                thread, in a position or turret listener, and the operation is
+                not done.
             OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout`` ran out with the operation still going; it goes on.
         """
@@ -370,7 +390,7 @@ class Operation[T](concurrent.futures.Future[T]):
             if exception is not None:
                 raise exception
             return result
-        self._refuse_on_ui_thread('Operation.result')
+        self._refuse_a_wait_here('Operation.result')
         self._wait(timeout)
         return super().result()
 
@@ -389,13 +409,16 @@ class Operation[T](concurrent.futures.Future[T]):
                 ``timeout`` is not a wait from 0 to 30 days.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, this is the UI
                 thread and the operation is not done.
+                ``'wait_on_motion_monitor'``, this is the motion monitor's
+                thread, in a position or turret listener, and the operation is
+                not done.
             OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout`` ran out with the operation still going; it goes on.
         """
         own = self._delivering_here()
         if own is not None:
             return own[1]
-        self._refuse_on_ui_thread('Operation.exception')
+        self._refuse_a_wait_here('Operation.exception')
         self._wait(timeout)
         return super().exception()
 
@@ -414,9 +437,9 @@ class Operation[T](concurrent.futures.Future[T]):
         if not concurrent.futures.wait((self,), timeout).done:
             raise OperationWaitExpiredError(self, timeout)
 
-    def _refuse_on_ui_thread(self, member: str) -> None:
+    def _refuse_a_wait_here(self, member: str) -> None:
         if not super().done():
-            refuse_waiting_on_ui_thread(member)
+            refuse_waiting_on_this_thread(member)
 
 
 @contextlib.contextmanager

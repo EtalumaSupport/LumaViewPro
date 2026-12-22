@@ -7100,7 +7100,11 @@ class BlockingCallRefusedError(Refusal, RuntimeError):
             whose own work it may queue behind. ``'wait_on_ui_thread'`` --
             a wait on the UI thread for an operation not yet done, which
             would hold the window until the operation ends; a done-callback
-            is the UI thread's form. ``'blocking_inline'`` -- made inside
+            is the UI thread's form. ``'wait_on_motion_monitor'`` -- a wait
+            in a position or turret listener on the motion monitor's
+            thread, which is the thread that ends every move, so it would
+            hold them all; a done-callback, or a thread of the program's
+            own, is where the wait goes. ``'blocking_inline'`` -- made inside
             the GUI's inline boundary, whose thread draws the window; that
             call is sent to its lane instead. ``'swap_in_delivery'`` --
             a UI dispatcher swap from a callback that dispatcher is
@@ -7112,6 +7116,7 @@ class BlockingCallRefusedError(Refusal, RuntimeError):
     causes: ClassVar[dict[str, RefusalCause]] = {
         'blocking_on_worker': RefusalCause.REQUEST,
         'wait_on_ui_thread': RefusalCause.REQUEST,
+        'wait_on_motion_monitor': RefusalCause.REQUEST,
         'blocking_inline': RefusalCause.REQUEST,
         'swap_in_delivery': RefusalCause.REQUEST,
     }
@@ -7127,6 +7132,12 @@ class BlockingCallRefusedError(Refusal, RuntimeError):
             words = (
                 'a wait on the UI thread for an operation that has not ended, which would '
                 'hold the window until it does; add a done-callback instead'
+            )
+        elif reason == 'wait_on_motion_monitor':
+            words = (
+                "a wait on the motion monitor's thread, which calls the position and turret "
+                'listeners and ends every move, so no move could end while it waited; chain '
+                "it from an operation's done-callback, or hand it to a thread of your own"
             )
         elif reason == 'swap_in_delivery':
             words = (

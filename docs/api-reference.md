@@ -1420,7 +1420,7 @@ bring-up would hold, this is refused.
 
 **Raises**
 
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_window_bring_up`. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_window_bring_up`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `ArgumentRefusedError`: `'not_an_installation'`, an `installation_path` that holds no `data/settings.json` template. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `auto_gain`). `'needs_simulated_scope'`, `simulated_scope` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. The rest are of `simulated_scope` alone: `'needs_simulated_camera'`, the record's `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `refused_camera_writes` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_camera_writes` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board runs no simulated motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say) or a model with no EL-0940 motor board; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by (`IniFiles` on the field firmware alone), one marking no axis present, or on the 5.0 firmware one no unit file can be made from; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout); `'needs_simulated_firmware'`, the record's `motor_fan` for a scope whose motor board is not the simulated 5.0 motor firmware (`argument` `sim_motor_fan`).
 - `SettingRefusedError`: `'wrong_kind'` or `'out_of_range'`, a value in `settings` the writer refuses: a dict handed to a session is a write of every key at once, held to the same ranges.
 - `ScopeInUseError`: `'scope_in_use'`, a session with `simulate=False` asked for while another LumaViewPro, REST server or script drives the microscope, or while another real scope in this process is open. Nothing was opened.
@@ -1431,7 +1431,7 @@ bring-up would hold, this is refused.
 **Outcomes**
 
 - [`ScopeInUseError`](#ScopeInUseError): [`scope_in_use`](#reason-scope_in_use)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_an_installation`](#reason-not_an_installation), [`wrong_kind`](#reason-wrong_kind), [`gain_range_inverted`](#reason-gain_range_inverted), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`needs_simulated_camera`](#reason-needs_simulated_camera), [`not_injectable_on_board`](#reason-not_injectable_on_board), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_offered`](#reason-not_offered), [`needs_simulated_firmware`](#reason-needs_simulated_firmware), [`missing_key`](#reason-missing_key)
 - [`SettingRefusedError`](#SettingRefusedError): [`wrong_kind`](#reason-wrong_kind), [`out_of_range`](#reason-out_of_range)
 - [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`model_unknown`](#reason-model_unknown)
@@ -1834,7 +1834,7 @@ refuses. A refusal names `go_to_step`.
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
 - `MoveSupersededError`: `'superseded'`, another move or a home took an axis first. The channel and the preview are the step's.
 - `MotorStopFailedError`: `'motor_stop_failed'`, a move already started could not be stopped, as `start_go_to_step`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; call either form from a worker. Or `'blocking_on_worker'`, called on a lane's worker. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; call either form from a worker. Or `'blocking_on_worker'`, called on a lane's worker. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 
 **Outcomes**
 
@@ -1848,7 +1848,7 @@ refuses. A refusal names `go_to_step`.
 - [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`gain_range_inverted`](#reason-gain_range_inverted)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_inline`](#reason-blocking_inline)
 - [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved)
 - [`CameraSettingFailedError`](#CameraSettingFailedError): [`camera_read_failed`](#reason-camera_read_failed), [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer)
 - [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
@@ -1942,7 +1942,7 @@ an edit of the list made while this waits changes nothing it does.
 - `MoveSupersededError`: `'superseded'`, another move or a home took the turret first.
 - `CameraSettingFailedError`: `'camera_read_failed'`, the camera's gain and exposure range could not be read after its last readout change, naming the step's gain and exposure, and nothing changes; or the camera did not take a setting of the step's channel, `'camera_rejected'`, it refused one or its driver raised from the write (chained), or `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; the moves started are stopped, the channel and the preview the step's.
 - `MotorStopFailedError`: `'motor_stop_failed'`, a move already started could not be stopped: the board did not take the STOP, or the move did not settle after it.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; `'blocking_on_worker'`, called on a lane's worker. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; `'blocking_on_worker'`, called on a lane's worker. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 
 Any other raise once the moves have started (the preview's LED
 command among them) stops them first, by one STOP that withholds no
@@ -2407,13 +2407,13 @@ Where the ZIP is, and the words that say where to send it.
 
 **Raises**
 
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_make_logs_zip`. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_make_logs_zip`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `PathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it; refused before anything is made.
 - `SupportReportNotSavedError`: `'support_report_not_saved'`, no ZIP was saved; chained from the failure, whose words it carries.
 
 **Outcomes**
 
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor)
 - [`PathRefusedError`](#PathRefusedError): [`not_a_folder`](#reason-not_a_folder)
 - [`SupportReportNotSavedError`](#SupportReportNotSavedError): [`support_report_not_saved`](#reason-support_report_not_saved)
 
@@ -2492,13 +2492,13 @@ Where the ZIP is, and the words that say where to send it.
 
 **Raises**
 
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_make_support_report`. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_make_support_report`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `PathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it; refused before anything is made.
 - `SupportReportNotSavedError`: `'support_report_not_saved'`, no ZIP was saved; chained from the failure, whose words it carries: a failure that is not the hardware's answer, such as the data folder's copy.
 
 **Outcomes**
 
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor)
 - [`PathRefusedError`](#PathRefusedError): [`not_a_folder`](#reason-not_a_folder)
 - [`SupportReportNotSavedError`](#SupportReportNotSavedError): [`support_report_not_saved`](#reason-support_report_not_saved)
 
@@ -3440,7 +3440,7 @@ objective already active is a no-op.
 
 **Raises**
 
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_select_objective`. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_select_objective`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `CatalogNameRefusedError`: `'objective_not_in_catalog'`, `objective_id` is not exactly a catalog key. The refusal lands before any write or move.
 - `ArgumentRefusedError`: On a turret scope, `'objective_in_several_slots'`, two or more slots hold `objective_id` (`offered`: the slots), or `'turret_objectives_unassigned'`, none does (`offered`: what the slots hold; assign it and ask again). Nothing is moved.
 - `HardwareCommandRefusedError`: A run, a diagnostic, a home or a recording holds the scope (`'scope_held'`), nothing written or moved; or the turret move's own refusal, `'not_connected'` or `'axis_absent'`, nothing moved.
@@ -3457,7 +3457,7 @@ objective already active is a no-op.
 - [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
 - [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`objective_not_in_catalog`](#reason-objective_not_in_catalog)
 - [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
@@ -4485,7 +4485,7 @@ operation would.
 
 **Raises**
 
-- `BlockingCallRefusedError`: `'blocking_on_worker'`, called from an executor's worker. The motion runs on the diagnostics worker and waits on the motion lane, so a worker waiting for it can be waiting on itself; `start_startup_motion` is the form a worker uses. Still a `RuntimeError`. `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_startup_motion` too. Nothing was started.
+- `BlockingCallRefusedError`: `'blocking_on_worker'`, called from an executor's worker. The motion runs on the diagnostics worker and waits on the motion lane, so a worker waiting for it can be waiting on itself; `start_startup_motion` is the form a worker uses. Still a `RuntimeError`. `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_startup_motion` too. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `HardwareCommandRefusedError`: `'home_in_flight'` or `'scope_held'`, as `start_startup_motion`; nothing was taken. `'scope_disconnected'`, the scope shut down before or during the startup motion.
 - `SessionClosingError`: `'session_closing'`, as `start_startup_motion`.
 
@@ -4493,7 +4493,7 @@ operation would.
 
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`scope_held`](#reason-scope_held), [`activity_ended`](#reason-activity_ended), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`blocking_on_worker`](#reason-blocking_on_worker), [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`blocking_on_worker`](#reason-blocking_on_worker), [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_inline`](#reason-blocking_inline)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -4975,7 +4975,7 @@ A `SavedStill` per file written, the unmarked file first.
 
 **Raises**
 
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; `'blocking_on_worker'`, called on a lane's worker, which the still's own lane work could be waiting behind. `start_save_still` is the form either uses. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; `'blocking_on_worker'`, called on a lane's worker, which the still's own lane work could be waiting behind. `start_save_still` is the form either uses. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `HardwareCommandRefusedError`: as `start_save_still`: `'capture_in_flight'`, `'files_writing_stalled'`, `'not_connected'`, `'camera_not_streaming'`, `'other_led_lit'`, `'scope_held'` or `'scope_disconnected'`.
 - `ObjectiveUnknownError`: as `start_save_still`: `'slot_unknown'`, `'slot_unassigned'`, `'slot_objective_not_in_catalog'` or `'objective_not_confirmed'`.
 - `PathRefusedError`: `'capture_location_unusable'` or `'no_room_to_write'`, as `start_save_still`.
@@ -4990,7 +4990,7 @@ A `SavedStill` per file written, the unmarked file first.
 - [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`slot_objective_not_in_catalog`](#reason-slot_objective_not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed)
 - [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`no_room_to_write`](#reason-no_room_to_write)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor)
 - [`CaptureFailedError`](#CaptureFailedError): [`no_frame`](#reason-no_frame), [`deadline_expired`](#reason-deadline_expired), [`no_fresh_frame`](#reason-no_fresh_frame), [`chunk_rejected`](#reason-chunk_rejected), [`record_read_failed`](#reason-record_read_failed)
 - [`ImageSaveError`](#ImageSaveError): [`image_save_failed`](#reason-image_save_failed)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
@@ -5252,7 +5252,7 @@ A `BuildsResult`: `built`, each build run and what it made, and `skipped`, each 
 
 **Raises**
 
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_build`. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_build`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
 - `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one the build cannot use (a `Video.frame_rate_fps` that is not a number of at least 1), before anything is queued; or the refusal of the build that stopped the call, its `operation` naming it: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'` or `'manifest_unreadable'` (a recording's details file that cannot be read); `'no_data'`, the one build chosen has nothing to do. Beside other builds, a build with nothing to do is skipped, never raised.
 - `PostProcessingFaultError`: the build that stopped the call did not produce everything; its `operation` names it: `'post_processing_failed'`, it produced nothing; `'post_processing_incomplete'`, it produced part, named in `produced_paths`.
@@ -5263,7 +5263,7 @@ A `BuildsResult`: `built`, each build run and what it made, and `skipped`, each 
 
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`invalid_setting`](#reason-invalid_setting), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`unsupported_source_format`](#reason-unsupported_source_format), [`output_outside_folder`](#reason-output_outside_folder), [`collision`](#reason-collision), [`excluded_inputs`](#reason-excluded_inputs), [`manifest_unreadable`](#reason-manifest_unreadable), [`no_data`](#reason-no_data)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor)
 - [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
 - [`PostProcessingFaultError`](#PostProcessingFaultError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
@@ -5428,7 +5428,7 @@ The results table, the method file, how many images were counted, each image lef
 
 **Raises**
 
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_count_cells`. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_count_cells`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not one of this release's channels, before the count is queued.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
 - `PostProcessingRefusedError`: `'method_invalid'`, a `method` sent as its fields holds what `CellCountMethod` refuses; `'protocol_data_unreadable'`, the run's record, its protocol or its post-processing record cannot be read, or the protocol is gone; `'names_exhausted'`, every numbered name for the results is taken; `'no_images'`, the folder holds no image file; or its images hold nothing to count (`'no_data'`).
@@ -5440,7 +5440,7 @@ The results table, the method file, how many images were counted, each image lef
 
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`method_invalid`](#reason-method_invalid), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
 - [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
 - [`PostProcessingFaultError`](#PostProcessingFaultError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
@@ -5607,7 +5607,7 @@ Each derived file, the folder they are in, and the outcome in words.
 
 **Raises**
 
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_enhance`. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_enhance`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `PathRefusedError`: `'path_not_found'`, nothing is at `target`.
 - `PostProcessingRefusedError`: `'image_unreadable'`, `target` is a file that is not an image Quick Enhance can read; `'no_images'`, a folder that holds no image file; `'no_data'`, a folder whose images are none it can read.
 - `PostProcessingFaultError`: a file could not be enhanced; a folder's images after it are still tried. The disk had no room for an image, its size and 500 MB more, as a run's write is judged: the enhance stopped there, and no image after it was tried. `'post_processing_failed'`, no image was written; `'post_processing_incomplete'`, some of a folder's were, named in `produced_paths`.
@@ -5617,7 +5617,7 @@ Each derived file, the folder they are in, and the outcome in words.
 
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`image_unreadable`](#reason-image_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor)
 - [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found)
 - [`PostProcessingFaultError`](#PostProcessingFaultError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -6050,7 +6050,7 @@ A run that ends any way returns its outcome, a stopped one included.
 - `BoardPortFailedError`: `'board_port_failed'`, as `start_autofocus`.
 - `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_autofocus`.
 - `BoardReportedError`: `'board_reported_error'`, as `start_autofocus`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_autofocus`. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_autofocus`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
 **Outcomes**
@@ -6062,7 +6062,7 @@ A run that ends any way returns its outcome, a stopped one included.
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range), [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
 - [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
 - [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
@@ -6108,7 +6108,7 @@ A run that ends any way returns its outcome, a stopped one included.
 - `BoardPortFailedError`: `'board_port_failed'`, as `start_autofocus_all_steps`.
 - `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_autofocus_all_steps`.
 - `BoardReportedError`: `'board_reported_error'`, as `start_autofocus_all_steps`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_autofocus_all_steps`. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_autofocus_all_steps`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
 **Outcomes**
@@ -6118,7 +6118,7 @@ A run that ends any way returns its outcome, a stopped one included.
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
 - [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
 - [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
@@ -6179,7 +6179,7 @@ The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed'
 - `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'slot_objective_not_in_catalog'` or `'objective_not_confirmed'`, as `start_composite`. Nothing was started.
 - `CompositeFailedError`: no composite was produced, so a caller can tell an aborted run from a failed merge: `'run_not_completed'`, the run ended before it completed, its ending in `run_ending`; or the merge produced no file, `'no_run_dir'`, the run has no folder to merge from, `'no_composite_config'`, it carries no composite thresholds, `'merge_wrote_no_file'`, the merge finished without writing a file, `'merge_raised'`, the merge raised, what it raised in `merge_failure`, or `'settling_raised'`, settling the run's outcome after it ended raised.
 - `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out before the run or its merge ended; its `operation` holds the run, still going.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_composite`. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_composite`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
 
 **Outcomes**
@@ -6190,7 +6190,7 @@ The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed'
 - [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
 - [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
 - [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
@@ -6242,7 +6242,7 @@ A run that ends any way returns its outcome, a stopped one included.
 - `BoardPortFailedError`: `'board_port_failed'`, as `start_protocol`.
 - `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_protocol`.
 - `BoardReportedError`: `'board_reported_error'`, as `start_protocol`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_protocol`. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_protocol`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
 **Outcomes**
@@ -6252,7 +6252,7 @@ A run that ends any way returns its outcome, a stopped one included.
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
 - [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
 - [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
@@ -6302,7 +6302,7 @@ A run that ends any way returns its outcome, a stopped one included.
 - `BoardPortFailedError`: `'board_port_failed'`, as `start_single_scan`.
 - `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_single_scan`.
 - `BoardReportedError`: `'board_reported_error'`, as `start_single_scan`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_single_scan`. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_single_scan`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
 **Outcomes**
@@ -6312,7 +6312,7 @@ A run that ends any way returns its outcome, a stopped one included.
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
 - [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
 - [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
@@ -6364,7 +6364,7 @@ A run that ends any way returns its outcome, a stopped one included.
 - `BoardPortFailedError`: `'board_port_failed'`, as `start_zstack`.
 - `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_zstack`.
 - `BoardReportedError`: `'board_reported_error'`, as `start_zstack`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_zstack`. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_zstack`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
 **Outcomes**
@@ -6376,7 +6376,7 @@ A run that ends any way returns its outcome, a stopped one included.
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range), [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
 - [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
 - [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
@@ -8994,6 +8994,16 @@ turret's changes go to `add_turret_listener`. It is called on the
 thread that made the change, not the caller's, so a listener
 **must** hand any UI work to its own UI thread.
 
+A listener returns quickly and never waits for the scope: on the
+motion monitor's thread, which ends every move, a waiting form
+(`move_z`, `home`, `save_still`, `Operation.result` and the
+rest) is refused `BlockingCallRefusedError`
+`'wait_on_motion_monitor'`, reported as the listener's raise. Any
+other call that takes its turn on a lane holds every move meanwhile,
+and may run out its wait. The next step is chained from an
+`Operation`'s done-callback, or handed to a thread of the
+caller's own.
+
 **Args**
 
 - `listener`: `callable(changed: PositionChanged)`
@@ -9018,7 +9028,8 @@ the slot a turret command reached is recorded, which is after the
 turret says idle. It fires
 from the thread that caused the change, so listeners **must**
 hand any UI work to their own UI thread. Never called on a
-scope with no turret.
+scope with no turret. A wait in one is refused, and the next step
+chained, as `add_position_listener` says.
 
 **Args**
 
@@ -9219,7 +9230,7 @@ runs as that activity's work and takes no claim of its own.
 
 **Raises**
 
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; nothing was started (`start_home` is the form for a button).
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; nothing was started (`start_home` is the form for a button). `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread.
 - `ArgumentRefusedError`: `'not_offered'`, `target` is not `'Z'`, `'T'` or `'ALL'`; nothing was asked of the scope.
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller, no axis, or no Z or turret to home; `'scope_held'`, a run, a diagnostic or a recording holds the scope; `'home_in_flight'`, a home asked earlier, by any caller, has not ended; `'lid_open_before_motion'`, the stage's lid is open, or `'stage_unpowered_before_motion'`, the stage has no power, and nothing moves. After a home that succeeded, the restore's move refused before it drove (`'lid_open_before_motion'`, `'monitor_ended'`). For `'T'`, the Z park before the turret's home refused before Z moved (`'monitor_ended'`, or an interlock reason), the turret as it was.
 - `HomingFaultError`: the home was driven and did not establish a reference: `'driver_failed'`, the driver raised; `'board_lost'`, the motor board is no longer connected; `'position_unread_after_move'`, a homed axis's position could not be read; `'lid_open'`, the lid was opened while the home moved. The axes it names are UNKNOWN.
@@ -9236,7 +9247,7 @@ runs as that activity's work and takes no claim of its own.
 - [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
 - [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered)
 - [`HomingFaultError`](#HomingFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`lid_open`](#reason-lid_open)
 - [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
@@ -9395,7 +9406,7 @@ Move X and Y to `at` on the selected plate, and return once they have arrived.
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
 - `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
 - `MotorStopFailedError`: as `start_move_to_plate`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_to_plate`. Nothing was driven.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_to_plate`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was driven.
 
 **Outcomes**
 
@@ -9408,7 +9419,7 @@ Move X and Y to `at` on the selected plate, and return once they have arrived.
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis), [`not_a_number`](#reason-not_a_number)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 - [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
@@ -9496,7 +9507,7 @@ The point on the plate the stage went to, in mm; an axis not given is None.
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
 - `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
 - `MotorStopFailedError`: as `start_move_to_plate`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_to_plate_nearest`. Nothing was driven.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_to_plate_nearest`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was driven.
 
 **Outcomes**
 
@@ -9508,7 +9519,7 @@ The point on the plate the stage went to, in mm; an axis not given is None.
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis), [`not_a_number`](#reason-not_a_number)
 - [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 - [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
@@ -9592,7 +9603,7 @@ Move X and Y to the center of `well` on the selected plate, and return once they
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
 - `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
 - `MotorStopFailedError`: as `start_move_to_plate`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_to_well`. Nothing was driven.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_to_well`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was driven.
 
 **Outcomes**
 
@@ -9605,7 +9616,7 @@ Move X and Y to the center of `well` on the selected plate, and return once they
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`well_unknown`](#reason-well_unknown)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 - [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
@@ -9686,7 +9697,7 @@ its own.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or the Z park, the turret move or the Z restore did not arrive and its axis is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`. The slot is unknown afterwards, whichever of the three it was.
 - `MoveStoppedError`: `'stopped'`, a stop ended one of the three; `'lid_open_mid_move'`, the lid was opened while it moved. The slot is unknown afterwards, and Z stays where the stop left it, parked or part way back: the focus height is lost, and the next change puts Z back where this one left it.
 - `MoveSupersededError`: `'superseded'`, another move or a home took the axis of one of the three first. The slot is unknown afterwards.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; nothing was started. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread.
 
 **Outcomes**
 
@@ -9697,7 +9708,7 @@ its own.
 - [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 
@@ -9781,7 +9792,7 @@ Move X and Y to a place, in um, each that is given, and return once they have ar
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
 - `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
 - `MotorStopFailedError`: as `start_move_xy`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_xy`. Nothing was driven.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_xy`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was driven.
 
 **Outcomes**
 
@@ -9793,7 +9804,7 @@ Move X and Y to a place, in um, each that is given, and return once they have ar
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 - [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
@@ -9882,7 +9893,7 @@ Move X and Y by a distance, in um, each that is given, and return once they have
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
 - `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
 - `MotorStopFailedError`: as `start_move_xy_by`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_xy_by`. Nothing was driven.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_xy_by`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was driven.
 
 **Outcomes**
 
@@ -9894,7 +9905,7 @@ Move X and Y by a distance, in um, each that is given, and return once they have
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 - [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
@@ -9987,7 +9998,7 @@ Move Z to a place, in um, and return once it has arrived.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
 - `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_z`. Nothing was driven.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_z`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was driven.
 
 **Outcomes**
 
@@ -9999,7 +10010,7 @@ Move Z to a place, in um, and return once it has arrived.
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 
@@ -10084,7 +10095,7 @@ Move Z by a distance, in um, and return once it has arrived.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved.
 - `MoveSupersededError`: `'superseded'`, another move or a home took an axis first.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_z_by`. Nothing was driven.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_z_by`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was driven.
 
 **Outcomes**
 
@@ -10096,7 +10107,7 @@ Move Z by a distance, in um, and return once it has arrived.
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 
@@ -10786,7 +10797,7 @@ monitor sets; no serial I/O from the calling thread.
 - `MoveSupersededError`: `'superseded'`, an axis it waited for ended UNKNOWN and its last move had been taken by another move or a home.
 - `MoveWaitExpiredError`: `'still_moving'`, a `TimeoutError`: an axis was still moving when `timeout_s` ran out; its state is left to its own move.
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days: a NaN deadline would end the wait at once, and one longer than the host can hold would raise out of it.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, which a wait of up to `timeout_s` would freeze.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, which a wait of up to `timeout_s` would freeze. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread.
 
 **Outcomes**
 
@@ -10794,7 +10805,7 @@ monitor sets; no serial I/O from the calling thread.
 - [`MoveSupersededError`](#MoveSupersededError): [`superseded`](#reason-superseded)
 - [`MoveWaitExpiredError`](#MoveWaitExpiredError): [`still_moving`](#reason-still_moving)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor)
 - [`MoveFaultError`](#MoveFaultError): [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 
 <a id="RuntimeState"></a>
@@ -13438,14 +13449,14 @@ What the operation raised, waiting up to `timeout` for it; None when it ended wi
 **Raises**
 
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout` is not a wait from 0 to 30 days.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, this is the UI thread and the operation is not done.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, this is the UI thread and the operation is not done. `'wait_on_motion_monitor'`, this is the motion monitor's thread, in a position or turret listener, and the operation is not done.
 - `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout` ran out with the operation still going; it goes on.
 
 **Outcomes**
 
 - [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor)
 
 <a id="Operation.progress"></a>
 ### `Operation.progress`
@@ -13482,14 +13493,14 @@ a stopped recording's `RecordingFinished` does.
 **Raises**
 
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout` is not a wait from 0 to 30 days.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, this is the UI thread and the operation is not done.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, this is the UI thread and the operation is not done. `'wait_on_motion_monitor'`, this is the motion monitor's thread, in a position or turret listener, and the operation is not done.
 - `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout` ran out with the operation still going; it goes on.
 
 **Outcomes**
 
 - [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor)
 
 <a id="Operation.stop"></a>
 ### `Operation.stop`
@@ -17442,10 +17453,10 @@ as it was documented.
 
 **Attributes**
 
-- `reason`: `'blocking_on_worker'` -- made on an executor's worker, whose own work it may queue behind. `'wait_on_ui_thread'` -- a wait on the UI thread for an operation not yet done, which would hold the window until the operation ends; a done-callback is the UI thread's form. `'blocking_inline'` -- made inside the GUI's inline boundary, whose thread draws the window; that call is sent to its lane instead. `'swap_in_delivery'` -- a UI dispatcher swap from a callback that dispatcher is delivering, which the swap would wait on.
+- `reason`: `'blocking_on_worker'` -- made on an executor's worker, whose own work it may queue behind. `'wait_on_ui_thread'` -- a wait on the UI thread for an operation not yet done, which would hold the window until the operation ends; a done-callback is the UI thread's form. `'wait_on_motion_monitor'` -- a wait in a position or turret listener on the motion monitor's thread, which is the thread that ends every move, so it would hold them all; a done-callback, or a thread of the program's own, is where the wait goes. `'blocking_inline'` -- made inside the GUI's inline boundary, whose thread draws the window; that call is sent to its lane instead. `'swap_in_delivery'` -- a UI dispatcher swap from a callback that dispatcher is delivering, which the swap would wait on.
 - `member`: The member that was called.
 
-Reasons `blocking_inline`, `blocking_on_worker`, `swap_in_delivery`, `wait_on_ui_thread`: cause request, REST 422.
+Reasons `blocking_inline`, `blocking_on_worker`, `swap_in_delivery`, `wait_on_motion_monitor`, `wait_on_ui_thread`: cause request, REST 422.
 
 <a id="BoardFirmwareStoppedError"></a>
 ### `lumascope.BoardFirmwareStoppedError`
@@ -19884,6 +19895,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-video_frames_dropped"></a>`video_frames_dropped` | fault | -- | reported, never an answer | Video Frames Dropped | -- | -- |
 | <a id="reason-video_not_finished"></a>`video_not_finished` | fault | -- | reported, never an answer | Video Not Finished | -- | -- |
 | <a id="reason-video_writer_died"></a>`video_writer_died` | fault | -- | reported, never an answer | Recording Failed | -- | -- |
+| <a id="reason-wait_on_motion_monitor"></a>`wait_on_motion_monitor` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
 | <a id="reason-wait_on_ui_thread"></a>`wait_on_ui_thread` | refusal | request | REST 422 | Blocking Call Refused | -- | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
 | <a id="reason-walk_file_refused"></a>`walk_file_refused` | refusal | request | reported, never an answer | Walk File Refused | -- | -- |
 | <a id="reason-well_unknown"></a>`well_unknown` | refusal | request | REST 422 | Not a Well | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |

@@ -35,7 +35,7 @@ from _lumascope.modules.lumascope_api.frame_record import CapturedStill, FrameRe
 from _lumascope.modules.lumascope_api.illumination import lit_other_than
 from _lumascope.modules.recording_frames import FrameFact, frame_fact
 from _lumascope.modules.api_surface import Admission, api, api_fields
-from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread
+from _lumascope.modules.operation import Operation, refuse_waiting_on_this_thread
 from _lumascope.modules.protocol_image_writer import WRITE_STALL_FATAL_S
 from _lumascope.modules.sequential_io_executor import IOTask, refuse_blocking_on_a_lane_worker
 from _lumascope.modules.run_events import FrameCaptured, RunEvents, deliver_here
@@ -380,11 +380,12 @@ class ManualCaptureController:
             A ``SavedStill`` per file written, the unmarked file first.
 
         Raises:
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
-                UI thread; ``'blocking_on_worker'``, called on a lane's
-                worker, which the still's own lane work could be waiting
-                behind. ``start_save_still`` is the form either uses. Nothing
-                was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread; ``'blocking_on_worker'``, called on a lane's worker,
+                which the still's own lane work could be waiting behind.
+                ``start_save_still`` is the form either uses.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was started.
             HardwareCommandRefusedError: as ``start_save_still``:
                 ``'capture_in_flight'``, ``'files_writing_stalled'``,
                 ``'not_connected'``,
@@ -404,7 +405,7 @@ class ManualCaptureController:
             FrameDepthError: ``'frame_depth_exceeded'``, as
                 ``start_save_still``.
         """
-        refuse_waiting_on_ui_thread('save_still')
+        refuse_waiting_on_this_thread('save_still')
         refuse_blocking_on_a_lane_worker('save_still')
         return self.start_save_still(
             bullseye=bullseye, crosshairs=crosshairs, events=events

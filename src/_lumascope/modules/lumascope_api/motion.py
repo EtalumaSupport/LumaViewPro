@@ -83,7 +83,11 @@ from _lumascope.modules.activity_claim import (
     guarded_write,
 )
 from _lumascope.modules.caller import Caller, current_caller
-from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread
+from _lumascope.modules.operation import (
+    Operation,
+    refuse_waiting_on_this_thread,
+    this_thread_is_the_motion_monitor,
+)
 from _lumascope.modules.sequential_io_executor import (
     IOTask,
     ask_now,
@@ -2602,6 +2606,16 @@ class MotionAPI:
         thread that made the change, not the caller's, so a listener
         **must** hand any UI work to its own UI thread.
 
+        A listener returns quickly and never waits for the scope: on the
+        motion monitor's thread, which ends every move, a waiting form
+        (``move_z``, ``home``, ``save_still``, ``Operation.result`` and the
+        rest) is refused ``BlockingCallRefusedError``
+        ``'wait_on_motion_monitor'``, reported as the listener's raise. Any
+        other call that takes its turn on a lane holds every move meanwhile,
+        and may run out its wait. The next step is chained from an
+        ``Operation``'s done-callback, or handed to a thread of the
+        caller's own.
+
         Args:
             listener: ``callable(changed: PositionChanged)``
 
@@ -2641,7 +2655,8 @@ class MotionAPI:
         turret says idle. It fires
         from the thread that caused the change, so listeners **must**
         hand any UI work to their own UI thread. Never called on a
-        scope with no turret.
+        scope with no turret. A wait in one is refused, and the next step
+        chained, as ``add_position_listener`` says.
 
         Args:
             listener: ``callable(changed: TurretChanged)``
@@ -3894,11 +3909,12 @@ class MotionAPI:
             MoveSupersededError: ``'superseded'``, another move or a home
                 took an axis first.
             MotorStopFailedError: as ``start_move_to_plate``.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_move_to_plate``.
-                Nothing was driven.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_move_to_plate``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was driven.
         """
-        refuse_waiting_on_ui_thread('move_to_plate')
+        refuse_waiting_on_this_thread('move_to_plate')
         self.start_move_to_plate(at).result()
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
@@ -3992,11 +4008,12 @@ class MotionAPI:
             MoveSupersededError: ``'superseded'``, another move or a home
                 took an axis first.
             MotorStopFailedError: as ``start_move_to_plate``.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_move_to_plate_nearest``.
-                Nothing was driven.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_move_to_plate_nearest``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was driven.
         """
-        refuse_waiting_on_ui_thread('move_to_plate_nearest')
+        refuse_waiting_on_this_thread('move_to_plate_nearest')
         return self.start_move_to_plate_nearest(at).result()
 
     def _nearest_plate_moves_on_lane(
@@ -4133,11 +4150,12 @@ class MotionAPI:
             MoveSupersededError: ``'superseded'``, another move or a home
                 took an axis first.
             MotorStopFailedError: as ``start_move_to_plate``.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_move_to_well``.
-                Nothing was driven.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_move_to_well``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was driven.
         """
-        refuse_waiting_on_ui_thread('move_to_well')
+        refuse_waiting_on_this_thread('move_to_well')
         self.start_move_to_well(well).result()
 
     def _start_plate_moves(
@@ -4293,11 +4311,12 @@ class MotionAPI:
             MoveSupersededError: ``'superseded'``, another move or a home
                 took an axis first.
             MotorStopFailedError: as ``start_move_xy``.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_move_xy``. Nothing was
-                driven.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_move_xy``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was driven.
         """
-        refuse_waiting_on_ui_thread('move_xy')
+        refuse_waiting_on_this_thread('move_xy')
         self._dispatch_motion(
             self._move_xy_impl,
             'move_xy',
@@ -4402,11 +4421,12 @@ class MotionAPI:
             MoveSupersededError: ``'superseded'``, another move or a home
                 took an axis first.
             MotorStopFailedError: as ``start_move_xy_by``.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_move_xy_by``. Nothing
-                was driven.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_move_xy_by``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was driven.
         """
-        refuse_waiting_on_ui_thread('move_xy_by')
+        refuse_waiting_on_this_thread('move_xy_by')
         self._dispatch_motion(
             self._move_xy_by_impl,
             'move_xy_by',
@@ -4543,11 +4563,12 @@ class MotionAPI:
                 ``'lid_open_mid_move'``, the lid was opened while it moved.
             MoveSupersededError: ``'superseded'``, another move or a home
                 took an axis first.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_move_z``. Nothing was
-                driven.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_move_z``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was driven.
         """
-        refuse_waiting_on_ui_thread('move_z')
+        refuse_waiting_on_this_thread('move_z')
         self._dispatch_motion(
             self._move_z_impl,
             'move_z',
@@ -4649,11 +4670,12 @@ class MotionAPI:
                 ``'lid_open_mid_move'``, the lid was opened while it moved.
             MoveSupersededError: ``'superseded'``, another move or a home
                 took an axis first.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_move_z_by``. Nothing
-                was driven.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_move_z_by``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was driven.
         """
-        refuse_waiting_on_ui_thread('move_z_by')
+        refuse_waiting_on_this_thread('move_z_by')
         self._dispatch_motion(
             self._move_z_by_impl,
             'move_z_by',
@@ -4932,9 +4954,10 @@ class MotionAPI:
                 says, read when the home is asked.
 
         Raises:
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
-                UI thread; nothing was started (``start_home`` is the form
-                for a button).
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread; nothing was started (``start_home`` is the form for a
+                button). ``'wait_on_motion_monitor'``, called in a position or
+                turret listener on the motion monitor's thread.
             ArgumentRefusedError: ``'not_offered'``, ``target`` is not
                 ``'Z'``, ``'T'`` or ``'ALL'``; nothing was asked of the scope.
             HardwareCommandRefusedError: ``'not_connected'`` or
@@ -4983,7 +5006,7 @@ class MotionAPI:
                 is None and no session has bound this scope, so there is no
                 setting to read; nothing was asked of the scope.
         """
-        refuse_waiting_on_ui_thread('home')
+        refuse_waiting_on_this_thread('home')
         impl = self._home_body(target)
         body, release_if_unrun, _stop, taking = self.claim_home(self._homing(impl, restore))
         try:
@@ -5213,10 +5236,12 @@ class MotionAPI:
             MoveSupersededError: ``'superseded'``, another move or a home
                 took the axis of one of the three first. The slot is unknown
                 afterwards.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
-                UI thread; nothing was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread; nothing was started. ``'wait_on_motion_monitor'``,
+                called in a position or turret listener on the motion monitor's
+                thread.
         """
-        refuse_waiting_on_ui_thread('move_turret')
+        refuse_waiting_on_this_thread('move_turret')
         return self._dispatch_motion(
             self._move_turret_impl,
             'move_turret',
@@ -5327,10 +5352,12 @@ class MotionAPI:
                 ``timeout_s`` is not a wait from 0 to 30 days: a NaN deadline
                 would end the wait at once, and one longer than the host can
                 hold would raise out of it.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
-                UI thread, which a wait of up to ``timeout_s`` would freeze.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, which a wait of up to ``timeout_s`` would freeze.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread.
         """
-        refuse_waiting_on_ui_thread('wait_until_finished_moving')
+        refuse_waiting_on_this_thread('wait_until_finished_moving')
         refuse_unless_wait_s(timeout_s, 'timeout_s')
         with self._axis_state_lock:
             moving = [
@@ -5868,6 +5895,7 @@ class MotionAPI:
         ended it, and every later drive is refused: an axis left MOVING
         with no monitor would hold every waiter, run and sweep forever.
         """
+        this_thread_is_the_motion_monitor()
         try:
             self._judge_moves()
         finally:

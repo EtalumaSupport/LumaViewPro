@@ -165,7 +165,7 @@ from _lumascope.modules.lumascope_api.frame_record import CapturedStill, SumProg
 from _lumascope.modules.lumascope_api.runtime_state import slots_holding
 from _lumascope.modules.manual_capture import ManualCaptureController
 from _lumascope.modules.notification_center import Notification, notifications
-from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread
+from _lumascope.modules.operation import Operation, refuse_waiting_on_this_thread
 from _lumascope.modules.manual_recording import ManualRecordingController, sweep_recording_scratch
 from _lumascope.modules.config_helpers import DisplayRates, log_environment_once
 from _lumascope.modules.coord_transformations import PlateLocation
@@ -2669,8 +2669,10 @@ class ScopeSession:
                 window: nothing drawn is judged.
 
         Raises:
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
-                UI thread, whose form is ``start_window_bring_up``. Nothing was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_window_bring_up``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was started.
             ArgumentRefusedError: ``'not_an_installation'``, an ``installation_path``
                 that holds no ``data/settings.json`` template.
                 ``'wrong_kind'``, a block of ``settings`` that is not the
@@ -2812,7 +2814,7 @@ class ScopeSession:
         try:
             # Inside, so the refusal is reported as every raise of this
             # call's is; nothing is started before it.
-            refuse_waiting_on_ui_thread('create')
+            refuse_waiting_on_this_thread('create')
             # The startup reading's window opens first, so it holds the whole
             # bring-up: from create's return to a non-homing host's settle is
             # too short to read another program's share in.
@@ -4909,11 +4911,12 @@ class ScopeSession:
             MoveSupersededError: ``'superseded'``, another move or a home
                 took an axis first.
             MotorStopFailedError: ``'motor_stop_failed'``, as ``start_go_to_bookmark``.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_go_to_bookmark``.
-                Nothing was driven.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_go_to_bookmark``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was driven.
         """
-        refuse_waiting_on_ui_thread('go_to_bookmark')
+        refuse_waiting_on_this_thread('go_to_bookmark')
         self.start_go_to_bookmark(axes).result()
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
@@ -4991,11 +4994,12 @@ class ScopeSession:
                 ``'lid_open_mid_move'``, the lid was opened while it moved.
             MoveSupersededError: ``'superseded'``, another move or a home
                 took Z first.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_go_to_channel_focus``.
-                Nothing was driven.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_go_to_channel_focus``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was driven.
         """
-        refuse_waiting_on_ui_thread('go_to_channel_focus')
+        refuse_waiting_on_this_thread('go_to_channel_focus')
         self.start_go_to_channel_focus(channel).result()
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
@@ -5415,10 +5419,11 @@ class ScopeSession:
                 The channel and the preview are the step's.
             MotorStopFailedError: ``'motor_stop_failed'``, a move already started could not be
                 stopped, as ``start_go_to_step``.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread; call either form from a worker. Or
-                ``'blocking_on_worker'``, called on a lane's worker. Nothing
-                was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread; call either form from a worker. Or
+                ``'blocking_on_worker'``, called on a lane's worker.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was started.
         """
         self._start_go_to_step(protocol, step_index, step_list_revision, 'go_to_step').result()
 
@@ -5545,9 +5550,10 @@ class ScopeSession:
             MotorStopFailedError: ``'motor_stop_failed'``, a move already started could not be
                 stopped: the board did not take the STOP, or the move did not
                 settle after it.
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread; ``'blocking_on_worker'``, called on a lane's
-                worker. Nothing was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread; ``'blocking_on_worker'``, called on a lane's worker.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was started.
 
         Any other raise once the moves have started (the preview's LED
         command among them) stops them first, by one STOP that withholds no
@@ -5562,7 +5568,7 @@ class ScopeSession:
         self, protocol: 'Protocol', step_index: int, step_list_revision: int, member: str
     ) -> Operation:
         """``start_go_to_step``, its refusals naming ``member``: the one body of both go-to-step members."""
-        refuse_waiting_on_ui_thread(member)
+        refuse_waiting_on_this_thread(member)
         # The lock below is held across waits on the motion and LED lanes, so
         # a lane's worker may not take it: it could wait on a holder that is
         # waiting on that worker.
@@ -7748,16 +7754,17 @@ class ScopeSession:
             Where the ZIP is, and the words that say where to send it.
 
         Raises:
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_make_support_report``.
-                Nothing was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_make_support_report``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was started.
             PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before anything is made.
             SupportReportNotSavedError: ``'support_report_not_saved'``, no ZIP was saved; chained from the
                 failure, whose words it carries: a failure that is not the
                 hardware's answer, such as the data folder's copy.
         """
-        refuse_waiting_on_ui_thread('make_support_report')
+        refuse_waiting_on_this_thread('make_support_report')
         from _lumascope.modules.tech_support_report import (
             SupportReportKind,
             SupportReportSaved,
@@ -7798,15 +7805,16 @@ class ScopeSession:
             Where the ZIP is, and the words that say where to send it.
 
         Raises:
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_make_logs_zip``.
-                Nothing was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_make_logs_zip``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was started.
             PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before anything is made.
             SupportReportNotSavedError: ``'support_report_not_saved'``, no ZIP was saved; chained from the
                 failure, whose words it carries.
         """
-        refuse_waiting_on_ui_thread('make_logs_zip')
+        refuse_waiting_on_this_thread('make_logs_zip')
         from _lumascope.modules.tech_support_report import (
             SupportReportKind,
             SupportReportSaved,
@@ -8511,9 +8519,10 @@ class ScopeSession:
             objective_id: The objective's catalog key.
 
         Raises:
-            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_select_objective``.
-                Nothing was started.
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the UI
+                thread, whose form is ``start_select_objective``.
+                ``'wait_on_motion_monitor'``, called in a position or turret
+                listener on the motion monitor's thread. Nothing was started.
             CatalogNameRefusedError: ``'objective_not_in_catalog'``,
                 ``objective_id`` is not exactly a catalog key. The refusal
                 lands before any write or move.
@@ -8544,7 +8553,7 @@ class ScopeSession:
                 took the axis of the Z park, the turret move or the Z
                 restore first; the slot is unknown afterwards.
         """
-        refuse_waiting_on_ui_thread('select_objective')
+        refuse_waiting_on_this_thread('select_objective')
         if not self._objective_changes(objective_id, 'select_objective'):
             return objective_id
         if self.scope.capabilities.has_turret:
@@ -9642,13 +9651,15 @@ class ScopeSession:
             skip_motion: If True, issue no startup motion at all.
 
         Raises:
-            BlockingCallRefusedError: ``'blocking_on_worker'``, called from
-                an executor's worker. The motion runs on the diagnostics
-                worker and waits on the motion lane, so a worker waiting for it
-                can be waiting on itself; ``start_startup_motion`` is the
-                form a worker uses. Still a ``RuntimeError``.
-                ``'wait_on_ui_thread'``, called on the UI thread, whose form
-                is ``start_startup_motion`` too. Nothing was started.
+            BlockingCallRefusedError: ``'blocking_on_worker'``, called from an
+                executor's worker. The motion runs on the diagnostics worker
+                and waits on the motion lane, so a worker waiting for it can be
+                waiting on itself; ``start_startup_motion`` is the form a
+                worker uses. Still a ``RuntimeError``. ``'wait_on_ui_thread'``,
+                called on the UI thread, whose form is ``start_startup_motion``
+                too. ``'wait_on_motion_monitor'``, called in a position or
+                turret listener on the motion monitor's thread. Nothing was
+                started.
             HardwareCommandRefusedError: ``'home_in_flight'`` or
                 ``'scope_held'``, as
                 ``start_startup_motion``; nothing was taken.
@@ -9658,7 +9669,7 @@ class ScopeSession:
                 ``start_startup_motion``.
         """
         refuse_blocking_on_a_worker('startup_motion')
-        refuse_waiting_on_ui_thread('startup_motion')
+        refuse_waiting_on_this_thread('startup_motion')
         self.start_startup_motion(skip_motion=skip_motion).result()
 
     def _startup_motion_steps(self) -> None:

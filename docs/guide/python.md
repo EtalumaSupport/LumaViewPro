@@ -360,10 +360,36 @@ scope.motion.remove_position_listener(on_position)
 **Threads.** A listener is called on the thread that made the change: the
 MOTION lane or the motion monitor for a move, the IO lane for an LED, the camera's
 thread for a frame. So a listener
-returns quickly, and does not call back into the API and wait: on a lane's
-thread a waiting member is refused `BlockingCallRefusedError`
-(`'blocking_on_worker'`), reported as the listener's raise. A listener that
-starts more work hands it to a thread of your own (an event, a queue). A listener's
+returns quickly, and does not call back into the API and wait. A waiting
+member called in one is refused `BlockingCallRefusedError`, reported as the
+listener's raise: `'blocking_on_worker'` on a lane's thread, and
+`'wait_on_motion_monitor'` on the motion monitor's, the thread that ends every
+move. A call that is no waiting form, such as `session.capture_still` or
+`scope.camera.set_gain_db`, is not refused on the monitor's thread, but takes its turn on a
+lane and holds every move meanwhile: if the lane's own work is waiting for a
+move, the call fails when its wait runs out, and so may that work. Nor can
+`concurrent.futures.wait` be refused, which is Python's own: called there on
+a move still under way, it never returns. Do not close the session or disconnect the scope from a
+listener. A listener that
+starts more work hands it to a thread of your own (an event, a queue). To do
+the next thing when a move ends, no listener is needed: chain it from the
+move's done-callback, which runs on a thread that may wait.
+
+```python
+import threading
+
+finished = threading.Event()
+
+def then(moved):
+    moved.result()                 # raises here if the move failed
+    scope.motion.move_z(4000.0)    # a waiting form is allowed here
+    finished.set()
+
+scope.motion.start_move_z(4500.0).add_done_callback(then)
+assert finished.wait(timeout=10)
+```
+
+A listener's
 raise is reported once and the other listeners are still called, so a listener
 need not guard itself. A host with a window tells the process how to reach its
 UI thread, and hands each listener's work to it
@@ -417,7 +443,8 @@ operation ([A run's files](runs.md#a-runs-files)). `result()` and `exception()` 
 `add_done_callback(fn)` runs `fn(operation)` on the callback thread once it is
 done, for a program that would rather be told than wait. On the UI thread of
 a host with a window, they are refused (`'wait_on_ui_thread'`) until the
-operation is done, as every waiting form is. A still's `stop()` does nothing, and a move's or a
+operation is done, as every waiting form is; so are they in a position or
+turret listener on the motion monitor's thread (`'wait_on_motion_monitor'`). A still's `stop()` does nothing, and a move's or a
 home's stop can be refused or fail as `stop_motion()` can.
 
 A member's name says how it returns: `start_x` starts the work and returns its
