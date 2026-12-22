@@ -1453,9 +1453,10 @@ class MotionAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'axis_absent'``, no motor controller (see
-                ``refuse_absent``); or an interlock reason, the stage's
-                interlock refused the home before anything moved. Nothing
-                was driven, and every axis keeps the state it had.
+                ``refuse_absent``) or none of its axes on this scope; or an
+                interlock reason, the stage's interlock refused the home
+                before anything moved. Nothing was driven, and every axis
+                keeps the state it had.
             HomingFaultError: ``'driver_failed'``, the driver raised a
                 hardware fault; ``'position_unread_after_move'``, a homed
                 axis's position could not be read; ``'board_lost'``, the
@@ -1472,6 +1473,11 @@ class MotionAPI:
         # the cable.
         self.refuse_absent('home')
         present_axes = self._scope.capabilities.axes
+        if not present_axes:
+            # A board that is up and has no axis: one that cannot use its
+            # unit file refuses the home, which would read as a failed one.
+            part = MissingPart(Part.MOTORS)
+            raise HardwareCommandRefusedError(part.reason, 'home', missing=part)
         _api_log.info('home START')
         # What a home the interlock refuses before anything moves gives back.
         states_before = self._axis_states(present_axes)
@@ -4932,8 +4938,8 @@ class MotionAPI:
             ArgumentRefusedError: ``'not_offered'``, ``target`` is not
                 ``'Z'``, ``'T'`` or ``'ALL'``; nothing was asked of the scope.
             HardwareCommandRefusedError: ``'not_connected'`` or
-                ``'axis_absent'``, no motor controller, or no Z or turret to
-                home; ``'scope_held'``,
+                ``'axis_absent'``, no motor controller, no axis, or no Z or
+                turret to home; ``'scope_held'``,
                 a run, a diagnostic or a recording holds the scope;
                 ``'home_in_flight'``, a home asked earlier, by any caller,
                 has not ended; ``'lid_open_before_motion'``, the stage's

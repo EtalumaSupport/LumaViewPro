@@ -4551,8 +4551,8 @@ skip is logged, and no outcome is told.
 
 A scope whose model has no motor board (the bring-up record's motor
 part not `expected`) has nothing to home, so it issues no startup motion either;
-nor does one whose motor board bring-up recorded as missing, which
-bring-up's own report has already named. A skip takes nothing; it
+nor does one whose motor board bring-up recorded as missing, or came
+up with no axis, which bring-up's own report has already named. A skip takes nothing; it
 is live work (`'startup'`) until it ends, so the close waits for it.
 
 Every session that runs its startup motion starts its metrics at the
@@ -9216,7 +9216,7 @@ runs as that activity's work and takes no claim of its own.
 
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; nothing was started (`start_home` is the form for a button).
 - `ArgumentRefusedError`: `'not_offered'`, `target` is not `'Z'`, `'T'` or `'ALL'`; nothing was asked of the scope.
-- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller, or no Z or turret to home; `'scope_held'`, a run, a diagnostic or a recording holds the scope; `'home_in_flight'`, a home asked earlier, by any caller, has not ended; `'lid_open_before_motion'`, the stage's lid is open, or `'stage_unpowered_before_motion'`, the stage has no power, and nothing moves. After a home that succeeded, the restore's move refused before it drove (`'lid_open_before_motion'`, `'monitor_ended'`). For `'T'`, the Z park before the turret's home refused before Z moved (`'monitor_ended'`, or an interlock reason), the turret as it was.
+- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller, no axis, or no Z or turret to home; `'scope_held'`, a run, a diagnostic or a recording holds the scope; `'home_in_flight'`, a home asked earlier, by any caller, has not ended; `'lid_open_before_motion'`, the stage's lid is open, or `'stage_unpowered_before_motion'`, the stage has no power, and nothing moves. After a home that succeeded, the restore's move refused before it drove (`'lid_open_before_motion'`, `'monitor_ended'`). For `'T'`, the Z park before the turret's home refused before Z moved (`'monitor_ended'`, or an interlock reason), the turret as it was.
 - `HomingFaultError`: the home was driven and did not establish a reference: `'driver_failed'`, the driver raised; `'board_lost'`, the motor board is no longer connected; `'position_unread_after_move'`, a homed axis's position could not be read; `'lid_open'`, the lid was opened while the home moved. The axes it names are UNKNOWN.
 - `HomingStoppedError`: a Stop ended the home. The axes it names are UNKNOWN; none, when the Stop landed before the home was driven.
 - `AxisStateUnknownError`: for `'T'`, an axis of the scope has no known position; nothing was driven. `'ALL'` recovers it.

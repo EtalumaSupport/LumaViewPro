@@ -9368,8 +9368,8 @@ class ScopeSession:
 
         A scope whose model has no motor board (the bring-up record's motor
         part not ``expected``) has nothing to home, so it issues no startup motion either;
-        nor does one whose motor board bring-up recorded as missing, which
-        bring-up's own report has already named. A skip takes nothing; it
+        nor does one whose motor board bring-up recorded as missing, or came
+        up with no axis, which bring-up's own report has already named. A skip takes nothing; it
         is live work (``'startup'``) until it ends, so the close waits for it.
 
         Every session that runs its startup motion starts its metrics at the
@@ -9432,6 +9432,10 @@ class ScopeSession:
         # connected" and show the same absence a second time.
         if any(status.board == Board.MOTOR for status in self.scope.bring_up_record.missing):
             return skipped('the motor board did not come up at bring-up')
+        # A motor board that is up with no axis, its unit file unusable, is
+        # reported by bring-up too.
+        if not self.scope.capabilities.axes:
+            return skipped('the motor board has no axis to home')
 
         @slow_task_budget(STARTUP_MOTION_SLOW_TASK_S)
         def startup_motion() -> None:

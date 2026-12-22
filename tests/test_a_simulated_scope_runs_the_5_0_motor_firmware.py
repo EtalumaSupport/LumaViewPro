@@ -17,7 +17,7 @@ import pytest
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
 from _lumascope.drivers.sim_wire.backend import MotorBoardSpec
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
-from _lumascope.modules.exceptions import ArgumentRefusedError
+from _lumascope.modules.exceptions import ArgumentRefusedError, HardwareCommandRefusedError
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
@@ -142,7 +142,8 @@ def test_a_unit_file_the_board_cannot_use_is_told_once_with_the_boards_words(
     tmp_path, monkeypatch, centre_posts
 ):
     """The scope comes up with no axis: the motor part is up, its reason the
-    unit file, told once though the fans are refused for the same file."""
+    unit file, told once though the fans are refused for the same file, and
+    with nothing to home no home is driven at startup or when asked."""
     whole = MotorBoardSpec.image
 
     # a stand-in by design: only the file's bytes; the refusal is the firmware's.
@@ -157,9 +158,11 @@ def test_a_unit_file_the_board_cannot_use_is_told_once_with_the_boards_words(
         (motor,) = [p for p in session.bring_up_record.parts if p.board == Board.MOTOR]
         assert (motor.up, motor.reason) == (True, 'unit_file_unusable')
         assert not session.scope.capabilities.axes
-        told = [
-            p for p in centre_posts if p.reason in ('unit_file_unusable', 'board_reported_error')
-        ]
+        session.startup_motion()
+        with pytest.raises(HardwareCommandRefusedError) as refused:
+            session.scope.motion.home()
+        assert refused.value.reason == 'axis_absent'
+        told = [p for p in centre_posts if p.category == 'Motion']
         assert [p.reason for p in told] == ['unit_file_unusable']
         assert 'motorconfig2.json does not parse' in told[0].detail
     finally:
