@@ -395,6 +395,32 @@ def test_a_caution_line_is_newest_on_top_and_replaced_by_a_newer_outcome_of_its_
         ScopeSession.set_ui_dispatcher(None)
 
 
+def test_every_notice_line_is_as_tall_as_its_words_need_however_many_are_up(window):
+    """A second and a third notice, and a close out of order: every line has the height its words
+    need at the strip's width, so none is up with its words cut away."""
+    app = QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+    strip = window.findChild(NoticeStrip)
+
+    def cut() -> dict[str, tuple[int, int]]:
+        """Each line shorter than its words need: its height and the height it needs."""
+        app.processEvents()
+        return {
+            line.heading(): (line.height(), line.heightForWidth(line.width()))
+            for line in strip.lines()
+            if line.height() < line.heightForWidth(line.width())
+        }
+
+    strip.add('First', 'A line of words. ' * 4)
+    assert cut() == {}
+    second = strip.add('Second', 'A line of words. ' * 40)
+    assert cut() == {}
+    strip.add('Third', 'A line of words. ' * 4)
+    assert cut() == {}
+    second.close()
+    assert [line.heading() for line in strip.lines()] == ['Third', 'First']
+    assert cut() == {}
+
+
 def test_a_notice_lines_heading_and_words_are_shown_as_written_never_as_markup(window):
     """A line's heading and words that look like markup are shown as written, as a box's are."""
     strip = window.findChild(NoticeStrip)

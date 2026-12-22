@@ -112,6 +112,9 @@ class NoticeStrip(QWidget):
         """Show a line for a notice, at the top, recorded as shown."""
         line = NoticeLine(heading, words, self)
         self._column.insertWidget(0, line)
+        # Shown before the strip is measured: a layout counts no widget that is
+        # still hidden, as a child added to a shown parent is.
+        line.show()
         line.finished.connect(lambda _result: self._fit())
         record_shown(heading, words)
         self._fit()
