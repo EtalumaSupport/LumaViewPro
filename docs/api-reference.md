@@ -496,7 +496,7 @@ Session things are its members; hardware is `scope`
 | [`plate_position`](#ScopeSession.plate_position) | The stage's position in plate coordinates, on the session's labware. |
 | [`plugin_api_level`](#ScopeSession.plugin_api_level) | The plugin API level, an integer that rises with each addition a plugin may rely on. |
 | [`plugin_health`](#ScopeSession.plugin_health) | The loaded plugins, the ones that did not load, and their runtime errors. |
-| [`plugin_run_in_flight`](#ScopeSession.plugin_run_in_flight) | Count a plugin's run as live work from entry to exit, entered and left on any threads. |
+| [`plugin_run_in_flight`](#ScopeSession.plugin_run_in_flight) | Deprecated, removed in 5.0.0: count a plugin's run as live work from entry to exit, entered and left on any threads. |
 | [`plugins`](#ScopeSession.plugins) | The plugin contract: the namespaces a plugin registers into, as `ctx.plugins`. |
 | [`point_steps_at_turret_slot`](#ScopeSession.point_steps_at_turret_slot) | Answer `objective_id`'s turret slot question: its steps now record `slot`. |
 | [`post_state_to_ui`](#ScopeSession.post_state_to_ui) | Show the newest state posted under `key` on the UI thread: only the newest runs. |
@@ -2729,7 +2729,12 @@ def plugin_run_in_flight(self) -> Iterator[None]
 Marks: in-process.  
 Raises nothing.
 
-Count a plugin's run as live work from entry to exit, entered and left on any threads.
+Deprecated, removed in 5.0.0: count a plugin's run as live work from entry to exit, entered and left on any threads.
+
+Use a panel's run instead (`PanelRegistry.start_run`), which is
+live work named for the plugin and the run, and which the close
+stops and waits for. Until its removal this works as it did in
+4.0, and each entry gives a `FutureWarning`.
 
 For a plugin whose run starts on one thread and ends on a worker it
 starts: entered at the press, before the worker, and left as the

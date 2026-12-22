@@ -617,6 +617,18 @@ def test_a_camera_removed_mid_sum_leaves_no_still_and_no_count(tmp_path):
         assert session.manual_capture.sum_progress is None
 
 
+def test_a_plugins_own_count_of_its_run_warns_its_caller_to_use_a_panel_run(sim_session):
+    """The deprecated member still counts, and warns at the plugin's own line, naming what replaces it."""
+    with (
+        pytest.warns(FutureWarning, match=r'5\.0\.0.*PanelRegistry\.start_run') as warned,
+        sim_session.plugin_run_in_flight(),
+    ):
+        assert _kinds(sim_session) == [live_work.WorkKind.PLUGIN_RUN]
+
+    assert [w.filename for w in warned] == [__file__]
+
+
+@pytest.mark.filterwarnings('ignore:ScopeSession.plugin_run_in_flight:FutureWarning')
 def test_a_plugin_run_is_work_counted_until_each_ends(sim_session):
     """Each plugin run under way is its own item, named as what is being done, with no count left."""
 
@@ -627,7 +639,7 @@ def test_a_plugin_run_is_work_counted_until_each_ends(sim_session):
             if item.kind == live_work.WorkKind.PLUGIN_RUN
         ]
 
-    one = ('Running an engineering plugin', None)
+    one = ('Running a plugin', None)
     with sim_session.plugin_run_in_flight():
         assert plugin_runs() == [one]
         with sim_session.plugin_run_in_flight():

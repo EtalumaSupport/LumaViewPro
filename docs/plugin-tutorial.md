@@ -570,10 +570,11 @@ close first; a session's `shutdown()` does it first for a host that did not. Exc
 caught and logged at WARNING; shutdown is not blocked by a plugin's
 teardown failure. It runs before the hardware is disconnected: a plugin
 driving the scope stops that work here and waits, bounded, for it to
-put the scope back. A run of your own that starts on one thread and ends
-on a worker you start is held inside `with ctx.plugin_run_in_flight():`,
-entered before the worker starts and left as it ends, so `live_work` names
-it and the close waits for it.
+put the scope back. Make a run of your own a panel's run ([A panel](#a-panel)):
+`live_work` names it, and the close stops it and waits for it, with nothing
+more from you. `ctx.plugin_run_in_flight()`, which counted a run on a worker
+you started, is deprecated: it works through 4.x with a `FutureWarning` and is
+removed in 5.0.0.
 
 Reverse order matters when plugin B was registered after plugin A
 and depends on resources A exposes -- B comes down first.
@@ -653,8 +654,8 @@ starts from the session, `ctx`, as every caller does.
   (`ctx.capture_still`), a saved still and a recording
   (`ctx.manual_capture`, `ctx.manual_recording`), protocols and their runs
   (`ctx.create_empty_protocol`, `ctx.load_protocol`, `ctx.protocol_runner`),
-  the scope's clock (`ctx.host_steady_ns()`), a run of the plugin's own
-  (`ctx.plugin_run_in_flight()`) and the level (`ctx.plugin_api_level`).
+  the scope's clock (`ctx.host_steady_ns()`) and the level
+  (`ctx.plugin_api_level`).
 - **The hardware**, `ctx.scope.<api>`: `motion` (a position to keep,
   `positions_to_keep`; the axes, `axis_positions`), `illumination`, `camera`,
   `imaging` (whether a frame would count, `changes_in_force`,

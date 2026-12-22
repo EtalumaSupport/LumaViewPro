@@ -34,6 +34,7 @@ import threading
 import time
 import types
 import typing
+import warnings
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING
 
@@ -246,7 +247,7 @@ _WORK_WORDS = {
     live_work.WorkKind.DIAGNOSTIC: 'Running a diagnostic',
     live_work.WorkKind.SUPPORT_REPORT: 'Writing a support report',
     live_work.WorkKind.LOGS_ZIP: 'Writing a logs zip',
-    live_work.WorkKind.PLUGIN_RUN: 'Running an engineering plugin',
+    live_work.WorkKind.PLUGIN_RUN: 'Running a plugin',
     live_work.WorkKind.STARTUP: 'Ending the startup',
 }
 
@@ -2086,7 +2087,12 @@ class ScopeSession:
     @api(in_process=True)
     @contextlib.contextmanager
     def plugin_run_in_flight(self) -> Iterator[None]:
-        """Count a plugin's run as live work from entry to exit, entered and left on any threads.
+        """Deprecated, removed in 5.0.0: count a plugin's run as live work from entry to exit, entered and left on any threads.
+
+        Use a panel's run instead (``PanelRegistry.start_run``), which is
+        live work named for the plugin and the run, and which the close
+        stops and waits for. Until its removal this works as it did in
+        4.0, and each entry gives a ``FutureWarning``.
 
         For a plugin whose run starts on one thread and ends on a worker it
         starts: entered at the press, before the worker, and left as the
@@ -2100,6 +2106,14 @@ class ScopeSession:
         Raises:
             Nothing.
         """
+        # Level 3 is the plugin's own ``with`` line: this generator, then
+        # contextlib's ``__enter__``, stand between.
+        warnings.warn(
+            'ScopeSession.plugin_run_in_flight is deprecated and is removed in 5.0.0: '
+            "use a panel's run (PanelRegistry.start_run), which is live work by itself.",
+            FutureWarning,
+            stacklevel=3,
+        )
         with self._count_in_flight(live_work.WorkKind.PLUGIN_RUN):
             yield
 
@@ -2215,7 +2229,7 @@ class ScopeSession:
         if self.autofocus_thread.is_running:
             still.append('an autofocus sweep')
         if self._counted_work_now()[live_work.WorkKind.PLUGIN_RUN]:
-            still.append('an engineering plugin run')
+            still.append('a plugin run')
         return still
 
     @api(in_process=True, event=Status)
