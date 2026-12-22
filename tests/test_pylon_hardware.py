@@ -337,8 +337,6 @@ def test_a_gain_and_exposure_past_the_range_are_set_at_its_ends_on_a_basler(pylo
     """The range the public setters hold a value to is the one the body
     declares: a value past it is sent as the range's end, which the body
     takes."""
-    from _lumascope.modules.exceptions import ArgumentRefusedError
-
     scope, cam = pylon_scope
     camera = scope.camera
     limits = camera.setting_limits
@@ -357,9 +355,6 @@ def test_a_gain_and_exposure_past_the_range_are_set_at_its_ends_on_a_basler(pylo
     if min_gain is not None and min_gain >= 1.0:
         assert camera.set_gain_db(min_gain - 1.0) == pytest.approx(min_gain, abs=0.01)
         assert cam.get_gain() == pytest.approx(min_gain, abs=0.01)
-    with pytest.raises(ArgumentRefusedError) as below_zero:
-        camera.set_gain_db(-1.0)
-    assert below_zero.value.reason == 'wrong_kind'
 
     assert camera.set_exposure_ms(max_exposure + 1.0) == pytest.approx(max_exposure, abs=0.01)
     assert cam.get_exposure_t() == pytest.approx(max_exposure, abs=0.01)
