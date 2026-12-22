@@ -91,9 +91,15 @@ _PACKAGES = str(pathlib.Path(_lumascope.__file__).resolve().parents[1])
 
 
 def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(('127.0.0.1', 0))
-        return probe.getsockname()[1]
+    """A port free now, never the shipped lock port: Linux hands that out too, and conftest fails a test that takes it."""
+    template = pathlib.Path(_PACKAGES).parent / 'data' / 'settings.json'
+    shipped = json.loads(template.read_text(encoding='utf-8'))['lvp_lock_port']
+    while True:
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = probe.getsockname()[1]
+        if port != shipped:
+            return port
 
 
 def _installation_on(port: int):
