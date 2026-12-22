@@ -101,7 +101,7 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # reads it at its own entry through session.plugin_api_level and refuses
 # below what it needs; a host older than the level has no such member,
 # which the plugin reads as 0.
-PLUGIN_API_LEVEL = 369
+PLUGIN_API_LEVEL = 370
 
 
 class UIMountPoint(enum.StrEnum):
@@ -894,6 +894,7 @@ class PanelRegistry(_BaseNamespace):
             run_label=live.button.label,
             progress_pct=live.progress_pct,
             status=live.status,
+            is_stopping=live.stop_asked,
             question=live.question,
             last_end=last_end,
             last_result=last_result,

@@ -314,7 +314,15 @@ class PanelQuestion:
 
 
 @api_fields(
-    'plugin', 'run', 'run_label', 'progress_pct', 'status', 'question', 'last_end', 'last_result'
+    'plugin',
+    'run',
+    'run_label',
+    'progress_pct',
+    'status',
+    'is_stopping',
+    'question',
+    'last_end',
+    'last_result',
 )
 @dataclass(frozen=True)
 class PanelRunState:
@@ -328,6 +336,8 @@ class PanelRunState:
         progress_pct: How far the live run has got, as it last said; None
             before it has said, or with no live run.
         status: The live run's last words of progress; '' for none.
+        is_stopping: Whether the live run's stop has been asked, by any
+            client, and it has not ended yet; False with no live run.
         question: The question the live run is waiting on; None for none.
         last_end: How the panel's last run ended; None before any has.
         last_result: What the last run answered, when it answered one (a
@@ -339,6 +349,7 @@ class PanelRunState:
     run_label: str | None = None
     progress_pct: float | None = None
     status: str = ''
+    is_stopping: bool = False
     question: PanelQuestion | None = None
     last_end: RunEnd | None = None
     last_result: RunResult | None = None
@@ -524,7 +535,9 @@ class LiveRun:
 
         Each run's ``on_stop`` callbacks are called once for a stop and once
         more when the close follows it, on this thread; a callback that
-        raises is the plugin's failure, and the rest are still called.
+        raises is the plugin's failure, and the rest are still called. The
+        listeners are told before them, so a slow callback never holds back
+        that the run is stopping.
         """
         with self._changed:
             if self.stop_asked and (self.closing or not closing):
@@ -534,9 +547,9 @@ class LiveRun:
             self.question = None
             callbacks = tuple(self._stop_callbacks)
             self._changed.notify_all()
+        self._tell(self.plugin)
         for callback in callbacks:
             self._call_on_stop(callback, closing)
-        self._tell(self.plugin)
 
     def _call_on_stop(self, callback: Callable[[bool], None], closing: bool) -> None:
         self._call(self.plugin, 'on_stop', lambda: callback(closing))

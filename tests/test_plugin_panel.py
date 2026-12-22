@@ -601,6 +601,30 @@ def test_on_stop_is_told_a_stop_then_the_close_and_a_late_callback_is_called_at_
     assert heard == [('early', False), ('early', True), ('late', True)]
 
 
+def test_a_run_reads_stopping_from_its_stop_before_its_callbacks_run_to_its_end(sim_session):
+    told_by_then = []
+    run = _Held()
+
+    def stops_slowly(inputs):
+        inputs.on_stop(lambda closing: told_by_then.append(told[-1].is_stopping))
+        return run(inputs)
+
+    panels = _load(sim_session, ('stopping', _one_run_panel(stops_slowly)))
+    told, _wait_for, heard = _states(panels)
+
+    started = panels.start_run('stopping', 'go', {})
+    assert run.started.wait(_WAIT_S)
+    assert panels.panel_state('stopping').is_stopping is False
+    panels.stop_run('stopping')
+    assert told_by_then == [True]
+    assert panels.panel_state('stopping').is_stopping is True
+
+    run.release.set()
+    assert isinstance(started.exception(timeout=_WAIT_S), PanelRunStoppedError)
+    panels.remove_panel_state_listener(heard)
+    assert panels.panel_state('stopping').is_stopping is False
+
+
 def test_a_raising_on_stop_is_the_plugins_failure_under_panels_and_the_stop_goes_on(
     sim_session, centre_posts
 ):

@@ -102,9 +102,11 @@ def _form(widget: QWidget) -> QFormLayout:
 
 
 def _said(state: PanelRunState) -> str:
-    """The strip's status line: the live run, its percent and its phase ("Camera tests 42%: dark frames"), else how the last run ended."""
+    """The strip's status line: the live run, its percent and its phase ("Camera tests 42%: dark frames"), or that it is stopping; else how the last run ended."""
     if state.run_label is None:
         return _ENDED.get(state.last_end, '')
+    if state.is_stopping:
+        return 'Stopping...'
     words = state.run_label
     if state.progress_pct is not None:
         words = f'{words} {round(state.progress_pct)}%'
@@ -364,7 +366,7 @@ class _PluginPanel(QWidget):
         locked = self._session.controls_lock.run_lockout
         for button in self._run_buttons:
             button.setEnabled(not (live or locked or self._pressed))
-        self._stop.setEnabled(live)
+        self._stop.setEnabled(live and not state.is_stopping)
         self._status.setText(_said(state))
         result = state.last_result
         self._result.setText(

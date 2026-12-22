@@ -73,6 +73,8 @@ class _Runs:
         self.phase = 'tick'
         self.summary = 'done'
         self.files: tuple[str, ...] = ()
+        # False: a run that goes on after its stop until it is let go.
+        self.ends_at_its_stop = True
         # Each tick waits to be let go, so the window draws every one.
         self.tick = threading.Semaphore(0)
 
@@ -80,7 +82,8 @@ class _Runs:
         from lumascope import RunResult
 
         self.seen.append(dict(inputs.values))
-        inputs.on_stop(lambda closing: self.release.set())
+        if self.ends_at_its_stop:
+            inputs.on_stop(lambda closing: self.release.set())
         self.started.set()
         if self.ask is not None:
             self.answers.append(inputs.ask(self.ask))
@@ -524,6 +527,33 @@ def test_stop_reaches_a_run_a_script_started(drawn):
 
     with pytest.raises(PanelRunStoppedError):
         started.result(_WAIT_S)
+
+
+@pytest.mark.parametrize('stopped_by', ['the panel', 'a script'])
+def test_a_stopped_run_reads_stopping_with_stop_grey_until_it_ends(drawn, stopped_by):
+    app, session, _window, panels = drawn
+    panel = _drawn_panel(panels)
+    _RUNS.ends_at_its_stop = False
+    _RUNS.ticks = 1
+    _button(panel, 'Go').click()
+    assert _RUNS.started.wait(_WAIT_S)
+    pump_until(app, lambda: panel._stop.isEnabled())
+
+    if stopped_by == 'the panel':
+        panel._stop.click()
+    else:
+        _by_another_client(lambda: session.plugins.panels.stop_run(_PLUGIN))
+    pump_until(app, lambda: _status(panel) == 'Stopping...')
+    assert not panel._stop.isEnabled()
+
+    # Progress said after the stop takes nothing back.
+    _RUNS.tick.release()
+    pump_until(app, lambda: session.plugins.panels.panel_state(_PLUGIN).status == 'tick 1')
+    drain_redraws(app)
+    assert _status(panel) == 'Stopping...' and not panel._stop.isEnabled()
+
+    _RUNS.release.set()
+    pump_until(app, lambda: _status(panel) == 'Stopped')
 
 
 def test_a_question_is_asked_on_the_main_window_titled_for_the_panel_and_answered_by_its_id(drawn):

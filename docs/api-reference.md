@@ -13831,6 +13831,7 @@ A plugin panel's runs, read at once: its live run, and how its last run ended.
 
 **Fields**
 
+- <a id="PanelRunState.is_stopping"></a>`is_stopping`: `bool = False` -- Whether the live run's stop has been asked, by any client, and it has not ended yet; False with no live run.
 - <a id="PanelRunState.last_end"></a>`last_end`: `RunEnd | None = None` -- How the panel's last run ended; None before any has.
 - <a id="PanelRunState.last_result"></a>`last_result`: `RunResult | None = None` -- What the last run answered, when it answered one (a run that returned after its stop included); None otherwise.
 - <a id="PanelRunState.plugin"></a>`plugin`: `str` -- The plugin whose panel this is the state of.
