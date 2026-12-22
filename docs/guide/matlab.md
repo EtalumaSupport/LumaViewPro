@@ -216,17 +216,36 @@ newest frame as a JPEG, saved nowhere and changing nothing, and
 figure until the figure is closed:
 
 ```matlab
-shown = imagesc(lvp.live_frame());
-colormap gray;
-axis image off;
+fig = figure('Name', 'Live view');
+shown = [];
 while true
     drawnow limitrate;
-    if ~isvalid(shown)
+    if ~isvalid(fig)
         break
     end
-    shown.CData = lvp.live_frame();
+    pixels = lvp.live_frame();
+    if isempty(pixels)
+        fig.Name = 'Live view: waiting for the camera';
+        continue
+    end
+    if isempty(shown)
+        set(groot, 'CurrentFigure', fig);
+        shown = imagesc(pixels);
+        colormap gray;
+        axis image off;
+    else
+        shown.CData = pixels;
+    end
+    fig.Name = 'Live view';
 end
 ```
+
+`lvp.live_frame` answers `[]` when the camera sent no frame in the 2 s the
+server waits for one (`503`, `'no_frame_yet'`): while the camera restarts
+after a change of frame size, say, or between the frames of an exposure
+longer than that. The loop keeps the last picture and asks again at once,
+since a pause can miss a slow camera's frames. Any other refusal, such as a
+camera that is not connected, ends the script with its problem printed.
 
 A JPEG is for the eye. A frame to measure, saved nowhere, is `lvp.still`.
 
