@@ -100,6 +100,9 @@ jobs:
       # pip-audit refuses a file naming a package twice, so the lines are
       # audited in rounds: a package's Nth line goes in round N.
       # Only the nightly's call passes a ref, so only it audits the dev lock.
+      # The one advisory skipped is Pillow 13.0.0's crash in ImageMath, which has
+      # no fixed version; nothing here or in an installed package calls ImageMath.
+      # The skip goes when a fixed Pillow ships.
       - name: Audit
         run: |
           files=requirements.txt
@@ -110,7 +113,7 @@ jobs:
               | awk -v out="$RUNNER_TEMP/$f" '{name = tolower($0); sub(/==.*/, "", name); print > (out "." (++seen[name]))}'
             for part in "$RUNNER_TEMP/$f".*; do
               echo "== $f, round ${part##*.}: $(wc -l < "$part") packages"
-              pip-audit --no-deps --disable-pip -r "$part" || rc=1
+              pip-audit --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r "$part" || rc=1
             done
           done
           exit $rc
