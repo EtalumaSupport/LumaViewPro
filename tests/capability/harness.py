@@ -392,7 +392,7 @@ def headless_session(live_folder, acquiring=('BF', LED0), **extra):
 
 
 @contextlib.contextmanager
-def hardware_session(objective=None, needs=()):
+def hardware_session(objective=None, needs=(), before_startup_motion=None):
     """The scope connected to this machine, brought up the way any script does.
 
     `needs`, the `Board`s the probe measures, is checked against the scope's
@@ -412,6 +412,10 @@ def hardware_session(objective=None, needs=()):
     it as the `objective` figure, and confirms nothing. Unconfirmed, the
     objective is unknown, and a capture is refused for it
     (`ObjectiveUnknownError`, `'objective_not_confirmed'` or `'slot_unassigned'`).
+
+    `before_startup_motion` is called with the session once it is up and
+    before anything has moved: a probe on a stage with something mounted
+    homes Z there, ahead of the turret and the stage.
 
     Only under `--hardware`. The settings are the installation's own
     `current.json`, read from the root the app reads: a root without one is
@@ -450,6 +454,8 @@ def hardware_session(objective=None, needs=()):
         ScopeSession.load_user_settings(str(root)), installation_path=str(root)
     )
     try:
+        if before_startup_motion is not None:
+            before_startup_motion(session)
         session.startup_motion()
         scope = session.scope
         IDENTITY.update(
