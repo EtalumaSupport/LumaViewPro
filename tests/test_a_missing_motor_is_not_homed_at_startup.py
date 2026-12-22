@@ -14,6 +14,7 @@ from __future__ import annotations
 import pytest
 
 from _lumascope.drivers.registry import DriverFallback, _NoLiveDriverError
+from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
 from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
     MotorBoardUnavailableError,
@@ -21,6 +22,7 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.axes import HomeTarget
 from _lumascope.modules.notification_center import OutcomeKind
+from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 from tests.scope_fakes import stand_in_startup_motion
 from tests.test_bring_up_is_a_record import _bring_up
 
@@ -75,7 +77,8 @@ def test_a_missing_motor_is_reported_once_and_never_homed(
 
 
 def test_a_motor_that_came_up_is_homed(monkeypatch, tmp_path, centre_posts):
-    session = _bring_up(monkeypatch, tmp_path, microscope='LS850T')
+    motor = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
+    session = _bring_up(monkeypatch, tmp_path, motor=motor, microscope='LS850T')
     homed = []
     stand_in_startup_motion(monkeypatch, session, home=homed.append, turret=lambda slot: None)
     try:
