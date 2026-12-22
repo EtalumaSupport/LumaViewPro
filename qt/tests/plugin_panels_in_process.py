@@ -42,6 +42,8 @@ from PySide6.QtWidgets import (  # noqa: E402
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QStyle,
+    QStyleOptionComboBox,
     QTabWidget,
     QGroupBox,
     QToolBox,
@@ -50,7 +52,13 @@ from PySide6.QtWidgets import (  # noqa: E402
 )
 
 from qt.panels.rows import WrappedText  # noqa: E402
-from qt.tests.in_process import box_window, drain_redraws, pump_until, started_session  # noqa: E402
+from qt.tests.in_process import (  # noqa: E402
+    box_window,
+    drain_redraws,
+    pump_until,
+    started_session,
+    the_windows_style,
+)
 
 _PLUGIN = 'qt_panel_check'
 _WAIT_S = 30
@@ -117,6 +125,10 @@ _LONG_PATH = (
 _LONG_CHECK_LABEL = 'Subtract a dark frame from every frame of the run before it is saved'
 # Wider than the side panel beside its box: a field's label must wrap too.
 _LONG_FIELD_LABEL = 'Gap between the short and the long exposure (ms)'
+# A form whose labels leave the choice less than its words need: a label's
+# column is as wide as the longest word in any of them.
+_LONG_WORD_LABEL = 'Quick run (proves the test; not a measurement)'
+_LONG_CHOICES = ('unspecified', 'fluorescent_beads')
 
 _RUNS = _Runs()
 _MAIN_FACTS = _Facts()
@@ -151,7 +163,14 @@ def _panel():
                     RunButton('go', 'Go', _RUNS),
                 ),
             ),
-            Tab('Other', (Facts(_OTHER_FACTS), Check('other', 'Other'))),
+            Tab(
+                'Other',
+                (
+                    Facts(_OTHER_FACTS),
+                    Check('other', _LONG_WORD_LABEL),
+                    Choice('sample', 'Sample type', _LONG_CHOICES, 'unspecified'),
+                ),
+            ),
         ),
     )
 
@@ -300,6 +319,33 @@ def test_every_button_and_box_is_its_own_size_not_the_panels_width(drawn):
     for button in sized[:2]:
         middle = button.parentWidget().width() // 2
         assert abs(button.geometry().center().x() - middle) <= 2, button.text()
+
+
+def test_a_drop_down_shows_its_longest_choice_whole_whatever_its_forms_labels_take(started):
+    """In the window's own style, each drop-down's room for words is more than its longest choice takes."""
+    app, session = started
+    with the_windows_style(app), _drawn(app, session) as (window, panels):
+        assert _sections(window).choose('Check Panel')
+        app.processEvents()
+        short = {}
+        boxes = _drawn_panel(panels).findChildren(QComboBox)
+        assert len(boxes) == 2
+        for box in boxes:
+            option = QStyleOptionComboBox()
+            box.initStyleOption(option)
+            room = box.style().subControlRect(
+                QStyle.ComplexControl.CC_ComboBox,
+                option,
+                QStyle.SubControl.SC_ComboBoxEditField,
+                box,
+            )
+            words = max(
+                (box.itemText(i) for i in range(box.count())),
+                key=box.fontMetrics().horizontalAdvance,
+            )
+            if room.width() <= box.fontMetrics().horizontalAdvance(words):
+                short[words] = (room.width(), box.fontMetrics().horizontalAdvance(words))
+        assert short == {}
 
 
 def _scrolled_by(widget: QWidget) -> QScrollArea | None:

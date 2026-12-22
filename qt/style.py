@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QFormLayout,
     QLayout,
@@ -137,7 +138,10 @@ class KivyLayoutStyle(QProxyStyle):
                 return _POPUP_PADDING_PX
             # Asked for no widget, or for a window's own layout: padded.
             return KIVY_LAYOUT_PX if widget is None or widget.isWindow() else 0
-        if metric == QStyle.PixelMetric.PM_ScrollBarExtent:
+        # Fusion sizes a drop-down by its own scroll bar's width, though it
+        # draws none: answered the page's thin bar, a drop-down comes out too
+        # narrow for its longest choice and cuts its last letter.
+        if metric == QStyle.PixelMetric.PM_ScrollBarExtent and not isinstance(widget, QComboBox):
             return SCROLL_BAR_PX
         return super().pixelMetric(metric, option, widget)
 

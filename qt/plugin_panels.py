@@ -95,9 +95,14 @@ def _label(text: str) -> QLabel:
 
 
 def _form(widget: QWidget) -> QFormLayout:
-    """A form whose every field keeps its own size, never stretched across the panel."""
+    """A form whose every field keeps its own size, never stretched across the panel, never squeezed by its labels.
+
+    The labels' column is at least as wide as the longest word in any of them, so a field
+    with no room for its words beside its label goes on the line under it.
+    """
     form = QFormLayout(widget)
     form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+    form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
     return form
 
 
