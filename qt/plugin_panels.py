@@ -25,7 +25,8 @@ Drawn as the built-in sections are, so nothing marks it as a plugin's:
 each tab is a framed box under the section, its title on the frame, as
 Settings' sections are, every one open, so nothing is a header inside a
 header; a number or text field is a ``CommitBox``, a choice a drop-down as
-wide as its words, a check a bare box, every label wrapping, so nothing
+wide as its words, a check a bare box, every label wrapping and a plugin's
+own words ``rows.WrappedText``, which a path cannot widen, so nothing
 scrolls sideways; a fold is ``rows.fold``; the strip states a run's
 progress in words, as Protocol's footer does.
 
@@ -74,7 +75,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from qt import questions
 from qt.commit_box import CommitBox
 from qt.panels import Section
-from qt.panels.rows import fold, section_box
+from qt.panels.rows import WrappedText, fold, section_box
 from qt.style import kivy_padded
 
 if TYPE_CHECKING:
@@ -192,7 +193,7 @@ class _PluginPanel(QWidget):
         # Each tab's values, read from its widgets at a press; the run buttons; each facts label.
         self._values: dict[str, Callable[[], dict[str, object]]] = {}
         self._run_buttons: list[QPushButton] = []
-        self._facts: list[tuple[Facts, QLabel]] = []
+        self._facts: list[tuple[Facts, WrappedText]] = []
         # Set from a press until the run state's next change or the request's end.
         self._pressed = False
         self._question: tuple[int, QMessageBox] | None = None
@@ -272,9 +273,7 @@ class _PluginPanel(QWidget):
             readers[control.key] = check.isChecked
             form.addRow(_label(control.label), check)
         elif isinstance(control, Facts):
-            lines = QLabel()
-            lines.setTextFormat(Qt.TextFormat.PlainText)
-            lines.setWordWrap(True)
+            lines = WrappedText()
             self._facts.append((control, lines))
             form.addRow(lines)
         elif isinstance(control, RunButton):
@@ -290,17 +289,11 @@ class _PluginPanel(QWidget):
         strip = QWidget()
         column = kivy_padded(QVBoxLayout(strip))
         # The run, its percent and its phase in words, as Protocol's footer states its progress.
-        self._status = QLabel()
-        self._status.setTextFormat(Qt.TextFormat.PlainText)
-        self._status.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._status.setWordWrap(True)
+        self._status = WrappedText(alignment=Qt.AlignmentFlag.AlignHCenter)
         self._stop = QPushButton('Stop')
         self._stop.setFixedHeight(_ROW_PX)
         self._stop.clicked.connect(self._press_stop)
-        self._result = QLabel()
-        self._result.setTextFormat(Qt.TextFormat.PlainText)
-        self._result.setWordWrap(True)
-        self._result.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._result = WrappedText(selectable=True)
         column.addWidget(self._status)
         # As wide as its words and centred, as every button of the panel is.
         column.addWidget(self._stop, 0, Qt.AlignmentFlag.AlignHCenter)

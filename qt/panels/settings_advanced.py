@@ -39,6 +39,7 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
 from qt.panels import close_row
+from qt.panels.rows import WrappedText
 from qt.panels.settings_controls import (
     GENERAL_ROWS,
     PROTOCOL_ROWS,
@@ -160,9 +161,8 @@ class AdvancedSettingsDialog(QDialog):
         self._labeled(
             form, STIMULATION_ROW.text, STIMULATION_ROW.tip, self._rows.widget(STIMULATION_ROW)
         )
-        # Shown as written: its words come from outside the window and may hold < or &.
-        self._rest = QLabel()
-        self._rest.setTextFormat(Qt.TextFormat.PlainText)
+        # Its words come from outside the window: Windows' own for a port in use is a long line.
+        self._rest = WrappedText()
         self._rest.setToolTip('Set by rest_api in the settings file, with LumaViewPro closed')
         form.addRow(self._rest)
         return box

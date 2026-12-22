@@ -1,15 +1,21 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The panels' shared row shapes: a section heading, a framed section under it, a fold, a narrow centered row, and an advisory."""
+"""The panels' shared row shapes: a section heading, a framed section under it, a fold, a narrow centered row, an advisory, and text that wraps anywhere."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize
+import math
+
+from PySide6.QtCore import QSize, QSizeF, Qt
+from PySide6.QtGui import QPalette, QTextOption, QWheelEvent
 from PySide6.QtWidgets import (
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QStyle,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -106,3 +112,75 @@ def advisory(text: str) -> QLabel:
     label.setWordWrap(True)
     label.setStyleSheet(_ADVISORY_STYLE)
     return label
+
+
+class WrappedText(QTextEdit):
+    """Words from outside the window, shown as written, breaking inside a word too long for the line.
+
+    A label wraps only between words, so a file's path, which has no
+    spaces, makes its whole panel as wide as the path. Read and set as a
+    label is (``text``, ``setText``), as tall as its words, and drawn as a
+    label is; with ``selectable`` a person selects and copies from it, and
+    what is copied is the text itself, its breaks not in it.
+    """
+
+    def __init__(
+        self,
+        *,
+        selectable: bool = False,
+        alignment: Qt.AlignmentFlag = Qt.AlignmentFlag.AlignLeft,
+    ) -> None:
+        super().__init__()
+        self.setReadOnly(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        # Never a Tab stop: a person tabs through what they can change.
+        if selectable:
+            self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        else:
+            self.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+            self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self.viewport().setCursor(Qt.CursorShape.ArrowCursor)
+        self._draw_as_a_label()
+        option = QTextOption(alignment)
+        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        document = self.document()
+        document.setDocumentMargin(0)
+        document.setDefaultTextOption(option)
+        document.documentLayout().documentSizeChanged.connect(self._fit)
+        self._fit(document.size())
+
+    def _draw_as_a_label(self) -> None:
+        """The panel's background and a label's words: a text box is dark on light by the palette."""
+        palette = self.palette()
+        for group in (
+            QPalette.ColorGroup.Active,
+            QPalette.ColorGroup.Inactive,
+            QPalette.ColorGroup.Disabled,
+        ):
+            palette.setColor(
+                group,
+                QPalette.ColorRole.Text,
+                palette.color(group, QPalette.ColorRole.WindowText),
+            )
+            palette.setColor(group, QPalette.ColorRole.Base, Qt.GlobalColor.transparent)
+        self.setPalette(palette)
+
+    def _fit(self, size: QSizeF) -> None:
+        self.setFixedHeight(math.ceil(size.height()))
+
+    def text(self) -> str:
+        """The words shown, as they were set."""
+        return self.toPlainText()
+
+    def setText(self, text: str) -> None:
+        """Show ``text`` as written; the same words again change nothing, so a redraw keeps a person's selection."""
+        if text != self.toPlainText():
+            self.setPlainText(text)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        # The section's to scroll by: a text box takes Ctrl and the wheel as a zoom of its words.
+        event.ignore()

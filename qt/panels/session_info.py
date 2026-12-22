@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QFormLayout, QLabel
 from _lumascope.modules.scope_session import ScopeSession
 
 from qt.panels import Panel, PanelContext
+from qt.panels.rows import WrappedText
 
 
 def _ms(spread: tuple[float, float, float] | None) -> str:
@@ -36,19 +37,20 @@ class SessionInfoPanel(Panel):
         layout.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self._model = QLabel()
         self._channel = QLabel()
-        # No word wrap in these form rows: on the native macOS style a
-        # wrapped label in a form row is laid out one line tall and its
-        # further lines clipped. Several pieces of work are one line each.
-        self._lock = QLabel()
-        self._work = QLabel()
+        # The holder and the work can be wider than the panel. No label's word
+        # wrap in these form rows: on the native macOS style a wrapped label
+        # in a form row is laid out one line tall and its further lines
+        # clipped. Several pieces of work start a line each.
+        self._lock = WrappedText()
+        self._work = WrappedText()
         self._rates = QLabel()
         self._heard = QLabel()
         self._swap = QLabel()
         self._paint = QLabel()
         self._gl = QLabel()
-        # Shown as written: the model, the holder, the work and the GPU are
-        # words from outside the window and may hold < or &.
-        for words in (self._model, self._lock, self._work, self._gl):
+        # Shown as written: the model and the GPU are words from outside the
+        # window and may hold < or &.
+        for words in (self._model, self._gl):
             words.setTextFormat(Qt.TextFormat.PlainText)
         layout.addRow('Microscope', self._model)
         layout.addRow('Shown channel', self._channel)

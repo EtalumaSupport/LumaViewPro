@@ -27,6 +27,10 @@ def started():
         yield started
 
 
+# As markup it would lose its tag; as one line it is wider than any page.
+_LONG_WORDS = '<b>Running etaluma_engineering: Ronchi characterization</b> ' + 'x' * 200
+
+
 def test_every_label_that_shows_words_from_outside_the_window_shows_them_as_written(started):
     _app, session = started
     from qt.host import ClosingBox
@@ -50,9 +54,12 @@ def test_every_label_that_shows_words_from_outside_the_window_shows_them_as_writ
         'closing words': closing._words,
         'protocol advisory': protocol.advisory,
         'session microscope': info._model,
+        'session GPU': info._gl,
+    }
+    # These wrap anywhere too, so no words of theirs widen their page.
+    wrapped = {
         'session controls': info._lock,
         'session work': info._work,
-        'session GPU': info._gl,
         'REST server line': advanced._rest,
     }
     try:
@@ -62,6 +69,16 @@ def test_every_label_that_shows_words_from_outside_the_window_shows_them_as_writ
             if label.textFormat() != Qt.TextFormat.PlainText
         }
         assert unplain == {}
+        wrong = {}
+        for name, words in wrapped.items():
+            page = info if words.parentWidget() is info else advanced
+            words.setText('Free')
+            before = page.minimumSizeHint().width(), words.minimumSizeHint().width()
+            words.setText(_LONG_WORDS)
+            after = page.minimumSizeHint().width(), words.minimumSizeHint().width()
+            if after != before or words.text() != _LONG_WORDS:
+                wrong[name] = (before, after, words.text())
+        assert wrong == {}
     finally:
         info.close_panel()
         protocol.close_panel()

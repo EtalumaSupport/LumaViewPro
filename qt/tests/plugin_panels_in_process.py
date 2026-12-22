@@ -29,7 +29,8 @@ import types  # noqa: E402
 from unittest.mock import patch  # noqa: E402
 
 import pytest  # noqa: E402
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QCheckBox,
@@ -48,6 +49,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QWidget,
 )
 
+from qt.panels.rows import WrappedText  # noqa: E402
 from qt.tests.in_process import box_window, drain_redraws, pump_until, started_session  # noqa: E402
 
 _PLUGIN = 'qt_panel_check'
@@ -67,6 +69,10 @@ class _Runs:
         self.release = threading.Event()
         self.ask: str | None = None
         self.ticks = 0
+        # What each tick says, and what the run answers.
+        self.phase = 'tick'
+        self.summary = 'done'
+        self.files: tuple[str, ...] = ()
         # Each tick waits to be let go, so the window draws every one.
         self.tick = threading.Semaphore(0)
 
@@ -80,9 +86,9 @@ class _Runs:
             self.answers.append(inputs.ask(self.ask))
         for tick in range(1, self.ticks + 1):
             assert self.tick.acquire(timeout=_WAIT_S)
-            inputs.progress(100 * tick / self.ticks, f'tick {tick}')
+            inputs.progress(100 * tick / self.ticks, f'{self.phase} {tick}')
         self.release.wait(_WAIT_S)
-        return RunResult('done')
+        return RunResult(self.summary, files=self.files)
 
 
 class _Facts:
@@ -99,6 +105,11 @@ class _Facts:
         return [f'objective {session.scope.runtime_state.optics_status.objective}']
 
 
+# A real session folder on Windows, no space in it: wider than the side panel on one line.
+_LONG_PATH = (
+    r'C:\Users\scope\Documents\LumaViewPro_4.1.0\characterization_runs'
+    r'\2026-12-21_183455_LS850_dark_current_sweep'
+)
 # Wider than the side panel on one line: the check's words must wrap.
 _LONG_CHECK_LABEL = 'Subtract a dark frame from every frame of the run before it is saved'
 # Wider than the side panel beside its box: a field's label must wrap too.
@@ -317,7 +328,7 @@ def test_every_control_kind_is_drawn_from_its_description(drawn):
     assert [tab.title() for tab in tabs] == ['Main', 'Other']
     assert all(tab.isVisible() for tab in tabs)
     main, other = tabs
-    assert ['objective' in label.text() for label in other.findChildren(QLabel)].count(True) == 1
+    assert [f.text().startswith('objective ') for f in other.findChildren(WrappedText)] == [True]
     (choice,) = main.findChildren(QComboBox)
     assert [choice.itemText(i) for i in range(choice.count())] == ['fast', 'slow']
     assert choice.currentText() == 'slow'
@@ -326,7 +337,7 @@ def test_every_control_kind_is_drawn_from_its_description(drawn):
     labels = [label.text() for label in main.findChildren(QLabel)]
     assert _LONG_CHECK_LABEL in labels
     objective = session.scope.runtime_state.optics_status.objective
-    assert f'objective {objective}' in labels
+    assert [f.text() for f in main.findChildren(WrappedText)] == [f'objective {objective}']
     assert _button(main, 'Go').isEnabled()
 
 
@@ -364,6 +375,87 @@ def test_nothing_in_the_section_scrolls_sideways_at_the_side_panels_width(drawn)
     assert sideways == []
     # The section's own scroll the one in it: no tab scrolls inside the section.
     assert [s for s in scrolls if _drawn_panel(panels).isAncestorOf(s)] == []
+
+
+def _sideways(window) -> list[QScrollArea]:
+    return [
+        s
+        for s in _sections(window).findChildren(QScrollArea)
+        if s.isVisibleTo(window) and s.horizontalScrollBar().maximum() > 0
+    ]
+
+
+def test_a_path_a_run_says_or_answers_never_makes_the_section_scroll_sideways(drawn):
+    app, _session, window, panels = drawn
+    panel = _drawn_panel(panels)
+    _RUNS.ticks = 1
+    _RUNS.phase = f'complete -> {_LONG_PATH}'
+    _RUNS.summary = '1 passed, 0 failed'
+    _RUNS.files = (_LONG_PATH,)
+    room = panel.strip.width()
+
+    _button(panel, 'Go').click()
+    _RUNS.tick.release()
+    pump_until(app, lambda: _LONG_PATH in _status(panel))
+    app.processEvents()
+    assert _sideways(window) == [] and panel.strip.width() == room
+
+    _RUNS.release.set()
+    pump_until(app, lambda: _status(panel) == 'Done')
+    app.processEvents()
+    assert _sideways(window) == [] and panel.strip.width() == room
+    # Every line of it in view, and the path as the run gave it.
+    assert panel._result.height() >= panel._result.document().size().height()
+    assert panel._result.text() == f'1 passed, 0 failed\n{_LONG_PATH}'
+
+
+def test_a_persons_selection_in_the_result_outlives_a_redraw(drawn):
+    app, _session, _window, panels = drawn
+    panel = _drawn_panel(panels)
+    _RUNS.files = (_LONG_PATH,)
+    _RUNS.release.set()
+    _button(panel, 'Go').click()
+    pump_until(app, lambda: panel._result.text() == f'done\n{_LONG_PATH}')
+
+    panel._result.selectAll()
+    panel.redraw()
+    assert panel._result.createMimeDataFromSelection().text() == f'done\n{_LONG_PATH}'
+
+
+def test_a_facts_line_is_drawn_as_a_label_and_leaves_the_wheel_and_tab_to_the_panel(drawn):
+    app, _session, _window, panels = drawn
+    main = _main(_drawn_panel(panels))
+    (facts,) = main.findChildren(WrappedText)
+    label = main.findChildren(QLabel)[0]
+
+    # The palette's text box is black on light grey: its words are a label's, light on the panel's dark.
+    def ground_and_words(widget):
+        image = widget.grab().toImage()
+        greys = [
+            image.pixelColor(x, y).lightness()
+            for x in range(image.width())
+            for y in range(image.height())
+        ]
+        # The commonest is the background, the lightest the words.
+        return max(set(greys), key=greys.count), max(greys)
+
+    assert ground_and_words(facts) == ground_and_words(label)
+
+    size = facts.font().pointSizeF(), facts.font().pixelSize()
+    middle = QPointF(facts.rect().center())
+    turned = QWheelEvent(
+        middle,
+        facts.mapToGlobal(middle),
+        QPoint(),
+        QPoint(0, 120),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.ControlModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    app.sendEvent(facts.viewport(), turned)
+    assert (facts.font().pointSizeF(), facts.font().pixelSize()) == size
+    assert not facts.focusPolicy() & Qt.FocusPolicy.TabFocus
 
 
 def test_a_fold_starts_closed_and_its_header_opens_and_closes_it(drawn):
@@ -515,7 +607,7 @@ def test_a_facts_block_is_read_again_on_an_optics_change_while_shown(drawn):
         _by_another_client(lambda: session.select_objective(other))
         pump_until(
             app,
-            lambda: f'objective {other}' in [label.text() for label in main.findChildren(QLabel)],
+            lambda: [f.text() for f in main.findChildren(WrappedText)] == [f'objective {other}'],
         )
     finally:
         _by_another_client(lambda: session.select_objective(now))
