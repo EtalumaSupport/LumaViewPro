@@ -266,7 +266,6 @@ class SettingRows:
             made = box
         else:
             combo = QComboBox()
-            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
             # activated fires for a person's pick only, never for setCurrentIndex.
             combo.activated.connect(lambda index, r=row: self._picked(r, index))
             made = combo

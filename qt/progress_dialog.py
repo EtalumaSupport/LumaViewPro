@@ -31,7 +31,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QLabel,
     QProgressBar,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -40,6 +39,7 @@ from _lumascope.lvp_logger import logger
 from _lumascope.modules import gui_logger
 from qt import modality
 from qt.style import POPUP_SHARE_OF_THE_WINDOW
+from qt.widths import WordsButton
 
 
 class _OnlyItsWorkClosesIt(QObject):
@@ -130,11 +130,12 @@ class ProgressDialog(QDialog):
         self._bar.setRange(0, 100)
         self._bar.setValue(0)
         self._stop = stop
-        self._button = QPushButton('Close' if stop is None else 'Stop')
+        self._button = WordsButton('Close') if stop is None else WordsButton('Stop', 'Close')
         self._button.clicked.connect(lambda checked=False: self._pressed())
         layout = QVBoxLayout(self)
-        for widget in (self._words, self._bar, self._button):
-            layout.addWidget(widget)
+        layout.addWidget(self._words)
+        layout.addWidget(self._bar)
+        layout.addWidget(self._button, 0, Qt.AlignmentFlag.AlignHCenter)
         self._share = round(_main_window(parent).width() * POPUP_SHARE_OF_THE_WINDOW)
         self._fit()
         self.finished.connect(self._left)

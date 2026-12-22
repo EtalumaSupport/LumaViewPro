@@ -177,7 +177,7 @@ def test_on_a_scope_without_a_turret_every_stage_control_moves_the_stage_and_sho
         ('QLabel', 'Step size (um)', ''),
         ('QLabel', 'Range (um)', ''),
         ('QLabel', '# of Steps', ''),
-        ('QPushButton', 'Acquire', 'Acquire Z-stack'),
+        ('WordsButton', 'Acquire', 'Acquire Z-stack'),
     ]
     _common(report, errors)
 
@@ -204,7 +204,7 @@ def test_on_a_turret_scope_a_slot_press_turns_it_and_asks_for_its_objective():
         '# of Steps',
     ]
     # The turret's rows and Assign Objective, then Acquire Z Stack at the section's foot.
-    assert rest[-1] == ('QPushButton', 'Acquire', 'Acquire Z-stack')
+    assert rest[-1] == ('WordsButton', 'Acquire', 'Acquire Z-stack')
     assert [row[1:] for row in rest[-11:-5]] == [
         ('< 1 >', 'Select turret position 1'),
         ('< 2 >', 'Select turret position 2'),

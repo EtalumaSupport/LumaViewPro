@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 
 import typing
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence, QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -40,9 +40,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QPushButton,
-    QSizePolicy,
-    QStyle,
-    QStyleOptionFrame,
     QVBoxLayout,
     QWidget,
 )
@@ -64,8 +61,9 @@ from qt.panels.settings_controls import (
     show_row,
     slider_ends,
 )
-from qt.panels.rows import DEPTH_TRUNCATION_HINT, advisory, narrow, section_box
+from qt.panels.rows import DEPTH_TRUNCATION_HINT, advisory, centered, section_box, wrap_long_rows
 from qt.panels.settings_support import SupportActions
+from qt.widths import TextBox
 
 if TYPE_CHECKING:
     from lumascope import OpticsChanged, SettingsChanged
@@ -76,38 +74,14 @@ if TYPE_CHECKING:
 _FRAME_DIGITS = 6
 _DIGITS = rf'\d{{0,{_FRAME_DIGITS}}}'
 
-# The space QLineEdit keeps between its frame and its words on each side
-# (Qt's own, ``QLineEditPrivate::horizontalMargin``), which its size hint
-# counts and no public member states.
-_LINE_EDIT_TEXT_MARGIN = 2
 
-
-class _FrameBox(QLineEdit):
-    """A frame side's box, as wide as its most digits in its font now, and no wider."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setValidator(QRegularExpressionValidator(_DIGITS))
-        self.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-
-    def sizeHint(self) -> QSize:
-        # QLineEdit's own hint, counted the same way, for the digits in
-        # place of its 17 'x's.
-        option = QStyleOptionFrame()
-        self.initStyleOption(option)
-        margins = self.textMargins()
-        text = (
-            self.fontMetrics().horizontalAdvance('9' * _FRAME_DIGITS)
-            + 2 * _LINE_EDIT_TEXT_MARGIN
-            + margins.left()
-            + margins.right()
-        )
-        size = QSize(text, super().sizeHint().height())
-        return self.style().sizeFromContents(QStyle.ContentsType.CT_LineEdit, option, size, self)
-
-    def minimumSizeHint(self) -> QSize:
-        return self.sizeHint()
+def _frame_box() -> TextBox:
+    """A frame side's box, as wide as its most digits."""
+    box = TextBox()
+    box.setValidator(QRegularExpressionValidator(_DIGITS))
+    box.setAlignment(Qt.AlignmentFlag.AlignRight)
+    box.holds_number('9' * _FRAME_DIGITS)
+    return box
 
 
 _JPG_DEPTH_HINT = 'JPG saves 8-bit; the full-depth payload is kept only in TIFF.'
@@ -244,8 +218,8 @@ class MicroscopeSettingsPanel(Panel):
         frame = QWidget()
         frame_row = QHBoxLayout(frame)
         frame_row.setContentsMargins(0, 0, 0, 0)
-        self._frame_width = _FrameBox()
-        self._frame_height = _FrameBox()
+        self._frame_width = _frame_box()
+        self._frame_height = _frame_box()
         for edit, record, axis in (
             (self._frame_width, 'FRAME_WIDTH', 'width'),
             (self._frame_height, 'FRAME_HEIGHT', 'height'),
@@ -274,7 +248,6 @@ class MicroscopeSettingsPanel(Panel):
             self._fov,
         )
         self._binning = QComboBox()
-        self._binning.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self._binning.activated.connect(self._binning_picked)
         form.addRow(
             self._tip(
@@ -286,7 +259,6 @@ class MicroscopeSettingsPanel(Panel):
         self._binning_hint = advisory(DEPTH_TRUNCATION_HINT)
         form.addRow(self._binning_hint)
         self._image_mode = QComboBox()
-        self._image_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self._image_mode.activated.connect(self._image_mode_picked)
         form.addRow(
             self._tip(
@@ -302,9 +274,6 @@ class MicroscopeSettingsPanel(Panel):
     def _build_saving(self) -> QGroupBox:
         box = section_box('Saving')
         form = QFormLayout(box)
-        # A picker too wide beside its label (Sequenced image format) goes
-        # under it, so the rows fit the panel; the form's own wrap.
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         for row in (LIVE_IMAGE_FORMAT, SEQUENCED_IMAGE_FORMAT):
             form.addRow(self._tip(QLabel(row.text), row.tip), self._rows.widget(row))
         quality = QWidget()
@@ -331,6 +300,9 @@ class MicroscopeSettingsPanel(Panel):
             quality,
         )
         form.addRow(QLabel(VIDEO_RECORDING_FORMAT.text), self._rows.widget(VIDEO_RECORDING_FORMAT))
+        # A picker too wide beside its label (Sequenced image format) goes
+        # under it, so the rows fit the panel.
+        wrap_long_rows(form)
         return box
 
     def _build_display(self) -> QGroupBox:
@@ -388,10 +360,8 @@ class MicroscopeSettingsPanel(Panel):
         report.clicked.connect(self._support.generate_support_report)
         zip_logs = QPushButton('Zip Logs Only')
         zip_logs.clicked.connect(self._support.zip_logs_only)
-        # At Kivy's narrow share, centred, as the panel's other text buttons:
-        # a full-width button reads as a section header.
         for button in (self._advanced_button, report, zip_logs):
-            column.addWidget(narrow(button))
+            column.addWidget(centered(button))
         return actions
 
     # ---- events from the API ----

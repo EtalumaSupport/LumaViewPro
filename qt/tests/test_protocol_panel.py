@@ -96,14 +96,14 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         ]
         assert [tuple(row) for row in report['footer_controls']] == [
             (
-                'QPushButton',
+                'WordsButton',
                 'Autofocus All Steps',
                 'Perform autofocus on all Steps\nand save focus for each Step\nno images are saved ',
             ),
             ('QLabel', 'Execute Protocol', ''),
-            ('QPushButton', 'Run One Scan', 'Acquire one Interval of data'),
+            ('WordsButton', 'Run One Scan', 'Acquire one Interval of data'),
             (
-                'QPushButton',
+                'WordsButton',
                 'Run Full Protocol',
                 'Initiate complete Protocol for the full Duration',
             ),

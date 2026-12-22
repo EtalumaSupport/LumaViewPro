@@ -69,7 +69,7 @@ from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.motion_autofocus import FOCUS_KINDS, FocusButton
 from qt.panels.motion_zstack import ZStack
-from qt.panels.rows import heading, narrow
+from qt.panels.rows import centered, heading
 
 if TYPE_CHECKING:
     from lumascope import AxisPosition, PositionChanged, SettingsChanged, TurretChanged
@@ -86,9 +86,10 @@ _FOCUS_COLUMN_WIDTH = 40
 _Z_JOG_SIZE = QSize(30, 40)
 
 
-def _position_box() -> CommitBox:
-    """A box for a position: right-aligned, typing limited to a plain number, as Kivy's float filter."""
+def _position_box(longest: str) -> CommitBox:
+    """A box for a position no longer than ``longest``: right-aligned, typing limited to a plain number, as Kivy's float filter."""
     box = CommitBox()
+    box.holds_number(longest)
     validator = QDoubleValidator(box)
     validator.setNotation(QDoubleValidator.Notation.StandardNotation)
     validator.setLocale(QLocale.c())
@@ -208,13 +209,13 @@ class MotionPanel(Panel):
             layout.addWidget(slots)
             reset = QPushButton('Reset Turret Objective')
             reset.clicked.connect(lambda _checked=False: self._reset_turret_objective())
-            self._objective_rows += [slots, narrow(reset)]
+            self._objective_rows += [slots, centered(reset)]
             layout.addWidget(self._objective_rows[-1])
         # Every model: a person asks which objective is in the light path,
         # as Kivy's assign_objective_box.
         self._assign_button = QPushButton('Assign Objective')
         self._assign_button.clicked.connect(lambda _checked=False: self._assign_objective())
-        self._objective_rows.append(narrow(self._assign_button))
+        self._objective_rows.append(centered(self._assign_button))
         layout.addWidget(self._objective_rows[-1])
 
     def _build_xy(self) -> QWidget:
@@ -223,7 +224,7 @@ class MotionPanel(Panel):
         layout = QVBoxLayout(section)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(
-            narrow(
+            centered(
                 _button('Home Stage', 'Home every axis,\nthen center the stage', self._home_stage)
             )
         )
@@ -233,8 +234,9 @@ class MotionPanel(Panel):
         columns.setFixedHeight(_FOCUS_BLOCK_HEIGHT)
         row = QHBoxLayout(columns)
         row.setContentsMargins(0, 0, 0, 0)
-        self._x_box = _position_box()
-        self._y_box = _position_box()
+        # The plate's far edge, in mm.
+        self._x_box = _position_box('-127.76')
+        self._y_box = _position_box('-127.76')
         # Each axis's jogs in Kivy's order, its icon and tooltip. Y's arrows
         # are Qt's (a step up the screen is a step back in Y, as the plate
         # map is drawn), which Kivy's tooltips agree with and its icons do
@@ -267,20 +269,24 @@ class MotionPanel(Panel):
             label = QLabel(f'{axis}: (mm)')
             label.setToolTip(label_tip)
             column.addWidget(label, 0, Qt.AlignmentFlag.AlignHCenter)
-            column.addWidget(box)
+            column.addWidget(box, 0, Qt.AlignmentFlag.AlignHCenter)
             column.addWidget(
                 _button(
                     f'Set {axis}',
                     f'Save current {axis} position',
                     lambda a=axis: self._set_bookmark((a,)),
-                )
+                ),
+                0,
+                Qt.AlignmentFlag.AlignHCenter,
             )
             column.addWidget(
                 _button(
                     f'Go to {axis}',
                     f'Return to saved {axis} position',
                     lambda a=axis: self._go_to_bookmark((a,)),
-                )
+                ),
+                0,
+                Qt.AlignmentFlag.AlignHCenter,
             )
             pad = QHBoxLayout()
             pad.addStretch(1)
@@ -366,9 +372,9 @@ class MotionPanel(Panel):
         stored = QVBoxLayout()
         stored.setContentsMargins(5, 5, 5, 5)
         stored.addWidget(QLabel('Z-Position (um)'), 0, Qt.AlignmentFlag.AlignHCenter)
-        self._z_box = _position_box()
+        self._z_box = _position_box('-14000.00')
         self._z_box.committed.connect(self._z_typed)
-        stored.addWidget(narrow(self._z_box))
+        stored.addWidget(centered(self._z_box))
         buttons = QHBoxLayout()
         buttons.addWidget(_button('Home', 'Lower focus completely', self._home_z))
         buttons.addWidget(
@@ -383,7 +389,9 @@ class MotionPanel(Panel):
         )
         stored.addLayout(buttons)
         stored.addWidget(
-            _button('Go to Set Z', 'Go to stored Z-value', lambda: self._go_to_bookmark(('Z',)))
+            _button('Go to Set Z', 'Go to stored Z-value', lambda: self._go_to_bookmark(('Z',))),
+            0,
+            Qt.AlignmentFlag.AlignHCenter,
         )
         stored.addStretch(1)
         row.addLayout(stored, 1)

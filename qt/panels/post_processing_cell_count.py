@@ -52,7 +52,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
 from qt.commit_box import CommitBox
 from qt.fitted_image import FittedImage, qimage_of
-from qt.panels.rows import narrow
+from qt.panels.rows import centered
 from qt.range_slider import RangeSlider
 from qt.panels import Panel, PanelContext
 from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
@@ -147,13 +147,15 @@ def _label(words: str, tooltip: str, width: int) -> QLabel:
     return label
 
 
-def _row(*widgets: QWidget, stretch: int) -> QWidget:
-    """Kivy's horizontal row: ``widgets`` left to right, the one at ``stretch`` taking the rest."""
+def _row(*widgets: QWidget, stretch: int | None) -> QWidget:
+    """Kivy's horizontal row: ``widgets`` left to right, the one at ``stretch`` taking the rest, or none and the rest at the end."""
     row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
     for index, widget in enumerate(widgets):
         layout.addWidget(widget, 1 if index == stretch else 0)
+    if stretch is None:
+        layout.addStretch(1)
     return row
 
 
@@ -169,7 +171,7 @@ class CellCountPanel(Panel):
 
         column = QVBoxLayout()
         column.addWidget(
-            narrow(
+            centered(
                 button(
                     'Load Image',
                     'Select example image to configure analysis settings',
@@ -180,6 +182,7 @@ class CellCountPanel(Panel):
 
         # The scale the count measures at: the method's, else each image's own.
         self._scale = CommitBox()
+        self._scale.holds_number('99.9999')
         self._scale.setPlaceholderText('image')
         scale_tip = "Image pixels per micron.\nBlank uses each image's own scale"
         self._scale.setToolTip(scale_tip)
@@ -193,7 +196,7 @@ class CellCountPanel(Panel):
                     "Image pixels per micron of sample.\nBinned: the sensor's figure / binning",
                     70,
                 ),
-                stretch=1,
+                stretch=None,
             )
         )
 
@@ -248,7 +251,7 @@ class CellCountPanel(Panel):
         self._take_size_scale()
 
         column.addWidget(
-            narrow(
+            centered(
                 button(
                     'Apply Method to Preview',
                     'Re-analyze image with new settings',
@@ -257,7 +260,7 @@ class CellCountPanel(Panel):
             )
         )
         column.addWidget(
-            narrow(
+            centered(
                 button(
                     'Save Method As...',
                     'Store analysis settings in a Method file',
@@ -266,7 +269,7 @@ class CellCountPanel(Panel):
             )
         )
         column.addWidget(
-            narrow(button('Load Method', 'Retrieve a saved analysis Method', self._load_method))
+            centered(button('Load Method', 'Retrieve a saved analysis Method', self._load_method))
         )
         self._channel = QComboBox()
         self._channel.setToolTip('Count the images of every channel, or of one')
@@ -276,9 +279,9 @@ class CellCountPanel(Panel):
         self._channel.activated.connect(
             lambda index: gui_logger.select('CELL_COUNT_CHANNEL', self._channel.currentText())
         )
-        column.addWidget(narrow(self._channel))
+        column.addWidget(centered(self._channel))
         column.addWidget(
-            narrow(
+            centered(
                 button(
                     'Apply Method to Folder',
                     'Analyze all images in a folder according to the current Method',

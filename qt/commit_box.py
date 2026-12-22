@@ -32,10 +32,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFocusEvent, QKeyEvent
-from PySide6.QtWidgets import QLineEdit, QWidget
+from PySide6.QtWidgets import QWidget
+
+from qt.widths import TextBox
 
 
-class CommitBox(QLineEdit):
+class CommitBox(TextBox):
     """Kivy's ``CommitInput``: ``committed(text)`` on Enter, or on leaving it edited."""
 
     committed = Signal(str)

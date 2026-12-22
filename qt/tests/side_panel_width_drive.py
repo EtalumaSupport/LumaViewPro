@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Every page of both side panels fits the panel's width: nothing is cut at its right edge.
+"""Every page of both side panels, and each dialog: whether it fits its width, and whether each control on it is as wide as what it holds.
 
 Run from an installation's root (``qt.testing.make_installation``), with no
 PYTHONPATH:
@@ -11,7 +11,12 @@ the start has finished, opens each left section in turn and each channel's
 drawer on the right, and reads every scroll area shown: the width its
 content needs against the width its viewport gives it, the part of a
 vertical scroll bar the style stands beside the page rather than over it
-counted as there. Then it closes. It prints, on one line after the mark, what it read.
+counted as there. The window is at its least size, so the pages scroll, and
+every fold is open. On each page, and in the three dialogs the panels open,
+it reads every push button, text box and drop-down shown and records each
+that is not the width of what it holds, is a lone button off its row's
+centre, or is a drop-down that cuts its longest choice (``_misfits``). Then
+it closes. It prints, on one line after the mark, what it read.
 """
 
 from __future__ import annotations
@@ -26,7 +31,10 @@ from qt.testing import start_host_here
 
 REPORT_MARK = 'SIDE_PANEL_WIDTH_REPORT '
 
-_report: dict = {'pages': [], 'over': []}
+_report: dict = {'pages': [], 'over': [], 'controls': {}, 'misfits': []}
+
+# How far off its row's centre a lone button may be: the halves' rounding.
+_CENTRE_PX = 2
 
 
 @dataclasses.dataclass
@@ -63,9 +71,132 @@ def _measure(side_panel, page: str) -> None:
     _report['pages'].append([page, areas])
 
 
+def _layout_of(widget):
+    """The layout ``widget`` is an item of, however deep in its parent's."""
+    from PySide6.QtWidgets import QLayout
+
+    def within(layout: QLayout | None):
+        if layout is None:
+            return None
+        if layout.indexOf(widget) >= 0:
+            return layout
+        inner = (layout.itemAt(i).layout() for i in range(layout.count()))
+        return next((found for each in inner if each and (found := within(each))), None)
+
+    return within(widget.parentWidget().layout())
+
+
+def _off_centre(button) -> int:
+    """How far a button alone on its row is from the row's middle; 0 for one that shares its row."""
+    from PySide6.QtWidgets import QDialogButtonBox, QFormLayout, QHBoxLayout
+
+    box = button.parentWidget()
+    if isinstance(box, QDialogButtonBox):
+        if len([b for b in box.buttons() if b.isVisible()]) > 1:
+            return 0
+        room = box.contentsRect()
+    else:
+        layout = _layout_of(button)
+        if isinstance(layout, QHBoxLayout):
+            widgets = [layout.itemAt(i).widget() for i in range(layout.count())]
+            if [w for w in widgets if w is not None and w.isVisible()] != [button]:
+                return 0
+        elif isinstance(layout, QFormLayout):
+            _row, role = layout.getWidgetPosition(button)
+            if role != QFormLayout.ItemRole.SpanningRole:
+                return 0
+        room = layout.contentsRect()
+    return button.geometry().center().x() - room.center().x()
+
+
+def _hint_is_cut(box) -> bool:
+    """Whether Qt draws an ellipsis for the end of the text box's placeholder: it does when the words' room is any less than they take."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QStyle, QStyleOptionFrame
+
+    option = QStyleOptionFrame()
+    box.initStyleOption(option)
+    # The 2 px QLineEdit keeps clear on each side of its words.
+    room = box.style().subElementRect(QStyle.SubElement.SE_LineEditContents, option, box).width()
+    hint = box.placeholderText()
+    return box.fontMetrics().elidedText(hint, Qt.TextElideMode.ElideRight, room - 4) != hint
+
+
+def _misfits(root, page: str, *, dialog: bool) -> None:
+    """Record each control shown in ``root`` that is not as wide as what it holds, named by its page and its words."""
+    from PySide6.QtWidgets import (
+        QComboBox,
+        QLineEdit,
+        QPushButton,
+        QStyle,
+        QStyleOptionComboBox,
+    )
+
+    from qt.style import CHANNEL_BAR_NAME, FOLD_HEADER_NAME
+    from qt.widths import TextBox
+
+    def wrong(words: str, what: str) -> None:
+        _report['misfits'].append(f'{page}: {words!r}: {what}')
+
+    counted = 0
+    for button in root.findChildren(QPushButton):
+        # Wide on purpose: the bars a person opens, and the turret's equal slots.
+        if (
+            not button.isVisible()
+            or button.objectName() in (CHANNEL_BAR_NAME, FOLD_HEADER_NAME)
+            or button.toolTip().startswith('Select turret position')
+        ):
+            continue
+        counted += 1
+        if button.width() != button.sizeHint().width():
+            wrong(button.text(), f'button {button.width()} px for {button.sizeHint().width()}')
+        off = _off_centre(button)
+        if abs(off) > _CENTRE_PX:
+            wrong(button.text(), f'button alone on its row, {off} px off its centre')
+    for box in root.findChildren(QLineEdit):
+        if not box.isVisible():
+            continue
+        counted += 1
+        words = box.text() or box.placeholderText() or box.toolTip()
+        own = box.sizeHint().width()
+        if not isinstance(box, TextBox) or box.holds is None:
+            wrong(words, f'text box {box.width()} px that does not say what it holds')
+        elif box.holds == 'number' and box.width() != own:
+            wrong(words, f'number box {box.width()} px for {own}')
+        elif box.holds == 'name' and dialog and box.width() > own:
+            wrong(words, f'name box {box.width()} px in a dialog, for {own}')
+        if isinstance(box, TextBox) and box.holds == 'number' and _hint_is_cut(box):
+            wrong(box.placeholderText(), f'number box {box.width()} px that cuts its hint')
+    for picker in root.findChildren(QComboBox):
+        if not picker.isVisible():
+            continue
+        counted += 1
+        measured = picker.fontMetrics().horizontalAdvance
+        choices = [picker.itemText(i) for i in range(picker.count())]
+        longest = max([*choices, picker.placeholderText()], key=measured)
+        option = QStyleOptionComboBox()
+        picker.initStyleOption(option)
+        room = picker.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox,
+            option,
+            QStyle.SubControl.SC_ComboBoxEditField,
+            picker,
+        )
+        if picker.width() != picker.sizeHint().width():
+            wrong(longest, f'drop-down {picker.width()} px for {picker.sizeHint().width()}')
+        if room.width() <= measured(longest):
+            wrong(longest, f'drop-down with {room.width()} px for {measured(longest)} of words')
+    _report['controls'][page] = counted
+
+
 def _drive(host, arguments) -> None:
     from _lumascope.modules.caller import Caller, calling
+    from PySide6.QtWidgets import QDialog, QPushButton
+
     from qt.panels.illumination import IlluminationPanel
+    from qt.panels.post_processing import PostProcessingPanel
+    from qt.panels.settings import MicroscopeSettingsPanel
+    from qt.style import FOLD_HEADER_NAME
     from qt.tests.host_drive import Steps
 
     steps = Steps(host, _report)
@@ -73,6 +204,9 @@ def _drive(host, arguments) -> None:
     @steps.closing_on_raise
     def when_started(session) -> None:
         window = host.window
+        window.resize(window.minimumSizeHint().expandedTo(window.minimumSize()))
+        for header in window.findChildren(QPushButton, FOLD_HEADER_NAME):
+            header.setChecked(True)
         left, right = window.centralWidget().side_panels
         sections = window._left
         channels = [record.key_name for record in session.scope.channel_identity.channels]
@@ -102,7 +236,7 @@ def _drive(host, arguments) -> None:
 
         def next_page() -> None:
             if not pages:
-                host.request_close(confirmed=True)
+                next_dialog()
                 return
             page = pages.pop(0)
             page.open()
@@ -110,10 +244,49 @@ def _drive(host, arguments) -> None:
 
         def read(page: _Page, met: bool) -> None:
             assert met, f'{page.name} did not open'
-            _measure(right if page.right else left, page.name)
+            side = right if page.right else left
+            _measure(side, page.name)
+            _misfits(side, page.name, dialog=False)
             steps.later(next_page)
 
-        steps.later(next_page)
+        post = next(p for p in window.panels if isinstance(p, PostProcessingPanel))
+        settings = next(p for p in window.panels if isinstance(p, MicroscopeSettingsPanel))
+        dialogs = [
+            ('Object Analysis', post.open_cell_count),
+            ('Object Plotting', post.open_graphing),
+            ('Advanced Settings', settings.open_advanced_settings),
+        ]
+        _report['dialogs'] = [name for name, _open in dialogs]
+
+        def shown_dialogs() -> list[QDialog]:
+            return [d for d in window.findChildren(QDialog) if d.isVisible()]
+
+        def read_the_start_question() -> None:
+            # A turret scope with a slot unassigned asks for its objective at the start.
+            for question in shown_dialogs():
+                _misfits(question, 'Objective question', dialog=True)
+                question.reject()
+            steps.later(next_page)
+
+        def next_dialog() -> None:
+            if not dialogs:
+                host.request_close(confirmed=True)
+                return
+            name, open_it = dialogs.pop(0)
+            open_it()
+            steps.wait(
+                lambda: len(shown_dialogs()) == 1,
+                lambda met: steps.later(lambda: read_dialog(name, met)),
+            )
+
+        def read_dialog(name: str, met: bool) -> None:
+            assert met, f'{name} did not open: {[d.windowTitle() for d in shown_dialogs()]}'
+            (dialog,) = shown_dialogs()
+            _misfits(dialog, name, dialog=True)
+            dialog.close()
+            steps.later(next_dialog)
+
+        steps.later(read_the_start_question)
 
     host.run_when_started(when_started)
 

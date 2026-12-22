@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The panels' shared row shapes: a section heading, a framed section under it, a fold, a narrow centered row, an advisory, and text that wraps anywhere."""
+"""The panels' shared row shapes: a section heading, a framed section under it, a fold, a form whose long rows wrap, a centered row, an advisory, and text that wraps anywhere."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import math
 from PySide6.QtCore import QSize, QSizeF, Qt
 from PySide6.QtGui import QPalette, QTextOption, QWheelEvent
 from PySide6.QtWidgets import (
+    QFormLayout,
     QFrame,
     QGroupBox,
     QHBoxLayout,
@@ -42,9 +43,6 @@ DEPTH_TRUNCATION_HINT = (
     '8-bit mode saves at 8-bit -- the added range from summing/binning is not kept. '
     'Switch to a full-depth mode to preserve it.'
 )
-# Kivy's narrow rows (Reset Turret Objective, Assign Objective, the Z box,
-# Acquire): this share of the column's width, centered.
-NARROW = 0.6
 
 
 def heading(text: str, tooltip: str = '') -> QLabel:
@@ -74,6 +72,8 @@ def fold(title: str, body: QWidget, log_name: str) -> QWidget:
     header.setObjectName(FOLD_HEADER_NAME)
     header.setStyleSheet(TOOL_HEADERS.sheet)
     header.setCheckable(True)
+    # A bar a person opens, across the panel.
+    header.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
     icon_px = header.style().pixelMetric(QStyle.PixelMetric.PM_SmallIconSize, None, header)
     header.setIconSize(QSize(icon_px, icon_px))
 
@@ -94,15 +94,30 @@ def fold(title: str, body: QWidget, log_name: str) -> QWidget:
     return folded
 
 
-def narrow(widget: QWidget) -> QWidget:
-    """``widget`` centered at Kivy's narrow share of the row."""
+def wrap_long_rows(form: QFormLayout) -> None:
+    """Make each row of ``form`` whose field does not fit beside its label put the field on the line under it; called once its rows are in.
+
+    Qt's test for a long row leaves out the gap between label and field, so
+    a field short by less than the gap is squeezed rather than wrapped, and a
+    drop-down loses its last letter. The gap is the labels' own margin here,
+    which the test counts.
+    """
+    form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+    form.setHorizontalSpacing(0)
+    for row in range(form.rowCount()):
+        label = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
+        if label is not None:
+            label.widget().setContentsMargins(0, 0, KIVY_LAYOUT_PX, 0)
+
+
+def centered(widget: QWidget) -> QWidget:
+    """``widget`` at its own width in the middle of the row."""
     row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
-    side = round((1 - NARROW) * 50)
-    layout.addStretch(side)
-    layout.addWidget(widget, round(NARROW * 100))
-    layout.addStretch(side)
+    layout.addStretch(1)
+    layout.addWidget(widget)
+    layout.addStretch(1)
     return row
 
 

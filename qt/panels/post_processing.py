@@ -63,7 +63,7 @@ from qt.panels import Panel, PanelContext, close_row, held_frames, show_kept_dia
 from qt.panels.post_processing_cell_count import CellCountPanel
 from qt.panels.post_processing_graphing import GraphingPanel
 from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
-from qt.panels.rows import narrow, section_box
+from qt.panels.rows import centered, section_box
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged
@@ -132,8 +132,19 @@ def _labeled(words: str, widget: QWidget, tooltip: str) -> QWidget:
     label.setToolTip(tooltip)
     label.setFixedWidth(120)
     layout.addWidget(label)
-    layout.addWidget(widget, 1)
+    layout.addWidget(widget)
+    layout.addStretch(1)
     return row
+
+
+def _column(*rows: QWidget) -> QWidget:
+    """``rows`` one under another, each as wide as the widest, so what they hold lines up."""
+    column = QWidget()
+    layout = QVBoxLayout(column)
+    layout.setContentsMargins(0, 0, 0, 0)
+    for row in rows:
+        layout.addWidget(row)
+    return column
 
 
 def _switch_row(words: str, switch: QCheckBox, tooltip: str) -> QWidget:
@@ -167,7 +178,7 @@ class PostProcessingPanel(Panel):
         )
         zproject_page = _page(
             'Z-Projection',
-            narrow(
+            centered(
                 button('Z-Project Folder...', 'Creates single image from Z-stacks', self._zproject)
             ),
             _labeled('Method', self._method, 'Select projection type'),
@@ -176,7 +187,7 @@ class PostProcessingPanel(Panel):
         stitch_page = _page(
             'Stitch',
             *(
-                narrow(
+                centered(
                     button(
                         _STITCH_WORDS.get(mode, str(mode)),
                         _STITCH_TIPS.get(mode, ''),
@@ -189,7 +200,7 @@ class PostProcessingPanel(Panel):
 
         composite_page = _page(
             'Composite Generation',
-            narrow(
+            centered(
                 button(
                     'Create Composites...',
                     'Combine fluorescence images and one transmitted image in Protocol data folder',
@@ -200,6 +211,7 @@ class PostProcessingPanel(Panel):
 
         # Kivy's integer filter: digits only; blank is the recording's own timing.
         self._fps = CommitBox()
+        self._fps.holds_number('999')
         self._fps.setValidator(QRegularExpressionValidator(QRegularExpression('[0-9]*'), self))
         self._fps.setPlaceholderText('auto')
         fps_tip = (
@@ -216,7 +228,7 @@ class PostProcessingPanel(Panel):
         )
         video_page = _page(
             'Create Video',
-            narrow(
+            centered(
                 button(
                     'Create Video...', 'Combines sequential images into a video file', self._video
                 )
@@ -233,12 +245,12 @@ class PostProcessingPanel(Panel):
             switch.setToolTip(tip)
             switch.clicked.connect(lambda checked, s=step: self._switch(s, checked))
             self._switches[step] = switch
-            switch_rows.append(narrow(_switch_row(words, switch, tip)))
+            switch_rows.append(_switch_row(words, switch, tip))
         enhance_page = _page(
             'Quick Enhance',
-            narrow(button('Enhance image...', '', self._enhance_image)),
-            narrow(button('Enhance folder...', '', self._enhance_folder)),
-            *switch_rows,
+            centered(button('Enhance image...', '', self._enhance_image)),
+            centered(button('Enhance folder...', '', self._enhance_folder)),
+            centered(_column(*switch_rows)),
         )
         self._enhance_page = enhance_page
         # True from a Quick Enhance's send to its answer: Kivy grays the section meanwhile.
@@ -252,8 +264,10 @@ class PostProcessingPanel(Panel):
         self._popups: dict[str, QDialog] = {}
         analysis_page = _page(
             'Object Analysis',
-            narrow(button('Analyze', 'Count and measure objects in images', self.open_cell_count)),
-            narrow(button('Plot', '', self.open_graphing)),
+            centered(
+                button('Analyze', 'Count and measure objects in images', self.open_cell_count)
+            ),
+            centered(button('Plot', '', self.open_graphing)),
         )
         # Each tool's box by its title, in Kivy's order.
         self.boxes: dict[str, QGroupBox] = {

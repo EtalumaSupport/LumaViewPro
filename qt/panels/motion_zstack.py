@@ -28,8 +28,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,
     QLabel,
-    QLineEdit,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -40,9 +38,10 @@ from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.zstack_config import ZStackReference
 from qt.commit_box import CommitBox
 from qt.panels.held_frames import hold_brief
-from qt.panels.rows import heading, narrow
+from qt.panels.rows import centered, heading
 from qt.panels.run_button import RunButton
 from qt.style import kivy_padded
+from qt.widths import TextBox, WordsButton
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged
@@ -80,13 +79,15 @@ class ZStack(QWidget):
             'Z-stack slice spacing', number, 'step_size_um', 'ZSTACK_STEP_SIZE'
         )
         self.range = self._box('Total stack depth', number, 'range_um', 'ZSTACK_RANGE')
-        self.slices = QLineEdit('0')
+        self.slices = TextBox()
+        self.slices.setText('0')
+        self.slices.holds_number('9999')
         self.slices.setToolTip('Resulting number of slices in the stack')
         self.slices.setEnabled(False)
         for place, box in enumerate((self.step_size, self.range, self.slices)):
             box.setAlignment(Qt.AlignmentFlag.AlignCenter)
             box.setFixedHeight(30)
-            grid.addWidget(box, 1, place)
+            grid.addWidget(box, 1, place, Qt.AlignmentFlag.AlignHCenter)
         column.addLayout(grid)
         self.reference = QComboBox()
         for reference, words in _REFERENCE_WORDS.items():
@@ -94,8 +95,8 @@ class ZStack(QWidget):
         self.reference.setToolTip('Position to start Z-Stack')
         self.reference.setFixedHeight(30)
         self.reference.activated.connect(self._reference_chosen)
-        column.addWidget(self.reference)
-        self.acquire = QPushButton('Acquire')
+        column.addWidget(centered(self.reference))
+        self.acquire = WordsButton('Acquire', 'Stopping...', 'Z 999/999')
         self.acquire.setToolTip('Acquire Z-stack')
         self.acquire.setFixedHeight(30)
         self._run = RunButton(
@@ -107,12 +108,13 @@ class ZStack(QWidget):
             redraw=self.redraw,
         )
         self.acquire.clicked.connect(self._acquire_pressed)
-        column.addWidget(narrow(self.acquire))
+        column.addWidget(centered(self.acquire))
 
         self.session.add_settings_listener(self._settings_written)
 
     def _box(self, tooltip: str, number: QDoubleValidator, key: str, name: str) -> CommitBox:
         box = CommitBox()
+        box.holds_number('9999.99')
         box.setValidator(number)
         box.setToolTip(tooltip)
         box.committed.connect(lambda text: self._typed(key, name, box, text))

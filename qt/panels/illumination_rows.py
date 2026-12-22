@@ -77,7 +77,8 @@ class ValueRow(QWidget):
         self._label.setMinimumWidth(72)
         self._slider = ArmedSlider(Qt.Orientation.Horizontal)
         self._box = CommitBox()
-        self._box.setFixedWidth(72)
+        # A drawer's boxes are one column.
+        self._box.holds_number('9999.99', column_px=72)
         self._box.setAlignment(Qt.AlignmentFlag.AlignRight)
         # The C locale, so the box reads '0.5' on every host, as the API takes it.
         validator = QIntValidator() if integer else QDoubleValidator()

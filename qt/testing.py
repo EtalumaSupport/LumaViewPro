@@ -261,6 +261,20 @@ def make_installation(*, microscope: str | None = None, prefix: str = 'lvp_qt_')
     return Installation(root)
 
 
+def install_plugin(root: pathlib.Path, module: str, source: str) -> None:
+    """Install ``source`` as the plugin ``module`` in ``root``, as pip installs one: the module and its entry point."""
+    (root / f'{module}.py').write_text(source, encoding='utf-8')
+    info = root / f'{module}-1.0.0.dist-info'
+    info.mkdir()
+    (info / 'METADATA').write_text(
+        f'Metadata-Version: 2.1\nName: {module.replace("_", "-")}\nVersion: 1.0.0\n',
+        encoding='utf-8',
+    )
+    (info / 'entry_points.txt').write_text(
+        f'[lvp.plugins]\n{module} = {module}\n', encoding='utf-8'
+    )
+
+
 def enter(installation: Installation) -> None:
     """Make this process's API the installation's, so its logs go there; before the API's first import.
 

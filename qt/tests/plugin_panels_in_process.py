@@ -210,32 +210,33 @@ def started():
 
 @contextlib.contextmanager
 def _drawn(app, session):
-    """The panels drawn as sections of the left side panel's accordion, after a built-in section, on a main window at its minimum width that holds boxes; released after."""
+    """The panels drawn as sections of the left side panel's accordion, after a built-in section, on a main window at its minimum width that holds boxes, in the window's own style; released after."""
     from qt.main_window import LeftSections, SidePanel
     from qt.panels import Place, Section
     from qt.panels.motion_stage_map import StageMap
     from qt.plugin_panels import PluginPanels
 
-    window = QMainWindow()
-    window.resize(1024, 768)
-    box_window(window)
-    panels = PluginPanels(session, window)
-    built_in = Section('Built In', 'built_in', QWidget())
-    canvas = QWidget()
-    window.setCentralWidget(canvas)
-    sections = LeftSections([built_in, *panels.sections], StageMap(session))
-    side = SidePanel(Place.LEFT, sections, 'LEFT_PANEL', canvas)
-    side.place(canvas.width(), canvas.height())
-    side.show()
-    app.processEvents()
-    try:
-        yield window, panels
-    finally:
-        panels.release()
-        _RUNS.release.set()
-        pump_until(app, lambda: session.plugins.panels.panel_state(_PLUGIN).run is None)
-        drain_redraws(app)
-        _RUNS.reset()
+    with the_windows_style(app):
+        window = QMainWindow()
+        window.resize(1024, 768)
+        box_window(window)
+        panels = PluginPanels(session, window)
+        built_in = Section('Built In', 'built_in', QWidget())
+        canvas = QWidget()
+        window.setCentralWidget(canvas)
+        sections = LeftSections([built_in, *panels.sections], StageMap(session))
+        side = SidePanel(Place.LEFT, sections, 'LEFT_PANEL', canvas)
+        side.place(canvas.width(), canvas.height())
+        side.show()
+        app.processEvents()
+        try:
+            yield window, panels
+        finally:
+            panels.release()
+            _RUNS.release.set()
+            pump_until(app, lambda: session.plugins.panels.panel_state(_PLUGIN).run is None)
+            drain_redraws(app)
+            _RUNS.reset()
 
 
 @pytest.fixture
@@ -324,7 +325,7 @@ def test_every_button_and_box_is_its_own_size_not_the_panels_width(drawn):
 def test_a_drop_down_shows_its_longest_choice_whole_whatever_its_forms_labels_take(started):
     """In the window's own style, each drop-down's room for words is more than its longest choice takes."""
     app, session = started
-    with the_windows_style(app), _drawn(app, session) as (window, panels):
+    with _drawn(app, session) as (window, panels):
         assert _sections(window).choose('Check Panel')
         app.processEvents()
         short = {}

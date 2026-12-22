@@ -13,7 +13,7 @@ A run's events (``RunEvents``) draw it here: each step it reaches moves the
 panel's step pointer, and each frame it captures is held on the live view
 briefly. How a run ended is the engine's notification, as in Kivy.
 
-The buttons are Kivy's run footer, stacked, narrow and one height:
+The buttons are Kivy's run footer, stacked, centered and one height:
 Autofocus All Steps, the Execute Protocol heading (the left panel's one
 heading style), Run One Scan, and Run Full Protocol with its status line.
 The panel gives them to the window as its section's footer, in view
@@ -36,9 +36,10 @@ from _lumascope.modules import gui_logger, wall_time
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.timedelta_formatter import strfdelta
 from qt.panels.held_frames import hold_brief
-from qt.panels.rows import heading, narrow
+from qt.panels.rows import centered, heading
 from qt.panels.run_button import Press, RunButton
 from qt.style import kivy_padded
+from qt.widths import WordsButton
 
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
@@ -154,7 +155,13 @@ class ProtocolRuns(QWidget):
         for look in _BUTTONS:
             if look.trigger == 'scan':
                 column.addWidget(heading('Execute Protocol'))
-            button = QPushButton(look.idle_text)
+            button = WordsButton(
+                look.idle_text,
+                look.running_text,
+                'Stopping...',
+                'Writing Files... (999)',
+                'File writer stalled',
+            )
             button.setToolTip(look.tooltip)
             button.setFixedHeight(30)
             if look.abort_background:
@@ -172,7 +179,7 @@ class ProtocolRuns(QWidget):
                 display=f'RUN_BUTTON_{look.trigger.upper()}',
                 redraw=self.redraw,
             )
-            column.addWidget(narrow(button))
+            column.addWidget(centered(button))
         # Under Run Full Protocol, shown only while it says something.
         self.protocol_status = QLabel()
         self.protocol_status.setAlignment(Qt.AlignmentFlag.AlignCenter)

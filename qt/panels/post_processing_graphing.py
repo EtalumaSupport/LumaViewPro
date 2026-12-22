@@ -39,6 +39,8 @@ from _lumascope.modules.gui_request import run_reported, submit_reported
 from _lumascope.modules.scope_session import ScopeSession
 from qt.commit_box import CommitBox
 from qt.fitted_image import FittedImage
+from qt.panels.rows import centered
+from qt.widths import DIALOG_NAME_CHARACTERS
 
 
 # The axis pickers' words while no column is chosen, and the labels' first words, as Kivy's.
@@ -57,7 +59,7 @@ def _bold(widget: QWidget) -> QWidget:
 
 
 def _rows(*rows: tuple[str, QWidget]) -> list[QWidget]:
-    """Kivy's rows: each one's bold words, then its field taking the rest.
+    """Kivy's rows: each one's bold words, then its field at its own width.
 
     Kivy gives every row's words one width, so the fields line up; here the
     width is the widest words', so none is cut.
@@ -71,7 +73,8 @@ def _rows(*rows: tuple[str, QWidget]) -> list[QWidget]:
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(label, 0)
-        layout.addWidget(field, 1)
+        layout.addWidget(field)
+        layout.addStretch(1)
         made.append(row)
     return made
 
@@ -116,10 +119,12 @@ class GraphingPanel(QWidget):
         load.clicked.connect(lambda checked=False: self._load_pressed())
 
         self._title_box = CommitBox()
+        self._title_box.holds_name(DIALOG_NAME_CHARACTERS)
         self._title_box.textEdited.connect(self._title_typed)
         self._title_box.committed.connect(lambda text: gui_logger.text_input('GRAPH_TITLE', text))
 
         self._x_label_box = CommitBox()
+        self._x_label_box.holds_name(DIALOG_NAME_CHARACTERS)
         self._x_label_box.textEdited.connect(self._x_label_typed)
         self._x_label_box.committed.connect(
             lambda text: gui_logger.text_input('GRAPH_X_AXIS_LABEL', text)
@@ -129,6 +134,7 @@ class GraphingPanel(QWidget):
         self._x_picker.activated.connect(self._x_picked)
 
         self._y_label_box = CommitBox()
+        self._y_label_box.holds_name(DIALOG_NAME_CHARACTERS)
         self._y_label_box.textEdited.connect(self._y_label_typed)
         self._y_label_box.committed.connect(
             lambda text: gui_logger.text_input('GRAPH_Y_AXIS_LABEL', text)
@@ -144,7 +150,7 @@ class GraphingPanel(QWidget):
         save.clicked.connect(lambda checked=False: self._save_pressed())
 
         column = QVBoxLayout()
-        column.addWidget(load)
+        column.addWidget(centered(load))
         for row in _rows(
             ('Graph Title', self._title_box),
             ('X-Axis Label', self._x_label_box),
@@ -154,7 +160,7 @@ class GraphingPanel(QWidget):
             ('Trendline', self._trendline_picker),
         ):
             column.addWidget(row)
-        column.addWidget(save)
+        column.addWidget(centered(save))
         column.addStretch(1)
         self._controls = QWidget()
         self._controls.setLayout(column)

@@ -13,7 +13,7 @@ import sys
 
 import pytest
 
-from qt.testing import drive_report, make_installation
+from qt.testing import drive_report, install_plugin, make_installation
 
 pytestmark = [pytest.mark.slow, pytest.mark.native_windows]
 
@@ -229,20 +229,6 @@ def register(ctx):
 """
 
 
-def _install_plugin(root, module: str, source: str) -> None:
-    """Install ``source`` as the plugin ``module`` in ``root``, as pip installs one: the module and its entry point."""
-    (root / f'{module}.py').write_text(source, encoding='utf-8')
-    info = root / f'{module}-1.0.0.dist-info'
-    info.mkdir()
-    (info / 'METADATA').write_text(
-        f'Metadata-Version: 2.1\nName: {module.replace("_", "-")}\nVersion: 1.0.0\n',
-        encoding='utf-8',
-    )
-    (info / 'entry_points.txt').write_text(
-        f'[lvp.plugins]\n{module} = {module}\n', encoding='utf-8'
-    )
-
-
 def _plugins_read(*flags: str, test_plugins: bool = False) -> dict:
     """Start the window with ``flags``; the plugins its session loaded, its engineering mode, its left sections, docks and Window menu, and its warnings at the start's end.
 
@@ -253,8 +239,8 @@ def _plugins_read(*flags: str, test_plugins: bool = False) -> dict:
     installation = make_installation(prefix='lvp_qt_plugins_test_')
     try:
         if test_plugins:
-            _install_plugin(installation.root, 'qt_test_mount_plugin', _MOUNT_PLUGIN)
-            _install_plugin(installation.root, 'qt_test_panel_plugin', _PANEL_PLUGIN)
+            install_plugin(installation.root, 'qt_test_mount_plugin', _MOUNT_PLUGIN)
+            install_plugin(installation.root, 'qt_test_panel_plugin', _PANEL_PLUGIN)
         done = installation.run_drive('plugins_drive', *flags, timeout_s=300)
         report = drive_report(done, 'PLUGINS_DRIVE_REPORT ')
         assert report['exit'] == 0, report

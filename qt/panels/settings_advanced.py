@@ -30,7 +30,6 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -52,6 +51,7 @@ from qt.panels.settings_controls import (
     show_row,
     slider_ends,
 )
+from qt.widths import TextBox
 
 if TYPE_CHECKING:
     from _lumascope.rest.served import ServedBeside
@@ -144,9 +144,9 @@ class AdvancedSettingsDialog(QDialog):
         self._accel_slider = ArmedSlider(Qt.Orientation.Horizontal)
         self._accel_slider.setRange(*slider_ends(self.session, 'motion.acceleration_max_pct'))
         self._accel_slider.set_by_hand.connect(self._accel_released)
-        self._accel_text = QLineEdit()
+        self._accel_text = TextBox()
+        self._accel_text.holds_number('100')
         self._accel_text.setValidator(QRegularExpressionValidator(_DIGITS))
-        self._accel_text.setMaximumWidth(48)
         self._accel_text.setAlignment(Qt.AlignmentFlag.AlignRight)
         self._accel_text.editingFinished.connect(self._accel_typed)
         self._accel_slider.valueChanged.connect(lambda v: self._accel_text.setText(str(v)))
@@ -197,9 +197,9 @@ class AdvancedSettingsDialog(QDialog):
             'protocol video steps. Max keeps every frame the camera delivers.',
             self._recording_fps,
         )
-        self._video_limit = QLineEdit()
+        self._video_limit = TextBox()
+        self._video_limit.holds_number('3600')
         self._video_limit.setValidator(QRegularExpressionValidator(_DIGITS))
-        self._video_limit.setMaximumWidth(64)
         self._video_limit.setAlignment(Qt.AlignmentFlag.AlignRight)
         self._video_limit.editingFinished.connect(self._video_limit_typed)
         self._labeled(

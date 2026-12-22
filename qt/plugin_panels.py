@@ -51,7 +51,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
-    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -75,7 +74,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from qt import questions
 from qt.commit_box import CommitBox
 from qt.panels import Section
-from qt.panels.rows import WrappedText, fold, section_box
+from qt.panels.rows import WrappedText, fold, section_box, wrap_long_rows
 from qt.style import kivy_padded
 
 if TYPE_CHECKING:
@@ -95,14 +94,9 @@ def _label(text: str) -> QLabel:
 
 
 def _form(widget: QWidget) -> QFormLayout:
-    """A form whose every field keeps its own size, never stretched across the panel, never squeezed by its labels.
-
-    The labels' column is at least as wide as the longest word in any of them, so a field
-    with no room for its words beside its label goes on the line under it.
-    """
+    """A form whose every field keeps its own size, never stretched across the panel."""
     form = QFormLayout(widget)
     form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
-    form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
     return form
 
 
@@ -227,20 +221,27 @@ class _PluginPanel(QWidget):
         column = QVBoxLayout(page)
         readers: dict[str, Callable[[], object]] = {}
         form: QFormLayout | None = None
+        forms: list[QFormLayout] = []
         for control in tab.controls:
             if isinstance(control, Folded):
                 inner = QWidget()
                 inner_form = _form(inner)
                 for folded in control.controls:
                     self._add(tab, folded, inner_form, readers)
+                forms.append(inner_form)
                 column.addWidget(fold(control.title, inner, f'{self.plugin}.{control.title}'))
                 form = None
                 continue
             if form is None:
                 holder = QWidget()
                 form = _form(holder)
+                forms.append(form)
                 column.addWidget(holder)
             self._add(tab, control, form, readers)
+        # The labels' column is at least as wide as the longest word in any of
+        # them, which may leave a field less than its words need.
+        for each in forms:
+            wrap_long_rows(each)
         column.addStretch(1)
         self._values[tab.title] = lambda: {key: read() for key, read in readers.items()}
         return page
@@ -256,7 +257,6 @@ class _PluginPanel(QWidget):
         if isinstance(control, Choice):
             name = f'{self.plugin}.{control.key}'
             box = QComboBox()
-            box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
             box.setFixedHeight(_ROW_PX)
             box.addItems(list(control.options))
             box.setCurrentText(control.default)
@@ -267,6 +267,10 @@ class _PluginPanel(QWidget):
             name = f'{self.plugin}.{control.key}'
             field = CommitBox()
             field.setPlaceholderText(control.hint)
+            if isinstance(control, NumberField):
+                field.holds_number('99999.99')
+            else:
+                field.holds_name()
             field.setFixedHeight(_ROW_PX)
             field.committed.connect(lambda text: gui_logger.text_input(name, text))
             readers[control.key] = field.text
@@ -287,7 +291,6 @@ class _PluginPanel(QWidget):
             button = QPushButton(control.label)
             button.clicked.connect(lambda _checked=False: self._press(tab, control))
             self._run_buttons.append(button)
-            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             button.setFixedHeight(_ROW_PX)
             form.addRow(button)
             form.setAlignment(button, Qt.AlignmentFlag.AlignHCenter)

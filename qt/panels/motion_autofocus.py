@@ -16,13 +16,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from PySide6.QtWidgets import QPushButton
-
 from _lumascope.modules import gui_logger
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.scope_session import ScopeSession
 from qt.panels.held_frames import hold_brief
 from qt.panels.run_button import RunButton
+from qt.widths import WordsButton
 
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
@@ -57,15 +56,13 @@ FIND_FOCUS = FocusKind(
 FOCUS_KINDS = (AUTOFOCUS, FIND_FOCUS)
 
 
-class FocusButton(QPushButton):
+class FocusButton(WordsButton):
     """A focus button's press and its run; built by Objective Control, released with it."""
 
     def __init__(self, context: PanelContext, kind: FocusKind) -> None:
-        super().__init__(kind.idle_text)
+        super().__init__(kind.idle_text, 'Focusing...', 'Stopping...')
         self.kind = kind
         self.setToolTip(kind.tooltip)
-        # As wide as its widest words, so the row does not shift as it changes.
-        self.setMinimumWidth(self.fontMetrics().horizontalAdvance('Stopping...') + 32)
         self._context = context
         self._session = context.session
         self._run = RunButton(

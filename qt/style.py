@@ -40,11 +40,14 @@ from dataclasses import dataclass
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QDialog,
     QFormLayout,
     QLayout,
     QProxyStyle,
+    QPushButton,
+    QSizePolicy,
     QStyle,
     QStyleHintReturn,
     QStyleOption,
@@ -119,7 +122,7 @@ def kivy_padded(layout: QLayout) -> QLayout:
 
 
 class KivyLayoutStyle(QProxyStyle):
-    """Fusion, its layout spacing Kivy's and its margins a window's alone."""
+    """Fusion, its layout spacing Kivy's, its margins a window's alone, and a button and a drop-down as wide as their words."""
 
     def __init__(self) -> None:
         super().__init__('Fusion')
@@ -144,6 +147,29 @@ class KivyLayoutStyle(QProxyStyle):
         if metric == QStyle.PixelMetric.PM_ScrollBarExtent and not isinstance(widget, QComboBox):
             return SCROLL_BAR_PX
         return super().pixelMetric(metric, option, widget)
+
+    def polish(self, target: QWidget | QPalette | QApplication) -> QPalette | None:
+        """Give a push button and a drop-down their own width, unless they state another.
+
+        Qt calls this for each widget as it is first shown. A layout
+        stretches either across its row by default; a widget still on Qt's
+        default policy keeps to its size hint instead, and one whose panel
+        states a policy (a section's bar, a turret slot) keeps that.
+        """
+        polished = super().polish(target)
+        if isinstance(target, QPushButton):
+            policy = target.sizePolicy()
+            if policy.horizontalPolicy() == QSizePolicy.Policy.Minimum:
+                target.setSizePolicy(QSizePolicy.Policy.Fixed, policy.verticalPolicy())
+        elif isinstance(target, QComboBox):
+            policy = target.sizePolicy()
+            if policy.horizontalPolicy() == QSizePolicy.Policy.Preferred:
+                target.setSizePolicy(QSizePolicy.Policy.Fixed, policy.verticalPolicy())
+                target.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+                # Unset, Qt keeps the least width it first counted, an empty
+                # box's, once the choices are filled in.
+                target.setMinimumContentsLength(1)
+        return polished
 
     def styleHint(
         self,

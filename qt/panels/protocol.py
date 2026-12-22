@@ -40,7 +40,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QLineEdit,
     QPushButton,
     QTableView,
     QVBoxLayout,
@@ -57,7 +56,8 @@ from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.protocol_runs import ProtocolRuns
 from qt.panels.protocol_steps import StepTableModel
-from qt.panels.rows import heading
+from qt.panels.rows import centered, heading
+from qt.widths import TextBox
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged
@@ -69,15 +69,19 @@ logger = logging.getLogger('LVP.qt.protocol')
 
 # Kivy's step arrows: 30 dp square.
 _STEP_ARROW = QSize(30, 30)
+# The longest step count the step boxes are sized for.
+_MOST_STEPS = '9999'
 
 
-def _row(*widgets: QWidget) -> QWidget:
-    """One of Kivy's 30 dp rows, ``widgets`` left to right, 5 dp apart."""
+def _row(*widgets: QWidget, packed: bool = False) -> QWidget:
+    """One of Kivy's 30 dp rows, ``widgets`` left to right, 5 dp apart; ``packed``, the room left over is at its end."""
     holder = QWidget()
     layout = QHBoxLayout(holder)
     layout.setContentsMargins(0, 0, 0, 0)
     for widget in widgets:
         layout.addWidget(widget)
+    if packed:
+        layout.addStretch(1)
     return holder
 
 
@@ -140,14 +144,16 @@ class ProtocolPanel(Panel):
             ('Duration', 'Total length of Protocol', self.duration, 'hours'),
         ):
             box.setAlignment(Qt.AlignmentFlag.AlignRight)
-            outer.addWidget(_row(_label(words, tip, 95), box, _label(unit, '', 95)))
+            # One second, in minutes, as the box shows it.
+            box.holds_number('0.016667')
+            outer.addWidget(_row(_label(words, tip, 95), box, QLabel(unit), packed=True))
         self.labware = QComboBox()
         self.labware.setToolTip('Select Labware to be used in the Protocol')
         for plate in session.scope.all_labware:
             self.labware.addItem(plate.id)
         self.labware.activated.connect(self._labware_chosen)
         if capabilities.has_xy_stage:
-            outer.addWidget(self.labware)
+            outer.addWidget(centered(self.labware))
         else:
             self.labware.hide()
 
@@ -180,13 +186,15 @@ class ProtocolPanel(Panel):
         outer.addWidget(self._map_holder)
 
         # The protocol's file name, shown in a box nobody types in, as Kivy's.
-        self.file_name = QLineEdit('')
+        self.file_name = TextBox()
+        self.file_name.holds_name()
         self.file_name.setObjectName('protocol_file_name')
         self.file_name.setPlaceholderText('Protocol Filename')
         self.file_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.file_name.setEnabled(False)
         outer.addWidget(_row(_label('Protocol', 'Current Protocol loaded'), self.file_name))
         self.capture_root = CommitBox()
+        self.capture_root.holds_name()
         self.capture_root.setPlaceholderText('Filename prefix')
         self.capture_root.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.capture_root.committed.connect(self._capture_root_typed)
@@ -209,6 +217,7 @@ class ProtocolPanel(Panel):
         outer.addWidget(self.steps_view)
 
         self.step_name = CommitBox()
+        self.step_name.holds_name()
         self.step_name.setPlaceholderText('Step Name')
         self.step_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.step_name.committed.connect(self._step_name_typed)
@@ -224,12 +233,15 @@ class ProtocolPanel(Panel):
         )
         self.next_button.clicked.connect(lambda _checked=False: self._next_pressed())
         self.step_number = CommitBox()
+        self.step_number.holds_number(_MOST_STEPS)
         self.step_number.setValidator(QIntValidator(self))
         self.step_number.validator().setLocale(QLocale.c())
         self.step_number.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.step_number.setToolTip('Enter desired Step ID number')
         self.step_number.committed.connect(self._step_number_typed)
-        self.step_total = QLineEdit('0')
+        self.step_total = TextBox()
+        self.step_total.setText('0')
+        self.step_total.holds_number(_MOST_STEPS)
         self.step_total.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.step_total.setToolTip('Total number of Steps')
         self.step_total.setEnabled(False)
@@ -241,6 +253,7 @@ class ProtocolPanel(Panel):
                 QLabel('of'),
                 self.step_total,
                 self.next_button,
+                packed=True,
             )
         )
         self.focus_z = QLabel('')
@@ -275,10 +288,10 @@ class ProtocolPanel(Panel):
         self.apply_tiling_button = _button(
             'Apply', 'Tile the steps not yet tiled', self._apply_tiling_pressed
         )
-        self.apply_tiling_button.setFixedWidth(50)
         tiling_row = _row(
             _label('Tiling', 'The tile grid New and Apply use'),
             self.tiling,
+            QWidget(),
             self.apply_tiling_button,
         )
         outer.addWidget(tiling_row)
@@ -289,7 +302,6 @@ class ProtocolPanel(Panel):
         self.apply_zstack_button = _button(
             'Apply', 'Create Z-stack around unstacked Steps', self._apply_zstacking_pressed
         )
-        self.apply_zstack_button.setFixedWidth(50)
         self.use_zstack = QCheckBox('Enable Z-Stack')
         self.use_zstack.setToolTip(
             'Use the Z-stack settings in Objective Control\nwhen New or Add makes steps'
