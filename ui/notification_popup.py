@@ -443,12 +443,12 @@ def show_confirmation_popup(
     content.add_widget(button_layout)
 
     # auto_dismiss=False -> click-outside-popup does NOT dismiss. The
-    # docstring promises "blocking modal" and callers (e.g.
-    # engineering_tab._prompt_confirm) block their worker thread on
-    # an Event waiting for one of the button callbacks. A click-out
-    # dismiss without callback leaves the worker hung forever, which
-    # bit a char run on Windows 2026-05-08 (cap-on prompt dismissed
-    # by accidental click-out, char tool stopped silently).
+    # docstring promises "blocking modal" and a caller may block its
+    # worker thread on an Event waiting for one of the button
+    # callbacks. A click-out dismiss without callback leaves the
+    # worker hung forever, which bit a char run on Windows 2026-05-08
+    # (cap-on prompt dismissed by accidental click-out, char tool
+    # stopped silently).
     popup = Popup(
         title=title,
         content=content,

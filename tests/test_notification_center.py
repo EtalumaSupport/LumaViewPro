@@ -288,10 +288,9 @@ class TestProtocolSuppression:
 
 
 class TestConfirmationPopupIsModal:
-    """`show_confirmation_popup` callers (notably engineering_tab._prompt_confirm)
-    block their worker thread on a threading.Event waiting for one of
-    the button callbacks. A click-out dismiss without callback leaves
-    the worker hung forever -- bench-confirmed 2026-05-08 Windows
+    """A `show_confirmation_popup` caller may block its worker thread on a
+    threading.Event waiting for one of the button callbacks. A
+    click-out dismiss without callback leaves the worker hung forever -- bench-confirmed 2026-05-08 Windows
     char run: cap-on prompt dismissed by accidental click-out, char
     tool stopped silently. Static-source asserts (kivy.uix.* is not
     importable in the unit-test env)."""
@@ -316,8 +315,7 @@ class TestConfirmationPopupIsModal:
             'show_confirmation_popup MUST construct Popup with '
             'auto_dismiss=False. Click-outside-popup otherwise dismisses '
             'without firing either callback, leaving worker threads '
-            'blocked on done.wait() forever. See engineering_tab.'
-            '_prompt_confirm caller.'
+            'blocked on done.wait() forever.'
         )
 
     def test_show_confirmation_popup_binds_on_dismiss_handler(self):
