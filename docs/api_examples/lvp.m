@@ -53,7 +53,7 @@ classdef lvp
             if nargin < 3
                 body = [];
             end
-            [status, bytes, response] = lvp.send(method, path, body, varargin{:});
+            [status, bytes, response] = lvp.send(method, path, body, Inf, varargin{:});
             answer = [];
             if ~isempty(bytes)
                 answer = jsondecode(native2unicode(bytes(:)', 'UTF-8'));
@@ -63,16 +63,11 @@ classdef lvp
         function download(path, file)
         % Saves the file the server answers PATH with to FILE, or ends the
         % script with the problem it was answered.
-            [status, bytes] = lvp.send('GET', path, []);
+            [status, bytes] = lvp.send('GET', path, [], Inf);
             if status ~= 200
                 error('GET %s answered %d:\n%s', path, status, native2unicode(bytes(:)', 'UTF-8'));
             end
-            [fid, why] = fopen(file, 'w');
-            if fid < 0
-                error('cannot write %s: %s', file, why);
-            end
-            fwrite(fid, bytes);
-            fclose(fid);
+            lvp.write(bytes, file);
         end
 
         function taken = still(body, varargin)
@@ -89,7 +84,7 @@ classdef lvp
             if nargin < 1
                 body = [];
             end
-            [status, bytes, response] = lvp.send('POST', '/still', body, varargin{:});
+            [status, bytes, response] = lvp.send('POST', '/still', body, Inf, varargin{:});
             if status ~= 200
                 error('POST /still answered %d:\n%s', status, native2unicode(bytes(:)', 'UTF-8'));
             end
@@ -118,9 +113,27 @@ classdef lvp
         function pixels = live_frame()
         % The newest frame of the live view, as an image array: what the
         % camera sees now, saved nowhere and changing no setting
-        % (GET /live.jpg, half the camera's width). It ends the script if
-        % the camera sends no frame in time.
-            pixels = webread(lvp.url('/live.jpg'), weboptions('Timeout', 10));
+        % (GET /live.jpg, half the camera's width). [] when the camera sent
+        % no frame in the 2 s the server waits for one: test it with isempty,
+        % and ask again at once, since a pause can miss a slow camera's
+        % frames. Any other refusal, or no answer in 10 s, ends the script,
+        % printed.
+            [status, bytes] = lvp.send('GET', '/live.jpg', [], 10);
+            if status == 503
+                problem = jsondecode(native2unicode(bytes(:)', 'UTF-8'));
+                if strcmp(problem.reason, 'no_frame_yet')
+                    pixels = [];
+                    return
+                end
+            end
+            if status ~= 200
+                error('GET /live.jpg answered %d:\n%s', status, native2unicode(bytes(:)', 'UTF-8'));
+            end
+            % imread reads a file, never bytes, so the JPEG passes through one.
+            file = [tempname '.jpg'];
+            lvp.write(bytes, file);
+            deleting = onCleanup(@() delete(file));
+            pixels = imread(file);
         end
 
         function encoded = escaped(name)
@@ -190,9 +203,21 @@ classdef lvp
             value = char(field(1).Value);
         end
 
-        function [status, bytes, response] = send(method, path, body, varargin)
+        function write(bytes, file)
+        % BYTES as the file FILE, or the script's end, saying why not.
+            [fid, why] = fopen(file, 'w');
+            if fid < 0
+                error('cannot write %s: %s', file, why);
+            end
+            fwrite(fid, bytes);
+            fclose(fid);
+        end
+
+        function [status, bytes, response] = send(method, path, body, limit_s, varargin)
         % The status and the raw bytes of the answer to one request, and the
-        % answer itself, for its headers.
+        % answer itself, for its headers. LIMIT_S is the longest wait for the
+        % answer to begin, in seconds, past which the script ends; Inf for a
+        % call that may run long.
             header = matlab.net.http.HeaderField.empty;
             for k = 1:2:numel(varargin)
                 header(end + 1) = matlab.net.http.HeaderField(varargin{k}, varargin{k + 1}); %#ok<AGROW>
@@ -215,6 +240,10 @@ classdef lvp
             % problem's application/problem+json among them; SavePayload
             % keeps its bytes in Payload, which MATLAB otherwise empties.
             options = matlab.net.http.HTTPOptions('ConvertResponse', false, 'SavePayload', true);
+            % An older MATLAB may have no ResponseTimeout, and waits unlimited.
+            if isfinite(limit_s) && isprop(options, 'ResponseTimeout')
+                options.ResponseTimeout = limit_s;
+            end
             response = message.send(lvp.url(path), options);
             status = double(response.StatusCode);
             bytes = response.Body.Payload;

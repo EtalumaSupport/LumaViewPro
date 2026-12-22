@@ -10,8 +10,11 @@ rename fails a Python example's run:
   matches a route of the app, as the app's router matches it, and so does
   the route of each helper that sends a request of its own, wherever it is
   called, read from the helper with its method: ``lvp.live_frame``'s
-  ``lvp.url('/live.jpg')``, a GET, and ``lvp.still``'s
+  ``lvp.send('GET', '/live.jpg', ...)`` and ``lvp.still``'s
   ``lvp.send('POST', '/still', ...)``;
+- every request goes through ``lvp.send``, never ``webread`` or
+  ``webwrite``, which raise on a refusal with its status alone, so a script
+  could not tell a frame that is late from a camera that is gone;
 - every key of a body it sends, a ``struct(...)`` built in the call or in a
   variable before it, is a field of that route's request record, and every
   field that record requires is sent: a body left out, or ``[]``, sends none;
@@ -58,8 +61,8 @@ _HELPER_RECORDS = {'job': 'Job', 'problem': 'Problem'}
 _HELPER_ANSWERS = {'still': {'image': None, 'record': 'FrameRecord', 'significant_bits': None}}
 
 _SENDS = re.compile(r"\b(call|request|download)\(\s*(?:'(GET|POST|PUT|DELETE)',\s*)?")
-_OWN_ROUTE = re.compile(r"lvp\.url\('([^']+)'\)")
 _OWN_SEND = re.compile(r"lvp\.send\(\s*'(GET|POST|PUT|DELETE)',\s*'([^']+)'")
+_DROPS_THE_REASON = re.compile(r'\b(webread|webwrite)\s*\(')
 _FUNCTION = re.compile(r'^\s*function\s+(?:[^=\n]+=\s*)?(\w+)\(', re.M)
 _ASSIGNED = re.compile(r'^\s*(?:\[[^\]]*,\s*(\w+)\]|(\w+))\s*=\s*(.*)$')
 _STRUCT_FIELD = re.compile(r'^\s*(\w+)\.(\w+)\s*=')
@@ -268,8 +271,7 @@ def helper_failures(source, label, described, first_line=1):
 def own_route_helpers():
     """Each ``lvp.m`` helper that sends a request of its own, by name, with its method and path.
 
-    ``lvp.url('<path>')`` is read through ``webread``, a GET;
-    ``lvp.send('<method>', '<path>', ...)`` names its method.
+    ``lvp.send('<method>', '<path>', ...)`` names both.
     """
     source = '\n'.join(_code(line) for line in HELPER.read_text(encoding='utf-8').splitlines())
     starts = list(_FUNCTION.finditer(source))
@@ -277,8 +279,6 @@ def own_route_helpers():
     for at, start in enumerate(starts):
         end = starts[at + 1].start() if at + 1 < len(starts) else len(source)
         body = source[start.end() : end]
-        for path in _OWN_ROUTE.findall(body):
-            helpers[start.group(1)] = ('GET', path)
         for method, path in _OWN_SEND.findall(body):
             helpers[start.group(1)] = (method, path)
     return helpers
@@ -533,6 +533,20 @@ def test_the_helper_class_keeps_each_answers_bytes():
     assert len(options) == 1, options
     assert "'ConvertResponse', false" in options[0], options[0]
     assert "'SavePayload', true" in options[0], options[0]
+
+
+def test_every_matlab_request_keeps_the_reason_of_a_refusal():
+    sources = [HELPER, *_examples()]
+    failures = [
+        f'{path.name}:{line_no}  {found.group(1)}'
+        for path in sources
+        for line_no, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1)
+        for found in _DROPS_THE_REASON.finditer(_code(line))
+    ]
+    assert not failures, (
+        "A MATLAB request drops a refusal's reason; send it through lvp.send:\n"
+        + '\n'.join(failures)
+    )
 
 
 def test_every_matlab_example_is_listed_and_opens_with_its_printout():
