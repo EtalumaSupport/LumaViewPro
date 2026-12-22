@@ -162,6 +162,8 @@ class BoardReportedError(Fault, HardwareError):
             (``UNKNOWN_CMD``, ``BAD_PARAM``, ``RANGE``, ``SAFETY``, ``BUSY``,
             ``TIMEOUT``, ``HW_ERROR``, ``NOT_PRESENT`` or ``BAD_CHECK``); None
             from a firmware that states none.
+        said: What a 5.0 board said after its code, why it refused; ``''``
+            when it said no more, and from every other firmware.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'board_reported_error': None}
@@ -173,9 +175,10 @@ class BoardReportedError(Fault, HardwareError):
         'again; if it happens again, restart LumaViewPro.'
     )
 
-    def __init__(self, words: str, *, code: str | None = None):
+    def __init__(self, words: str, *, code: str | None = None, said: str = ''):
         super().__init__(words)
         self.code = code
+        self.said = said
 
 
 class MotionNotCompletedError(Fault, HardwareError):
@@ -428,6 +431,11 @@ _UPDATE_FAILED_WORDS: Mapping[str, str] = {
         "The {board} board's firmware was not updated: {detail}, the one file of the unit's "
         'that the firmware reads. Nothing on the board was changed.'
     ),
+    'unit_file_not_made': (
+        "The {board} board's firmware was not updated: the unit's file the firmware reads could "
+        'not be made from the one the board holds ({detail}). Nothing on the board was changed. '
+        'Send a support report to Etaluma support.'
+    ),
     'backup_failed': (
         "The {board} board's firmware was not updated: the board could not be read, or its "
         'files backed up ({detail}). Nothing on the board was changed.'
@@ -500,9 +508,11 @@ class FirmwareUpdateFailedError(Fault, Exception):
     computer fails it too. The words say whether the board was changed and,
     once its files are backed up, where the backup is.
 
-    Outcomes, the first five with nothing on the board changed:
+    Outcomes, the first six with nothing on the board changed:
         ``'no_unit_file'`` -- the unit's file the build reads could not be
-            read from the folder named for it.
+            read from the folder named for it, or the board holds none.
+        ``'unit_file_not_made'`` -- the unit's file could not be made from
+            the field one the board holds.
         ``'backup_failed'`` -- the port could not be opened, the board could
             not be read, or its files could not be read into the backup
             folder.

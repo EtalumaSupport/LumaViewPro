@@ -16,8 +16,9 @@ import pytest
 import serial.tools.list_ports as list_ports
 from serial.tools.list_ports_common import ListPortInfo
 
+from _lumascope.drivers import firmware_updater
 from _lumascope.drivers.exceptions import BoardBootloaderError, FirmwareUpdateFailedError
-from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID
+from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL
 from _lumascope.drivers.firmware_packages import MOTOR_BUILD, read_package
 from _lumascope.modules.scope_session import ScopeSession
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
@@ -375,3 +376,39 @@ def test_the_tool_refuses_a_lone_x_or_y_home(scope_up, capsys):
         _homing_test(['X'])
 
     assert 'X and Y home only together' in capsys.readouterr().out
+
+
+@pytest.mark.firmware_tier
+def test_the_boards_own_unit_file_is_the_one_it_holds_else_made_from_its_field_one(
+    listed_motor_board,
+):
+    """A board with neither, or a field file no unit file can be made from,
+    is refused, and the board holds what it held after each."""
+    told = {}
+    field = {
+        'Serial Number': 'SN12074',
+        'Axis Present': {'X': 0, 'Y': 0, 'Z': 1, 'T': 0},
+        'Axis Microsteps per mm / Objective': {'Z': 80630},
+    }
+    for name, files in {
+        'neither': {},
+        'unusable': {'motorconfig.json': b'{'},
+        'field': {'motorconfig.json': json.dumps(field).encode()},
+        'both': {'motorconfig2.json': b'its own'},
+    }.items():
+        for file, data in files.items():
+            (listed_motor_board / file).write_bytes(data)
+        held = _held(listed_motor_board)
+        try:
+            told[name] = firmware_updater.board_unit_file(PYSERIAL, 'mpy://motor')[0]
+        except FirmwareUpdateFailedError as refused:
+            told[name] = refused.reason
+        assert _held(listed_motor_board) == held
+
+    made = json.loads(told.pop('field'))
+    assert (made['Serial Number'], made['Z Module']) == ('12074', 'EL-1225')
+    assert told == {
+        'neither': 'no_unit_file',
+        'unusable': 'unit_file_not_made',
+        'both': b'its own',
+    }

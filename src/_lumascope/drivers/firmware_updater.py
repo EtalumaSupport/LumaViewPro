@@ -45,6 +45,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers.firmware_packages import FirmwarePackage
 from _lumascope.drivers.serial_backend import SerialBackend
+from _lumascope.drivers.unit_file import migrated, unit_file_bytes
 from _lumascope.lib.lumascope_error import system_words
 
 # Under LVP, never ``__name__``: a session's logging hangs the bundle on
@@ -66,6 +67,8 @@ _CALIBRATION = 'cal.json'
 # Its ``INFO`` states ``motors=unread`` when it could not take it.
 MOTOR_UNIT_FILE = 'motorconfig2.json'
 _UNIT_FILE_UNREAD = 'unread'
+# The field firmware's, which stays on the board, unread by a 5.0 build.
+_FIELD_UNIT_FILE = 'motorconfig.json'
 
 _CODE_SUFFIXES = ('.py', '.mpy')
 
@@ -178,6 +181,46 @@ def read_unit_file(folder: pathlib.Path) -> bytes:
             f'{folder / MOTOR_UNIT_FILE} cannot be read ({system_words(ex)})',
             board='motor',
         ) from ex
+
+
+def board_unit_file(backend: SerialBackend, port: str) -> tuple[bytes, tuple[str, ...]]:
+    """The unit's ``motorconfig2.json`` from the motor board on ``port``
+    itself: the one it holds, else one made from its ``motorconfig.json``
+    (`unit_file.migrated`). Nothing on the board changes.
+
+    Returns:
+        The file, and what a person should know of it, a line each.
+
+    Raises:
+        FirmwareUpdateFailedError: ``backup_failed``, the board could not be
+            read; ``no_unit_file``, it holds neither file;
+            ``unit_file_not_made``, one could not be made from its own.
+    """
+    with _session(backend, port, 'motor') as files:
+        held = _read(files, 'motor').names
+        name = MOTOR_UNIT_FILE if MOTOR_UNIT_FILE in held else _FIELD_UNIT_FILE
+        if name not in held:
+            raise FirmwareUpdateFailedError(
+                'no_unit_file',
+                f'the board holds no {MOTOR_UNIT_FILE} and no {_FIELD_UNIT_FILE} to make it from',
+                board='motor',
+            )
+        try:
+            data = files.read(name)
+        except HardwareError as ex:
+            raise FirmwareUpdateFailedError('backup_failed', str(ex), board='motor') from ex
+    if name == MOTOR_UNIT_FILE:
+        return data, ()
+    try:
+        field = json.loads(data)
+        if not isinstance(field, dict):
+            raise ValueError('it is not an object')
+        made = migrated(field)
+    except ValueError as ex:
+        raise FirmwareUpdateFailedError(
+            'unit_file_not_made', f"the board's {_FIELD_UNIT_FILE}: {ex}", board='motor'
+        ) from ex
+    return unit_file_bytes(made.unit), made.notes
 
 
 def back_up(files: BoardFiles, port: str, board: str, backup_to: pathlib.Path) -> list[str]:

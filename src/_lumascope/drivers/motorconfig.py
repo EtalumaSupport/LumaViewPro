@@ -30,6 +30,32 @@ AFTER_HOME = 'Initial Position after home'
 TURRET = 'TurretPosition'
 OPTICS = 'Optics'
 FLOOR = 'Z Focus on Stage Floor'
+SERIAL_NUMBER = 'Serial Number'
+MODEL = 'Microscope'
+
+# Every key a 5.0 unit's file (`motorconfig2.json`) states: who the unit is,
+# what was measured on it and what it is built from. What a part decides
+# (its scale, its travel, where a home leaves it) is no key of it: the board
+# holds those by the part's name and states them itself.
+UNIT_FILE_KEYS = frozenset(
+    {
+        SERIAL_NUMBER,
+        MODEL,
+        'Mainboard',
+        'OpticsSN',
+        'Manufacture Date',
+        'Axis Offset',
+        TURRET,
+        OPTICS,
+        'ImageCenter',
+        'Axis Present',
+        'Z Module',
+        'Fan',
+        'Overwritable',
+        'Channels',
+        'Filterset',
+    }
+)
 
 
 def _travel_problem(travel_mm: object) -> str | None:
@@ -180,6 +206,28 @@ class MotorConfig:
         """
         block = {key: self._config[key] for key in self._WHOLESALE_KEYS if key in self._config}
         return block or None
+
+    def serial_number(self) -> str | None:
+        """The unit's serial number as the board stated it, None when it stated none."""
+        stated = self._config.get(SERIAL_NUMBER)
+        return None if stated is None else str(stated)
+
+    def microscope_model(self) -> str | None:
+        """The unit's model as the board stated it, None when it stated none."""
+        stated = self._config.get(MODEL)
+        return None if stated is None else str(stated)
+
+    def update_from_unit_file(self, unit: Mapping) -> None:
+        """Merge the facts a 5.0 unit's file states, as `update_from_board` does.
+
+        A key that is none of ``UNIT_FILE_KEYS`` is left out and logged, so a
+        file stating a part's figure never sets one: the board moves by its
+        own table, whatever its file says.
+        """
+        strays = sorted(set(unit) - UNIT_FILE_KEYS)
+        if strays:
+            logger.warning(f'[MotorConfig] Not keys of a unit file, left out: {strays}')
+        self.update_from_board({key: unit[key] for key in unit if key in UNIT_FILE_KEYS})
 
     def update_from_board(self, board_config: dict) -> None:
         """Merge per-unit config from the motor controller on top of defaults.

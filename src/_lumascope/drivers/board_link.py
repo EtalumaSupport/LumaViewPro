@@ -382,14 +382,16 @@ class BoardLink:
                 )
                 data.clear()
             elif line.kind == ERR:
-                code = line.words.partition(' ')[0]
+                code, _, said = line.words.partition(' ')
                 if not code:
                     raise BoardReplyUnreadableError(
                         f'{self._label}: {request!r}: an ERR with no code: {raw!r}',
                         in_the_language=True,
                     )
                 raise BoardReportedError(
-                    f'{self._label}: {request!r}: the board answered {raw!r}', code=code
+                    f'{self._label}: {request!r}: the board answered {raw!r}',
+                    code=code,
+                    said=said,
                 )
             else:
                 return Reply(line.words, tuple(data))

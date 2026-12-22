@@ -12,9 +12,10 @@ A 5.0 build is installed by src/_lumascope/drivers/firmware_updater.py,
 on an LED board by its update and on a motor board by bring-up here.
 
 Usage:
-    python -m tools.firmware_tools bring-up <unit folder> --runtime <uf2>
+    python -m tools.firmware_tools bring-up [<unit folder>] --runtime <uf2>
                                                         # a motor board to the 5.0 build with
-                                                        # the unit's file, its own files kept
+                                                        # the unit's file, its own files kept;
+                                                        # with no folder, the board's own file
     python -m tools.firmware_tools erase --erase-image <uf2> [--without-backup]
                                                         # recovery only: backed up, erased,
                                                         # left unprovisioned; a board with
@@ -53,6 +54,7 @@ from _lumascope.drivers.exceptions import (
 from _lumascope.drivers.firmware_packages import MOTOR_BUILD, read_package
 from _lumascope.drivers.firmware_updater import (
     back_up_board,
+    board_unit_file,
     install_motor_build,
     read_unit_file,
     restore_board,
@@ -293,7 +295,7 @@ def _backup_line(backup_to: Path) -> str:
 
 def bring_up(
     backend: SerialBackend,
-    unit_folder: Path,
+    unit_folder: Path | None,
     runtime: Path,
     backup_to: Path,
     told: Callable[[str], None],
@@ -301,8 +303,12 @@ def bring_up(
     """The motor board from any state to the 5.0 build this LumaViewPro
     carries, holding the unit's ``motorconfig2.json``.
 
-    The unit's file and the runtime image (the MicroPython the build needs,
-    for the RP2040) are read before anything is touched; then the board is
+    The unit's file is ``unit_folder``'s, or with None the board's own: the
+    one it holds, else one made from its field firmware's
+    (``board_unit_file``), which needs a board running its firmware, not one
+    waiting in its bootloader. That file and the runtime image (the
+    MicroPython the build needs, for the RP2040) are read before anything on
+    the board changes; then the board is
     backed up and sent to its bootloader, its MicroPython copied on, and
     the build installed with the unit's file. The board is not erased: its
     own files (`motorconfig.json`, the INIs, a calibration) stay on it, and
@@ -312,8 +318,9 @@ def bring_up(
         What the running build states of its motors.
 
     Raises:
-        FirmwareUpdateFailedError: ``no_unit_file`` before anything is
-            touched, or the install's step that failed.
+        FirmwareUpdateFailedError: ``no_unit_file`` or
+            ``unit_file_not_made`` before anything on the board changes, or
+            the install's step that failed.
         BoardBootloaderError: the runtime image refused before anything is
             touched (``judge_image``), or the bootloader step that failed,
             by its reason.
@@ -321,10 +328,23 @@ def bring_up(
         OSError, ValueError: the build carried, or the runtime image,
             cannot be read.
     """
-    unit_file = read_unit_file(unit_folder)
+    unit_file = None if unit_folder is None else read_unit_file(unit_folder)
     package = read_package(MOTOR_BUILD)
     image = bootloader.judge_image(runtime, runtime=package.micropython)
-    told(f'Unit file: {unit_folder / "motorconfig2.json"}; build {package.build}')
+    if unit_file is None:
+        port = bootloader.board_port(backend, 'motor')
+        if port is None:
+            raise FirmwareUpdateFailedError(
+                'no_unit_file',
+                'no motor board is listed on USB to read it from, and no folder was given',
+                board='motor',
+            )
+        unit_file, notes = board_unit_file(backend, port)
+        told(f"Unit file: the board's own; build {package.build}")
+        for note in notes:
+            told(f'  {note}')
+    else:
+        told(f'Unit file: {unit_folder / "motorconfig2.json"}; build {package.build}')
     told(f'Backup folder: {backup_to}')
     done = _step(told, 'To the bootloader')
     drive, backed_up = bootloader.to_the_bootloader(backend, backup_to, told)
@@ -382,7 +402,7 @@ def cmd_bring_up(args):
     _run_on_the_board(
         lambda: bring_up(
             PYSERIAL,
-            Path(args.unit_folder),
+            None if args.unit_folder is None else Path(args.unit_folder),
             Path(args.runtime),
             backup_to,
             print,
@@ -678,7 +698,13 @@ def main():
     p_up = sub.add_parser(
         'bring-up', help='The motor board to the 5.0 build with its unit file, its files kept'
     )
-    p_up.add_argument('unit_folder', help="The folder holding the unit's motorconfig2.json")
+    p_up.add_argument(
+        'unit_folder',
+        nargs='?',
+        default=None,
+        help="The folder holding the unit's motorconfig2.json (default: the board's own, made "
+        "from its field firmware's motorconfig.json when it holds none)",
+    )
     p_up.add_argument('--runtime', required=True, help='The MicroPython .uf2')
     p_up.add_argument(
         '--output', '-o', default=None, help='Backup folder (default: build/board_backup_<time>)'
