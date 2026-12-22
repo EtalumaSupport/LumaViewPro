@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from _lumascope.drivers.motorconfig import MICROSTEPS, MODEL, OPTICS, SERIAL_NUMBER, TURRET
+from _lumascope.lib.real_numbers import is_integer_number
 
 # The Z module a field unit is built with, by the Z microsteps per mm its
 # file states: the one figure in it that names the part. EL-1210 and EL-1215
@@ -59,15 +60,11 @@ class MigratedUnit:
     notes: tuple[str, ...]
 
 
-def _is_whole(value: object) -> bool:
-    return type(value) is int
-
-
 def _axes_present(field: Mapping) -> dict[str, int]:
     present = field.get('Axis Present')
     if not isinstance(present, Mapping) or set(present) != set(_AXES):
         raise ValueError('it does not state Axis Present for X, Y, Z and T')
-    if not all(_is_whole(present[axis]) and present[axis] in (0, 1) for axis in _AXES):
+    if not all(is_integer_number(present[axis]) and present[axis] in (0, 1) for axis in _AXES):
         raise ValueError('it states an Axis Present that is not 0 or 1')
     return {axis: present[axis] for axis in _AXES}
 
@@ -80,7 +77,7 @@ def _offsets(field: Mapping, present: Mapping[str, int]) -> dict[str, int]:
     for axis in _UNMEASURED_OFFSETS:
         if not present[axis]:
             continue
-        if not isinstance(stated, Mapping) or not _is_whole(stated.get(axis)):
+        if not isinstance(stated, Mapping) or not is_integer_number(stated.get(axis)):
             raise ValueError(f'it does not state a whole Axis Offset for {axis}')
         offsets[axis] = stated[axis]
     return offsets
@@ -89,7 +86,7 @@ def _offsets(field: Mapping, present: Mapping[str, int]) -> dict[str, int]:
 def _z_module(field: Mapping) -> str:
     microsteps = field.get(MICROSTEPS)
     per_mm = microsteps.get('Z') if isinstance(microsteps, Mapping) else None
-    module = Z_MODULE_BY_MICROSTEPS.get(per_mm) if _is_whole(per_mm) else None
+    module = Z_MODULE_BY_MICROSTEPS.get(per_mm) if is_integer_number(per_mm) else None
     if module is None:
         raise ValueError(f'its Z microsteps per mm, {per_mm!r}, are no Z module known here')
     return module
@@ -110,7 +107,7 @@ def _fans(field: Mapping) -> dict[str, str | int]:
     percent: str | int = 'none'
     if pwm.get('Present') == 1:
         percent = pwm.get('Startup')
-        if not _is_whole(percent) or not 0 <= percent <= 100:
+        if not is_integer_number(percent) or not 0 <= percent <= 100:
             raise ValueError(f'its PWM fan starts at {percent!r}, which is no percent')
     on_off = _section(field, 'Fan Behavior').get('Present', 1)
     return {'HiLo': 'none' if on_off == 0 else 'fitted', 'PWM': percent}
@@ -120,7 +117,7 @@ def _image_center(field: Mapping, notes: list[str]) -> dict[str, int] | None:
     """The measured image center, or None where none was measured."""
     stated = _section(field, 'ImageCenter')
     center = (stated.get('X'), stated.get('Y'))
-    if not all(_is_whole(value) for value in center):
+    if not all(is_integer_number(value) for value in center):
         return None
     if center == _UNMEASURED_CENTER or center == (_CENTER_OFFSET, _CENTER_OFFSET):
         notes.append(f'ImageCenter {center[0]}/{center[1]} was never measured: left out')
