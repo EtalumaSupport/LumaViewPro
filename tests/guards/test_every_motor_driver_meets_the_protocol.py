@@ -53,6 +53,7 @@ def _capability_protocols():
         protocols.ReportsPositionsNow,
         protocols.StatesBoardFacts,
         protocols.DrivesFans,
+        protocols.ReadsAUnitFile,
         protocols.SetsRunCurrent,
     )
 

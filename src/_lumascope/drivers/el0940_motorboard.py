@@ -12,7 +12,10 @@ where it is going, whether it is at rest, its switches and whether it is
 homed are asked with ``POS`` each time and never remembered. What the
 unit is built from (its axes, each part's scale, travel and ramp) is asked
 once, with ``CONFIG`` at connect: the board reads its unit file at boot and
-it cannot change while the board runs. Each axis's run current is written
+it cannot change while the board runs. What else that file states (the
+unit's serial number and model, its optics, its turret's slots, a filterset
+of its own) is read once too, with ``UNIT`` before ``CONFIG``, whose figures
+stand over it. Each axis's run current is written
 back to its part's normal at connect: a level set lower lasts on the board
 until it boots, and a session that died inside a measurement would otherwise
 leave the next one moving at it. Which fans the unit has is asked
@@ -30,6 +33,7 @@ the field firmware: the API's microsteps are the board's.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
@@ -184,14 +188,15 @@ class El0940MotorBoard(LinkedBoard):
 
     A board that states its unit and refuses to state its fans (its unit
     file's ``Fan`` unusable) is connected, its axes up, the refusal kept as
-    ``fans_at_connect``.
+    ``fans_at_connect``. One whose unit file it cannot take its axes from is
+    connected with none, the refusal kept as ``unit_fault``: its fans, its
+    identity and its diagnostics work, and nothing moves.
 
     Raises:
-        HardwareError: a 5.0 motor board was found and did not state its
-            unit (``BoardReportedError`` with code ``SAFETY`` when it has
-            no usable unit file, carrying the board's words; a
-            ``BoardReplyUnreadableError`` when a part states no ``irun``, a
-            build older than this driver), refused an axis's normal run
+        HardwareError: a 5.0 motor board was found and its ``CONFIG`` could
+            not be read (a ``BoardReplyUnreadableError`` when a part states
+            no ``irun``, a build older than this driver) or was refused for
+            anything but its unit file, or it refused an axis's normal run
             current (``BUSY`` while a home it was already running goes on),
             or stopped answering before it stated its fans; its port is
             closed first.
@@ -210,12 +215,14 @@ class El0940MotorBoard(LinkedBoard):
         self._parts: dict[str, AxisPart] = {}
         self.axes_config = read_only_axes_config({})
         self.fans_at_connect: FansNow | HardwareError = FansNow(None, None, None)
+        self.unit_fault: BoardReportedError | None = None
 
         super().__init__(backend)
         if not self.found:
             return
         try:
-            self._parts = read_parts(self._ask('CONFIG').data)
+            self._read_unit_file()
+            self._parts = self._parts_at_connect()
             for axis, part in self._parts.items():
                 self.set_run_current(axis, part.irun)
             self.fans_at_connect = self._fans_at_connect()
@@ -243,8 +250,55 @@ class El0940MotorBoard(LinkedBoard):
         )
         logger.info(
             f'{self.LABEL} Connected on {self.port}: firmware {self.firmware_version}, '
-            f'axes {"".join(self._parts)}, fans {self.fans_at_connect}'
+            f'model={self.get_microscope_model()}, SN={self.get_serial_number()}, '
+            f'axes {"".join(self._parts) or "none"}, fans {self.fans_at_connect}'
         )
+
+    def _read_unit_file(self) -> None:
+        """Merge what the unit's file states into ``motorconfig``.
+
+        A board whose build has no ``UNIT``, or that refuses it or answers
+        what is no JSON object, leaves the shipped figures standing, recorded
+        as a unit whose config was not read (``mark_board_read_failed``).
+
+        Raises:
+            HardwareError: the board did not answer, or its port failed.
+        """
+        if 'UNIT' not in self.verbs:
+            self._unit_file_unread('its firmware does not relay it')
+            return
+        try:
+            unit = json.loads('\n'.join(self._ask('UNIT').data))
+        except (BoardReportedError, BoardReplyUnreadableError, ValueError) as unread:
+            self._unit_file_unread(unread)
+            return
+        if not isinstance(unit, dict):
+            self._unit_file_unread(f'it states {type(unit).__name__}, not an object')
+            return
+        self.motorconfig.update_from_unit_file(unit)
+
+    def _unit_file_unread(self, why: object) -> None:
+        self.motorconfig.mark_board_read_failed()
+        logger.warning(f'{self.LABEL} Unit file unread (using defaults): {why}')
+
+    def _parts_at_connect(self) -> dict[str, AxisPart]:
+        """The part behind each axis the unit has; none, the refusal kept as
+        ``unit_fault``, when the board cannot take its axes from its unit file.
+
+        On a motor board ``SAFETY`` says that of the file and nothing else.
+
+        Raises:
+            HardwareError: the board refused ``CONFIG`` for another reason,
+                answered what cannot be read, or did not answer.
+        """
+        try:
+            return read_parts(self._ask('CONFIG').data)
+        except BoardReportedError as refused:
+            if refused.code != 'SAFETY':
+                raise
+            logger.warning(f'{self.LABEL} No axis can move: {refused}')
+            self.unit_fault = refused
+            return {}
 
     def _fans_at_connect(self) -> FansNow | HardwareError:
         """The fans as the board states them, or its refusal or an answer
@@ -265,13 +319,13 @@ class El0940MotorBoard(LinkedBoard):
     # The unit
     # ------------------------------------------------------------------
 
-    def get_microscope_model(self) -> None:
-        """None: the board's unit file states its parts, not a model name."""
-        return None
+    def get_microscope_model(self) -> str | None:
+        """The unit's model as its file states it, None when it states none."""
+        return self.motorconfig.microscope_model()
 
-    def get_serial_number(self) -> None:
-        """None: the board's unit file states no serial number."""
-        return None
+    def get_serial_number(self) -> str | None:
+        """The unit's serial number as its file states it, None when it states none."""
+        return self.motorconfig.serial_number()
 
     @property
     def firmware_build(self) -> str | None:

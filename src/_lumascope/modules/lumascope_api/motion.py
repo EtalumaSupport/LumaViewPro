@@ -2429,7 +2429,8 @@ class MotionAPI:
         drives them. Each problem is kept on the motor part of the
         bring-up record and told once: fans the board would not state
         (``'fans_unread'``, the choices kept, since which fans the unit has
-        is not known); a choice the board refused (``'fan_not_set'``, the
+        is not known; not told beside a unit file the board could not use,
+        which is the same file and told already); a choice the board refused (``'fan_not_set'``, the
         choice kept). A choice for a fan the unit lacks is cleared, recorded
         as a substitution and told (``FanAbsentNotice``). A stored off is
         told (``FanOffNotice``), so a person learns at each start that the
@@ -2441,7 +2442,8 @@ class MotionAPI:
         if fitted is None:
             fault = self._driver.fans_at_connect
             self._scope._record_part_problem(Board.MOTOR, PartReason.FANS_UNREAD, fault)
-            notifications.report_outcome(fault, solicited=False, category='Motion')
+            if self._scope._bring_up_parts[Board.MOTOR].reason != PartReason.UNIT_FILE_UNUSABLE:
+                notifications.report_outcome(fault, solicited=False, category='Motion')
             return
         for fan, row in _FANS.items():
             choice = self._scope.read_setting(row.setting)

@@ -98,6 +98,7 @@ class PartReason(enum.StrEnum):
     STREAM_NOT_STARTED = 'stream_not_started', 'stream did not start'
     SETTINGS_NOT_APPLIED = 'settings_not_applied', 'settings not applied'
     CAMERA_LEFT = 'camera_left', 'left during bring-up'
+    UNIT_FILE_UNUSABLE = 'unit_file_unusable', 'unit file not usable'
     ACCELERATION_NOT_SET = 'acceleration_not_set', 'acceleration limit not set'
     FANS_UNREAD = 'fans_unread', 'fans not read'
     FAN_NOT_SET = 'fan_not_set', 'saved fan setting not applied'

@@ -26,7 +26,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
-from _lumascope.drivers.exceptions import HardwareError
+from _lumascope.drivers.exceptions import BoardReportedError, HardwareError
 from _lumascope.lib.fans import FanSpeed
 
 
@@ -221,6 +221,16 @@ class DrivesFans(Protocol):
     def read_fans(self) -> FansNow: ...
     # A speed sets the on/off fan, a whole percent (0 to 100) the PWM fan.
     def set_fan(self, setting: FanSpeed | int) -> None: ...
+
+
+@runtime_checkable
+class ReadsAUnitFile(Protocol):
+    """A motor driver whose board reads the unit's axes from a file it holds."""
+
+    # The board's refusal to state its axes at connect, its ``said`` naming
+    # what is wrong with the file; None when it stated them. The board is
+    # then connected with no axis, and everything that is not one works.
+    unit_fault: BoardReportedError | None
 
 
 @runtime_checkable

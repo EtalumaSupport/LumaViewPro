@@ -1421,7 +1421,7 @@ bring-up would hold, this is refused.
 **Raises**
 
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_window_bring_up`. Nothing was started.
-- `ArgumentRefusedError`: `'not_an_installation'`, an `installation_path` that holds no `data/settings.json` template. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `auto_gain`). `'needs_simulated_scope'`, `simulated_scope` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. The rest are of `simulated_scope` alone: `'needs_simulated_camera'`, the record's `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `refused_camera_writes` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_camera_writes` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated field motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), a model with no EL-0940 motor board, or the `simulator_firmware` setting `5.0`; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout); `'needs_simulated_firmware'`, the record's `motor_fan` for a scope whose motor board is not the simulated 5.0 motor firmware (`argument` `sim_motor_fan`).
+- `ArgumentRefusedError`: `'not_an_installation'`, an `installation_path` that holds no `data/settings.json` template. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `auto_gain`). `'needs_simulated_scope'`, `simulated_scope` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. The rest are of `simulated_scope` alone: `'needs_simulated_camera'`, the record's `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `refused_camera_writes` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_camera_writes` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board runs no simulated motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say) or a model with no EL-0940 motor board; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by (`IniFiles` on the field firmware alone), one marking no axis present, or on the 5.0 firmware one no unit file can be made from; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout); `'needs_simulated_firmware'`, the record's `motor_fan` for a scope whose motor board is not the simulated 5.0 motor firmware (`argument` `sim_motor_fan`).
 - `SettingRefusedError`: `'wrong_kind'` or `'out_of_range'`, a value in `settings` the writer refuses: a dict handed to a session is a write of every key at once, held to the same ranges.
 - `ScopeInUseError`: `'scope_in_use'`, a session with `simulate=False` asked for while another LumaViewPro, REST server or script drives the microscope, or while another real scope in this process is open. Nothing was opened.
 - `CatalogNameRefusedError`: `'model_unknown'`, the scope is to be built as a model the catalog does not list: the stored `microscope` with no motor board reporting a model to stand in its place, or, for a simulated scope, `simulated_scope.model` (`argument` names the stored setting or `simulated_scope`). Nothing it started is left running.
@@ -15125,7 +15125,7 @@ argument of another type is refused in.
 - <a id="SimulatedScope.slide"></a>`slide`: `Slide = Slide.CELLS` -- The slide on the stage, which the scope's camera images for the session: the cell specimen; a Ronchi ruling, the target the bench measures a camera's move count on; or a set of pictures, one per channel, shown in the live view as the user manual's figures show them. Either simulated camera takes it. The cell specimen is the default.
 - <a id="SimulatedScope.slide_images"></a>`slide_images`: `str | None = None` -- The folder of pictures, given only with `slide` `Slide.IMAGES`, and required with it: every file in it a picture (a JPG) named for its channel's key (`BF.jpg`, `Ex488.jpg`); a hidden file is passed over. A lit channel shows its own picture filling the frame, wherever the stage stands and whatever the objective, at its own levels at the channel's shipped settings on the 20x on the simulated camera (the simulated FX2 shows it brighter, as it shows the cells brighter at the same settings); a lit channel with no picture shows black. The pictures are read as the record is built, and it is not built when the folder is not one, holds no picture, or holds a file that does not decode (`ArgumentRefusedError` `'fault_bound'`, naming `slide_images`), or one named for no channel of the release (`'channel_unknown'`, naming the file).
 - <a id="SimulatedScope.unidentified_usb_devices"></a>`unidentified_usb_devices`: `int = 0` -- How many devices whose descriptor Windows could not read are on the simulated bus (Device Manager's "Unknown USB Device", problem code 43), so the USB census meets them. A whole number, 0 or more; a negative one is refused `ArgumentRefusedError` `'fault_bound'` as the record is built. 0 is none.
-- <a id="SimulatedScope.unit_config"></a>`unit_config`: `Mapping[str, BoardConfigValue] | None = None` -- A unit's own motorconfig.json, as its board's CONFIG answers it, which the simulated motor firmware boots: the scope comes up as that unit does, under the name its board reports, on the axes the config marks present, with its optics, scale and turret positions, and the channels bring-up resolves for it (an OEM unit's own name has the standard optics module's, unless the config carries a channel list, its `Channels` block). Only the simulated field motor firmware runs it: the `firmware` and `realistic` simulator tiers, on a model with an EL-0940 motor board, with the `simulator_firmware` setting `field`. None boots the model's own board.
+- <a id="SimulatedScope.unit_config"></a>`unit_config`: `Mapping[str, BoardConfigValue] | None = None` -- A unit's own motorconfig.json, as its board's CONFIG answers it, which the simulated motor firmware boots: the scope comes up as that unit does, under the name its board reports, on the axes the config marks present, with its optics, scale and turret positions, and the channels bring-up resolves for it (an OEM unit's own name has the standard optics module's, unless the config carries a channel list, its `Channels` block). Only a simulated motor firmware runs it: the `firmware` and `realistic` simulator tiers, on a model with an EL-0940 motor board. With the `simulator_firmware` setting `5.0` the board holds the unit file made from it, as a unit moved to that firmware does, and its parts' figures are the board's own. None boots the model's own board.
 
 <a id="SimulatedStall"></a>
 ## `lumascope.SimulatedStall`
@@ -16746,6 +16746,7 @@ Each carries its meaning, the phrase a list of parts names it by:
 - `stream_not_started` -- stream did not start.
 - `settings_not_applied` -- settings not applied.
 - `camera_left` -- left during bring-up.
+- `unit_file_unusable` -- unit file not usable.
 - `acceleration_not_set` -- acceleration limit not set.
 - `fans_unread` -- fans not read.
 - `fan_not_set` -- saved fan setting not applied.
@@ -17263,7 +17264,7 @@ replaces were, so a caller catching a bad argument keeps working.
   - `'needs_simulated_scope'` -- an argument that exists only on a simulated scope, given for a real one.
   - `'needs_settings'` -- a save file named for a bring-up that reads the installation's own settings, which saves to the installation's own file.
   - `'needs_simulated_camera'` -- an argument that exists only on the simulated camera, given for a model simulated with an FX2.
-  - `'needs_simulated_firmware'` -- an argument that exists only on the simulated field motor firmware (the `firmware` and `realistic` simulator tiers, on a model with an EL-0940 motor board, with the `simulator_firmware` setting `field`), given for a simulated scope whose motor board, named in `board`, does not run it.
+  - `'needs_simulated_firmware'` -- an argument that exists only on a simulated firmware (the `firmware` and `realistic` simulator tiers, on a model with an EL-0940 board; a motor fan on the `simulator_firmware` setting `5.0` alone), given for a simulated scope whose board, named in `board`, does not run it.
   - `'exposure_not_recorded'` -- a frame the simulated camera holds no exposure record for: one it did not deliver, or one older than the records it keeps.
   - `'not_an_installation'` -- a folder the caller named that holds no settings template, so it is not an LVP installation root.
   - `'binning_size_invalid'` -- a binning label that is not a positive square `NxN`.
@@ -17516,6 +17517,7 @@ complete: the board heard the command and said no.
 **Attributes**
 
 - `code`: The board's own error code where its firmware states one (`UNKNOWN_CMD`, `BAD_PARAM`, `RANGE`, `SAFETY`, `BUSY`, `TIMEOUT`, `HW_ERROR`, `NOT_PRESENT` or `BAD_CHECK`); None from a firmware that states none.
+- `said`: What a 5.0 board said after its code, why it refused; `''` when it said no more, and from every other firmware.
 
 Reason `board_reported_error`: no cause, REST 500.
 
@@ -17939,9 +17941,11 @@ Not a `HardwareError`: a backup that cannot be written to this
 computer fails it too. The words say whether the board was changed and,
 once its files are backed up, where the backup is.
 
-Outcomes, the first five with nothing on the board changed:
+Outcomes, the first six with nothing on the board changed:
     `'no_unit_file'` -- the unit's file the build reads could not be
-        read from the folder named for it.
+        read from the folder named for it, or the board holds none.
+    `'unit_file_not_made'` -- the unit's file could not be made from
+        the field one the board holds.
     `'backup_failed'` -- the port could not be opened, the board could
         not be read, or its files could not be read into the backup
         folder.
@@ -17978,7 +17982,7 @@ Outcomes, the first five with nothing on the board changed:
 - `board`: The board updated, as its build names it (`led`, `motor`).
 - `backup`: The folder holding the board's files as they were, or None when the update failed before it held them.
 
-Reasons `backup_damaged`, `backup_failed`, `board_holds_a_folder`, `calibration_not_taken`, `firmware_did_not_answer`, `firmware_did_not_start`, `folders_not_restored`, `install_failed`, `no_unit_file`, `not_the_board_asked`, `not_the_build_installed`, `not_the_firmware_restored`, `runtime_differs`, `runtime_not_supported`, `unit_file_not_taken`: no cause, REST 500.
+Reasons `backup_damaged`, `backup_failed`, `board_holds_a_folder`, `calibration_not_taken`, `firmware_did_not_answer`, `firmware_did_not_start`, `folders_not_restored`, `install_failed`, `no_unit_file`, `not_the_board_asked`, `not_the_build_installed`, `not_the_firmware_restored`, `runtime_differs`, `runtime_not_supported`, `unit_file_not_made`, `unit_file_not_taken`: no cause, REST 500.
 
 <a id="FirmwareUpdateRecordError"></a>
 ### `lumascope.FirmwareUpdateRecordError`
@@ -19675,7 +19679,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-needs_lvp_not_confirmed"></a>`needs_lvp_not_confirmed` | refusal | request | REST 422 | Board Firmware Not Updated | -- | [`FirmwareUpdateRefusedError`](#FirmwareUpdateRefusedError) |
 | <a id="reason-needs_settings"></a>`needs_settings` | refusal | request | REST 422 | Needs Settings | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-needs_simulated_camera"></a>`needs_simulated_camera` | refusal | request | REST 422 | Needs the Simulated Camera | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
-| <a id="reason-needs_simulated_firmware"></a>`needs_simulated_firmware` | refusal | request | REST 422 | Needs the Simulated Field Motor Firmware | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-needs_simulated_firmware"></a>`needs_simulated_firmware` | refusal | request | REST 422 | Needs a Simulated Firmware | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-needs_simulated_scope"></a>`needs_simulated_scope` | refusal | request | REST 422 | Needs a Simulated Scope | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-no_acquiring_channel"></a>`no_acquiring_channel` | refusal | state | REST 409 | No Channel Set to Acquire | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-no_bootloader_drive"></a>`no_bootloader_drive` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
@@ -19860,7 +19864,9 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-two_bootloader_drives"></a>`two_bootloader_drives` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-uf2_not_taken"></a>`uf2_not_taken` | fault | -- | reported, never an answer | Board Not Brought Up | -- | -- |
 | <a id="reason-unexpected_error"></a>`unexpected_error` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- |
+| <a id="reason-unit_file_not_made"></a>`unit_file_not_made` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-unit_file_not_taken"></a>`unit_file_not_taken` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
+| <a id="reason-unit_file_unusable"></a>`unit_file_unusable` | fault | -- | reported, never an answer | Motor Controller Unit File Not Usable | -- | -- |
 | <a id="reason-unknown_save_encoding"></a>`unknown_save_encoding` | fault | -- | REST 500 | Capture Failed | -- | [`CaptureFailedError`](#CaptureFailedError) |
 | <a id="reason-unreadable_input_frame"></a>`unreadable_input_frame` | fault | -- | reported, never an answer | Hyperstack Not Built | -- | -- |
 | <a id="reason-unsupported_media_type"></a>`unsupported_media_type` | refusal | request | REST 415, the server | Unsupported Media Type | -- | -- |

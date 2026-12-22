@@ -33,6 +33,7 @@ from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_US
 from _lumascope.drivers.sim_wire.mp import ad7173
 from _lumascope.drivers.sim_wire.mp.tmc5072 import AXES, FAULTS
 from _lumascope.drivers.sim_wire.port import BoardImage, EmulatedBoard, EmulatedPort
+from _lumascope.drivers.unit_file import migrated, unit_file_bytes
 from _lumascope.lib.build_files import build_root
 
 _PACKAGE = pathlib.Path(__file__).resolve().parent
@@ -113,9 +114,6 @@ DEFAULT_DIALECT = 'field'
 # too. It is no member of DIALECTS: its image is a folder of modules with a
 # unit file of its own, and it speaks another language than theirs.
 EL0940_DIALECT = '5.0'
-# The Z module a simulated 5.0 unit's file names: the one whose scale, offset
-# and position after home the base unit config holds.
-EL0940_Z_MODULE = 'EL-1210'
 # The fans a simulated 5.0 unit's file states, its `Fan` as the board reads
 # it: both of the EL-0940-04 and -05 board's circuits, the on/off fan and the
 # PWM fan starting at full speed, so both are driven in the simulator. The
@@ -248,8 +246,9 @@ class MotorBoardSpec:
     fclk_hz: float = FCLK_HZ
     start_usteps: tuple[tuple[str, int], ...] = tuple(START_USTEPS.items())
     far_switch_mm: tuple[tuple[str, float], ...] = tuple(FAR_SWITCH_MM.items())
-    # A 5.0 unit's fans, as its file's `Fan` states them.
-    fan: tuple[tuple[str, str | int], ...] = EL0940_FAN
+    # A 5.0 unit's fans, as its file's `Fan` states them; None is
+    # `EL0940_FAN`, and the unit's own for a `unit_config`.
+    fan: tuple[tuple[str, str | int], ...] | None = None
     # A real unit's own motorconfig.json, as its CONFIG command answers it,
     # given through `for_unit`, which takes the model and axes from it. None
     # boots the bring-up template with the model and axes set on it; a
@@ -290,14 +289,6 @@ class MotorBoardSpec:
             unit_axes = {
                 axis for axis, present in self.unit_config['Axis Present'].items() if present
             }
-            if self.dialect == EL0940_DIALECT:
-                # A 5.0 board reads its Z module's part number, which no
-                # field config states; one guessed from the config would boot
-                # the unit as a part it may not have.
-                raise ValueError(
-                    f"a unit's motorconfig.json is not a {EL0940_DIALECT} board's unit file: "
-                    'it names no Z module'
-                )
             if (unit_model, unit_axes) != (self.model, set(self.axes)):
                 raise ValueError(
                     f'the unit config is a {unit_model} with axes {sorted(unit_axes)}, '
@@ -313,18 +304,15 @@ class MotorBoardSpec:
         return config
 
     def unit_file(self) -> dict:
-        """The unit's file as a 5.0 board reads it (`motorconfig2.json`): the
-        axes the unit has, its Z module, the measured offset of each of its
-        other axes, and its fans."""
-        config = self.motorconfig()
-        present = config['Axis Present']
-        unit = {
-            'Axis Present': present,
-            'Axis Offset': {axis: config['Axis Offset'][axis] for axis in 'XYT' if present[axis]},
-            'Fan': dict(self.fan),
-        }
-        if present['Z']:
-            unit['Z Module'] = EL0940_Z_MODULE
+        """The unit's file as a 5.0 board reads it (`motorconfig2.json`), made
+        from its field one as a unit moved to that firmware has its own made
+        (`unit_file.migrated`), with the fans the spec states."""
+        unit = migrated(self.motorconfig()).unit
+        fan = self.fan
+        if fan is None and self.unit_config is None:
+            fan = EL0940_FAN
+        if fan is not None:
+            unit['Fan'] = dict(fan)
         return unit
 
     def image(self) -> BoardImage:
@@ -333,7 +321,7 @@ class MotorBoardSpec:
             runtime, files, firmware = _firmware(
                 'motor', self.dialect, firmware_packages.MOTOR_BUILD, self.runs_firmware
             )
-            files['motorconfig2.json'] = json.dumps(self.unit_file()).encode()
+            files['motorconfig2.json'] = unit_file_bytes(self.unit_file())
         else:
             runtime, files, firmware = _firmware('motor', self.dialect, None, self.runs_firmware)
             ini_dir = _register_table_dir(self.dialect)

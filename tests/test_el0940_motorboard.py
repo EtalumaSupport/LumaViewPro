@@ -7,6 +7,7 @@ its two TMC5072s: what the driver reads is what the firmware wrote, and a
 move or a home is the firmware's. Nothing here has run on a board.
 """
 
+import json
 import logging
 import re
 import threading
@@ -40,9 +41,11 @@ from _lumascope.drivers.sim_wire.mp.tmc5072 import (
     XACTUAL,
 )
 from _lumascope.drivers.sim_wire.port import EmulatedBoard, RegisterWrite
+from _lumascope.drivers.unit_file import unit_file_bytes
 from _lumascope.lib.fans import FanSpeed
 from tests.language_lines import checked
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
+from tests.scope_fakes import _TEARDOWNS
 from tests.wire_boards import motor_5_0_on_the_wire, motor_by_auto_on_the_wire
 
 # How long a move or a home may take before a test fails: a bound on a
@@ -74,7 +77,8 @@ def _ramp_writes(simulated):
 def test_a_5_0_motor_board_is_found_with_the_unit_its_config_states():
     """The driver is the board's: its firmware version is ``INFO``'s, its
     axes ``CONFIG``'s, and each limit the part's travel less LVP's margin.
-    The board states no model, serial number or homed axis at power-on."""
+    Its model and serial number are its unit file's, and no axis is homed at
+    power-on."""
     board, backend = motor_5_0_on_the_wire(axes='XYZ')
     unit = MotorBoardSpec('LS850T', frozenset('XYZ'), dialect='5.0').motorconfig()
 
@@ -82,7 +86,7 @@ def test_a_5_0_motor_board_is_found_with_the_unit_its_config_states():
     assert board.firmware_version == '5.0.0'
     assert board.detect_present_axes() == ['X', 'Y', 'Z']
     assert board.detect_homed_axes() == []
-    assert (board.get_microscope_model(), board.get_serial_number()) == (None, None)
+    assert (board.get_microscope_model(), board.get_serial_number()) == ('LS850T', 'SIM-0000')
     assert {axis: dict(board.axis_limits(axis)) for axis in 'XYZ'} == {
         axis: {
             'min': 0.0,
@@ -192,21 +196,45 @@ def test_auto_tries_it_after_the_field_driver_and_before_the_tmcm_6110s():
 
 
 @pytest.mark.firmware_tier
-def test_a_board_with_no_unit_file_fails_the_connect_with_the_boards_words():
-    """The board answers and will not move: the connect raises its ``SAFETY``
-    refusal, words and all, and leaves the port closed."""
+def test_a_board_with_no_unit_file_is_connected_with_no_axis_and_the_boards_words():
+    """The board answers and will not move: its ``SAFETY`` refusal is kept,
+    words and all, and what is not an axis still works."""
     image = MotorBoardSpec('LS850T', frozenset('XYZT'), dialect='5.0').image()
     del image.files['motorconfig2.json']
     backend = SimWireBackend(None)
     backend.motor_board = EmulatedBoard(image)
 
-    with pytest.raises(BoardReportedError, match=r'motorconfig2\.json') as refused:
-        El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
+    board = El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
+    _TEARDOWNS.append(board.disconnect)
 
-    assert refused.value.code == 'SAFETY'
-    # A second open succeeds only when the first port was closed.
-    with pytest.raises(BoardReportedError):
-        El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
+    assert (board.is_connected(), board.detect_present_axes()) == (True, [])
+    assert (board.unit_fault.code, board.unit_fault.said) == ('SAFETY', 'no motorconfig2.json')
+    assert board.firmware_build
+    assert (board.get_serial_number(), board.motorconfig.board_config_read_ok) == (None, False)
+
+
+@pytest.mark.firmware_tier
+def test_the_units_own_facts_are_its_files_and_its_parts_figures_the_boards():
+    """The file states a serial number, a focal length and a turret slot no
+    default has, and a travel and a scale of its own that never count."""
+    image = MotorBoardSpec('LS850T', frozenset('XYZT'), dialect='5.0').image()
+    unit = json.loads(image.files['motorconfig2.json'])
+    unit['Serial Number'] = '12074'
+    unit['Optics'] = {'LensFocalLength': 47.572}
+    unit['TurretPosition']['2'] = 80123
+    unit['Axis Travel Limit'] = {'X': 5}
+    unit['Axis Microsteps per mm / Objective'] = {'Y': 7}
+    image.files['motorconfig2.json'] = unit_file_bytes(unit)
+    backend = SimWireBackend(None)
+    backend.motor_board = EmulatedBoard(image)
+
+    board = El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
+    _TEARDOWNS.append(board.disconnect)
+
+    config = board.motorconfig
+    assert board.get_serial_number() == '12074'
+    assert (config.lens_focal_length(), config.turret_position_usteps(2)) == (47.572, 80123)
+    assert (config.travel_limit_mm('X'), config.usteps_per_mm('Y')) == (120.0, 20157)
 
 
 @pytest.mark.firmware_tier

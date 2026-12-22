@@ -4,9 +4,9 @@
 The setting sits beside ``simulator_tier``: on the firmware and realistic
 tiers it chooses the field firmware behind `MotorBoard`, as shipped, or the
 5.0 firmware's motor build behind `El0940MotorBoard`. The fast tier runs no
-firmware and does not read it. A unit's own ``motorconfig.json`` is the
-field firmware's file, so it is refused on a 5.0 board. Everything here is
-the simulator's; nothing has run on a board.
+firmware and does not read it. A unit's own ``motorconfig.json`` reaches a
+5.0 board as the unit file made from it. Everything here is the
+simulator's; nothing has run on a board.
 """
 
 import json
@@ -15,13 +15,15 @@ import pathlib
 import pytest
 
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
+from _lumascope.drivers.sim_wire.backend import MotorBoardSpec
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
 from _lumascope.modules.exceptions import ArgumentRefusedError
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
+from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 from tests.test_a_run_needs_every_axis_position import COMPLETION_TIMEOUT
-from tests.test_a_simulated_scope_comes_up_as_a_units_own_config import unit_config
+from tests.test_a_simulated_scope_comes_up_as_a_units_own_config import OEM_NAME, unit_config
 
 
 def _session(tmp_path, **settings) -> ScopeSession:
@@ -96,19 +98,69 @@ def test_the_fast_tier_runs_no_firmware_whatever_the_setting_names(tmp_path):
         session.shutdown()
 
 
-def test_a_units_motorconfig_is_refused_on_a_5_0_board(tmp_path):
-    """The file is the field firmware's: a 5.0 board reads a unit file that
-    names its Z module, which no motorconfig.json states."""
+@pytest.mark.firmware_tier
+def test_a_unit_moved_to_the_5_0_firmware_comes_up_as_itself(tmp_path):
+    """The board holds the unit file made from the unit's field one: the
+    scope has the unit's name, axes and optics, and the board's own travel."""
+    unit = unit_config('Z')
+    unit['Serial Number'] = 'SN12074'
+    session = ScopeSession.create(
+        complete_settings(
+            simulator_tier='firmware', simulator_firmware='5.0', live_folder=str(tmp_path)
+        ),
+        simulate=True,
+        simulated_scope=SimulatedScope(unit_config=unit),
+    )
+    try:
+        scope = session.scope
+        assert set(scope.capabilities.axes) == {'Z'}
+        assert scope.channel_identity.model == OEM_NAME
+        assert scope.capabilities.lens_focal_length_mm == 61.5
+        assert scope.diagnostics.motor_info.serial_number == '12074'
+        assert scope.motion.axis_limits('Z').max_um == 14000.0
+    finally:
+        session.shutdown()
+
+
+def test_a_unit_config_no_unit_file_can_be_made_from_is_refused(tmp_path):
+    unit = unit_config('Z')
+    unit['Axis Microsteps per mm / Objective'] = {'Z': 12345}
     with pytest.raises(ArgumentRefusedError) as refused:
         ScopeSession.create(
             complete_settings(
                 simulator_tier='firmware', simulator_firmware='5.0', live_folder=str(tmp_path)
             ),
             simulate=True,
-            simulated_scope=SimulatedScope(unit_config=unit_config('Z')),
+            simulated_scope=SimulatedScope(unit_config=unit),
         )
-    assert (refused.value.reason, refused.value.argument) == (
-        'needs_simulated_firmware',
-        'sim_unit_config',
-    )
-    assert refused.value.board == 'the simulated motor board on the 5.0 firmware'
+    assert (refused.value.reason, refused.value.argument) == ('wrong_kind', 'sim_unit_config')
+    assert '12345' in refused.value.takes
+
+
+@pytest.mark.firmware_tier
+def test_a_unit_file_the_board_cannot_use_is_told_once_with_the_boards_words(
+    tmp_path, monkeypatch, centre_posts
+):
+    """The scope comes up with no axis: the motor part is up, its reason the
+    unit file, told once though the fans are refused for the same file."""
+    whole = MotorBoardSpec.image
+
+    # a stand-in by design: only the file's bytes; the refusal is the firmware's.
+    def damaged(spec):
+        image = whole(spec)
+        image.files['motorconfig2.json'] = b'{"Serial Number": '
+        return image
+
+    monkeypatch.setattr(MotorBoardSpec, 'image', damaged)
+    session = _session(tmp_path, simulator_tier='firmware', simulator_firmware='5.0')
+    try:
+        (motor,) = [p for p in session.bring_up_record.parts if p.board == Board.MOTOR]
+        assert (motor.up, motor.reason) == (True, 'unit_file_unusable')
+        assert not session.scope.capabilities.axes
+        told = [
+            p for p in centre_posts if p.reason in ('unit_file_unusable', 'board_reported_error')
+        ]
+        assert [p.reason for p in told] == ['unit_file_unusable']
+        assert 'motorconfig2.json does not parse' in told[0].detail
+    finally:
+        session.shutdown()

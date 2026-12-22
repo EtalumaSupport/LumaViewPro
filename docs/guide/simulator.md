@@ -205,10 +205,13 @@ Its fields, each with its reference entry:
   devices.
 - `unit_config` takes a unit's own `motorconfig.json`, an OEM unit's included,
   and brings the scope up as that unit: under the name its board reports, on
-  the axes the file marks present, with its optics and travel. The simulated
-  field motor firmware boots the file, so it runs on the `firmware` and
-  `realistic` tiers, on a model with an EL-0940 motor board, with
-  `simulator_firmware` `field`, and is refused anywhere else.
+  the axes the file marks present, with its optics. A simulated motor
+  firmware boots the file, so it runs on the `firmware` and `realistic`
+  tiers, on a model with an EL-0940 motor board, and is refused anywhere
+  else. With `simulator_firmware` `field` the board boots it as it stands,
+  its travel included. With `5.0` the board holds the unit file made from
+  it, as a unit moved to that firmware does, and states its own travel; a
+  file none can be made from is refused.
 - `boards_without_firmware` names the EL-0940 boards, `Board.LED`,
   `Board.MOTOR` or both, that run their MicroPython and no firmware at
   bring-up, as a new board or a cut install does. The scope comes up without

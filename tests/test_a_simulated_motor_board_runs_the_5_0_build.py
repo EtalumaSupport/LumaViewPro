@@ -13,7 +13,6 @@ import pytest
 
 from _lumascope.drivers.board_link import BoardLink
 from _lumascope.drivers.sim_wire.backend import (
-    EL0940_Z_MODULE,
     MOTOR_DEVICE,
     MotorBoardSpec,
     SimWireBackend,
@@ -66,7 +65,7 @@ def test_the_board_boots_as_the_unit_its_spec_states(booted):
     config = link.ask('CONFIG', timeout_s=_PATIENCE_S)
 
     assert (info['board'], info['motors']) == ('motor', 'XYZT')
-    assert config.values == f'z_module={EL0940_Z_MODULE}'
+    assert config.values == 'z_module=EL-1210'
     stated = dict(_stated(line) for line in config.data)
     assert {axis: values['present'] for axis, values in stated.items()} == dict.fromkeys(
         'XYZT', '1'
@@ -122,12 +121,3 @@ def test_a_full_home_ends_with_every_axis_homed_at_its_position_after_home(boote
     assert {axis: int(axes[axis][0]) for axis in 'XYZ'} == {
         axis: after_home[axis] for axis in 'XYZ'
     }
-
-
-def test_a_field_units_config_is_refused_as_a_5_0_boards_unit_file():
-    """A unit's motorconfig.json names no Z module, so a 5.0 board is never
-    built from one."""
-    unit_config = MotorBoardSpec('LS850T', frozenset('XYZT')).motorconfig()
-
-    with pytest.raises(ValueError, match='names no Z module'):
-        MotorBoardSpec.for_unit(unit_config, dialect='5.0')

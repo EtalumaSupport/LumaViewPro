@@ -2181,6 +2181,28 @@ class LedSafetyOffNotTakenError(Fault, BringUpError):
         )
 
 
+class MotorUnitFileUnusableError(Fault, BringUpError):
+    """The motor board is up and cannot take its axes from its unit file.
+
+    The board answers and nothing on it moves: a file that is missing,
+    damaged or incomplete, which no cable or restart mends.
+
+    Attributes:
+        reason: ``'unit_file_unusable'``.
+    """
+
+    title = 'Motor Controller Unit File Not Usable'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'unit_file_unusable': None}
+
+    def __init__(self, said: str):
+        super().__init__(
+            f"The motor controller cannot use this microscope's unit file ({said}), so the "
+            'stage cannot move this session. Send a support report to Etaluma support. The '
+            'rest of the microscope is working.',
+            'unit_file_unusable',
+        )
+
+
 class NoSavedFocusError(Refusal, ConfigError):
     """A channel's saved focus was asked for, and none was ever saved.
 
@@ -5493,11 +5515,11 @@ class ArgumentRefusedError(Refusal, ValueError):
               on the simulated camera, given for a model simulated with
               an FX2.
             - ``'needs_simulated_firmware'`` -- an argument that exists only
-              on the simulated field motor firmware (the ``firmware`` and
-              ``realistic`` simulator tiers, on a model with an EL-0940
-              motor board, with the ``simulator_firmware`` setting
-              ``field``), given for a simulated scope whose motor board,
-              named in ``board``, does not run it.
+              on a simulated firmware (the ``firmware`` and ``realistic``
+              simulator tiers, on a model with an EL-0940 board; a motor
+              fan on the ``simulator_firmware`` setting ``5.0`` alone),
+              given for a simulated scope whose board, named in ``board``,
+              does not run it.
             - ``'exposure_not_recorded'`` -- a frame the simulated camera
               holds no exposure record for: one it did not deliver, or one
               older than the records it keeps.
@@ -5657,9 +5679,8 @@ class ArgumentRefusedError(Refusal, ValueError):
             '{argument} needs the simulated camera; this model is simulated with an FX2.',
         ),
         'needs_simulated_firmware': (
-            'Needs the Simulated Field Motor Firmware',
-            '{argument} runs only on the simulated field motor firmware, which {board} does '
-            'not run.',
+            'Needs a Simulated Firmware',
+            '{argument} is read only by a simulated firmware that {board} does not run.',
         ),
         'exposure_not_recorded': (
             'No Exposure Record',

@@ -2685,14 +2685,15 @@ class ScopeSession:
                 refusal's count below 1; ``'not_offered'``, a node or an
                 answer the camera's write does not give.
                 ``'needs_simulated_firmware'``, the record's ``unit_config``
-                for a scope whose motor board is not the simulated field
-                motor firmware: the ``fast`` simulator tier (chosen, or run
+                for a scope whose motor board runs no simulated motor
+                firmware: the ``fast`` simulator tier (chosen, or run
                 where this machine has no MicroPython runtime, which the
-                words then say), a model with no EL-0940 motor board, or
-                the ``simulator_firmware`` setting ``5.0``;
+                words then say) or a model with no EL-0940 motor board;
                 ``'missing_key'`` or ``'wrong_kind'``, a ``unit_config``
                 without the ``Microscope``, ``Axis Present`` or ``IniFiles``
-                the simulator boots it by, or one marking no axis present;
+                the simulator boots it by (``IniFiles`` on the field
+                firmware alone), one marking no axis present, or on the 5.0
+                firmware one no unit file can be made from;
                 ``'not_offered'``, a register table its ``IniFiles`` names
                 that the simulated firmware does not carry (``argument``
                 names the scope's ``sim_unit_config`` throughout);

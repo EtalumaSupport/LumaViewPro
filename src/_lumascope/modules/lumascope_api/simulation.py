@@ -347,10 +347,12 @@ class SimulatedScope:
             and turret positions, and the channels bring-up resolves for
             it (an OEM unit's own name has the standard optics module's,
             unless the config carries a channel list, its ``Channels``
-            block). Only the
-            simulated field motor firmware runs it: the ``firmware`` and
+            block). Only a
+            simulated motor firmware runs it: the ``firmware`` and
             ``realistic`` simulator tiers, on a model with an EL-0940 motor
-            board, with the ``simulator_firmware`` setting ``field``. None
+            board. With the ``simulator_firmware`` setting ``5.0`` the board
+            holds the unit file made from it, as a unit moved to that
+            firmware does, and its parts' figures are the board's own. None
             boots the model's own board.
         motor_fan: The ``Fan`` the simulated 5.0 motor board's unit file
             states (``{'HiLo': 'fitted' | 'none', 'PWM': 'none' | <percent>}``),

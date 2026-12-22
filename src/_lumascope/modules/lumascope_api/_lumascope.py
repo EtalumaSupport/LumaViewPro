@@ -76,7 +76,7 @@ from _lumascope.drivers.simulated_specimen import (
 )
 from _lumascope.drivers.null_motorboard import NullMotionBoard
 from _lumascope.drivers.null_ledboard import NullLEDBoard
-from _lumascope.drivers.protocols import MotorBoardProtocol, LEDBoardProtocol
+from _lumascope.drivers.protocols import LEDBoardProtocol, MotorBoardProtocol, ReadsAUnitFile
 from _lumascope.drivers.registry import (
     DeclinedDriver,
     DriverFallback,
@@ -108,6 +108,7 @@ from _lumascope.modules.exceptions import (
     MissingPart,
     MotorBoardUnavailableError,
     MotorStopFailedError,
+    MotorUnitFileUnusableError,
     NoHardwareDetectedNotice,
     ScopeDisconnectFailedError,
 )
@@ -361,18 +362,20 @@ def _refuse_an_unbootable_unit_config(
     """Refuse a unit's motorconfig.json the simulated motor firmware cannot
     boot, before anything is started.
 
-    Only the field firmware runs one: the fast tier's board answers a fixed
-    config, a model with no EL-0940 motor board has no firmware of Etaluma's
-    to boot it, and a board on the 5.0 firmware reads a unit file that names
-    its Z module, which no motorconfig.json states. The keys checked are the
-    ones the simulator itself boots the board by; the rest of the file is the
-    firmware's and bring-up's to read, as on a bench.
+    The field firmware runs one as it stands, and the 5.0 firmware the unit
+    file made from it (``unit_file.migrated``); the fast tier's board answers
+    a fixed config, and a model with no EL-0940 motor board has no firmware
+    of Etaluma's to boot it. The keys checked are the ones the simulator
+    itself boots the board by, and on the 5.0 firmware whatever the unit file
+    cannot be made without; the rest of the file is the firmware's and
+    bring-up's to read, as on a bench.
 
     Raises:
         ArgumentRefusedError: ``'needs_simulated_firmware'``,
             ``'missing_key'``, ``'wrong_kind'`` or ``'not_offered'``.
     """
     from _lumascope.drivers.sim_wire.backend import AXES, DEFAULT_DIALECT, register_tables
+    from _lumascope.drivers.unit_file import migrated
 
     argument = 'sim_unit_config'
     if motor_board != MotorBoardFamily.EL_0940:
@@ -391,19 +394,16 @@ def _refuse_an_unbootable_unit_config(
             value=unit_config,
             board=_on_the_fast_tier('the fast simulated motor board'),
         )
-    if sim_firmware != SimulatorFirmware.FIELD:
-        raise ArgumentRefusedError(
-            'needs_simulated_firmware',
-            argument=argument,
-            value=unit_config,
-            board=f'the simulated motor board on the {sim_firmware} firmware',
-        )
     # A mapping: the SimulatedScope record it comes from refused any other type.
-    for key, kind, takes in (
+    on_the_field_firmware = sim_firmware == SimulatorFirmware.FIELD
+    keys = [
         ('Microscope', str, 'the model name the board reports'),
         ('Axis Present', Mapping, 'a mapping of axis to whether it is present'),
-        ('IniFiles', Mapping, 'a mapping of axis pair to register table file'),
-    ):
+    ]
+    if on_the_field_firmware:
+        # The 5.0 firmware holds its register tables itself.
+        keys.append(('IniFiles', Mapping, 'a mapping of axis pair to register table file'))
+    for key, kind, takes in keys:
         if key not in unit_config:
             raise ArgumentRefusedError('missing_key', argument=f'{argument}[{key!r}]', value=None)
         if not isinstance(unit_config[key], kind):
@@ -418,6 +418,17 @@ def _refuse_an_unbootable_unit_config(
             value=unit_config['Axis Present'],
             takes=f'a mapping marking at least one of {", ".join(AXES)} present, and no other',
         )
+    if not on_the_field_firmware:
+        try:
+            migrated(unit_config)
+        except ValueError as unusable:
+            raise ArgumentRefusedError(
+                'wrong_kind',
+                argument=argument,
+                value=unit_config,
+                takes=f'a motorconfig.json a 5.0 unit file can be made from ({unusable})',
+            ) from unusable
+        return
     tables = register_tables(DEFAULT_DIALECT)
     for table in unit_config['IniFiles'].values():
         if table not in tables:
@@ -516,8 +527,9 @@ def _no_camera_found(exc: BaseException | None) -> bool:
 # The problems each part that came up can meet coming up, the one a person
 # acts on first last: on the camera, a camera that has gone outranks a stream
 # that did not start, which outranks a setting it did not take; on the motor
-# controller, stages moving at an acceleration limit nobody chose outrank fans
-# it would not state, which outrank a saved fan setting it refused.
+# controller, a unit file it can take no axis from outranks stages moving at an
+# acceleration limit nobody chose, which outrank fans it would not state,
+# which outrank a saved fan setting it refused.
 _PROBLEM_ORDER: dict[Board, tuple[PartReason, ...]] = {
     Board.CAMERA: (
         PartReason.SETTINGS_NOT_APPLIED,
@@ -529,6 +541,7 @@ _PROBLEM_ORDER: dict[Board, tuple[PartReason, ...]] = {
         PartReason.FAN_NOT_SET,
         PartReason.FANS_UNREAD,
         PartReason.ACCELERATION_NOT_SET,
+        PartReason.UNIT_FILE_UNUSABLE,
     ),
 }
 
@@ -872,7 +885,8 @@ class Lumascope:
         fallback ``no_firmware``.
 
         A ``unit_config`` (refused before this on every board but the
-        firmware tiers' EL-0940 on the field firmware) is booted in place of
+        firmware tiers' EL-0940) is booted, as the unit file made from it
+        on the 5.0 firmware, in place of
         the model's own board, so the board's name and axes are the unit's.
         A ``fan`` (refused before this on every board but the firmware
         tiers' EL-0940 on the 5.0 firmware) is the unit file's ``Fan``.
@@ -932,6 +946,7 @@ class Lumascope:
         )
 
         timing = _wire_timing(sim_tier)
+        stated_fan = {} if fan is None else {'fan': tuple(fan.items())}
         spec = (
             MotorBoardSpec(
                 model,
@@ -941,10 +956,12 @@ class Lumascope:
                 dialect=str(sim_firmware) if runs_firmware else DEFAULT_DIALECT,
                 timing=timing,
                 runs_firmware=runs_firmware,
-                **({} if fan is None else {'fan': tuple(fan.items())}),
+                **stated_fan,
             )
             if unit_config is None
-            else MotorBoardSpec.for_unit(unit_config, timing=timing)
+            else MotorBoardSpec.for_unit(
+                unit_config, dialect=str(sim_firmware), timing=timing, **stated_fan
+            )
         )
         backend = SimWireBackend(spec)
         board, fallback = _firmware_tier_board(
@@ -1240,8 +1257,7 @@ class Lumascope:
                 is not the simulated camera, or with ``sim_camera_present``
                 False, a camera that is not there;
                 ``'needs_simulated_firmware'``, ``sim_unit_config`` for a
-                scope whose motor board is not the simulated field motor
-                firmware;
+                scope whose motor board runs no simulated firmware;
                 ``'needs_simulated_firmware'``, ``sim_motor_fan`` for a scope
                 whose motor board is not the simulated 5.0 motor firmware;
                 ``'missing_key'`` or ``'wrong_kind'``, a ``sim_unit_config``
@@ -1472,6 +1488,11 @@ class Lumascope:
                 motorconfig_defaults=motorconfig_defaults,
             )
             parts[Board.MOTOR] = _board_status(Board.MOTOR, fallback)
+
+        if isinstance(self._motion_driver, ReadsAUnitFile) and self._motion_driver.unit_fault:
+            parts[Board.MOTOR] = _with_a_problem(
+                parts[Board.MOTOR], PartReason.UNIT_FILE_UNUSABLE, self._motion_driver.unit_fault
+            )
 
         # ----- MotionAPI -----
         # Constructed AFTER the motion driver so _driver resolves correctly.
@@ -2505,6 +2526,12 @@ class Lumascope:
         if motor.missing:
             notifications.report_outcome(
                 MotorBoardUnavailableError(motor.reason), solicited=False, category='Motion'
+            )
+        elif motor.reason == PartReason.UNIT_FILE_UNUSABLE:
+            notifications.report_outcome(
+                MotorUnitFileUnusableError(self._motion_driver.unit_fault.said),
+                solicited=False,
+                category='Motion',
             )
 
     def _log_usb_census(self) -> None:
