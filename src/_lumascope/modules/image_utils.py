@@ -832,11 +832,11 @@ FILE_FACTS: dict[str, FileFact] = {
     ),
     'significant_bits': FileFact(
         FactKind.FILE,
-        means="How many of each pixel's bits carry data, in a container that may hold more; a derived file states its inputs'. Stated in private tag 65123 (and an OME-TIFF's `SignificantBits`), not in the record `read_file_record` returns.",
+        means="How many of each pixel's bits carry data, in a container that may hold more; a derived file states its inputs', or 8 when it is an 8-bit rendering of them. Stated in private tag 65123 (and an OME-TIFF's `SignificantBits`), not in the record `read_file_record` returns.",
     ),
     'algorithm': FileFact(
         FactKind.FILE,
-        means='The algorithm a derived file was made by, so a reader can tell a fallback montage from a registered stitch.',
+        means='How a derived file was made, where its maker says: the algorithm of a stitch, so a reader can tell a fallback montage from a registered one; the marks drawn on the overlay copy of a still, `bullseye`, `crosshairs` or `bullseye+crosshairs`.',
     ),
 }
 
@@ -1899,7 +1899,8 @@ def build_postproc_output_metadata(
     is read downstream as a measurement.
 
     Args:
-        input_records: Every input's record, as read_file_record read it.
+        input_records: Every input's record, as read_file_record read it, or
+            as generated for a frame not yet written (a still's overlay copy).
         channel: Channel key for the derived output (Ex405 / Ex488 / Ex589
             / Lumi / BF / PC / DF), or 'Composite'.
         adds_frames: Whether each output pixel adds its inputs' (a Sum), so
@@ -1908,7 +1909,8 @@ def build_postproc_output_metadata(
             the value read from the input.
         algorithm: Optional producing-algorithm name. Stamped into the
             output TIFF so a consumer can tell a degraded edge-to-edge
-            montage from a registered stitch without re-deriving it.
+            montage from a registered stitch without re-deriving it, or a
+            still's overlay copy from the still.
 
     Returns:
         Dict ready to pass as ``write_tiff``'s ``metadata`` parameter.

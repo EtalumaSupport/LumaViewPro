@@ -50,6 +50,25 @@ BULLSEYE_LUT = _build_bullseye_lut()
 _BULLSEYE_LUT_PLANES = BULLSEYE_LUT.reshape(256, 1, 3)
 
 
+# What a marked copy's record names as drawn on it, in the order they are drawn.
+_BULLSEYE = 'bullseye'
+_CROSSHAIRS = 'crosshairs'
+
+
+def marks_drawn(*, bullseye: bool, crosshairs: bool) -> str:
+    """The marks on an overlay copy, as its record's ``algorithm`` names them:
+    ``bullseye``, ``crosshairs`` or ``bullseye+crosshairs``."""
+    drawn = ((_BULLSEYE, bullseye), (_CROSSHAIRS, crosshairs))
+    return '+'.join(mark for mark, on in drawn if on)
+
+
+def names_its_marks(record: dict | None) -> bool:
+    """Whether a file's record says the file is an overlay copy, by naming
+    the marks drawn on it (``marks_drawn``); False for a file with no record."""
+    algorithm = (record or {}).get('algorithm')
+    return bool(algorithm) and set(algorithm.split('+')) <= {_BULLSEYE, _CROSSHAIRS}
+
+
 def transform_to_bullseye(image: np.ndarray, out: np.ndarray | None = None) -> np.ndarray:
     """The 8-bit mono ``image`` mapped through the bullseye table, as RGB.
 

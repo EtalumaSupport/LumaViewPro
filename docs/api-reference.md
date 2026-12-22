@@ -5406,7 +5406,8 @@ writing `results.csv` into the folder and `method` beside it as
 In a run's folder (or a folder inside one) only the images the run's
 record names are counted: its captures and what builds made from
 them. In a folder with no run record every image is, but a Quick
-Enhance copy. Rows are in the order the images were taken, then by
+Enhance copy and a still's copy with the bullseye or crosshairs
+drawn on it. Rows are in the order the images were taken, then by
 name.
 
 **Args**
@@ -16518,11 +16519,14 @@ Why a cell count left out an image in the folder it counted.
 `NOT_IN_RECORD`: the folder is a run's, and its record names no
 capture or build that wrote the image. `QUICK_ENHANCE_COPY`: the
 image is a Quick Enhance copy, told by its recipe beside it, in a folder
-with no run record. `OTHER_CHANNEL`: the count was of one channel, and
-the image was taken in another, or states none.
+with no run record. `OVERLAY_COPY`: the image is a still's copy with
+the bullseye or the crosshairs drawn on it, told by its record, in a
+folder with no run record. `OTHER_CHANNEL`: the count was of one
+channel, and the image was taken in another, or states none.
 
 - `not_in_record`
 - `quick_enhance_copy`
+- `overlay_copy`
 - `other_channel`
 
 <a id="LightTiming"></a>
@@ -20221,8 +20225,8 @@ The kinds:
 | `instrument` | The scope: its manufacturer, its model, its motor board's serial number and its camera's model. | shared | -- | -- | no | `manufacturer`, `model`, `serial_number`, `camera_model` | -- |
 | `labware` | The labware the frame was taken on, by its catalog id, with the well it was taken over when there was one; labware with no wells states none. | shared | -- | -- | no | `id`, `rows`, `columns`, `standard`, `well_label` | `plate` through 4.0.0-beta48, `name` as `id`, read back |
 | `datetime` | The TIFF DateTime tag's time: a capture's instant, as `timestamp_iso`; a derived file's build time. | file | -- | -- | no | -- | -- |
-| `significant_bits` | How many of each pixel's bits carry data, in a container that may hold more; a derived file states its inputs'. Stated in private tag 65123 (and an OME-TIFF's `SignificantBits`), not in the record `read_file_record` returns. | file | -- | -- | no | -- | -- |
-| `algorithm` | The algorithm a derived file was made by, so a reader can tell a fallback montage from a registered stitch. | file | -- | -- | no | -- | -- |
+| `significant_bits` | How many of each pixel's bits carry data, in a container that may hold more; a derived file states its inputs', or 8 when it is an 8-bit rendering of them. Stated in private tag 65123 (and an OME-TIFF's `SignificantBits`), not in the record `read_file_record` returns. | file | -- | -- | no | -- | -- |
+| `algorithm` | How a derived file was made, where its maker says: the algorithm of a stitch, so a reader can tell a fallback montage from a registered one; the marks drawn on the overlay copy of a still, `bullseye`, `crosshairs` or `bullseye+crosshairs`. | file | -- | -- | no | -- | -- |
 
 ## Settings
 

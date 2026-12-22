@@ -7,7 +7,7 @@ captures as if the run had taken it. In a run's folder it now counts only
 what the run record names (a capture) or the post-processing record does (a
 build's output), and names each image it left out, with why; in a folder
 with no record it counts every image but a Quick Enhance copy, told by its
-recipe beside it. It reads the records and writes none, and an unreadable
+recipe beside it, and a still's overlay copy, told by its record. It reads the records and writes none, and an unreadable
 record, or a protocol that is gone, is refused rather than counted around.
 Rows come in the order the images were taken, then by name.
 
@@ -78,6 +78,29 @@ def test_a_folder_with_no_run_record_counts_all_but_a_quick_enhance_copy(
     assert [(str(left.path), left.reason) for left in result.left_out] == [
         (copy.output_path.name, LeftOutReason.QUICK_ENHANCE_COPY)
     ]
+
+
+def test_a_folder_of_stills_counts_all_but_an_overlay_copy_in_the_order_taken(session, tmp_path):
+    """The overlay copy is its still over again with marks drawn on it: it is
+    left out and named. It states no capture time, so counted it would also
+    put the stills in the order of their names, here the reverse of their
+    times."""
+    folder = tmp_path / 'stills'
+    folder.mkdir()
+    stills = session.manual_capture
+    first, copy = stills.save_still(bullseye=False, crosshairs=True)
+    (second,) = stills.save_still(bullseye=False, crosshairs=False)
+    shutil.copy(first.file, folder / 'b.tiff')
+    shutil.copy(copy.file, folder / 'b_overlay.tiff')
+    shutil.copy(second.file, folder / 'a.tiff')
+
+    result = count(session, folder)
+
+    assert [row['file'] for row in results_rows(folder)] == ['b.tiff', 'a.tiff']
+    assert [(str(left.path), left.reason) for left in result.left_out] == [
+        ('b_overlay.tiff', LeftOutReason.OVERLAY_COPY)
+    ]
+    assert 'b_overlay.tiff' in result.message
 
 
 @pytest.mark.slow

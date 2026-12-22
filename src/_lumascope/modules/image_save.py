@@ -561,6 +561,7 @@ def prepare_image_for_saving(
     labware: Labware | None,
     well_label: str | None,
     fallback_focus: str | None,
+    algorithm: str | None = None,
 ) -> dict:
     """Prepare an image array and metadata for saving to disk.
 
@@ -607,6 +608,10 @@ def prepare_image_for_saving(
             failure's words, when the frame was taken at the step's fallback
             focus; None when it was focused or never asked to focus. Required:
             only the caller knows how the frame's focus was reached.
+        algorithm: What was drawn on ``array`` when it is a rendering of the
+            frame, not the frame (an overlay copy, ``marks_drawn``): the file
+            then states what a derived file states and names this. None for
+            the frame itself.
 
     Returns:
         dict: Contains 'image' (ndarray) and 'metadata' (dict with 'file_loc').
@@ -624,7 +629,17 @@ def prepare_image_for_saving(
         fallback_focus=fallback_focus,
     )
 
-    metadata['significant_bits'] = significant_bits
+    if algorithm is None:
+        metadata['significant_bits'] = significant_bits
+    else:
+        # Before the path is added: the path is no fact of a file's record.
+        metadata = image_utils.build_postproc_output_metadata(
+            input_records=[metadata],
+            channel=channel,
+            significant_bits=significant_bits,
+            adds_frames=False,
+            algorithm=algorithm,
+        )
 
     path = generate_image_save_path(
         save_folder=save_folder,
@@ -666,6 +681,7 @@ def save_image(
     labware: Labware | None,
     well_label: str | None,
     fallback_focus: str | None,
+    algorithm: str | None = None,
 ) -> pathlib.Path:
     """Save an image array to a TIFF file with metadata.
 
@@ -723,6 +739,10 @@ def save_image(
             failure's words, when the frame was taken at the step's fallback
             focus; None when it was focused or never asked to focus. Required:
             only the caller knows how the frame's focus was reached.
+        algorithm: What was drawn on ``array`` when it is a rendering of the
+            frame, not the frame (an overlay copy, ``marks_drawn``): the file
+            then states what a derived file states and names this. None for
+            the frame itself.
 
     Returns:
         pathlib.Path: Path to the saved file.
@@ -780,6 +800,7 @@ def save_image(
             labware=labware,
             well_label=well_label,
             fallback_focus=fallback_focus,
+            algorithm=algorithm,
         )
         image = image_data['image']
         metadata = image_data['metadata']

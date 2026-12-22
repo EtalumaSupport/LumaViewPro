@@ -36,7 +36,12 @@ from _lumascope.modules.exceptions import (
     PathRefusedError,
 )
 from _lumascope.modules.image_mode import OutputFormat
-from _lumascope.modules.image_utils import read_file_record, read_tiff_with_legacy_collapse
+from _lumascope.modules.image_utils import (
+    FILE_FACTS,
+    FactKind,
+    read_file_record,
+    read_tiff_with_legacy_collapse,
+)
 from _lumascope.modules.lumascope_api.runtime_state import PlateWell
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.sequential_io_executor import IOTask
@@ -319,6 +324,32 @@ class TestOverlays:
 
         assert len(paths) == 2
         assert all(p.is_file() for p in paths)
+
+    @pytest.mark.parametrize('output_format', [OutputFormat.TIFF, OutputFormat.OME_TIFF])
+    def test_an_overlay_file_states_a_derived_files_record_and_names_its_marks(
+        self, still_session, output_format
+    ):
+        """The marked copy is a rendering of the capture, not the capture: its
+        file names what was drawn and states none of the capture's own facts,
+        and agrees with the unmarked file on every other. The unmarked file
+        keeps its capture facts and names no marks."""
+        session, _ = still_session
+        session.set_setting('image_output_format.live', output_format)
+
+        for bullseye, crosshairs, marks in (
+            (True, False, 'bullseye'),
+            (False, True, 'crosshairs'),
+            (True, True, 'bullseye+crosshairs'),
+        ):
+            raw, overlay = _files(session, bullseye=bullseye, crosshairs=crosshairs)
+            still, copy = read_file_record(raw), read_file_record(overlay)
+
+            assert copy.pop('algorithm', None) == marks
+            assert 'algorithm' not in still
+            of_the_capture = {k for k in still if FILE_FACTS[k].kind is FactKind.CAPTURE}
+            assert 'timestamp_iso' in of_the_capture
+            assert copy.pop('datetime') >= still.pop('datetime')
+            assert copy == {k: v for k, v in still.items() if k not in of_the_capture}, marks
 
 
 class TestTheStillSendsItsSavedFrame:

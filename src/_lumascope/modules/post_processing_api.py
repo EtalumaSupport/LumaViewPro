@@ -1881,7 +1881,8 @@ class PostProcessingAPI:
         In a run's folder (or a folder inside one) only the images the run's
         record names are counted: its captures and what builds made from
         them. In a folder with no run record every image is, but a Quick
-        Enhance copy. Rows are in the order the images were taken, then by
+        Enhance copy and a still's copy with the bullseye or crosshairs
+        drawn on it. Rows are in the order the images were taken, then by
         name.
 
         Args:

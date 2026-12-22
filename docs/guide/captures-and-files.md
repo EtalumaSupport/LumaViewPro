@@ -115,8 +115,12 @@ written, each its `file` and the record of it, `record` (a `FrameRecord`, as
 returns the files. Both take `bullseye` and `crosshairs`, required: with
 either `True`, one marked copy is written beside the plain file, from the same
 frame, carrying the bullseye color map, the center crosshairs or both, and
-named with `_overlay`; a call that leaves either out raises `TypeError`
-(over REST, a 422 naming the field) before anything is taken. The file is
+named with `_overlay`. Its record is a derived file's
+([Derived files](#saved-files)), and its `algorithm` names what was drawn:
+`bullseye`, `crosshairs` or `bullseye+crosshairs`; the capture's time and the
+frame's own facts are in the plain file. A call that leaves either out raises
+`TypeError` (over REST, a 422 naming the field) before anything is taken. The
+file is
 `<live folder>/Manual/live_<well>_<channel>_<number>.<ext>`, the well left out
 where the position has none and the number counting up from `000001`. In
 engineering mode (`session.engineering_mode`) on a scope with a turret,
@@ -327,9 +331,11 @@ print(record['objective']['id'], record['labware'].get('well_label'))   # a stru
 The view a person reads carries the same keys as text: `dark` the word false,
 and a structured fact's field dotted, `objective.id` or `plate_pos_mm.x`.
 
-**Derived files.** A z-projection, a stitch, a composite or a video states a
-fact only when every input states the same: a composite of several channels
-states no current, and a sum of slices no `FramesSummed`. A run's hyperstack is
+**Derived files.** A z-projection, a stitch, a composite, a video or a still's
+`_overlay` copy states none of one capture's own facts (its time, frame id,
+how it was judged), and any other fact only when every input states the same:
+a composite of several channels states no current, and a sum of slices no
+`FramesSummed`. A run's hyperstack is
 one OME-TIFF per well, its scans the T axis (a video step's frames are a stack
 of their own per well and scan), its channels colored by OME `Channel.Color`. In
 Fiji, open it with `Plugins > Bio-Formats > Importer`, color mode Composite.

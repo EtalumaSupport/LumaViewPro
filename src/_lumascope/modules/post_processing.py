@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping
 import numpy as np
 import pandas as pd
 
+import _lumascope.modules.capture_overlays as capture_overlays
 import _lumascope.modules.channel_record as channel_record
 from _lumascope.modules.channel_record import ChannelColors, Color
 import _lumascope.modules.image_utils as image_utils
@@ -533,7 +534,8 @@ class PostProcessing:
         read and never written: a count moves no record aside and starts
         none. *tiling_grids* are the installation's, which the run's protocol
         is read against. In a folder with no run record every image is
-        counted but a Quick Enhance copy, told by its recipe beside it. With
+        counted but a Quick Enhance copy, told by its recipe beside it, and
+        a still's overlay copy, told by the marks its record names. With
         a *channel* (a release channel's key, which the caller has checked),
         only the images taken in it are counted (``_counted_as``: the
         channel the file states, else its record's, an old name read as the
@@ -634,6 +636,9 @@ class PostProcessing:
                 image = read_cell_count_image(file_path)
                 row = recorded[filename]
                 facts = image_utils.read_file_record(file_path)
+                if capture_overlays.names_its_marks(facts):
+                    left_out.append((filename, LeftOutReason.OVERLAY_COPY))
+                    continue
                 counted_as = _counted_as(facts, row)
                 if channel is not None and counted_as != channel:
                     left_out.append((filename, LeftOutReason.OTHER_CHANNEL))
@@ -777,6 +782,7 @@ _METHOD_ENDING = '_method.json'
 _LEFT_OUT_WORDS = {
     LeftOutReason.NOT_IN_RECORD: "not in the run's record",
     LeftOutReason.QUICK_ENHANCE_COPY: 'a Quick Enhance copy',
+    LeftOutReason.OVERLAY_COPY: 'a copy with the bullseye or crosshairs drawn on it',
     LeftOutReason.OTHER_CHANNEL: 'not of the channel counted',
 }
 
@@ -793,7 +799,8 @@ def _images_to_count(
     With *run*, an image is counted when the run record names it (its row
     is the capture's) or the post-processing record does (its row is the
     build's); its name in either is relative to the run's root. With none,
-    each image is counted with no row, but a Quick Enhance copy.
+    each image is counted with no row, but a Quick Enhance copy (an overlay
+    copy is told by its record, which the count reads as it reaches it).
     """
     recorded: dict[str, dict | None] = {}
     left_out: list[tuple[str, LeftOutReason]] = []

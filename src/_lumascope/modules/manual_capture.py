@@ -741,6 +741,9 @@ class ManualCaptureController:
                 labware=taken.labware,
                 well_label=well_label,
                 fallback_focus=None,
+                algorithm=capture_overlays.marks_drawn(
+                    bullseye=request.bullseye, crosshairs=request.crosshairs
+                ),
             )
             stills.append(saved(overlay_path, overlay, overlay_bits))
 

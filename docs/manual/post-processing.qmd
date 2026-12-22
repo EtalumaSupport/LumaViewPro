@@ -265,7 +265,9 @@ The controls:
   brightest pixel, in percent of full scale.
 
 The count looks only at images directly in the folder you chose, not in
-subfolders, and lists each image it left out, and why.
+subfolders, and lists each image it left out, and why. The `_overlay` copy
+of an image captured with crosshairs on is left out, unless it is a JPG or
+was saved before LumaViewPro 4.1.
 
 It writes `results.csv` in that folder, one row per image counted, in the
 order the images were taken, or by name where that order isn't known:
