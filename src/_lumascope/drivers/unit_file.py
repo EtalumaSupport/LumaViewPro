@@ -21,13 +21,13 @@ Z_MODULE_BY_MICROSTEPS: Mapping[int, str] = {170666: 'EL-1210', 80630: 'EL-1225'
 
 _AXES = ('X', 'Y', 'Z', 'T')
 
-# Six units' image centres were written 1050 too high on both axes; no other
+# Six units' image centers were written 1050 too high on both axes; no other
 # unit's reaches 130, so the two cannot be mistaken for one another.
-_CENTRE_OFFSET = 1050
+_CENTER_OFFSET = 1050
 
 # What the field files hold where nothing was measured: the templates' image
-# centre and axis offsets, and the serial number of a file never filled in.
-_UNMEASURED_CENTRE = (37, -42)
+# center and axis offsets, and the serial number of a file never filled in.
+_UNMEASURED_CENTER = (37, -42)
 _UNMEASURED_OFFSETS = {'X': 10078, 'Y': 10078, 'T': -9000}
 _UNFILLED_SERIAL = 'ChangeMe'
 
@@ -116,20 +116,20 @@ def _fans(field: Mapping) -> dict[str, str | int]:
     return {'HiLo': 'none' if on_off == 0 else 'fitted', 'PWM': percent}
 
 
-def _image_centre(field: Mapping, notes: list[str]) -> dict[str, int] | None:
-    """The measured image centre, or None where none was measured."""
+def _image_center(field: Mapping, notes: list[str]) -> dict[str, int] | None:
+    """The measured image center, or None where none was measured."""
     stated = _section(field, 'ImageCenter')
-    centre = (stated.get('X'), stated.get('Y'))
-    if not all(_is_whole(value) for value in centre):
+    center = (stated.get('X'), stated.get('Y'))
+    if not all(_is_whole(value) for value in center):
         return None
-    if centre == _UNMEASURED_CENTRE or centre == (_CENTRE_OFFSET, _CENTRE_OFFSET):
-        notes.append(f'ImageCenter {centre[0]}/{centre[1]} was never measured: left out')
+    if center == _UNMEASURED_CENTER or center == (_CENTER_OFFSET, _CENTER_OFFSET):
+        notes.append(f'ImageCenter {center[0]}/{center[1]} was never measured: left out')
         return None
-    if min(centre) >= _CENTRE_OFFSET:
-        x, y = (value - _CENTRE_OFFSET for value in centre)
-        notes.append(f'ImageCenter {centre[0]}/{centre[1]} corrected to {x}/{y}')
+    if min(center) >= _CENTER_OFFSET:
+        x, y = (value - _CENTER_OFFSET for value in center)
+        notes.append(f'ImageCenter {center[0]}/{center[1]} corrected to {x}/{y}')
         return {'X': x, 'Y': y}
-    return {'X': centre[0], 'Y': centre[1]}
+    return {'X': center[0], 'Y': center[1]}
 
 
 def migrated(field: Mapping) -> MigratedUnit:
@@ -167,9 +167,9 @@ def migrated(field: Mapping) -> MigratedUnit:
         unit['Z Module'] = _z_module(field)
     unit['Fan'] = _fans(field)
 
-    centre = _image_centre(field, notes)
-    if centre is not None:
-        unit['ImageCenter'] = centre
+    center = _image_center(field, notes)
+    if center is not None:
+        unit['ImageCenter'] = center
     if 'LensFocalLength' not in _section(field, OPTICS):
         notes.append("no LensFocalLength: the image scale is the nominal lens's")
     if present['T'] and TURRET not in field:

@@ -423,13 +423,13 @@ class CameraFirmwareMissingError(Fault, Exception):
 
 
 # What each way a board's firmware update can fail says, by its reason: the
-# first five leave the board as it was, the rest come after the install has
+# first six leave the board as it was, the rest come after the install has
 # begun. ``{board}`` is the board, ``{detail}`` what failed, in the drivers'
 # words.
 _UPDATE_FAILED_WORDS: Mapping[str, str] = {
     'no_unit_file': (
-        "The {board} board's firmware was not updated: {detail}, the one file of the unit's "
-        'that the firmware reads. Nothing on the board was changed.'
+        "The {board} board's firmware was not updated: it needs the unit's file the firmware "
+        'reads, and {detail}. Nothing on the board was changed.'
     ),
     'unit_file_not_made': (
         "The {board} board's firmware was not updated: the unit's file the firmware reads could "
