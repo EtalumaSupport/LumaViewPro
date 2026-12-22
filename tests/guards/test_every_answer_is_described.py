@@ -293,7 +293,9 @@ def test_a_record_s_properties_say_its_fields_words(built):
     inbound = schemas['PlateLocation']['properties']['x_mm']
     assert inbound.get('description') == words(PlateLocation, 'x_mm'), inbound
     read = described['paths']['/api/v1/scope/runtime_state/plate_to_stage']['get']
-    query = [p.get('description') for p in read['parameters'] if p['name'] == 'stage_offset.x_um']
+    query = [
+        p.get('description') for p in read['parameters'] if p.get('name') == 'stage_offset.x_um'
+    ]
     assert query == [words(StageOffset, 'x_um')], query
     event = published['scan_started'].model_json_schema()['properties']['scan_index']
     assert event.get('description') == words(ScanStarted, 'scan_index'), event
@@ -326,7 +328,7 @@ def test_a_call_s_properties_say_its_parameters_words(built):
     body = described['components']['schemas']['MotionAPI_start_move_z']['properties']['z_um']
     assert body.get('description') == words(MotionAPI.start_move_z, 'z_um'), body
     read = described['paths']['/api/v1/scope/camera/applied_gain_db_for']['get']
-    query = [p.get('description') for p in read['parameters'] if p['name'] == 'stored_gain_db']
+    query = [p.get('description') for p in read['parameters'] if p.get('name') == 'stored_gain_db']
     assert query == [words(CameraAPI.applied_gain_db_for, 'stored_gain_db')], query
     twice = sorted(
         f'{method.upper()} {path}'

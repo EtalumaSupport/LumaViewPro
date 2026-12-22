@@ -10,7 +10,8 @@ behind them. The OpenAPI 3.1 description of every route is at
 whole by the server, so it works with no internet; the bare address, `/`,
 and the API's, `/api/v1`, redirect to it. Each route's
 description lists the refusals and faults its member declares, under the
-status each answers.
+status each answers, and it declares `Prefer` and `Idempotency-Key` where the
+route honors them, so a client generated from it can send them.
 
 ## Serving it
 

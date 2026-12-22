@@ -14,8 +14,10 @@ Read from the document an application over a simulated session builds
 - a body whose every field has a default is its record's schema, not
   "it or null", which a generated client cannot send;
 - what a route reads by hand is declared: ``Control-Session`` on every
-  write, ``max_width`` on the live view and a preview, ``Last-Event-ID``
-  on the event stream, ``Range`` on a file; a 202 says where its job is
+  write, ``Prefer`` on every route that waits as it asks,
+  ``Idempotency-Key`` on every one that runs a retry once, ``max_width`` on
+  the live view and a preview, ``Last-Event-ID`` on the event stream,
+  ``Range`` on a file; a 202 says where its job is
   (``Location``) and when to read it (``Retry-After``);
 - every summary and description is Markdown, with no reStructuredText
   double backtick left, and the document says first what every route
@@ -178,13 +180,37 @@ def test_what_a_route_reads_by_hand_is_declared(built):
         ('/api/v1/jobs/{job_id}', 'delete'),
         *forgets,
     }
-    named = {
-        (path, method)
-        for path, method, _ in _operations(document)
-        if 'Control-Session' in names(path, method)
-    }
+
+    def declaring(header: str) -> set[tuple[str, str]]:
+        return {
+            (path, method)
+            for path, method, _ in _operations(document)
+            if header in names(path, method)
+        }
+
+    named = declaring('Control-Session')
     assert len(writes) > 90
     assert named == writes, sorted(named ^ writes)
+    # A call that hands back an operation answers its job at once, whatever
+    # wait it is asked for.
+    waits = {
+        (f'{PREFIX}/{served(route)[0]}', route.method)
+        for route in member_routes
+        if not route.member.returns_job
+    } | {('/api/v1/jobs/{job_id}', 'get')}
+    # A read runs again whatever key it is sent, and a still is taken again.
+    runs_once = {
+        (f'{PREFIX}/{served(route)[0]}', route.method)
+        for route in member_routes
+        if route.method in ('post', 'put')
+    } | {('/api/v1/files/{name}', 'put')}
+    for header, honouring in (('Prefer', waits), ('Idempotency-Key', runs_once)):
+        assert len(honouring) > 90, header
+        declared = declaring(header)
+        assert declared == honouring, (header, sorted(declared ^ honouring))
+    optional = document['components']['parameters']
+    assert optional['Prefer']['required'] is False
+    assert optional['IdempotencyKey']['required'] is False
     assert 'Control-Session' in names('/api/v1/scope/motion/start_move_xy', 'post')
     assert 'Control-Session' not in names('/api/v1/scope/motion/axis_limits', 'get')
     for path in ('/api/v1/live', '/api/v1/live.jpg', '/api/v1/previews/{name}'):

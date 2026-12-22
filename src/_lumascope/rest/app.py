@@ -118,6 +118,29 @@ _PARAMETERS = {
             '`control_session_held`.'
         ),
     },
+    'Prefer': {
+        'name': 'Prefer',
+        'in': 'header',
+        'required': False,
+        'schema': {'type': 'string'},
+        'description': (
+            'How long to wait for the call, or the job read, to end: `wait=<seconds>`, a '
+            'whole number, 2 when not said and at most 60, or `respond-async` for no wait. '
+            'A call still running then is answered 202 with its job.'
+        ),
+    },
+    'IdempotencyKey': {
+        'name': 'Idempotency-Key',
+        'in': 'header',
+        'required': False,
+        'schema': {'type': 'string'},
+        'description': (
+            'A key of your own for this one request, so it can be retried safely: sent again '
+            'with the same key, it runs nothing and is answered its first answer, a refusal '
+            'too. With none, every request runs. A key is held for up to 24 hours, and one '
+            'sent with a different request is refused 422 `idempotency_key_reused`.'
+        ),
+    },
     'MaxWidth': {
         'name': 'max_width',
         'in': 'query',
@@ -127,6 +150,8 @@ _PARAMETERS = {
     },
 }
 _CONTROL_SESSION = {'$ref': '#/components/parameters/ControlSession'}
+_PREFER = {'$ref': '#/components/parameters/Prefer'}
+_IDEMPOTENCY_KEY = {'$ref': '#/components/parameters/IdempotencyKey'}
 _MAX_WIDTH = {'parameters': [{'$ref': '#/components/parameters/MaxWidth'}]}
 _HEADERS = {
     'Location': {
@@ -580,7 +605,7 @@ def _add_upload_route(
         operation_id='files.upload',
         **_words(upload.__doc__),
         openapi_extra={
-            'parameters': [_CONTROL_SESSION],
+            'parameters': [_CONTROL_SESSION, _IDEMPOTENCY_KEY],
             'requestBody': {
                 'required': True,
                 'content': {
@@ -1453,6 +1478,15 @@ def _add(
             # Any other call is a job once it has outlived the wait.
             202: _ANSWERED_AS_JOB,
         }
+    # The headers the call reads by hand, so FastAPI describes none of them.
+    headers = []
+    if _writes(member):
+        headers.append(_CONTROL_SESSION)
+    if not member.returns_job:
+        # A call that hands back an operation is answered its job at once.
+        headers.append(_PREFER)
+    if route.method in ('post', 'put'):
+        headers.append(_IDEMPOTENCY_KEY)
     common = {
         'path': f'{PREFIX}/{path}',
         'name': name,
@@ -1476,7 +1510,7 @@ def _add(
                 server_refusals=('not_allowed_on_this_server',) if switch is not None else (),
             ),
         },
-        'openapi_extra': {'parameters': [_CONTROL_SESSION]} if _writes(member) else None,
+        'openapi_extra': {'parameters': headers},
     }
 
     async def answer(
@@ -1785,6 +1819,7 @@ def _add_job_routes(
         tags=['jobs'],
         operation_id='jobs.read',
         **_words(read.__doc__),
+        openapi_extra={'parameters': [_PREFER]},
         response_model=None,
         responses={200: {'model': Job, 'description': 'The job.'}},
     )
