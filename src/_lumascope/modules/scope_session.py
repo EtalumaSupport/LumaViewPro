@@ -625,8 +625,8 @@ class Status:
             Z, in um. Moving now: an axis whose state is ``moving`` or
             ``homing``, or ``turret_status`` in either.
         turret_status: The turret's state and slot (``MotionAPI.turret_status``),
-            None on a scope with no turret; ``moving`` or ``homing`` while
-            it turns.
+            None on a scope with no turret; ``moving`` or ``homing`` from
+            the start of a turret change or home to its end, Z's moves included.
         camera_streaming: Whether the camera is grabbing frames, asked of
             the camera itself (``ImagingAPI.read_streaming``); None when the
             camera did not answer, the failure reported in the log at each ask.
@@ -5705,9 +5705,16 @@ class ScopeSession:
         # than taking the new objective at the previous step's position.
         # A raise once a move has started stops the moves started before it
         # goes on.
+        turns_turret = (
+            targets.turret_slot is not None and targets.turret_slot != motion.turret_status.slot
+        )
         with (
             motion.starting_together() as moves,
-            motion.one_command(self.scope.capabilities.axes, then='go to the step'),
+            motion.one_command(
+                self.scope.capabilities.axes,
+                then='go to the step',
+                turns_turret=turns_turret,
+            ),
         ):
             if targets.turret_slot is not None:
                 # The step's own Z move follows, so the turret need not put Z back.

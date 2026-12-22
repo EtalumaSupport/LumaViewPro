@@ -517,6 +517,9 @@ class MotionAPI:
         # its own inside going to a step's.
         self._commands_lock = threading.Lock()
         self._commands_open = 0
+        # Those of them that turn the turret: the turret's own axis is at
+        # rest while such a command moves Z, and the scope is still moving.
+        self._turret_commands_open = 0
         # The latest still-moving read an arrival handed over while a command
         # was open: the earliest its last move can have stopped, which its
         # close gives the changes it stamps. None when no arrival carried one.
@@ -1503,7 +1506,7 @@ class MotionAPI:
         # after the turret's slot is recorded: an axis saying IDLE first
         # would put the turret's change in force with no slot in the light
         # path, and a frame made then has no objective.
-        with self._command():
+        with self._command(turns_turret='T' in present_axes):
             try:
                 with (
                     self._reference_position_logger(),
@@ -1718,7 +1721,7 @@ class MotionAPI:
         # Outside the park's own command, so the turret's change comes into
         # force once its slot is recorded, not when the park's command closes
         # with the turret in no slot (see home()).
-        with self._command():
+        with self._command(turns_turret=True):
             try:
                 with (
                     self._reference_position_logger(),
@@ -1828,11 +1831,12 @@ class MotionAPI:
 
         # Unknown from the start, and written only once the whole command --
         # park, move, restore -- returned: a raise anywhere in it leaves the
-        # turret in no slot anyone can vouch for.
-        self._record_turret_slot(None)
-        # Outside the park's own command, so the turret's change comes into
-        # force once its slot is recorded (see home()).
-        with self._command():
+        # turret in no slot anyone can vouch for. Inside the command, so the
+        # event that tells it says the turret is moving. The command is
+        # outside the park's own, so the turret's change comes into force
+        # once its slot is recorded (see home()).
+        with self._command(turns_turret=True):
+            self._record_turret_slot(None)
             with self._safe_turret_move(member=member, restore_z=restore_z) as stop_generation:
                 logger.info(f'[SCOPE API ] Moving T to slot {slot}')
                 self._move_absolute_impl('T', slot, member=member).result()
@@ -1853,9 +1857,14 @@ class MotionAPI:
         the first such command, while one is in flight, after one failed,
         and whenever the turret's position is lost. The turret has no
         encoder, so nothing else can say which slot is in the light path;
-        the controller's step count is not a slot. The state is the
-        turret's ``AxisState``, which says what the slot alone cannot:
-        whether it is homing, moving, or lost.
+        the controller's step count is not a slot. The state is an
+        ``AxisState``, which says what the slot alone cannot: whether the
+        turret is homing, moving, or lost. It is ``moving`` from the start
+        of a turret change to its end, while Z is lowered and put back as
+        while the turret turns, and through a turret or whole-scope home
+        wherever it is not ``homing``. Read the slot once the state is
+        ``idle``: for an instant as a change starts or ends, the state is
+        ``moving`` with a slot.
 
         A scope has a turret as ``capabilities.has_turret`` answers. With
         the motor board lost, or never come up, the turret is UNKNOWN with
@@ -1872,6 +1881,8 @@ class MotionAPI:
         with self._axis_state_lock:
             state = self._axis_state.get('T')
             slot = self._last_turret_position
+            if state == AxisState.IDLE and self._turret_commands_open:
+                state = AxisState.MOVING
         if state is None:
             if self._scope.capabilities.has_turret:
                 return TurretStatus(AxisState.UNKNOWN, None)
@@ -2495,7 +2506,9 @@ class MotionAPI:
         return self._commands_open > 0
 
     @contextlib.contextmanager
-    def one_command(self, axes: Iterable[str], *, then: str) -> Iterator[None]:
+    def one_command(
+        self, axes: Iterable[str], *, then: str, turns_turret: bool = False
+    ) -> Iterator[None]:
         """Run a person's several-move command as one change.
 
         Use as ``with motion.one_command(axes, then=...): ...start the
@@ -2514,6 +2527,8 @@ class MotionAPI:
         Args:
             axes: The axes the command needs; see ``refuse_unknown_positions``.
             then: What the user does once the scope knows its position.
+            turns_turret: Whether one of the moves turns the turret; see
+                ``_command``.
 
         Raises:
             ArgumentRefusedError: ``'not_offered'``, a name in *axes* is no
@@ -2522,11 +2537,11 @@ class MotionAPI:
                 opened.
         """
         self.refuse_unknown_positions(axes, recording=False, then=then)
-        with self._command():
+        with self._command(turns_turret=turns_turret):
             yield
 
     @contextlib.contextmanager
-    def _command(self) -> Iterator[None]:
+    def _command(self, *, turns_turret: bool = False) -> Iterator[None]:
         """Hold a command open around its moves; ``one_command`` without the question.
 
         For a command whose moves ask for themselves (the turret change's
@@ -2538,16 +2553,28 @@ class MotionAPI:
         Each is given, with it, the latest read that saw one of the
         command's moves still moving, since its arrival stamped nothing: a
         turret change shows only once its last move is done.
+
+        While one that turns the turret is open, ``turret_status`` says
+        ``moving`` where the turret's own axis is at rest, and
+        ``is_any_axis_moving`` is True. The turret listeners are told as it
+        opens and once it has closed: nothing else tells them the change
+        has ended.
         """
         with self._commands_lock:
             if self._commands_open == 0:
                 self._command_moving_seen_ns = None
             self._commands_open += 1
+            if turns_turret:
+                self._turret_commands_open += 1
         try:
+            if turns_turret:
+                self._fire_turret_listeners()
             yield
         finally:
             with self._commands_lock:
                 self._commands_open -= 1
+                if turns_turret:
+                    self._turret_commands_open -= 1
                 closed = self._commands_open == 0
                 moving_seen_ns = self._command_moving_seen_ns
             if closed:
@@ -2561,6 +2588,8 @@ class MotionAPI:
                         frame_validity.motion_settled(
                             source, closed_ns, moving_seen_ns=moving_seen_ns
                         )
+            if turns_turret:
+                self._fire_turret_listeners()
 
     def _home_moves_turret(self, action) -> bool:
         """Whether the home body ``action`` moves the turret.
@@ -2650,9 +2679,10 @@ class MotionAPI:
         The listener is called with a ``TurretChanged`` holding the
         ``TurretStatus`` that ``turret_status`` answers then: on each
         change of the turret's state (homing, moving, idle, unknown), on
-        each read the motion monitor makes of it while it turns, and once
-        the slot a turret command reached is recorded, which is after the
-        turret says idle. It fires
+        each read the motion monitor makes of it while it turns, and as a
+        turret change or a home starts and ends. The last event of one that
+        succeeded is ``idle`` with the slot it reached; one before it may
+        carry a slot while the state is still ``moving``. It fires
         from the thread that caused the change, so listeners **must**
         hand any UI work to their own UI thread. Never called on a
         scope with no turret. A wait in one is refused, and the next step
@@ -2724,17 +2754,20 @@ class MotionAPI:
         notifications.tell_listeners(listeners, TurretChanged(status), category='Motion')
 
     def is_any_axis_moving(self) -> bool:
-        """Check if any axis is currently MOVING or HOMING.
+        """Check if any axis is currently MOVING or HOMING, or a command that turns the turret is under way.
 
         Reads from the in-memory state dict -- zero serial I/O.
 
         Returns:
             bool: True if any axis is in MOVING or HOMING state. A Z move
             is MOVING from its first target write, its backlash leg
-            included.
+            included. True from a turret change's start to its end, the
+            gaps between its moves included.
         """
         with self._axis_state_lock:
-            return any(s in (AxisState.MOVING, AxisState.HOMING) for s in self._axis_state.values())
+            return self._turret_commands_open > 0 or any(
+                s in (AxisState.MOVING, AxisState.HOMING) for s in self._axis_state.values()
+            )
 
     @api(reads=True)
     def axis_limits(self, axis: Axis) -> AxisLimits | None:

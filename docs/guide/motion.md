@@ -239,6 +239,8 @@ it by slot, 1 to 4: `move_turret(slot)`. `turret_status` answers its slot,
 or `TurretStatus('unknown', None)` while it is not known; None means the scope
 has no turret. A turret move is three moves: Z lowered, the turret turned, and
 Z put back (`restore_z=False` leaves Z down, for a caller that sets Z next).
+`turret_status` says `moving` until all three have ended, so read the slot once
+its state is `idle`.
 A recording refuses it. `start_move_turret(slot)` starts the same change and
 returns its `Operation` at once. Its `stop()` sends the board a STOP while
 the change runs, which halts every axis, as a move's does ([Started

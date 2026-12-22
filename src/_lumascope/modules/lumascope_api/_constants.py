@@ -238,7 +238,8 @@ class TurretStatus:
 
     Attributes:
         state: The turret's ``AxisState``, which the slot alone cannot say:
-            homing, moving or unknown.
+            homing, moving or unknown. Moving from the start of a turret
+            change to its end, Z's moves included.
         slot: The slot the last turret command left the turret in. None
             before the first, while one is in flight, after one failed, and
             whenever the turret's position is lost

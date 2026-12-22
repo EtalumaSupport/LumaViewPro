@@ -9023,9 +9023,10 @@ Register a callback for each change of the turret's state or slot.
 The listener is called with a `TurretChanged` holding the
 `TurretStatus` that `turret_status` answers then: on each
 change of the turret's state (homing, moving, idle, unknown), on
-each read the motion monitor makes of it while it turns, and once
-the slot a turret command reached is recorded, which is after the
-turret says idle. It fires
+each read the motion monitor makes of it while it turns, and as a
+turret change or a home starts and ends. The last event of one that
+succeeded is `idle` with the slot it reached; one before it may
+carry a slot while the state is still `moving`. It fires
 from the thread that caused the change, so listeners **must**
 hand any UI work to their own UI thread. Never called on a
 scope with no turret. A wait in one is refused, and the next step
@@ -10754,9 +10755,14 @@ without error and no stop was issued while it ran. It is None before
 the first such command, while one is in flight, after one failed,
 and whenever the turret's position is lost. The turret has no
 encoder, so nothing else can say which slot is in the light path;
-the controller's step count is not a slot. The state is the
-turret's `AxisState`, which says what the slot alone cannot:
-whether it is homing, moving, or lost.
+the controller's step count is not a slot. The state is an
+`AxisState`, which says what the slot alone cannot: whether the
+turret is homing, moving, or lost. It is `moving` from the start
+of a turret change to its end, while Z is lowered and put back as
+while the turret turns, and through a turret or whole-scope home
+wherever it is not `homing`. Read the slot once the state is
+`idle`: for an instant as a change starts or ends, the state is
+`moving` with a slot.
 
 A scope has a turret as `capabilities.has_turret` answers. With
 the motor board lost, or never come up, the turret is UNKNOWN with
@@ -15356,7 +15362,7 @@ read here alone.
 - <a id="Status.simulator_tier"></a>`simulator_tier`: `SimulatorTier | None` -- The tier the simulated scope runs on: the `simulator_tier` setting's, or `fast` where this computer has no MicroPython runtime for it, told then as `'simulator_tier_fallback'`. None on a real scope.
 - <a id="Status.slow_camera_stop"></a>`slow_camera_stop`: `SlowCameraStop | None` -- The camera's slow stop (`SlowCameraStop`): the first stop this session that outlasted the camera's maximum exposure by 5 s, told then as `'camera_stop_stalled'`. None until one is told.
 - <a id="Status.something_to_stop"></a>`something_to_stop`: `bool` -- Whether a press of STOP has anything to stop (`ScopeSession.something_to_stop`). A `status` event's is as of its run-state edge, as its `axis_positions` are; to follow moves, watch the position and turret events.
-- <a id="Status.turret_status"></a>`turret_status`: `TurretStatus | None` -- The turret's state and slot (`MotionAPI.turret_status`), None on a scope with no turret; `moving` or `homing` while it turns.
+- <a id="Status.turret_status"></a>`turret_status`: `TurretStatus | None` -- The turret's state and slot (`MotionAPI.turret_status`), None on a scope with no turret; `moving` or `homing` from the start of a turret change or home to its end, Z's moves included.
 
 <a id="SteadyRule"></a>
 ## `lumascope.SteadyRule`
@@ -15652,7 +15658,7 @@ The turret's state and the slot in the light path, read together.
 **Fields**
 
 - <a id="TurretStatus.slot"></a>`slot`: `int | None` -- The slot the last turret command left the turret in. None before the first, while one is in flight, after one failed, and whenever the turret's position is lost (`MotionAPI.turret_status`).
-- <a id="TurretStatus.state"></a>`state`: `AxisState` -- The turret's `AxisState`, which the slot alone cannot say: homing, moving or unknown.
+- <a id="TurretStatus.state"></a>`state`: `AxisState` -- The turret's `AxisState`, which the slot alone cannot say: homing, moving or unknown. Moving from the start of a turret change to its end, Z's moves included.
 
 <a id="UiDispatcher"></a>
 ## `lumascope.UiDispatcher`
