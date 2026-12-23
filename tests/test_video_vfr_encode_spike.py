@@ -42,10 +42,10 @@ def _encode_vfr(path, frame_times_s):
     """
     with av.open(str(path), mode='w') as container:
         stream = container.add_stream('h264', rate=30, options={'bf': '0'})
-        stream.width = 64
-        stream.height = 48
-        stream.pix_fmt = 'yuv420p'
-        stream.codec_context.time_base = TIME_BASE
+        stream.cctx.width = 64
+        stream.cctx.height = 48
+        stream.cctx.pix_fmt = 'yuv420p'
+        stream.cctx.time_base = TIME_BASE
 
         for i, ts in enumerate(frame_times_s):
             gray = np.full((48, 64), 40 * i, dtype=np.uint8)

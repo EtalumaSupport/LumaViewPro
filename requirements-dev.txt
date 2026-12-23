@@ -28,7 +28,7 @@ austin-dist==4.1.0 ; sys_platform == 'darwin'
     # via -r requirements-dev.in
 austin-python==2.8.0 ; sys_platform == 'darwin'
     # via -r requirements-dev.in
-av==19.0.2
+av==19.1.0
     # via
     #   -c requirements-build.txt
     #   -r requirements.in

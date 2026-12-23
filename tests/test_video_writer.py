@@ -10,6 +10,7 @@ import datetime
 import errno
 import logging
 import os
+import types
 from unittest import mock
 
 import numpy as np
@@ -24,14 +25,10 @@ from tests.video_step_drives import record_first_frame
 
 
 class _FakeStream:
-    """Captures attributes the writer sets on the PyAV stream."""
+    """Captures the encoder settings the writer sets on the PyAV stream's codec context."""
 
     def __init__(self):
-        self.thread_count = None
-        self.width = None
-        self.height = None
-        self.pix_fmt = None
-        self.options = None
+        self.cctx = types.SimpleNamespace()
 
     def encode(self, frame=None):
         return []
@@ -219,7 +216,7 @@ class TestPyavEncoderThreadCap:
                 include_timestamp_overlay=False,
             )
 
-        assert fake_stream.thread_count == 6, 'cores-2 on an 8-core box leaves GUI headroom'
+        assert fake_stream.cctx.thread_count == 6, 'cores-2 on an 8-core box leaves GUI headroom'
 
     def test_thread_count_floor_is_one(self, tmp_path):
         fake_av, fake_stream = _make_fake_av([])
@@ -236,7 +233,7 @@ class TestPyavEncoderThreadCap:
                 include_timestamp_overlay=False,
             )
 
-        assert fake_stream.thread_count == 1, 'never below 1 thread on a 1-2 core box'
+        assert fake_stream.cctx.thread_count == 1, 'never below 1 thread on a 1-2 core box'
 
 
 class TestTimestampOverlay:

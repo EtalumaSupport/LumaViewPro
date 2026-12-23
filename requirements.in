@@ -37,9 +37,7 @@ platformdirs>=4.9.6
 ids-peak>=1.17.0; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
 ids-peak-ipl>=1.18.0; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
 psutil>=7.2.2
-# Below 19.1, which deprecates the stream's own encoder settings that
-# video_writer sets; it moves with that code.
-av>=17.0.1,<19.1
+av>=19.1.0
 # The support report reads a Windows host's CPU, memory, disks and display
 # through WMI (tech_support_report._read_windows_system_classes), since
 # current Windows 11 has no `wmic`, and the session reads whether Windows

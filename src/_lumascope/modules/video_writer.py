@@ -210,10 +210,11 @@ class VideoWriter:
         # AFTER the encode finished); the libx264 bundled with av 17.0.1
         # fixes that teardown, so the worker pool is safe again. Revert to
         # thread_count = 1 if the encoder-close deadlock ever returns.
-        self._stream.thread_count = max(1, (os.cpu_count() or 4) - 2)
-        self._stream.width = width
-        self._stream.height = height
-        self._stream.pix_fmt = 'yuv420p'
+        encoder = self._stream.cctx
+        encoder.thread_count = max(1, (os.cpu_count() or 4) - 2)
+        encoder.width = width
+        encoder.height = height
+        encoder.pix_fmt = 'yuv420p'
         # Quality: CRF 23 is visually lossless for microscopy at reasonable file size
         # ultrafast: minimal CPU cost, slightly larger files. Microscopy
         # frames have low noise so quality difference is negligible.
@@ -226,8 +227,8 @@ class VideoWriter:
             # a fraction of the real duration. With bf=0, dts == pts and
             # the container duration is honest.
             options['bf'] = '0'
-            self._stream.codec_context.time_base = VFR_TIME_BASE
-        self._stream.options = options
+            encoder.time_base = VFR_TIME_BASE
+        encoder.options = options
         self._is_color = is_color
         rate = 'camera rate' if self._fps is None else f'{float(self._fps):g}fps'
         logger.info(f'VideoWriter: Opened H.264 encoder ({width}x{height} @ {rate})')

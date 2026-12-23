@@ -17,7 +17,7 @@ anyio==4.16.0
     #   -c requirements.txt
     #   fastapi
     #   starlette
-av==19.0.2
+av==19.1.0
     # via
     #   -c requirements.txt
     #   -r requirements.in
