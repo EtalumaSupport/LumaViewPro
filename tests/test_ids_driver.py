@@ -907,9 +907,9 @@ class TestProbeDevicePresence:
 
 
 class TestCheckPresence:
-    """The camera's one presence check, which both the idle thread and a
-    grab's sustained stall run: it probes at most once per
-    _PRESENCE_PROBE_INTERVAL_S, routes to the single removal owner only after
+    """The camera's one presence check, which a grab's sustained stall runs:
+    it probes at most once per _PRESENCE_PROBE_INTERVAL_S, routes to the
+    single removal owner only after
     _PRESENCE_PROBE_CONFIRMATIONS absent answers in a row (a truncated Update
     on a present USB3 stack can omit the device once), resets the count on a
     present or inconclusive answer, and never probes a closed library."""
@@ -986,124 +986,6 @@ class TestCheckPresence:
         cam = self._cam(False)
         assert self._check_at(cam, 100.0) is False
         cam._probe_device_presence.assert_not_called()
-
-
-class TestIdlePresenceThread:
-    """A camera that is not grabbing never stalls, so only the idle presence
-    thread calls DeviceManager.Update() for it, and the SDK delivers DeviceLost
-    only inside that call: without the thread an idle camera's unplug is
-    never declared (camera P07 `idle` on the U3-34L, 2026-11-30 and
-    2026-12-07). The thread starts at a connect's end and ends at the
-    disconnect, a removal or the library's close; it skips its probe while
-    the grab's poll thread runs."""
-
-    @pytest.fixture(autouse=True)
-    def _fast_and_open(self, monkeypatch):
-        from _lumascope.drivers import idscamera
-
-        monkeypatch.setattr(idscamera, '_PRESENCE_PROBE_INTERVAL_S', 0.01)
-        monkeypatch.setattr(idscamera, '_ids_library_initialized', True)
-
-    def _cam(self, *, listed):
-        """An idle connected camera, its device list holding it when ``listed``."""
-        # a stand-in by design: the IDS SDK is not simulated, so the device
-        # manager is a mock whose Update stands for the SDK's.
-        cam = bare_ids_camera()
-        del cam._mark_disconnected  # the real latch, which the test reads
-        cam.cam_image_handler = None
-        cam._device_serial = 'SN123'
-        cam._device_key = 'key-ours'
-        cam.device_manager = MagicMock()
-        descriptor = MagicMock()
-        descriptor.SerialNumber.return_value = 'SN123'
-        cam.device_manager.Devices.return_value = [descriptor] if listed else []
-        torn_down = threading.Event()
-        # the removal's teardown is the base's own, pinned with it; here it
-        # only signals that a removal was routed.
-        cam._schedule_async_teardown = MagicMock(side_effect=lambda: torn_down.set())
-        return cam, torn_down
-
-    def _updates_reach(self, cam, n):
-        """An Event set once the device manager's Update has run ``n`` times."""
-        reached = threading.Event()
-        calls = []
-
-        def _update():
-            calls.append(1)
-            if len(calls) >= n:
-                reached.set()
-
-        cam.device_manager.Update.side_effect = _update
-        return reached
-
-    def test_an_idle_unplug_delivered_as_device_lost_is_declared(self):
-        cam, torn_down = self._cam(listed=True)
-        # The SDK delivers DeviceLost inside Update, on the caller's thread.
-        cam.device_manager.Update.side_effect = lambda: cam._on_device_lost('key-ours')
-        cam._start_presence_tick()
-        assert torn_down.wait(5.0)
-        assert cam.is_device_removed()
-
-    def test_an_idle_unplug_with_no_device_lost_is_declared_by_its_absence(self):
-        from _lumascope.drivers import idscamera
-
-        cam, torn_down = self._cam(listed=False)
-        cam._start_presence_tick()
-        assert torn_down.wait(5.0)
-        assert cam.is_device_removed()
-        assert cam.device_manager.Update.call_count == idscamera._PRESENCE_PROBE_CONFIRMATIONS
-
-    def test_a_present_idle_camera_is_kept(self):
-        cam, _torn_down = self._cam(listed=True)
-        reached = self._updates_reach(cam, 4)
-        cam._start_presence_tick()
-        assert reached.wait(5.0)
-        assert not cam.is_device_removed()
-
-    def test_a_grabbing_camera_is_not_probed(self):
-        cam, _torn_down = self._cam(listed=False)
-        passes = threading.Event()
-        seen = []
-
-        def _grabbing():
-            seen.append(1)
-            if len(seen) >= 4:
-                passes.set()
-            return False  # the poll thread is alive
-
-        cam.cam_image_handler = MagicMock()
-        cam.cam_image_handler.threads_quiesced.side_effect = _grabbing
-        cam._start_presence_tick()
-        assert passes.wait(5.0)
-        cam.device_manager.Update.assert_not_called()
-
-    def test_the_disconnect_ends_the_thread(self):
-        cam, _torn_down = self._cam(listed=True)
-        reached = self._updates_reach(cam, 1)
-        cam._start_presence_tick()
-        tick = cam._presence_tick
-        assert reached.wait(5.0)
-        cam.disconnect()
-        assert not tick.is_alive()
-
-    def test_the_library_close_ends_the_thread(self, monkeypatch):
-        from _lumascope.drivers import idscamera
-
-        cam, _torn_down = self._cam(listed=True)
-        monkeypatch.setattr(idscamera, '_ids_library_initialized', False)
-        cam._start_presence_tick()
-        cam._presence_tick.join(5.0)
-        assert not cam._presence_tick.is_alive()
-        cam.device_manager.Update.assert_not_called()
-
-    def test_a_probe_set_in_front_after_the_start_is_the_one_run(self):
-        # Camera P07 records the probes by an instance attribute it sets after
-        # the scope is up, so the thread must look the probe up on each pass.
-        cam, _torn_down = self._cam(listed=True)
-        called = threading.Event()
-        cam._start_presence_tick()
-        cam._probe_device_presence = MagicMock(side_effect=lambda: (called.set(), True)[1])
-        assert called.wait(5.0)
 
 
 class TestWedgedBufferBreaksLoop:
@@ -2153,6 +2035,24 @@ class TestOpenControlRetry:
         cam.active = MagicMock()  # dead-but-not-yet-nulled handle
         cam._async_teardown_started = True
         assert cam.connect() is False  # fell through the guard into bring-up
+
+    def test_a_connected_idle_camera_runs_no_thread(self, monkeypatch):
+        # DeviceManager.Update() stops every Python thread while it runs
+        # (0.6 s on a present U3-34L), so nothing may call it on a timer
+        # while no grab is running: a connect that is not grabbing leaves no
+        # thread behind.
+        dm = MagicMock()
+        dm.Devices.return_value.empty.return_value = False
+        cam = self._bringup_cam(monkeypatch, dm)
+        cam.active = None
+        # a stand-in by design: the IDS SDK is not simulated, so the
+        # camera's set-up answers are given.
+        for step in ('_load_profile', '_query_dynamic_capabilities', 'init_camera_config'):
+            monkeypatch.setattr(cam, step, MagicMock())
+        before = set(threading.enumerate())
+        assert cam.connect() is True
+        started = [t.name for t in threading.enumerate() if t not in before]
+        assert started == []
 
 
 class TestPipelineLifecycle:

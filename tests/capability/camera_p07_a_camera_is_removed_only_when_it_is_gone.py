@@ -6,8 +6,10 @@ grab that finds no device, a run of failed grabs), never on one failed
 write. What the code cannot show is that a real unplug still produces one of
 those signals in each state the camera can be in:
 
-    idle       streaming stopped: the SDK's removal callback (Basler), or the
-               driver's idle presence check (IDS), sees it
+    idle       streaming stopped: only the SDK's removal callback can see it.
+               An IDS camera fails this phase: its SDK delivers the callback
+               only inside a call that stops the whole process for 0.6 s, so
+               the driver makes no such call while the camera is idle
     streaming  live frames: the grab path sees it as well
     writes     gain writes back to back: the write that meets the unplug is
                rejected or refused, and the camera is declared removed
@@ -27,8 +29,8 @@ simulator `simulation.remove_camera()` stands in for the hand.
 On an IDS camera the run also records how the removal reached the driver.
 The driver's presence probe (`_probe_device_presence`) calls
 `DeviceManager.Update()`, inside which the SDK delivers DeviceLost (seen on
-2026-12-07); it runs every few seconds on the `IDSPresence` thread while
-the camera is not grabbing, and on the poll thread once a grab has stalled.
+2026-12-07); it runs on the poll thread once a grab has stalled, and never
+while the camera is not grabbing.
 Each call into the driver's removal handler is recorded with its thread,
 its time after the prompt, whether it came through the DeviceLost callback,
 and whether a presence probe was on the stack; each presence probe call
