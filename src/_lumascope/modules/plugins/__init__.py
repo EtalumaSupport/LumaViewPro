@@ -352,7 +352,7 @@ class ProcessorResult:
 
 
 class _BaseNamespace:
-    """Common state for the four namespace registries."""
+    """Common state for the five namespace registries."""
 
     NAMESPACE: str = ''
 
@@ -925,8 +925,10 @@ class PanelRegistry(_BaseNamespace):
 
         Told on the thread that made the change -- the run's worker, or the
         thread that asked its stop -- so a window posts it to its own
-        thread and never waits. A listener that raises is reported, and the
-        rest are told.
+        thread and never waits. Two threads can change a run at once, and
+        the older state may then be told last: read ``panel_state`` for the
+        current one. A listener that raises is reported, and the rest are
+        told.
 
         Args:
             listener: ``callable(state: PanelRunState)``

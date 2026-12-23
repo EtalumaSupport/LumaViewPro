@@ -18,17 +18,18 @@ A plugin of yours loads only in LumaViewPro run from source: an installed
 LumaViewPro loads its built-in plugins alone
 ([Project layout and registration](#project-layout-and-registration)).
 
-Four namespaces are defined for 4.x:
+Five namespaces are defined for 4.x:
 
 | Namespace | Purpose | State in this release |
 |---|---|---|
+| `panels` | A panel in the window, described as data, and its runs | live; see [A panel](#a-panel) below |
 | `ui` | Adds widgets at the window's mount points | not published: its one mount is the Kivy window's, which the Qt window replaces |
 | `post_processing` | Operates on saved capture folders | live; this tutorial's subject |
 | `live_processing` | Per-frame listeners on the live camera stream | live; see **Live frame listeners** below |
 | `rest` | HTTP sub-routers mounted under `/plugins/<name>/` | reserved: a plugin cannot add REST routes in this release |
 
-This tutorial covers `post_processing` end-to-end. The other three
-are under **Lifecycle and namespaces**: **Live frame listeners**, **The
+This tutorial covers `post_processing` end-to-end, then `panels`
+([A panel](#a-panel)). The other three are under **Lifecycle and namespaces**: **Live frame listeners**, **The
 reserved namespace**, and **UI mounts**, which says why `ui` is not yours
 to register in this release.
 

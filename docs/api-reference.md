@@ -13667,8 +13667,10 @@ Tell `listener` each change of any panel's runs, with that panel's `PanelRunStat
 
 Told on the thread that made the change -- the run's worker, or the
 thread that asked its stop -- so a window posts it to its own
-thread and never waits. A listener that raises is reported, and the
-rest are told.
+thread and never waits. Two threads can change a run at once, and
+the older state may then be told last: read `panel_state` for the
+current one. A listener that raises is reported, and the rest are
+told.
 
 **Args**
 
@@ -16722,7 +16724,7 @@ How a plugin panel's last run ended.
 
 - `DONE`: It answered its `PanelRunResult`.
 - `STOPPED`: Its stop was asked, and it ended through its own exit.
-- `FAILED`: It raised, or was refused at its start: its outcome was reported once, by its type.
+- `FAILED`: It raised, or was refused at its start: the run's `Operation`, or the start itself, raises the outcome, and whoever started the run reports it.
 
 - `done`
 - `stopped`
@@ -18709,15 +18711,19 @@ A subject: never raised itself; bases `Exception`.
 
 A plugin failed or was refused: it did not load, or it failed after loading.
 
-The faults are never raised: the plugin host catches the plugin's own
-failure and has no caller to raise to, so each is built to be reported,
-chained from the plugin's exception when there is one so the log record
-carries that traceback. A plugin is separately versioned and may not be
-ours, so its failure is a fault for the person to hear about while the
-rest of the application carries on. The one refusal,
-`PluginRegistrationError`, is raised to the plugin's `register(ctx)`
-by a namespace it asked for what this release does not give, and the
-loader reports it as that plugin's load failure.
+A plugin is separately versioned and may not be ours, so its failure is
+a fault for the person to hear about while the rest of the application
+carries on. A fault is chained from the plugin's exception when there is
+one, so the log record carries that traceback. Where the plugin host has
+no caller to raise to (a load, a post-processor, a callback) it reports
+the fault; a panel's run that failed raises `PluginFailedError` from
+its `Operation`, to whoever started it.
+
+The refusals are raised to the caller: `PluginRegistrationError` to
+the plugin's `register(ctx)`, by a namespace it asked for what this
+release does not give, which the loader reports as that plugin's load
+failure; `PluginRunRefusedError` to whoever asked for a panel's run
+that was not started.
 
 Each kind's title is its class's; the words name the plugin.
 

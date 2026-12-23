@@ -289,8 +289,9 @@ class PanelRunEnd(enum.StrEnum):
     Attributes:
         DONE: It answered its ``PanelRunResult``.
         STOPPED: Its stop was asked, and it ended through its own exit.
-        FAILED: It raised, or was refused at its start: its outcome was
-            reported once, by its type.
+        FAILED: It raised, or was refused at its start: the run's
+            ``Operation``, or the start itself, raises the outcome, and
+            whoever started the run reports it.
     """
 
     DONE = 'done'
