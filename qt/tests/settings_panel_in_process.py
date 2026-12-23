@@ -117,10 +117,11 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
         unbinned_width = session.scope.camera.frame_size.width
         panel._binning.activated.emit(binned)
         pump_until(app, lambda: session.scope.camera.binning == 2)
+        # The camera takes the binning first and its frame after it.
+        pump_until(app, lambda: session.scope.camera.frame_size.width < unbinned_width)
         pump_until(
             app, lambda: panel._frame_width.text() == str(session.scope.camera.frame_size.width)
         )
-        assert session.scope.camera.frame_size.width < unbinned_width
 
         # A typed frame is applied by the camera, at the binning held.
         panel._frame_width.setText('400')
