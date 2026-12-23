@@ -64,7 +64,7 @@ cyclonedx-python-lib==11.14.0
     # via pip-audit
 defusedxml==0.7.1
     # via py-serializable
-docutils==0.23.1
+docutils==0.23.2
     # via
     #   -c requirements-build.txt
     #   kivy
@@ -72,11 +72,11 @@ elementpath==5.1.4
     # via xmlschema
 execnet==2.1.2
     # via pytest-xdist
-fastapi==0.165.2
+fastapi==0.168.4
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
-filelock==4.3.3
+filelock==4.7.0
     # via cachecontrol
 filetype==1.2.0
     # via
@@ -94,17 +94,17 @@ h11==0.16.0
     #   uvicorn
 httpcore==1.0.9
     # via httpx
-httpcore2==2.18.0 ; sys_platform != 'emscripten'
+httpcore2==2.18.1 ; sys_platform != 'emscripten'
     # via httpx2
 httpx==0.29.0
     # via -r requirements-dev.in
-httpx2==2.18.0
+httpx2==2.18.1
     # via -r requirements-dev.in
 httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
     # via httpx2
-hypothesis==6.170.28
+hypothesis==6.177.3
     # via -r requirements-dev.in
-idna==3.21
+idna==3.22
     # via
     #   -c requirements-build.txt
     #   anyio
@@ -129,7 +129,7 @@ imagecodecs==2026.11.11
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
-imageio==2.38.2
+imageio==2.39.0
     # via
     #   -c requirements-build.txt
     #   scikit-image
@@ -189,7 +189,7 @@ macholib==1.16.4 ; sys_platform == 'darwin'
     # via
     #   -c requirements-build.txt
     #   pyinstaller
-markdown-it-py==4.3.0
+markdown-it-py==4.4.0
     # via rich
 matplotlib==3.11.2
     # via
@@ -227,7 +227,7 @@ opencv-python-headless==4.14.0.94
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
-opentelemetry-api==1.46.1
+opentelemetry-api==1.46.2
     # via
     #   -c requirements-build.txt
     #   fastapi
@@ -237,6 +237,7 @@ packaging==26.4
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
+    #   imageio
     #   lazy-loader
     #   matplotlib
     #   pip-audit
@@ -259,7 +260,7 @@ pillow==13.0.0
     #   imageio
     #   matplotlib
     #   scikit-image
-pip==26.3
+pip==26.3.1
     # via pip-api
 pip-api==0.0.35
     # via pip-audit
@@ -267,7 +268,7 @@ pip-audit==2.10.1
     # via -r requirements-dev.in
 pip-requirements-parser==32.0.1
     # via pip-audit
-platformdirs==4.14.9
+platformdirs==4.16.0
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -302,7 +303,7 @@ pydantic-extra-types==2.11.1
     # via ome-types
 pyflakes==4.1.0
     # via -r requirements-dev.in
-pygments==2.21.0
+pygments==2.21.1
     # via
     #   -c requirements-build.txt
     #   kivy
@@ -312,12 +313,12 @@ pyinstaller==6.22.3
     # via
     #   -c requirements-build.txt
     #   -r requirements-build.in
-pyinstaller-hooks-contrib==2026.10
+pyinstaller-hooks-contrib==2026.11
     # via
     #   -c requirements-build.txt
     #   -r requirements-build.in
     #   pyinstaller
-pyparsing==3.3.3
+pyparsing==3.3.4
     # via
     #   -c requirements-build.txt
     #   matplotlib
@@ -408,12 +409,12 @@ sortedcontainers==2.4.0
     # via
     #   cyclonedx-python-lib
     #   hypothesis
-starlette==1.10.0
+starlette==1.11.2
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
     #   fastapi
-tifffile==2026.11.26
+tifffile==2026.12.12
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -452,17 +453,17 @@ tzdata==2026.6
     #   -c requirements-build.txt
     #   pandas
     #   python-dateutil
-urllib3==2.8.0
+urllib3==2.8.1
     # via
     #   -c requirements-build.txt
     #   requests
-uv==0.13.13
+uv==0.14.0
     # via -r requirements-dev.in
-uvicorn==0.55.0
+uvicorn==0.58.0
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
 xmlschema==4.3.2
     # via -r requirements-dev.in
-xsdata==26.11.1
+xsdata==26.12
     # via ome-types

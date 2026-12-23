@@ -41,11 +41,11 @@ cycler==0.12.1
     # via
     #   -c requirements.txt
     #   matplotlib
-docutils==0.23.1
+docutils==0.23.2
     # via
     #   -c requirements.txt
     #   kivy
-fastapi==0.165.2
+fastapi==0.168.4
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -61,7 +61,7 @@ h11==0.16.0
     # via
     #   -c requirements.txt
     #   uvicorn
-idna==3.21
+idna==3.22
     # via
     #   -c requirements.txt
     #   anyio
@@ -84,7 +84,7 @@ imagecodecs==2026.11.11
     # via
     #   -c requirements.txt
     #   -r requirements.in
-imageio==2.38.2
+imageio==2.39.0
     # via
     #   -c requirements.txt
     #   scikit-image
@@ -164,7 +164,7 @@ opencv-python-headless==4.14.0.94
     # via
     #   -c requirements.txt
     #   -r requirements.in
-opentelemetry-api==1.46.1
+opentelemetry-api==1.46.2
     # via
     #   -c requirements.txt
     #   fastapi
@@ -172,6 +172,7 @@ packaging==26.4
     # via
     #   -c requirements.txt
     #   -r requirements.in
+    #   imageio
     #   lazy-loader
     #   matplotlib
     #   pyinstaller
@@ -189,7 +190,7 @@ pillow==13.0.0
     #   imageio
     #   matplotlib
     #   scikit-image
-platformdirs==4.14.9
+platformdirs==4.16.0
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -207,17 +208,17 @@ pydantic-core==2.50.5
     # via
     #   -c requirements.txt
     #   pydantic
-pygments==2.21.0
+pygments==2.21.1
     # via
     #   -c requirements.txt
     #   kivy
 pyinstaller==6.22.3
     # via -r requirements-build.in
-pyinstaller-hooks-contrib==2026.10
+pyinstaller-hooks-contrib==2026.11
     # via
     #   -r requirements-build.in
     #   pyinstaller
-pyparsing==3.3.3
+pyparsing==3.3.4
     # via
     #   -c requirements.txt
     #   matplotlib
@@ -275,12 +276,12 @@ shiboken6==6.12.1
     #   -c requirements.txt
     #   -r requirements.in
     #   pyside6-essentials
-starlette==1.10.0
+starlette==1.11.2
     # via
     #   -c requirements.txt
     #   -r requirements.in
     #   fastapi
-tifffile==2026.11.26
+tifffile==2026.12.12
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -305,11 +306,11 @@ tzdata==2026.6
     #   -c requirements.txt
     #   pandas
     #   python-dateutil
-urllib3==2.8.0
+urllib3==2.8.1
     # via
     #   -c requirements.txt
     #   requests
-uvicorn==0.55.0
+uvicorn==0.58.0
     # via
     #   -c requirements.txt
     #   -r requirements.in

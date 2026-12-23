@@ -15,7 +15,8 @@ numpy>=2.4.6
 # (image_utils). Raise it once that text is drawn another way.
 opencv-python-headless>=4.13.0.92,<5
 pandas>=3.0.3
-pypylon>=26.10
+# Below 26.11 until a Basler camera has run on it: the suite runs without one.
+pypylon>=26.10,<26.11
 pyserial>=3.5
 # Exactly this release: a board's files are read and written through
 # mpremote's SerialTransport used as a library, which leans on its
@@ -36,7 +37,9 @@ platformdirs>=4.9.6
 ids-peak>=1.17.0; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
 ids-peak-ipl>=1.18.0; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
 psutil>=7.2.2
-av>=17.0.1
+# Below 19.1, which deprecates the stream's own encoder settings that
+# video_writer sets; it moves with that code.
+av>=17.0.1,<19.1
 # The support report reads a Windows host's CPU, memory, disks and display
 # through WMI (tech_support_report._read_windows_system_classes), since
 # current Windows 11 has no `wmic`, and the session reads whether Windows
