@@ -31,7 +31,7 @@ from _lumascope.drivers import firmware_packages
 from _lumascope.drivers.exceptions import BoardPortFailedError
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID
 from _lumascope.drivers.sim_wire.mp import ad7173
-from _lumascope.drivers.sim_wire.mp.tmc5072 import AXES, FAULTS
+from _lumascope.drivers.sim_wire.mp.tmc5072 import AXES, CHIP_FAULTS, CHIPS, FAULTS
 from _lumascope.drivers.sim_wire.port import BoardImage, EmulatedBoard, EmulatedPort
 from _lumascope.drivers.unit_file import migrated, unit_file_bytes
 from _lumascope.lib.build_files import build_root
@@ -346,8 +346,7 @@ class MotorBoardSpec:
             runtime=runtime,
             files=files,
             module_path=module_path(self.timing),
-            fault_targets=AXES,
-            fault_names=FAULTS,
+            faults={**dict.fromkeys(AXES, FAULTS), **dict.fromkeys(CHIPS, CHIP_FAULTS)},
             label=f'[sim motor {self.model} fw {firmware} {self.timing}]',
             oracle=self.oracle,
         )
@@ -417,8 +416,7 @@ class LedBoardSpec:
             # The ADC's faults, whichever firmware runs: the field firmware
             # never selects the chip, so on it they change nothing. No
             # firmware detects a fault in its DAC, so the DAC offers none.
-            fault_targets=(LED_ADC,),
-            fault_names=ad7173.FAULTS,
+            faults={LED_ADC: ad7173.FAULTS},
             label=f'[sim led {self.model} fw {firmware} {self.timing}]',
             oracle=self.oracle,
         )

@@ -12,6 +12,7 @@
 # RAMP_STAT's status bits, and DRV_STATUS's standstill and open-load bits.
 # A write-only register reads 0, as IHOLD_IRUN did on a board; the word
 # written stays where the ramp and DRV_STATUS read it.
+# IOIN's version byte and GSTAT, whose latched bits a read clears.
 # Not modelled: StallGuard, chopper and current, encoders, latching.
 #
 # Hardware faults a test can switch on per motor (`FAULTS`): a reference
@@ -19,6 +20,11 @@
 # connected. A stalled or disconnected motor leaves the chip's ramp running
 # as an open-loop driver does: XACTUAL reaches the target while the stage,
 # and so the switch, stays where it was.
+#
+# Faults of a whole chip (`CHIP_FAULTS`): its charge pump under voltage, one
+# motor's driver shut down, and a chip that answers nothing. They show in
+# what the chip's registers read and nowhere else: a motor whose driver the
+# chip has shut down still follows its ramp here, which a real one does not.
 #
 # Two frames per motor. The PHYSICAL position (`phys`, microsteps from the
 # reference flag's edge) is where the ramp has driven the motor and never
@@ -85,6 +91,19 @@ WRITE_ONLY = (
     | {base + reg for base in MOTOR_BASE for reg in _WRITE_ONLY_PER_MOTOR}
 )
 
+# The chip's own registers: its latched status, and its inputs, whose top
+# byte is the chip's version. Both EL-0940 chips read on a bench answered
+# version 0x10.
+GSTAT = 0x01
+IOIN = 0x04
+IOIN_VERSION = 0x10 << 24
+
+# GSTAT bits.
+GSTAT_RESET = 1 << 0
+GSTAT_DRV_ERR1 = 1 << 1
+GSTAT_DRV_ERR2 = 1 << 2
+GSTAT_UV_CP = 1 << 3
+
 # RAMPMODE values.
 MODE_POSITION = 0
 MODE_VELOCITY_POS = 1
@@ -123,6 +142,19 @@ SWITCH_NEVER_TRIPS = 'switch_never_trips'
 STALL = 'stall'
 ABSENT = 'absent'
 FAULTS = (SWITCH_NEVER_TRIPS, STALL, ABSENT)
+
+CHIPS = ('XY', 'ZT')
+NO_ANSWER = 'no_answer'
+# Each chip fault GSTAT shows, by the bit it holds while it is on.
+GSTAT_FAULTS = {
+    'uv_cp': GSTAT_UV_CP,
+    'drv_err1': GSTAT_DRV_ERR1,
+    'drv_err2': GSTAT_DRV_ERR2,
+}
+# A driver that shut down is stated until GSTAT is next read, though it has
+# recovered since.
+LATCHED_FAULTS = ('drv_err1', 'drv_err2')
+CHIP_FAULTS = (NO_ANSWER,) + tuple(GSTAT_FAULTS)  # noqa: RUF005 -- MicroPython unpacks into no tuple
 
 # The integrator's largest step: the firmware polls every millisecond during
 # a wait, so a longer gap only happens when nobody is asking.
@@ -510,6 +542,28 @@ class Chip:
             motor.fclk = fclk
         self.global_regs = {}
         self.last_addr = 0
+        self.faults = set()
+        # The GSTAT bits latched since they were last read; a chip powers on
+        # with its reset bit set.
+        self.latched = GSTAT_RESET
+
+    def set_fault(self, name: str, on: bool) -> None:
+        if name not in CHIP_FAULTS:
+            raise ValueError(f'unknown chip fault {repr(name)}; chip faults are {CHIP_FAULTS}')
+        if on:
+            self.faults.add(name)
+            if name in LATCHED_FAULTS:
+                self.latched |= GSTAT_FAULTS[name]
+        else:
+            self.faults.discard(name)
+
+    def gstat(self) -> int:
+        value = self.latched
+        self.latched = 0
+        for name, bit in GSTAT_FAULTS.items():
+            if name in self.faults:
+                value |= bit
+        return value
 
     def _locate(self, addr: int) -> tuple:
         for index, base in enumerate(MOTOR_BASE):
@@ -520,8 +574,12 @@ class Chip:
         return None, None
 
     def read(self, addr: int) -> int:
-        if addr in WRITE_ONLY:
+        if NO_ANSWER in self.faults or addr in WRITE_ONLY:
             return 0
+        if addr == GSTAT:
+            return self.gstat()
+        if addr == IOIN:
+            return IOIN_VERSION
         motor, reg = self._locate(addr)
         if motor is None:
             return self.global_regs.get(addr, 0)
@@ -596,10 +654,14 @@ class Board:
             'ZT': Chip((motors['T'], motors['Z']), fclk),
         }
 
-    def set_fault(self, axis: str, name: str, on: bool) -> None:
-        if axis not in self.motors:
-            raise ValueError(f'unknown axis {repr(axis)}')
-        self.motors[axis].set_fault(name, on)
+    def set_fault(self, target: str, name: str, on: bool) -> None:
+        """Switch a fault of an axis's motor, or of a chip, on or off."""
+        if target in self.chips:
+            self.chips[target].set_fault(name, on)
+        elif target in self.motors:
+            self.motors[target].set_fault(name, on)
+        else:
+            raise ValueError(f'unknown axis or chip {repr(target)}')
 
     def written(self, chip_name: str, buf: bytes) -> tuple | None:
         """(axis or None, register, value) of the write a datagram makes, or

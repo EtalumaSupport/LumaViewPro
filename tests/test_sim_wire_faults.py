@@ -119,6 +119,41 @@ class TestTheChipModelsFaults:
             _motor().set_fault('melted', True)
 
 
+def _chip() -> tmc5072.Chip:
+    return tmc5072.Chip((_motor(), _motor()), 16_000_000.0)
+
+
+class TestAChip:
+    def test_its_status_holds_the_reset_from_power_on_until_it_is_read(self):
+        chip = _chip()
+        assert [chip.read(tmc5072.GSTAT) for _ in range(2)] == [tmc5072.GSTAT_RESET, 0]
+        assert chip.read(tmc5072.IOIN) >> 24 == 0x10
+
+    def test_a_fault_of_its_status_is_read_every_time_until_it_clears(self):
+        # A board with a failed charge pump read 0x09 and then 0x08.
+        chip = _chip()
+        chip.set_fault('uv_cp', True)
+        assert [chip.read(tmc5072.GSTAT) for _ in range(3)] == [0x09, 0x08, 0x08]
+        chip.set_fault('uv_cp', False)
+        assert chip.read(tmc5072.GSTAT) == 0
+
+    def test_a_driver_that_shut_down_and_recovered_is_stated_by_the_next_read_alone(self):
+        chip = _chip()
+        chip.read(tmc5072.GSTAT)
+        chip.set_fault('drv_err2', True)
+        chip.set_fault('drv_err2', False)
+        assert [chip.read(tmc5072.GSTAT) for _ in range(2)] == [tmc5072.GSTAT_DRV_ERR2, 0]
+
+    def test_a_chip_that_does_not_answer_reads_zero_at_every_register(self):
+        chip = _chip()
+        chip.set_fault(tmc5072.NO_ANSWER, True)
+        assert {chip.read(address) for address in range(0x80)} == {0}
+
+    def test_a_motors_fault_is_no_chips(self):
+        with pytest.raises(ValueError, match='unknown chip fault'):
+            _chip().set_fault(tmc5072.STALL, True)
+
+
 class TestTheChannel:
     def test_a_fault_line_round_trips(self):
         for on in (True, False):

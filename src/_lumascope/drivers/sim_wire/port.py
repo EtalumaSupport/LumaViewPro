@@ -118,13 +118,12 @@ class BoardImage:
     name (the firmware, whose `main` the board runs at its start, and what
     the firmware reads at boot), and the module path that shadows the
     runtime's hardware modules; and the hardware faults a test can switch on,
-    as the parts that can fail and the faults each can have."""
+    as each part that can fail and the faults it can have."""
 
     runtime: str
     files: dict[str, bytes]
     module_path: tuple[str, ...]
-    fault_targets: tuple[str, ...]
-    fault_names: tuple[str, ...]
+    faults: dict[str, tuple[str, ...]]
     label: str
     oracle: bool = False
 
@@ -576,11 +575,12 @@ class EmulatedBoard:
         self._set_fault(target, fault, False)
 
     def _set_fault(self, target: str, fault: str, on: bool) -> None:
-        targets, names = self._image.fault_targets, self._image.fault_names
+        targets = self._image.faults
         if target not in targets:
             raise ValueError(
-                f'{self.label}: unknown fault target {target!r}; targets are {targets}'
+                f'{self.label}: unknown fault target {target!r}; targets are {tuple(targets)}'
             )
+        names = targets[target]
         if fault not in names:
             raise ValueError(f'{self.label}: unknown fault {fault!r}; faults are {names}')
         with self._cond:
