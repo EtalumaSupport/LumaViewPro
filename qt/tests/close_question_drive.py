@@ -93,13 +93,13 @@ def _drive(host, arguments) -> None:
         app.processEvents()
 
         def type_period(typed: str) -> None:
-            panel.period.setFocus(Qt.FocusReason.MouseFocusReason)
+            panel.period[1].setFocus(Qt.FocusReason.MouseFocusReason)
             app.processEvents()
-            panel.period.selectAll()
-            QTest.keyClicks(panel.period, typed)
+            panel.period[1].selectAll()
+            QTest.keyClicks(panel.period[1], typed)
             app.processEvents()
             # The window's focus widget, whether or not the window is in front.
-            _report.setdefault('focused', []).append(panel.period is host.window.focusWidget())
+            _report.setdefault('focused', []).append(panel.period[1] is host.window.focusWidget())
 
         # Nothing running, nothing unsaved, and asked twice.
         host.request_close()
@@ -114,7 +114,7 @@ def _drive(host, arguments) -> None:
         asked.clear()
 
         # A valid interval, typed and still focused: committed, then the question names the unsaved protocol.
-        type_period('0:4:0')
+        type_period('4')
         host.request_close()
         up = questions_up()
         answer('Cancel')

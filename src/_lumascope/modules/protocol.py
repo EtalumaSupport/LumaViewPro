@@ -783,8 +783,8 @@ _PERIOD_ROUNDING = datetime.timedelta(minutes=0.5e-6)
 _DURATION_ROUNDING = datetime.timedelta(hours=0.5e-6)
 _ROUNDING = {'period': _PERIOD_ROUNDING, 'duration': _DURATION_ROUNDING}
 
-# A schedule as a person types it: hours:minutes:seconds, the seconds with a fraction or not.
-_TYPED_SCHEDULE = re.compile(r'([0-9]+):([0-9]+):([0-9]+(?:\.[0-9]+)?)')
+# A number as a person types it in a schedule's hours, minutes or seconds box.
+_TYPED_PART = re.compile(r'[0-9]+\.?[0-9]*|\.[0-9]+')
 
 
 def _refuse_unless_runnable(
@@ -1491,34 +1491,35 @@ def schedule_from_units(
     return schedule
 
 
-def schedule_from_text(key: str, text: str) -> datetime.timedelta:
-    """A period or duration typed as hours:minutes:seconds.
+def schedule_from_parts(key: str, parts: tuple[str, str, str]) -> datetime.timedelta:
+    """A period or duration typed as its hours, its minutes and its seconds.
 
-    Minutes and seconds past 59 count as what they add up to. Only the form
-    is judged here; whether the protocol can run it is judged where it is set.
+    The schedule is what the three add up to, so 90 minutes is an hour and a
+    half; an empty part is 0. Only that each is a number is judged here;
+    whether the protocol can run it is judged where it is set.
 
     Raises:
-        ProtocolScheduleRefusedError: ``text`` is not in the form, or is
-            longer than a schedule can hold.
+        ProtocolScheduleRefusedError: A part is not a number, 0 or more, or
+            they add up to longer than a schedule can hold.
     """
-    typed = _TYPED_SCHEDULE.fullmatch(text.strip())
-    if typed is None:
+    for part in parts:
+        if part.strip() and _TYPED_PART.fullmatch(part.strip()) is None:
+            raise ProtocolScheduleRefusedError(
+                key, part, unread='please type a number, 0 or more, such as 20 or 2.5'
+            )
+    hours, minutes, seconds = (float(part.strip() or 0) for part in parts)
+    try:
+        return datetime.timedelta(hours=hours, minutes=minutes, seconds=seconds)
+    except OverflowError:
         raise ProtocolScheduleRefusedError(
             key,
-            text,
-            unread='please type hours:minutes:seconds, such as 00:20:00 for 20 minutes',
-        )
-    hours, minutes, seconds = typed.groups()
-    try:
-        return datetime.timedelta(hours=int(hours), minutes=int(minutes), seconds=float(seconds))
-    except (OverflowError, ValueError):  # ValueError: more digits than int() reads
-        raise ProtocolScheduleRefusedError(
-            key, text, unread='it is longer than a protocol can hold'
+            f'{parts[0]} h {parts[1]} m {parts[2]} s',
+            unread='it is longer than a protocol can hold',
         ) from None
 
 
-def schedule_text(key: str, seconds: float | None) -> str:
-    """A period or duration as hours:minutes:seconds, as ``schedule_from_text`` reads it.
+def schedule_parts(key: str, seconds: float | None) -> tuple[str, str, str]:
+    """A period or duration as its hours, minutes and seconds, as ``schedule_from_parts`` reads them.
 
     One within the rounding of six decimals of a whole second is that
     second: 4.0.0 saved 20 minutes as 0.333333 hours, 1199.9988 s.
@@ -1529,10 +1530,10 @@ def schedule_text(key: str, seconds: float | None) -> str:
         schedule = whole
     total_minutes, second = divmod(schedule // datetime.timedelta(seconds=1), 60)
     hour, minute = divmod(total_minutes, 60)
-    text = f'{hour:02}:{minute:02}:{second:02}'
+    second_text = str(second)
     if schedule.microseconds:
-        text += f'.{schedule.microseconds:06}'.rstrip('0')
-    return text
+        second_text += f'.{schedule.microseconds:06}'.rstrip('0')
+    return str(hour), str(minute), second_text
 
 
 @api_fields('message', 'num_steps', 'run_mb', 'scan_mb')

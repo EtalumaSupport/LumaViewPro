@@ -5,9 +5,9 @@ from __future__ import annotations
 
 from _lumascope.modules.protocol import (
     ProtocolScheduleRefusedError,
-    schedule_from_text,
+    schedule_from_parts,
     schedule_from_units,
-    schedule_text,
+    schedule_parts,
 )
 
 # An interval and a duration in seconds, and how many of the one the other holds.
@@ -73,57 +73,69 @@ def test_a_duration_a_second_short_of_the_next_scan_does_not_take_it(sim_session
     assert _set(sim_session, 300.0, 1199.0).num_scans == 3
 
 
-def test_twenty_minutes_typed_as_hours_minutes_seconds_runs_its_scans(sim_session):
+def test_twenty_minutes_typed_in_minutes_runs_its_scans(sim_session):
     period, duration = (
-        schedule_from_text(key, text).total_seconds()
-        for key, text in (('period', '0:5:0'), ('duration', '0:20:0'))
+        schedule_from_parts(key, ('0', minutes, '0')).total_seconds()
+        for key, minutes in (('period', '5'), ('duration', '20'))
     )
     assert _set(sim_session, period, duration).num_scans == 4
 
 
-def test_minutes_and_seconds_past_59_are_what_they_add_up_to():
-    typed = {'0:90:0': 5400.0, '0:0:90': 90.0, ' 1:2:3.5 ': 3723.5, '0:0:0': 0.0}
-    assert {text: schedule_from_text('duration', text).total_seconds() for text in typed} == typed
+def test_the_parts_are_what_they_add_up_to_and_an_empty_one_is_0():
+    typed = {
+        ('0', '90', '0'): 5400.0,
+        ('0', '0', '90'): 90.0,
+        ('1', ' 2 ', '3.5'): 3723.5,
+        ('.5', '1.', ''): 1860.0,
+        ('', '', ''): 0.0,
+    }
+    assert {
+        parts: schedule_from_parts('duration', parts).total_seconds() for parts in typed
+    } == typed
 
 
-def test_text_not_in_the_form_is_refused_in_words_that_show_it():
-    form = 'was not read: please type hours:minutes:seconds, such as 00:20:00 for 20 minutes'
+def test_a_part_that_is_no_number_is_refused_by_what_was_typed():
+    no_number = 'was not read: please type a number, 0 or more, such as 20 or 2.5'
     too_long = 'was not read: it is longer than a protocol can hold'
     wanted = {
-        text: ('schedule_not_runnable', f'the duration {text!r} {form}')
-        for text in ('20', '0.33', '5:00', '0:0:2,5', '-0:5:0', '0:1O:0', '1:2:3:4', '')
+        ('0', '20', text): ('schedule_not_runnable', f'the duration {text!r} {no_number}')
+        for text in ('2,5', '-5', '1O', '1:30', '1e3', 'nan', '.', '1 0')
     }
     wanted |= {
-        text: ('schedule_not_runnable', f'the duration {text!r} {too_long}')
-        for text in ('99999999999:0:0', '9' * 5000 + ':0:0')
+        (hours, '0', '0'): (
+            'schedule_not_runnable',
+            f'the duration {f"{hours} h 0 m 0 s"!r} {too_long}',
+        )
+        for hours in ('99999999999', '9' * 5000)
     }
     found = {}
-    for text in wanted:
+    for parts in wanted:
         try:
-            found[text] = schedule_from_text('duration', text)
+            found[parts] = schedule_from_parts('duration', parts)
         except ProtocolScheduleRefusedError as refused:
-            found[text] = (refused.reason, refused.problem)
+            found[parts] = (refused.reason, refused.problem)
     assert found == wanted
 
 
-def test_a_schedule_is_shown_as_hours_minutes_seconds_and_reads_back_the_same():
+def test_a_schedule_is_shown_in_its_parts_and_reads_back_the_same():
     shown = {
-        0.0: '00:00:00',
-        1.0: '00:00:01',
-        2.5: '00:00:02.5',
-        276.923077: '00:04:36.923077',
-        1200.0: '00:20:00',
-        172800.0: '48:00:00',
-        604800.0: '168:00:00',
+        0.0: ('0', '0', '0'),
+        1.0: ('0', '0', '1'),
+        2.5: ('0', '0', '2.5'),
+        276.923077: ('0', '4', '36.923077'),
+        1200.0: ('0', '20', '0'),
+        5400.0: ('1', '30', '0'),
+        172800.0: ('48', '0', '0'),
+        604800.0: ('168', '0', '0'),
     }
     for key in ('period', 'duration'):
-        assert {seconds: schedule_text(key, seconds) for seconds in shown} == shown
-        assert [schedule_from_text(key, text).total_seconds() for text in shown.values()] == list(
-            shown
-        )
-    assert schedule_text('duration', None) == '00:00:00'
+        assert {seconds: schedule_parts(key, seconds) for seconds in shown} == shown
+        assert [
+            schedule_from_parts(key, parts).total_seconds() for parts in shown.values()
+        ] == list(shown)
+    assert schedule_parts('duration', None) == ('0', '0', '0')
 
 
 def test_a_schedule_an_earlier_release_rounded_is_shown_as_the_second_it_was():
-    assert schedule_text('duration', 0.333333 * 3600) == '00:20:00'
-    assert schedule_text('period', 0.166667 * 60) == '00:00:10'
+    assert schedule_parts('duration', 0.333333 * 3600) == ('0', '20', '0')
+    assert schedule_parts('period', 0.166667 * 60) == ('0', '0', '10')

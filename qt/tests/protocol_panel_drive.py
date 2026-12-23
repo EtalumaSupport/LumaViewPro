@@ -73,6 +73,7 @@ def main() -> None:
 
         box.setFocus()
         box.selectAll()
+        QTest.keyClick(box, Qt.Key.Key_Delete)
         QTest.keyClicks(box, text)
         held = box.text()
         QTest.keyClick(box, Qt.Key.Key_Return)
@@ -296,19 +297,36 @@ def main() -> None:
         pump_until(settled, 10)
         report['label_after_rename'] = panel.protocol.step_row(0)['Label']
         report['name_box_after_rename'] = panel.step_name.text()
-        type_into(panel.period, '0:0:3')
+
+        def shown(boxes) -> list[str]:
+            return [box.text() for box in boxes]
+
+        # 90 minutes, left for the hours box, where Enter with nothing typed keeps the hour they make.
+        hours, minutes, _seconds = panel.period
+        minutes.setFocus()
+        minutes.selectAll()
+        QTest.keyClicks(minutes, '90')
+        hours.setFocus()
+        QTest.keyClick(hours, Qt.Key.Key_Return)
+        advance_input()
         pump_until(settled, 10)
+        report['period_as_typed'] = [shown(panel.period)]
+        # Then each box on its own, the others kept.
+        for part, typed in ((0, '2'), (2, '3'), (1, ''), (0, '0')):
+            type_into(panel.period[part], typed)
+            pump_until(settled, 10)
+            report['period_as_typed'].append(shown(panel.period))
         report['period_s'] = panel.protocol.period_s
-        report['period_box'] = panel.period.text()
         # A comma for the point: refused as typed, never the 25 s its other keys spell.
         before = len(report['outcomes'])
-        report['duration_typed'] = type_into(panel.duration, '0:0:2,5')
+        report['duration_typed'] = type_into(panel.duration[2], '2,5')
         pump_until(lambda: settled() and len(report['outcomes']) > before, 10)
         report['duration_refused'] = report['outcomes'][before:]
-        report['duration_box_after_refusal'] = panel.duration.text()
+        report['duration_box_after_refusal'] = shown(panel.duration)
         # A few scans, at the 3 s period.
-        type_into(panel.duration, '0:0:7')
-        pump_until(settled, 10)
+        for part, typed in ((0, '0'), (2, '7')):
+            type_into(panel.duration[part], typed)
+            pump_until(settled, 10)
         report['duration_s'] = panel.protocol.duration_s
 
         # Save As a file in the live folder; the protocol then has no unsaved changes.
@@ -501,7 +519,7 @@ def main() -> None:
         report['protocol_status_after_stop'] = [status.text(), status.isVisibleTo(page)]
         report['protocol_outcomes'] = [o['title'] for o in report['outcomes'][outcomes_before:]]
 
-        # The file as 4.0.0 wrote 5 and 20 minutes, loaded, and Enter pressed in both boxes unedited.
+        # The file as 4.0.0 wrote 5 and 20 minutes, loaded, and Enter pressed in all six boxes unedited.
         rows = saved.read_text(encoding='utf-8').split('\n')
         assert [row.split('\t')[0] for row in rows[2:4]] == ['Period', 'Duration']
         rows[2:4] = ['Period\t5.0', 'Duration\t0.333333']
@@ -510,11 +528,13 @@ def main() -> None:
         panel.load(str(rounded), navigate=False)
         pump_until(settled, 30)
         held_before = panel.protocol.duration_s
-        for box in (panel.period, panel.duration):
-            type_into(box, box.text())
+        for box in (*panel.period, *panel.duration):
+            box.setFocus()
+            QTest.keyClick(box, Qt.Key.Key_Return)
+            advance_input()
             pump_until(settled, 10)
         report['rounded_file'] = {
-            'boxes': [panel.period.text(), panel.duration.text()],
+            'boxes': [shown(panel.period), shown(panel.duration)],
             'duration_kept': panel.protocol.duration_s == held_before,
             'file': panel.file_name.text(),
         }
@@ -548,7 +568,7 @@ def main() -> None:
 
         # New on the 96-well plate with BF acquiring: a step per well. A
         # period typed first leaves the protocol unsaved, marked on its name, so New asks.
-        type_into(panel.period, '0:4:0')
+        type_into(panel.period[1], '4')
         pump_until(settled, 10)
         report['file_after_edit'] = panel.file_name.text()
         responses: list[str] = []

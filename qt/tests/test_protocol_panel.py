@@ -49,9 +49,13 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert words == [
             ('QLabel', 'Time Settings', 'Set Interval and Duration for time lapse'),
             ('QLabel', 'Interval', 'Interval between acquisitions'),
-            ('QLabel', 'h:m:s', ''),
+            ('QLabel', 'h', ''),
+            ('QLabel', 'm', ''),
+            ('QLabel', 's', ''),
             ('QLabel', 'Duration', 'Total length of Protocol'),
-            ('QLabel', 'h:m:s', ''),
+            ('QLabel', 'h', ''),
+            ('QLabel', 'm', ''),
+            ('QLabel', 's', ''),
             (
                 'QPushButton',
                 'New',
@@ -147,12 +151,19 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['label_after_rename'] == 'first_well'
         assert report['name_box_after_rename'] == 'first_well'
 
-        # The schedule, in hours:minutes:seconds: an entry not in that form refused and the box put back.
+        # The schedule, a box each for hours, minutes and seconds: each edit keeps the other two,
+        # an empty box is 0, and an entry that is no number is refused and the boxes put back.
+        assert report['period_as_typed'] == [
+            ['1', '30', '0'],
+            ['2', '30', '0'],
+            ['2', '30', '3'],
+            ['2', '0', '3'],
+            ['0', '0', '3'],
+        ]
         assert report['period_s'] == 3.0
-        assert report['period_box'] == '00:00:03'
-        assert report['duration_typed'] == '0:0:2,5'
+        assert report['duration_typed'] == '2,5'
         assert [o['title'] for o in report['duration_refused']] == ['Protocol Refused']
-        assert report['duration_box_after_refusal'] == '48:00:00'
+        assert report['duration_box_after_refusal'] == ['48', '0', '0']
         assert report['duration_s'] == 7.0
 
         # Save: the file, its name on the panel, and the next start's protocol.
@@ -223,7 +234,7 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
 
         # A 4.0.0 file's rounded 20 minutes is shown whole, and Enter on it changes nothing.
         assert report['rounded_file'] == {
-            'boxes': ['00:05:00', '00:20:00'],
+            'boxes': [['0', '5', '0'], ['0', '20', '0']],
             'duration_kept': True,
             'file': 'rounded.tsv',
         }

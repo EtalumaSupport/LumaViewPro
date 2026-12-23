@@ -76,12 +76,12 @@ def test_a_recording_locks_the_channel_panel_and_the_protocol_editor_and_not_obj
         pump_until(app, lambda: not channels.isEnabled())
 
         _press(app, root, other)
-        _press(app, root, protocol.period)
+        _press(app, root, protocol.period[1])
         QTest.keyClick(root.windowHandle(), Qt.Key.Key_9)
         app.processEvents()
 
         assert session.shown_channel.channel == shown
-        assert not protocol.period.hasFocus()
+        assert not protocol.period[1].hasFocus()
         assert not protocol.save_button.isEnabled()
         assert protocol.protocol.period_s == period_before
         assert counting._controls.isEnabled()
@@ -89,7 +89,7 @@ def test_a_recording_locks_the_channel_panel_and_the_protocol_editor_and_not_obj
         with concurrent.futures.ThreadPoolExecutor(1) as pool:
             pool.submit(recording.stop).result(timeout=60)
         pump_until(app, lambda: not session.controls_lock.controls_locked, 60)
-        pump_until(app, lambda: channels.isEnabled() and protocol.period.isEnabled())
+        pump_until(app, lambda: channels.isEnabled() and protocol.period[1].isEnabled())
     finally:
         if recording.is_recording:
             recording.stop()

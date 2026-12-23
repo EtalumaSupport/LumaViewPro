@@ -140,7 +140,7 @@ def test_every_starter_pressed_off_a_refused_edit_starts_nothing(session, monkey
         app.processEvents()
 
     def refuse_an_edit() -> None:
-        field = protocol.period
+        field = protocol.period[1]
         field.setFocus(Qt.FocusReason.MouseFocusReason)
         app.processEvents()
         field.selectAll()

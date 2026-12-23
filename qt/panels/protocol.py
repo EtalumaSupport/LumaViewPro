@@ -47,7 +47,7 @@ from PySide6.QtWidgets import (
 )
 
 from _lumascope.modules import common_utils, gui_logger, gui_request
-from _lumascope.modules.protocol import schedule_from_text, schedule_text
+from _lumascope.modules.protocol import schedule_from_parts, schedule_parts
 from _lumascope.modules.scope_session import ScopeSession
 from qt import questions
 from qt.commit_box import CommitBox
@@ -126,24 +126,26 @@ class ProtocolPanel(Panel):
 
         # ---- time settings ----
         outer.addWidget(heading('Time Settings', 'Set Interval and Duration for time lapse'))
-        # The boxes take any key: a filter would drop a wrong one unsaid and
-        # keep the rest, so 0:0:2,5 would be taken as 25 seconds.
-        self.period = CommitBox()
-        self.period.committed.connect(
-            lambda text: self._schedule_typed('period', text, 'PROTOCOL_PERIOD')
-        )
-        self.duration = CommitBox()
-        self.duration.committed.connect(
-            lambda text: self._schedule_typed('duration', text, 'PROTOCOL_DURATION')
-        )
-        for words, tip, box, unit in (
-            ('Interval', 'Interval between acquisitions', self.period, 'h:m:s'),
-            ('Duration', 'Total length of Protocol', self.duration, 'h:m:s'),
+        # Each its hours, minutes and seconds boxes.
+        self.period = self._schedule_boxes('period', 'PROTOCOL_PERIOD')
+        self.duration = self._schedule_boxes('duration', 'PROTOCOL_DURATION')
+        for words, tip, boxes in (
+            ('Interval', 'Interval between acquisitions', self.period),
+            ('Duration', 'Total length of Protocol', self.duration),
         ):
-            box.setAlignment(Qt.AlignmentFlag.AlignRight)
-            # A week.
-            box.holds_number('168:00:00')
-            outer.addWidget(_row(_label(words, tip, 95), box, QLabel(unit), packed=True))
+            hours, minutes, seconds = boxes
+            outer.addWidget(
+                _row(
+                    _label(words, tip, 95),
+                    hours,
+                    QLabel('h'),
+                    minutes,
+                    QLabel('m'),
+                    seconds,
+                    QLabel('s'),
+                    packed=True,
+                )
+            )
         self.labware = QComboBox()
         self.labware.setToolTip('Select Labware to be used in the Protocol')
         for plate in session.scope.all_labware:
@@ -332,8 +334,8 @@ class ProtocolPanel(Panel):
             self.save_as_button,
             self.capture_root,
             self.labware,
-            self.period,
-            self.duration,
+            *self.period,
+            *self.duration,
             self.prev_button,
             self.next_button,
             self.step_number,
@@ -521,7 +523,7 @@ class ProtocolPanel(Panel):
         Only these, as Kivy's: a step number left in its box would move the
         stage.
         """
-        for box in (self.period, self.duration, self.capture_root, self.step_name):
+        for box in (*self.period, *self.duration, self.capture_root, self.step_name):
             if box is box.window().focusWidget():
                 leave_field(box)
 
@@ -728,20 +730,36 @@ class ProtocolPanel(Panel):
             'CAPTURE_ROOT', lambda: self.session.set_protocol_file_name_prefix(protocol, text)
         )
 
-    def _schedule_typed(self, key: str, text: str, label: str) -> None:
-        gui_logger.text_input(label, text)
+    def _schedule_boxes(self, key: str, label: str) -> tuple[CommitBox, CommitBox, CommitBox]:
+        """The hours, minutes and seconds boxes of the period or the duration."""
+        boxes = CommitBox(), CommitBox(), CommitBox()
+        for part, box in enumerate(boxes):
+            # No validator: it would drop a wrong key unsaid and keep the
+            # rest, so 2,5 would be taken as 25.
+            box.setAlignment(Qt.AlignmentFlag.AlignRight)
+            # A week's hours; the three are one width.
+            box.holds_number('168')
+            box.committed.connect(
+                lambda text, part=part: self._schedule_typed(key, part, text, label)
+            )
+        return boxes
+
+    def _schedule_typed(self, key: str, part: int, text: str, label: str) -> None:
+        gui_logger.text_input(f'{label}_{("HOURS", "MINUTES", "SECONDS")[part]}', text)
         protocol = self.protocol
 
         def _reschedule() -> None:
             schedule = {'period_s': protocol.period_s, 'duration_s': protocol.duration_s}
+            parts = list(schedule_parts(key, schedule[f'{key}_s']))
             # The text the box shows is no edit: written back, it would move a
             # schedule shown as the whole second it is within rounding of.
-            if text == schedule_text(key, schedule[f'{key}_s']):
+            if text == parts[part]:
                 return
+            parts[part] = text
             # Read here, inside the edit, so a start pressed straight off a
             # refused entry starts nothing. The Session judges whether the
             # protocol can run it.
-            schedule[f'{key}_s'] = schedule_from_text(key, text).total_seconds()
+            schedule[f'{key}_s'] = schedule_from_parts(key, tuple(parts)).total_seconds()
             self.session.set_protocol_schedule(protocol, **schedule)
 
         self._edit(label, _reschedule)
@@ -915,8 +933,12 @@ class ProtocolPanel(Panel):
             return
         protocol = self.protocol
         self.capture_root.show_text(protocol.file_name_prefix)
-        self.period.show_text(schedule_text('period', protocol.period_s))
-        self.duration.show_text(schedule_text('duration', protocol.duration_s))
+        for key, boxes, held_s in (
+            ('period', self.period, protocol.period_s),
+            ('duration', self.duration, protocol.duration_s),
+        ):
+            for box, shown in zip(boxes, schedule_parts(key, held_s), strict=True):
+                box.show_text(shown)
         if self._steps_dirty:
             self._steps_dirty = False
             steps = protocol.step_records
