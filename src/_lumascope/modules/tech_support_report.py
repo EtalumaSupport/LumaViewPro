@@ -67,7 +67,11 @@ from _lumascope.modules.exceptions import (
     SupportReportNotSavedError,
 )
 from _lumascope.modules.lumascope_api.bring_up import REASON_PHRASES
-from _lumascope.modules.lumascope_api.diagnostics import LedCommandSet
+from _lumascope.modules.lumascope_api.diagnostics import (
+    LedBoardInfo,
+    LedCommandSet,
+    LedSenseReading,
+)
 from _lumascope.modules.path_utils import (
     CaptureLocationError,
     folder_to_make,
@@ -959,8 +963,8 @@ def _firmware_version_line(version: str | None) -> str:
 
 
 def _record_lines(record) -> str:
-    """A board's record (``MotorBoardInfo``) a field to a line; a field the
-    board did not state is written as such, never as None."""
+    """A board's record (``MotorBoardInfo``, ``LedBoardInfo``) a field to a
+    line; a field the board did not state is written as such, never as None."""
     lines = []
     for field in dataclasses.fields(record):
         value = getattr(record, field.name)
@@ -986,6 +990,42 @@ def _write_driver_check(f, checked: object) -> None:
         return
     shown = _by_axis(checked) if isinstance(checked, dict) else checked
     f.write(f'\nMotor Driver Check: {shown}\n')
+
+
+def _scan_text(addresses: tuple[int, ...]) -> str:
+    """An I2C scan as written: each address that answered in hex, as a
+    datasheet states it."""
+    return ', '.join(f'0x{address:02X}' for address in addresses) or 'no device answered'
+
+
+def _currents_text(currents: dict[int, LedSenseReading]) -> str:
+    """Each LED channel's measured current and cathode, a channel to a line."""
+    lines = []
+    for channel, read in sorted(currents.items()):
+        ma = read.current_ma
+        current = 'past what the board measures' if ma is None else f'{ma:.1f} mA'
+        lines.append(f'  CH{channel}: {current}, cathode {read.cathode_v:.3f} V')
+    return '\n'.join(lines)
+
+
+def _write_led_state(f, state: object) -> None:
+    """Write what the LED board counts as lit and whether its ADC is there,
+    or that it was not read; nothing for a board that does not say."""
+    if state is None:
+        return
+    f.write('\nLED Board State (its own count, no measurement):\n')
+    if isinstance(state, _NotRead):
+        f.write(f'  {state}\n')
+        return
+    for channel, ma in state.commanded_ma.items():
+        f.write(f'  CH{channel}: {ma:g} mA\n')
+    if state.wrong_adc_id is None:
+        f.write('  ADC: ok\n')
+    else:
+        f.write(
+            f'  ADC: missing or wrong, it gave ID 0x{state.wrong_adc_id:04X}; '
+            'no current is measured\n'
+        )
 
 
 def _write_axis_section(f, heading: str, entries: dict, show=str) -> None:
@@ -1311,10 +1351,14 @@ class FirmwareDiagnostics:
 
     # -- High-level collectors --
 
-    def get_led_info(self) -> str | list[str]:
+    def get_led_info(self) -> object:
+        """The LED board's INFO, asked now as text; for a board that takes no
+        text and stated its facts at connect, that record, a ``LedBoardInfo``;
+        else the statement of why there is neither."""
         unread = self._unread_led(needs_v2=False)
         if unread is not None:
-            return _unread_text(unread)
+            identity = self._scope.diagnostics.led_info
+            return _unread_text(unread) if identity.build is None else identity
         return self._read_multiline(
             self.led_board,
             'INFO',
@@ -1355,10 +1399,19 @@ class FirmwareDiagnostics:
         finally:
             self._exit_engineering()
 
-    def get_led_readings(self) -> str | list[str]:
+    def get_led_readings(self) -> object:
+        """Every channel's measured current: a v2 board's own text, a
+        ``LedSenseReading`` by channel from a board the API measures, or the
+        statement of why there is neither."""
         unread = self._unread_led(needs_v2=True)
         if unread is not None:
-            return _unread_text(unread)
+            if 'not_applicable' not in unread:
+                return _unread_text(unread)
+            currents = _hardware_reading(self._scope.diagnostics.measure_led_currents_ma)
+            if isinstance(currents, _NotRead):
+                return currents
+            # A board that measures none answers None for every channel.
+            return _unread_text(unread) if None in currents.values() else currents
         return self._read_multiline(
             self.led_board,
             'LEDREADS',
@@ -1416,11 +1469,26 @@ class FirmwareDiagnostics:
             return {'error': str(positions)}
         return {axis.value: position.to_dict() for axis, position in positions.items()}
 
-    def get_i2c_scan(self) -> str:
+    def get_i2c_scan(self) -> object:
+        """The LED board's I2C scan: a v2 board's own text, the addresses that
+        answered from a board the API scans, or the statement of why there is
+        neither."""
         unread = self._unread_led(needs_v2=True)
         if unread is not None:
-            return _unread_text(unread)
+            if 'not_applicable' not in unread:
+                return _unread_text(unread)
+            scan = _capability_reading(self._scope.diagnostics.scan_led_i2c)
+            return _unread_text(unread) if isinstance(scan, _NotOnThisBoard) else scan
         return self._cmd(self.led_board, 'I2CSCAN')
+
+    def get_led_state(self) -> object | None:
+        """What the LED board counts as lit now, a ``LedBoardState``, or
+        ``_NotRead``; None with no board, which the other LED sections say,
+        and for a board that does not state it."""
+        if not self._led_ok():
+            return None
+        state = _capability_reading(self._scope.diagnostics.read_led_state)
+        return None if isinstance(state, _NotOnThisBoard) else state
 
     # -- New hardware diagnostics --
 
@@ -1842,7 +1910,11 @@ class TechSupportReport:
 
         led_info = self.diag.get_led_info()
         with open(d / 'led_info.txt', 'w', encoding='utf-8') as f:
-            f.write(f'{Board.LED.label} INFO:\n{led_info}\n\n')
+            if isinstance(led_info, LedBoardInfo):
+                f.write(f'{Board.LED.label} (read at connect):\n{_record_lines(led_info)}\n')
+                led_info = led_info.to_dict()
+            else:
+                f.write(f'{Board.LED.label} INFO:\n{led_info}\n\n')
             f.write(_firmware_version_line(self.scope.diagnostics.led_info.firmware_version))
 
         if self._no_motor_board_on_this_model():
@@ -1877,10 +1949,18 @@ class TechSupportReport:
                 _write_fans(f, fans, self.scope.capabilities.tachometer_shared)
 
         i2c = self.diag.get_i2c_scan()
+        if isinstance(i2c, tuple):
+            i2c = _scan_text(i2c)
         led_readings = self.diag.get_led_readings()
+        readings_heading = 'LED Readings (baseline, all off)'
+        if isinstance(led_readings, dict):
+            # The report turns no LED off, and a lit one reads as lit.
+            readings_heading = 'LED Readings (measured now, whatever is lit)'
+            led_readings = _currents_text(led_readings)
         with open(d / 'peripherals.txt', 'w', encoding='utf-8') as f:
             f.write(f'I2C Scan: {i2c}\n\n')
-            f.write(f'LED Readings (baseline, all off):\n{led_readings}\n')
+            f.write(f'{readings_heading}:\n{led_readings}\n')
+            _write_led_state(f, self.diag.get_led_state())
 
         self._meta['serial_number'] = sn
         self._meta['led_info'] = str(led_info)

@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The support report's LED file states the LED firmware's version, as the motor file states the motor's.
+"""The support report's LED files state the LED board's firmware and what the board answers.
 
 The version is the one the board stated at connect (``diagnostics.led_info``),
 so a board the report cannot send ``INFO`` as text still has its firmware
@@ -10,6 +10,7 @@ Everything here is the simulator's; nothing has run on a board.
 
 import pytest
 
+from _lumascope.drivers.protocols import LedStateNow
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.tech_support_report import TechSupportReport
 from tests.settings_fixtures import complete_settings
@@ -47,3 +48,58 @@ def test_the_led_file_states_the_version_the_board_stated_at_connect(tmp_path, s
         session.shutdown()
 
     assert f'Firmware version (read at connect): {version}\n' in text
+
+
+@pytest.fixture
+def on_5_0(tmp_path):
+    session = _session(tmp_path, simulator_tier='firmware', simulator_led_firmware='5.0')
+    yield session
+    session.shutdown()
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_boards_led_sections_are_what_the_board_answered(on_5_0, tmp_path):
+    """Its record, each channel's measured current, its I2C bus and what it
+    counts as lit; one channel is lit, so a section that read nothing, or
+    another channel, shows."""
+    scope = on_5_0.scope
+    address = scope.illumination.led_address_of('BF')
+    scope.illumination.led_on('BF', 100)
+
+    led_file = _led_file(on_5_0, tmp_path)
+    peripherals = (tmp_path / 'firmware_info' / 'peripherals.txt').read_text(encoding='utf-8')
+
+    assert f'  build: {scope.diagnostics.led_info.build}\n' in led_file
+    assert '  calibrated: False\n' in led_file
+    assert 'I2C Scan: no device answered\n' in peripherals
+    readings, state = peripherals.split('LED Board State')
+    assert 'all off' not in readings
+    assert readings.count(' mA, cathode ') == 8
+    assert f'  CH{address}: 100.0 mA, cathode ' in readings
+    assert f'  CH{address}: 100 mA\n' in state and state.count(': 0 mA\n') == 7
+    assert '  ADC: ok\n' in state
+    assert 'Not supported' not in led_file + peripherals
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_board_whose_adc_is_not_the_fitted_chip_is_said_so_with_the_id_it_gave(
+    on_5_0, tmp_path, monkeypatch
+):
+    # a stand-in by design: no setting starts a simulated scope with a wrong
+    # ADC; the driver's read of one is pinned on the simulated board.
+    monkeypatch.setattr(
+        on_5_0.scope._led_driver, 'led_state_now', lambda: LedStateNow((0.0,) * 8, 0xFFFF)
+    )
+    _led_file(on_5_0, tmp_path)
+    peripherals = (tmp_path / 'firmware_info' / 'peripherals.txt').read_text(encoding='utf-8')
+    assert 'ADC: missing or wrong, it gave ID 0xFFFF; no current is measured\n' in peripherals
+
+
+def test_a_board_that_states_no_count_gets_no_state_section(tmp_path):
+    session = _session(tmp_path, simulator_tier='fast')
+    try:
+        _led_file(session, tmp_path)
+    finally:
+        session.shutdown()
+    peripherals = (tmp_path / 'firmware_info' / 'peripherals.txt').read_text(encoding='utf-8')
+    assert 'LED Board State' not in peripherals
