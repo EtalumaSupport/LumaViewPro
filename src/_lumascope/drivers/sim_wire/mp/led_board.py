@@ -1,9 +1,10 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 # The EL-0940's LED board (U50) as its firmware sees it: the DAC80508 that
 # sets each channel's current, the enable pin in front of each channel, and
-# the AD7173-8 that reads each channel's sense amplifier and cathode. Runs
-# INSIDE the MicroPython child behind the `machine.SPI` stub, and imports
-# under CPython too, so it is unit-tested in the suite.
+# the AD7173-8 that reads each channel's sense amplifier and cathode; and
+# the I2C bus on its J30 connector, empty unless the settings place a device
+# there. Runs INSIDE the MicroPython child behind the `machine` stub, and
+# imports under CPython too, so it is unit-tested in the suite.
 #
 # What the ADC reads is the conversions LED Controller 3.0.7 states, turned
 # round: a channel's current from its DAC code by the drive's nominal, and
@@ -47,8 +48,47 @@ SENSE_SLOPE_V = 0.00684
 SENSE_BASELINE_V = -0.085
 
 
+# What the rp2 port raises for a byte no device acknowledged.
+EIO = 5
+
+
+class I2cBus:
+    """The J30 connector's bus: devices of 256 one-byte registers, each
+    exchange moving on from the register it names and past 255 to 0.
+
+    Args:
+        devices: {address: its registers' first bytes, the rest 0}, the
+            address as text where the settings are JSON.
+    """
+
+    def __init__(self, devices: dict) -> None:
+        self._devices = {
+            int(address): bytearray(first) + bytearray(256 - len(first))
+            for address, first in devices.items()
+        }
+
+    def _registers(self, address: int) -> bytearray:
+        if address not in self._devices:
+            raise OSError(EIO)
+        return self._devices[address]
+
+    def scan(self) -> list:
+        """The addresses that answer, from 8 to 119: the rp2 port's scan
+        asks none of the reserved ones at either end."""
+        return [address for address in sorted(self._devices) if 8 <= address <= 119]
+
+    def read(self, address: int, register: int, count: int) -> bytes:
+        registers = self._registers(address)
+        return bytes(registers[(register + i) % 256] for i in range(count))
+
+    def write(self, address: int, register: int, data: bytes) -> None:
+        registers = self._registers(address)
+        for i, value in enumerate(data):
+            registers[(register + i) % 256] = value
+
+
 class Board:
-    """The DAC, the enable pins and the ADC of one LED board."""
+    """The DAC, the enable pins, the ADC and the I2C bus of one LED board."""
 
     def __init__(
         self,
@@ -61,6 +101,7 @@ class Board:
         self.dac = dac80508.Dac(tuple(sim['enable_pins']), bus_us)
         self.state_pins = self.dac.state_pins
         self.pin_value = pin_value
+        self.i2c = I2cBus(sim.get('i2c_devices', {}))
         self.adc = ad7173.Chip(
             sim.get('adc_id', ad7173.DEVICE_ID),
             self.input_volts,

@@ -245,6 +245,23 @@ class SPI:
             rb[i] = out[i] if i < len(out) else 0
 
 
+class I2C:
+    # The board's I2C bus: whatever devices its model holds. An exchange with
+    # an address nothing answers at raises OSError(EIO), as the rp2 port does
+    # for a byte no device acknowledged.
+    def __init__(self, id: int, *a: object, **k: object) -> None:
+        pass
+
+    def scan(self) -> list:
+        return _the_board().i2c.scan()
+
+    def readfrom_mem(self, addr: int, memaddr: int, nbytes: int) -> bytes:
+        return _the_board().i2c.read(addr, memaddr, nbytes)
+
+    def writeto_mem(self, addr: int, memaddr: int, buf: bytes) -> None:
+        _the_board().i2c.write(addr, memaddr, bytes(buf))
+
+
 class _Mem:
     def __init__(self) -> None:
         self._d = {}

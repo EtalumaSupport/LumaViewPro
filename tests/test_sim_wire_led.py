@@ -578,6 +578,21 @@ class TestTheFirmwareBoots:
             motor.disconnect()
 
 
+def test_the_i2c_bus_holds_the_devices_its_settings_place_and_answers_nowhere_else():
+    """A register run past 255 goes on from 0, a scan leaves out the
+    reserved addresses, and an address with no device raises EIO, as the
+    board's port does for a byte no device acknowledged."""
+    bus = led_board.I2cBus({'60': [7], '104': [], '120': []})
+    assert bus.scan() == [60, 104]
+    bus.write(60, 255, b'\x01\x02')
+    assert bus.read(60, 254, 3) == b'\x00\x01\x02'
+    for exchange in (lambda: bus.read(61, 0, 1), lambda: bus.write(61, 0, b'\x01')):
+        with pytest.raises(OSError) as refused:
+            exchange()
+        assert refused.value.args == (led_board.EIO,)
+    assert led_board.I2cBus({}).scan() == []
+
+
 @pytest.fixture
 def lit():
     """(LEDBoard, the simulated LED board behind it), the oracle on."""
