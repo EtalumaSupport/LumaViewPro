@@ -11,7 +11,10 @@ execution record, with no pixel data shipped.
 """
 
 import json
+import os
 import time
+
+import pytest
 
 from _lumascope.modules import recording_frames
 from _lumascope.modules.image_mode import OutputFormat
@@ -19,7 +22,7 @@ from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
 from _lumascope.modules.tech_support_report import (
     TechSupportReport,
     find_execution_record,
-    find_video_recording_dirs,
+    search_folder,
     video_recording_inventory,
 )
 from _lumascope.modules.video_recording import MANIFEST_FILENAME
@@ -58,7 +61,7 @@ def test_finds_protocol_manual_and_manifestless_recordings(tmp_path):
     manual = _make_manual_recording(tmp_path / 'Manual')
     (tmp_path / 'unrelated').mkdir()
 
-    found = find_video_recording_dirs(tmp_path, limit=10)
+    found = search_folder(tmp_path).recordings
 
     assert with_manifest in found
     assert manifestless in found, 'a manifest-lost folder is exactly the interesting case'
@@ -66,18 +69,16 @@ def test_finds_protocol_manual_and_manifestless_recordings(tmp_path):
     assert tmp_path / 'unrelated' not in found
 
 
-def test_newest_first_and_capped(tmp_path):
+def test_newest_first(tmp_path):
     run = tmp_path / 'run_A'
     old = _make_protocol_recording(run, well='A1')
     new = _make_protocol_recording(run, well='B2')
     past = time.time() - 1000
-    import os
-
     os.utime(old, (past, past))
 
-    found = find_video_recording_dirs(tmp_path, limit=1)
+    found = search_folder(tmp_path).recordings
 
-    assert found == [new]
+    assert found == (new, old)
 
 
 def test_inventory_exposes_truncation_and_gaps(tmp_path):
@@ -105,7 +106,7 @@ def _receipts(session, capture, tmp_path):
     report = TechSupportReport(session)
     out = tmp_path / 'bundle'
     out.mkdir()
-    report._step_video_receipts(out)
+    report._step_captures(out)
     index = out / 'video_receipts' / '_index.txt'
     return index.read_text() if index.exists() else '', report._meta.get('video_receipts', [])
 
@@ -167,6 +168,45 @@ def test_a_receipt_that_failed_is_listed_as_failed(sim_session, tmp_path, monkey
     assert rec.name in index and 'Receipt failed: the drive did not answer' in index
 
 
+def test_a_folder_gone_during_the_search_leaves_the_rest_in_a_saved_bundle(
+    sim_session_on_its_own_installation, tmp_path, monkeypatch
+):
+    """A run writing beside Zip Logs Only moves and removes folders under the walk."""
+    import shutil
+    import zipfile
+
+    session = sim_session_on_its_own_installation
+    process_logs_at(monkeypatch, tmp_path / 'process')
+    capture = tmp_path / 'capture'
+    gone = _make_protocol_recording(capture / 'run_A', well='A1')
+    kept = _make_protocol_recording(capture / 'run_A', well='B2')
+    named_as_one = recording_frames.is_video_recording_dir_name
+
+    def _removes_it(name):
+        if name == gone.name:
+            shutil.rmtree(gone, ignore_errors=True)
+        return named_as_one(name)
+
+    monkeypatch.setattr(recording_frames, 'is_video_recording_dir_name', _removes_it)
+    session.set_live_folder(str(capture))
+
+    saved = session.make_logs_zip(output_dir=tmp_path / 'out')
+
+    index = zipfile.ZipFile(saved.path).read('video_receipts/_index.txt').decode()
+    assert kept.name in index and gone.name not in index
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='a link needs a privilege on Windows')
+def test_a_linked_recording_folder_is_listed(tmp_path):
+    elsewhere = _make_protocol_recording(tmp_path / 'elsewhere')
+    capture = tmp_path / 'capture'
+    capture.mkdir()
+    linked = capture / 'linked'
+    linked.symlink_to(elsewhere, target_is_directory=True)
+
+    assert search_folder(capture).recordings == (linked,)
+
+
 def test_execution_record_found_walking_up_and_absent_for_manual(tmp_path):
     run = tmp_path / 'run_A'
     rec = _make_protocol_recording(run)
@@ -188,7 +228,7 @@ def test_step_writes_receipt_bundles(sim_session, tmp_path):
     out = tmp_path / 'bundle'
     out.mkdir()
 
-    report._step_video_receipts(out)
+    report._step_captures(out)
 
     receipts = out / 'video_receipts'
     bundle = receipts / f'01_{rec.name}'
@@ -217,7 +257,7 @@ def test_step_records_none_found(sim_session, tmp_path):
     out = tmp_path / 'bundle'
     out.mkdir()
 
-    report._step_video_receipts(out)
+    report._step_captures(out)
 
     assert (out / 'video_receipts' / 'none_found.txt').is_file()
 

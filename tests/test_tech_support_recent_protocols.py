@@ -49,7 +49,7 @@ def _run_step_protocols(session, tmp_path):
     report = TechSupportReport(session)
     bundle_tmp = tmp_path / 'bundle'
     bundle_tmp.mkdir()
-    report._step_protocols(bundle_tmp)
+    report._step_captures(bundle_tmp)
     return report, bundle_tmp / 'recent_protocols'
 
 

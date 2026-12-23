@@ -221,52 +221,50 @@ def _data_folder_not_copied(
 
 
 def get_recent_protocols(
-    folders: Iterable[pathlib.Path], n: int = RECENT_PROTOCOL_COUNT
+    candidates: Iterable[pathlib.Path], n: int = RECENT_PROTOCOL_COUNT
 ) -> list[dict]:
-    """Return the N most recently modified protocol files under ``folders``.
+    """Return the N most recently modified protocol files among ``candidates``.
 
     Returns list of dicts sorted by mtime descending::
 
         [{'path': Path, 'modified': datetime, 'name': str, 'size': int}, ...]
 
-    A folder that is not there is not searched.
+    The candidates are ``search_folder``'s; one reached by two paths is
+    listed once, and one gone by the time it is read is passed over.
     """
-    search_dirs = {d for d in folders if d.is_dir()}
-
     protocol_files = []
     seen = set()
 
-    for search_dir in search_dirs:
-        for proto_file in (*search_dir.rglob('*.tsv'), *search_dir.rglob('*.json')):
-            real = proto_file.resolve()
-            if real in seen:
-                continue
-            seen.add(real)
-            try:
-                with open(proto_file, encoding='utf-8') as f:
-                    head = f.read(2048)
-            except (OSError, UnicodeDecodeError):
-                continue
-            # LVP protocols are TSV-native: Protocol.to_file() writes a TSV
-            # whose first row is the PROTOCOL_FILE_HEADER banner, and a run
-            # in progress auto-writes its protocol (as unsaved_protocol.tsv)
-            # into the run directory -- so TSV matching is what surfaces a
-            # running protocol that was never explicitly saved. JSON is also
-            # accepted for legacy / exported protocols.
-            is_tsv_protocol = proto_file.suffix == '.tsv' and Protocol.PROTOCOL_FILE_HEADER in head
-            is_json_protocol = proto_file.suffix == '.json' and any(
-                k in head for k in ('"steps"', '"sequences"', '"scan"', '"protocol"', '"Protocol"')
+    for proto_file in candidates:
+        real = proto_file.resolve()
+        if real in seen:
+            continue
+        seen.add(real)
+        try:
+            with open(proto_file, encoding='utf-8') as f:
+                head = f.read(2048)
+            stat = proto_file.stat()
+        except (OSError, UnicodeDecodeError):
+            continue
+        # LVP protocols are TSV-native: Protocol.to_file() writes a TSV
+        # whose first row is the PROTOCOL_FILE_HEADER banner, and a run
+        # in progress auto-writes its protocol (as unsaved_protocol.tsv)
+        # into the run directory -- so TSV matching is what surfaces a
+        # running protocol that was never explicitly saved. JSON is also
+        # accepted for legacy / exported protocols.
+        is_tsv_protocol = proto_file.suffix == '.tsv' and Protocol.PROTOCOL_FILE_HEADER in head
+        is_json_protocol = proto_file.suffix == '.json' and any(
+            k in head for k in ('"steps"', '"sequences"', '"scan"', '"protocol"', '"Protocol"')
+        )
+        if is_tsv_protocol or is_json_protocol:
+            protocol_files.append(
+                {
+                    'path': proto_file,
+                    'modified': wall_time.local_time(stat.st_mtime_ns),
+                    'name': proto_file.stem,
+                    'size': stat.st_size,
+                }
             )
-            if is_tsv_protocol or is_json_protocol:
-                stat = proto_file.stat()
-                protocol_files.append(
-                    {
-                        'path': proto_file,
-                        'modified': wall_time.local_time(stat.st_mtime_ns),
-                        'name': proto_file.stem,
-                        'size': stat.st_size,
-                    }
-                )
 
     protocol_files.sort(key=lambda x: x['modified'], reverse=True)
     return protocol_files[:n]
@@ -296,35 +294,73 @@ def _is_manifest_file(name: str) -> bool:
     return 'manifest' in name and name.endswith('.json')
 
 
-def find_video_recording_dirs(capture_dir: pathlib.Path, limit: int) -> list:
-    """Newest-first video recording folders under the capture tree.
+def _is_recording_folder(name: str, files: Iterable[str]) -> bool:
+    """Whether a folder of this name, holding these files, is a video recording's.
 
-    A folder qualifies by NAME (a protocol video step's own folder) or by
-    CONTENT (an engine manifest, frame files, or a manual recording's MP4).
-    Content-matching keeps manual Video_* folders in the census and,
-    deliberately, recordings whose manifest was lost or not written yet -- a
-    recording that cannot prove its own delivery is exactly the one a
-    support bundle must surface. A video built afterwards is no recording;
-    a protocol step's MP4 without its manifest is named as one is, and is
-    not found.
+    By NAME (a protocol video step's own folder) or by CONTENT (an engine
+    manifest, frame files, or a manual recording's MP4). Content-matching
+    keeps manual Video_* folders in the census and, deliberately,
+    recordings whose manifest was lost or not written yet -- a recording
+    that cannot prove its own delivery is exactly the one a support bundle
+    must surface. A video built afterwards is no recording; a protocol
+    step's MP4 without its manifest is named as one is, and is not found.
     """
-    hits = []
-    for path in capture_dir.rglob('*'):
-        if not path.is_dir():
-            continue
+    return recording_frames.is_video_recording_dir_name(name) or any(
+        _is_manifest_file(file)
+        or recording_frames.is_video_frame(file)
+        or recording_frames.is_manual_mp4(file)
+        for file in files
+    )
+
+
+@dataclasses.dataclass(frozen=True)
+class FolderSearch:
+    """What one walk of a folder found for the bundle.
+
+    Attributes:
+        protocol_candidates: Every file a protocol could be, by its suffix.
+        recordings: The video recording folders under it, newest first.
+        not_read: Why the folder was not searched; None when it was.
+    """
+
+    protocol_candidates: tuple[pathlib.Path, ...] = ()
+    recordings: tuple[pathlib.Path, ...] = ()
+    not_read: str | None = None
+
+
+def search_folder(folder: pathlib.Path) -> FolderSearch:
+    """Walk ``folder`` once for the protocols and the recordings in it.
+
+    A folder that cannot be read, or is gone by the time it is, is passed
+    over: a run writes and moves beside a logs zip. A linked folder is
+    judged as a recording and not walked into.
+    """
+    candidates = []
+    recordings = []
+
+    def judge(path: pathlib.Path, files: Iterable[str]) -> None:
+        if not _is_recording_folder(path.name, files):
+            return
         try:
-            files = [p.name for p in path.iterdir() if p.is_file()]
+            recordings.append((path.stat().st_mtime, path))
         except OSError:
-            continue
-        if (
-            recording_frames.is_video_recording_dir_name(path.name)
-            or any(_is_manifest_file(name) for name in files)
-            or any(recording_frames.is_video_frame(name) for name in files)
-            or any(recording_frames.is_manual_mp4(name) for name in files)
-        ):
-            hits.append(path)
-    hits.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-    return hits[:limit]
+            pass
+
+    for root, folders, files in os.walk(folder):
+        here = pathlib.Path(root)
+        candidates.extend(here / name for name in files if name.endswith(('.tsv', '.json')))
+        if here != folder:
+            judge(here, files)
+        for name in folders:
+            linked = here / name
+            if not linked.is_symlink():
+                continue
+            try:
+                judge(linked, os.listdir(linked))
+            except OSError:
+                pass
+    recordings.sort(key=lambda found: found[0], reverse=True)
+    return FolderSearch(tuple(candidates), tuple(path for _, path in recordings))
 
 
 def video_recording_inventory(path: pathlib.Path) -> dict:
@@ -345,13 +381,17 @@ def video_recording_inventory(path: pathlib.Path) -> dict:
     for p in sorted(path.iterdir()):
         if not p.is_file():
             continue
+        try:
+            size = p.stat().st_size
+        except FileNotFoundError:
+            continue
         if recording_frames.is_video_frame(p.name):
             frame_names.append(p.name)
-            frame_total_bytes += p.stat().st_size
+            frame_total_bytes += size
         elif _is_manifest_file(p.name):
             manifests.append(p.name)
         elif p.name.lower().endswith('.mp4'):
-            mp4s.append({'name': p.name, 'bytes': p.stat().st_size})
+            mp4s.append({'name': p.name, 'bytes': size})
         else:
             other_file_count += 1
     frame_numbers = []
@@ -1676,7 +1716,7 @@ class TechSupportReport:
         return self.scope.camera_connected
 
     def _live_folder(self, section: pathlib.Path, skipped: str) -> pathlib.Path | None:
-        """The session's live folder, or None with why written into ``section``.
+        """The session's live folder, or None with why written into ``section``, which exists.
 
         A live folder that is not there (an unplugged drive, a deleted
         folder) is said, by name, in each section that would have read it;
@@ -1685,9 +1725,20 @@ class TechSupportReport:
         try:
             return require_capture_location(self._session.setting('live_folder'))
         except CaptureLocationError as e:
-            section.mkdir(exist_ok=True)
-            (section / LIVE_FOLDER_NOT_READ).write_text(f'{skipped}: {e}\n')
+            self._write_not_read(section, skipped, str(e))
             return None
+
+    @staticmethod
+    def _write_not_read(section: pathlib.Path, skipped: str, why: str) -> None:
+        """Say in ``section`` that the live folder was not there to read, and why."""
+        (section / LIVE_FOLDER_NOT_READ).write_text(f'{skipped}: {why}\n')
+
+    def _search_live_folder(self) -> FolderSearch:
+        """The one walk of the session's live folder that every bundle's captures come from."""
+        try:
+            return search_folder(require_capture_location(self._session.setting('live_folder')))
+        except CaptureLocationError as e:
+            return FolderSearch(not_read=str(e))
 
     def _data_folder(self) -> pathlib.Path:
         """The data folder of the session's installation."""
@@ -2518,15 +2569,22 @@ class TechSupportReport:
             dest.mkdir(exist_ok=True)
             (dest / 'ERROR.txt').write_text(f'Copy failed: {e}\n')
 
-    def _step_protocols(self, tmp):
+    def _step_captures(self, tmp):
+        """What the live folder holds for a bundle, its protocols and its recordings, from one walk."""
+        live = self._search_live_folder()
+        self._step_protocols(tmp, live)
+        self._step_video_receipts(tmp, live)
+
+    def _step_protocols(self, tmp, live: FolderSearch):
         d = tmp / 'recent_protocols'
         d.mkdir()
 
-        folders = [self._data_folder()]
-        live = self._live_folder(d, 'Protocols in the live folder not collected')
-        if live is not None:
-            folders.append(live)
-        protocols = get_recent_protocols(folders, RECENT_PROTOCOL_COUNT)
+        if live.not_read is not None:
+            self._write_not_read(d, 'Protocols in the live folder not collected', live.not_read)
+        protocols = get_recent_protocols(
+            (*search_folder(self._data_folder()).protocol_candidates, *live.protocol_candidates),
+            RECENT_PROTOCOL_COUNT,
+        )
         if not protocols:
             (d / 'none_found.txt').write_text('No protocol files found.\n')
             return
@@ -2558,16 +2616,16 @@ class TechSupportReport:
             for p in protocols
         ]
 
-    def _step_video_receipts(self, tmp):
+    def _step_video_receipts(self, tmp, live: FolderSearch):
         """Video receipts: per recent recording, the manifests, a frames
         inventory, and the owning run's execution record -- enough for a
         bundle to prove delivered-vs-configured without shipping frames."""
         d = tmp / 'video_receipts'
         d.mkdir()
-        capture_dir = self._live_folder(d, 'No video receipts collected')
-        if capture_dir is None:
+        if live.not_read is not None:
+            self._write_not_read(d, 'No video receipts collected', live.not_read)
             return
-        recordings = find_video_recording_dirs(capture_dir, RECENT_VIDEO_RECEIPT_COUNT)
+        recordings = live.recordings[:RECENT_VIDEO_RECEIPT_COUNT]
         if not recordings:
             (d / 'none_found.txt').write_text(
                 'No video recording folders found in capture directory.\n'
@@ -2694,8 +2752,10 @@ class TechSupportReport:
             (lambda: self._step_data_folder(tmp), 'Copying data folder...'),
             (lambda: self._step_live_settings(tmp), 'Recording the live settings...'),
             (lambda: self._step_logs(tmp), 'Copying log files...'),
-            (lambda: self._step_protocols(tmp), 'Collecting recent protocols...'),
-            (lambda: self._step_video_receipts(tmp), 'Collecting video recording receipts...'),
+            (
+                lambda: self._step_captures(tmp),
+                'Collecting recent protocols and video recording receipts...',
+            ),
         )
         for i, (step, words) in enumerate(steps):
             cb(start + (end - start) * i // len(steps), words)
