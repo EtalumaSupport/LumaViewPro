@@ -26,12 +26,14 @@ import pytest
 
 from pypylon import genicam
 
+from _lumascope.drivers import pyloncamera
 from _lumascope.drivers.camera import HandOver
 from _lumascope.drivers.pyloncamera import (
     _PYLON_ERR_BUFFER_CANCELED,
     _PYLON_ERR_PAYLOAD_DISCARDED,
     _PylonImageGrabWorker,
 )
+from _lumascope.lib import log_helpers
 from tests.camera_fakes import bare_grab_worker
 
 
@@ -569,13 +571,19 @@ def test_a_burst_still_open_when_the_worker_stops_is_summarized_there(caplog):
 
 
 def _run_through(caplog, worker, items):
-    """Hand each (kind, grab result) to a running worker, then stop it, which drains it."""
+    """The worker's own camera-log records of these (kind, grab result) items, run through it.
+
+    By the file that wrote them (a line mirrored to both logs is written by
+    ``log_helpers``): another test's camera, collected during this one, logs
+    to the same logger.
+    """
     caplog.set_level(logging.INFO, logger='LVP.camera')
     worker.start()
     for kind, result in items:
         worker.enqueue(kind, result, HandOver(1, 0, 0) if kind == 'frame' else None)
     assert worker.stop(timeout=10.0)
-    return [r for r in caplog.records if r.name == 'LVP.camera']
+    own = {pyloncamera.__file__, log_helpers.__file__}
+    return [r for r in caplog.records if r.name == 'LVP.camera' and r.pathname in own]
 
 
 def test_failed_grabs_among_good_ones_are_counted_by_error_code_not_logged_each(caplog):
