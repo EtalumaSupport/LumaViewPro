@@ -215,11 +215,13 @@ def test_a_stored_port_the_setting_does_not_take_is_answered_by_the_shipped_port
 # bind on 127.0.0.1, so there the take succeeds.
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows binds beside a wildcard holder')
 def test_a_refused_take_logs_the_program_on_any_address_over_loopback(caplog):
-    port = _free_port()
-    root = _installation_on(port)
     caplog.set_level(logging.ERROR, logger='LVP.modules.lvp_lock')
     named = {}
     for address in ('127.0.0.1', '0.0.0.0', '::'):
+        # A port of its own: one let go and bound again can be another
+        # process's by then.
+        port = _free_port()
+        root = _installation_on(port)
         caplog.clear()
         with _held_by_another_process(port, listening_on=address) as (said, holder):
             assert said == 'held'
