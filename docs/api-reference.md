@@ -8553,7 +8553,7 @@ the addresses they have lit at a positive current.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'scope_held'`, another activity holds the scope or the LEDs, raised before anything is written; or a manual recording runs and the readings light an LED not lit above 0 mA, raised before any change. `'not_connected'`, no LED controller is connected, or `'not_on_this_scope'`, before anything is written.
-- `ArgumentRefusedError`: `'led_address_unknown'`, `'not_a_number'` or `'out_of_range'` for a light in the readings, or `'led_total_exceeded'` for readings whose currents sum past `capabilities.max_led_total_ma`, before anything is written.
+- `ArgumentRefusedError`: `'led_address_unknown'`, `'not_a_number'` or `'out_of_range'` for a light in the readings, or `'led_total_exceeded'` for readings whose currents sum past `capabilities.max_led_total_ma`, before anything is written. A reading that contradicts itself is refused as it is built: `'missing_key'`, lit with no `illumination_ma`, or `'not_read'`, dark or unknown with one.
 - `BoardNoReplyError`: the board did not answer a write; that channel is unknown and the writes after it are not made.
 - `BoardFirmwareStoppedError`: `'firmware_stopped'`, the board's firmware is not running: its MicroPython answered a write; that channel is unknown and the writes after it are not made.
 - `BoardPortFailedError`: the board's port failed during a write; that channel is believed as it was, and the writes after it are not made.
@@ -8562,7 +8562,7 @@ the addresses they have lit at a positive current.
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ArgumentRefusedError`](#ArgumentRefusedError): [`led_total_exceeded`](#reason-led_total_exceeded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`ArgumentRefusedError`](#ArgumentRefusedError): [`led_address_unknown`](#reason-led_address_unknown), [`out_of_range`](#reason-out_of_range)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`ArgumentRefusedError`](#ArgumentRefusedError): [`led_address_unknown`](#reason-led_address_unknown), [`out_of_range`](#reason-out_of_range), [`missing_key`](#reason-missing_key), [`not_read`](#reason-not_read)
 - 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError): [`firmware_stopped`](#reason-firmware_stopped); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 

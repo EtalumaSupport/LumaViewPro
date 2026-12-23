@@ -34,6 +34,12 @@ from tests.scope_fakes import channel_reading
 OFFERED = ('off', 'once', 'continuous')
 # The part of the set the auto setters take, a ``Literal`` of its members.
 SETTABLE = ('off', 'continuous')
+# An LED reading's state and current that cannot both be so, and the reason each is refused with.
+CONTRADICTORY = {
+    ('lit', None): 'missing_key',
+    ('dark', 10.0): 'not_read',
+    ('unknown', 10.0): 'not_read',
+}
 
 
 @pytest.fixture
@@ -149,6 +155,18 @@ def test_a_record_built_with_a_string_outside_the_set_is_refused_naming_its_fiel
     )
 
 
+def test_a_reading_whose_current_contradicts_its_state_is_refused_naming_the_current():
+    """A lit address has a current, and a dark or unknown one has none."""
+    reasons = {}
+    for state, current in CONTRADICTORY:
+        with pytest.raises(ArgumentRefusedError) as refused:
+            LedReading(2, LED2, state, current)
+        assert refused.value.argument == 'LedReading.illumination_ma'
+        reasons[state, current] = refused.value.reason
+
+    assert reasons == CONTRADICTORY
+
+
 @api_fields('modes', 'by_mode')
 @dataclasses.dataclass(frozen=True)
 class _Held:
@@ -221,6 +239,21 @@ def test_over_rest_a_records_field_outside_its_set_is_a_422_naming_the_field(cli
         'not_offered',
         'LedReading.state',
     )
+
+
+def test_over_rest_a_reading_whose_current_contradicts_its_state_is_a_422(client):
+    readings = client.get('/api/v1/scope/illumination/led_states').json()
+    answers = {}
+    for state, current in CONTRADICTORY:
+        readings[0].update(state=state, illumination_ma=current)
+        refused = client.post(
+            '/api/v1/scope/illumination/restore_led_state', json={'readings': readings}
+        )
+        assert refused.status_code == 422
+        assert refused.json()['argument'] == 'LedReading.illumination_ma'
+        answers[state, current] = refused.json()['reason']
+
+    assert answers == CONTRADICTORY
 
 
 def test_the_openapi_description_offers_the_sets_values_for_a_parameter(client):

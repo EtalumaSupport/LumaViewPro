@@ -479,10 +479,16 @@ class LedReading:
     illumination_ma: float | None
 
     def __post_init__(self) -> None:
-        if (self.illumination_ma is not None) != (self.state == LedState.LIT):
-            raise ValueError(
-                f'a {self.state} LED reading with illumination_ma={self.illumination_ma!r}: '
-                'only a lit address carries a current'
+        argument = 'LedReading.illumination_ma'
+        if self.state == LedState.LIT:
+            if self.illumination_ma is None:
+                raise ArgumentRefusedError('missing_key', argument=argument, value=None)
+        elif self.illumination_ma is not None:
+            raise ArgumentRefusedError(
+                'not_read',
+                argument=argument,
+                value=self.illumination_ma,
+                takes=f'when the state is {LedState.LIT.value!r}',
             )
 
 
@@ -1569,7 +1575,10 @@ class IlluminationAPI:
                 light in the readings, or ``'led_total_exceeded'`` for
                 readings whose currents sum past
                 ``capabilities.max_led_total_ma``, before anything is
-                written.
+                written. A reading that contradicts itself is refused as it
+                is built: ``'missing_key'``, lit with no
+                ``illumination_ma``, or ``'not_read'``, dark or unknown
+                with one.
             BoardNoReplyError: the board did not answer a write; that
                 channel is unknown and the writes after it are not made.
             BoardFirmwareStoppedError: ``'firmware_stopped'``, the board's
