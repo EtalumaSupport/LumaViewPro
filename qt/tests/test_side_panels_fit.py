@@ -20,7 +20,7 @@ pytestmark = [pytest.mark.slow, pytest.mark.native_windows]
 _WIDE_PLUGIN = """
 from _lumascope.modules.plugins import PluginSpec
 from lumascope import (
-    Check, Choice, Folded, NumberField, Panel, RunButton, RunResult, Tab, TextField
+    Check, Choice, Folded, NumberField, Panel, PanelRunResult, RunButton, Tab, TextField
 )
 
 spec = PluginSpec(
@@ -44,8 +44,8 @@ def register(ctx):
                         Check('quick', 'Quick run (proves the test; not a measurement)'),
                         NumberField('n', 'Lines per mm', hint='optional'),
                         TextField('note', 'Note'),
-                        RunButton('go', 'Go', lambda i: RunResult('ok')),
-                        Folded('More', (RunButton('one', 'Run One', lambda i: RunResult('ok')),)),
+                        RunButton('go', 'Go', lambda i: PanelRunResult('ok')),
+                        Folded('More', (RunButton('one', 'Run One', lambda i: PanelRunResult('ok')),)),
                     ),
                 ),
             ),

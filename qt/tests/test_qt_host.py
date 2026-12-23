@@ -166,7 +166,7 @@ import threading
 import time
 
 from _lumascope.modules.plugins import PluginSpec
-from lumascope import NumberField, Panel, RunButton, RunResult, Tab
+from lumascope import NumberField, Panel, PanelRunResult, RunButton, Tab
 
 spec = PluginSpec(
     name='qt_test_panel_plugin',
@@ -199,12 +199,12 @@ def _hold(inputs):
     stopped.wait(60)
     # A moment's unwinding after the stop, so the close waits on the run.
     time.sleep(1)
-    return RunResult('held')
+    return PanelRunResult('held')
 
 
 def _ask(inputs):
     answers.append(inputs.ask('Go on?'))
-    return RunResult('asked')
+    return PanelRunResult('asked')
 
 
 def register(ctx):
@@ -217,7 +217,7 @@ def register(ctx):
                     'Main',
                     (
                         NumberField('n', 'N'),
-                        RunButton('go', 'Go', lambda i: RunResult('ok')),
+                        RunButton('go', 'Go', lambda i: PanelRunResult('ok')),
                         RunButton('hold', 'Hold', _hold),
                         RunButton('ask', 'Ask', _ask),
                     ),

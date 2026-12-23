@@ -64,9 +64,9 @@ from _lumascope.modules.plugins.panel import (
     Folded,
     NumberField,
     Panel,
+    PanelRunEnd,
     PanelRunState,
     RunButton,
-    RunEnd,
     Tab,
     TextField,
 )
@@ -81,7 +81,7 @@ if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.runtime_state import OpticsChanged
 
 # What the strip says once a run has ended, by how it ended.
-_ENDED = {RunEnd.DONE: 'Done', RunEnd.STOPPED: 'Stopped', RunEnd.FAILED: 'Failed'}
+_ENDED = {PanelRunEnd.DONE: 'Done', PanelRunEnd.STOPPED: 'Stopped', PanelRunEnd.FAILED: 'Failed'}
 # A typed box's, a drop-down's and a button's height, as the built-in panels' are.
 _ROW_PX = 30
 
@@ -156,7 +156,7 @@ class PluginPanels:
     def _state_told(self, state: PanelRunState) -> None:
         # On the thread that changed it: a state, so the UI thread draws the newest.
         ScopeSession.post_state_to_ui(
-            (self, 'state', state.plugin), lambda: self._draw_state(state.plugin)
+            (self, 'state', state.plugin_name), lambda: self._draw_state(state.plugin_name)
         )
 
     def _status_edge(self) -> None:
@@ -370,7 +370,7 @@ class _PluginPanel(QWidget):
 
     def _draw_strip(self) -> None:
         state = self._session.plugins.panels.panel_state(self.plugin)
-        live = state.run is not None
+        live = state.run_name is not None
         locked = self._session.controls_lock.run_lockout
         for button in self._run_buttons:
             button.setEnabled(not (live or locked or self._pressed))
@@ -378,7 +378,7 @@ class _PluginPanel(QWidget):
         self._status.setText(_said(state))
         result = state.last_result
         self._result.setText(
-            '' if result is None else '\n'.join((result.summary, *map(str, result.files)))
+            '' if result is None else '\n'.join((result.message, *map(str, result.outputs)))
         )
         self._draw_question(state)
 

@@ -87,7 +87,7 @@ class _Runs:
         self.tick = threading.Semaphore(0)
 
     def __call__(self, inputs):
-        from lumascope import RunResult
+        from lumascope import PanelRunResult
 
         self.seen.append(dict(inputs.values))
         if self.ends_at_its_stop:
@@ -99,7 +99,7 @@ class _Runs:
             assert self.tick.acquire(timeout=_WAIT_S)
             inputs.progress(100 * tick / self.ticks, f'{self.phase} {tick}')
         self.release.wait(_WAIT_S)
-        return RunResult(self.summary, files=self.files)
+        return PanelRunResult(self.summary, outputs=self.files)
 
 
 class _Facts:
@@ -234,7 +234,7 @@ def _drawn(app, session):
         finally:
             panels.release()
             _RUNS.release.set()
-            pump_until(app, lambda: session.plugins.panels.panel_state(_PLUGIN).run is None)
+            pump_until(app, lambda: session.plugins.panels.panel_state(_PLUGIN).run_name is None)
             drain_redraws(app)
             _RUNS.reset()
 

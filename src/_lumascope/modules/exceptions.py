@@ -4787,7 +4787,7 @@ class PluginProcessorSkippedError(Fault, PluginError):
         self.folder = folder
 
 
-@api_fields('plugin_name', 'live_plugin', 'live_run')
+@api_fields('plugin_name', 'live_plugin_name', 'live_run_label')
 class PluginRunRefusedError(Refusal, PluginError):
     """A run of a plugin's panel was not started (``PanelRegistry.start_run``); nothing was started.
 
@@ -4800,16 +4800,16 @@ class PluginRunRefusedError(Refusal, PluginError):
             plugin's own test builds one: it registers and checks panels,
             and runs none.
         plugin_name: The plugin whose run was asked for.
-        live_plugin: For ``'plugin_run_live'``, the plugin whose run is
+        live_plugin_name: For ``'plugin_run_live'``, the plugin whose run is
             live; None otherwise.
-        live_run: For ``'plugin_run_live'``, the live run's label; None
+        live_run_label: For ``'plugin_run_live'``, the live run's label; None
             otherwise.
     """
 
     title = 'Plugin Run Not Started'
     plugin_name: str
-    live_plugin: str | None
-    live_run: str | None
+    live_plugin_name: str | None
+    live_run_label: str | None
     causes: ClassVar[dict[str, RefusalCause]] = {
         'plugin_run_live': RefusalCause.STATE,
         'plugin_unloaded': RefusalCause.RESTART,
@@ -4821,17 +4821,17 @@ class PluginRunRefusedError(Refusal, PluginError):
         reason: str,
         plugin_name: str,
         *,
-        live_plugin: str | None = None,
-        live_run: str | None = None,
+        live_plugin_name: str | None = None,
+        live_run_label: str | None = None,
     ):
-        if (reason == 'plugin_run_live') != (live_run is not None):
+        if (reason == 'plugin_run_live') != (live_run_label is not None):
             raise TypeError(
                 "PluginRunRefusedError names the live run exactly for 'plugin_run_live'"
             )
         if reason == 'plugin_run_live':
             sentence = (
-                f'The "{plugin_name}" run was not started: "{live_run}" of the '
-                f'"{live_plugin}" plugin is running. Please start it again when that ends.'
+                f'The "{plugin_name}" run was not started: "{live_run_label}" of the '
+                f'"{live_plugin_name}" plugin is running. Please start it again when that ends.'
             )
         elif reason == 'plugin_unloaded':
             sentence = f'The "{plugin_name}" run was not started: the plugin has been unloaded.'
@@ -4843,15 +4843,15 @@ class PluginRunRefusedError(Refusal, PluginError):
         super().__init__(sentence)
         self.reason = reason
         self.plugin_name = plugin_name
-        self.live_plugin = live_plugin
-        self.live_run = live_run
+        self.live_plugin_name = live_plugin_name
+        self.live_run_label = live_run_label
 
 
-@api_fields('plugin_name', 'run')
+@api_fields('plugin_name', 'run_label')
 class PanelRunStoppedError(Quiet, Exception):
     """A plugin panel's run ended because it was stopped: by its Stop, a client's stop or LumaViewPro's close.
 
-    The outcome of a stopped run's ``Operation``, and what ``RunInputs.ask``
+    The outcome of a stopped run's ``Operation``, and what ``PanelRunInputs.ask``
     raises once the run's stop has been asked. Quiet: the person asked for
     the stop. A run function that has its own stop may raise this too; a
     run reads as stopped only when its stop was asked, whatever it raised.
@@ -4859,19 +4859,19 @@ class PanelRunStoppedError(Quiet, Exception):
     Attributes:
         reason: ``'panel_run_stopped'``.
         plugin_name: The plugin whose run was stopped.
-        run: The run's label.
+        run_label: The run's label.
     """
 
     title = 'Plugin Run Stopped'
     plugin_name: str
-    run: str
+    run_label: str
     causes: ClassVar[dict[str, RefusalCause | None]] = {'panel_run_stopped': RefusalCause.STATE}
 
-    def __init__(self, plugin_name: str, run: str):
-        super().__init__(f'The "{plugin_name}" run "{run}" was stopped.')
+    def __init__(self, plugin_name: str, run_label: str):
+        super().__init__(f'The "{plugin_name}" run "{run_label}" was stopped.')
         self.reason = 'panel_run_stopped'
         self.plugin_name = plugin_name
-        self.run = run
+        self.run_label = run_label
 
 
 @api_fields('holder', 'holder_trigger', 'missing')

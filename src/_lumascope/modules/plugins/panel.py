@@ -5,7 +5,7 @@ A plugin describes its panel with the control kinds here and registers it
 (``PanelRegistry.register``); whichever window LumaViewPro has draws it, so
 the same description works in any window, now or later. Nothing here
 imports a toolkit. A run button names a plain blocking function, which
-LumaViewPro runs on a worker of its own and hands a ``RunInputs``: its own
+LumaViewPro runs on a worker of its own and hands a ``PanelRunInputs``: its own
 tab's values, already checked, a way to report progress and to ask the
 person a yes/no question, and the run's stop.
 
@@ -61,7 +61,7 @@ class Choice:
     """A choice from a list: a run is handed the option chosen, as its text.
 
     Attributes:
-        key: The value's name in a run's ``RunInputs.values``; unique in the
+        key: The value's name in a run's ``PanelRunInputs.values``; unique in the
             panel.
         label: The words beside the control.
         options: The options, in the order they are shown.
@@ -84,7 +84,7 @@ class NumberField:
     """A box a person types a number in: a run is handed the number, or None for an empty box.
 
     Attributes:
-        key: The value's name in a run's ``RunInputs.values``; unique in the
+        key: The value's name in a run's ``PanelRunInputs.values``; unique in the
             panel.
         label: The words beside the box, which a refusal of its text names.
         integer: True for a box that takes a whole number (an ``int``);
@@ -107,7 +107,7 @@ class TextField:
     """A box a person types text in: a run is handed the text, surrounding spaces stripped.
 
     Attributes:
-        key: The value's name in a run's ``RunInputs.values``; unique in the
+        key: The value's name in a run's ``PanelRunInputs.values``; unique in the
             panel.
         label: The words beside the box.
         hint: The words shown in the empty box; '' for none.
@@ -127,7 +127,7 @@ class Check:
     """A checkbox: a run is handed True or False.
 
     Attributes:
-        key: The value's name in a run's ``RunInputs.values``; unique in the
+        key: The value's name in a run's ``PanelRunInputs.values``; unique in the
             panel.
         label: The words beside the box.
         default: Whether it is checked when the panel is drawn.
@@ -171,24 +171,24 @@ class Facts:
 class RunButton:
     """A button that starts a run: ``run(inputs)``, a plain blocking function LumaViewPro runs on a worker.
 
-    The run is handed a ``RunInputs`` and answers a ``RunResult``. What it
+    The run is handed a ``PanelRunInputs`` and answers a ``PanelRunResult``. What it
     raises ends it: an LVP outcome as itself, a stopped run (its stop asked,
     and it returned or raised a quiet outcome) as ``PanelRunStoppedError``,
     anything else as the plugin's failure, ``PluginFailedError``. It closes
     over the ``ScopeSession`` its plugin's ``register`` was handed, as every
-    plugin callable does; ``RunInputs`` carries no session.
+    plugin callable does; ``PanelRunInputs`` carries no session.
 
     Attributes:
         name: The run's name, as ``PanelRegistry.start_run`` takes it; unique
             in the panel, among its keys.
         label: The button's words, which name the run to the person.
-        run: Called ``run(inputs)`` with a ``RunInputs``; answers a
-            ``RunResult``.
+        run: Called ``run(inputs)`` with a ``PanelRunInputs``; answers a
+            ``PanelRunResult``.
     """
 
     name: str
     label: str
-    run: Callable[[RunInputs], RunResult]
+    run: Callable[[PanelRunInputs], PanelRunResult]
 
     def __post_init__(self) -> None:
         _refuse_fields_of_another_type(self)
@@ -265,28 +265,28 @@ class Panel:
 # ---------------------------------------------------------------------------
 
 
-@api_fields('summary', 'files')
+@api_fields('message', 'outputs')
 @dataclass(frozen=True)
-class RunResult:
+class PanelRunResult:
     """What a panel's run answers: a line for the person, and the files it wrote.
 
     Attributes:
-        summary: What the run did, in words a person reads.
-        files: The absolute paths of the files or folders it wrote.
+        message: What the run did, in words a person reads.
+        outputs: The absolute paths of the files or folders it wrote.
     """
 
-    summary: str
-    files: tuple[FilePath, ...] = ()
+    message: str
+    outputs: tuple[FilePath, ...] = ()
 
     def __post_init__(self) -> None:
         _refuse_fields_of_another_type(self)
 
 
-class RunEnd(enum.StrEnum):
+class PanelRunEnd(enum.StrEnum):
     """How a plugin panel's last run ended.
 
     Attributes:
-        DONE: It answered its ``RunResult``.
+        DONE: It answered its ``PanelRunResult``.
         STOPPED: Its stop was asked, and it ended through its own exit.
         FAILED: It raised, or was refused at its start: its outcome was
             reported once, by its type.
@@ -300,7 +300,7 @@ class RunEnd(enum.StrEnum):
 @api_fields('question_id', 'message')
 @dataclass(frozen=True)
 class PanelQuestion:
-    """A yes/no question a live run is waiting on (``RunInputs.ask``).
+    """A yes/no question a live run is waiting on (``PanelRunInputs.ask``).
 
     Attributes:
         question_id: The question's own number, which its answer names
@@ -314,8 +314,8 @@ class PanelQuestion:
 
 
 @api_fields(
-    'plugin',
-    'run',
+    'plugin_name',
+    'run_name',
     'run_label',
     'progress_pct',
     'status',
@@ -329,8 +329,8 @@ class PanelRunState:
     """A plugin panel's runs, read at once: its live run, and how its last run ended.
 
     Attributes:
-        plugin: The plugin whose panel this is the state of.
-        run: The live run's name; None while none of this panel's runs is
+        plugin_name: The plugin whose panel this is the state of.
+        run_name: The live run's name; None while none of this panel's runs is
             live.
         run_label: The live run's label; None with no live run.
         progress_pct: How far the live run has got, as it last said; None
@@ -344,15 +344,15 @@ class PanelRunState:
             run that returned after its stop included); None otherwise.
     """
 
-    plugin: str
-    run: str | None = None
+    plugin_name: str
+    run_name: str | None = None
     run_label: str | None = None
     progress_pct: float | None = None
     status: str = ''
     is_stopping: bool = False
     question: PanelQuestion | None = None
-    last_end: RunEnd | None = None
-    last_result: RunResult | None = None
+    last_end: PanelRunEnd | None = None
+    last_result: PanelRunResult | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -503,13 +503,13 @@ class LiveRun:
 
     def __init__(
         self,
-        plugin: str,
+        plugin_name: str,
         button: RunButton,
         *,
         tell: Callable[[str], None],
         call: Callable[[str, str, Callable[[], object]], bool],
     ) -> None:
-        self.plugin = plugin
+        self.plugin_name = plugin_name
         self.button = button
         self._tell = tell
         self._call = call
@@ -522,13 +522,13 @@ class LiveRun:
         self.progress_pct: float | None = None
         self.status = ''
         # Set by the run's task as it ends; None when it never ran.
-        self.end: RunEnd | None = None
-        self.result: RunResult | None = None
+        self.end: PanelRunEnd | None = None
+        self.result: PanelRunResult | None = None
 
     @property
     def name(self) -> str:
         """The run as the lane and the live work name it: its plugin and its label."""
-        return f'{self.plugin}: {self.button.label}'
+        return f'{self.plugin_name}: {self.button.label}'
 
     def ask_stop(self, *, closing: bool) -> None:
         """Ask the run to stop, for LumaViewPro's close when ``closing``; only asks.
@@ -547,12 +547,12 @@ class LiveRun:
             self.question = None
             callbacks = tuple(self._stop_callbacks)
             self._changed.notify_all()
-        self._tell(self.plugin)
+        self._tell(self.plugin_name)
         for callback in callbacks:
             self._call_on_stop(callback, closing)
 
     def _call_on_stop(self, callback: Callable[[bool], None], closing: bool) -> None:
-        self._call(self.plugin, 'on_stop', lambda: callback(closing))
+        self._call(self.plugin_name, 'on_stop', lambda: callback(closing))
 
     def on_stop(self, callback: Callable[[bool], None]) -> None:
         with self._changed:
@@ -564,17 +564,17 @@ class LiveRun:
     def ask(self, message: str) -> bool:
         with self._changed:
             if self.stop_asked:
-                raise PanelRunStoppedError(self.plugin, self.button.label)
+                raise PanelRunStoppedError(self.plugin_name, self.button.label)
             question = PanelQuestion(next(_question_ids), message)
             self.question = question
             self._answer = None
-        self._tell(self.plugin)
+        self._tell(self.plugin_name)
         with self._changed:
             self._changed.wait_for(lambda: self.stop_asked or self.question is not question)
             if self.stop_asked:
-                raise PanelRunStoppedError(self.plugin, self.button.label)
+                raise PanelRunStoppedError(self.plugin_name, self.button.label)
             answer = bool(self._answer)
-        self._tell(self.plugin)
+        self._tell(self.plugin_name)
         return answer
 
     def answer(self, question_id: int, yes: bool) -> bool:
@@ -592,11 +592,11 @@ class LiveRun:
             self.progress_pct = percent
             if status is not None:
                 self.status = status
-        self._tell(self.plugin)
+        self._tell(self.plugin_name)
 
 
 @api_fields('values')
-class RunInputs:
+class PanelRunInputs:
     """What a panel's run is handed: its tab's values, its progress, its question and its stop.
 
     Attributes:
@@ -647,7 +647,7 @@ class RunInputs:
 
     @api(in_process=True)
     @property
-    def stopped(self) -> bool:
+    def is_stopping(self) -> bool:
         """Whether the run's stop has been asked: a run reads it between its steps and ends.
 
         Raises:

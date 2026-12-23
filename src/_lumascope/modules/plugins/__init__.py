@@ -62,11 +62,11 @@ from _lumascope.modules.operation import Operation
 from _lumascope.modules.plugins.panel import (
     LiveRun,
     Panel,
+    PanelRunEnd,
+    PanelRunInputs,
+    PanelRunResult,
     PanelRunState,
     PanelValue,
-    RunEnd,
-    RunInputs,
-    RunResult,
     checked_values,
     description_refused,
     run_button_in,
@@ -85,7 +85,7 @@ ENTRY_POINT_GROUP = 'lvp.plugins'
 # fail mid-use. A host change the plugin must follow raises the value
 # here, in the same commit, to the plugin version that follows it.
 MINIMUM_PLUGIN_VERSIONS = {
-    'etaluma_engineering': '1.0.265',
+    'etaluma_engineering': '1.0.267',
 }
 
 # Etaluma's bench tool. Once installed it cannot be disabled any other way,
@@ -101,7 +101,7 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # reads it at its own entry through session.plugin_api_level and refuses
 # below what it needs; a host older than the level has no such member,
 # which the plugin reads as 0.
-PLUGIN_API_LEVEL = 376
+PLUGIN_API_LEVEL = 377
 
 
 class UIMountPoint(enum.StrEnum):
@@ -633,7 +633,7 @@ class PanelRegistry(_BaseNamespace):
         # The one store of which plugin run is live, under the namespace's lock.
         self._live: LiveRun | None = None
         # How each panel's last run ended and what it answered, by plugin.
-        self._last: dict[str, tuple[RunEnd, RunResult | None]] = {}
+        self._last: dict[str, tuple[PanelRunEnd, PanelRunResult | None]] = {}
         self._listeners: list[Callable[[PanelRunState], None]] = []
 
     @api(in_process=True)
@@ -673,25 +673,25 @@ class PanelRegistry(_BaseNamespace):
         with self._lock:
             return tuple((name, panel) for name, (_spec, panel) in self._entries.items())
 
-    def _panel_of(self, plugin: str) -> Panel:
+    def _panel_of(self, plugin_name: str) -> Panel:
         with self._lock:
-            entry = self._entries.get(plugin)
+            entry = self._entries.get(plugin_name)
             offered = tuple(self._entries)
         if entry is None:
             raise ArgumentRefusedError(
-                'not_offered', argument='plugin', value=plugin, offered=offered
+                'not_offered', argument='plugin_name', value=plugin_name, offered=offered
             )
         return entry[1]
 
     @api(in_process=True, stop='Operation.stop')
     def start_run(
-        self, plugin: str, run_name: str, values: Mapping[str, PanelValue]
-    ) -> Operation[RunResult]:
+        self, plugin_name: str, run_name: str, values: Mapping[str, PanelValue]
+    ) -> Operation[PanelRunResult]:
         """Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run worker; returns its ``Operation`` without waiting for it to end, and ``result()`` waits.
 
         The values are checked here, before anything is started; the run is
         then live until its ``Operation`` settles, and its run function is
-        called on the worker. The operation is done with the ``RunResult``
+        called on the worker. The operation is done with the ``PanelRunResult``
         the run answered, or raises how it ended: an LVP outcome the run
         raised, as itself; ``PanelRunStoppedError`` once its stop was asked
         and it returned or raised a quiet outcome; ``PluginFailedError``
@@ -700,7 +700,7 @@ class PanelRegistry(_BaseNamespace):
         ``stop_run``'s.
 
         Args:
-            plugin: The plugin whose panel it is.
+            plugin_name: The plugin whose panel it is.
             run_name: The run button's ``name``.
             values: Its tab's values by key, as a window holds them: a
                 choice's option, a number box's text (or a number), a text
@@ -708,7 +708,7 @@ class PanelRegistry(_BaseNamespace):
                 control's default.
 
         Returns:
-            Operation[RunResult]: The run's.
+            Operation[PanelRunResult]: The run's.
 
         Raises:
             ArgumentRefusedError: ``'not_offered'``, no panel of that plugin,
@@ -725,30 +725,33 @@ class PanelRegistry(_BaseNamespace):
             PanelRunStoppedError: ``'panel_run_stopped'``, the run was
                 stopped; the operation raises it, never the call.
             PluginFailedError: ``'plugin_failed'``, the run raised other than
-                an LVP outcome, or answered other than a ``RunResult``; the
+                an LVP outcome, or answered other than a ``PanelRunResult``; the
                 operation raises it, never the call.
         """
-        tab, button = run_button_in(self._panel_of(plugin), run_name)
+        tab, button = run_button_in(self._panel_of(plugin_name), run_name)
         checked = checked_values(tab, values)
         if self._run_starter is None:
-            raise PluginRunRefusedError('runs_not_hosted', plugin)
-        live = LiveRun(plugin, button, tell=self._tell, call=self._call)
+            raise PluginRunRefusedError('runs_not_hosted', plugin_name)
+        live = LiveRun(plugin_name, button, tell=self._tell, call=self._call)
         with self._lock:
             held = self._live
             if held is None:
                 self._live = live
         if held is not None:
             raise PluginRunRefusedError(
-                'plugin_run_live', plugin, live_plugin=held.plugin, live_run=held.button.label
+                'plugin_run_live',
+                plugin_name,
+                live_plugin_name=held.plugin_name,
+                live_run_label=held.button.label,
             )
         # Asked once the slot is marked, as the close's refusal is: an unload
         # or a close that begins before the mark is refused here, and one
         # that begins after it finds the run in the slot and stops it.
         try:
-            if self._unloaded(plugin):
-                raise PluginRunRefusedError('plugin_unloaded', plugin)
+            if self._unloaded(plugin_name):
+                raise PluginRunRefusedError('plugin_unloaded', plugin_name)
             started = self._run_starter(
-                self._task_of(live, RunInputs(live, checked)),
+                self._task_of(live, PanelRunInputs(live, checked)),
                 name=live.name,
                 stop=lambda: live.ask_stop(closing=False),
                 first=lambda: self._ended(live),
@@ -756,29 +759,29 @@ class PanelRegistry(_BaseNamespace):
         except BaseException:
             self._ended(live)
             raise
-        self._tell(plugin)
+        self._tell(plugin_name)
         return started
 
-    def _task_of(self, live: LiveRun, inputs: RunInputs) -> Callable[[], RunResult]:
+    def _task_of(self, live: LiveRun, inputs: PanelRunInputs) -> Callable[[], PanelRunResult]:
         """The run's task on the worker: its run function called, and how it ended decided once."""
 
         @slow_task_budget(math.inf)
-        def task() -> RunResult:
+        def task() -> PanelRunResult:
             try:
                 answered = live.button.run(inputs)
             except BaseException as raised:
                 raise self._ending_of(live, raised) from raised
-            live.result = answered if isinstance(answered, RunResult) else None
+            live.result = answered if isinstance(answered, PanelRunResult) else None
             if live.stop_asked:
-                live.end = RunEnd.STOPPED
-                raise PanelRunStoppedError(live.plugin, live.button.label)
+                live.end = PanelRunEnd.STOPPED
+                raise PanelRunStoppedError(live.plugin_name, live.button.label)
             if live.result is None:
-                live.end = RunEnd.FAILED
-                detail = f'its run returned {type(answered).__name__}, not a RunResult'
-                failed = PluginFailedError(live.plugin, 'panel_run', detail)
-                self._record(live.plugin, 'panel_run', None, detail)
+                live.end = PanelRunEnd.FAILED
+                detail = f'its run returned {type(answered).__name__}, not a PanelRunResult'
+                failed = PluginFailedError(live.plugin_name, 'panel_run', detail)
+                self._record(live.plugin_name, 'panel_run', None, detail)
                 raise failed
-            live.end = RunEnd.DONE
+            live.end = PanelRunEnd.DONE
             return live.result
 
         # The name the plugin-run lane's line names its running task by.
@@ -788,41 +791,41 @@ class PanelRegistry(_BaseNamespace):
     def _ending_of(self, live: LiveRun, raised: BaseException) -> BaseException:
         """What a run that raised ends with: stopped, its own LVP outcome, or the plugin's failure."""
         if live.stop_asked and isinstance(raised, (Quiet, PanelRunStoppedError)):
-            live.end = RunEnd.STOPPED
+            live.end = PanelRunEnd.STOPPED
             if isinstance(raised, PanelRunStoppedError):
                 return raised
-            return PanelRunStoppedError(live.plugin, live.button.label)
-        live.end = RunEnd.FAILED
+            return PanelRunStoppedError(live.plugin_name, live.button.label)
+        live.end = PanelRunEnd.FAILED
         if isinstance(raised, LumascopeError) and isinstance(raised, Exception):
             return raised
         words = str(raised) or type(raised).__name__
-        self._record(live.plugin, 'panel_run', raised, words)
-        return PluginFailedError(live.plugin, 'panel_run', words)
+        self._record(live.plugin_name, 'panel_run', raised, words)
+        return PluginFailedError(live.plugin_name, 'panel_run', words)
 
     def _ended(self, live: LiveRun) -> None:
         """Empty the slot of ``live``, keep how it ended, and tell the listeners; before its operation is done."""
-        end = live.end or (RunEnd.STOPPED if live.stop_asked else RunEnd.FAILED)
+        end = live.end or (PanelRunEnd.STOPPED if live.stop_asked else PanelRunEnd.FAILED)
         with self._lock:
             if self._live is live:
                 self._live = None
-            self._last[live.plugin] = (end, live.result)
-        self._tell(live.plugin)
+            self._last[live.plugin_name] = (end, live.result)
+        self._tell(live.plugin_name)
 
     @api(in_process=True, is_stop=True)
-    def stop_run(self, plugin: str) -> None:
+    def stop_run(self, plugin_name: str) -> None:
         """Stop the plugin's live run, whoever started it; only asks, and the run ends through its own exit.
 
         Does nothing when none of the plugin's runs is live.
 
         Args:
-            plugin: The plugin whose run to stop.
+            plugin_name: The plugin whose run to stop.
 
         Raises:
             Nothing.
         """
         with self._lock:
             live = self._live
-        if live is not None and live.plugin == plugin:
+        if live is not None and live.plugin_name == plugin_name:
             live.ask_stop(closing=False)
 
     def _stop_for_press(self) -> None:
@@ -846,18 +849,18 @@ class PanelRegistry(_BaseNamespace):
         """Stop the plugin's live run for LumaViewPro's close: the plugin's unload."""
         with self._lock:
             live = self._live
-        if live is not None and live.plugin == plugin_name:
+        if live is not None and live.plugin_name == plugin_name:
             live.ask_stop(closing=True)
 
     @api(in_process=True)
-    def answer(self, plugin: str, question_id: int, yes: bool) -> None:
+    def answer(self, plugin_name: str, question_id: int, yes: bool) -> None:
         """Answer the question the plugin's live run is waiting on.
 
         An answer naming a question no longer open (answered, or taken down
         by a stop) is ignored, so a late click never answers the next one.
 
         Args:
-            plugin: The plugin whose run asked.
+            plugin_name: The plugin whose run asked.
             question_id: The question's ``PanelQuestion.question_id``.
             yes: True for yes.
 
@@ -866,31 +869,37 @@ class PanelRegistry(_BaseNamespace):
         """
         with self._lock:
             live = self._live
-        if live is not None and live.plugin == plugin:
+        if live is not None and live.plugin_name == plugin_name:
             live.answer(question_id, yes)
 
     @api(in_process=True, reads=True)
-    def panel_state(self, plugin: str) -> PanelRunState:
+    def panel_state(self, plugin_name: str) -> PanelRunState:
         """The plugin's panel's runs, read now: its live run, and how its last run ended.
 
         Args:
-            plugin: The plugin whose panel it is.
+            plugin_name: The plugin whose panel it is.
 
         Raises:
             ArgumentRefusedError: ``'not_offered'``, no panel of that plugin.
         """
-        self._panel_of(plugin)
-        return self._state_of(plugin)
+        self._panel_of(plugin_name)
+        return self._state_of(plugin_name)
 
-    def _state_of(self, plugin: str) -> PanelRunState:
+    def _state_of(self, plugin_name: str) -> PanelRunState:
         with self._lock:
-            live = self._live if self._live is not None and self._live.plugin == plugin else None
-            last_end, last_result = self._last.get(plugin, (None, None))
+            live = (
+                self._live
+                if self._live is not None and self._live.plugin_name == plugin_name
+                else None
+            )
+            last_end, last_result = self._last.get(plugin_name, (None, None))
         if live is None:
-            return PanelRunState(plugin=plugin, last_end=last_end, last_result=last_result)
+            return PanelRunState(
+                plugin_name=plugin_name, last_end=last_end, last_result=last_result
+            )
         return PanelRunState(
-            plugin=plugin,
-            run=live.button.name,
+            plugin_name=plugin_name,
+            run_name=live.button.name,
             run_label=live.button.label,
             progress_pct=live.progress_pct,
             status=live.status,
@@ -932,8 +941,8 @@ class PanelRegistry(_BaseNamespace):
             if listener in self._listeners:
                 self._listeners.remove(listener)
 
-    def _tell(self, plugin: str) -> None:
-        state = self._state_of(plugin)
+    def _tell(self, plugin_name: str) -> None:
+        state = self._state_of(plugin_name)
         with self._lock:
             listeners = tuple(self._listeners)
         for listener in listeners:

@@ -63,10 +63,10 @@ NaN stays a NaN, and a key keeps its type.
 - [`LiveProcessingRegistry`](#LiveProcessingRegistry)
 - [`Operation`](#Operation)
 - [`PanelRegistry`](#PanelRegistry)
+- [`PanelRunInputs`](#PanelRunInputs)
 - [`PluginRegistry`](#PluginRegistry)
 - [`PostProcessingRegistry`](#PostProcessingRegistry)
 - [`Protocol`](#Protocol)
-- [`RunInputs`](#RunInputs)
 - [`Server`](#Server)
 
 **Functions**
@@ -171,6 +171,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Outcome`](#Outcome)
 - [`Panel`](#Panel)
 - [`PanelQuestion`](#PanelQuestion)
+- [`PanelRunResult`](#PanelRunResult)
 - [`PanelRunState`](#PanelRunState)
 - [`PartStatus`](#PartStatus)
 - [`PlateLocation`](#PlateLocation)
@@ -195,7 +196,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`RunFiles`](#RunFiles)
 - [`RunOutcome`](#RunOutcome)
 - [`RunProgress`](#RunProgress)
-- [`RunResult`](#RunResult)
 - [`SavedStill`](#SavedStill)
 - [`ScanEnded`](#ScanEnded)
 - [`ScanStarted`](#ScanStarted)
@@ -283,6 +283,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`NoticeLevel`](#NoticeLevel)
 - [`OutcomeKind`](#OutcomeKind)
 - [`OutputFormat`](#OutputFormat)
+- [`PanelRunEnd`](#PanelRunEnd)
 - [`Part`](#Part)
 - [`PartReason`](#PartReason)
 - [`PlateAxis`](#PlateAxis)
@@ -291,7 +292,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`RecordingEndReason`](#RecordingEndReason)
 - [`RefusalCause`](#RefusalCause)
 - [`RemedyName`](#RemedyName)
-- [`RunEnd`](#RunEnd)
 - [`RunEndReason`](#RunEndReason)
 - [`RunStatus`](#RunStatus)
 - [`SessionLifecycle`](#SessionLifecycle)
@@ -12072,7 +12072,7 @@ A checkbox: a run is handed True or False.
 **Fields**
 
 - <a id="Check.default"></a>`default`: `bool = False` -- Whether it is checked when the panel is drawn.
-- <a id="Check.key"></a>`key`: `str` -- The value's name in a run's `RunInputs.values`; unique in the panel.
+- <a id="Check.key"></a>`key`: `str` -- The value's name in a run's `PanelRunInputs.values`; unique in the panel.
 - <a id="Check.label"></a>`label`: `str` -- The words beside the box.
 
 <a id="Choice"></a>
@@ -12086,7 +12086,7 @@ A choice from a list: a run is handed the option chosen, as its text.
 **Fields**
 
 - <a id="Choice.default"></a>`default`: `str` -- The option chosen when the panel is drawn; one of `options`.
-- <a id="Choice.key"></a>`key`: `str` -- The value's name in a run's `RunInputs.values`; unique in the panel.
+- <a id="Choice.key"></a>`key`: `str` -- The value's name in a run's `PanelRunInputs.values`; unique in the panel.
 - <a id="Choice.label"></a>`label`: `str` -- The words beside the control.
 - <a id="Choice.options"></a>`options`: `tuple[str, ...]` -- The options, in the order they are shown.
 
@@ -13306,7 +13306,7 @@ A box a person types a number in: a run is handed the number, or None for an emp
 
 - <a id="NumberField.hint"></a>`hint`: `str = ''` -- The words shown in the empty box; '' for none.
 - <a id="NumberField.integer"></a>`integer`: `bool = False` -- True for a box that takes a whole number (an `int`); False for a decimal (a `float`).
-- <a id="NumberField.key"></a>`key`: `str` -- The value's name in a run's `RunInputs.values`; unique in the panel.
+- <a id="NumberField.key"></a>`key`: `str` -- The value's name in a run's `PanelRunInputs.values`; unique in the panel.
 - <a id="NumberField.label"></a>`label`: `str` -- The words beside the box, which a refusal of its text names.
 
 <a id="Objective"></a>
@@ -13614,7 +13614,7 @@ drawn.
 A record ([`to_dict()`](#to_dict)).  
 Held in: [`PanelRunState.question`](#PanelRunState.question).
 
-A yes/no question a live run is waiting on (`RunInputs.ask`).
+A yes/no question a live run is waiting on (`PanelRunInputs.ask`).
 
 **Fields**
 
@@ -13678,7 +13678,7 @@ rest are told.
 ### `PanelRegistry.answer`
 
 ```python
-def answer(self, plugin: str, question_id: int, yes: bool) -> None
+def answer(self, plugin_name: str, question_id: int, yes: bool) -> None
 ```
 
 Marks: in-process.  
@@ -13691,7 +13691,7 @@ by a stop) is ignored, so a late click never answers the next one.
 
 **Args**
 
-- `plugin`: The plugin whose run asked.
+- `plugin_name`: The plugin whose run asked.
 - `question_id`: The question's `PanelQuestion.question_id`.
 - `yes`: True for yes.
 
@@ -13699,7 +13699,7 @@ by a stop) is ignored, so a late click never answers the next one.
 ### `PanelRegistry.panel_state`
 
 ```python
-def panel_state(self, plugin: str) -> PanelRunState
+def panel_state(self, plugin_name: str) -> PanelRunState
 ```
 
 Marks: in-process; reads (changes nothing).
@@ -13708,7 +13708,7 @@ The plugin's panel's runs, read now: its live run, and how its last run ended.
 
 **Args**
 
-- `plugin`: The plugin whose panel it is.
+- `plugin_name`: The plugin whose panel it is.
 
 **Raises**
 
@@ -13778,10 +13778,10 @@ Stop telling `listener`; a listener never added is a no-op.
 ```python
 def start_run(
     self,
-    plugin: str,
+    plugin_name: str,
     run_name: str,
     values: Mapping[str, PanelValue],
-) -> Operation[RunResult]
+) -> Operation[PanelRunResult]
 ```
 
 Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
@@ -13790,7 +13790,7 @@ Start one of a panel's runs with its tab's values, on LumaViewPro's plugin-run w
 
 The values are checked here, before anything is started; the run is
 then live until its `Operation` settles, and its run function is
-called on the worker. The operation is done with the `RunResult`
+called on the worker. The operation is done with the `PanelRunResult`
 the run answered, or raises how it ended: an LVP outcome the run
 raised, as itself; `PanelRunStoppedError` once its stop was asked
 and it returned or raised a quiet outcome; `PluginFailedError`
@@ -13800,13 +13800,13 @@ in the plugin's health under `panels`. Its `stop()` is
 
 **Args**
 
-- `plugin`: The plugin whose panel it is.
+- `plugin_name`: The plugin whose panel it is.
 - `run_name`: The run button's `name`.
 - `values`: Its tab's values by key, as a window holds them: a choice's option, a number box's text (or a number), a text box's text, a checkbox's bool. A key left out is its control's default.
 
 **Returns**
 
-Operation[RunResult]: The run's.
+Operation[PanelRunResult]: The run's.
 
 **Raises**
 
@@ -13814,7 +13814,7 @@ Operation[RunResult]: The run's.
 - `PluginRunRefusedError`: `'plugin_run_live'`, a plugin run is live; `'plugin_unloaded'`, the plugin has been unloaded; `'runs_not_hosted'`, this registry runs no runs.
 - `SessionClosingError`: `'session_closing'`, LumaViewPro's close has begun, naming the run.
 - `PanelRunStoppedError`: `'panel_run_stopped'`, the run was stopped; the operation raises it, never the call.
-- `PluginFailedError`: `'plugin_failed'`, the run raised other than an LVP outcome, or answered other than a `RunResult`; the operation raises it, never the call.
+- `PluginFailedError`: `'plugin_failed'`, the run raised other than an LVP outcome, or answered other than a `PanelRunResult`; the operation raises it, never the call.
 
 **Outcomes**
 
@@ -13828,7 +13828,7 @@ Operation[RunResult]: The run's.
 ### `PanelRegistry.stop_run`
 
 ```python
-def stop_run(self, plugin: str) -> None
+def stop_run(self, plugin_name: str) -> None
 ```
 
 Marks: in-process.  
@@ -13840,7 +13840,121 @@ Does nothing when none of the plugin's runs is live.
 
 **Args**
 
-- `plugin`: The plugin whose run to stop.
+- `plugin_name`: The plugin whose run to stop.
+
+<a id="PanelRunInputs"></a>
+## `lumascope.PanelRunInputs`
+
+Held in: [`RunButton.run`](#RunButton.run).
+
+What a panel's run is handed: its tab's values, its progress, its question and its stop.
+
+| Member | Summary |
+|---|---|
+| [`ask`](#PanelRunInputs.ask) | Ask the person a yes/no question, and wait for the answer: True for yes. |
+| [`is_stopping`](#PanelRunInputs.is_stopping) | Whether the run's stop has been asked: a run reads it between its steps and ends. |
+| [`on_stop`](#PanelRunInputs.on_stop) | Have `callback(closing)` called when the run's stop is asked: for a run with a stop of its own. |
+| [`progress`](#PanelRunInputs.progress) | Say how far the run has got: a `ProgressCallback`, to hand on as one. |
+
+**Fields**
+
+- <a id="PanelRunInputs.values"></a>`values`: `dict[str, PanelValue]` -- Each control of the run button's own tab by its key, those under a `Folded` included, with its checked value: a choice's option, a number box's `int`, `float` or None for an empty box, a text box's text and a checkbox's bool.
+
+<a id="PanelRunInputs.ask"></a>
+### `PanelRunInputs.ask`
+
+```python
+def ask(self, message: str) -> bool
+```
+
+Marks: in-process.
+
+Ask the person a yes/no question, and wait for the answer: True for yes.
+
+The question is in the panel's `PanelRunState` until it is
+answered (`PanelRegistry.answer`) or the run is stopped. It waits
+with no time limit, as a person may be away from the window; a run
+a script starts with nobody to answer waits until it is stopped.
+
+**Args**
+
+- `message`: The question, in words a person reads.
+
+**Raises**
+
+- `PanelRunStoppedError`: `'panel_run_stopped'`, the run's stop was asked while it waited, or before it asked; the question is taken down.
+
+**Outcomes**
+
+- [`PanelRunStoppedError`](#PanelRunStoppedError): [`panel_run_stopped`](#reason-panel_run_stopped)
+
+<a id="PanelRunInputs.is_stopping"></a>
+### `PanelRunInputs.is_stopping`
+
+```python
+is_stopping: bool  # property
+```
+
+Marks: in-process; reads (changes nothing).  
+Raises nothing.
+
+Whether the run's stop has been asked: a run reads it between its steps and ends.
+
+<a id="PanelRunInputs.on_stop"></a>
+### `PanelRunInputs.on_stop`
+
+```python
+def on_stop(self, callback: Callable[[bool], None]) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Have `callback(closing)` called when the run's stop is asked: for a run with a stop of its own.
+
+`closing` is False for a Stop -- the panel's, or a press of STOP
+(`MotionAPI.stop_motion`) from any client -- and True for
+LumaViewPro's close; a Stop followed by the close calls it twice, so a run stopped and then
+caught by the close still ends as a close. Handed after the stop was
+asked, it is called at once. It runs on the thread that asks the
+stop, which may be the window's, so it only asks its own stop and
+never waits. A callback that raises is reported as the plugin's
+failure, and the stop goes on.
+
+**Args**
+
+- `callback`: Called `callback(closing)`.
+
+<a id="PanelRunInputs.progress"></a>
+### `PanelRunInputs.progress`
+
+```python
+def progress(self, progress_pct: float, status: str | None = None) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Say how far the run has got: a `ProgressCallback`, to hand on as one.
+
+**Args**
+
+- `progress_pct`: How far, 0 to 100.
+- `status`: What it is doing, in words a person reads; None keeps the last words.
+
+<a id="PanelRunResult"></a>
+## `lumascope.PanelRunResult`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`PanelRegistry.start_run`](#PanelRegistry.start_run).  
+Held in: [`PanelRunState.last_result`](#PanelRunState.last_result), [`RunButton.run`](#RunButton.run).
+
+What a panel's run answers: a line for the person, and the files it wrote.
+
+**Fields**
+
+- <a id="PanelRunResult.message"></a>`message`: `str` -- What the run did, in words a person reads.
+- <a id="PanelRunResult.outputs"></a>`outputs`: `tuple[FilePath, ...] = ()` -- The absolute paths of the files or folders it wrote.
 
 <a id="PanelRunState"></a>
 ## `lumascope.PanelRunState`
@@ -13855,13 +13969,13 @@ A plugin panel's runs, read at once: its live run, and how its last run ended.
 **Fields**
 
 - <a id="PanelRunState.is_stopping"></a>`is_stopping`: `bool = False` -- Whether the live run's stop has been asked, by any client, and it has not ended yet; False with no live run.
-- <a id="PanelRunState.last_end"></a>`last_end`: `RunEnd | None = None` -- How the panel's last run ended; None before any has.
-- <a id="PanelRunState.last_result"></a>`last_result`: `RunResult | None = None` -- What the last run answered, when it answered one (a run that returned after its stop included); None otherwise.
-- <a id="PanelRunState.plugin"></a>`plugin`: `str` -- The plugin whose panel this is the state of.
+- <a id="PanelRunState.last_end"></a>`last_end`: `PanelRunEnd | None = None` -- How the panel's last run ended; None before any has.
+- <a id="PanelRunState.last_result"></a>`last_result`: `PanelRunResult | None = None` -- What the last run answered, when it answered one (a run that returned after its stop included); None otherwise.
+- <a id="PanelRunState.plugin_name"></a>`plugin_name`: `str` -- The plugin whose panel this is the state of.
 - <a id="PanelRunState.progress_pct"></a>`progress_pct`: `float | None = None` -- How far the live run has got, as it last said; None before it has said, or with no live run.
 - <a id="PanelRunState.question"></a>`question`: `PanelQuestion | None = None` -- The question the live run is waiting on; None for none.
-- <a id="PanelRunState.run"></a>`run`: `str | None = None` -- The live run's name; None while none of this panel's runs is live.
 - <a id="PanelRunState.run_label"></a>`run_label`: `str | None = None` -- The live run's label; None with no live run.
+- <a id="PanelRunState.run_name"></a>`run_name`: `str | None = None` -- The live run's name; None while none of this panel's runs is live.
 - <a id="PanelRunState.status"></a>`status`: `str = ''` -- The live run's last words of progress; '' for none.
 
 <a id="PartStatus"></a>
@@ -14547,18 +14661,18 @@ Held in: [`Folded.controls`](#Folded.controls), [`Tab.controls`](#Tab.controls).
 
 A button that starts a run: `run(inputs)`, a plain blocking function LumaViewPro runs on a worker.
 
-The run is handed a `RunInputs` and answers a `RunResult`. What it
+The run is handed a `PanelRunInputs` and answers a `PanelRunResult`. What it
 raises ends it: an LVP outcome as itself, a stopped run (its stop asked,
 and it returned or raised a quiet outcome) as `PanelRunStoppedError`,
 anything else as the plugin's failure, `PluginFailedError`. It closes
 over the `ScopeSession` its plugin's `register` was handed, as every
-plugin callable does; `RunInputs` carries no session.
+plugin callable does; `PanelRunInputs` carries no session.
 
 **Fields**
 
 - <a id="RunButton.label"></a>`label`: `str` -- The button's words, which name the run to the person.
 - <a id="RunButton.name"></a>`name`: `str` -- The run's name, as `PanelRegistry.start_run` takes it; unique in the panel, among its keys.
-- <a id="RunButton.run"></a>`run`: `Callable[[RunInputs], RunResult]` -- Called `run(inputs)` with a `RunInputs`; answers a `RunResult`.
+- <a id="RunButton.run"></a>`run`: `Callable[[PanelRunInputs], PanelRunResult]` -- Called `run(inputs)` with a `PanelRunInputs`; answers a `PanelRunResult`.
 
 <a id="RunEnded"></a>
 ## `lumascope.RunEnded`
@@ -14630,106 +14744,6 @@ Counted by the writer of the run's images, read once its last write ended.
 - <a id="RunFiles.status"></a>`status`: `FilesOutcome` -- `WRITTEN` when every image the run captured is on disk, `INCOMPLETE` when some are not.
 - <a id="RunFiles.written"></a>`written`: `int` -- How many of the run's images landed on disk.
 
-<a id="RunInputs"></a>
-## `lumascope.RunInputs`
-
-Held in: [`RunButton.run`](#RunButton.run).
-
-What a panel's run is handed: its tab's values, its progress, its question and its stop.
-
-| Member | Summary |
-|---|---|
-| [`ask`](#RunInputs.ask) | Ask the person a yes/no question, and wait for the answer: True for yes. |
-| [`on_stop`](#RunInputs.on_stop) | Have `callback(closing)` called when the run's stop is asked: for a run with a stop of its own. |
-| [`progress`](#RunInputs.progress) | Say how far the run has got: a `ProgressCallback`, to hand on as one. |
-| [`stopped`](#RunInputs.stopped) | Whether the run's stop has been asked: a run reads it between its steps and ends. |
-
-**Fields**
-
-- <a id="RunInputs.values"></a>`values`: `dict[str, PanelValue]` -- Each control of the run button's own tab by its key, those under a `Folded` included, with its checked value: a choice's option, a number box's `int`, `float` or None for an empty box, a text box's text and a checkbox's bool.
-
-<a id="RunInputs.ask"></a>
-### `RunInputs.ask`
-
-```python
-def ask(self, message: str) -> bool
-```
-
-Marks: in-process.
-
-Ask the person a yes/no question, and wait for the answer: True for yes.
-
-The question is in the panel's `PanelRunState` until it is
-answered (`PanelRegistry.answer`) or the run is stopped. It waits
-with no time limit, as a person may be away from the window; a run
-a script starts with nobody to answer waits until it is stopped.
-
-**Args**
-
-- `message`: The question, in words a person reads.
-
-**Raises**
-
-- `PanelRunStoppedError`: `'panel_run_stopped'`, the run's stop was asked while it waited, or before it asked; the question is taken down.
-
-**Outcomes**
-
-- [`PanelRunStoppedError`](#PanelRunStoppedError): [`panel_run_stopped`](#reason-panel_run_stopped)
-
-<a id="RunInputs.on_stop"></a>
-### `RunInputs.on_stop`
-
-```python
-def on_stop(self, callback: Callable[[bool], None]) -> None
-```
-
-Marks: in-process.  
-Raises nothing.
-
-Have `callback(closing)` called when the run's stop is asked: for a run with a stop of its own.
-
-`closing` is False for a Stop -- the panel's, or a press of STOP
-(`MotionAPI.stop_motion`) from any client -- and True for
-LumaViewPro's close; a Stop followed by the close calls it twice, so a run stopped and then
-caught by the close still ends as a close. Handed after the stop was
-asked, it is called at once. It runs on the thread that asks the
-stop, which may be the window's, so it only asks its own stop and
-never waits. A callback that raises is reported as the plugin's
-failure, and the stop goes on.
-
-**Args**
-
-- `callback`: Called `callback(closing)`.
-
-<a id="RunInputs.progress"></a>
-### `RunInputs.progress`
-
-```python
-def progress(self, progress_pct: float, status: str | None = None) -> None
-```
-
-Marks: in-process.  
-Raises nothing.
-
-Say how far the run has got: a `ProgressCallback`, to hand on as one.
-
-**Args**
-
-- `progress_pct`: How far, 0 to 100.
-- `status`: What it is doing, in words a person reads; None keeps the last words.
-
-<a id="RunInputs.stopped"></a>
-### `RunInputs.stopped`
-
-```python
-stopped: bool  # property
-```
-
-Marks: in-process; reads (changes nothing).  
-Raises nothing.
-
-Whether the run's stop has been asked: a run reads it between its steps and ends.
-
 <a id="RunOutcome"></a>
 ## `lumascope.RunOutcome`
 
@@ -14788,20 +14802,6 @@ Where one run has got, every field read at the same moment of that one run.
 - <a id="RunProgress.run_dir"></a>`run_dir`: `Path | None` -- The run's folder; None for a run that saves nothing or never started.
 - <a id="RunProgress.scans_remaining"></a>`scans_remaining`: `int | None` -- The scans still to run; None once it is not live.
 - <a id="RunProgress.step_index"></a>`step_index`: `int | None` -- The step executing now, its row from 0; between scans (`is_scanning` False), the last scan's last step; None once the run is not live.
-
-<a id="RunResult"></a>
-## `lumascope.RunResult`
-
-A record ([`to_dict()`](#to_dict)).  
-Returned by: [`PanelRegistry.start_run`](#PanelRegistry.start_run).  
-Held in: [`PanelRunState.last_result`](#PanelRunState.last_result), [`RunButton.run`](#RunButton.run).
-
-What a panel's run answers: a line for the person, and the files it wrote.
-
-**Fields**
-
-- <a id="RunResult.files"></a>`files`: `tuple[FilePath, ...] = ()` -- The absolute paths of the files or folders it wrote.
-- <a id="RunResult.summary"></a>`summary`: `str` -- What the run did, in words a person reads.
 
 <a id="SavedStill"></a>
 ## `lumascope.SavedStill`
@@ -15570,7 +15570,7 @@ A box a person types text in: a run is handed the text, surrounding spaces strip
 **Fields**
 
 - <a id="TextField.hint"></a>`hint`: `str = ''` -- The words shown in the empty box; '' for none.
-- <a id="TextField.key"></a>`key`: `str` -- The value's name in a run's `RunInputs.values`; unique in the panel.
+- <a id="TextField.key"></a>`key`: `str` -- The value's name in a run's `PanelRunInputs.values`; unique in the panel.
 - <a id="TextField.label"></a>`label`: `str` -- The words beside the box.
 
 <a id="TilingConfig"></a>
@@ -16705,6 +16705,23 @@ per-well stack build.
 - `JPG`
 - `OME-TIFF Hyperstack` (`HYPERSTACK`)
 
+<a id="PanelRunEnd"></a>
+### `lumascope.PanelRunEnd`
+
+Held in: [`PanelRunState.last_end`](#PanelRunState.last_end).
+
+How a plugin panel's last run ended.
+
+**Attributes**
+
+- `DONE`: It answered its `PanelRunResult`.
+- `STOPPED`: Its stop was asked, and it ended through its own exit.
+- `FAILED`: It raised, or was refused at its start: its outcome was reported once, by its type.
+
+- `done`
+- `stopped`
+- `failed`
+
 <a id="Part"></a>
 ### `lumascope.Part`
 
@@ -16896,23 +16913,6 @@ The remedies an outcome can name, each one the Session applies (`ScopeSession.ap
 
 - `recover_file_writer`
 - `repair_camera_driver`
-
-<a id="RunEnd"></a>
-### `lumascope.RunEnd`
-
-Held in: [`PanelRunState.last_end`](#PanelRunState.last_end).
-
-How a plugin panel's last run ended.
-
-**Attributes**
-
-- `DONE`: It answered its `RunResult`.
-- `STOPPED`: Its stop was asked, and it ended through its own exit.
-- `FAILED`: It raised, or was refused at its start: its outcome was reported once, by its type.
-
-- `done`
-- `stopped`
-- `failed`
 
 <a id="RunEndReason"></a>
 ### `lumascope.RunEndReason`
@@ -18625,7 +18625,7 @@ A quiet outcome; bases `Quiet`, `Exception`.
 
 A plugin panel's run ended because it was stopped: by its Stop, a client's stop or LumaViewPro's close.
 
-The outcome of a stopped run's `Operation`, and what `RunInputs.ask`
+The outcome of a stopped run's `Operation`, and what `PanelRunInputs.ask`
 raises once the run's stop has been asked. Quiet: the person asked for
 the stop. A run function that has its own stop may raise this too; a
 run reads as stopped only when its stop was asked, whatever it raised.
@@ -18637,7 +18637,7 @@ run reads as stopped only when its stop was asked, whatever it raised.
 **Fields**
 
 - <a id="PanelRunStoppedError.plugin_name"></a>`plugin_name`: `str` -- The plugin whose run was stopped.
-- <a id="PanelRunStoppedError.run"></a>`run`: `str` -- The run's label.
+- <a id="PanelRunStoppedError.run_label"></a>`run_label`: `str` -- The run's label.
 
 Reason `panel_run_stopped`: cause state, REST 409.
 
@@ -18761,8 +18761,8 @@ A run of a plugin's panel was not started (`PanelRegistry.start_run`); nothing w
 
 **Fields**
 
-- <a id="PluginRunRefusedError.live_plugin"></a>`live_plugin`: `str | None` -- For `'plugin_run_live'`, the plugin whose run is live; None otherwise.
-- <a id="PluginRunRefusedError.live_run"></a>`live_run`: `str | None` -- For `'plugin_run_live'`, the live run's label; None otherwise.
+- <a id="PluginRunRefusedError.live_plugin_name"></a>`live_plugin_name`: `str | None` -- For `'plugin_run_live'`, the plugin whose run is live; None otherwise.
+- <a id="PluginRunRefusedError.live_run_label"></a>`live_run_label`: `str | None` -- For `'plugin_run_live'`, the live run's label; None otherwise.
 - <a id="PluginRunRefusedError.plugin_name"></a>`plugin_name`: `str` -- The plugin whose run was asked for.
 
 | Reason | Cause | REST status |

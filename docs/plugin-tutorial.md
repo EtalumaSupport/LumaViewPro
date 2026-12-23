@@ -351,7 +351,7 @@ offer is refused then (`PluginRegistrationError`), never when it is drawn.
 
 A `RunButton` names a run: a plain blocking function, `run(inputs)`, that
 LumaViewPro runs on a worker of its own, so the plugin builds no thread. It
-is handed a `RunInputs`:
+is handed a `PanelRunInputs`:
 
 - `values`: its own tab's values, already checked. A number box's text is
   read as a number (None for an empty box), and one holding no number is
@@ -359,23 +359,23 @@ is handed a `RunInputs`:
 - `progress(progress_pct, status)`: how far it has got, for the panel's bar;
 - `ask(message)`: a yes or no question to the person, which waits, without
   a time limit, until it is answered or the run is stopped;
-- `stopped`, and `on_stop(callback)` for a run that has a stop of its own:
+- `is_stopping`, and `on_stop(callback)` for a run that has a stop of its own:
   `callback(closing)` is called at Stop, the panel's or the red STOP's from
   any client, and again with `closing` true if LumaViewPro's close comes
   after. A run that stops its own moves, under the claim it holds, calls
   `session.scope.motion.halt()`: `stop_motion()` is a person's STOP, and
   stops the run.
 
-It answers a `RunResult`: a summary line for the person and the files it
-wrote. A run closes over the session its plugin's `register` was handed, as
-every plugin callable does; `RunInputs` carries no session. One plugin run is
+It answers a `PanelRunResult`: a `message` for the person and its `outputs`, the
+absolute paths of the files it wrote. A run closes over the session its plugin's `register` was handed, as
+every plugin callable does; `PanelRunInputs` carries no session. One plugin run is
 live at a time, and LumaViewPro's close stops it and waits for it. A `Facts`
 read runs on the window's thread: it reads held state and never waits.
 
 Any client in LumaViewPro's process drives a panel's runs as the window
-does, through `ctx.plugins.panels`: `start_run(plugin, run_name, values)`
-returns the run's `Operation`, `stop_run(plugin)` stops it, `answer` answers
-its question by id, and `panel_state(plugin)`, with its listener, reads it.
+does, through `ctx.plugins.panels`: `start_run(plugin_name, run_name, values)`
+returns the run's `Operation`, `stop_run(plugin_name)` stops it, `answer` answers
+its question by id, and `panel_state(plugin_name)`, with its listener, reads it.
 REST does not carry them.
 
 ### `hello_panel/__init__.py`
@@ -388,7 +388,15 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from lumascope import NumberField, Panel, PluginSpec, RunButton, RunInputs, RunResult, Tab
+from lumascope import (
+    NumberField,
+    Panel,
+    PanelRunInputs,
+    PanelRunResult,
+    PluginSpec,
+    RunButton,
+    Tab,
+)
 
 __version__ = '0.1.0'
 
@@ -401,18 +409,18 @@ spec = PluginSpec(
 )
 
 
-def _count_down(inputs: RunInputs) -> RunResult:
+def _count_down(inputs: PanelRunInputs) -> PanelRunResult:
     """The run: asks, then counts down, saying how far it has got."""
     start = inputs.values['start'] or 3
     if not inputs.ask(f'Count down from {start}?'):
-        return RunResult('Not counted.')
+        return PanelRunResult('Not counted.')
     for left in range(start, 0, -1):
-        if inputs.stopped:
+        if inputs.is_stopping:
             # The run ends stopped, whatever it answers.
             break
         inputs.progress(100 * (start - left) / start, f'{left} left')
         time.sleep(0.1)
-    return RunResult(f'Counted down from {start}.')
+    return PanelRunResult(f'Counted down from {start}.')
 
 
 PANEL = Panel(
@@ -428,8 +436,8 @@ PANEL = Panel(
     ),
 )
 
-#: The plugin API level that brought panels.
-PLUGIN_API_LEVEL_NEEDED = 365
+#: The plugin API level that brought the panel names this plugin uses.
+PLUGIN_API_LEVEL_NEEDED = 377
 
 
 def register(ctx: Any) -> None:
@@ -468,7 +476,7 @@ import threading
 import pytest
 
 import lumascope
-from lumascope import ArgumentRefusedError, PanelRunStoppedError, RunEnd, ScopeSession
+from lumascope import ArgumentRefusedError, PanelRunEnd, PanelRunStoppedError, ScopeSession
 
 
 @pytest.fixture
@@ -493,7 +501,7 @@ def asked(session):
     heard = threading.Event()
 
     def listener(state):
-        if state.plugin == "hello_panel" and state.question is not None:
+        if state.plugin_name == "hello_panel" and state.question is not None:
             questions.append(state.question.question_id)
             heard.set()
 
@@ -508,8 +516,8 @@ def test_the_count_runs_once_the_question_is_answered_yes(session, asked):
     run = panels.start_run("hello_panel", "count", {"start": "2"})
     assert heard.wait(30)
     panels.answer("hello_panel", questions[0], True)
-    assert run.result(30).summary == "Counted down from 2."
-    assert panels.panel_state("hello_panel").last_end is RunEnd.DONE
+    assert run.result(30).message == "Counted down from 2."
+    assert panels.panel_state("hello_panel").last_end is PanelRunEnd.DONE
 
 
 def test_a_stop_ends_the_run_stopped(session, asked):

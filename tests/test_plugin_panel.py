@@ -38,9 +38,9 @@ from _lumascope.modules.plugins.panel import (
     Folded,
     NumberField,
     Panel,
+    PanelRunEnd,
+    PanelRunResult,
     RunButton,
-    RunEnd,
-    RunResult,
     Tab,
     TextField,
 )
@@ -86,7 +86,7 @@ class _Held:
         self.started = threading.Event()
         self.release = threading.Event()
         self.inputs = []
-        self.then = then or (lambda inputs: RunResult(summary='done'))
+        self.then = then or (lambda inputs: PanelRunResult(message='done'))
 
     def __call__(self, inputs):
         self.inputs.append(inputs)
@@ -106,7 +106,7 @@ def _one_run_panel(run, *controls) -> Panel:
 
 def test_a_malformed_description_is_refused_at_register_saying_why():
     registry = PluginRegistry(None)
-    run = RunButton('go', 'Go', lambda inputs: RunResult('x'))
+    run = RunButton('go', 'Go', lambda inputs: PanelRunResult('x'))
     cases = {
         'panel_empty': Panel('P', ()),
         'not_a_tab': Panel('P', ('A',)),
@@ -135,7 +135,7 @@ def test_a_malformed_description_is_refused_at_register_saying_why():
 
 def test_a_second_panel_for_one_plugin_is_refused_name_taken():
     registry = PluginRegistry(None)
-    panel = _one_run_panel(lambda inputs: RunResult('x'))
+    panel = _one_run_panel(lambda inputs: PanelRunResult('x'))
     registry.panels.register(_spec('one'), panel)
 
     with pytest.raises(PluginRegistrationError) as refused:
@@ -146,7 +146,7 @@ def test_a_second_panel_for_one_plugin_is_refused_name_taken():
 
 def test_a_registry_built_without_a_session_checks_panels_and_refuses_a_start():
     registry = PluginRegistry(None)
-    registry.panels.register(_spec('alone'), _one_run_panel(lambda inputs: RunResult('x')))
+    registry.panels.register(_spec('alone'), _one_run_panel(lambda inputs: PanelRunResult('x')))
 
     with pytest.raises(PluginRunRefusedError) as refused:
         registry.panels.start_run('alone', 'go', {})
@@ -203,7 +203,7 @@ def test_a_value_its_control_cannot_take_is_refused_naming_its_box_and_the_run_i
             wrong.append((values, 'not reported under its label'))
     assert not wrong
     assert run.inputs == []
-    assert panels.panel_state('values').run is None
+    assert panels.panel_state('values').run_name is None
 
 
 def test_a_run_is_handed_its_own_tabs_values_those_under_a_folded_included_and_no_other_tabs(
@@ -253,7 +253,7 @@ def test_a_second_start_while_a_run_is_live_is_refused_in_its_own_panel_and_in_a
     def ask(inputs):
         asking.set()
         inputs.ask('Ready?')
-        return RunResult('asked')
+        return PanelRunResult('asked')
 
     panels = _load(sim_session, ('first', _one_run_panel(ask)), ('second', _one_run_panel(_Held())))
     live = panels.start_run('first', 'go', {})
@@ -263,7 +263,9 @@ def test_a_second_start_while_a_run_is_live_is_refused_in_its_own_panel_and_in_a
     for plugin in ('first', 'second'):
         with pytest.raises(PluginRunRefusedError) as raised:
             panels.start_run(plugin, 'go', {})
-        refused.append((raised.value.reason, raised.value.live_plugin, raised.value.live_run))
+        refused.append(
+            (raised.value.reason, raised.value.live_plugin_name, raised.value.live_run_label)
+        )
 
     assert refused == [('plugin_run_live', 'first', 'Go')] * 2
     panels.stop_run('first')
@@ -288,7 +290,7 @@ def test_a_run_is_live_work_from_its_start_and_gone_once_its_result_returns(sim_
         line.startswith('the PLUGIN_RUN lane (busy: Go') for line in lane if 'busy' in line
     ] == [True]
     assert sim_session.live_work.work == ()
-    assert panels.panel_state('busy').last_end == RunEnd.FAILED
+    assert panels.panel_state('busy').last_end == PanelRunEnd.FAILED
 
 
 def test_a_runs_task_declares_no_slow_task_budget(sim_session):
@@ -320,7 +322,7 @@ def test_a_start_after_the_close_began_is_refused_naming_the_run_and_leaves_noth
         sim_session.plugins.panels.start_run('late', 'go', {})
 
     assert (refused.value.reason, refused.value.work) == ('session_closing', 'late: Go')
-    assert sim_session.plugins.panels.panel_state('late').run is None
+    assert sim_session.plugins.panels.panel_state('late').run_name is None
     assert run.inputs == []
 
 
@@ -333,7 +335,7 @@ def test_a_start_for_an_unloaded_plugin_is_refused_and_leaves_nothing_live(sim_s
         panels.start_run('gone', 'go', {})
 
     assert refused.value.reason == 'plugin_unloaded'
-    assert panels.panel_state('gone').run is None
+    assert panels.panel_state('gone').run_name is None
     assert run.inputs == []
 
 
@@ -360,7 +362,7 @@ def test_a_runs_lvp_outcome_is_reported_once_as_itself_under_the_requests_label(
     assert [(p.reason, p.shown) for p in centre_posts if p.category == 'UI:TYPED'] == [
         ('not_a_number', True)
     ]
-    assert panels.panel_state('typed').last_end == RunEnd.FAILED
+    assert panels.panel_state('typed').last_end == PanelRunEnd.FAILED
 
 
 def test_an_untyped_raise_is_the_plugins_failure_reported_once_and_kept_under_panels(
@@ -430,7 +432,7 @@ def test_a_run_ended_by_its_own_quiet_stop_after_stop_reads_stopped_and_shows_no
     run.release.set()
 
     assert isinstance(started.exception(timeout=_WAIT_S), PanelRunStoppedError)
-    assert panels.panel_state('quiet').last_end == RunEnd.STOPPED
+    assert panels.panel_state('quiet').last_end == PanelRunEnd.STOPPED
     assert stopped_line.wait(_WAIT_S), 'the stop was never logged'
     assert [r.levelno for r in stopped_line.records] == [logging.INFO]
     assert [p for p in centre_posts if p.category == 'UI:QUIET'] == []
@@ -454,18 +456,18 @@ def test_a_quiet_outcome_raised_with_no_stop_asked_never_reads_stopped(sim_sessi
     raised = panels.start_run('declines', 'go', {}).exception(timeout=_WAIT_S)
 
     assert isinstance(raised, DeclinedError)
-    assert panels.panel_state('declines').last_end == RunEnd.FAILED
+    assert panels.panel_state('declines').last_end == PanelRunEnd.FAILED
 
 
 def test_a_done_run_keeps_its_result_in_its_panels_state(sim_session):
     panels = _load(
-        sim_session, ('done', _one_run_panel(lambda inputs: RunResult('3 runs', ('/tmp/a',))))
+        sim_session, ('done', _one_run_panel(lambda inputs: PanelRunResult('3 runs', ('/tmp/a',))))
     )
 
     answered = panels.start_run('done', 'go', {}).result(timeout=_WAIT_S)
 
     state = panels.panel_state('done')
-    assert (state.last_end, state.last_result, state.run) == (RunEnd.DONE, answered, None)
+    assert (state.last_end, state.last_result, state.run_name) == (PanelRunEnd.DONE, answered, None)
 
 
 def test_a_runs_end_writes_nothing_to_the_scope_and_the_persons_light_stays_lit(sim_session):
@@ -476,7 +478,7 @@ def test_a_runs_end_writes_nothing_to_the_scope_and_the_persons_light_stays_lit(
     lit_before = sim_session.scope.illumination.led_states
     panels = _load(
         sim_session,
-        ('lit_done', _one_run_panel(lambda inputs: RunResult('ok'))),
+        ('lit_done', _one_run_panel(lambda inputs: PanelRunResult('ok'))),
         ('lit_failed', _one_run_panel(fails)),
     )
     panels.start_run('lit_done', 'go', {}).exception(timeout=_WAIT_S)
@@ -517,7 +519,7 @@ def test_a_question_is_answered_by_its_id_and_a_stale_answer_is_ignored(sim_sess
     def asks_twice(inputs):
         answers.append(inputs.ask('First?'))
         answers.append(inputs.ask('Second?'))
-        return RunResult('asked')
+        return PanelRunResult('asked')
 
     panels = _load(sim_session, ('asks', _one_run_panel(asks_twice)))
     _told, wait_for, heard = _states(panels)
@@ -537,7 +539,8 @@ def test_a_question_is_answered_by_its_id_and_a_stale_answer_is_ignored(sim_sess
 
 def test_a_stop_takes_an_open_question_down_and_the_run_ends_stopped(sim_session):
     panels = _load(
-        sim_session, ('stopq', _one_run_panel(lambda inputs: RunResult(str(inputs.ask('Go?')))))
+        sim_session,
+        ('stopq', _one_run_panel(lambda inputs: PanelRunResult(str(inputs.ask('Go?'))))),
     )
     _told, wait_for, heard = _states(panels)
 
@@ -559,7 +562,7 @@ def test_a_question_asked_after_the_stop_raises_and_is_never_put_in_the_state(si
         except PanelRunStoppedError:
             asked.append('raised')
             raise
-        return RunResult('answered')
+        return PanelRunResult('answered')
 
     run = _Held(then=asks_late)
     panels = _load(sim_session, ('latq', _one_run_panel(run)))
@@ -637,13 +640,13 @@ def test_a_raising_on_stop_is_the_plugins_failure_under_panels_and_the_stop_goes
         inputs.on_stop(raises)
         inputs.on_stop(lambda closing: stopped.set())
         stopped.wait(_WAIT_S)
-        return RunResult('ended')
+        return PanelRunResult('ended')
 
     panels = _load(sim_session, ('badstop', _one_run_panel(run)))
     _told, wait_for, heard = _states(panels)
 
     started = panels.start_run('badstop', 'go', {})
-    wait_for(lambda s: s.run == 'go')
+    wait_for(lambda s: s.run_name == 'go')
     panels.stop_run('badstop')
 
     assert isinstance(started.exception(timeout=_WAIT_S), PanelRunStoppedError)
@@ -655,7 +658,7 @@ def test_a_raising_on_stop_is_the_plugins_failure_under_panels_and_the_stop_goes
 
 def test_a_press_of_stop_stops_the_live_run_as_its_panels_stop_does(sim_session):
     heard = []
-    run = _Held(then=lambda inputs: RunResult('ended'))
+    run = _Held(then=lambda inputs: PanelRunResult('ended'))
 
     def first(inputs):
         inputs.on_stop(heard.append)
@@ -670,12 +673,13 @@ def test_a_press_of_stop_stops_the_live_run_as_its_panels_stop_does(sim_session)
 
     assert isinstance(started.exception(timeout=_WAIT_S), PanelRunStoppedError)
     assert heard == [False]
-    assert panels.panel_state('pressed').last_end is RunEnd.STOPPED
+    assert panels.panel_state('pressed').last_end is PanelRunEnd.STOPPED
 
 
 def test_a_press_of_stop_takes_the_setup_question_down_and_the_run_ends_stopped(sim_session):
     panels = _load(
-        sim_session, ('pressq', _one_run_panel(lambda inputs: RunResult(str(inputs.ask('Go?')))))
+        sim_session,
+        ('pressq', _one_run_panel(lambda inputs: PanelRunResult(str(inputs.ask('Go?'))))),
     )
     _told, wait_for, heard = _states(panels)
 
@@ -692,19 +696,19 @@ def test_a_run_that_halts_its_own_moves_under_its_claim_is_not_stopped(sim_sessi
     def halts(inputs):
         with sim_session.diagnostic_claim():
             sim_session.scope.motion.halt()
-        return RunResult('halted')
+        return PanelRunResult('halted')
 
     panels = _load(sim_session, ('halts', _one_run_panel(halts)))
     started = panels.start_run('halts', 'go', {})
 
-    assert started.result(timeout=_WAIT_S).summary == 'halted'
-    assert panels.panel_state('halts').last_end is RunEnd.DONE
+    assert started.result(timeout=_WAIT_S).message == 'halted'
+    assert panels.panel_state('halts').last_end is PanelRunEnd.DONE
 
 
 def test_stop_is_lit_while_a_plugin_run_is_live_its_question_up_and_no_claim_held(sim_session):
     home_sim_scope(sim_session.scope)
     panels = _load(
-        sim_session, ('lit', _one_run_panel(lambda inputs: RunResult(str(inputs.ask('Go?')))))
+        sim_session, ('lit', _one_run_panel(lambda inputs: PanelRunResult(str(inputs.ask('Go?')))))
     )
     _told, wait_for, heard = _states(panels)
     assert sim_session.something_to_stop is False
@@ -721,7 +725,7 @@ def test_stop_is_lit_while_a_plugin_run_is_live_its_question_up_and_no_claim_hel
 
 
 def test_stop_run_stops_a_run_another_client_started(sim_session):
-    run = _Held(then=lambda inputs: RunResult('ended'))
+    run = _Held(then=lambda inputs: PanelRunResult('ended'))
     panels = _load(sim_session, ('other', _one_run_panel(run)))
     started = sim_session.start_request(
         lambda: panels.start_run('other', 'go', {}), label='OTHER'
@@ -732,7 +736,7 @@ def test_stop_run_stops_a_run_another_client_started(sim_session):
     run.release.set()
 
     assert isinstance(started.exception(timeout=_WAIT_S), PanelRunStoppedError)
-    assert run.inputs[0].stopped
+    assert run.inputs[0].is_stopping
 
 
 def test_unload_stops_a_live_run_for_the_close_for_a_plugin_with_no_unregister(sim_session):
@@ -742,12 +746,12 @@ def test_unload_stops_a_live_run_for_the_close_for_a_plugin_with_no_unregister(s
         told = threading.Event()
         inputs.on_stop(lambda close: (closing.append(close), told.set()))
         told.wait(_WAIT_S)
-        return RunResult('closed')
+        return PanelRunResult('closed')
 
     panels = _load(sim_session, ('nounreg', _one_run_panel(waits)), unregister=False)
     _told, wait_for, heard = _states(panels)
     started = panels.start_run('nounreg', 'go', {})
-    wait_for(lambda s: s.run == 'go')
+    wait_for(lambda s: s.run_name == 'go')
 
     sim_session.unload_plugins()
 
@@ -771,7 +775,7 @@ def test_a_run_that_fails_after_the_close_began_is_reported_and_shown_nothing(
         lambda: panels.start_run('closefail', 'go', {}), label='CLOSEFAIL'
     )
     started = request.result(timeout=_WAIT_S)
-    wait_for(lambda s: s.run == 'go')
+    wait_for(lambda s: s.run_name == 'go')
 
     sim_session.shutdown()
 
