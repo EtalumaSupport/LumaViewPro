@@ -183,6 +183,9 @@ def _measure(session):
     camera = scope.camera
     figure('camera', scope.capabilities.camera_model)
     camera.set_image_mode(ImageMode.SCIENTIFIC)
+    # The scope comes up at its saved binning, which may be 2x2 already.
+    camera.set_binning(1)
+    check('the camera holds binning 1', camera.read_binning() == 1, f'{camera.read_binning()}')
     figure('pixel format', camera.read_pixel_format())
     figure('binning sizes offered', scope.capabilities.camera_binning_sizes)
     stored = session.settings[LAYER]
@@ -254,10 +257,11 @@ def main():
         exposure_ms = camera.read_exposure_ms()
         gain_db = camera.read_gain_db()
         image_mode = camera.image_mode
+        binning = camera.read_binning()
         try:
             _measure(session)
         finally:
-            camera.set_binning(1)
+            camera.set_binning(binning)
             camera.set_image_mode(image_mode)
             camera.set_exposure_ms(exposure_ms)
             camera.set_gain_db(gain_db)
