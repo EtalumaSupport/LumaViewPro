@@ -4,19 +4,23 @@
 are designed from real overlapping tiles, and none existed. This captures
 one tiled scan per overlap at the field the scope is on, through the member
 a protocol run reaches (``runner.start_single_scan`` on the session's own
-sequenced capture config), one layer acquiring, autofocus as stored, and
-keeps each run folder whole. Each set is then stitched in every
-``StitchMode`` and what the build answered is recorded: the stitch's
-correctness is the instrument's to judge, not this probe's, so a stitch
-outcome is a figure and never a check.
+sequenced capture config) and keeps each run folder whole. The layers named
+acquire, all of them at each stop, and no other does. Autofocus is as stored,
+or off with ``--no-autofocus``: a refocus between tiles changes the
+magnification, and a tilted slide then looks level. Each set is then
+stitched in every ``StitchMode`` and what the build answered is recorded: the
+stitch's correctness is the instrument's to judge, not this probe's, so a
+stitch outcome is a figure and never a check.
 
-The overlap is written through ``set_setting`` and the other layers set
-to acquire nothing through ``set_channel_settings``, both in memory only;
-both are put back before the session closes and the installation's
+The overlap is written through ``set_setting``, and what each layer
+acquires and its autofocus through ``set_channel_settings``, in memory only;
+all are put back before the session closes and the installation's
 ``current.json`` is checked unchanged by the harness.
 
     python tests/capability/postproc_probe_11_overlap_tiles.py
     python tests/capability/postproc_probe_11_overlap_tiles.py --hardware --specimen usaf --z 7116
+    python tests/capability/postproc_probe_11_overlap_tiles.py --hardware --specimen slide_a \
+        --at-bookmark --layers BF Ex488 --overlaps 10 50 --no-autofocus
 """
 
 import argparse
@@ -35,11 +39,18 @@ def _arguments():
     parser.add_argument(
         '--specimen', default='sim', help='names the sets: usaf, glass, plate, ronchi'
     )
-    parser.add_argument('--layer', default='BF')
+    parser.add_argument(
+        '--layers', nargs='+', default=['BF'], help='every layer taken at each stop, in one run'
+    )
+    parser.add_argument(
+        '--no-autofocus',
+        action='store_true',
+        help='the layers are taken at the one Z, whatever their stored autofocus',
+    )
     parser.add_argument('--tiling', default='3x3')
     parser.add_argument('--overlaps', type=float, nargs='+', default=[10.0, 20.0])
     parser.add_argument(
-        '--z', type=float, default=None, help='the focus Z the sets are taken at, um'
+        '--z', type=float, default=None, help='the Z every layer of the sets is taken at, um'
     )
     parser.add_argument(
         '--at-bookmark',
@@ -64,6 +75,7 @@ def _tiles(folder):
 
 def _one_set(session, runner, live, args, overlap, here):
     from _lumascope.modules.exceptions import CaptureError
+    from _lumascope.modules.image_utils import read_file_record
 
     name = f'{args.specimen}_{args.tiling}_{overlap:g}pct'
     session.set_setting('tiling_overlap_pct', overlap)
@@ -90,10 +102,13 @@ def _one_set(session, runner, live, args, overlap, here):
     columns, rows = (int(n) for n in args.tiling.split('x'))
     tiles = _tiles(folder)
     check(
-        f'{name}: one frame per tile',
-        len(tiles) == columns * rows,
-        f'{len(tiles)} frames for a {args.tiling} grid',
+        f'{name}: one frame per tile and layer',
+        len(tiles) == columns * rows * len(args.layers),
+        f'{len(tiles)} frames for a {args.tiling} grid of {", ".join(args.layers)}',
     )
+    if args.no_autofocus:
+        z_um = {read_file_record(tile)['z_um'] for tile in tiles}
+        figure(f'{name}.z_um', sorted(z_um))
     for mode in session.post_processing.stitch_modes():
         try:
             result = session.post_processing.stitch(folder, mode=mode)
@@ -114,11 +129,12 @@ def main():
     args = _arguments()
     live = probe_dir('overlap_tiles') if args.out is None else args.out.resolve()
     live.mkdir(parents=True, exist_ok=True)
-    # Simulated, a second layer acquires so the probe sets it off and back.
+    # Simulated, a layer beside the first acquires, so the probe sets it off
+    # and back when it is not one of those named.
     session_cm = (
         hardware_session(objective=args.objective, needs=(Board.CAMERA,))
         if HARDWARE
-        else headless_session(live, acquiring=(args.layer, harness.LED0))
+        else headless_session(live, acquiring=(args.layers[0], harness.LED0))
     )
     with session_cm as (session, runner):
         from _lumascope.modules.acquire_mode import AcquireMode
@@ -139,31 +155,50 @@ def main():
         motion.wait_until_finished_moving(timeout_s=60)
         before = session.settings_snapshot
         overlap_before = before['tiling_overlap_pct']
-        acquiring_before = {
-            layer: stored['acquire']
+        layers_before = {
+            layer: {'acquire': stored['acquire'], 'autofocus': stored['autofocus']}
             for layer, stored in before.items()
-            if isinstance(stored, dict) and stored.get('acquire') and layer != args.layer
+            if isinstance(stored, dict)
+            and 'acquire' in stored
+            and (stored['acquire'] or layer in args.layers)
         }
+        unknown = sorted(set(args.layers) - set(layers_before))
+        if not check('every layer named is a channel of this scope', not unknown, unknown or ''):
+            sys.exit(report())
         here = session.plate_position
         figure('specimen', args.specimen)
         figure('objective', session.scope.runtime_state.get_current_objective_id())
-        figure('layer', args.layer)
+        figure('layers', args.layers)
         figure('at', {'x_mm': here.x_mm, 'y_mm': here.y_mm, 'z_um': here.z_um})
-        figure('other_layers_set_off', sorted(acquiring_before))
+        figure('other_layers_set_off', sorted(set(layers_before) - set(args.layers)))
         try:
-            for layer in acquiring_before:
-                session.set_channel_settings(layer, acquire=None)
+            for layer, stored in layers_before.items():
+                taken = layer in args.layers
+                session.set_channel_settings(
+                    layer,
+                    acquire=AcquireMode.IMAGE if taken else None,
+                    autofocus=stored['autofocus'] and not (taken and args.no_autofocus),
+                )
             for overlap in args.overlaps:
                 _one_set(session, runner, live, args, overlap, here)
         finally:
             session.set_setting('tiling_overlap_pct', overlap_before)
-            for layer, mode in acquiring_before.items():
-                session.set_channel_settings(layer, acquire=AcquireMode(mode))
+            for layer, stored in layers_before.items():
+                mode = stored['acquire']
+                session.set_channel_settings(
+                    layer,
+                    acquire=AcquireMode(mode) if mode else None,
+                    autofocus=stored['autofocus'],
+                )
         after = session.settings_snapshot
         check(
-            'the overlap and every layer acquiring are put back',
+            'the overlap, and what every layer acquires and its autofocus, are put back',
             after['tiling_overlap_pct'] == overlap_before
-            and all(after[layer]['acquire'] == mode for layer, mode in acquiring_before.items()),
+            and all(
+                after[layer][key] == value
+                for layer, stored in layers_before.items()
+                for key, value in stored.items()
+            ),
         )
     harness.assert_no_ui()
     sys.exit(report())
