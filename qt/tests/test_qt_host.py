@@ -624,7 +624,9 @@ def test_the_window_is_drawn_in_kivys_colours_whatever_the_platforms_theme():
     unreadable = [
         entry
         for entry in open_lists
-        if not entry['shown'] or entry['ground'] != [88, 88, 88] or min(entry['words']) < 230
+        # White words whose thin strokes the platform blends into the ground at
+        # their edges, each colour by its own amount on Windows.
+        if not entry['shown'] or entry['ground'] != [88, 88, 88] or min(entry['words']) < 200
     ]
     assert not unreadable, unreadable
 

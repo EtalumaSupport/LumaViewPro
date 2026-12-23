@@ -28,13 +28,17 @@ _report: dict = {}
 
 
 def _drive(host, arguments) -> None:
-    from PySide6.QtCore import QEvent
+    from PySide6.QtCore import QEvent, Qt
     from PySide6.QtGui import QHelpEvent
     from PySide6.QtWidgets import QApplication, QToolTip, QWidget
 
     from qt.tests.host_drive import Steps
 
     steps = Steps(host, _report)
+    # A platform that fades or rolls a hint in shows it only when the effect
+    # ends; without the effects a hint is up as soon as it is asked for.
+    QApplication.setEffectEnabled(Qt.UIEffect.UI_FadeTooltip, False)
+    QApplication.setEffectEnabled(Qt.UIEffect.UI_AnimateTooltip, False)
 
     def hinted() -> list[QWidget]:
         return [

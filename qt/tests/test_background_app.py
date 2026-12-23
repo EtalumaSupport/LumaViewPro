@@ -8,6 +8,7 @@ taken off the screen. On the offscreen platform it does nothing; on any other
 platform it refuses.
 """
 
+import sys
 import types
 
 import pytest
@@ -18,6 +19,7 @@ REPORT_MARK = 'BACKGROUND_APP_REPORT '
 
 
 @pytest.mark.native_windows
+@pytest.mark.skipif(sys.platform != 'darwin', reason='only macOS has background apps')
 def test_a_background_apps_lone_window_draws_at_the_redraw_rate():
     """Made a background app, the application reads as one, and a window shown alone then draws every redraw it is asked for.
 

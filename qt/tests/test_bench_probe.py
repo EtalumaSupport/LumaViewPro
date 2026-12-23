@@ -6,7 +6,7 @@ not ``create``; a probe that learned the session only from ``create`` heard
 no frame and read no camera rate, and wrote its zeros as figures. Run as the
 bench runs a condition, ``qt.bench.run_target`` in a process of its own from
 the condition's installation, on the simulator, for one second, in a native
-window as a background app: the GL live view does not paint offscreen.
+window, a background app on macOS: the GL live view does not paint offscreen.
 """
 
 import json
@@ -18,6 +18,7 @@ import pytest
 
 from qt.bench import bench
 from qt.bench.probe import SETTLE_S
+from qt.testing import host_flags
 
 pytestmark = [pytest.mark.slow, pytest.mark.native_windows]
 
@@ -39,11 +40,15 @@ def test_a_qt_window_run_hears_frames_and_times_them_to_the_screen(tmp_path):
                 f'--seconds={SECONDS:g}',
                 f'--out={out}',
                 '--',
-                '--simulate',
-                '--no-engineering',
-                '--light',
-                f'--quit-after={SETTLE_S + SECONDS + 3:g}',
-                '--background',
+                *host_flags(
+                    [
+                        '--simulate',
+                        '--no-engineering',
+                        '--light',
+                        f'--quit-after={SETTLE_S + SECONDS + 3:g}',
+                    ],
+                    background=True,
+                ),
             ],
             cwd=installation.root,
             env=environment,

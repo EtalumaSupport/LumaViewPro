@@ -34,7 +34,8 @@ runs in front or as macOS's background app (``qt.background``): ``run_host``,
 with no default. A check run with a person working at the Mac runs in the
 background, so it takes nobody's focus; a check of what the active window's
 focus does runs in front, since a background app's window is never active;
-a person watching a drive runs it in front. A guard
+a person watching a drive runs it in front. Another system has no background
+app, so there every window runs in front. A guard
 (``test_every_window_a_check_opens_starts_here``) holds every start to here.
 """
 
@@ -61,8 +62,14 @@ _LINKED = ('src', 'qt', 'ui', 'version.txt', 'README.md', 'pyproject.toml', 'req
 _COPIED_FILES = ('lumaviewpro_qt.py',)
 
 
-def _host_flags(flags: tuple[str, ...] | list[str], background: bool) -> list[str]:
-    return [*flags, '--background'] if background else list(flags)
+def _as_background_app(background: bool) -> bool:
+    """Whether a window asked to run in the background can: macOS alone has background apps."""
+    return background and sys.platform == 'darwin'
+
+
+def host_flags(flags: tuple[str, ...] | list[str], *, background: bool) -> list[str]:
+    """``flags`` for the Qt window, with ``--background`` where ``background`` asks for it and the system has it."""
+    return [*flags, '--background'] if _as_background_app(background) else list(flags)
 
 
 def start_host_here(flags: list[str], *, background: bool) -> int:
@@ -76,7 +83,7 @@ def start_host_here(flags: list[str], *, background: bool) -> int:
     """
     import lumaviewpro_qt
 
-    return lumaviewpro_qt.main(_host_flags(flags, background))
+    return lumaviewpro_qt.main(host_flags(flags, background=background))
 
 
 def window_application(name: str, *, background: bool):
@@ -97,7 +104,7 @@ def window_application(name: str, *, background: bool):
 
     request_gl_format()
     app = QApplication([name])
-    if background:
+    if _as_background_app(background):
         make_background_app(app)
     return app
 
@@ -159,11 +166,15 @@ class Installation:
 
         Args:
             background: Run the window as a background app (``--background``),
-                taking nobody's focus; False puts it in front, for a person
-                watching.
+                taking nobody's focus, where the system has them (macOS);
+                False puts it in front, for a person watching.
         """
         return subprocess.run(
-            [sys.executable, str(self.root / 'lumaviewpro_qt.py'), *_host_flags(flags, background)],
+            [
+                sys.executable,
+                str(self.root / 'lumaviewpro_qt.py'),
+                *host_flags(flags, background=background),
+            ],
             cwd=self.root,
             env=_environment(env),
             capture_output=True,

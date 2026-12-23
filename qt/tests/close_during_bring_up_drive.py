@@ -10,7 +10,8 @@ It starts the real host (``lumaviewpro_qt.main``) on the simulator and holds
 bring-up at its second step, the first shown. There it asks the window to
 close, as a person would, and reads the Closing box's words and the step
 the bring-up view shows; it lets bring-up go on and reads the words again
-once the next step is shown. The close then ends once the scope is up. It
+once that step is shown, holding bring-up before the step after it, which
+would otherwise take its place unshown. The close then ends once the scope is up. It
 prints, on one line after the mark, what it read and the exit code.
 """
 
@@ -35,6 +36,7 @@ def _drive(host, arguments) -> None:
     from _lumascope.modules.scope_session import ScopeSession
 
     read = threading.Event()
+    read_again = threading.Event()
     real_start_window_bring_up = ScopeSession.start_window_bring_up
 
     def closing_words() -> str | None:
@@ -50,8 +52,11 @@ def _drive(host, arguments) -> None:
             read.set()
 
     def read_after_next_step() -> None:
-        _report['words_after_next_step'] = closing_words()
-        _report['step_after_next_step'] = host.window.bring_up_view.step
+        try:
+            _report['words_after_next_step'] = closing_words()
+            _report['step_after_next_step'] = host.window.bring_up_view.step
+        finally:
+            read_again.set()
 
     def start_window_bring_up(*args, on_progress=None, **kwargs):
         steps = {'seen': 0}
@@ -62,6 +67,8 @@ def _drive(host, arguments) -> None:
                 # Off the UI thread: the close is asked on it, after the first step is shown.
                 ScopeSession.post_to_ui(ask_and_read)
                 read.wait(HOLD_S)
+            elif steps['seen'] == 3:
+                read_again.wait(HOLD_S)
             on_progress(percent, step)
             if steps['seen'] == 2:
                 ScopeSession.post_to_ui(read_after_next_step)

@@ -12,7 +12,9 @@ again, drawn between 0 and full scale; on and after the home, between two
 points inside it, which stretches the frame. Driven by
 ``live_view_stretch_drive`` in a process of its own, from an installation of
 its own, in a native window:
-the GL live view does not paint offscreen.
+the GL live view does not paint offscreen. The scope is an LS720, whose
+simulated home takes its time on every computer; on one with no runtime for
+the boards' firmware the other scopes' homes end before a frame is drawn.
 """
 
 import pytest
@@ -26,7 +28,7 @@ REPORT_MARK = 'LIVE_VIEW_STRETCH_REPORT '
 
 @pytest.fixture(scope='module')
 def report() -> dict:
-    installation = make_installation(prefix='lvp_qt_live_stretch_')
+    installation = make_installation(microscope='LS720', prefix='lvp_qt_live_stretch_')
     try:
         done = installation.run_drive('live_view_stretch_drive', str(installation.root))
         return drive_report(done, REPORT_MARK)
