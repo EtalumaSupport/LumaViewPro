@@ -40,7 +40,9 @@ def test_the_gate_refuses_in_words_a_user_acts_on(unhomed_scope):
         unhomed_scope.motion._move_absolute_impl('X', position=1000, member='move_turret')
 
     message = str(excinfo.value)
-    assert message == 'The X, Y, Z and T positions are unknown. Home the scope, then try again.'
+    assert (
+        message == 'The X, Y, Z and T positions are unknown. Please home the scope, then try again.'
+    )
     assert 'force' not in message
     assert excinfo.value.axes_without_position == dict.fromkeys(
         unhomed_scope.capabilities.axes, AxisState.UNKNOWN
@@ -52,21 +54,25 @@ def test_one_refusal_names_every_axis():
         {'X': AxisState.UNKNOWN, 'Y': AxisState.UNKNOWN, 'Z': AxisState.UNKNOWN}
     )
 
-    assert str(error) == 'The X, Y and Z positions are unknown. Home the scope, then try again.'
+    assert (
+        str(error) == 'The X, Y and Z positions are unknown. Please home the scope, then try again.'
+    )
     assert list(error.axes_without_position) == ['X', 'Y', 'Z']
 
 
 def test_a_homing_axis_is_waited_for_not_homed_again():
     error = AxisStateUnknownError({'Z': AxisState.HOMING}, then='save the focus')
 
-    assert str(error) == 'Z is still homing. Wait for the home to finish, then save the focus.'
+    assert (
+        str(error) == 'Z is still homing. Please wait for the home to finish, then save the focus.'
+    )
 
 
 def test_a_lost_axis_beside_a_homing_one_asks_for_a_home():
     error = AxisStateUnknownError({'X': AxisState.UNKNOWN, 'Z': AxisState.HOMING})
 
     assert str(error) == (
-        'Z is still homing; the X position is unknown. Home the scope, then try again.'
+        'Z is still homing; the X position is unknown. Please home the scope, then try again.'
     )
 
 
@@ -112,7 +118,7 @@ def test_a_person_is_shown_the_refusal_once_in_words_they_act_on(unhomed_scope, 
     assert _warnings(centre_posts) == [
         (
             'Scope Not Homed',
-            'The X, Y, Z and T positions are unknown. Home the scope, then go to the step.',
+            'The X, Y, Z and T positions are unknown. Please home the scope, then go to the step.',
         )
     ]
 
@@ -151,7 +157,7 @@ def test_a_homing_axis_may_be_moved_but_not_recorded(unhomed_scope, centre_posts
         unhomed_scope.motion.refuse_unknown_positions(('Z',), recording=True, then='save the focus')
 
     assert str(excinfo.value) == (
-        'Z is still homing. Wait for the home to finish, then save the focus.'
+        'Z is still homing. Please wait for the home to finish, then save the focus.'
     )
     assert _warnings(centre_posts) == []
 

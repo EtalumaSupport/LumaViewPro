@@ -783,7 +783,8 @@ class VideoRecordingEngine:
             if self.is_recording or self.is_draining:
                 raise RecordingRefusedError(
                     reason='recording_active',
-                    message='A recording is already in progress. Stop it, then record again.',
+                    message='A recording is already in progress. Please stop it, then record '
+                    'again.',
                 )
             try:
                 held = self._claim.try_claim(WorkKind.RECORDING)
@@ -792,7 +793,7 @@ class VideoRecordingEngine:
                     reason='falsifying_change_in_flight',
                     message=(
                         'The microscope is changing the objective or the camera frame. '
-                        'Start the recording when it finishes.'
+                        'Please start the recording when it finishes.'
                     ),
                 ) from None
             if held is None:
@@ -804,7 +805,7 @@ class VideoRecordingEngine:
                     reason='scope_held',
                     message=(
                         f'{the_holder_named(holder)} is using the microscope. '
-                        'Let it finish, then start the recording.'
+                        'Please let it finish, then start the recording.'
                     ),
                     holder=holder.kind if holder is not None else None,
                     holder_trigger=(holder.run_started_by if holder is not None else None),

@@ -156,6 +156,7 @@ def test_an_outcome_built_with_a_plain_letter_holds_the_member():
         'PositionOutOfRangeError.axis': [(Axis, 'Y')],
     }
     assert [str(moving), str(homed)] == [
-        'X and Z are still moving. Wait for them to stop, then try again.',
-        'Homing encountered an error: Z, T have no known position.',
+        'X and Z are still moving. Please wait for them to stop, then try again.',
+        'Homing encountered an error: Z, T have no known position. '
+        'Please home the microscope again.',
     ]

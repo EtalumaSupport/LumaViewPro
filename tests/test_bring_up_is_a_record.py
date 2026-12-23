@@ -175,7 +175,7 @@ class TestEachPartNamesItsCause:
             assert [(n.title, n.reason, n.category) for n in faults] == [
                 (MotorBoardUnavailableError.titles['port_in_use'], 'port_in_use', 'Motion')
             ]
-            assert 'Close other programs holding the port' in faults[0].detail
+            assert 'Please close other programs holding the port' in faults[0].detail
             assert faults[0].shown
         finally:
             s.shutdown()
@@ -302,7 +302,7 @@ class TestEachPartNamesItsCause:
             assert [(n.title, n.reason) for n in faults] == [
                 (LedBoardUnavailableError.titles['not_responding'], 'not_responding')
             ]
-            assert 'Power-cycle' in faults[0].detail
+            assert 'Please power-cycle' in faults[0].detail
         finally:
             s.shutdown()
             s.scope.disconnect()
@@ -520,7 +520,7 @@ def test_a_classic_still_running_lumaview_firmware_is_told_so_by_the_camera_alon
         (told,) = centre_posts
         assert told.reason == 'camera_running_lumaview_firmware'
         assert told.detail == CameraRunningLumaViewFirmwareError.person_words
-        assert 'Close LumaView' in told.detail and 'power' in told.detail
+        assert 'Please close LumaView' in told.detail and 'power' in told.detail
     finally:
         s.shutdown()
 

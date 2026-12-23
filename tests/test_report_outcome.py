@@ -122,7 +122,7 @@ class TestAFault:
         assert [(n.title, n.detail) for n in centre.shown] == [
             (
                 'Camera Read Failed',
-                'The camera did not answer when LumaViewPro read its settings. Check the '
+                'The camera did not answer when LumaViewPro read its settings. Please check the '
                 "camera's cable; if it happens again, restart LumaViewPro.",
             )
         ]

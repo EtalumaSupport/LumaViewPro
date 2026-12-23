@@ -95,7 +95,7 @@ def test_an_unreadable_or_unparsable_requirements_file_is_refused_as_unread(tmp_
 
     assert (missing.value.reason, unparsable.value.reason) == ('pins_unread', 'pins_unread')
     assert f'\n    {tmp_path / "requirements.txt"}\n' in str(missing.value)
-    assert 'Get the LumaViewPro source again' in str(missing.value)
+    assert 'Please get the LumaViewPro source again' in str(missing.value)
     # Its fix is the source got again: no script to start, no pip line to copy.
     assert (missing.value.install_script, missing.value.pip_line) == (None, None)
 
@@ -123,7 +123,7 @@ def test_the_words_name_each_row_and_both_halves_of_the_fix_each_path_on_its_own
     assert '\n    pypylon       26.4.1 installed, 26.10 needed\n' in words
     assert '\n    matplotlib    not installed, 3.10.9 needed\n' in words
     assert (
-        'Run the install script, then start LumaViewPro with run.sh:\n'
+        'Please run the install script, then start LumaViewPro with run.sh:\n'
         f'    {REPO / "scripts" / "install_mac.sh"}\n'
         f'    {REPO / "run.sh"}\n'
     ) in words

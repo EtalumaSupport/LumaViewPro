@@ -94,7 +94,8 @@ def test_x_and_y_that_do_not_home_leave_z_and_the_turret_known_and_nothing_moves
         ('Z', 'T'),
     )
     assert str(raised.value) == (
-        'Homing encountered an error: X, Y have no known position; Z, T homed.'
+        'Homing encountered an error: X, Y have no known position; Z, T homed. '
+        'Please home the microscope again.'
     )
     assert _states(scope) == {
         'X': AxisState.UNKNOWN,
@@ -178,4 +179,4 @@ def test_a_board_lost_between_two_homes_leaves_no_axis_named_as_homed(scope, hom
         set('XYZT'),
         (),
     )
-    assert 'then restart LumaViewPro. ' in str(raised.value)
+    assert 'Please check the USB cable, then restart LumaViewPro.' in str(raised.value)

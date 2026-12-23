@@ -13,7 +13,7 @@
 %
 %   422 position_out_of_range (request): Z position 1000000 um is outside the travel range 0 to 14000 um.
 %   Not connected: camera
-%   503 not_connected (restart): The camera is not connected. Check its cable, then restart LumaViewPro.
+%   503 not_connected (restart): The camera is not connected. Please check its cable, then restart LumaViewPro.
 %
 % It pulls the simulated camera's cable: restart the server after it to have
 % a camera again.

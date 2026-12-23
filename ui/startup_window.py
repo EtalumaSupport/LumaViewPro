@@ -30,7 +30,7 @@ from typing import NamedTuple
 _MARGIN_COLUMNS = 8
 _MARGIN_LINES = 10
 
-COPIED = 'Copied. Paste it before you close this window.'
+COPIED = 'Copied. Please paste it before you close this window.'
 
 
 class TextLayout(NamedTuple):

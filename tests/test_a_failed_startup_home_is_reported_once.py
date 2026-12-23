@@ -48,7 +48,8 @@ def test_a_homing_fault_is_shown_once_and_the_turret_is_not_moved(
         (
             Severity.ERROR,
             'Motor Command Failed',
-            'Homing encountered an error: X, Y, Z, T have no known position.',
+            'Homing encountered an error: X, Y, Z, T have no known position. '
+            'Please home the microscope again.',
         )
     ]
     assert turret == []

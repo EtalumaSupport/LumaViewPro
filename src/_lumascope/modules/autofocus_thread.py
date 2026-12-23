@@ -173,7 +173,7 @@ class AutofocusThread:
                     ProtocolRunRefusedError(
                         'autofocus_running',
                         f'An autofocus sweep from {the_run_named(in_flight.run)} is already '
-                        'running; wait for it to end.',
+                        'running; please wait for it to end.',
                         holder=Holder.AUTOFOCUS,
                         holder_trigger=in_flight.run.started_by,
                     )

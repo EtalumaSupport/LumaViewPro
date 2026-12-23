@@ -124,7 +124,7 @@ class TestTheApiRefuses:
         }
         assert excinfo.value.message == (
             'Cannot add the step. Z is still homing; the Y position is unknown. '
-            'Home the scope, then add the step.'
+            'Please home the scope, then add the step.'
         )
         assert list(captured) == []
         assert protocol.num_steps == 0

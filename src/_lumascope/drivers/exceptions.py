@@ -63,7 +63,7 @@ class MotionInterlockError(Fault, HardwareError):
     words_for_person = False
     person_words = (
         'The microscope would not move because its lid is open or its stage has no '
-        "power. Close the lid and check the stage's power, then try again."
+        "power. Please close the lid and check the stage's power, then try again."
     )
 
     def __init__(self, reason: str, *, moved: bool, stopped: bool):
@@ -86,7 +86,7 @@ class BoardNoReplyError(Fault, HardwareError):
 
     words_for_person = False
     person_words = (
-        "A controller board in the microscope did not answer. Check the microscope's "
+        "A controller board in the microscope did not answer. Please check the microscope's "
         'power and try again; if it still does not answer, restart LumaViewPro.'
     )
 
@@ -113,7 +113,7 @@ class BoardFirmwareStoppedError(BoardNoReplyError):
     words_for_person = False
     person_words = (
         "A controller board's firmware in the microscope stopped running, so what it was "
-        'last asked was not done, or not finished. Restart LumaViewPro, which restarts it.'
+        'last asked was not done, or not finished. Please restart LumaViewPro, which restarts it.'
     )
 
     def __init__(self, words: str, *, written: tuple[str, ...]):
@@ -143,7 +143,7 @@ class BoardReplyUnreadableError(Fault, HardwareError):
     words_for_person = False
     person_words = (
         'A controller board in the microscope answered, and LumaViewPro could not read '
-        'the answer. Try again; if it happens again, restart LumaViewPro.'
+        'the answer. Please try again; if it happens again, restart LumaViewPro.'
     )
 
     def __init__(self, words: str, *, in_the_language: bool = False):
@@ -171,7 +171,7 @@ class BoardReportedError(Fault, HardwareError):
 
     words_for_person = False
     person_words = (
-        'A controller board in the microscope could not do what it was asked. Try '
+        'A controller board in the microscope could not do what it was asked. Please try '
         'again; if it happens again, restart LumaViewPro.'
     )
 
@@ -194,7 +194,7 @@ class MotionNotCompletedError(Fault, HardwareError):
 
     words_for_person = False
     person_words = (
-        'The microscope did not finish a move in the time it was given. Check that '
+        'The microscope did not finish a move in the time it was given. Please check that '
         'nothing blocks the stage, then try again.'
     )
 
@@ -229,7 +229,7 @@ class BoardPortFailedError(Fault, HardwareError):
 
     words_for_person = False
     person_words = (
-        'LumaViewPro lost its connection to a controller board in the microscope. Check '
+        'LumaViewPro lost its connection to a controller board in the microscope. Please check '
         "the microscope's USB cable and power, then restart LumaViewPro."
     )
 
@@ -258,7 +258,7 @@ class CameraReadFailedError(Fault, HardwareError):
 
     words_for_person = False
     person_words = (
-        'The camera did not answer when LumaViewPro read its settings. Check the '
+        'The camera did not answer when LumaViewPro read its settings. Please check the '
         "camera's cable; if it happens again, restart LumaViewPro."
     )
 
@@ -275,7 +275,7 @@ class CameraWriteFailedError(Fault, HardwareError):
 
     words_for_person = False
     person_words = (
-        'The camera did not take a change to its settings. Try again; if it happens '
+        'The camera did not take a change to its settings. Please try again; if it happens '
         "again, check the camera's cable and restart LumaViewPro."
     )
 
@@ -294,7 +294,7 @@ class CameraNoAnswerError(Fault, HardwareError):
     words_for_person = False
     person_words = (
         'The camera did not answer in time, so a change to its settings may not have '
-        "been made. Try again; if it happens again, check the camera's cable and "
+        "been made. Please try again; if it happens again, check the camera's cable and "
         'restart LumaViewPro.'
     )
 
@@ -310,7 +310,9 @@ class CameraUsbNotFoundError(Fault, HardwareError):
     title = 'Camera Not Found on USB'
 
     words_for_person = False
-    person_words = 'The camera was not found on USB. Check its USB cable, then restart LumaViewPro.'
+    person_words = (
+        'The camera was not found on USB. Please check its USB cable, then restart LumaViewPro.'
+    )
 
 
 class CameraUsbLookupFailedError(Fault, HardwareError):
@@ -327,7 +329,7 @@ class CameraUsbLookupFailedError(Fault, HardwareError):
 
     words_for_person = False
     person_words = (
-        'The computer could not look up the camera on USB. Restart LumaViewPro; if it '
+        'The computer could not look up the camera on USB. Please restart LumaViewPro; if it '
         'happens again, restart the computer.'
     )
 
@@ -348,7 +350,7 @@ class CameraUsbDriverUnusableError(Fault, HardwareError):
 
     words_for_person = False
     person_words = (
-        'Windows has the camera on a driver LumaViewPro cannot use. Restart '
+        'Windows has the camera on a driver LumaViewPro cannot use. Please restart '
         'LumaViewPro, which says how to install its own.'
     )
 
@@ -370,7 +372,7 @@ class CameraUsbOpenFailedError(Fault, HardwareError):
 
     words_for_person = False
     person_words = (
-        'The camera was found and could not be opened. Close any other program '
+        'The camera was found and could not be opened. Please close any other program '
         'using it, then restart LumaViewPro.'
     )
 
@@ -385,7 +387,7 @@ class CameraSetupFailedError(Fault, HardwareError):
 
     words_for_person = False
     person_words = (
-        'The camera was found and opened, and setting it up failed. Restart '
+        'The camera was found and opened, and setting it up failed. Please restart '
         'LumaViewPro, and send a support report if it happens again.'
     )
 
@@ -400,7 +402,7 @@ class CameraStreamStartFailedError(Fault, HardwareError):
 
     words_for_person = False
     person_words = (
-        "The camera's stream did not start. Unplug the camera, plug it back in, then "
+        "The camera's stream did not start. Please unplug the camera, plug it back in, then "
         'restart LumaViewPro.'
     )
 
@@ -416,7 +418,7 @@ class CameraStreamStopFailedError(Fault, HardwareError):
 
     words_for_person = False
     person_words = (
-        "The camera's stream did not stop. Unplug the camera, plug it back in, then "
+        "The camera's stream did not stop. Please unplug the camera, plug it back in, then "
         'restart LumaViewPro.'
     )
 
@@ -433,7 +435,8 @@ class CameraFirmwareMissingError(Fault, Exception):
 
     words_for_person = False
     person_words = (
-        "The camera's firmware file is missing from this installation. Reinstall LumaViewPro."
+        "The camera's firmware file is missing from this installation. Please reinstall "
+        'LumaViewPro.'
     )
 
     def __init__(self, searched):
@@ -448,55 +451,59 @@ class CameraFirmwareMissingError(Fault, Exception):
 _UPDATE_FAILED_WORDS: Mapping[str, str] = {
     'no_unit_file': (
         "The {board} board's firmware was not updated: it needs the unit's file the firmware "
-        'reads, and {detail}. Nothing on the board was changed.'
+        'reads, and {detail}. Nothing on the board was changed. Please send a support report to '
+        'Etaluma support.'
     ),
     'unit_file_not_made': (
         "The {board} board's firmware was not updated: the unit's file the firmware reads could "
         'not be made from the one the board holds ({detail}). Nothing on the board was changed. '
-        'Send a support report to Etaluma support.'
+        'Please send a support report to Etaluma support.'
     ),
     'backup_failed': (
         "The {board} board's firmware was not updated: the board could not be read, or its "
-        'files backed up ({detail}). Nothing on the board was changed.'
+        'files backed up ({detail}). Nothing on the board was changed. Please send a support '
+        'report to Etaluma support.'
     ),
     'not_the_board_asked': (
         "The {board} board's firmware was not updated: the board that answered is not the one "
-        'the update was asked for ({detail}). Nothing on the board was changed.'
+        'the update was asked for ({detail}). Nothing on the board was changed. Please send a '
+        'support report to Etaluma support.'
     ),
     'board_holds_a_folder': (
         "The {board} board's firmware was not updated: the board holds a folder, {detail}, which "
-        'an update does not back up. Nothing on the board was changed. Send a support report '
-        'to Etaluma support.'
+        'an update does not back up. Nothing on the board was changed. Please send a support '
+        'report to Etaluma support.'
     ),
     'runtime_not_supported': (
         "The {board} board's firmware was not updated: the MicroPython on the board cannot run "
-        'this firmware ({detail}). Nothing on the board was changed. Send a support report '
+        'this firmware ({detail}). Nothing on the board was changed. Please send a support report '
         'to Etaluma support.'
     ),
     'install_failed': (
         "The {board} board's firmware was not updated: writing it failed ({detail}). The board "
-        'runs no firmware until it is updated again; update it again. If that fails too, send '
-        'a support report to Etaluma support.'
+        'runs no firmware until it is updated again; please update it again. If that fails too, '
+        'send a support report to Etaluma support.'
     ),
     'firmware_did_not_start': (
-        "The {board} board's new firmware was written but did not start ({detail}). Send a "
+        "The {board} board's new firmware was written but did not start ({detail}). Please send a "
         'support report to Etaluma support.'
     ),
     'firmware_did_not_answer': (
-        "The {board} board's new firmware was written but did not answer ({detail}). Switch the "
+        "The {board} board's new firmware was written but did not answer ({detail}). Please switch "
+        'the '
         'microscope off and on, then update the board again.'
     ),
     'not_the_build_installed': (
         "The {board} board's firmware was written, but the board answers as another firmware "
-        '({detail}). Send a support report to Etaluma support.'
+        '({detail}). Please send a support report to Etaluma support.'
     ),
     'calibration_not_taken': (
         "The {board} board's new firmware is running but did not take the board's calibration "
-        '({detail}). Send a support report to Etaluma support.'
+        '({detail}). Please send a support report to Etaluma support.'
     ),
     'unit_file_not_taken': (
         "The {board} board's new firmware is running but did not take the unit's file "
-        '({detail}). Send a support report to Etaluma support.'
+        '({detail}). Please send a support report to Etaluma support.'
     ),
     'backup_damaged': (
         'The {board} board was not restored: the folder to restore cannot be read, or its files '
@@ -589,32 +596,32 @@ class FirmwareUpdateFailedError(Fault, Exception):
 _BOOTLOADER_FAILED_WORDS: Mapping[str, str] = {
     'two_bootloader_drives': (
         'Two boards are waiting in their bootloader ({detail}), and a copy cannot tell them '
-        'apart. Disconnect every board but the one to bring up. If one is the LED Pico, '
+        'apart. Please disconnect every board but the one to bring up. If one is the LED Pico, '
         'remove its routing jumper.'
     ),
     'two_boards': (
-        'Two boards of one kind are connected ({detail}). Disconnect every board but the one '
-        'to work on. Nothing on either board was changed.'
+        'Two boards of one kind are connected ({detail}). Please disconnect every board but the '
+        'one to work on. Nothing on either board was changed.'
     ),
     'port_held': (
         'The motor board on {detail} could not be opened: another program holds its port. '
-        'Close LumaViewPro, Thonny and any other serial program, then try again. Nothing on '
+        'Please close LumaViewPro, Thonny and any other serial program, then try again. Nothing on '
         'the board was changed.'
     ),
     'no_bootloader_drive': (
         'No board came up in its bootloader ({detail}). Nothing was copied to a board.'
     ),
     'uf2_not_taken': (
-        'The board did not take the firmware image copied to it ({detail}). Power the board '
+        'The board did not take the firmware image copied to it ({detail}). Please power the board '
         'off and on, then try again.'
     ),
     'drive_did_not_return': (
-        'The board did not come back in its bootloader after its erase ({detail}). Power the '
-        'board off and on, then try again.'
+        'The board did not come back in its bootloader after its erase ({detail}). Please power '
+        'the board off and on, then try again.'
     ),
     'board_did_not_return': (
         'The board did not come back on its USB port after its MicroPython was copied to it '
-        '({detail}). Power the board off and on, then try again.'
+        '({detail}). Please power the board off and on, then try again.'
     ),
     'not_a_uf2': (
         'The file is not a UF2 firmware image ({detail}). Nothing on the board was changed.'
@@ -688,7 +695,7 @@ class CameraRunningLumaViewFirmwareError(Fault, HardwareError):
     words_for_person = False
     person_words = (
         "The Lumascope Classic is still running LumaView's firmware, which LumaViewPro "
-        "cannot use. Close LumaView if it is open, unplug the microscope's USB cable "
+        "cannot use. Please close LumaView if it is open, unplug the microscope's USB cable "
         'and power for a few seconds, plug them back in, then restart LumaViewPro.'
     )
 

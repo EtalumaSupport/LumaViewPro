@@ -121,7 +121,7 @@ _CAMERA_LANE_STALLED = RunEnding(
     RunStatus.FAILED_AT_START,
     'camera_lane_stalled',
     'A camera command did not finish, so the run did not start. '
-    'Restart LumaViewPro if the camera stays busy.',
+    'Please restart LumaViewPro if the camera stays busy.',
 )
 # A run whose file lane would not finish a still's save, the one write it
 # can hold at a run's start.
@@ -129,7 +129,7 @@ _SAVE_STALLED = RunEnding(
     RunStatus.FAILED_AT_START,
     'save_stalled',
     'A save to the capture folder did not finish, so the run did not start. '
-    'Check that the save drive is connected.',
+    'Please check that the save drive is connected.',
 )
 
 # How often the run loop re-asks whether the camera lane has gone idle
@@ -1212,7 +1212,7 @@ class SequencedCaptureRunner:
             reason='already_running',
             message=(
                 f'{sentence_start(the_run_named(holder))} is using the microscope. '
-                'Stop it, or let it finish.'
+                'Please stop it, or let it finish.'
             ),
             holder=Holder.PROTOCOL,
             holder_trigger=holder.started_by if holder is not None else None,
@@ -1248,7 +1248,8 @@ class SequencedCaptureRunner:
             return self._refusal(
                 reason='recording_active',
                 message=(
-                    'A video recording is in progress. Stop it or let it finish, then start the run.'
+                    'A video recording is in progress. Please stop it or let it finish, then start '
+                    'the run.'
                 ),
                 holder=kind,
                 holder_trigger=trigger,
@@ -1257,7 +1258,7 @@ class SequencedCaptureRunner:
             reason='scope_held',
             message=(
                 f'{the_holder_named(holder)} is using the microscope. '
-                'Let it finish, then start the run.'
+                'Please let it finish, then start the run.'
             ),
             holder=kind,
             holder_trigger=trigger,
@@ -1441,7 +1442,7 @@ class SequencedCaptureRunner:
                 reason='autofocus_running',
                 message=(
                     f'The autofocus sweep from {the_run_named(in_flight_sweep.run)} '
-                    'did not stop when its run ended. Restart LumaViewPro if it '
+                    'did not stop when its run ended. Please restart LumaViewPro if it '
                     'does not clear.'
                 ),
                 holder=Holder.AUTOFOCUS,
@@ -1459,7 +1460,7 @@ class SequencedCaptureRunner:
                 reason='not_connected',
                 message=(
                     f'{sentence_start(parts)} {"is" if len(named) == 1 else "are"} '
-                    'not connected. Check the connections, then restart LumaViewPro.'
+                    'not connected. Please check the connections, then restart LumaViewPro.'
                 ),
                 unconnected_parts=unconnected,
             )
@@ -1609,7 +1610,7 @@ class SequencedCaptureRunner:
                     reason='composite_video_channel',
                     message=(
                         f'A composite combines still images, but {" and ".join(video)} '
-                        f'{"is" if one else "are"} set to capture video. Set '
+                        f'{"is" if one else "are"} set to capture video. Please set '
                         f'{"it" if one else "them"} to Image, or off, and try again.'
                     ),
                 )
@@ -1624,7 +1625,7 @@ class SequencedCaptureRunner:
                     reason='composite_needs_two_channels',
                     message=(
                         f'A composite combines at least {COMPOSITE_MIN_CHANNELS} channels, '
-                        f'but {set_to_capture} set to capture an image. Turn on another '
+                        f'but {set_to_capture} set to capture an image. Please turn on another '
                         'channel and try again.'
                     ),
                 )
@@ -1639,14 +1640,14 @@ class SequencedCaptureRunner:
                     message=(
                         'A composite takes one transmitted channel, but '
                         f'{", ".join(transmitted[:-1])} and {transmitted[-1]} are set to '
-                        'capture. Leave one of them on and try again.'
+                        'capture. Please leave one of them on and try again.'
                     ),
                 )
 
         if protocol.num_steps == 0:
             self._refuse(
                 reason='empty_protocol',
-                message='Protocol has no steps. Add at least one step before running.',
+                message='Protocol has no steps. Please add at least one step before running.',
             )
 
         # A camera that is open but not grabbing delivers no frame, so a run
@@ -1658,7 +1659,7 @@ class SequencedCaptureRunner:
             self._refuse(
                 reason='camera_not_streaming',
                 message=(
-                    'The camera is connected but is not delivering frames. Start the '
+                    'The camera is connected but is not delivering frames. Please start the '
                     "camera's live feed and try again."
                 ),
             )
@@ -1836,7 +1837,7 @@ class SequencedCaptureRunner:
                     reason='capture_location_unusable',
                     message=(
                         f'Cannot save this run to {parent_dir}: {location_problem}. '
-                        'Reconnect the drive or choose an accessible save '
+                        'Please reconnect the drive or choose an accessible save '
                         'location, then try again.'
                     ),
                 )
@@ -2011,7 +2012,7 @@ class SequencedCaptureRunner:
                 RunStatus.FAILED_AT_START,
                 'camera_read_failed',
                 "The camera's settings could not be read, so the run did not start. "
-                'Start the run again; if it happens again, restart LumaViewPro.',
+                'Please start the run again; if it happens again, restart LumaViewPro.',
             )
         except LaneCallStillRunningError as unanswered:
             logger.error(

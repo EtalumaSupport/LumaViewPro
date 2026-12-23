@@ -105,7 +105,7 @@ class TestTheApiRefuses:
         )
         assert excinfo.value.message == (
             'Cannot update the step. The X position is unknown. '
-            'Home the scope, then update the step.'
+            'Please home the scope, then update the step.'
         )
         assert list(captured) == []
         assert _step(protocol) == before

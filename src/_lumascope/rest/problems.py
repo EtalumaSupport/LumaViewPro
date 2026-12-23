@@ -349,7 +349,7 @@ def too_many_handles(limit: int) -> ServerRefusedError:
     """As many handles held as the server keeps: no wait lifts it, since a handle is held until a client forgets it."""
     return ServerRefusedError(
         'too_many_handles',
-        f'{limit} handles are held: forget the ones no longer needed '
+        f'{limit} handles are held: please forget the ones no longer needed '
         '(DELETE /api/v1/handles/<type>/<id>) and ask again.',
     )
 
@@ -367,7 +367,7 @@ def client_not_allowed(peer: str | None) -> ServerRefusedError:
     return ServerRefusedError(
         'client_not_allowed',
         f'This scope serves only the clients its rest_api.allowed_clients names, and {peer} '
-        'is not one of them. Add its address at the scope PC, with LumaViewPro closed.',
+        'is not one of them. Please add its address at the scope PC, with LumaViewPro closed.',
     )
 
 
@@ -375,8 +375,8 @@ def not_allowed_on_this_server(member: str, key: str) -> ServerRefusedError:
     """A member the installation's ``rest_api.<key>`` does not let this server serve."""
     return ServerRefusedError(
         'not_allowed_on_this_server',
-        f'This scope does not take {member} over REST: its rest_api.{key} is false. Set it to '
-        'true in the settings file at the scope PC, with LumaViewPro closed, to allow it.',
+        f'This scope does not take {member} over REST: its rest_api.{key} is false. Please set it '
+        'to true in the settings file at the scope PC, with LumaViewPro closed, to allow it.',
     )
 
 
@@ -385,7 +385,7 @@ def wrong_host(host: str | None, served: str) -> ServerRefusedError:
     return ServerRefusedError(
         'wrong_host',
         f'This server answers only requests addressed to {served}, and this one was addressed '
-        f'to {host!r}. Address the scope by its IP address and port, not by a name.',
+        f'to {host!r}. Please address the scope by its IP address and port, not by a name.',
     )
 
 
@@ -394,7 +394,7 @@ def foreign_origin(origin: str) -> ServerRefusedError:
     return ServerRefusedError(
         'foreign_origin',
         f'This server answers no request a page from another site sends, and this one came '
-        f'from {origin!r}. Call the API from a program, or from a page this server serves.',
+        f'from {origin!r}. Please call the API from a program, or from a page this server serves.',
     )
 
 

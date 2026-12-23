@@ -178,7 +178,7 @@ class TestARunCannotStartWithoutEveryPosition:
         assert excinfo.value.reason == 'position_unknown'
         assert excinfo.value.axes_without_position == dict.fromkeys('XYZ', AxisState.UNKNOWN)
         assert 'The X, Y and Z positions are unknown' in excinfo.value.message
-        assert 'Home the scope' in excinfo.value.message
+        assert 'Please home the scope' in excinfo.value.message
         assert moves == [], 'a refused run must not move the stage'
         assert _notices(centre_posts) == [], "raised for the caller's boundary to report"
 
@@ -206,7 +206,7 @@ class TestARunCannotStartWithoutEveryPosition:
             _run(session, tmp_path)
 
         assert 'Z is still homing' in excinfo.value.message
-        assert 'Wait for the home to finish' in excinfo.value.message
+        assert 'Please wait for the home to finish' in excinfo.value.message
 
     def test_a_z_home_over_an_unhomed_stage_names_each_axis(self, session_factory, tmp_path):
         # The GUI's Z-only home leaves X and Y unknown while Z homes.
@@ -217,7 +217,7 @@ class TestARunCannotStartWithoutEveryPosition:
             _run(session, tmp_path)
 
         assert 'Z is still homing; the X and Y positions are unknown' in excinfo.value.message
-        assert 'Home the scope' in excinfo.value.message
+        assert 'Please home the scope' in excinfo.value.message
 
     def test_a_homed_scope_runs(self, session_factory, tmp_path):
         session = session_factory()
@@ -242,7 +242,7 @@ class TestALostPositionEndsTheRunOnce:
         assert (outcome.status, outcome.reason) == ('failed', 'position_lost')
         assert outcome.axes_without_position == {'X': AxisState.UNKNOWN}
         assert 'the X position is unknown' in outcome.message
-        assert 'Home the scope' in outcome.message
+        assert 'Please home the scope' in outcome.message
         endings = [title for title, _ in _notices(centre_posts) if title == outcome.title]
         assert endings == [outcome.title], 'the ending is shown once'
         assert not any('USB' in message for _, message in _notices(centre_posts)), (
@@ -268,7 +268,7 @@ class TestALostPositionEndsTheRunOnce:
         assert _images(tmp_path) == [], 'an image was saved at an unknown Z'
         # The ending sends the user to home; a restore notice on the lost Z
         # would only tell the loss again.
-        assert 'Home the scope' in outcome.message
+        assert 'Please home the scope' in outcome.message
         titles = [title for title, _ in _notices(centre_posts)]
         assert 'Z Position Not Restored' not in titles, titles
 

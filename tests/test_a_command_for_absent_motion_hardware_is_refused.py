@@ -300,7 +300,7 @@ def test_a_pulled_cable_refuses_the_move_and_shutdown_closes_clean(make_session,
 
     assert (refusal.reason, refusal.missing) == ('not_connected', MissingPart(Part.MOTOR))
     assert (reach_refusal.reason, reach_refusal.missing) == (refusal.reason, refusal.missing)
-    assert 'Check the USB cable' in str(refusal)
+    assert 'Please check the USB cable' in str(refusal)
     assert sent == []
     session.shutdown()
 

@@ -42,8 +42,8 @@ from _lumascope.modules.sequential_io_executor import IOTask
 from tests.scope_fakes import bind_settings_like_a_session, build_scope, home_sim_scope
 from tests.case_walk import failing_cases
 
-LID_WORDS = "The microscope's lid is open. Close it to move or home the stage."
-POWER_WORDS = "The stage has no power. Check the stage's power supply, then home."
+LID_WORDS = "The microscope's lid is open. Please close it to move or home the stage."
+POWER_WORDS = "The stage has no power. Please check the stage's power supply, then home."
 
 
 @pytest.fixture
@@ -86,9 +86,13 @@ class TestTheRefusalsWords:
         stopped = HomingStoppedError('Z', 'stopped', ('Z',))
 
         assert str(lid) == (
-            "Homing stopped: the microscope's lid was opened. X, Y, Z have no known position."
+            "Homing stopped: the microscope's lid was opened. X, Y, Z have no known position. "
+            'Please close the lid, then home the microscope again.'
         )
-        assert str(stopped) == 'Z axis homing was stopped: Z has no known position.'
+        assert str(stopped) == (
+            'Z axis homing was stopped: Z has no known position. '
+            'Please home the microscope before moving it.'
+        )
 
 
 class TestAMoveTheLidRefuses:

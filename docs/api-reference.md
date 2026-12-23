@@ -10267,7 +10267,7 @@ pass the number it left behind. X, Y and Z, in um. No serial I/O.
 **Args**
 
 - `axes`: The axes the caller keeps.
-- `then`: What the caller does once the scope knows the position, ending the refusal (e.g. `'start the measurement'`); by default `'try again'`: "Home the scope, then try again."
+- `then`: What the caller does once the scope knows the position, ending the refusal (e.g. `'start the measurement'`); by default `'try again'`: "Please home the scope, then try again."
 
 **Returns**
 

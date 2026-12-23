@@ -79,7 +79,7 @@ class DriverNotLiveError(Fault, RuntimeError):
     causes: ClassVar[dict[str, RefusalCause | None]] = {'driver_not_live': None}
     title = 'Hardware Not Live'
     person_words = (
-        'A part of the microscope was found and is not answering. Check the '
+        'A part of the microscope was found and is not answering. Please check the '
         "microscope's USB cable and power, then restart LumaViewPro."
     )
 
@@ -97,7 +97,7 @@ class _NoLiveDriverError(Fault, RuntimeError):
     causes: ClassVar[dict[str, RefusalCause | None]] = {'no_live_driver': None}
     title = 'Hardware Not Found'
     person_words = (
-        "A part of the microscope was not found. Check the microscope's USB cable and "
+        "A part of the microscope was not found. Please check the microscope's USB cable and "
         'power, then restart LumaViewPro.'
     )
 
@@ -167,7 +167,7 @@ class DriverDeclinedError(Fault, RuntimeError):
     title = 'Driver Not Loaded'
     person_words = (
         'A driver for a part of the microscope did not load on this computer. '
-        'Reinstall LumaViewPro, then restart it.'
+        'Please reinstall LumaViewPro, then restart it.'
     )
 
     def __init__(self, declined: DeclinedDriver):

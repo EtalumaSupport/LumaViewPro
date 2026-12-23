@@ -413,7 +413,7 @@ def uncataloged_objective_error(
         return None
     return (
         f"{label}: Objective '{objective_id}' is not in this installation's Objective "
-        "list. Change the protocol file's Objective column to a name the Objective "
+        "list. Please change the protocol file's Objective column to a name the Objective "
         'list shows.'
     )
 
@@ -733,8 +733,8 @@ def _refuse_asked_stimulation(
         others = f' {len(asking)} steps ask for it, this one first.' if len(asking) > 1 else ''
         raise ProtocolAsksForStimulationError(
             f'{where} asks for stimulation on {channel}, which this release of LumaViewPro '
-            f'does not perform.{others} To load it, set "enabled" to false in every entry of '
-            'its Stim_Config column, or delete the column.',
+            f'does not perform.{others} To load it, please set "enabled" to false in every entry '
+            'of its Stim_Config column, or delete the column.',
             file=file_path,
         )
     for channel, row in (block_rows or {}).items():
@@ -751,7 +751,7 @@ def _refuse_asked_stimulation(
         if enabled:
             raise ProtocolAsksForStimulationError(
                 f'its Layer Settings turn stimulation on for {channel}, which this release of '
-                "LumaViewPro does not perform. To load it, set that row's Stim_Enabled to "
+                "LumaViewPro does not perform. To load it, please set that row's Stim_Enabled to "
                 'False, or delete the column.',
                 file=file_path,
             )
@@ -2581,7 +2581,7 @@ class Protocol:
                     rows = ', '.join(str(idx + 1) for idx in indices)
                     errors.append(
                         f"Steps {rows}: each would save captures as '{base}_...'. "
-                        f'Rename these steps so each produces a unique filename.'
+                        f'Please rename these steps so each produces a unique filename.'
                     )
 
         # Use is_known_plate() rather than plate_list membership so
@@ -2963,7 +2963,7 @@ class Protocol:
                 run_mb=None,
                 message=(
                     f'{num_steps:,} steps, not sized while {reason}. '
-                    'Check free disk before running.'
+                    'Please check free disk before running.'
                 ),
             )
         scan_mb = self.estimate_write_mb(
@@ -2980,7 +2980,7 @@ class Protocol:
                 f'{common_utils.format_disk_size_mb(scan_mb)} of images a scan, '
                 f'{common_utils.format_disk_size_mb(run_mb)} for the full run of '
                 f'{num_scans:,} scan{"" if num_scans == 1 else "s"}. '
-                'Check free disk before running.'
+                'Please check free disk before running.'
             ),
         )
 
@@ -3356,8 +3356,8 @@ class Protocol:
         ):
             raise StepEditRefusedError(
                 f'Step {step_index + 1} is a slice of a z-stack of {steps.at[step_index, "channel"]}, '
-                f'so it cannot become {channel}. Change the channel of the step before it is '
-                'stacked, then stack it again.'
+                f'so it cannot become {channel}. Please change the channel of the step before it '
+                'is stacked, then stack it again.'
             )
 
         # Every value is read before any is written, so a refused one leaves
@@ -3631,7 +3631,7 @@ class Protocol:
             _refuse_build(
                 reason='already_tiled',
                 message=(
-                    f'Every step of this protocol is already tiled{grid}. Add '
+                    f'Every step of this protocol is already tiled{grid}. Please add '
                     f'the steps to tile, or reload the original (untiled) '
                     f'protocol before changing the tiling.'
                 ),
@@ -3787,7 +3787,8 @@ class Protocol:
             what='tiles',
             outside=outside,
             total=new_tiles,
-            remedy='Choose a smaller grid, or move those steps away from the edge of the stage.',
+            remedy='Please choose a smaller grid, or move those steps away from the edge of the '
+            'stage.',
         )
         self._set_steps(pd.DataFrame.from_dict(new_steps))
         self.optimize_step_ordering()
@@ -3845,7 +3846,8 @@ class Protocol:
             what='z-slices',
             outside=outside,
             total=total,
-            remedy='Reduce the range, or move the focus of those steps away from the end of travel.',
+            remedy='Please reduce the range, or move the focus of those steps away from the end of '
+            'travel.',
         )
 
     def apply_zstacking(
@@ -4513,8 +4515,8 @@ class Protocol:
 
             if not allowed:
                 raise ProtocolFormatError(
-                    f'protocol version {config["version"]} is not supported; create a new protocol '
-                    'in this version of LumaViewPro.',
+                    f'protocol version {config["version"]} is not supported; please create a new '
+                    'protocol in this version of LumaViewPro.',
                     file=file_path,
                 )
 

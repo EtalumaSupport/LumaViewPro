@@ -68,7 +68,7 @@ class TestSaveImage:
             'the reporter shows a CaptureError in its words'
         )
         assert excinfo.value.title == 'Image Save Failed'
-        assert 'Check disk space and permissions' in str(excinfo.value)
+        assert 'Please check disk space and permissions' in str(excinfo.value)
         assert excinfo.value.__cause__ is denied
         assert centre_posts == []
 

@@ -295,7 +295,10 @@ def test_a_camera_not_on_the_bus_is_recorded_not_detected_and_told_once(microsco
         assert not session.scope.camera_connected
         told = [n for n in heard if n.category == 'Camera' and n.severity.level >= logging.WARNING]
         assert [(n.title, n.detail) for n in told] == [
-            ('Not Found', "Camera not found. Check the camera's cable and power.")
+            (
+                'Not Found',
+                "Camera not found. Please check the camera's cable and power, then restart LumaViewPro.",
+            )
         ]
         with pytest.raises(HardwareCommandRefusedError) as refused:
             session.scope.camera.read_gain_db()

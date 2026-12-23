@@ -116,7 +116,7 @@ def _inaccessible(location: pathlib.Path) -> CaptureLocationError:
     return CaptureLocationError(
         'capture_location_unusable',
         f'{location} is not an accessible capture location. '
-        'Check that the save location exists and any external drive is '
+        'Please check that the save location exists and any external drive is '
         'connected, then try again.',
     )
 
@@ -174,10 +174,12 @@ def existing_file(path: str | os.PathLike, *, given: str | None = None) -> pathl
         return path
     if at is At.FOLDER:
         raise PathRefusedError(
-            'not_a_file', name, f'{name} is a folder, not a file. Give the path of a file.'
+            'not_a_file', name, f'{name} is a folder, not a file. Please give the path of a file.'
         )
     raise PathRefusedError(
-        'path_not_found', name, f'There is nothing at {name}. Give the path of a file that exists.'
+        'path_not_found',
+        name,
+        f'There is nothing at {name}. Please give the path of a file that exists.',
     )
 
 
@@ -202,12 +204,14 @@ def existing_folder(path: str | os.PathLike, *, given: str | None = None) -> pat
         return path
     if at is not At.NOTHING:
         raise PathRefusedError(
-            'not_a_folder', name, f'{name} is a file, not a folder. Give the path of a folder.'
+            'not_a_folder',
+            name,
+            f'{name} is a file, not a folder. Please give the path of a folder.',
         )
     raise PathRefusedError(
         'path_not_found',
         name,
-        f'There is nothing at {name}. Give the path of a folder that exists.',
+        f'There is nothing at {name}. Please give the path of a folder that exists.',
     )
 
 
@@ -232,7 +236,7 @@ def folder_to_make(path: str | os.PathLike) -> pathlib.Path:
                 'not_a_folder',
                 str(path),
                 f'{level} is a file, so the folder {path} cannot be made. '
-                'Give the path of a folder.',
+                'Please give the path of a folder.',
             )
         break
     return path
@@ -258,13 +262,15 @@ def file_to_write(path: str | os.PathLike, *, extension: str) -> pathlib.Path:
     path = pathlib.Path(path)
     if what_is_at(path) is At.FOLDER:
         raise PathRefusedError(
-            'not_a_file', str(path), f'{path} is a folder, not a file. Give the path of a file.'
+            'not_a_file',
+            str(path),
+            f'{path} is a folder, not a file. Please give the path of a file.',
         )
     if not path.name.lower().endswith(extension.lower()):
         raise PathRefusedError(
             'wrong_extension',
             str(path),
-            f'{path.name} does not end in {extension}. Name the file with it, '
+            f'{path.name} does not end in {extension}. Please name the file with it, '
             f'as {path.name}{extension}.',
         )
     folder_to_make(path.parent)
@@ -381,7 +387,7 @@ def allocate_directory(desired: pathlib.Path) -> pathlib.Path:
     raise CaptureLocationError(
         'names_exhausted',
         f'{desired.name} and its first {MAX_COLLISION_SUFFIX} numbered variants '
-        'all exist in the capture location. Move or remove some captures, or '
+        'all exist in the capture location. Please move or remove some captures, or '
         'choose a different save location.',
     )
 

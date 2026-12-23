@@ -139,7 +139,7 @@ def test_an_old_file_whose_step_asks_for_stimulation_is_refused_naming_it_and_th
     words = str(refused.value)
     assert refused.value.reason == 'stimulation_not_performed'
     assert 'step 1 (A1_Ex405)' in words and 'Ex550' in words and '2 steps ask' in words
-    assert 'set "enabled" to false' in words and 'delete the column' in words
+    assert 'please set "enabled" to false' in words and 'delete the column' in words
 
 
 def test_an_old_layer_settings_row_with_stimulation_on_is_refused_naming_the_channel(

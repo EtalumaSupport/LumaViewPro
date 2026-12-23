@@ -23,7 +23,7 @@ REPORT_MARK = 'MESSAGE_BOX_WIDTH_REPORT '
 # A refusal's length: 232 characters, six or seven lines in a box Qt sizes alone.
 BODY = (
     'The save location has 1.2 GB free, below the 2 GB a run needs to start. '
-    'Free space on the drive or choose another save location in Microscope Settings, '
+    'Please free space on the drive or choose another save location in Microscope Settings, '
     'then start the run again. Nothing was captured and the protocol has not changed.'
 )
 

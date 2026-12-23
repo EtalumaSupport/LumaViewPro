@@ -93,7 +93,7 @@ def _assert_told_by_the_stall_and_the_ending(reported, outcome):
     ]
     stall, ending = reported
     assert isinstance(stall, MoveFaultError) and isinstance(ending, RunFailedError)
-    assert 'Home the scope' in str(ending)
+    assert 'Please home the scope' in str(ending)
 
 
 def test_a_single_autofocus_that_loses_z_is_told_by_the_stall_and_the_ending(

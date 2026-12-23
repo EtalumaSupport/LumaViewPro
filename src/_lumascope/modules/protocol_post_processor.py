@@ -390,7 +390,7 @@ class ProtocolPostProcessor(abc.ABC):
             for derivation in group.loc[doubled.index, 'Derivation']
         ):
             return (
-                f'{said} An earlier release made them without recording how; build them '
+                f'{said} An earlier release made them without recording how; please build them '
                 'again with this release.'
             )
         return f'{said}{self._ONE_PER_ADD}'
@@ -635,7 +635,7 @@ class ProtocolPostProcessor(abc.ABC):
             raise self._refuse(
                 'no_images',
                 'No image files were found in the selected folder. '
-                'Check that the folder contains captured scan images.',
+                'Please check that the folder contains captured scan images.',
             )
         if select is not None:
             # A chained build takes only what the build before it carried
@@ -661,7 +661,7 @@ class ProtocolPostProcessor(abc.ABC):
                 'unsupported_source_format',
                 f'{self.operation.label} requires TIFF or OME-TIFF source images. '
                 f'First unsupported {source_format} file: {unsupported_source.name}. '
-                'Reacquire the scan as TIFF or OME-TIFF before post-processing.',
+                'Please reacquire the scan as TIFF or OME-TIFF before post-processing.',
             )
 
         root_path = results['root_path']

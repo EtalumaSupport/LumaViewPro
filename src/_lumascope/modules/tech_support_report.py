@@ -1584,7 +1584,7 @@ class SupportReportSaved:
         """
         return (
             f'Saved to {self.path.parent}:\n{self.path.name}\n\n'
-            f'Email this file to {SUPPORT_ADDRESS}.'
+            f'Please email this file to {SUPPORT_ADDRESS}.'
         )
 
 

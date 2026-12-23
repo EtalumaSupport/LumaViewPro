@@ -130,7 +130,7 @@ class TestTheTake:
         with pytest.raises(ControlSessionRefusedError) as refused:
             _take(claim, 'second client')
         assert str(refused.value) == (
-            '"plate reader" (a REST client) has control of the microscope. Try again when it ends.'
+            '"plate reader" (a REST client) has control of the microscope. Please try again when it ends.'
         )
 
     def test_a_take_is_refused_while_an_activity_holds_the_slot(self, claim):

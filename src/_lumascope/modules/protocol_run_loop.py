@@ -88,7 +88,7 @@ def ending_of_a_run_fault(p: SequencedCaptureRunner, ex: LumascopeError) -> RunE
             RunStatus.FAILED,
             'position_lost',
             f'The run stopped: {describe_unknown_positions(lost_axes)}. '
-            'Home the scope before running the protocol again.',
+            'Please home the scope before running the protocol again.',
             axes_without_position=lost_axes,
         )
     # A move of the run that a STOP cut is not transient either: the STOP

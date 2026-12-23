@@ -228,7 +228,10 @@ class TestTheMembers:
         ):
             motion.home(axis)
         assert refused.value.holder == 'recording'
-        assert str(refused.value) == 'A recording is using the microscope. Try again when it ends.'
+        assert (
+            str(refused.value)
+            == 'A recording is using the microscope. Please try again when it ends.'
+        )
         assert calls == []
 
 

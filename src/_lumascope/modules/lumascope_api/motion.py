@@ -3237,7 +3237,7 @@ class MotionAPI:
             axes: The axes the caller keeps.
             then: What the caller does once the scope knows the position,
                 ending the refusal (e.g. ``'start the measurement'``); by
-                default ``'try again'``: "Home the scope, then try again."
+                default ``'try again'``: "Please home the scope, then try again."
 
         Returns:
             dict[StageAxis, float]: Axis to its position, in the order asked.

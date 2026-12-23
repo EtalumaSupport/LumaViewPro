@@ -93,9 +93,12 @@ def test_the_demo_pcs_reading_names_memory_disk_and_the_program_each_with_its_co
     assert notice.busy == (ProgramCpu('Updater.exe', 4120, 45.0),)
     assert str(notice) == (
         'Only 1.5 GB of memory is free, so LumaViewPro may run slowly or drop frames. '
-        'Close other programs.\n'
-        'Only 9.3 GB is free on the save drive, so long runs and recordings may not fit.\n'
-        'Updater.exe is using 45% of the CPU, so LumaViewPro may run slowly.'
+        'Please try closing other programs. If you keep seeing this message, this PC may need '
+        'more memory (RAM).\n'
+        'Only 9.3 GB is free on the save drive, so long runs and recordings may not fit. '
+        'Please free space or switch to a different drive before a long run.\n'
+        'Updater.exe is using 45% of the CPU, so LumaViewPro may run slowly. '
+        'If you can, please close it, or wait until it finishes.'
     )
     assert notice.title == TITLE
 
@@ -130,7 +133,9 @@ def test_a_save_drive_that_could_not_be_read_is_not_judged_and_memory_still_is()
     )
 
     assert (notice.ram_low, notice.disk_low) == (True, False)
-    assert str(notice).endswith('\nThe free space on E:\\data could not be read.')
+    assert str(notice).endswith(
+        '\nThe free space on E:\\data could not be read. Please check that the drive is connected.'
+    )
     assert judge(_reading(disk_free_bytes=None)) is None
 
 
@@ -154,8 +159,8 @@ def test_a_window_on_the_integrated_gpu_listed_first_is_told_the_discrete_one_wi
     assert (notice.ram_low, notice.disk_low, notice.busy) == (False, False, ())
     assert str(notice) == (
         'LumaViewPro is drawing on the Intel(R) HD Graphics 530, not the NVIDIA GeForce GTX 970M, '
-        'so the live view may be slow. In Settings > System > Display > Graphics, set '
-        'LumaViewPro (or, from source, its Python) to High performance, then restart it.'
+        'so the live view may be slow. To change that, please open Windows Settings > System > '
+        'Display > Graphics, set LumaViewPro (or, from source, its Python) to High performance, then restart it.'
     )
     assert notice.title == TITLE
 

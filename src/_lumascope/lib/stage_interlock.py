@@ -15,11 +15,11 @@ from types import MappingProxyType
 _INTERLOCKS = {
     'lid_open': (
         'Lid Open',
-        "The microscope's lid is open. Close it to move or home the stage.",
+        "The microscope's lid is open. Please close it to move or home the stage.",
     ),
     'stage_unpowered': (
         'No Stage Power',
-        "The stage has no power. Check the stage's power supply, then home.",
+        "The stage has no power. Please check the stage's power supply, then home.",
     ),
 }
 INTERLOCK_TITLES = MappingProxyType({reason: title for reason, (title, _) in _INTERLOCKS.items()})

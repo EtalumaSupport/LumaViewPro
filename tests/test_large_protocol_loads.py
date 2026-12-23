@@ -194,7 +194,7 @@ def test_a_load_and_its_run_check_walk_no_step_as_a_pandas_row(tmp_path, monkeyp
     assert loaded.steps()['Video Config'].iat[2] == {'duration': 5}
     assert [e for e in errors if 'would save captures' in e] == [
         "Steps 1, 2: each would save captures as 'A1_BF_Z0_...'. "
-        'Rename these steps so each produces a unique filename.'
+        'Please rename these steps so each produces a unique filename.'
     ], errors
 
 

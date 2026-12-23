@@ -40,7 +40,8 @@ def test_a_failed_z_home_is_recorded_in_its_own_words(session, monkeypatch):
     assert result['passed'] is False
     assert result['axes']['Z']['status'] == 'FAIL'
     assert result['axes']['Z']['home_response'] == (
-        'Error: Z axis homing encountered an error: Z has no known position.'
+        'Error: Z axis homing encountered an error: Z has no known position. '
+        'Please home the microscope again.'
     )
     # The full home after it gave every axis a position, so the turret's own
     # home, refused while Z had none, runs and is judged on its own.

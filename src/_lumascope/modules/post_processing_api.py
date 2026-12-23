@@ -2167,8 +2167,8 @@ class PostProcessingAPI:
             raise PostProcessingRefusedError(
                 operation=PostProcessingOperation.GRAPHING,
                 reason='graph_incomplete',
-                message='There is nothing to graph yet: choose a results file and an X and a Y '
-                'axis first.',
+                message='There is nothing to graph yet: please choose a results file and an X and '
+                'a Y axis first.',
             )
         file_path = path_utils.file_to_write(file_path, extension='.png')
         return self._run(
@@ -2445,8 +2445,8 @@ class PostProcessingAPI:
                 operation=PostProcessingOperation.VIDEO,
                 reason='invalid_setting',
                 message=(
-                    f'{frame_rate_fps!r} is not a playback rate: give a number of at least 1 '
-                    "frame per second, or nothing for the recording's own rate."
+                    f'{frame_rate_fps!r} is not a playback rate: please give a number of at least '
+                    "1 frame per second, or nothing for the recording's own rate."
                 ),
             )
         return rate

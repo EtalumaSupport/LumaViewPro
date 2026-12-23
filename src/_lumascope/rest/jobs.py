@@ -298,7 +298,8 @@ class JobRegistry:
             full = self._live_calls >= LIVE_LIMIT or (returns_job and running >= LIVE_LIMIT)
         if full:
             raise problems.overloaded(
-                f'{LIVE_LIMIT} calls are running: ask again when one has ended.', RETRY_AFTER_S
+                f'{LIVE_LIMIT} calls are running: please ask again when one has ended.',
+                RETRY_AFTER_S,
             )
 
     def take_upload(self) -> UploadPlace:
@@ -310,9 +311,11 @@ class JobRegistry:
         """
         with self._lock:
             if self._live_calls >= LIVE_LIMIT:
-                detail = f'{LIVE_LIMIT} calls are running: ask again when one has ended.'
+                detail = f'{LIVE_LIMIT} calls are running: please ask again when one has ended.'
             elif self._uploads >= UPLOAD_PLACES:
-                detail = f'{UPLOAD_PLACES} uploads are being read: ask again when one has ended.'
+                detail = (
+                    f'{UPLOAD_PLACES} uploads are being read: please ask again when one has ended.'
+                )
             else:
                 self._live_calls += 1
                 self._uploads += 1
@@ -612,7 +615,7 @@ class JobRegistry:
         if not job.finished:
             raise ServerRefusedError(
                 'job_running',
-                f'Job {job_id} is running: stop it with POST /api/v1/jobs/{job_id}/stop, '
+                f'Job {job_id} is running: please stop it with POST /api/v1/jobs/{job_id}/stop, '
                 'and forget it once it has ended.',
             )
 

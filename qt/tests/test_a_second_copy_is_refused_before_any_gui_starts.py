@@ -29,7 +29,7 @@ from qt.testing import REPO, make_installation
 REFUSAL = (
     'LumaViewPro: already running',
     'Another copy of LumaViewPro is already running.\n\n'
-    'This copy will now close. Switch to the existing window,\n'
+    'This copy will now close. Please switch to the existing window,\n'
     'or close the other instance first before launching again.',
 )
 

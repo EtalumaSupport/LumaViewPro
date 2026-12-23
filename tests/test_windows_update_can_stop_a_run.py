@@ -41,7 +41,7 @@ WAIT_S = 60.0
 RESTART = 'Windows is waiting to restart this PC to finish updates'
 _RESTART_WORDS = (
     'Windows is waiting to restart this PC to finish updates, and may restart it during a run. '
-    'Restart the PC before a long run.'
+    'Please restart the PC before a long run.'
 )
 _MANUAL_WORDS = 'See "Setting up Windows for a time-lapse" in the user manual.'
 

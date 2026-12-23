@@ -1386,7 +1386,7 @@ class AutofocusRunner:
         if self._af_in_progress.is_set():
             raise ProtocolRunRefusedError(
                 'autofocus_running',
-                'An autofocus sweep is already running; wait for it to end.',
+                'An autofocus sweep is already running; please wait for it to end.',
                 holder=Holder.AUTOFOCUS,
             )
         if save_results_to_file and results_dir is None:

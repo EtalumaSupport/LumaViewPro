@@ -97,7 +97,7 @@ def test_validate_for_run_refuses_two_steps_renamed_to_one_label():
     msg = collision_errors[0]
     assert 'Steps 1, 2' in msg
     assert f"'Control_{LED0}_Z0_...'" in msg
-    assert 'Rename' in msg
+    assert 'Please rename' in msg
 
 
 def test_validate_for_run_allows_image_and_video_step_sharing_name():

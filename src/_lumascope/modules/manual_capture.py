@@ -779,7 +779,7 @@ def _make_folder(settings: dict, folder: pathlib.Path) -> None:
         raise PathRefusedError(
             'capture_location_unusable',
             str(settings['live_folder']),
-            f'{folder.parent} is not an accessible save location. Check that it '
+            f'{folder.parent} is not an accessible save location. Please check that it '
             'exists and any external drive is connected, then try again.',
         ) from exc
 

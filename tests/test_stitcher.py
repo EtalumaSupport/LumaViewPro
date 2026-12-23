@@ -390,7 +390,7 @@ class TestSimplePositionStitcher:
         )
 
         assert 'geometry-only fallback' in summary
-        assert 'Review the mosaic geometry' in summary
+        assert 'Please review the mosaic geometry' in summary
         # Why each fell back, said once, never the log to read for it.
         assert f'{reason} (2: a.tiff, b.tiff)' in summary
         assert 'log' not in summary

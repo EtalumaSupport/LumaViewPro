@@ -401,14 +401,14 @@ class StackBuilder(ProtocolPostProcessor):
                     f'Cannot build a hyperstack{where}: its '
                     f'channels were not all captured at the same z-slices and scan '
                     f'counts ({len(df)} images for a {num_t} x {num_z} x {num_c} '
-                    f'grid). Use the same z-stack settings on every channel, '
+                    f'grid). Please use the same z-stack settings on every channel, '
                     f'or build each channel separately.'
                 )
             else:
                 error = (
                     f'Cannot build a hyperstack for this recording: its frames were '
                     f'not all lit by one channel ({len(df)} frames across {num_c} '
-                    f'channels). The frames are saved as recorded; keep one channel '
+                    f'channels). The frames are saved as recorded; please keep one channel '
                     f'lit for the whole recording to get a hyperstack.'
                 )
             return {'status': False, 'error': error, 'metadata': {}}
@@ -545,7 +545,7 @@ class StackBuilder(ProtocolPostProcessor):
                     raise InputFramesUnusableError(
                         f'Hyperstack input frame {row["Filepath"]} is {image.dtype} but '
                         f'this stack is {stack_dtype}: mixed pixel types cannot share one '
-                        f'hyperstack. Re-capture the well at one bit depth or build each '
+                        f'hyperstack. Please re-capture the well at one bit depth or build each '
                         f'capture group separately.',
                         'mixed_pixel_types',
                     )

@@ -26,7 +26,7 @@ from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
 from tests.test_a_run_needs_every_axis_position import _images, _run, _settings
 
-LID_WORDS = "The microscope's lid is open. Close it to move or home the stage."
+LID_WORDS = "The microscope's lid is open. Please close it to move or home the stage."
 
 
 @pytest.fixture
@@ -99,7 +99,7 @@ def test_a_run_on_an_unpowered_stage_is_refused_naming_its_power(tmp_path):
             'No Stage Power',
         )
         assert refused.value.message == (
-            "Cannot start the run. The stage has no power. Check the stage's power supply, "
+            "Cannot start the run. The stage has no power. Please check the stage's power supply, "
             'then home.'
         )
         assert _images(tmp_path) == []

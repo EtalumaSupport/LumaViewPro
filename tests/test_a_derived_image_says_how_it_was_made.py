@@ -353,7 +353,7 @@ def test_two_projections_an_earlier_release_made_are_not_stitched_into_one(sessi
     assert 'more than one image for one tile position' in message
     assert 'custom0000_BF_TA1_0000_zproj_max.tiff' in message
     assert 'custom0000_BF_TA1_0000_zproj_sum.tiff' in message
-    assert 'build them again with this release' in message
+    assert 'please build them again with this release' in message
     assert sorted(path.split('/')[-2] for path in failed.value.produced_paths) == ['Stitched'] * 6
 
 

@@ -77,7 +77,7 @@ _POLL_S = 0.25
 
 # What a person reads when no session can take the board there.
 TP_BOOT_WORDS = (
-    'No backup of its files was taken. Put the board in its bootloader by hand: power the '
+    'No backup of its files was taken. Please put the board in its bootloader by hand: power the '
     'board off, short TP_BOOT (near U51) to ground, power the board on, then release '
     'TP_BOOT. Waiting {seconds:.0f} s for it.'
 )

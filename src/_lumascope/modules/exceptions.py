@@ -322,7 +322,7 @@ class ExposureAtMaximumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
         super().__init__(
             f'Auto-gain reached its {_figures(max_exposure_ms)} ms exposure ceiling and its '
             f'{_figures(max_gain_db)} dB gain limit, and the scene was still too dark. '
-            "Add light, or raise the channel's exposure ceiling or the auto-gain gain limit."
+            "Please add light, or raise the channel's exposure ceiling or the auto-gain gain limit."
         )
 
 
@@ -353,7 +353,7 @@ class CapturePositionNotRecordedNotice(Notice, Exception):  # noqa: N818 -- a no
     def __init__(self):
         super().__init__(
             'The stage position is unknown, so this image was saved without a well '
-            'or position. Home the scope to record them.'
+            'or position. Please home the scope to record them.'
         )
 
 
@@ -378,7 +378,7 @@ class RecordingPositionNotRecordedNotice(Notice, Exception):  # noqa: N818 -- a 
         if unknown_axes:
             sentences.append(
                 f'The scope does not know its {", ".join(unknown_axes)} position, so '
-                'frames record it only once it is known. Home the scope to record it.'
+                'frames record it only once it is known. Please home the scope to record it.'
             )
         if not has_plate:
             sentences.append(
@@ -452,7 +452,7 @@ class ProtocolControlsNotOfferedNotice(Notice, Exception):  # noqa: N818 -- a no
         )
         super().__init__(
             'This protocol turned on controls its channels do not offer, so each is off '
-            f'and the run goes ahead without it: {listed}. Save the protocol to keep it so.'
+            f'and the run goes ahead without it: {listed}. Please save the protocol to keep it so.'
         )
         self.dropped = dropped
 
@@ -587,7 +587,7 @@ class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
         'no_hardware': '',
         'no_hardware_driver_unavailable': (
             ' The Lumascope Classic driver did not load. {declined} If this is not a '
-            'Lumascope Classic, power on the scope and reconnect the USB cable, then '
+            'Lumascope Classic, please power on the scope and reconnect the USB cable, then '
             'restart LumaViewPro.'
         ),
     }
@@ -647,28 +647,33 @@ class LowSystemResourcesNotice(Notice, Exception):  # noqa: N818 -- a notice, no
         if ram_low:
             lines.append(
                 f'Only {_gb(reading.ram_available_bytes)} of memory is free, so LumaViewPro may '
-                'run slowly or drop frames. Close other programs.'
+                'run slowly or drop frames. Please try closing other programs. If you keep seeing '
+                'this message, this PC may need more memory (RAM).'
             )
         if disk_low:
             lines.append(
                 f'Only {_gb(reading.disk_free_bytes)} is free on the save drive, so long runs '
-                'and recordings may not fit.'
+                'and recordings may not fit. Please free space or switch to a different drive '
+                'before a long run.'
             )
         for program in busy:
             lines.append(
                 f'{program.name} is using {program.cpu_pct:.0f}% of the CPU, so LumaViewPro may '
-                'run slowly.'
+                'run slowly. If you can, please close it, or wait until it finishes.'
             )
         if preferred_gpu is not None:
             # The judge names a preferred GPU only for a reading with a window drawing.
             lines.append(
                 f'LumaViewPro is drawing on the {reading.drawing_gpu.renderer}, not the '
-                f'{preferred_gpu.description}, so the live view may be slow. In Settings > '
-                'System > Display > Graphics, set LumaViewPro (or, from source, its Python) to '
-                'High performance, then restart it.'
+                f'{preferred_gpu.description}, so the live view may be slow. To change that, '
+                'please open Windows Settings > System > Display > Graphics, set LumaViewPro (or, '
+                'from source, its Python) to High performance, then restart it.'
             )
         if reading.disk_free_bytes is None:
-            lines.append(f'The free space on {reading.live_folder} could not be read.')
+            lines.append(
+                f'The free space on {reading.live_folder} could not be read. Please check '
+                'that the drive is connected.'
+            )
         super().__init__('\n'.join(lines))
         self.reading = reading
         self.ram_low = ram_low
@@ -695,7 +700,7 @@ class WindowsUpdateNotice(Notice, Exception):  # noqa: N818 -- a notice, not an 
     def __init__(self):
         super().__init__(
             'Windows is waiting to restart this PC to finish updates, and may restart it '
-            'during a run. Restart the PC before a long run. See "Setting up Windows for a '
+            'during a run. Please restart the PC before a long run. See "Setting up Windows for a '
             'time-lapse" in the user manual.'
         )
 
@@ -852,7 +857,7 @@ class CameraConfigNotAppliedNotice(Notice, Exception):  # noqa: N818 -- a notice
         self.not_applied = tuple(not_applied)
         super().__init__(
             f'The camera came up without {", ".join(self.not_applied)}; the rest of its '
-            f'configuration was applied. Reconnect the camera, then restart LumaViewPro.'
+            f'configuration was applied. Please reconnect the camera, then restart LumaViewPro.'
         )
 
 
@@ -973,7 +978,7 @@ class ChannelBlockUnusableNotice(Notice, Exception):  # noqa: N818 -- a notice, 
     def __init__(self, why: str):
         super().__init__(
             f"This unit's motor board describes its channels in a block LumaViewPro cannot use "
-            f"({why}), so the scope has no channels. Correct the board's motorconfig.json."
+            f"({why}), so the scope has no channels. Please correct the board's motorconfig.json."
         )
 
 
@@ -1154,7 +1159,7 @@ class KeepAwakeNotHeldNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
 
     def __init__(self, reason: str, detail: str):
         super().__init__(
-            f'LumaViewPro cannot keep this computer awake ({detail}): set its screen '
+            f'LumaViewPro cannot keep this computer awake ({detail}): please set its screen '
             'and sleep times to Never before a long run or recording.'
         )
         self.reason = reason
@@ -1175,7 +1180,7 @@ class FileDialogMayBeOpenNotice(Notice, Exception):  # noqa: N818 -- a notice, n
     def __init__(self):
         super().__init__(
             'A file dialog appears to be open already -- it may be behind the main window. '
-            'Find and close it, then try again.'
+            'Please find and close it, then try again.'
         )
 
 
@@ -1232,7 +1237,8 @@ class ProtocolNotSavedError(Fault, ProtocolError):
     def __init__(self, file, cause: OSError):
         reason = system_words(cause)
         super().__init__(
-            f'The protocol was not saved to {file} ({reason}). A file already there is unchanged.'
+            f'The protocol was not saved to {file} ({reason}). A file already there is unchanged. '
+            'Please check the folder and its free space, or save to another folder.'
         )
         self.file = file
 
@@ -1259,7 +1265,7 @@ class FocusNotWrittenError(Refusal, ProtocolError):
     def __init__(self, difference: str):
         super().__init__(
             f'The focus found by the scan was not saved: {difference} since the scan '
-            'started. The protocol is unchanged; run the scan again to focus its steps.'
+            'started. The protocol is unchanged; please run the scan again to focus its steps.'
         )
         self.difference = difference
 
@@ -1375,11 +1381,11 @@ class InstallationFileError(Fault, Exception):
         installed = installed_data_root()
         if installed is not None and file_path.is_relative_to(installed / 'data'):
             advice = (
-                'fix the file, or remove it and start LumaViewPro again to put back '
+                'please fix the file, or remove it and start LumaViewPro again to put back '
                 'the shipped copy'
             )
         else:
-            advice = 'reinstall LumaViewPro or restore the file'
+            advice = 'please reinstall LumaViewPro or restore the file'
         super().__init__(f'{file_path.name} in {file_path.parent} {problem}; {advice}')
         self.file_path = file_path
 
@@ -1430,7 +1436,7 @@ class ScopeInUseError(Refusal, Exception):
             driving += f': {held_by}'
         super().__init__(
             'The microscope was not opened, because another LumaViewPro, REST server '
-            f'or script {driving}. Close that one and try again.'
+            f'or script {driving}. Please close that one and try again.'
         )
         self.held_by = held_by
 
@@ -1531,20 +1537,24 @@ class CameraNotAvailableError(Fault, BringUpError):
     _WORDS: ClassVar[dict[str, tuple[str, str]]] = {
         'port_in_use': (
             'Port in Use',
-            'Camera port is in use by another program. Close the other program and restart LumaViewPro.',
+            'Camera port is in use by another program. Please close the other program and restart '
+            'LumaViewPro.',
         ),
         'not_detected': (
             'Not Found',
-            "Camera not found. Check the camera's cable and power.",
+            "Camera not found. Please check the camera's cable and power, then restart "
+            'LumaViewPro.',
         ),
         'camera_driver_unavailable': (
             'Not Found on USB',
             'Camera not found, and the Lumascope Classic driver did not load. {detail} '
-            'If this is not a Lumascope Classic, check USB cable and power.',
+            'If this is not a Lumascope Classic, please check the USB cable and power, then '
+            'restart LumaViewPro.',
         ),
         'camera_firmware_missing': (
             CameraFirmwareMissingError.title,
-            "The camera's firmware file is missing from this installation. Reinstall LumaViewPro.",
+            "The camera's firmware file is missing from this installation. Please reinstall "
+            'LumaViewPro.',
         ),
         'camera_driver_unusable': (
             'Camera Driver Not Usable',
@@ -1556,13 +1566,13 @@ class CameraNotAvailableError(Fault, BringUpError):
         ),
         'camera_not_initialized': (
             'Camera Not Opened',
-            'The camera was found but could not be opened. Close any other program using '
+            'The camera was found but could not be opened. Please close any other program using '
             'it, then restart LumaViewPro; if it happens again, unplug the camera and plug '
             'it back in.',
         ),
         'camera_setup_failed': (
             CameraSetupFailedError.title,
-            'The camera was found and opened, but setting it up failed. Restart '
+            'The camera was found and opened, but setting it up failed. Please restart '
             'LumaViewPro, and send a support report if it happens again.',
         ),
         'camera_bring_up_failed': (
@@ -1584,12 +1594,12 @@ class CameraNotAvailableError(Fault, BringUpError):
     _UNUSABLE_ANSWER: ClassVar[dict[bool, str]] = {
         True: (
             ' LumaViewPro can install its driver: Windows asks an administrator to approve it, then '
-            'whether to install software from Etaluma. Then restart LumaViewPro.'
+            'whether to install software from Etaluma. Then please restart LumaViewPro.'
         ),
         False: (
             ' LumaViewPro installs the Lumascope Classic driver only from a complete installation: '
-            'install LumaViewPro with its installer (again, if it is installed), then restart '
-            'LumaViewPro.'
+            'please install LumaViewPro with its installer (again, if it is installed), then '
+            'restart LumaViewPro.'
         ),
     }
 
@@ -1683,19 +1693,20 @@ class CameraDriverRepairRefusedError(Refusal, Exception):
         ),
         'repair_needs_driver_package': (
             "This LumaViewPro installation is missing the Lumascope Classic driver's files. "
-            'Install LumaViewPro again with its installer, and install the driver from there.'
+            'Please install LumaViewPro again with its installer, and install the driver from '
+            'there.'
         ),
         'no_classic_bindings': (
             'This scope reads no Lumascope Classic USB device, so there is no driver to install.'
         ),
         'repair_declined': (
             "Windows asked for an administrator's approval to install the camera's driver, and it "
-            'was not given. Try again and approve it (a standard account needs an '
+            'was not given. Please try again and approve it (a standard account needs an '
             "administrator's password)."
         ),
         'driver_not_accepted': (
             "Windows did not take the camera's driver: installing it was declined at Windows' "
-            'question, or Windows refused the package. Try again to be asked again.'
+            'question, or Windows refused the package. Please try again to be asked again.'
         ),
         'driver_already_ours': (
             "The camera is up, or its USB devices are already on LumaViewPro's driver, started "
@@ -1703,7 +1714,7 @@ class CameraDriverRepairRefusedError(Refusal, Exception):
         ),
         'no_classic_plugged_in': (
             'No Lumascope Classic is plugged in to this computer, so there is no driver to '
-            'repair. Plug the scope in, turn it on, and try again.'
+            'repair. Please plug the scope in, turn it on, and try again.'
         ),
     }
 
@@ -1740,7 +1751,7 @@ class FirmwareUpdateRefusedError(Refusal, Exception):
     _WORDS: ClassVar[dict[str, str]] = {
         'board_absent': (
             "The LED board's firmware was not updated: the board is not connected to this "
-            'computer. Nothing on the board was changed. Connect the scope and ask for the '
+            'computer. Nothing on the board was changed. Please connect the scope and ask for the '
             'update again.'
         ),
         'no_package': (
@@ -1758,7 +1769,8 @@ class FirmwareUpdateRefusedError(Refusal, Exception):
         'package_changed': (
             "The LED board's firmware was not updated: this LumaViewPro carries another "
             'firmware than the one the update was asked for with. Nothing on the board was '
-            'changed. Ask for the update again to install the firmware this LumaViewPro carries.'
+            'changed. Please ask for the update again to install the firmware this LumaViewPro '
+            'carries.'
         ),
     }
 
@@ -1787,7 +1799,7 @@ class FirmwareUpdateRecordError(Fault, Exception):
     def __init__(self, file_path: pathlib.Path, doing: str, problem: str):
         super().__init__(
             f'The firmware update waiting for the next start could not be {doing} '
-            f'({file_path}: {problem}). Withdraw the update and ask for it again.'
+            f'({file_path}: {problem}). Please withdraw the update and ask for it again.'
         )
         self.file_path = file_path
 
@@ -1828,7 +1840,7 @@ class CameraDriverRepairFailedError(Fault, Exception):
     def __init__(self, what: str, logs: pathlib.Path):
         super().__init__(
             f"The camera's driver was not installed: {what}. The driver step's log is in {logs}. "
-            'Try again, or send that log to Etaluma support.'
+            'Please try again, or send that log to Etaluma support.'
         )
 
 
@@ -1873,7 +1885,9 @@ class RestServerNotStartedError(Fault, Exception):
                     'LumaViewPro.'
                 )
             else:
-                advice = 'If another program uses that port, set rest_api.port to a free one.'
+                advice = (
+                    'If another program uses that port, please set rest_api.port to a free one.'
+                )
             words = f'The REST server was not started on {address}:{port} ({reason}). {advice}'
         else:
             # Each refused setting as its path and why.
@@ -1881,7 +1895,7 @@ class RestServerNotStartedError(Fault, Exception):
             brief = ', '.join(path for path, _ in cause) + ' cannot be used'
             words = (
                 f'The REST server was not started: its settings cannot be used ({refused}). '
-                'Correct rest_api in the settings file while LumaViewPro is closed.'
+                'Please correct rest_api in the settings file while LumaViewPro is closed.'
             )
         super().__init__(words)
         self.brief = brief
@@ -2028,7 +2042,8 @@ class CameraDriverRepairedNotice(Notice, Exception):  # noqa: N818 -- a notice, 
 
     def __init__(self):
         super().__init__(
-            "The camera is on LumaViewPro's driver now. Restart LumaViewPro so the camera connects."
+            "The camera is on LumaViewPro's driver now. Please restart LumaViewPro so the camera "
+            'connects.'
         )
 
 
@@ -2055,36 +2070,36 @@ class LedBoardUnavailableError(Fault, BringUpError):
     _ADVICE: ClassVar[dict[str, str]] = {
         'not_detected': (
             'The LED control board was not found on USB, so illumination is not '
-            'available this session. Check the USB cable and 24V power, then restart '
+            'available this session. Please check the USB cable and 24V power, then restart '
             'LumaViewPro.'
         ),
         'port_in_use': (
             'The LED control board was found but its port could not be opened, so '
-            'illumination is not available this session. Close other programs holding '
+            'illumination is not available this session. Please close other programs holding '
             'the port (a serial monitor, Thonny), then restart LumaViewPro.'
         ),
         'not_responding': (
             'The LED control board did not respond, so illumination is not available '
-            'this session. Power-cycle the microscope and restart LumaViewPro to '
+            'this session. Please power-cycle the microscope and restart LumaViewPro to '
             'restore illumination.'
         ),
         'no_firmware': (
             'The LED controller is powered but its firmware is not running, so the LEDs '
-            'cannot be used this session. Contact Etaluma support to reinstall its firmware.'
+            'cannot be used this session. Please contact Etaluma support to reinstall its firmware.'
         ),
         'connect_failed': (
             'Could not connect to the LED control board, so illumination is not '
-            'available this session. Check the USB cable and 24V power, then restart '
+            'available this session. Please check the USB cable and 24V power, then restart '
             'LumaViewPro.'
         ),
         'no_driver': (
             'No LED control board driver is installed, so illumination is not available '
-            'this session. Reinstall LumaViewPro.'
+            'this session. Please reinstall LumaViewPro.'
         ),
         'led_driver_unavailable': (
             'The LED control board was not found, and the Lumascope Classic driver did '
             'not load, so illumination is not available this session. {declined} If this '
-            'is not a Lumascope Classic, check the USB cable and 24V power, then restart '
+            'is not a Lumascope Classic, please check the USB cable and 24V power, then restart '
             'LumaViewPro.'
         ),
     }
@@ -2124,28 +2139,28 @@ class MotorBoardUnavailableError(Fault, BringUpError):
     _ADVICE: ClassVar[dict[str, str]] = {
         'not_detected': (
             'The motor controller was not found on USB, so the stage cannot move this '
-            'session. Check the USB cable and 24V power, then restart LumaViewPro.'
+            'session. Please check the USB cable and 24V power, then restart LumaViewPro.'
         ),
         'port_in_use': (
             'The motor controller was found but its port could not be opened, so the '
-            'stage cannot move this session. Close other programs holding the port (a '
+            'stage cannot move this session. Please close other programs holding the port (a '
             'serial monitor, Thonny), then restart LumaViewPro.'
         ),
         'not_responding': (
             'The motor controller did not respond, so the stage cannot move this '
-            'session. Power-cycle the microscope and restart LumaViewPro.'
+            'session. Please power-cycle the microscope and restart LumaViewPro.'
         ),
         'no_firmware': (
             'The motor controller is powered but its firmware is not running, so the stage '
-            'cannot move this session. Contact Etaluma support to reinstall its firmware.'
+            'cannot move this session. Please contact Etaluma support to reinstall its firmware.'
         ),
         'connect_failed': (
             'Could not connect to the motor controller, so the stage cannot move this '
-            'session. Check the USB cable and 24V power, then restart LumaViewPro.'
+            'session. Please check the USB cable and 24V power, then restart LumaViewPro.'
         ),
         'no_driver': (
             'No motor controller driver is installed, so the stage cannot move this '
-            'session. Reinstall LumaViewPro.'
+            'session. Please reinstall LumaViewPro.'
         ),
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_ADVICE)
@@ -2197,7 +2212,7 @@ class MotorUnitFileUnusableError(Fault, BringUpError):
     def __init__(self, said: str):
         super().__init__(
             f"The motor controller cannot use this microscope's unit file ({said}), so the "
-            'stage cannot move this session. Send a support report to Etaluma support. The '
+            'stage cannot move this session. Please send a support report to Etaluma support. The '
             'rest of the microscope is working.',
             'unit_file_unusable',
         )
@@ -2221,7 +2236,8 @@ class NoSavedFocusError(Refusal, ConfigError):
 
     def __init__(self, channel: str):
         super().__init__(
-            f'No focus is saved for {channel}. Focus {channel} and save its focus to set one.'
+            f'No focus is saved for {channel}. Please focus {channel} and save its focus to set '
+            'one.'
         )
         self.channel = channel
 
@@ -2263,16 +2279,19 @@ class ObjectiveUnknownError(Refusal, ConfigError):
 
     _SENTENCES: ClassVar[dict[str, str]] = {
         'slot_unknown': (
-            'the turret is in no known slot -- wait for the turret to stop, or home the scope'
+            'the turret is in no known slot -- please wait for the turret to stop, or home the '
+            'scope'
         ),
         'slot_unassigned': (
-            'turret slot {slot} has no objective assigned -- assign the objective installed there'
+            'turret slot {slot} has no objective assigned -- please assign the objective installed '
+            'there'
         ),
         'slot_objective_not_in_catalog': (
             'turret slot {slot} is assigned an objective that is not in the catalog'
-            ' -- assign the objective installed there'
+            ' -- please assign the objective installed there'
         ),
-        'objective_not_confirmed': 'no objective has been confirmed -- confirm the installed objective',
+        'objective_not_confirmed': 'no objective has been confirmed -- please confirm the '
+        'installed objective',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
 
@@ -2307,10 +2326,11 @@ class PixelSizeUnknownError(Refusal, Exception):
     _SENTENCES: ClassVar[dict[str, str]] = {
         'optics_undeclared': (
             'this scope does not declare its optics, so no distance on the sample can be'
-            ' measured -- contact Etaluma support'
+            ' measured -- please contact Etaluma support'
         ),
-        'binning_unread': 'the camera has not reported its binning -- wait for the camera',
-        'frame_size_unread': 'the camera has not reported its frame size -- wait for the camera',
+        'binning_unread': 'the camera has not reported its binning -- please wait for the camera',
+        'frame_size_unread': 'the camera has not reported its frame size -- please wait for the '
+        'camera',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = {
         'optics_undeclared': RefusalCause.REQUEST,
@@ -2576,7 +2596,7 @@ class SettingsFileNotReplacedError(Fault, ConfigError):
     def __init__(self, file: str, cause: OSError):
         reason = system_words(cause)
         super().__init__(
-            f'{file} could not be moved aside ({reason}). Close any program that has '
+            f'{file} could not be moved aside ({reason}). Please close any program that has '
             'it open, then choose again.'
         )
         self.file = file
@@ -2692,32 +2712,32 @@ class CaptureFailedError(Fault, CaptureError):
         'no_frame': (
             'Capture Failed',
             'The camera delivered no new frame in time, so nothing was captured. '
-            'Check that the camera is delivering frames; if it is not, check its '
+            'Please check that the camera is delivering frames; if it is not, check its '
             'cable.',
         ),
         'deadline_expired': (
             'Capture Failed',
             "The microscope's state kept changing for longer than the capture could "
-            'wait, so nothing was captured. Try again once the stage and lights '
+            'wait, so nothing was captured. Please try again once the stage and lights '
             'have settled.',
         ),
         'chunk_rejected': (
             'Capture Failed',
             'The camera kept delivering frames that were not exposed at the '
-            '{source} asked for, so none was captured. Try again; if it repeats, '
+            '{source} asked for, so none was captured. Please try again; if it repeats, '
             'the camera is holding a different {source} than was set.',
         ),
         'no_fresh_frame': (
             'Capture Failed',
             'No frame the camera delivered in time was exposed after {change}, '
-            'so nothing was captured. Try again; if it repeats, check that the '
+            'so nothing was captured. Please try again; if it repeats, check that the '
             'camera is delivering frames.',
         ),
         'record_read_failed': (
             'Capture Failed',
             'The camera did not answer a read of a setting the frame is saved '
             'with (its gain, exposure or black level), so nothing was captured. '
-            "Try again; if it repeats, check the camera's cable.",
+            "Please try again; if it repeats, check the camera's cable.",
         ),
         'unknown_save_encoding': (
             'Capture Failed',
@@ -3463,7 +3483,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
     # the person to guess which folder would have worked.
     _ADVICE: ClassVar[dict[tuple[PostProcessingOperation, str], str]] = {
         (PostProcessingOperation.Z_PROJECTION, 'no_data'): (
-            ' Pick a folder that contains a Z-stack run -- look under '
+            ' Please pick a folder that contains a Z-stack run -- look under '
             "'Manual/Z-Stacks/<timestamp>/' for a manual Z-stack, or a "
             "'ProtocolData/<timestamp>/' folder whose protocol included Z-stack steps."
         ),
@@ -3802,7 +3822,7 @@ class RecordingFramesUnstampedError(Fault, CaptureError):
         what = 'the video step' if protocol_step else 'the recording'
         super().__init__(
             f'The camera sent {frames_unstamped} frame(s) without their timestamps, so {what} '
-            'saved none. Restart LumaViewPro before recording again.',
+            'saved none. Please restart LumaViewPro before recording again.',
             'frames_unstamped',
         )
         self.frames_unstamped = frames_unstamped
@@ -3920,7 +3940,7 @@ class ImageSaveError(Fault, CaptureError):
 
     def __init__(self, file_loc):
         super().__init__(
-            f'Failed to save image to {file_loc}. Check disk space and permissions.',
+            f'Failed to save image to {file_loc}. Please check disk space and permissions.',
             'image_save_failed',
         )
         self.file_loc = file_loc
@@ -3987,14 +4007,14 @@ class RunFilesNotWrittenError(Fault, CaptureError):
         elif reason == 'write_batch_save_failed':
             message = (
                 "Some of the run's images failed to save to disk, so nothing "
-                'was built from the incomplete folder. Check that the save '
+                'was built from the incomplete folder. Please check that the save '
                 'drive is connected and has space.'
             )
         elif reason == 'write_batch_disk_full':
             message = (
                 "Some of the run's images were not saved because the save drive "
                 'was nearly full, so nothing was built from the incomplete '
-                'folder. Free space on the drive and run again.'
+                'folder. Please free space on the drive and run again.'
             )
         else:
             video, cause = unfinished_video
@@ -4060,7 +4080,7 @@ class RunCleanupFailedError(Fault, CaptureError):
         # "ended", not "completed": a stopped or failed run is cleaned up too.
         super().__init__(
             f'Protocol ended but {len(failures)} cleanup step(s) failed:\n{lines}\n'
-            'Check LED state, camera settings, and stage position.',
+            'Please check LED state, camera settings, and stage position.',
             'cleanup_failed',
         )
         self.steps = [step for step, _ in failures]
@@ -4276,11 +4296,11 @@ class RecordingStoppedError(Fault, CaptureError):
     _WORDS: ClassVar[dict[str, str]] = {
         'camera_disconnected': (
             'The camera stopped delivering frames, so the recording was stopped.{kept} '
-            'Check the camera connection before recording again.'
+            'Please check the camera connection before recording again.'
         ),
         'disk_space_critical': (
             'Free disk space fell below the safety floor, so the recording was '
-            'stopped early.{kept} Free up space before recording again.'
+            'stopped early.{kept} Please free up space before recording again.'
         ),
         'write_failed': (
             'A frame could not be saved ({cause}), so the recording was stopped.{kept}'
@@ -4400,11 +4420,11 @@ class AutofocusFailedError(Fault, CaptureError):
     title = ENDING_TITLES['autofocus_failed']
     _WORDS: ClassVar[dict[str, str]] = {
         'no_focus_scores': (
-            'Autofocus got no usable focus scores -- check the light, the exposure '
+            'Autofocus got no usable focus scores -- please check the light, the exposure '
             'and that a sample is in view.'
         ),
         'travel_exhausted': (
-            'Autofocus would search past the end of Z travel -- start it further from the '
+            'Autofocus would search past the end of Z travel -- please start it further from the '
             "travel limit, or narrow the objective's autofocus range."
         ),
         'best_at_safe_max': (
@@ -4435,7 +4455,7 @@ class AutofocusOutOfTravelError(Refusal, CaptureError):
 
     def __init__(self):
         super().__init__(
-            'Autofocus would search past the end of Z travel -- start it further from the '
+            'Autofocus would search past the end of Z travel -- please start it further from the '
             "travel limit, or narrow the objective's autofocus range.",
             reason='out_of_travel',
         )
@@ -4458,7 +4478,8 @@ class AutofocusZNotRestoredError(Fault, CaptureError):
     def __init__(self):
         super().__init__(
             'Could not restore Z position after autofocus stopped. '
-            'Z was left at the last autofocus search position.',
+            'Z was left at the last autofocus search position. Please check the focus before you '
+            'capture.',
             'z_left_at_search_position',
         )
 
@@ -4542,7 +4563,7 @@ class CameraStreamStalledError(Fault, CaptureError):
 
     def __init__(self, seconds: float):
         super().__init__(
-            f"The camera has delivered no new frame for {seconds:.0f} s. Check the camera's "
+            f"The camera has delivered no new frame for {seconds:.0f} s. Please check the camera's "
             'cable and power connections; if frames do not resume, restart LumaViewPro.',
             'camera_stream_stalled',
         )
@@ -5161,9 +5182,9 @@ def the_activity_named(kind: str | None) -> str:
 
 def _command_refused_sentence(reason: str, holder: Holder | None) -> str:
     if reason == 'capture_in_flight':
-        return 'A capture is still being saved. Try again in a moment.'
+        return 'A capture is still being saved. Please try again in a moment.'
     if reason == 'home_in_flight':
-        return 'The microscope is already homing. Wait for the home to finish.'
+        return 'The microscope is already homing. Please wait for the home to finish.'
     if reason == 'home_not_stoppable':
         return 'This microscope cannot stop a home; the home runs to its end.'
     if reason == 'activity_ended':
@@ -5175,33 +5196,33 @@ def _command_refused_sentence(reason: str, holder: Holder | None) -> str:
     if reason == 'monitor_ended':
         return (
             'The software that watches moves has stopped, so nothing was moved. '
-            'Restart the application.'
+            'Please restart the application.'
         )
     if reason == 'position_unread':
         return (
             'The motor controller did not report the stage position, so the move '
-            'was not sent. Try again; if it repeats, check the USB cable.'
+            'was not sent. Please try again; if it repeats, check the USB cable.'
         )
     if reason == 'fans_not_known':
         return (
             'The motor controller did not say which fans it has when it came up, so '
-            'no fan was read or set. Check its fan settings, then restart LumaViewPro.'
+            'no fan was read or set. Please check its fan settings, then restart LumaViewPro.'
         )
     if reason in INTERLOCK_REASONS:
         return INTERLOCK_WORDS[INTERLOCK_OF_REFUSAL[reason]]
     if reason == 'other_led_lit':
         return (
             "An LED other than the shown channel's is lit, so nothing was captured. "
-            'Turn it off, or show its channel, then capture.'
+            'Please turn it off, or show its channel, then capture.'
         )
     if reason == 'channel_not_shown':
-        return 'A still is taken of the shown channel. Show the channel, then capture.'
+        return 'A still is taken of the shown channel. Please show the channel, then capture.'
     if reason == 'camera_not_streaming':
         return (
             'The camera is connected but is not delivering frames, so nothing was '
-            "captured. Start the camera's live feed and try again."
+            "captured. Please start the camera's live feed and try again."
         )
-    return f'{the_activity_named(holder)} is using the microscope. Try again when it ends.'
+    return f'{the_activity_named(holder)} is using the microscope. Please try again when it ends.'
 
 
 @api_fields('holder', 'holder_trigger')
@@ -5416,14 +5437,17 @@ def _control_refused_sentence(
     if reason == 'control_session_held':
         return under_control_sentence(holder_trigger, control_session_name)
     if reason == 'scope_held':
-        return f'{the_activity_named(holder)} is using the microscope. Take control when it ends.'
+        return (
+            f'{the_activity_named(holder)} is using the microscope. Please take control when '
+            'it ends.'
+        )
     if reason == 'write_in_flight':
-        return 'A setting or a file is being written. Take control when it finishes.'
+        return 'A setting or a file is being written. Please take control when it finishes.'
     if reason == 'post_processing_running':
-        return 'A post-processing build is running. Take control when it has finished.'
+        return 'A post-processing build is running. Please take control when it has finished.'
     return (
         'No live control session has that id: it has ended, or was never issued. '
-        'Take control again to go on.'
+        'Please take control again to go on.'
     )
 
 
@@ -5435,7 +5459,7 @@ def under_control_sentence(holder_trigger: Caller | None, control_session_name: 
     """
     who = f'"{control_session_name}"' if control_session_name else 'A client'
     through = f' ({holder_trigger.words})' if holder_trigger is not None else ''
-    return f'{who}{through} has control of the microscope. Try again when it ends.'
+    return f'{who}{through} has control of the microscope. Please try again when it ends.'
 
 
 @api_fields('argument', 'board', 'labware_id', 'limits', 'member', 'offered', 'takes')
@@ -5714,11 +5738,11 @@ class ArgumentRefusedError(Refusal, ValueError):
         ),
         'objective_in_several_slots': (
             ProtocolRunRefusedError.titles['objective_in_several_slots'],
-            '{value!r} is in turret slots {offered}; turn the turret to the slot to use.',
+            '{value!r} is in turret slots {offered}; please turn the turret to the slot to use.',
         ),
         'turret_objectives_unassigned': (
             ProtocolRunRefusedError.titles['turret_objectives_unassigned'],
-            '{value!r} is in no turret slot; the turret holds {offered}. Assign it to the '
+            '{value!r} is in no turret slot; the turret holds {offered}. Please assign it to the '
             'slot it is installed in.',
         ),
         'gain_range_inverted': (
@@ -6036,7 +6060,7 @@ def sentence_end(words: str) -> str:
 
 
 # The end of an unknown-position refusal whose caller names no next step:
-# "Home the scope, then try again." One default for the refusal and every
+# "Please home the scope, then try again." One default for the refusal and every
 # read that raises it.
 TRY_AGAIN = 'try again'
 
@@ -6051,13 +6075,14 @@ def unknown_positions_sentence(axes: dict[str, str], then: str) -> str:
             the sentence (e.g. ``'move it'``, ``'add the step'``).
 
     Returns:
-        str: e.g. "The X and Y positions are unknown. Home the scope, then
-            move it." -- or, when every axis named is still homing, "Wait
-            for the home to finish" in place of "Home the scope".
+        str: e.g. "The X and Y positions are unknown. Please home the scope,
+            then move it." -- or, when every axis named is still homing,
+            "Please wait for the home to finish" in place of "Please home
+            the scope".
     """
     clause = describe_unknown_positions(axes)
     waiting = all(state == AxisState.HOMING for state in axes.values())
-    remedy = 'Wait for the home to finish' if waiting else 'Home the scope'
+    remedy = 'Please wait for the home to finish' if waiting else 'Please home the scope'
     return f'{sentence_start(clause)}. {remedy}, then {then}.'
 
 
@@ -6147,7 +6172,7 @@ class AxisMovingError(Refusal, Exception):
         moving = 'is' if len(axes) == 1 else 'are'
         them = 'it' if len(axes) == 1 else 'them'
         super().__init__(
-            f'{_names(axes)} {moving} still moving. Wait for {them} to stop, then try again.'
+            f'{_names(axes)} {moving} still moving. Please wait for {them} to stop, then try again.'
         )
         self.axes = axes
         self.axis = axes[0]
@@ -6209,31 +6234,31 @@ class MoveFaultError(Fault, MoveNotCompletedError):
     _SENTENCES: ClassVar[dict[str, str]] = {
         'driver_failed': (
             'the motor board did not take the command. The {axis} position is now '
-            'unknown -- home the scope before moving it again.'
+            'unknown -- please home the scope before moving it again.'
         ),
         'stalled': (
             'it stopped moving before it reached its target, and the stage was '
-            'halted. Check for an obstruction, then home the axis and retry.'
+            'halted. Please check for an obstruction, then home the axis and retry.'
         ),
         'monitor_ended_mid_move': (
             'the software that watches moves stopped while it moved. The {axis} '
-            'position is now unknown -- restart the application before moving it again.'
+            'position is now unknown -- please restart the application before moving it again.'
         ),
         'board_lost': (
             'the motor board was lost while it moved, so the move was aborted. '
-            'Check the USB cable, then restart LumaViewPro.'
+            'Please check the USB cable, then restart LumaViewPro.'
         ),
         'faulted': (
             'it stalled or the board was lost during the move. The {axis} position '
-            'is now unknown -- home the scope before moving it again.'
+            'is now unknown -- please home the scope before moving it again.'
         ),
         'position_unread_after_move': (
             'it stopped, but the motor board did not report where. The {axis} '
-            'position is now unknown -- home the scope before moving it again.'
+            'position is now unknown -- please home the scope before moving it again.'
         ),
         'status_unread': (
             'the motor board did not report whether it arrived. The {axis} '
-            'position is now unknown -- home the scope before moving it again.'
+            'position is now unknown -- please home the scope before moving it again.'
         ),
     }
 
@@ -6274,7 +6299,7 @@ class MoveStoppedError(Notice, MoveNotCompletedError):
         'stopped': 'the motors were stopped before it arrived.',
         STOPPED_MID_MOVE['lid_open']: (
             "the microscope's lid was opened, so the stage stopped where it was. "
-            'Close the lid to move it again.'
+            'Please close the lid to move it again.'
         ),
     }
     titles: ClassVar[dict[str, str]] = {
@@ -6465,7 +6490,7 @@ class LaneCallStillRunningError(Fault, Exception):
             )
         else:
             sentence = f'{member} was still running when its lane closed, and may still finish.'
-        super().__init__(f'{sentence} Check the scope before asking again.')
+        super().__init__(f'{sentence} Please check the scope before asking again.')
         self.reason = reason
         self.member = member
         self.timeout_s = timeout_s
@@ -6488,7 +6513,7 @@ class MotorStopFailedError(Fault, Exception):
     def __init__(self):
         super().__init__(
             'The motor STOP command failed. If the stage is still moving, '
-            'power-cycle the microscope.'
+            'please power-cycle the microscope.'
         )
 
 
@@ -6507,10 +6532,11 @@ class DisconnectStep(StrEnum):
 _DISCONNECT_WORDS: dict[tuple[Board, DisconnectStep], str] = {
     (Board.LED, DisconnectStep.LEDS_OFF): (
         'The LEDs were not confirmed off, so the sample may still be lit; '
-        'power-cycle the microscope to turn them off.'
+        'please power-cycle the microscope to turn them off.'
     ),
     (Board.MOTOR, DisconnectStep.MOTOR_STOP): (
-        'The motor STOP command failed; if the stage is still moving, power-cycle the microscope.'
+        'The motor STOP command failed; if the stage is still moving, please power-cycle the '
+        'microscope.'
     ),
     (Board.LED, DisconnectStep.DISCONNECT): (
         f'The {Board.LED.noun} did not shut down cleanly; its serial port may be '
@@ -6674,38 +6700,52 @@ class HomingFaultError(Fault, HomingFailedError):
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles)
     same_fact_as = (MotionInterlockError, MoveFaultError)
 
-    # How each reason's sentence opens; which axes are known ends it.
-    _OPENINGS: ClassVar[dict[str, str]] = {
-        'driver_failed': '{subject} encountered an error:',
+    # Each reason's sentence: what happened, then, after which axes are known,
+    # what to do about it.
+    _HAPPENED_AND_REMEDY: ClassVar[dict[str, tuple[str, str]]] = {
+        'driver_failed': (
+            '{subject} encountered an error:',
+            'Please home the microscope again.',
+        ),
         'board_lost': (
-            '{subject} stopped: the motor board is not connected. '
-            'Check the USB cable, then restart LumaViewPro.'
+            '{subject} stopped: the motor board is not connected.',
+            'Please check the USB cable, then restart LumaViewPro.',
         ),
-        'lid_open': "{subject} stopped: the microscope's lid was opened.",
-        'stage_unpowered': '{subject} stopped: the stage has no power.',
+        'position_unread_after_move': (
+            '{subject} finished but the position of {axes} could not be read.',
+            'Please home the microscope again.',
+        ),
+        'lid_open': (
+            "{subject} stopped: the microscope's lid was opened.",
+            'Please close the lid, then home the microscope again.',
+        ),
+        'stage_unpowered': (
+            '{subject} stopped: the stage has no power.',
+            "Please check the stage's power supply, then home the microscope again.",
+        ),
         'stalled': (
-            '{subject} stopped: an axis stopped moving on the way to its position after the '
-            'home. Check for an obstruction, then home again.'
+            '{subject} stopped: an axis stopped moving on the way to its position after the home.',
+            'Please check for an obstruction, then home the microscope again.',
         ),
-        'faulted': '{subject} stopped: an axis did not reach its position after the home.',
+        'faulted': (
+            '{subject} stopped: an axis did not reach its position after the home.',
+            'Please home the microscope again.',
+        ),
         'monitor_ended_mid_move': (
-            '{subject} stopped: the software that watches moves has stopped. '
-            'Restart LumaViewPro, then home again.'
+            '{subject} stopped: the software that watches moves has stopped.',
+            'Please restart LumaViewPro, then home the microscope again.',
         ),
         'status_unread': (
             '{subject} stopped: the motor board did not report whether an axis reached its '
-            'position after the home.'
+            'position after the home.',
+            'Please home the microscope again.',
         ),
     }
 
     def _sentence(self, subject: str) -> str:
-        if self.reason == 'position_unread_after_move':
-            opening = (
-                f'{subject} finished but the position of {", ".join(self.axes)} could not be read.'
-            )
-        else:
-            opening = self._OPENINGS[self.reason].format(subject=subject)
-        return f'{opening} {self._positions()}.'
+        happened, remedy = self._HAPPENED_AND_REMEDY[self.reason]
+        happened = happened.format(subject=subject, axes=', '.join(self.axes))
+        return f'{happened} {self._positions()}. {remedy}'
 
 
 class HomingStoppedError(Notice, HomingFailedError):
@@ -6731,7 +6771,8 @@ class HomingStoppedError(Notice, HomingFailedError):
     def _sentence(self, subject: str) -> str:
         if not self.axes and not self.homed:
             return f'{subject} was stopped before it began: {self._positions()}.'
-        return f'{subject} was stopped: {self._positions()}.'
+        remedy = ' Please home the microscope before moving it.' if self.axes else ''
+        return f'{subject} was stopped: {self._positions()}.{remedy}'
 
 
 # Below MoveStoppedError: a class names in same_fact_as only a carrier already defined.
@@ -7048,7 +7089,8 @@ class SupportReportNotSavedError(Fault, Exception):
     def __init__(self, kind: 'SupportReportKind', cause: BaseException):
         words = str(cause) or type(cause).__name__
         super().__init__(
-            f'The {kind.phrase} was not saved: {words}\n\nContact {SUPPORT_ADDRESS} directly.'
+            f'The {kind.phrase} was not saved: {words}\n\nPlease contact {SUPPORT_ADDRESS} '
+            'directly.'
         )
         self.kind = kind
 

@@ -227,7 +227,7 @@ class TilingGrids:
                 reason='tiling_scale_unknown',
                 message=(
                     'This microscope cannot report its pixel size, so the spacing of a '
-                    'tile grid is unknown. Build the protocol without tiling (1x1).'
+                    'tile grid is unknown. Please build the protocol without tiling (1x1).'
                 ),
             )
 

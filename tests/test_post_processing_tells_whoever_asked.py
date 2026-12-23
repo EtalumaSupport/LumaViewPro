@@ -212,7 +212,7 @@ def test_a_z_projection_with_no_z_stack_says_where_one_lives():
     )
 
     assert refusal.title == 'Needed Data Not Found'
-    assert 'Pick a folder that contains a Z-stack run' in str(refusal)
+    assert 'Please pick a folder that contains a Z-stack run' in str(refusal)
 
 
 def test_another_operation_short_of_data_leads_with_itself_and_gets_no_z_stack_advice():

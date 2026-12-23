@@ -96,7 +96,8 @@ def test_the_words_are_on_the_type():
     assert ProtocolNotSavedError.title == 'Protocol Not Saved'
     assert str(error) == (
         'The protocol was not saved to /data/plate.tsv (Permission denied). '
-        'A file already there is unchanged.'
+        'A file already there is unchanged. '
+        'Please check the folder and its free space, or save to another folder.'
     )
 
 
@@ -110,5 +111,6 @@ def test_an_error_raised_with_a_message_alone_is_told_in_its_message():
 
     assert str(error) == (
         'The protocol was not saved to /data/plate.tsv (the volume was unmounted). '
-        'A file already there is unchanged.'
+        'A file already there is unchanged. '
+        'Please check the folder and its free space, or save to another folder.'
     )

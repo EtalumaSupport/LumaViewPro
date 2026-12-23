@@ -466,7 +466,7 @@ class LEDBoard(SerialBoard):
         )
         raise LedFirmwareWedgedError(
             'LED firmware wedged in engineering mode and did not '
-            'recover after a Ctrl-D soft reset. Power-cycle the unit.'
+            'recover after a Ctrl-D soft reset. Please power-cycle the unit.'
         )
 
     def read_led_current(self, channel: int) -> float | None:

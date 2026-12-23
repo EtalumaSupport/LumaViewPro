@@ -87,7 +87,8 @@ def test_a_driver_that_raises_is_chained_not_rewrapped(scope, monkeypatch, route
     axes = _axes_of(scope, route)
     assert str(raised.value) == (
         f'{SUBJECT[route]} encountered an error: {", ".join(axes)} '
-        f'{"has" if len(axes) == 1 else "have"} no known position.'
+        f'{"has" if len(axes) == 1 else "have"} no known position. '
+        'Please home the microscope again.'
     )
     assert raised.value.__cause__ is cause
     assert raised.value.axes == _axes_of(scope, route)

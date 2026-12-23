@@ -159,7 +159,7 @@ def test_a_save_without_a_file_and_both_axes_is_refused_in_words(session, tmp_pa
         session.post_processing.graph(given, tmp_path / 'g.png', x=x, y=y)
 
     assert refused.value.reason == 'graph_incomplete'
-    assert 'choose a results file and an X and a Y axis first' in str(refused.value)
+    assert 'please choose a results file and an X and a Y axis first' in str(refused.value)
     assert not (tmp_path / 'g.png').exists()
 
 

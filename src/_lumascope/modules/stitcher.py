@@ -41,7 +41,7 @@ class Stitcher(ProtocolPostProcessor):
         # unregistered edge-to-edge placement.
         return (
             f'{len(degraded_outputs)} {self.operation.label} artifact(s) used geometry-only '
-            f'fallback stitching: {self._fallback_messages(degraded_outputs)}. Review the '
+            f'fallback stitching: {self._fallback_messages(degraded_outputs)}. Please review the '
             'mosaic geometry.'
         )
 

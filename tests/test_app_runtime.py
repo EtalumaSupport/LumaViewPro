@@ -79,7 +79,7 @@ def test_an_installed_build_whose_version_txt_names_no_version_is_refused(exe_fo
 
     assert refused.value.file_path == path_utils.build_root() / 'version.txt'
     # A file of the build's own: a reinstall puts it back.
-    assert 'reinstall LumaViewPro' in str(refused.value)
+    assert 'please reinstall LumaViewPro' in str(refused.value)
 
 
 def _unusable_labware(data_root: pathlib.Path) -> pathlib.Path:
@@ -118,7 +118,7 @@ def test_an_unusable_data_file_on_a_build_the_installer_did_not_install_is_reins
         path_utils.read_installation_file(path)
 
     words = str(refused.value)
-    assert 'reinstall LumaViewPro' in words, words
+    assert 'please reinstall LumaViewPro' in words, words
     assert 'start LumaViewPro again' not in words, words
 
 

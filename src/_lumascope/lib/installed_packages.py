@@ -257,7 +257,7 @@ class PackagesNotAsPinnedError(Fault, Exception):
             for row in rows
         )
         start = (
-            f'Run the install script, then start LumaViewPro with '
+            f'Please run the install script, then start LumaViewPro with '
             f'{pathlib.Path(fix.run_script).name}:\n'
             f'{_INDENT}{fix.script}\n{_INDENT}{fix.run_script}'
         )
@@ -292,7 +292,7 @@ class PackagesNotAsPinnedError(Fault, Exception):
         words = (
             f'LumaViewPro cannot start: its requirements file cannot be read ({problem}), '
             'so the installed Python packages cannot be checked against it:\n'
-            f'{_INDENT}{pins}\n\nGet the LumaViewPro source again.'
+            f'{_INDENT}{pins}\n\nPlease get the LumaViewPro source again.'
         )
         return cls(
             [],

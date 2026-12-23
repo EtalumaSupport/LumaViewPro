@@ -149,7 +149,7 @@ class TestTheRead:
         with pytest.raises(AxisStateUnknownError) as refused:
             session.scope.motion.positions_to_keep(('Z',))
         assert refused.value.reason == 'position_unknown'
-        assert str(refused.value).endswith('Home the scope, then try again.')
+        assert str(refused.value).endswith('Please home the scope, then try again.')
 
     def test_an_axis_the_scope_has_no_motor_for_is_refused_not_answered_zero(self, tmp_path):
         z_only = _session(tmp_path, simulated_scope=SimulatedScope(model='LS820'))
@@ -228,4 +228,4 @@ class TestOverRest:
         answer = read_without_then()
         assert answer.status_code == 409, answer.text
         assert answer.json()['reason'] == 'position_unknown'
-        assert answer.json()['detail'].endswith('Home the scope, then try again.')
+        assert answer.json()['detail'].endswith('Please home the scope, then try again.')

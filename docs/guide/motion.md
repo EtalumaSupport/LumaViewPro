@@ -69,12 +69,12 @@ sweep's center -- is read while its axes are still, by
 while an axis it names moves, and `AxisStateUnknownError` (`'position_unknown'`)
 while one of them has no position: a number is never
 answered for a position the controller cannot vouch for. Its `then`
-is the words that end the refusal a person reads, "Home the scope, then
-<then>."; left out, the refusal reads "Home the scope, then try again."
+is the words that end the refusal a person reads, "Please home the scope, then
+<then>."; left out, the refusal reads "Please home the scope, then try again."
 
 ```python
 kept = scope.motion.positions_to_keep(
-    ('X', 'Y', 'Z'), then='save the step'  # ends the refusal: "Home the scope, then save the step."
+    ('X', 'Y', 'Z'), then='save the step'  # ends the refusal: "Please home the scope, then save the step."
 )
 print(kept['Z'])
 ```

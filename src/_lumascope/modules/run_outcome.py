@@ -436,12 +436,12 @@ def disconnected_ending(parts: tuple[Board, ...], *, at_start: bool) -> RunEndin
     gone = ' and '.join(part.noun for part in parts)
     if at_start:
         message = (
-            f'The {gone} disconnected, so the run did not start. Check the cables and '
+            f'The {gone} disconnected, so the run did not start. Please check the cables and '
             'power connections, then restart LumaViewPro and the protocol.'
         )
     else:
         message = (
-            f'The {gone} disconnected during the run. Check the cables and power '
+            f'The {gone} disconnected during the run. Please check the cables and power '
             'connections, save the protocol, then restart LumaViewPro and the protocol.'
         )
     status = RunStatus.FAILED_AT_START if at_start else RunStatus.FAILED

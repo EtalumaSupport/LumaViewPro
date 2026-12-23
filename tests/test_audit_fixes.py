@@ -1010,7 +1010,7 @@ class TestRule14_A10_ProtocolCleanupErrorCollection:
         assert captured[0][1] == 'Run Cleanup Failed', (
             f"notification title must be 'Run Cleanup Failed'; got {captured[0]}"
         )
-        assert 'Check LED state, camera settings, and stage position.' in captured[0][2], (
+        assert 'Please check LED state, camera settings, and stage position.' in captured[0][2], (
             'notification body must prompt the user to verify hardware state'
         )
 

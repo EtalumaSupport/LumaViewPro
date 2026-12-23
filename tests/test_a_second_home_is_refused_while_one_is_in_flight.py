@@ -68,7 +68,10 @@ def _refused_in_flight(ask):
     with pytest.raises(HardwareCommandRefusedError) as refused:
         ask()
     assert refused.value.reason == 'home_in_flight'
-    assert str(refused.value) == 'The microscope is already homing. Wait for the home to finish.'
+    assert (
+        str(refused.value)
+        == 'The microscope is already homing. Please wait for the home to finish.'
+    )
 
 
 class TestOneHomeAtATime:

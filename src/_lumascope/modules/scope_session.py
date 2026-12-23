@@ -1355,7 +1355,8 @@ class ScopeSession:
             named = the_holder_named(holder)
             raise DiagnosticRefusedError(
                 reason='scope_held',
-                message=f'{named} is using the microscope. Let it finish, then start the diagnostic.',
+                message=f'{named} is using the microscope. Please let it finish, then start the '
+                'diagnostic.',
                 holder=kind,
                 holder_trigger=(holder.run_started_by if holder is not None else None),
             )
@@ -6916,7 +6917,7 @@ class ScopeSession:
             raise PathRefusedError(
                 'outside_live_folder',
                 name,
-                f'{name!r} does not name a place inside the live folder {root}. Give a '
+                f'{name!r} does not name a place inside the live folder {root}. Please give a '
                 'name relative to the live folder, such as ProtocolData/run1.',
             )
         path = (root / name).resolve()

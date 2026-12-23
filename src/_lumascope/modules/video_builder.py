@@ -669,7 +669,7 @@ class VideoBuilder(ProtocolPostProcessor):
             except OSError as e:
                 raise self._unreadable_manifest(
                     manifest_path,
-                    f'could not be opened ({system_words(e)}). Close any program '
+                    f'could not be opened ({system_words(e)}). Please close any program '
                     f'that has it open and build again.',
                 ) from e
             except ValueError as e:
@@ -741,7 +741,7 @@ class VideoBuilder(ProtocolPostProcessor):
             'manifest_unreadable',
             f"This recording's details file, {manifest_path}, {problem} It holds "
             f"the recording's measured rate, and a manual recording's color. To "
-            f'build the video without them, move the file out of the folder and '
+            f'build the video without them, please move the file out of the folder and '
             f'build again.',
         )
 
@@ -806,7 +806,7 @@ class VideoBuilder(ProtocolPostProcessor):
             raise self._refuse(
                 'no_data',
                 'No recorded video frames were found in the selected folder. '
-                'Check that the folder contains a manual "Frames" recording.',
+                'Please check that the folder contains a manual "Frames" recording.',
             )
 
         # Manual frames are saved as mono with no protocol record. Build the
@@ -852,7 +852,7 @@ class VideoBuilder(ProtocolPostProcessor):
             )
         except FileExistsError as e:
             raise self._refuse(
-                'names_exhausted', f'{e}. Move or remove earlier videos, then build again.'
+                'names_exhausted', f'{e}. Please move or remove earlier videos, then build again.'
             ) from e
         except (OSError, VideoNotFinishedError) as failed:
             # A video that could not be written or finished is answered as a

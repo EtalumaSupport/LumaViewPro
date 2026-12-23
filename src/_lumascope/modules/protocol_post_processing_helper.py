@@ -508,7 +508,7 @@ class ProtocolPostProcessingHelper:
                     msg = (
                         f'The post-processing record {record_loc.name} could not be '
                         f'read ({system_words(e)}) or moved aside ({system_words(move_error)}). '
-                        f'Close any program holding it open, or remove it, then retry.'
+                        f'Please close any program holding it open, or remove it, then retry.'
                     )
                     return {
                         'status': False,

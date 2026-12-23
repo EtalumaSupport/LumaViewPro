@@ -491,7 +491,7 @@ class ProtocolsAPI:
                 reason='step_position_missing',
                 message=(
                     f'The new step has no {named} position, and this scope moves {named}.\n\n'
-                    f'Give it a {named} position, or add it at the live position.'
+                    f'Please give it a {named} position, or add it at the live position.'
                 ),
             )
         # Judged before the z-stack, so a base Z outside travel is one refusal.
@@ -501,7 +501,7 @@ class ProtocolsAPI:
                 reason='positions_outside_travel',
                 message=(
                     f"The new step falls outside the stage's travel on {outside[0][1]}.\n\n"
-                    "Add it at a position inside the stage's travel."
+                    "Please add it at a position inside the stage's travel."
                 ),
             )
 
@@ -638,7 +638,7 @@ class ProtocolsAPI:
                 reason='no_acquiring_channel',
                 message=(
                     f'{channel} is not set to acquire, so there is no step to make. '
-                    f'Set {channel} to Image or Video first.'
+                    f'Please set {channel} to Image or Video first.'
                 ),
             )
 
@@ -1071,7 +1071,7 @@ class ProtocolsAPI:
                 reason='no_acquiring_channel',
                 message=(
                     'No channel is set to acquire, so there is no step to make. '
-                    'Set a channel to Image or Video first.'
+                    'Please set a channel to Image or Video first.'
                 ),
             )
 
@@ -1142,7 +1142,7 @@ class ProtocolsAPI:
                     f'{len(unknown)} step(s) name a channel LumaViewPro does not know '
                     f'({", ".join(sorted(set(unknown["channel"])))}), so they cannot be run: '
                     f'{common_utils.first_few(list(unknown["Name"]), separator=", ")}. '
-                    f'Delete those steps, or correct the file.'
+                    f'Please delete those steps, or correct the file.'
                 ),
             )
         absent = steps.loc[~steps['channel'].isin(present)]
@@ -1156,8 +1156,8 @@ class ProtocolsAPI:
             reason='not_on_this_scope',
             message=(
                 f'This scope ({identity.model}) has no {channels}, so {len(absent)} step(s) '
-                f'cannot be run: {names}. Delete those steps, or open the protocol on a scope '
-                'that has the channel.'
+                f'cannot be run: {names}. Please delete those steps, or open the protocol on a '
+                'scope that has the channel.'
             ),
             missing=MissingPart(Part.CHANNEL, channel=missing[0]),
         )
@@ -1192,8 +1192,8 @@ class ProtocolsAPI:
             reason='controls_not_offered',
             message=(
                 f'{len(refused)} step control(s) are on where their channel does not offer '
-                f'them, so the protocol cannot be run: {listed}. Turn each off (a Sum of 1), '
-                'or open the protocol in LumaViewPro, which turns them off.'
+                f'them, so the protocol cannot be run: {listed}. Please turn each off (a Sum of '
+                '1), or open the protocol in LumaViewPro, which turns them off.'
             ),
         )
 
@@ -1294,7 +1294,7 @@ class ProtocolsAPI:
                     'This protocol changes objective between steps, and this scope has '
                     'no way to change it: the objective in the light path is the one '
                     f'that is mounted.\n\nIt names: {self._render(named)}\n\n'
-                    'Use a protocol that names a single objective.'
+                    'Please use a protocol that names a single objective.'
                 ),
             )
         else:
@@ -1313,7 +1313,7 @@ class ProtocolsAPI:
                     reason='objective_not_mounted',
                     message=(
                         f'This protocol was made for {self._render(named)}, and {mounted}.'
-                        '\n\nSelect the mounted objective, or use a protocol made for it.'
+                        '\n\nPlease select the mounted objective, or use a protocol made for it.'
                     ),
                 )
 
@@ -1367,8 +1367,8 @@ class ProtocolsAPI:
                 reason='positions_unreachable',
                 message=(
                     f'This protocol needs the scope to move, and this scope has no motor for '
-                    f'{missing}: {"; ".join(needed)}.\n\nUse a protocol whose steps are all at '
-                    'one position on those axes, without autofocus if there is no Z motor.'
+                    f'{missing}: {"; ".join(needed)}.\n\nPlease use a protocol whose steps are all '
+                    'at one position on those axes, without autofocus if there is no Z motor.'
                 ),
             )
 
@@ -1410,7 +1410,7 @@ class ProtocolsAPI:
                 f'{len(names)} step(s) have no {axes} position, and this scope moves '
                 f'{axes}: {common_utils.first_few(names, separator=", ")}. They were '
                 'recorded on a scope without that axis.\n\n'
-                f'Update those steps here, or delete them, to {then}.'
+                f'Please update those steps here, or delete them, to {then}.'
             ),
         )
 
@@ -1489,8 +1489,8 @@ class ProtocolsAPI:
                 reason='positions_outside_travel',
                 message=(
                     f"{len(outside)} of the {len(steps)} steps fall outside the stage's travel "
-                    f'({common_utils.first_few(outside, separator="; ")}).\n\nMove those steps '
-                    "inside the stage's travel."
+                    f'({common_utils.first_few(outside, separator="; ")}).\n\nPlease move those '
+                    "steps inside the stage's travel."
                 ),
             )
 
@@ -1516,7 +1516,7 @@ class ProtocolsAPI:
                 reason='positions_outside_travel',
                 message=(
                     f"The scan's return position falls outside the stage's travel on "
-                    f"{outside[0][1]}.\n\nReturn to a position inside the stage's travel."
+                    f"{outside[0][1]}.\n\nPlease return to a position inside the stage's travel."
                 ),
             )
 
@@ -1747,14 +1747,14 @@ class ProtocolsAPI:
                     message=(
                         f'{steps} {question.objective_id}, and the turret slot recorded for {"them" if several else "it"} '
                         f'now holds another objective. {question.objective_id} is in slot '
-                        f'{slots}. Choose the slot.'
+                        f'{slots}. Please choose the slot.'
                     ),
                 )
             self._refuse(
                 reason='objective_in_several_slots',
                 message=(
                     f'{steps} {question.objective_id}, which is in slots {slots}, and which of '
-                    'them is meant is not recorded. Choose the slot.'
+                    'them is meant is not recorded. Please choose the slot.'
                 ),
             )
 
@@ -1774,7 +1774,7 @@ class ProtocolsAPI:
                 'This protocol uses objectives that are not assigned to turret '
                 f'positions.\n\nIt needs: {self._render(named)}\n'
                 f'The turret carries: {self._render(self._turret_carries()) or "None"}\n\n'
-                'Assign the missing objectives in Objective Control > Turret.'
+                'Please assign the missing objectives in Objective Control > Turret.'
             ),
         )
 

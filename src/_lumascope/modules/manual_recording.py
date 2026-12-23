@@ -409,7 +409,8 @@ class ManualRecordingController:
             raise RecordingRefusedError(
                 reason='recording_active',
                 message=(
-                    'A recording is still finishing. Wait for it to complete, then record again.'
+                    'A recording is still finishing. Please wait for it to complete, then record '
+                    'again.'
                 ),
             )
         if self._post_processing.has_work():
@@ -480,7 +481,7 @@ class ManualRecordingController:
                     reason='capture_location_unusable',
                     message=(
                         f'{save_folder.parent.parent} is not an accessible save '
-                        'location. Check that it exists and any external drive '
+                        'location. Please check that it exists and any external drive '
                         'is connected, then try again.'
                     ),
                 ) from exc
@@ -557,7 +558,7 @@ class ManualRecordingController:
                     reason='changes_not_in_force',
                     message=(
                         'A change to the camera, the light or the stage did not take '
-                        'effect in time, so the recording was not started. Check the '
+                        'effect in time, so the recording was not started. Please check the '
                         'live view, then record again.'
                     ),
                 )

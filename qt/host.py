@@ -118,7 +118,7 @@ def _no_opengl(gave: str) -> OpenGlNotAvailableError:
     major, minor = GL_VERSION_NEEDED
     return OpenGlNotAvailableError(
         f'LumaViewPro cannot draw its window: it needs OpenGL {major}.{minor}, and this PC '
-        f"gave {gave}. Update the graphics driver, or run LumaViewPro on the PC's own "
+        f"gave {gave}. Please update the graphics driver, or run LumaViewPro on the PC's own "
         'screen rather than through a remote session.'
     )
 

@@ -1630,7 +1630,7 @@ def room_to_start(
             reason='capture_location_unusable',
             message=(
                 f'The free space at {folder} cannot be read ({system_words(e)}), so {what} '
-                'cannot start there. Check the drive or choose another save location, then '
+                'cannot start there. Please check the drive or choose another save location, then '
                 'try again.'
             ),
         )

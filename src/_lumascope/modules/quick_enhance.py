@@ -235,7 +235,8 @@ class QuickEnhancer:
             raise ValueError('Quick Enhance supports monochrome, RGB, and RGBA images only.')
         if image.size > MAX_IMAGE_PIXELS:
             raise MemoryError(
-                'Image is too large for Quick Enhance. Export a smaller region or use raw data.'
+                'Image is too large for Quick Enhance. Please export a smaller region or use raw '
+                'data.'
             )
         errors = self.validate(settings, image.dtype, significant_bits)
         if errors:

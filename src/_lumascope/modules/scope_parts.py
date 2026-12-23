@@ -90,19 +90,19 @@ _WORDS: dict[Part, _Words] = {
     Part.MOTOR: _Words(
         'motor controller',
         'not_connected',
-        'The motor controller is not connected. Check the USB cable and that '
+        'The motor controller is not connected. Please check the USB cable and that '
         'no other program is holding the port, then restart LumaViewPro.',
     ),
     Part.LED: _Words(
         'LED controller',
         'not_connected',
-        'The LED controller is not connected. Check the USB cable and 24V power, '
+        'The LED controller is not connected. Please check the USB cable and 24V power, '
         'then restart LumaViewPro.',
     ),
     Part.CAMERA: _Words(
         'camera',
         'not_connected',
-        'The camera is not connected. Check its cable, then restart LumaViewPro.',
+        'The camera is not connected. Please check its cable, then restart LumaViewPro.',
     ),
     Part.MOTORS: _Words('motors', 'axis_absent', 'This microscope has no motors.'),
     Part.AXIS: _Words(

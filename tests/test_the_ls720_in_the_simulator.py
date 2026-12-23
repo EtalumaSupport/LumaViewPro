@@ -203,7 +203,7 @@ def test_a_run_whose_lid_read_fails_raises_the_boards_fault(homed, executor, tmp
     shown = outcome_of(failed.value)
     assert (failed.value.reason, shown.title) == ('board_no_reply', 'Board Did Not Answer')
     assert shown.shown_words == (
-        "A controller board in the microscope did not answer. Check the microscope's "
+        "A controller board in the microscope did not answer. Please check the microscope's "
         'power and try again; if it still does not answer, restart LumaViewPro.'
     )
     assert not executor.run_in_progress()

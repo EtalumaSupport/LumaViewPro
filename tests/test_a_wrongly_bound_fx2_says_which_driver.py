@@ -95,7 +95,9 @@ def test_bring_up_names_the_driver_not_an_absent_camera(monkeypatch):
     assert notice.title == 'Camera Driver Not Usable'
     said = str(notice)
     assert 'Windows has the Lumascope Classic (Bootloader) on' in said, said
-    assert "not LumaViewPro's" in said and 'install LumaViewPro with its installer' in said, said
+    assert (
+        "not LumaViewPro's" in said and 'please install LumaViewPro with its installer' in said
+    ), said
     assert 'log' not in said, said
 
 

@@ -259,7 +259,7 @@ def run_cleanup(
                         'Stop autofocus',
                         f'the autofocus sweep did not stop within '
                         f'{_AF_UNWIND_WAIT_S:.0f} s; autofocus and new runs are '
-                        'refused until it does -- restart LumaViewPro if it does not',
+                        'refused until it does -- please restart LumaViewPro if it does not',
                     )
                 )
             except Exception as ex:

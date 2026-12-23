@@ -67,7 +67,7 @@ def _record_reports(monkeypatch, module):
             RecordingStoppedError('camera_stalled', recording_format=RecordingFormat.FRAMES),
             'Recording Stopped',
             'The camera stopped delivering frames, so the recording was stopped. '
-            'What was saved before it is kept. Check the camera connection before '
+            'What was saved before it is kept. Please check the camera connection before '
             'recording again.',
         ),
         (
@@ -75,14 +75,14 @@ def _record_reports(monkeypatch, module):
             RecordingStoppedError('camera_disconnected', recording_format=RecordingFormat.FRAMES),
             'Camera Disconnected',
             'The camera stopped delivering frames, so the recording was stopped. '
-            'What was saved before it is kept. Check the camera connection before '
+            'What was saved before it is kept. Please check the camera connection before '
             'recording again.',
         ),
         (
             RecordingStoppedError('disk_space_critical', recording_format=RecordingFormat.FRAMES),
             'Disk Space Critical',
             'Free disk space fell below the safety floor, so the recording was '
-            'stopped early. What was saved before it is kept. Free up space before '
+            'stopped early. What was saved before it is kept. Please free up space before '
             'recording again.',
         ),
         (
@@ -205,13 +205,13 @@ def _record_reports(monkeypatch, module):
             RecordingFramesUnstampedError(12, protocol_step=False),
             'Recording Saved No Frames',
             'The camera sent 12 frame(s) without their timestamps, so the recording '
-            'saved none. Restart LumaViewPro before recording again.',
+            'saved none. Please restart LumaViewPro before recording again.',
         ),
         (
             RecordingFramesUnstampedError(12, protocol_step=True),
             'Recording Saved No Frames',
             'The camera sent 12 frame(s) without their timestamps, so the video step '
-            'saved none. Restart LumaViewPro before recording again.',
+            'saved none. Please restart LumaViewPro before recording again.',
         ),
         (
             HyperstackNotBuiltError('one channel only', 'builder_declined'),
