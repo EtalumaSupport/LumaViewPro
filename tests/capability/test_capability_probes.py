@@ -49,6 +49,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 # The harness and its helpers are not probes.
 _NOT_A_PROBE = {
     'harness.py',
+    'lens_instrument.py',
     'runfolder.py',
     'stitch_instrument.py',
     '__init__.py',
