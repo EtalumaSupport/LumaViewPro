@@ -38,7 +38,7 @@ _WALL_AGAINST_WALL = {
     # read on it must not move the start against the frames' stated times.
     ('tests/test_a_recordings_start_is_on_its_frames_clock.py', '_stepped_wall_clock'),
     # A file's modification time set back, which the report orders by.
-    ('tests/test_tech_support_report_video_receipts.py', 'test_newest_first_and_capped'),
+    ('tests/test_tech_support_report_video_receipts.py', 'test_newest_first'),
     # A log banner's stated start set back, against the process's start.
     ('tests/test_profile_session.py', 'test_a_banner_older_than_the_process_is_not_its_own'),
 }

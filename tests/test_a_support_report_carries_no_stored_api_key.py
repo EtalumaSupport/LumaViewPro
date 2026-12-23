@@ -150,17 +150,22 @@ def test_a_copy_that_fails_fails_the_report(session, data, tmp_path):
 
 
 class _Listed:
+    """Entries already read, as ``os.scandir`` hands them: an iterator and a context manager."""
+
     def __init__(self, entries):
-        self._entries = entries
+        self._entries = iter(entries)
 
     def __enter__(self):
-        return iter(self._entries)
+        return self
 
     def __exit__(self, *exc):
         return False
 
     def __iter__(self):
-        return iter(self._entries)
+        return self
+
+    def __next__(self):
+        return next(self._entries)
 
 
 def test_a_settings_temporary_moved_away_mid_copy_is_left_out_and_named(
