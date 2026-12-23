@@ -58,7 +58,7 @@ from _lumascope.drivers.motorconfig import (
     MotorConfig,
     read_only_axes_config,
 )
-from _lumascope.drivers.protocols import AxisPositionNow, FansNow
+from _lumascope.drivers.protocols import AxisPositionNow, FansNow, HomeShiftNow
 from _lumascope.drivers.registry import motor_registry
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
 from _lumascope.lib.fans import FanSpeed
@@ -533,6 +533,27 @@ class El0940MotorBoard(LinkedBoard):
                 bool(now.flags & RIGHT_SWITCH),
             )
             for axis, now in self._positions().items()
+        }
+
+    def home_shifts_now(self) -> dict[str, HomeShiftNow]:
+        """How far the last home of each of X, Y and Z put its zero from the
+        zero before it, for each the board states a shift for, from one ``SHIFT``.
+
+        Raises:
+            BoardReplyUnreadableError: the reply is not ``SHIFT``'s shape.
+            HardwareError: the board did not answer.
+        """
+        values = self._ask('SHIFT').values
+        try:
+            shifts = {axis: int(usteps) for axis, usteps in key_values(values).items()}
+        except ValueError as ex:
+            raise BoardReplyUnreadableError(
+                f'SHIFT: the board answered {values!r}', in_the_language=True
+            ) from ex
+        return {
+            axis: HomeShiftNow(usteps, self.steps_to_position(axis, usteps))
+            for axis, usteps in shifts.items()
+            if axis in motion_units.LINEAR_AXES
         }
 
     # ------------------------------------------------------------------

@@ -16807,7 +16807,7 @@ axis's motor (`AXIS`, its axis beside it), the turret, the XY stage;
 a channel and a channel's LED (their channel beside them); an LED board
 address (its address beside it); and the features a board may not
 have: the motor drivers' status and registers, the axes' positions
-read from the board, a motor's run current set, each fan, LED engineering mode, the LED
+read from the board, how far a home moved an axis's zero, a motor's run current set, each fan, LED engineering mode, the LED
 selftest, text commands. A refusal names the one it lacked as a
 `MissingPart`.
 
@@ -16824,6 +16824,7 @@ selftest, text commands. A refusal names the one it lacked as a
 - `motor_driver_status`
 - `motor_registers`
 - `motor_positions`
+- `motor_home_shifts`
 - `motor_run_current`
 - `on_off_fan`
 - `pwm_fan`

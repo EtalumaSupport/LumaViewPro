@@ -96,6 +96,7 @@ def test_a_controller_without_driver_status_registers_or_positions_is_refused(
         (lambda: diagnostics.read_motor_drv_status('X'), Part.MOTOR_DRIVER_STATUS),
         (lambda: diagnostics.read_motor_register('XY', 0), Part.MOTOR_REGISTERS),
         (diagnostics.read_motor_positions, Part.MOTOR_POSITIONS),
+        (diagnostics.read_motor_home_shifts, Part.MOTOR_HOME_SHIFTS),
     ):
         with pytest.raises(HardwareCommandRefusedError) as refused:
             read()
@@ -106,6 +107,7 @@ def test_a_controller_without_driver_status_registers_or_positions_is_refused(
             Part.MOTOR_DRIVER_STATUS,
             Part.MOTOR_REGISTERS,
             Part.MOTOR_POSITIONS,
+            Part.MOTOR_HOME_SHIFTS,
         )
     }
 

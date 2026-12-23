@@ -187,6 +187,28 @@ class AxisPositionNow:
     right_switch: bool
 
 
+@dataclass(frozen=True)
+class HomeShiftNow:
+    """How far an axis's last home put its zero from the zero before it.
+
+    Attributes:
+        usteps: The shift in microsteps, signed, as the board states it.
+        um: The same in microns, by the axis's own scale.
+    """
+
+    usteps: int
+    um: float
+
+
+@runtime_checkable
+class ReportsHomeShifts(Protocol):
+    """A motor driver whose board states how far each home moved an axis's zero."""
+
+    # X, Y and Z by letter, each only while its board states a shift: none
+    # until a home that ended well follows one that did.
+    def home_shifts_now(self) -> dict[str, HomeShiftNow]: ...
+
+
 @runtime_checkable
 class ReportsPositionsNow(Protocol):
     """A motor driver whose board states every axis's count, target and

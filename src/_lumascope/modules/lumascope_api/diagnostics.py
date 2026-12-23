@@ -399,6 +399,24 @@ class MotorAxisPosition:
     right_switch: bool
 
 
+@api_fields('shift_um', 'shift_usteps')
+@dataclass(frozen=True)
+class MotorHomeShift:
+    """How far an axis's last home put its zero from the zero before it.
+
+    What the switch and the home scatter, and every step the motor lost
+    between the two zeros; a move is no part of it. The board counts the
+    steps it commanded, so losses in opposite directions cancel.
+
+    Attributes:
+        shift_um: The new zero's place in the old zero's count, in microns.
+        shift_usteps: The same in microsteps, as the board states it.
+    """
+
+    shift_um: float
+    shift_usteps: int
+
+
 @api_fields('firmware_version', 'firmware_date', 'command_set')
 @dataclass(frozen=True)
 class LedBoardInfo:
@@ -1334,6 +1352,36 @@ class DiagnosticsAPI:
                 right_switch=now.right_switch,
             )
             for axis, now in drv.positions_now().items()
+        }
+
+    @api(in_process=True, reads=True, engineering=True)
+    def read_motor_home_shifts(self) -> dict[Axis, MotorHomeShift]:
+        """Read how far the last home of X, Y and Z put each one's zero from the zero before it.
+
+        The board's own reading, taken at the axis's home switch, so it
+        needs no camera. An axis is absent when its board states no shift:
+        the axis has not been homed twice since the board started, or
+        either of its last two homes ended short.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'`` (the motor
+                controller), or ``'axis_absent'``, ``MissingPart(Part.MOTORS)`` on
+                a manual scope; or ``'not_on_this_scope'``,
+                ``MissingPart(Part.MOTOR_HOME_SHIFTS)``, a controller that
+                states no shift (the field firmware, the TMCM-6110); nothing
+                was read.
+            BoardReportedError: ``'board_reported_error'``, a 5.0 board whose
+                build is older than the read, ``code`` ``UNKNOWN_CMD``.
+            BoardNoReplyError: the board did not answer.
+            BoardReplyUnreadableError: the board answered without a shift.
+        """
+        self._scope.motion.refuse_absent('read_motor_home_shifts')
+        drv = self._scope._motion_driver
+        if not hasattr(drv, 'home_shifts_now'):
+            raise _lacking(Part.MOTOR_HOME_SHIFTS, 'read_motor_home_shifts')
+        return {
+            Axis(axis): MotorHomeShift(shift_um=now.um, shift_usteps=now.usteps)
+            for axis, now in drv.home_shifts_now().items()
         }
 
     # --- LED engineering mode (LEDREADS / SELFTEST handshake) ---

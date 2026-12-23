@@ -408,6 +408,36 @@ def test_a_whole_answer_the_driver_cannot_read_is_raised_as_the_5_0_boards():
     assert told == dict.fromkeys(unreadable, True)
 
 
+def test_a_shift_the_driver_cannot_read_is_raised_never_left_out():
+    """An axis left out of the answer reads as one with no shift, so a
+    ``SHIFT`` whose number is not one is raised, naming the reply."""
+    # a stand-in by design: the motor build writes every answer in its
+    # shape, so no simulated board can write another (a simulator gap: no
+    # fault garbles a value the check covers).
+    port = _AnsweringPort(
+        {
+            'INFO': ['OK board=motor fw=5.0.0 proto=2'],
+            'CONFIG': [
+                '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
+                'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',
+                'OK',
+            ],
+            'PARAM': ['OK'],
+            'FAN': ['OK hilo=none pwm=none'],
+            'POS': ['OK X=5,9,20'],
+            'SHIFT': ['OK X=-3 Y=none'],
+        }
+    )
+    board = El0940MotorBoard(
+        motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=_OnePortBackend(port)
+    )
+
+    with pytest.raises(BoardReplyUnreadableError, match=r"^SHIFT: .*'X=-3 Y=none'") as raised:
+        board.home_shifts_now()
+
+    assert raised.value.in_the_language
+
+
 @pytest.mark.firmware_tier
 def test_a_move_arrives_at_the_position_asked_and_one_into_a_switch_stops_short():
     board, _backend = motor_5_0_on_the_wire()
