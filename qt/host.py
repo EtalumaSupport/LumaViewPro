@@ -485,9 +485,9 @@ class QtHost:
         if unsaved:
             # Save and Don't Save both exit, so the work's words above hold
             # whichever is chosen; only the protocol's fate is asked.
-            told.extend(text for _panel, text in unsaved)
+            changes = ' '.join(text for _panel, text in unsaved)
+            told.append(f'{changes} Save them before exiting?')
             saving = [panel for panel, _text in unsaved]
-            told.append('Save them before exiting?')
             question = questions.ask_to_save(
                 self.window,
                 'Confirm Exit',

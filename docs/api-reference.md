@@ -16313,8 +16313,8 @@ Returned by: [`WorkItem.at_close`](#WorkItem.at_close).
 
 What the session's close (`ScopeSession.shutdown`) does to a piece of work.
 
-Each member's `words` say it to a person asked whether to exit, after
-the work's own `text`.
+Each member's `words` say it to a person asked whether to exit, a
+sentence of their own after the work's `text`.
 
 - `stopped_kept` -- it is stopped, and what it captured is kept.
 - `stopped` -- it is stopped.

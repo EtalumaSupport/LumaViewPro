@@ -529,12 +529,12 @@ class ProtocolPanel(Panel):
                 leave_field(box)
 
     def unsaved_changes_text(self) -> str | None:
-        """'<name> has changes that are not saved.' when the panel's protocol has; else None."""
+        """'<name> has unsaved changes.' when the panel's protocol has; else None."""
         protocol = self.protocol
         if not protocol.has_unsaved_changes:
             return None
         name = 'The new protocol' if protocol.file_path is None else protocol.file_path.name
-        return f'{name} has changes that are not saved.'
+        return f'{name} has unsaved changes.'
 
     def save_then(self, then: Callable[[], None]) -> None:
         """Save the protocol as Save does (Save As when it has no file), then ``then``; nothing more if the save is cancelled or refused."""

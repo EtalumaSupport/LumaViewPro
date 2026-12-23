@@ -709,7 +709,7 @@ def test_a_panels_run_with_its_diagnostic_and_autofocus_is_one_line(sim_session)
     }
     # Named by the panel's title ('Hello'), not by the plugin's module.
     assert [item.name for item in read.listed] == ['Running Hello: Go']
-    assert read.exit_warning.splitlines()[1:] == ['- Running Hello: Go: exiting stops it']
+    assert read.exit_warning.splitlines()[1:] == ['- Running Hello: Go. Exiting stops it.']
 
 
 def test_a_support_report_with_its_diagnostic_is_one_line(sim_session, tmp_path, monkeypatch):

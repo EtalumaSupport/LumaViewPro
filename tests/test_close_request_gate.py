@@ -375,7 +375,7 @@ def test_a_second_close_request_while_the_question_is_up_asks_nothing():
             session=types.SimpleNamespace(
                 live_work=types.SimpleNamespace(
                     work=[types.SimpleNamespace(kind='run')],
-                    exit_warning='LumaViewPro is still doing: a protocol run',
+                    exit_warning='Still in progress: a protocol run',
                 ),
                 controls_lock=types.SimpleNamespace(named=None),
             ),

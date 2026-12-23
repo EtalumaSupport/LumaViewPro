@@ -315,11 +315,11 @@ def test_the_exit_warning_says_each_piece_of_work_and_what_exiting_does_to_it():
     )
 
     assert LiveWork(work, SessionLifecycle.OPEN).exit_warning == (
-        'LumaViewPro is still doing:\n'
-        '- Running the protocol: exiting stops it and keeps what it captured\n'
-        '- Running a plugin: exiting stops it\n'
-        "- Saving the run's images (3 left): exiting gives up on the images not yet saved\n"
-        "- Plugins' post-processing waiting to start (1 left): exiting skips it\n"
-        '- Post-processing waiting to start (2 left): finishes before LumaViewPro closes'
+        'Still in progress:\n'
+        '- Running the protocol. Exiting stops it and keeps what it captured.\n'
+        '- Running a plugin. Exiting stops it.\n'
+        "- Saving the run's images (3 left). Exiting gives up on the images not yet saved.\n"
+        "- Plugins' post-processing waiting to start (1 left). Exiting skips it.\n"
+        '- Post-processing waiting to start (2 left). It finishes before LumaViewPro closes.'
     )
     assert LiveWork((), SessionLifecycle.OPEN).exit_warning == ''

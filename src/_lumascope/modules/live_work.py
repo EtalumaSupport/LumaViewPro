@@ -25,8 +25,8 @@ from _lumascope.modules.api_surface import api, api_fields
 class AtClose(enum.StrEnum):
     """What the session's close (``ScopeSession.shutdown``) does to a piece of work.
 
-    Each member's ``words`` say it to a person asked whether to exit, after
-    the work's own ``text``.
+    Each member's ``words`` say it to a person asked whether to exit, a
+    sentence of their own after the work's ``text``.
     """
 
     meaning: str
@@ -42,20 +42,20 @@ class AtClose(enum.StrEnum):
     STOPPED_KEPT = (
         'stopped_kept',
         'it is stopped, and what it captured is kept',
-        'exiting stops it and keeps what it captured',
+        'Exiting stops it and keeps what it captured.',
     )
-    STOPPED = 'stopped', 'it is stopped', 'exiting stops it'
+    STOPPED = 'stopped', 'it is stopped', 'Exiting stops it.'
     FINISHES = (
         'finishes',
         'the close waits until it ends by itself',
-        'finishes before LumaViewPro closes',
+        'It finishes before LumaViewPro closes.',
     )
     GIVEN_UP = (
         'given_up',
         'its images not yet saved are given up on, their save drive having stopped answering',
-        'exiting gives up on the images not yet saved',
+        'Exiting gives up on the images not yet saved.',
     )
-    SKIPPED = 'skipped', 'it is never begun', 'exiting skips it'
+    SKIPPED = 'skipped', 'it is never begun', 'Exiting skips it.'
 
 
 class WorkKind(enum.StrEnum):
@@ -339,5 +339,5 @@ class LiveWork:
         """
         if not self.work:
             return ''
-        lines = [f'- {item.text}: {item.at_close.words}' for item in self.listed]
-        return '\n'.join(['LumaViewPro is still doing:', *lines])
+        lines = [f'- {item.text}. {item.at_close.words}' for item in self.listed]
+        return '\n'.join(['Still in progress:', *lines])

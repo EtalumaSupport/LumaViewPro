@@ -432,7 +432,7 @@ def test_a_close_always_asks_commits_the_typed_protocol_and_stops_on_a_refusal()
         assert valid['period_s'] == 240
         assert valid['questions_up'] == 1
         (words,) = valid['asked']
-        assert 'has changes that are not saved.\n\nSave them before exiting?' in words
+        assert 'has unsaved changes. Save them before exiting?' in words
         assert valid['closing'] is False
         assert report['focused'] == [True, True, True]
 
