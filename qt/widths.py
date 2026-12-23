@@ -69,9 +69,14 @@ class TextBox(QLineEdit):
         self.setSizePolicy(QSizePolicy.Policy.Fixed, self.sizePolicy().verticalPolicy())
 
     def holds_name(self, characters: int | None = None) -> None:
-        """Size the box for a name, which has no longest: it fills its row, or stops at ``characters``."""
+        """Size the box for a name, which has no longest: it fills its row, never less than Qt's 17 letters, or stops at ``characters``."""
         self.holds = 'name'
         if characters is None:
+            # A form wraps a row by its field's least width: a box allowed to
+            # shrink is squeezed beside a wide label, never put under it.
+            self.setSizePolicy(
+                QSizePolicy.Policy.MinimumExpanding, self.sizePolicy().verticalPolicy()
+            )
             return
         self._widest = 'x' * characters
         self.setSizePolicy(QSizePolicy.Policy.Maximum, self.sizePolicy().verticalPolicy())

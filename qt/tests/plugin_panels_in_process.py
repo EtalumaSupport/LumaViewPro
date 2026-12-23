@@ -169,6 +169,7 @@ def _panel():
                     Facts(_OTHER_FACTS),
                     Check('other', _LONG_WORD_LABEL),
                     Choice('sample', 'Sample type', _LONG_CHOICES, 'unspecified'),
+                    TextField('lot', 'Bead lot'),
                 ),
             ),
         ),
@@ -347,6 +348,13 @@ def test_a_drop_down_shows_its_longest_choice_whole_whatever_its_forms_labels_ta
             if room.width() <= box.fontMetrics().horizontalAdvance(words):
                 short[words] = (room.width(), box.fontMetrics().horizontalAdvance(words))
         assert short == {}
+
+
+def test_a_name_box_keeps_its_own_width_whatever_its_forms_labels_take(drawn):
+    """A box with no room beside its label goes under it whole, on any platform's font."""
+    _app, _session, _window, panels = drawn
+    (lot,) = _tabs(_drawn_panel(panels))[1].findChildren(QLineEdit)
+    assert lot.width() == lot.sizeHint().width()
 
 
 def _scrolled_by(widget: QWidget) -> QScrollArea | None:
