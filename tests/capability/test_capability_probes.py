@@ -10,15 +10,13 @@ answer stays a measurement rather than a snapshot.
 Two kinds of probe live here, and the difference matters when reading a green
 run:
 
-  * **22 probes assert** (the motion and settings slices, the two
-    post-processing probes that declare a void, and the manual-save and
-    stim-interlock probes). They call `harness.check` / `harness.void` and
+  * **Most probes assert.** They call `harness.check` / `harness.void` and
     fail this module when a check breaks or a void gets filled.
-  * **24 probes are smoke** (the rest of the layer, post-processing and
-    protocol slices). They print a narrative and record nothing, so they
-    prove only that the capability still runs without crashing -- which is
-    real, because an uncaught raise exits 1. They stay smoke: the census found no void in them worth a
-    pin, so a green run here is 22 capabilities verified, not 46.
+  * **The rest are smoke** (most of the layer, post-processing and protocol
+    slices). They print a narrative and check nothing, so a green one proves
+    only that the calls it makes still run: an uncaught raise exits 1. A
+    probe that catches its own subject's raise and prints it cannot fail on
+    that subject, and is not worth its place here.
 
 Why subprocesses: `tests/conftest.py` installs Kivy mocks at import time, and
 a probe's load-bearing assertion is that Kivy is ABSENT from `sys.modules`.
