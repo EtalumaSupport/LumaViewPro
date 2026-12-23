@@ -107,13 +107,14 @@ Its NOTICE: "swagger-ui. Copyright 2020-2021 SmartBear Software Inc." The bundle
 
 ## Bundled fonts (not pip-installed)
 
-The Qt window draws its side panels in the face Kivy draws in, kept in the source at `data/fonts/`, the copy Kivy 2.3.1 ships, unmodified:
+The Qt window draws its words in Roboto, the face Kivy draws in (the copy Kivy 2.3.1 ships), and the panels' section and channel headers in Inter. Both are kept in the source at `data/fonts/`, unmodified:
 
 | Font | Version | License | Upstream | Files |
 |---|---|---|---|---|
 | Roboto Regular | 2.001101 | Apache-2.0 | https://github.com/googlefonts/roboto | `Roboto-Regular.ttf` |
+| Inter Medium | 4.1 | OFL-1.1 | https://github.com/rsms/inter | `Inter-Medium.ttf` |
 
-Its notice: "Copyright 2011 Google Inc. All Rights Reserved."
+Roboto's notice: "Copyright 2011 Google Inc. All Rights Reserved." Inter's: "Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)"; its license text is `docs/licenses/LICENSE.OFL-1.1.txt`.
 
 ## Bundled binaries (not pip-installed)
 

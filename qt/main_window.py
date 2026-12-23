@@ -57,7 +57,6 @@ from qt.plugin_panels import PluginPanels
 from qt.style import (
     KIVY_LAYOUT_PX,
     ROUNDED_BUTTON_SHEET,
-    kivy_font,
     kivy_padded,
 )
 from qt.tooltips import TooltipGate
@@ -78,8 +77,6 @@ STATUS_TICK_S = 0.1
 # page's, room a scroll bar that stands beside it takes.
 SIDE_PANEL_WIDTH = 300
 FOLD_TAB_SIZE = QSize(24, 96)
-# The side panels' text: Kivy's ``font_size: '12sp'`` on their labels and buttons, in Kivy's face.
-SIDE_PANEL_FONT_PX = 12
 CAMERA_FOLLOW_TICK_S = 1.0
 
 
@@ -197,7 +194,6 @@ class SidePanel(QWidget):
     def __init__(self, side: Place, body: QWidget, log_name: str, parent: QWidget) -> None:
         super().__init__(parent)
         self.side = side
-        self.setFont(kivy_font(SIDE_PANEL_FONT_PX))
         self.setStyleSheet(ROUNDED_BUTTON_SHEET)
         self._log_name = log_name
         self.is_open = True

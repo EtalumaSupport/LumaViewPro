@@ -32,7 +32,7 @@ from qt.testing import start_host_here
 
 REPORT_MARK = 'SIDE_PANEL_WIDTH_REPORT '
 
-_report: dict = {'pages': [], 'over': [], 'controls': {}, 'misfits': []}
+_report: dict = {'pages': [], 'over': [], 'controls': {}, 'misfits': [], 'faces': {}}
 
 # How far out of its place a lone button may be: the halves' rounding.
 _PLACE_PX = 2
@@ -70,6 +70,31 @@ def _measure(side_panel, page: str) -> None:
         if need > room:
             _report['over'].append({'page': page, 'need': need, 'room': room})
     _report['pages'].append([page, areas])
+
+
+def _read_faces(side_panel) -> None:
+    """Record the font each label, button and check box shown in ``side_panel`` is drawn in, and one control in it."""
+    from PySide6.QtGui import QFontInfo
+    from PySide6.QtWidgets import QAbstractButton, QLabel
+
+    from qt.style import CHANNEL_BAR_NAME
+
+    for kind in (QLabel, QAbstractButton):
+        for widget in side_panel.findChildren(kind):
+            # A section's tab is drawn by the channel bars' sheet, and its own
+            # font does not say what the sheet draws.
+            if (
+                not widget.isVisible()
+                or not widget.text()
+                or widget.objectName() == 'qt_toolbox_toolboxbutton'
+            ):
+                continue
+            header = widget.objectName() == CHANNEL_BAR_NAME
+            drawn = QFontInfo(widget.font())
+            family = drawn.family().removesuffix(' Medium')
+            face = f'{family} {drawn.weight()}' if header else family
+            faces = _report['faces'].setdefault('headers' if header else 'rows', {})
+            faces.setdefault(face, widget.text())
 
 
 def _layout_of(widget):
@@ -249,6 +274,7 @@ def _drive(host, arguments) -> None:
             assert met, f'{page.name} did not open'
             side = right if page.right else left
             _measure(side, page.name)
+            _read_faces(side)
             _misfits(side, page.name, dialog=False)
             steps.later(next_page)
 

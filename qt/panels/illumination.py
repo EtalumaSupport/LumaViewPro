@@ -552,7 +552,7 @@ class IlluminationPanel(Panel):
             bar.setCheckable(True)
             # A section bar, as the left panel's: the swatch stands where its triangle stands.
             bar.setObjectName(CHANNEL_BAR_NAME)
-            bar.setStyleSheet(SECTION_HEADERS.sheet)
+            SECTION_HEADERS.dress(bar)
             bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             bar.setFixedHeight(SECTION_HEADERS.bar_px)
             self._channel_buttons.addButton(bar, index)

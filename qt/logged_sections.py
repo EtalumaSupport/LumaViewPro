@@ -37,7 +37,7 @@ class LoggedSections(QToolBox):
         self.setAutoFillBackground(True)
         self.layout().setSpacing(SECTION_HEADERS.gap_px)
         self.setObjectName(SECTION_HEADERS.name)
-        self.setStyleSheet(SECTION_HEADERS.sheet)
+        SECTION_HEADERS.dress(self)
         self._log_group = log_group
         self._sections = sections
         self._choosing = False

@@ -70,7 +70,7 @@ def fold(title: str, body: QWidget, log_name: str) -> QWidget:
     """
     header = QPushButton(title)
     header.setObjectName(FOLD_HEADER_NAME)
-    header.setStyleSheet(TOOL_HEADERS.sheet)
+    TOOL_HEADERS.dress(header)
     header.setCheckable(True)
     # A bar a person opens, across the panel.
     header.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)

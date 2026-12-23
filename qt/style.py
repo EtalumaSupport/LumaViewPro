@@ -16,9 +16,9 @@ side panels draw every text button as its ``RoundedButton`` (and the toggle
 as ``RoundedToggleButton``): a flat 6 dp rounded rectangle, its words 6 dp in
 from each edge, in Kivy's colors for normal, hovered, pressed and on.
 
-Kivy draws its words in Roboto, the face it ships; the side panels draw
-theirs in the same face (``kivy_font``), so a row of words is as wide as
-Kivy's.
+Kivy draws its words in Roboto, the face it ships; the window draws its own
+in the same face (``kivy_font``), so a row of words is as wide as Kivy's. A
+section's header is in Inter Medium (``SECTION_HEADERS``).
 
 The window's colours are Kivy's on every platform and in every OS theme
 (``kivy_palette``): the platform's palette is light on Windows and on macOS
@@ -83,12 +83,16 @@ SCROLL_BAR_PX = 6
 # platform's faces are about a tenth wider at one size, which is what made
 # a side panel's text buttons wider than Kivy's.
 _KIVY_FONT_FILE = 'data/fonts/Roboto-Regular.ttf'
+# The window's text: Kivy's ``font_size: '12sp'`` on its labels and buttons.
+WINDOW_FONT_PX = 12
+# The section headers' face: heavier than the rows under them, lighter than bold.
+_HEADER_FONT_FILE = 'data/fonts/Inter-Medium.ttf'
 
 
 @functools.cache
-def _kivy_font_family() -> str:
-    """The family of Kivy's font, loaded into the application once."""
-    path = build_file(_KIVY_FONT_FILE)
+def _font_family(font_file: str) -> str:
+    """The family of the font in ``font_file``, loaded into the application once."""
+    path = build_file(font_file)
     loaded = QFontDatabase.addApplicationFont(path)
     families = QFontDatabase.applicationFontFamilies(loaded) if loaded >= 0 else []
     if not families:
@@ -98,7 +102,7 @@ def _kivy_font_family() -> str:
 
 def kivy_font(pixel_size: int) -> QFont:
     """Kivy's font, Roboto, at ``pixel_size`` logical pixels."""
-    font = QFont(_kivy_font_family())
+    font = QFont(_font_family(_KIVY_FONT_FILE))
     font.setPixelSize(pixel_size)
     return font
 
@@ -254,6 +258,14 @@ class HeaderLevel:
     triangle_px: int
     closed_rgb: tuple[int, int, int]
     open_rgb: tuple[int, int, int]
+    # The font file of the family the sheet names; None leaves the panel's own face.
+    font_file: str | None = None
+
+    def dress(self, widget: QWidget) -> None:
+        """Put the level's sheet on ``widget``, the face it names loaded first."""
+        if self.font_file is not None:
+            _font_family(self.font_file)
+        widget.setStyleSheet(self.sheet)
 
 
 # The object name of the right panel's channel bars, which wear the section
@@ -268,10 +280,11 @@ CHANNEL_BAR_NAME = 'channel_bar'
 # icon up by as much and leaves its words, so the triangle would sit above
 # them.
 #
-# A section header: full width, square, bold, a triangle at its leading
-# edge, the fold tabs' blue, white on the open header; closed a dark grey
-# well apart from a button's slate, open Kivy's blue, the one place that
-# blue fills a header.
+# A section header: full width, square, in Inter Medium (a font file of one
+# weight is known by its family's name or by its own, as the platform reads
+# it), a triangle at its leading edge, the fold tabs' blue, white on the open
+# header; closed a dark grey well apart from a button's slate, open Kivy's
+# blue, the one place that blue fills a header.
 #
 # The right panel's channel bars are section bars too, push buttons rather
 # than tabs, so the one sheet names both, and both are ``bar_px`` tall. A bar
@@ -287,8 +300,9 @@ QToolBox#sections::tab, QPushButton#{CHANNEL_BAR_NAME} {{
     border: none;
     border-bottom: 1px solid rgb(20, 20, 20);
     padding: 0px 4px;
-    font-size: 18px;
-    font-weight: bold;
+    font-family: "Inter", "Inter Medium";
+    font-size: 17px;
+    font-weight: 500;
 }}
 QToolBox#sections::tab:selected, QPushButton#{CHANNEL_BAR_NAME}:checked {{
     background: rgb(50, 164, 206);
@@ -301,6 +315,7 @@ QPushButton#{CHANNEL_BAR_NAME}:disabled {{ color: rgba(255, 255, 255, 77); }}
     triangle_px=11,
     closed_rgb=_KIVY_TRIANGLE,
     open_rgb=_WHITE,
+    font_file=_HEADER_FONT_FILE,
 )
 # The object name of a fold's header (``qt.panels.rows.fold``), which wears
 # the tool headers' sheet.

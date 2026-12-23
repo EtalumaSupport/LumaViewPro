@@ -2,10 +2,10 @@
 """Every page of both side panels fits the panel's width, and every control in the window is as wide as what it holds.
 
 The drive (``side_panel_width_drive``) opens the real window on the
-simulator, with the platform's own style and fonts, since a page's width is
-the style's buttons, spacing and font; so it opens windows on the screen. It
+simulator, as the platform draws it, since a page's width is its buttons,
+spacing and font as drawn; so it opens windows on the screen. It
 is started once for a scope with a turret and once for a Classic, with a
-plugin's panel whose words are long (``_WIDE_PLUGIN``), and both tests read
+plugin's panel whose words are long (``_WIDE_PLUGIN``), and every test reads
 what it reports.
 """
 
@@ -88,3 +88,9 @@ def test_every_button_box_and_drop_down_is_as_wide_as_what_it_holds(report):
         assert report['controls'][name] > 0 or name == 'Session', (name, report['controls'])
     misfits = '\n'.join(report['misfits'])
     assert not report['misfits'], f'controls not as wide as what they hold:\n{misfits}'
+
+
+def test_the_side_panels_words_are_in_the_faces_the_window_ships(report):
+    """Headers in Inter Medium and every other word in Roboto, never the platform's own font."""
+    drawn = {where: sorted(faces) for where, faces in report['faces'].items()}
+    assert drawn == {'headers': ['Inter 500'], 'rows': ['Roboto']}, report['faces']

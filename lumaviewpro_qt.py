@@ -232,7 +232,13 @@ def main(argv: list[str]) -> int:
 
     from _lumascope.lib.build_files import build_file
     from qt.live_view import request_gl_format
-    from qt.style import OPTION_LIST_SHEET, KivyLayoutStyle, kivy_palette
+    from qt.style import (
+        OPTION_LIST_SHEET,
+        WINDOW_FONT_PX,
+        KivyLayoutStyle,
+        kivy_font,
+        kivy_palette,
+    )
 
     # The GL format is the process's default before the application exists.
     request_gl_format()
@@ -253,6 +259,10 @@ def main(argv: list[str]) -> int:
     # own parts (title bars, the file dialogs) are asked for dark too.
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     app.setStyleSheet(OPTION_LIST_SHEET)
+    # The application's font, not a panel's: macOS's theme gives labels, buttons
+    # and check boxes fonts of their own, which Qt puts before a panel's. After
+    # the sheet: setting one puts the theme's back.
+    app.setFont(kivy_font(WINDOW_FONT_PX))
 
     from _lumascope.modules.caller import Caller, calling
     from _lumascope.modules.notification_center import notifications
