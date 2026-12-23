@@ -1,4 +1,4 @@
-"""Camera P28: whether 2x2 binning sums the four pixels or averages them.
+"""Camera P28: whether 2x2 binning sums the four pixels or averages them, and whether it uses all four.
 
 The camera profiles declare which binning modes a body has
 (`CameraProfile.binning_modes`), and the simulated camera bins by summing.
@@ -20,7 +20,22 @@ set from brightfield's stored settings so the 1x1 signal sits between a
 is brighter, doubled up to MAX_EXPOSURE_MS when it is dimmer, then the
 current doubled up to MAX_MA. Under an eighth, the 2x2 frame of a summing
 camera does not clip; over a 32nd, an 8-bit frame's rounding does not
-decide the ratio.
+decide the ratio. The stills are taken at the camera's full depth, so the
+noise below is not lost in the rounding to 8 bits.
+
+An averaging camera may combine all four pixels or drop some of them; the
+signal is the same either way and the noise is not. At each binning
+NOISE_STILLS lit stills are taken with the light held on, each exposed
+after the one before it was kept, and the noise is each pixel's change from
+one still to the next (the standard deviation of the difference over the
+patch, over root 2), which leaves out the fixed pattern and a change of the
+whole field's brightness. What is compared is signal over noise, which a
+sum and an average of the same pixels share. The 1x1 stills averaged 2x2
+here, in software, are the reference: a camera that combines all four
+pixels gains what they gain (2 times where the pixels' noise is
+independent), one that combines two gains 0.71 of it, one that keeps a
+single pixel gains half. The simulated specimen has no pixel noise, so a
+simulated run exercises the reads and gives no answer.
 
 The camera's own binning-mode nodes are read beside the stills
 (`BinningHorizontalMode`, `BinningVerticalMode`, and `BinningSelector`
@@ -31,16 +46,19 @@ where the camera has one).
 
 No objective is named: the ratio does not depend on it, so the probe runs
 on the objective as it stands. Brightfield is lit only while its stills
-are taken; the stage homes at bring-up and nothing else moves; the binning
-and the exposure come back to what the scope came up with. Nothing is saved.
+are taken; the stage homes at bring-up and nothing else moves; the binning,
+the image mode, the exposure and the gain come back to what the scope came
+up with. Nothing is saved.
 """
 
+import itertools
 import sys
 import traceback
 
 import numpy as np
 
 from harness import HARDWARE, check, figure, hardware_session, make_session, report
+from _lumascope.modules.image_mode import ImageMode
 from _lumascope.modules.scope_parts import Board
 
 LAYER = 'BF'
@@ -49,6 +67,7 @@ MODE_NODES = ('BinningSelector', 'BinningHorizontalMode', 'BinningVerticalMode')
 MAX_STEPS = 16
 MAX_EXPOSURE_MS = 200.0
 MAX_MA = 100.0
+NOISE_STILLS = 8
 
 
 def _centre(image, side):
@@ -58,24 +77,21 @@ def _centre(image, side):
     return a[top : top + side, left : left + side]
 
 
-def _full_scale(image):
-    return float(np.iinfo(np.asarray(image).dtype).max)
-
-
 def _still(scope, lit, illumination_ma):
     try:
         if lit:
             scope.illumination.led_on(LAYER, illumination_ma)
-        return scope.imaging.capture_still(force_to_8bit=False, accept_dark=True).image
+        return scope.imaging.capture_still(force_to_8bit=False, accept_dark=True)
     finally:
         scope.illumination.leds_off()
 
 
 def _signal(scope, binning, illumination_ma):
     side = CROP // binning
-    dark = _centre(_still(scope, False, illumination_ma), side)
-    lit = _centre(_still(scope, True, illumination_ma), side)
-    top = _full_scale(lit)
+    dark = _centre(_still(scope, False, illumination_ma).image, side)
+    still = _still(scope, True, illumination_ma)
+    lit = _centre(still.image, side)
+    top = float(still.full_scale)
     return {
         'binning': binning,
         'patch': side,
@@ -85,6 +101,66 @@ def _signal(scope, binning, illumination_ma):
         'frac_at_full_scale': round(float((lit >= top).mean()), 5),
         'full_scale': top,
     }
+
+
+def _lit_patches(scope, binning, illumination_ma):
+    """The centre patch of NOISE_STILLS lit stills, the light on throughout."""
+    side = CROP // binning
+    patches = []
+    try:
+        scope.illumination.led_on(LAYER, illumination_ma)
+        for _ in range(NOISE_STILLS):
+            still = scope.imaging.capture_still(
+                force_to_8bit=False, accept_dark=True, exposed_after_call=True
+            )
+            patches.append(_centre(still.image, side).astype(np.float64))
+    finally:
+        scope.illumination.leds_off()
+    return patches
+
+
+def _averaged_2x2(patch):
+    h, w = patch.shape
+    return patch.reshape(h // 2, 2, w // 2, 2).mean(axis=(1, 3))
+
+
+def _pixel_noise(patches):
+    """One still's pixel noise, from each still's difference from the one before."""
+    variances = [float((b - a).var()) / 2 for a, b in itertools.pairwise(patches)]
+    return float(np.sqrt(np.mean(variances)))
+
+
+def _report_noise(one, two, signal_one, signal_two):
+    """What binning in the camera gains in signal over noise, against the same
+    1x1 stills averaged in software."""
+    noise_one = _pixel_noise(one)
+    noise_software = _pixel_noise([_averaged_2x2(p) for p in one])
+    noise_two = _pixel_noise(two)
+    figure(
+        'pixel noise',
+        {
+            '1x1': round(noise_one, 3),
+            '1x1 averaged 2x2 in software': round(noise_software, 3),
+            '2x2': round(noise_two, 3),
+        },
+    )
+    if not min(noise_one, noise_software, noise_two):
+        figure('pixels the camera combines', 'not read: these stills have no pixel noise')
+        return
+    camera_gain = (signal_two / noise_two) / (signal_one / noise_one)
+    software_gain = noise_one / noise_software
+    share = camera_gain / software_gain
+    figure('signal over noise, 2x2 over 1x1', round(camera_gain, 3))
+    figure('the same, averaged in software', round(software_gain, 3))
+    figure('share of the software gain', round(share, 3))
+    figure(
+        'pixels the camera combines',
+        'all four (near 1)'
+        if 0.85 < share < 1.15
+        else 'fewer than four'
+        if share <= 0.85
+        else 'more than 2x2 explains: the frame is filtered',
+    )
 
 
 def _modes(scope):
@@ -106,6 +182,7 @@ def _measure(session):
     scope = session.scope
     camera = scope.camera
     figure('camera', scope.capabilities.camera_model)
+    camera.set_image_mode(ImageMode.SCIENTIFIC)
     figure('pixel format', camera.read_pixel_format())
     figure('binning sizes offered', scope.capabilities.camera_binning_sizes)
     stored = session.settings[LAYER]
@@ -138,12 +215,14 @@ def _measure(session):
         return
     figure('1x1, first', first)
     figure('modes at 1x1', _modes(scope))
+    one_patches = _lit_patches(scope, 1, illumination_ma)
 
     try:
         camera.set_binning(2)
         check('the camera holds binning 2', camera.read_binning() == 2, f'{camera.read_binning()}')
         figure('modes at 2x2', _modes(scope))
         binned = _signal(scope, 2, illumination_ma)
+        two_patches = _lit_patches(scope, 2, illumination_ma)
     finally:
         camera.set_binning(1)
     figure('2x2', binned)
@@ -165,6 +244,7 @@ def _measure(session):
         'the camera',
         'sums (near 4)' if ratio > 3.0 else 'averages (near 1)' if ratio < 1.5 else 'neither',
     )
+    _report_noise(one_patches, two_patches, one, binned['signal'])
 
 
 def main():
@@ -173,10 +253,12 @@ def main():
         camera = session.scope.camera
         exposure_ms = camera.read_exposure_ms()
         gain_db = camera.read_gain_db()
+        image_mode = camera.image_mode
         try:
             _measure(session)
         finally:
             camera.set_binning(1)
+            camera.set_image_mode(image_mode)
             camera.set_exposure_ms(exposure_ms)
             camera.set_gain_db(gain_db)
 
