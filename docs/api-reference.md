@@ -4194,7 +4194,7 @@ still taking the scope once it has finished, raises
 stops through the `unregister(ctx)` its module may define; the
 live run is
 stopped (its ending `aborted` / `shutdown`) and a live recording
-is stopped. Then it waits, without a time limit, until
+is stopped, one still being set up as soon as it records. Then it waits, without a time limit, until
 `live_work` lists nothing: the run's writes and post-run builds,
 the recording's file, post-processing builds running or queued, a
 support report, a still. `discard_pending_video` is the escape from

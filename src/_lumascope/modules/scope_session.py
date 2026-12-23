@@ -9206,7 +9206,7 @@ class ScopeSession:
         stops through the ``unregister(ctx)`` its module may define; the
         live run is
         stopped (its ending ``aborted`` / ``shutdown``) and a live recording
-        is stopped. Then it waits, without a time limit, until
+        is stopped, one still being set up as soon as it records. Then it waits, without a time limit, until
         ``live_work`` lists nothing: the run's writes and post-run builds,
         the recording's file, post-processing builds running or queued, a
         support report, a still. ``discard_pending_video`` is the escape from
@@ -9282,11 +9282,14 @@ class ScopeSession:
         runner = self._sequenced_capture_runner
         if runner is not None:
             runner.force_reset(reason='session close')
-        if self.manual_recording.is_recording:
-            self.manual_recording.stop()
         started = time.monotonic()
         last_logged = None
         while True:
+            # Asked on every turn: a recording whose start was admitted
+            # before the close began goes live once its set-up ends, and
+            # would otherwise record to its length limit.
+            if self.manual_recording.is_recording:
+                self.manual_recording.stop()
             work = self.live_work.work
             if not work:
                 break

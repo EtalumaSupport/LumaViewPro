@@ -115,6 +115,49 @@ def test_a_recording_is_stopped_and_its_file_kept(hosted, tmp_path, monkeypatch)
     assert len(list(tmp_path.rglob('*.mp4'))) == 1
 
 
+def test_a_recording_that_goes_live_during_the_close_is_stopped(hosted, monkeypatch):
+    """Its set-up began before the close did, so the close finds it not yet recording."""
+    import _lumascope.modules.manual_recording as manual_recording
+
+    session, _runner = hosted
+    setting_up, let_go = threading.Event(), threading.Event()
+    wait_for_changes = manual_recording.wait_for_changes_in_force
+
+    def held(*args, **kwargs):
+        setting_up.set()
+        let_go.wait(WAIT_S)
+        return wait_for_changes(*args, **kwargs)
+
+    monkeypatch.setattr(manual_recording, 'wait_for_changes_in_force', held)
+    # The close's own wait turns, so the set-up is let go only once the close is waiting.
+    waiting = threading.Event()
+    live_work_of = type(session).live_work.fget
+
+    def read(self):
+        if session._activity_claim.lifecycle == SessionLifecycle.CLOSING:
+            waiting.set()
+        return live_work_of(self)
+
+    monkeypatch.setattr(type(session), 'live_work', property(read))
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+        starting = pool.submit(session.manual_recording.start)
+        try:
+            assert setting_up.wait(WAIT_S), 'the recording never began its set-up'
+            said = _at_close(session)[WorkKind.RECORDING]
+            closing = _closing(session)
+            assert waiting.wait(WAIT_S), 'the close never waited'
+        finally:
+            let_go.set()
+        recording = starting.result(timeout=WAIT_S)
+        try:
+            closing.result(timeout=WAIT_S)
+        finally:
+            session.manual_recording.stop()
+
+    assert said == AtClose.STOPPED_KEPT
+    assert recording.result(timeout=WAIT_S).end_reason == 'stopped'
+
+
 def test_a_plugins_run_is_stopped(hosted):
     from tests.test_plugin_panel import _Held, _load as load_panels, _one_run_panel
 
