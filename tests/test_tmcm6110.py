@@ -7,6 +7,7 @@ decoded as on the bench, and the simulated board keeps time, so a move is
 in flight until it arrives.
 """
 
+import itertools
 import logging
 import sys
 import threading
@@ -59,6 +60,17 @@ FAST = 50
 def _fast_clock(factor=FAST):
     start = time.monotonic()
     return lambda: (time.monotonic() - start) * factor
+
+
+def _clock_moved_by_each_command(seconds):
+    """A board clock that moves ``seconds`` at each command and never between.
+
+    The simulated board steps through all the board time that passed since the
+    last command, so on a fast wall clock a host that steps slower than the
+    clock runs has more to step through at every command, without end.
+    """
+    commands = itertools.count()
+    return lambda: next(commands) * seconds
 
 
 @pytest.fixture
@@ -452,19 +464,25 @@ def test_an_axis_that_keeps_moving_past_the_bound_makes_the_stop_raise():
     assert sorted(written) == [1, 2]
 
 
-def _wait_switch(board, axis, timeout=5.0):
-    deadline = time.monotonic() + timeout
-    while board.limit_switch_status(axis) == (0, 0):
-        assert time.monotonic() < deadline, f'{axis} reached no switch'
-        time.sleep(0.005)
-
-
 @pytest.mark.slow
-def test_the_simulated_switches_sit_at_the_sections_measured_ends(homing_board):
+def test_the_simulated_switches_sit_at_the_sections_measured_ends():
     """A move past the limits meets the far switch where the bench measured
     it, and a move short of the index meets the home switch a quarter
     millimetre beyond it, as on the bench LS720."""
-    board = homing_board
+    # An axis held against its switch is stepped for all the time that passes.
+    sim = SimulatedTmcm6110(
+        motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, clock=_clock_moved_by_each_command(5.0)
+    )
+    board = Tmcm6110Board(
+        motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=SimulatedTmcm6110Backend(sim)
+    )
+
+    def reach_a_switch(axis):
+        # Two commands a read: 200 s of board time, past any axis's full travel.
+        assert any(board.limit_switch_status(axis) != (0, 0) for _ in range(20)), (
+            f'{axis} reached no switch'
+        )
+
     assert board.home() is None
     for axis in ('X', 'Y', 'Z'):
         index_um = board.motorconfig.index_position_um(axis)
@@ -475,13 +493,14 @@ def test_the_simulated_switches_sit_at_the_sections_measured_ends(homing_board):
             axis
         ) - board.motorconfig.zero_above_reference_um(axis)
         board.move(axis, board.position_to_steps(axis, index_um + away * (far_um + 5_000)))
-        _wait_switch(board, axis)
+        reach_a_switch(axis)
         assert board.limit_switch_status(axis) == (1, 0), axis
         assert board.current_pos(axis) == pytest.approx(index_um + away * far_um, abs=1), axis
     board.move('X', board.position_to_steps('X', 117_690 + 1_000))
-    _wait_switch(board, 'X')
+    reach_a_switch('X')
     assert board.limit_switch_status('X') == (0, 1)
     assert board.current_pos('X') == pytest.approx(117_690 + 250, abs=1)
+    board.disconnect()
 
 
 def test_the_limit_switches_read_left_then_right(board, sim):
