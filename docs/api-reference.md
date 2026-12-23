@@ -13091,9 +13091,13 @@ peripheral).
 
 **Fields**
 
-- <a id="LedBoardInfo.command_set"></a>`command_set`: `LedCommandSet | None` -- `LedCommandSet.V2` (INFO, SELFTEST, I2CSCAN, LEDREAD), `LedCommandSet.LEGACY` (INFO only: firmware older than v2), or None: no text command channel, as on an FX2 scope, or no board.
+- <a id="LedBoardInfo.build"></a>`build`: `str | None` -- As `MotorBoardInfo.build`.
+- <a id="LedBoardInfo.calibrated"></a>`calibrated`: `bool | None` -- Whether a 5.0 board took a calibration of its own at its start; False when it drives by the default figures. None on the field and 3.0 firmwares.
+- <a id="LedBoardInfo.command_set"></a>`command_set`: `LedCommandSet | None` -- `LedCommandSet.V2` (INFO, SELFTEST, I2CSCAN, LEDREAD), `LedCommandSet.LEGACY` (INFO only: firmware older than v2), or None: no text command channel, as on an FX2 scope or a 5.0 board, or no board.
 - <a id="LedBoardInfo.firmware_date"></a>`firmware_date`: `str | None` -- As `MotorBoardInfo.firmware_date`.
 - <a id="LedBoardInfo.firmware_version"></a>`firmware_version`: `str | None` -- As `MotorBoardInfo.firmware_version`.
+- <a id="LedBoardInfo.reset_cause"></a>`reset_cause`: `str | None` -- As `MotorBoardInfo.reset_cause`.
+- <a id="LedBoardInfo.uid"></a>`uid`: `str | None` -- As `MotorBoardInfo.uid`.
 
 <a id="LedReading"></a>
 ## `lumascope.LedReading`

@@ -441,7 +441,35 @@ class MotorHomeShift:
     shift_usteps: int
 
 
-@api_fields('firmware_version', 'firmware_date', 'command_set')
+@api_fields('current_ma', 'cathode_v')
+@dataclass(frozen=True)
+class LedSenseReading:
+    """What the LED board's ADC read of one channel when it was asked.
+
+    A measurement, never the illumination API's record of what the channel
+    was told (``IlluminationAPI.led_states``).
+
+    Attributes:
+        current_ma: The current measured, in mA, about zero for a dark
+            channel and either side of it; None when it is past what the
+            board can measure.
+        cathode_v: The LED's cathode, in volts to ground; None on a firmware
+            that reads the current alone.
+    """
+
+    current_ma: float | None
+    cathode_v: float | None
+
+
+@api_fields(
+    'firmware_version',
+    'firmware_date',
+    'command_set',
+    'build',
+    'uid',
+    'reset_cause',
+    'calibrated',
+)
 @dataclass(frozen=True)
 class LedBoardInfo:
     """The LED board's firmware, as it reported it at connect.
@@ -455,12 +483,23 @@ class LedBoardInfo:
         firmware_date: As ``MotorBoardInfo.firmware_date``.
         command_set: ``LedCommandSet.V2`` (INFO, SELFTEST, I2CSCAN, LEDREAD),
             ``LedCommandSet.LEGACY`` (INFO only: firmware older than v2), or
-            None: no text command channel, as on an FX2 scope, or no board.
+            None: no text command channel, as on an FX2 scope or a 5.0
+            board, or no board.
+        build: As ``MotorBoardInfo.build``.
+        uid: As ``MotorBoardInfo.uid``.
+        reset_cause: As ``MotorBoardInfo.reset_cause``.
+        calibrated: Whether a 5.0 board took a calibration of its own at its
+            start; False when it drives by the default figures. None on the
+            field and 3.0 firmwares.
     """
 
     firmware_version: str | None
     firmware_date: str | None
     command_set: LedCommandSet | None
+    build: str | None
+    uid: str | None
+    reset_cause: str | None
+    calibrated: bool | None
 
 
 def _axis_drivers(now: Mapping[str, MotorDriverNow]) -> dict[Axis, MotorAxisDriver]:
@@ -491,16 +530,15 @@ def _firmware_identity(driver: MotorBoardProtocol | LEDBoardProtocol) -> dict:
     return {'firmware_version': version, 'firmware_date': driver.firmware_date}
 
 
-def _board_facts(driver: MotorBoardProtocol) -> dict:
-    """What a 5.0 motor board's ``INFO`` stated of itself, each None on a
-    board that states none (``StatesBoardFacts``)."""
+def _board_facts(driver: MotorBoardProtocol | LEDBoardProtocol) -> dict:
+    """What a 5.0 board's ``INFO`` stated of itself, each None on a board
+    that states none (``StatesBoardFacts``)."""
     if not hasattr(driver, 'firmware_build'):
-        return dict.fromkeys(('build', 'uid', 'reset_cause', 'drivers'))
+        return dict.fromkeys(('build', 'uid', 'reset_cause'))
     return {
         'build': driver.firmware_build,
         'uid': driver.chip_uid,
         'reset_cause': driver.reset_cause,
-        'drivers': _axis_drivers(driver.drivers),
     }
 
 
@@ -1575,6 +1613,7 @@ class DiagnosticsAPI:
             **_firmware_identity(driver),
             command_set=MotorCommandSet.TEXT if driver.takes_text_commands else None,
             **_board_facts(driver),
+            drivers=_axis_drivers(driver.drivers) if hasattr(driver, 'drivers') else None,
         )
 
     @api
@@ -1591,7 +1630,15 @@ class DiagnosticsAPI:
         """
         drv = self._scope._led_driver
         if not drv or not drv.is_connected():
-            return LedBoardInfo(firmware_version=None, firmware_date=None, command_set=None)
+            return LedBoardInfo(
+                firmware_version=None,
+                firmware_date=None,
+                command_set=None,
+                build=None,
+                uid=None,
+                reset_cause=None,
+                calibrated=None,
+            )
 
         if not drv.takes_text_commands:
             command_set = None
@@ -1599,22 +1646,32 @@ class DiagnosticsAPI:
             command_set = LedCommandSet.V2
         else:
             command_set = LedCommandSet.LEGACY
-        return LedBoardInfo(**_firmware_identity(drv), command_set=command_set)
+        return LedBoardInfo(
+            **_firmware_identity(drv),
+            command_set=command_set,
+            **_board_facts(drv),
+            calibrated=drv.calibrated if hasattr(drv, 'calibrated') else None,
+        )
 
     @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
-    def measure_led_currents_ma(self) -> dict[int, float | None]:
+    def measure_led_currents_ma(self) -> dict[int, LedSenseReading | None]:
         """Read the measured current of every LED channel, in mA.
 
         One pass over the board's channels on the LED board's lane. The v2 firmware
         answers these reads only in engineering mode; the caller enters it.
+        The 5.0 firmware answers them at any time.
 
         Returns:
-            dict: Channel -> mA, or None for every channel of a board that
-                reads no current.
+            dict: Channel -> its ``LedSenseReading``, or None for every
+                channel of a board that reads no current.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` (the LED
                 controller); nothing was read.
+            BoardReportedError: ``'board_reported_error'``, a 5.0 board could
+                not measure a channel, ``code`` its word: ``NOT_PRESENT``,
+                its ADC did not identify itself; ``HW_ERROR``, the ADC failed
+                the read.
             BoardNoReplyError: the board did not answer a channel's read.
             BoardPortFailedError: the board's port is closed, or failed
                 before a read was sent.
@@ -1631,8 +1688,12 @@ class DiagnosticsAPI:
         )
 
     @staticmethod
-    def _read_led_currents_impl(drv) -> dict[int, float | None]:
-        return {ch: drv.read_led_current(ch) for ch in drv.available_channels()}
+    def _read_led_currents_impl(drv) -> dict[int, LedSenseReading | None]:
+        read = {ch: drv.read_led_current(ch) for ch in drv.available_channels()}
+        return {
+            ch: None if now is None else LedSenseReading(now.ma, now.cathode_v)
+            for ch, now in read.items()
+        }
 
     @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def run_led_selftest(self, timeout_s: float = 90) -> str:

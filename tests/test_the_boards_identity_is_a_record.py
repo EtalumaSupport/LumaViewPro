@@ -53,7 +53,13 @@ def test_a_connected_board_reports_its_identity(session):
     )
     led = session.scope.diagnostics.led_info
     assert led == LedBoardInfo(
-        firmware_version='2.0.1', firmware_date=None, command_set=LedCommandSet.V2
+        firmware_version='2.0.1',
+        firmware_date=None,
+        command_set=LedCommandSet.V2,
+        build=None,
+        uid=None,
+        reset_cause=None,
+        calibrated=None,
     )
     assert (type(motor.command_set), type(led.command_set)) == (MotorCommandSet, LedCommandSet)
 
@@ -115,4 +121,4 @@ def test_a_5_0_board_reports_what_its_info_stated_of_itself(tmp_path):
 
 def test_with_no_led_board_every_field_is_unknown(session, monkeypatch):
     monkeypatch.setattr(session.scope._led_driver, 'is_connected', lambda: False)
-    assert session.scope.diagnostics.led_info == LedBoardInfo(None, None, None)
+    assert session.scope.diagnostics.led_info == LedBoardInfo(*[None] * 7)

@@ -56,7 +56,6 @@ def test_a_5_0_led_board_is_found_with_the_limits_its_info_states():
     assert board.available_channels() == (0, 1, 2, 3, 4, 5, 6, 7)
     assert (board.max_ma(), board.max_total_ma()) == (1000, 3000)
     assert board.supports_firmware_stim() is False
-    assert board.read_led_current(0) is None
     assert len(backend.opened) == 1
 
 
@@ -122,6 +121,20 @@ def test_a_light_writes_the_dac_and_an_off_writes_code_0():
 
     board.leds_off()
     assert _codes(backend) == [0] * 8
+
+
+@pytest.mark.firmware_tier
+def test_a_channels_current_is_read_as_a_number_or_as_past_what_the_board_measures():
+    """The simulated sense input is the firmware's own conversion turned
+    round, so this shows the read, never what a real board reads."""
+    board, _backend = led_5_0_on_the_wire()
+    board.led_on(3, 100)
+    lit, dark = board.read_led_current(3), board.read_led_current(0)
+    assert lit.ma == pytest.approx(100, abs=0.1)
+    assert dark.ma == pytest.approx(0, abs=0.1)
+    assert lit.cathode_v == pytest.approx(2.0833, abs=0.001)
+    board.led_on(3, 700)
+    assert board.read_led_current(3).ma is None
 
 
 @pytest.mark.firmware_tier

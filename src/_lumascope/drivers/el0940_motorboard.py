@@ -376,21 +376,6 @@ class El0940MotorBoard(LinkedBoard):
         """The unit's serial number as its file states it, None when it states none."""
         return self.motorconfig.serial_number()
 
-    @property
-    def firmware_build(self) -> str | None:
-        """The commit the board's files were compiled from, as ``INFO`` stated it."""
-        return self.info.get('build')
-
-    @property
-    def chip_uid(self) -> str | None:
-        """The board's microcontroller's unique id, in hex, as ``INFO`` stated it."""
-        return self.info.get('uid')
-
-    @property
-    def reset_cause(self) -> str | None:
-        """Why the chip last started, as ``INFO`` stated it at connect."""
-        return self.info.get('reset')
-
     def _driver_failed(self, axis: str) -> bool:
         """Whether the board refuses to drive ``axis``, by its last check."""
         return bool(self.drivers[axis].faults)

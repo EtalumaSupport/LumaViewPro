@@ -16,7 +16,7 @@ from _lumascope.drivers.exceptions import (
     LedFirmwareWedgedError,
 )
 from _lumascope.drivers import host_clock
-from _lumascope.drivers.protocols import SerialIdentity
+from _lumascope.drivers.protocols import LedSenseNow, SerialIdentity
 from _lumascope.drivers.serialboard import SerialBoard, lines_in
 from _lumascope.drivers.serial_backend import (
     EL0940_LED_USB_ID,
@@ -469,7 +469,7 @@ class LEDBoard(SerialBoard):
             'recover after a Ctrl-D soft reset. Please power-cycle the unit.'
         )
 
-    def read_led_current(self, channel: int) -> float | None:
+    def read_led_current(self, channel: int) -> LedSenseNow | None:
         """Read measured LED current (mA) from ADC feedback.
 
         Requires v2.0+ firmware in engineering mode.
@@ -478,8 +478,9 @@ class LEDBoard(SerialBoard):
             channel: LED address (0-7).
 
         Returns:
-            float | None: Measured current in mA, or None when the firmware
-                is too old to sense current (not v2+).
+            LedSenseNow | None: The measured current, with no cathode
+                voltage; None when the firmware is too old to sense current
+                (not v2+).
 
         Raises:
             BoardNoReplyError: the board did not answer.
@@ -498,5 +499,5 @@ class LEDBoard(SerialBoard):
             if 'I_SENS' in line and 'mA' in line:
                 m = re.search(r'(\d+(?:\.\d+)?)\s*mA', line)
                 if m:
-                    return float(m.group(1))
+                    return LedSenseNow(ma=float(m.group(1)), cathode_v=None)
         raise BoardReplyUnreadableError(f'{command}: no current in the reply {lines!r}')

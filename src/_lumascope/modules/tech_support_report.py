@@ -1521,10 +1521,11 @@ class FirmwareDiagnostics:
 
         by_address = {}
         for address in sorted(currents):
-            reading = currents[address]
-            if reading is None:
+            sensed = currents[address]
+            reading = None if sensed is None else sensed.current_ma
+            if sensed is None:
                 status = 'NOT MEASURED'
-            elif abs(reading) > LED_LEAKAGE_WARN_MA:
+            elif reading is None or abs(reading) > LED_LEAKAGE_WARN_MA:
                 status = 'WARN'
             else:
                 status = 'PASS'

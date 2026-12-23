@@ -248,7 +248,7 @@ class ReportsPositionsNow(Protocol):
 
 @runtime_checkable
 class StatesBoardFacts(Protocol):
-    """A motor driver whose board's ``INFO`` stated its build, its chip and
+    """A driver whose board's ``INFO`` stated its build, its chip and
     why it last started, read at connect with no exchange.
 
     Each word is the board's, None when its ``INFO`` stated none.
@@ -334,6 +334,21 @@ class SerialIdentity:
     uid: str | None
 
 
+@dataclass(frozen=True)
+class LedSenseNow:
+    """What an LED board's ADC read of one channel.
+
+    Attributes:
+        ma: The current measured, in mA; None when it is past what the board
+            can measure.
+        cathode_v: The LED's cathode, in volts to ground; None from a
+            firmware that reads the current alone.
+    """
+
+    ma: float | None
+    cathode_v: float | None
+
+
 @runtime_checkable
 class LEDBoardProtocol(Protocol):
     """What the layers above the drivers call and read on every LED driver."""
@@ -385,7 +400,9 @@ class LEDBoardProtocol(Protocol):
     def commanded_ma(self, mA: float) -> float: ...
 
     # --- Diagnostics ---
-    def read_led_current(self, channel: int) -> float | None: ...
+    # What the board's ADC reads of a channel now; None for a board that
+    # measures no current.
+    def read_led_current(self, channel: int) -> LedSenseNow | None: ...
 
     # Whether the board's firmware runs a pulse train itself, asked on the
     # board and kept.

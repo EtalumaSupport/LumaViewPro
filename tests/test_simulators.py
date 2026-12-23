@@ -88,7 +88,7 @@ class TestSimulatedLEDBoard:
         assert not errors, f'Thread safety errors: {errors}'
         # All LEDs should be off after all toggles complete, as the
         # simulated board's own current read reports them.
-        lit = {ch: board.read_led_current(ch) for ch in board.available_channels()}
+        lit = {ch: board.read_led_current(ch).ma for ch in board.available_channels()}
         assert set(lit.values()) == {0.0}, f'not reset after concurrent toggle: {lit}'
 
 

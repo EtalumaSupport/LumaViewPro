@@ -394,7 +394,7 @@ class TestTheThreeStrikeFatalAbort:
             # be lit at the end by the return-to-original restore.
             session.scope.illumination.led_on('PC', 30.0)
             assert (
-                led_board.read_led_current(session.scope.illumination.led_address_of('PC')) > 0
+                led_board.read_led_current(session.scope.illumination.led_address_of('PC')).ma > 0
             ), (
                 'the pre-run channel never lit, so the restore this test '
                 'exists to override was never armed'
@@ -408,9 +408,9 @@ class TestTheThreeStrikeFatalAbort:
             runner.start_composite(parent_dir=str(tmp_path)).result(timeout=120)
 
             lit = {
-                channel: led_board.read_led_current(channel)
+                channel: led_board.read_led_current(channel).ma
                 for channel in led_board.available_channels()
-                if led_board.read_led_current(channel)
+                if led_board.read_led_current(channel).ma
             }
             assert not lit, f'a fatal abort left LED channels driven: {lit}'
 

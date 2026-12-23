@@ -20,6 +20,7 @@ from _lumascope.drivers.exceptions import (
     BoardReportedError,
     LedFirmwareWedgedError,
 )
+from _lumascope.drivers.protocols import LedSenseNow
 from _lumascope.drivers.simulated_fx2 import SimulatedFX2
 from _lumascope.modules.lumascope_api.diagnostics import LedCommandSet
 from _lumascope.modules.scope_session import ScopeSession
@@ -164,7 +165,9 @@ def test_a_channel_the_board_did_not_report_is_the_check_s_error_in_its_words(se
 
 def test_a_leaking_channel_warns(session, monkeypatch):
     monkeypatch.setattr(
-        session.scope._led_driver, 'read_led_current', lambda ch: 5.0 if ch == 1 else 0.0
+        session.scope._led_driver,
+        'read_led_current',
+        lambda ch: LedSenseNow(5.0 if ch == 1 else 0.0, cathode_v=None),
     )
     leakage = FirmwareDiagnostics(scope=session.scope).check_led_leakage()
     assert leakage['passed'] is False

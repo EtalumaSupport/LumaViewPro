@@ -86,6 +86,23 @@ def test_each_board_runs_the_firmware_its_own_setting_names(tmp_path):
 
 
 @pytest.mark.firmware_tier
+def test_a_scope_on_the_5_0_led_board_measures_its_currents_and_states_its_facts(on_5_0):
+    """With no engineering mode entered; the board has no calibration file,
+    so it drives by the default figures."""
+    scope = on_5_0.scope
+    address = scope.illumination.led_address_of('BF')
+    scope.illumination.led_on('BF', 100)
+    currents = scope.diagnostics.measure_led_currents_ma()
+    assert set(currents) == set(range(8))
+    assert {a for a, read in currents.items() if read.current_ma > 1} == {address}
+    assert currents[address].current_ma == pytest.approx(100, abs=0.1)
+
+    info = scope.diagnostics.led_info
+    assert (info.command_set, info.reset_cause, info.calibrated) == (None, 'power', False)
+    assert info.build and info.uid
+
+
+@pytest.mark.firmware_tier
 def test_a_scope_on_the_5_0_led_board_publishes_the_limits_the_board_states(on_5_0):
     scope = on_5_0.scope
     assert type(scope._led_driver) is El0940LedBoard

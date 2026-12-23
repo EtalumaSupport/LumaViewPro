@@ -25,6 +25,7 @@ from _lumascope.drivers.exceptions import (
     BoardPortFailedError,
 )
 from _lumascope.drivers.ledboard import FIRMWARE_LED_CH_MAX_MA, firmware_commanded_ma
+from _lumascope.drivers.protocols import LedSenseNow
 from _lumascope.drivers.registry import led_registry
 
 # SIM-SERIAL-LOG: emit the same serial.log line shape that the real
@@ -349,15 +350,16 @@ class SimulatedLEDBoard:
         logger.info('[LED Sim   ] exit_engineering_mode()')
         return True
 
-    def read_led_current(self, channel: int) -> float | None:
+    def read_led_current(self, channel: int) -> LedSenseNow | None:
         """Simulated ADC feedback -- returns the set current for the channel.
 
         Args:
             channel: LED address (0-7).
 
         Returns:
-            float | None: Set current in mA, 0.0 for unknown channels,
-                or None when firmware is too old (not v2+).
+            LedSenseNow | None: The set current, 0.0 for unknown channels,
+                with no cathode voltage; None when firmware is too old (not
+                v2+).
 
         Raises:
             BoardNoReplyError: an injected failure (``fail_on``), as the
@@ -368,6 +370,4 @@ class SimulatedLEDBoard:
         ch = int(channel)
         # Asked on the simulated wire so an injected failure answers as the board's.
         self.exchange_command(f'LEDREAD{ch}')
-        if ch in self._channel_states:
-            return float(self._channel_states[ch])
-        return 0.0
+        return LedSenseNow(ma=float(self._channel_states.get(ch, 0.0)), cathode_v=None)

@@ -27,9 +27,9 @@ import logging
 import math
 from typing import ClassVar, NamedTuple
 
-from _lumascope.drivers.board_link import LinkedBoard
+from _lumascope.drivers.board_link import LinkedBoard, key_values
 from _lumascope.drivers.exceptions import BoardPortFailedError, BoardReplyUnreadableError
-from _lumascope.drivers.protocols import SerialIdentity
+from _lumascope.drivers.protocols import LedSenseNow, SerialIdentity
 from _lumascope.drivers.registry import led_registry
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, PYSERIAL, SerialBackend
 
@@ -37,6 +37,9 @@ logger = logging.getLogger('LVP.drivers.el0940_ledboard')
 
 # The verb a board that runs a pulse train itself lists in ``INFO``.
 _STIM_VERB = 'STIM'
+
+# ``READ``'s word for a current past what the board's sense amplifier reads.
+_PAST_THE_SENSE = 'over'
 
 
 def commanded_tenths(mA: float) -> int:
@@ -176,6 +179,34 @@ class El0940LedBoard(LinkedBoard):
             return None
         return SerialIdentity(self.port, self.info.get('build'), self.info.get('uid'))
 
+    @property
+    def calibrated(self) -> bool:
+        """Whether the board took its calibration file at its start."""
+        return self.info.get('cal') == '1'
+
+    def read_led_current(self, channel: int) -> LedSenseNow:
+        """A channel's current and its LED's cathode, measured now, one
+        conversion each.
+
+        Raises:
+            BoardReportedError: ``NOT_PRESENT``, the board's ADC did not
+                identify itself; ``HW_ERROR``, it failed this read;
+                ``RANGE``, a channel the board does not have.
+            BoardReplyUnreadableError: the reply is not ``READ``'s shape.
+            HardwareError: the board did not answer, or its port failed.
+        """
+        values = self._ask('READ', str(int(channel))).values
+        try:
+            stated = key_values(values)
+            ma = stated['ma']
+            return LedSenseNow(
+                ma=None if ma == _PAST_THE_SENSE else float(ma), cathode_v=float(stated['led_k'])
+            )
+        except (KeyError, ValueError) as ex:
+            raise BoardReplyUnreadableError(
+                f'READ: the board answered {values!r}', in_the_language=True
+            ) from ex
+
     # ------------------------------------------------------------------
     # The light
     # ------------------------------------------------------------------
@@ -221,11 +252,3 @@ class El0940LedBoard(LinkedBoard):
             HardwareError: the board did not answer, or its port failed.
         """
         self._ask('OFF')
-
-    # ------------------------------------------------------------------
-    # What goes with a capability the board does not have here
-    # ------------------------------------------------------------------
-
-    def read_led_current(self, channel: int) -> None:
-        """None: the 5.0 firmware reads no current."""
-        return None

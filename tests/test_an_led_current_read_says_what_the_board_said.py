@@ -21,6 +21,7 @@ import pytest
 
 from _lumascope.drivers.exceptions import BoardNoReplyError, BoardReplyUnreadableError
 from _lumascope.drivers.ledboard import LEDBoard
+from _lumascope.drivers.protocols import LedSenseNow
 
 
 def _v2_board(answer):
@@ -37,7 +38,7 @@ def _v2_board(answer):
 
 def test_a_reply_answers_its_current():
     board = _v2_board(['LED0 I_SENS  (AIN14): 1.2800V  ->   200.1 mA', 'LED_K 0.3', ''])
-    assert board.read_led_current(0) == 200.1
+    assert board.read_led_current(0) == LedSenseNow(ma=200.1, cathode_v=None)
 
 
 def test_a_board_that_senses_no_current_answers_none_and_is_not_asked():
