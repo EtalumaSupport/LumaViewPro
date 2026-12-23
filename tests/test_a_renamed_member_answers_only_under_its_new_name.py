@@ -152,6 +152,15 @@ RENAMED = [
         'apply_focus_to_channel_steps',
         {'protocol': PROTOCOL, 'channel': 'BF'},
     ),
+    (
+        'POST',
+        # One with steps: an empty one stops every channel acquiring, and the
+        # rows after this build steps from the channels that do.
+        'apply_layer_settings',
+        {'protocol': STEPPED},
+        'apply_channel_settings',
+        {'protocol': STEPPED},
+    ),
     ('GET', 'scope/layer_identity', {}, 'scope/channel_identity', {}),
     (
         'PUT',

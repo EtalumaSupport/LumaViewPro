@@ -170,6 +170,30 @@ and the protocol reads as changed. A protocol that did not come through the
 session's `load_protocol` (one built in memory) keeps it, and its run is
 refused `'controls_not_offered'`.
 
+`load_protocol` changes no channel's settings. A run does not need them, since
+each step carries its own values, but a still, the live view and the next
+`new_protocol` or `add_step` take what the channels hold.
+`session.apply_channel_settings(protocol)` puts the file's Layer Settings into
+them, all or none: each channel the file names takes its row, and every other
+channel stops acquiring. A save writes a row only for a channel that is
+acquiring, and a row holds no saved focus, display color or video length, so
+those stay as they are.
+
+```python
+session.set_channel_settings('BF', acquire='image', illumination_ma=5)
+path = session.live_folder_path('kept.tsv')
+session.save_protocol(session.new_protocol(), path)
+
+session.set_channel_settings('BF', illumination_ma=9)
+protocol = session.load_protocol(path)
+assert session.channel_settings('BF').illumination_ma == 9    # the load alone
+session.apply_channel_settings(protocol)
+assert session.channel_settings('BF').illumination_ma == 5    # the file's
+```
+
+Over REST it is `POST /api/v1/apply_channel_settings`, its body the handle
+`load_protocol` answered: `{"protocol": "<handle>"}`.
+
 ### Runs
 
 A run is started by the session's protocol runner and returns an

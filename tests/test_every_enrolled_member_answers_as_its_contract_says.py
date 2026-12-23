@@ -5,7 +5,7 @@ A member's contract is its docstring's ``Raises:`` section (W0-R25). This is
 the walk that holds a member to it, on the simulated scope, for the members
 W0 changed the answers of: the path members, the motion members W0 gave
 their stops and waits, ``frame_at_binning`` and
-``apply``; and ``ScopeSession.create``, whose faults are an installation
+``apply_channel_settings``; and ``ScopeSession.create``, whose faults are an installation
 file it cannot use and a simulated board that never answers. For each:
 
 - **A valid call** answers, and its read-back shows what it did.
@@ -44,6 +44,7 @@ import pytest
 import tifffile
 from fastapi.testclient import TestClient
 
+from _lumascope.drivers.exceptions import BoardPortFailedError
 from _lumascope.drivers.registry import DriverNotLiveError
 from _lumascope.drivers.sim_wire.backend import SimWireBackend
 from _lumascope.drivers.simulated_tmcm6110 import SimulatedTmcm6110Backend
@@ -51,6 +52,7 @@ from _lumascope.modules import wire_encoding
 from _lumascope.modules.api_surface import _function_of, admitted_by_of, raises_of
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
+    CameraSettingFailedError,
     CameraSettingUnsupportedError,
     HardwareCommandRefusedError,
     HomingFaultError,
@@ -87,6 +89,7 @@ _VALID_PENDING = {
 ENROLLED = (
     'ScopeSession.save_protocol',
     'ScopeSession.load_protocol',
+    'ScopeSession.apply_channel_settings',
     'ScopeSession.open_protocol',
     'ScopeSession.make_logs_zip',
     'ScopeSession.make_support_report',
@@ -278,7 +281,7 @@ def _make_scope(tmp_path: pathlib.Path, model: str = 'LS850', protocol: bool = T
         # The firmware tier and the TMCM-6110 home in the simulator as on
         # the bench; home_sim_scope's shortcut is the fast board's.
         session.scope.motion.home()
-    else:
+    elif session.scope.capabilities.has_focus:
         home_sim_scope(session.scope)
     # A protocol has steps only for a layer that acquires.
     session.set_channel_settings('BF', acquire='image')
@@ -474,6 +477,22 @@ def _valid_rows() -> list[Valid]:
                 else 'the protocol loaded has other steps'
             ),
             ('/api/v1/load_protocol', lambda s: {'file_path': 'loaded/p.tsv'}),
+        ),
+        Valid(
+            'apply_channel_settings',
+            'ScopeSession.apply_channel_settings',
+            lambda s: (
+                s.session.set_channel_settings('BF', illumination_ma=9.0),
+                s.session.apply_channel_settings(s.protocol),
+            ),
+            lambda s, _: (
+                None
+                if s.session.channel_settings('BF').illumination_ma
+                == s.protocol.channel_settings['BF'].illumination_ma
+                != 9.0
+                else f'BF holds {s.session.channel_settings("BF")}'
+            ),
+            ('/api/v1/apply_channel_settings', lambda s: {'protocol': s.handle}),
         ),
         Valid(
             'open_protocol',
@@ -972,6 +991,15 @@ def _bad_rows() -> list[Bad]:
     return rows
 
 
+def _bf_differs_from_a_protocol(s: Scope) -> None:
+    """A protocol on ``s`` whose BF row the shown BF no longer holds, its gain and its current."""
+    s.session.show_channel('BF')
+    s.session.set_channel_settings('BF', illumination_ma=20.0, gain_db=6.0)
+    s.protocol = s.session.new_protocol()
+    s.handle = s.client.post('/api/v1/new_protocol').json()['handle']
+    s.session.set_channel_settings('BF', illumination_ma=10.0, gain_db=3.0)
+
+
 def _fault_rows() -> list[Fault]:
     return [
         # create's faults are met as it builds its own scope; the row's
@@ -1016,6 +1044,33 @@ def _fault_rows() -> list[Fault]:
             lambda s: _silent(SimWireBackend, complete_settings(simulator_tier='firmware')),
             DriverNotLiveError,
             None,
+        ),
+        Fault(
+            'apply_channel_settings with the camera refusing the gain',
+            'ScopeSession.apply_channel_settings',
+            'LS850',
+            lambda s: (
+                _bf_differs_from_a_protocol(s),
+                s.session.scope.simulation.refuse_camera_write('gain', 'raise'),
+            ),
+            lambda s: s.session.apply_channel_settings(s.protocol),
+            CameraSettingFailedError,
+            'camera_rejected',
+            ('/api/v1/apply_channel_settings', lambda s: {'protocol': s.handle}),
+        ),
+        Fault(
+            'apply_channel_settings with the lit LED refusing its current',
+            'ScopeSession.apply_channel_settings',
+            'LS620',
+            lambda s: (
+                _bf_differs_from_a_protocol(s),
+                s.session.light_shown_channel(True),
+                s.session.scope.simulation.refuse_led_write(),
+            ),
+            lambda s: s.session.apply_channel_settings(s.protocol),
+            BoardPortFailedError,
+            'board_port_failed',
+            ('/api/v1/apply_channel_settings', lambda s: {'protocol': s.handle}),
         ),
         Fault(
             'frame_at_binning with the camera removed',

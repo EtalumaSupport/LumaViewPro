@@ -1218,6 +1218,7 @@ class TestTheRestDoor:
                 {'protocol': protocol, 'period_s': 0, 'duration_s': 0},
             ),
             ('/api/v1/set_protocol_file_name_prefix', {'protocol': protocol, 'prefix': 'plate'}),
+            ('/api/v1/apply_channel_settings', {'protocol': protocol}),
         ]
 
     def test_a_protocol_is_edited_and_its_handle_forgotten_by_the_holder_alone(self, client):

@@ -53,7 +53,7 @@ where it is explained in full.
   camera lane, the file lane, the post-processing lane and the diagnostics lane
   ([The lanes](#the-lanes)).
 - **Layer Settings** -- a protocol file's block of each channel's settings,
-  which a Load puts into the session's
+  which `session.apply_channel_settings(protocol)` puts into the session's
   ([The protocol file](runs.md#the-protocol-file)).
 - **level** and **edge** -- a level listener is called once with the state when
   added, then on each change; an edge listener hears only the changes
@@ -607,16 +607,17 @@ write of it is refused `'not_offered'`: transmitted light (BF, PC, DF) offers
 no Sum (`frames_summed`) and no False Color, luminescence no auto-gain.
 
 A write to the shown channel's gain, exposure or current is on the camera and
-its LED when it returns, whichever member makes it: this one, a Load of a
-protocol's Layer Settings, or a step visited. A write to a channel not shown is
-only stored, and is used the next time that channel is shown or captured. While
-a run or a diagnostic holds the scope, a write is only stored, and the shown
-channel's settings go to the camera and its LED when the run or diagnostic
-ends. While a home holds the scope, a write that would change the shown
-channel's camera or LED is refused. Through this member or a Load, the camera
-and LED take the shown channel's write before it is stored. If either refuses
-it, the value is not stored: the write raises (`CameraSettingFailedError` for the
-camera), and the channel keeps the value it had.
+its LED when it returns, whichever member makes it: this one,
+`apply_channel_settings` with a protocol's Layer Settings, or a step visited.
+A write to a channel not shown is only stored, and is used the next time that
+channel is shown or captured. While a run or a diagnostic holds the scope, a
+write is only stored, and the shown channel's settings go to the camera and its
+LED when the run or diagnostic ends. While a home holds the scope, a write that
+would change the shown channel's camera or LED is refused. Through this member
+or `apply_channel_settings`, the camera and LED take the shown channel's write
+before it is stored. If either refuses it, the value is not stored: the write
+raises (`CameraSettingFailedError` for the camera), and the channel keeps the
+value it had.
 
 ```python
 bf = session.set_channel_settings('BF', illumination_ma=5, gain_db=2.0)

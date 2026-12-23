@@ -3689,7 +3689,8 @@ class ScopeSession:
 
         Its contract is the plate. The protocol's period, duration and
         per-channel settings are the protocol's own and are not applied to
-        anything else.
+        anything else; ``apply_channel_settings`` puts its Layer Settings
+        into the session's channels.
 
         The protocol comes back with no unsaved changes, its file this one
         (``Protocol.has_unsaved_changes``, ``Protocol.file_path``), unless
@@ -3825,36 +3826,48 @@ class ScopeSession:
                 )
                 self._store_setting(f'{name}.acquire', None)
 
+    @api(admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
     def apply_channel_settings(self, protocol: 'Protocol') -> None:
-        """Put a protocol's Layer Settings into this session's channel controls.
+        """Put a protocol's Layer Settings into the session's channels, all of them or none.
 
-        The other half of ``save_protocol``, and what the GUI's Load does
-        once ``load_protocol`` has accepted the plate. Every channel stops
-        acquiring; each channel the protocol names then takes
-        its acquire mode and every value its row holds. A blank value leaves
-        that channel's control as it was. A channel this release does not know
-        (not in ``common_utils.get_channels()``), or this scope does not have,
-        is logged and dropped. A value for a control its channel does not
-        offer is left out: the protocol's load turned it off
-        (``load_protocol``).
+        Call it after ``load_protocol``, which changes no channel's settings,
+        so that a still, the live view and the next ``add_step`` or
+        ``new_protocol`` use the file's. A run needs no such call: each step
+        carries its own values.
 
-        Every row is judged before any is stored, and is written as any
-        channel write is: the shown channel's row is on the camera, and on
-        its LED when lit, when this returns; auto-gain off with a gain or
-        exposure beside it is those values with the camera's loop off, and
-        alone keeps what the loop reached (``channel_auto_gain_lock``); a
-        value past the hardware's limit is set at it and told
-        (``'value_clamped'``).
-        While a run or a diagnostic
-        holds the scope the rows are stored only, and its end puts the shown
-        channel on.
+        A row holds a channel's acquire mode, illumination, gain, auto-gain,
+        exposure, false color and sum (``Protocol.channel_settings``). Each
+        channel the protocol names takes its row's values, a blank one
+        leaving that setting as it was, and every other channel stops
+        acquiring, its other settings left as they are. A save writes a row
+        only for a channel acquiring at the time, and no row holds a saved
+        focus, a display color or a video's length, so none of those is
+        brought back. A protocol with no block of its own has its rows taken
+        from its steps; one with no steps either stops every channel
+        acquiring. A row for a channel this scope does not have is left out,
+        and only the log says so; a control its channel does not offer is
+        left out too.
+
+        The shown channel's row is on the camera, and on its LED when lit,
+        when this returns, as a write by ``set_channel_settings`` is; a value
+        past the hardware's limit is set at it and told
+        (``'value_clamped'``), and ``channel_settings`` reads what was stored.
+        While a run or a diagnostic holds the scope the rows are stored only,
+        and its end puts the shown channel's on. A manual recording does not
+        hold them back: the camera takes the shown channel's gain and exposure
+        while it records.
+
+        On any refusal nothing is stored; the camera may already have taken
+        an earlier value of the shown channel's row.
 
         Args:
             protocol: The protocol whose Layer Settings are applied, as
                 ``load_protocol`` returned it or as built in memory.
 
         Raises:
+            ConfigurationDefectError: ``'channels_unresolved'``, this scope's
+                channels could not be resolved, so no row can be applied.
             ProtocolRunRefusedError: ``'values_out_of_range'``, a row it
                 would apply holds a value outside its channel setting's range,
                 each named by channel, column and bound.
@@ -3864,15 +3877,21 @@ class ScopeSession:
             HardwareCommandRefusedError: ``'scope_held'``, a
                 home holds the scope and the shown channel's row would change
                 its camera or LED; or the shown channel's LED is lit at 0 mA,
-                its row raises it, and a manual recording runs. Its camera
-                refusals are ``apply_channel_camera``'s.
-            CameraSettingFailedError: the camera did not take a setting of the
-                shown channel; or any row carries a gain or exposure while the
-                camera's gain and exposure range is unread, naming them, none
-                sent.
-
-        Nothing is stored on any refusal.
+                its row raises it, and a manual recording runs;
+                ``'not_connected'``, the camera was lost during the write.
+            CameraSettingFailedError: the shown channel's camera did not take
+                its gain, exposure or auto-gain, ``'camera_rejected'``, it
+                refused one, or ``'camera_no_answer'``, it answered neither of
+                two tries, so whether it took it is not known; or
+                ``'camera_read_failed'``, any row carries a gain or exposure
+                while the camera's gain and exposure range is unread, naming
+                them, none sent.
+            BoardPortFailedError: ``'board_port_failed'``, the LED board's
+                port failed as the lit channel's illumination was sent.
         """
+        self.scope.channel_identity.refuse_unless_resolved(
+            "the protocol's Layer Settings cannot be applied"
+        )
         self.scope.protocols.refuse_channel_settings_out_of_range(protocol)
         rows = protocol.channel_settings
         channels = common_utils.get_channels()
@@ -3909,9 +3928,10 @@ class ScopeSession:
         """Write a protocol to a file, with this session's Layer Settings.
 
         The block holds each channel set to acquire an image or a video, with
-        the values its controls hold now. The window's Load puts them back;
-        ``load_protocol`` hands them back in ``Protocol.channel_settings``
-        and leaves the channels' settings as they are.
+        the values its controls hold now. ``apply_channel_settings`` puts
+        them back, as the window's Load does; ``load_protocol`` hands them
+        back in ``Protocol.channel_settings`` and leaves the channels'
+        settings as they are.
         A save of the protocol the person has open (the window's Save and
         Save As) makes the file the one the next start opens; a save of any
         other protocol leaves that file as it was: a script's scratch save

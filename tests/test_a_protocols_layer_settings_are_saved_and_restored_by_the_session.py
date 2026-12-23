@@ -7,7 +7,8 @@ sum. The GUI composed the block from the store on Save
 and put it back into the store on Load, so a script could neither save a
 protocol the GUI would restore nor restore one the GUI had saved.
 ``ScopeSession.save_protocol`` writes the block and ``apply_channel_settings``
-puts it back; ``load_protocol`` keeps its contract, the plate only.
+puts it back; ``load_protocol`` keeps its contract, the plate only. A REST
+client makes the same two calls.
 
 The block is typed where it is read. A cell the loader cannot type is
 refused at load, naming the file, like a step cell; a block with no
@@ -17,11 +18,13 @@ steps, typed the same way.
 """
 
 import pytest
+from fastapi.testclient import TestClient
 
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.exceptions import ArgumentRefusedError, ProtocolNotSavedError
-from _lumascope.modules.channel_record import release_catalog
+from _lumascope.modules.channel_record import UNRESOLVED, release_catalog
 from _lumascope.modules.protocol import ChannelSettings, ProtocolFormatError, StoredNames
+from _lumascope.rest.app import build_app
 from tests.protocol_fixtures import protocol_from_file
 from tests.scope_fakes import home_sim_scope
 from tests.test_labware_name_resolution import _STEP_HEADER, _STEP_ROW, _protocol_file
@@ -233,6 +236,79 @@ class TestASaveIsTheProtocolsLayerSettings:
 
         assert not session.load_protocol(written).has_saved_channel_settings()
         assert not protocol.has_saved_channel_settings()
+
+
+class TestAWireClientAppliesAFilesLayerSettings:
+    """``POST apply_channel_settings``: the loaded file's rows, all of them or none."""
+
+    @pytest.fixture
+    def client(self, session):
+        # New images an unfocused layer at the current Z, which needs a Z
+        # the scope knows.
+        home_sim_scope(session.scope)
+        with TestClient(build_app(session)) as client:
+            yield client
+
+    @staticmethod
+    def _loaded(client, name):
+        """The handle of the live folder's ``name``, loaded over REST."""
+        answer = client.post('/api/v1/load_protocol', json={'file_path': name})
+        assert answer.status_code == 200, answer.text
+        return answer.json()['handle']
+
+    @staticmethod
+    def _apply(client, handle):
+        return client.post('/api/v1/apply_channel_settings', json={'protocol': handle})
+
+    def _saved(self, session, **bf):
+        """A file in the live folder whose block holds BF alone, then BF and LED1 changed."""
+        _only_bf_acquiring(session)
+        _set_layer(session, 'BF', **bf)
+        row = _layer_fields(session, 'BF')
+        session.save_protocol(session.new_protocol(), session.live_folder_path('kept.tsv'))
+        _set_layer(
+            session, 'BF', illumination_ma=99.0, gain_db=1.0, exposure_ms=5.0, auto_gain=False
+        )
+        _set_layer(session, LED1, acquire='image')
+        return row
+
+    def test_each_named_channel_takes_its_row_and_the_others_stop_acquiring(self, session, client):
+        row = self._saved(session)
+        handle = self._loaded(client, 'kept.tsv')
+        assert _layer_fields(session, 'BF') != row, 'a load alone changes no channel setting'
+
+        applied = self._apply(client, handle)
+
+        assert (applied.status_code, applied.json()) == (200, None), applied.text
+        assert _layer_fields(session, 'BF') == row
+        assert session.channel_settings(LED1).acquire is None
+
+    def test_a_refused_row_leaves_every_channel_as_it_was(self, session, client):
+        self._saved(session, auto_gain=True)
+        handle = self._loaded(client, 'kept.tsv')
+        session.set_setting('auto_gain.max_gain_db', 1.0)
+        session.set_setting('auto_gain.min_gain_db', 5.0)
+        before = session.settings_snapshot
+
+        refused = self._apply(client, handle)
+
+        assert (refused.status_code, refused.json().get('reason')) == (422, 'gain_range_inverted')
+        assert session.settings_snapshot == before
+
+    def test_a_scope_whose_channels_are_unresolved_is_refused_with_nothing_stored(
+        self, session, client, monkeypatch
+    ):
+        self._saved(session)
+        handle = self._loaded(client, 'kept.tsv')
+        # a stand-in by design: no simulated scope comes up with its channels
+        # unresolved, so the identity such a scope carries is put on this one.
+        monkeypatch.setattr(session.scope, 'channel_identity', UNRESOLVED)
+        before = session.settings_snapshot
+
+        refused = self._apply(client, handle)
+
+        assert (refused.status_code, refused.json().get('reason')) == (500, 'channels_unresolved')
+        assert session.settings_snapshot == before
 
 
 class TestTheBlockIsTypedAtLoad:

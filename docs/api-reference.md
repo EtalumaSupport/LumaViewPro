@@ -438,6 +438,7 @@ Session things are its members; hardware is `scope`
 | [`add_step`](#ScopeSession.add_step) | Add a step to `protocol` from this session's settings and live position. |
 | [`app_runtime`](#ScopeSession.app_runtime) | How the application was launched: `source`, `bundle` or `installed`. |
 | [`app_version`](#ScopeSession.app_version) | The application's version, such as `4.0.0`; None where the build has none. |
+| [`apply_channel_settings`](#ScopeSession.apply_channel_settings) | Put a protocol's Layer Settings into the session's channels, all of them or none. |
 | [`apply_focus_to_channel_steps`](#ScopeSession.apply_focus_to_channel_steps) | Save the live Z as `channel`'s focus and as the Z of its every step. |
 | [`apply_remedy`](#ScopeSession.apply_remedy) | Take the action an outcome named as its remedy, and return its answer. |
 | [`apply_tiling`](#ScopeSession.apply_tiling) | Expand each step of `protocol` not yet tiled into the tile grid `tiling`. |
@@ -827,6 +828,68 @@ The application's version, such as `4.0.0`; None where the build has none.
 `version.txt`'s first line, through its one reader. A build with no
 readable `version.txt` answers None rather than a name it does not
 have.
+
+<a id="ScopeSession.apply_channel_settings"></a>
+### `ScopeSession.apply_channel_settings`
+
+```python
+def apply_channel_settings(self, protocol: Protocol) -> None
+```
+
+Marks: enters: `lane_call`, `guarded_write`.  
+Route: `POST /api/v1/apply_channel_settings`.
+
+Put a protocol's Layer Settings into the session's channels, all of them or none.
+
+Call it after `load_protocol`, which changes no channel's settings,
+so that a still, the live view and the next `add_step` or
+`new_protocol` use the file's. A run needs no such call: each step
+carries its own values.
+
+A row holds a channel's acquire mode, illumination, gain, auto-gain,
+exposure, false color and sum (`Protocol.channel_settings`). Each
+channel the protocol names takes its row's values, a blank one
+leaving that setting as it was, and every other channel stops
+acquiring, its other settings left as they are. A save writes a row
+only for a channel acquiring at the time, and no row holds a saved
+focus, a display color or a video's length, so none of those is
+brought back. A protocol with no block of its own has its rows taken
+from its steps; one with no steps either stops every channel
+acquiring. A row for a channel this scope does not have is left out,
+and only the log says so; a control its channel does not offer is
+left out too.
+
+The shown channel's row is on the camera, and on its LED when lit,
+when this returns, as a write by `set_channel_settings` is; a value
+past the hardware's limit is set at it and told
+(`'value_clamped'`), and `channel_settings` reads what was stored.
+While a run or a diagnostic holds the scope the rows are stored only,
+and its end puts the shown channel's on. A manual recording does not
+hold them back: the camera takes the shown channel's gain and exposure
+while it records.
+
+On any refusal nothing is stored; the camera may already have taken
+an earlier value of the shown channel's row.
+
+**Args**
+
+- `protocol`: The protocol whose Layer Settings are applied, as `load_protocol` returned it or as built in memory.
+
+**Raises**
+
+- `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved, so no row can be applied.
+- `ProtocolRunRefusedError`: `'values_out_of_range'`, a row it would apply holds a value outside its channel setting's range, each named by channel, column and bound.
+- `ArgumentRefusedError`: `'gain_range_inverted'`, a row turns auto-gain on while the stored auto-gain range has its minimum gain above its maximum.
+- `HardwareCommandRefusedError`: `'scope_held'`, a home holds the scope and the shown channel's row would change its camera or LED; or the shown channel's LED is lit at 0 mA, its row raises it, and a manual recording runs; `'not_connected'`, the camera was lost during the write.
+- `CameraSettingFailedError`: the shown channel's camera did not take its gain, exposure or auto-gain, `'camera_rejected'`, it refused one, or `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; or `'camera_read_failed'`, any row carries a gain or exposure while the camera's gain and exposure range is unread, naming them, none sent.
+- `BoardPortFailedError`: `'board_port_failed'`, the LED board's port failed as the lit channel's illumination was sent.
+
+**Outcomes by REST status**
+
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`values_out_of_range`](#reason-values_out_of_range); [`ArgumentRefusedError`](#ArgumentRefusedError): [`gain_range_inverted`](#reason-gain_range_inverted); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved); [`CameraSettingFailedError`](#CameraSettingFailedError): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.apply_focus_to_channel_steps"></a>
 ### `ScopeSession.apply_focus_to_channel_steps`
@@ -2304,7 +2367,8 @@ protocol and the scope both take "Center Plate".
 
 Its contract is the plate. The protocol's period, duration and
 per-channel settings are the protocol's own and are not applied to
-anything else.
+anything else; `apply_channel_settings` puts its Layer Settings
+into the session's channels.
 
 The protocol comes back with no unsaved changes, its file this one
 (`Protocol.has_unsaved_changes`, `Protocol.file_path`), unless
@@ -3287,9 +3351,10 @@ Route: `POST /api/v1/save_protocol`.
 Write a protocol to a file, with this session's Layer Settings.
 
 The block holds each channel set to acquire an image or a video, with
-the values its controls hold now. The window's Load puts them back;
-`load_protocol` hands them back in `Protocol.channel_settings`
-and leaves the channels' settings as they are.
+the values its controls hold now. `apply_channel_settings` puts
+them back, as the window's Load does; `load_protocol` hands them
+back in `Protocol.channel_settings` and leaves the channels'
+settings as they are.
 A save of the protocol the person has open (the window's Save and
 Save As) makes the file the one the next start opens; a save of any
 other protocol leaves that file as it was: a script's scratch save
@@ -14294,7 +14359,7 @@ Another program's share of the CPU over the startup.
 A wire client holds one as a handle: `/api/v1/handles/Protocol/{handle_id}/`.  
 Returned by: [`ScopeSession.create_empty_protocol`](#ScopeSession.create_empty_protocol), [`ScopeSession.load_protocol`](#ScopeSession.load_protocol), [`ScopeSession.new_protocol`](#ScopeSession.new_protocol).  
 Held in: [`RunEnded.protocol`](#RunEnded.protocol).  
-Taken by: [`ProtocolRunner.run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps), [`ProtocolRunner.run_protocol`](#ProtocolRunner.run_protocol), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ScopeSession.add_step`](#ScopeSession.add_step), [`ScopeSession.apply_focus_to_channel_steps`](#ScopeSession.apply_focus_to_channel_steps), [`ScopeSession.apply_tiling`](#ScopeSession.apply_tiling), [`ScopeSession.apply_zstacking`](#ScopeSession.apply_zstacking), [`ScopeSession.delete_step`](#ScopeSession.delete_step), [`ScopeSession.go_to_step`](#ScopeSession.go_to_step), [`ScopeSession.point_steps_at_turret_slot`](#ScopeSession.point_steps_at_turret_slot), [`ScopeSession.protocol_size_advisory`](#ScopeSession.protocol_size_advisory), [`ScopeSession.rename_step`](#ScopeSession.rename_step), [`ScopeSession.save_protocol`](#ScopeSession.save_protocol), [`ScopeSession.set_protocol_file_name_prefix`](#ScopeSession.set_protocol_file_name_prefix), [`ScopeSession.set_protocol_labware`](#ScopeSession.set_protocol_labware), [`ScopeSession.set_protocol_schedule`](#ScopeSession.set_protocol_schedule), [`ScopeSession.set_step_autofocus`](#ScopeSession.set_step_autofocus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.turret_slot_questions`](#ScopeSession.turret_slot_questions), [`ScopeSession.update_step`](#ScopeSession.update_step).
+Taken by: [`ProtocolRunner.run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps), [`ProtocolRunner.run_protocol`](#ProtocolRunner.run_protocol), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ScopeSession.add_step`](#ScopeSession.add_step), [`ScopeSession.apply_channel_settings`](#ScopeSession.apply_channel_settings), [`ScopeSession.apply_focus_to_channel_steps`](#ScopeSession.apply_focus_to_channel_steps), [`ScopeSession.apply_tiling`](#ScopeSession.apply_tiling), [`ScopeSession.apply_zstacking`](#ScopeSession.apply_zstacking), [`ScopeSession.delete_step`](#ScopeSession.delete_step), [`ScopeSession.go_to_step`](#ScopeSession.go_to_step), [`ScopeSession.point_steps_at_turret_slot`](#ScopeSession.point_steps_at_turret_slot), [`ScopeSession.protocol_size_advisory`](#ScopeSession.protocol_size_advisory), [`ScopeSession.rename_step`](#ScopeSession.rename_step), [`ScopeSession.save_protocol`](#ScopeSession.save_protocol), [`ScopeSession.set_protocol_file_name_prefix`](#ScopeSession.set_protocol_file_name_prefix), [`ScopeSession.set_protocol_labware`](#ScopeSession.set_protocol_labware), [`ScopeSession.set_protocol_schedule`](#ScopeSession.set_protocol_schedule), [`ScopeSession.set_step_autofocus`](#ScopeSession.set_step_autofocus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.turret_slot_questions`](#ScopeSession.turret_slot_questions), [`ScopeSession.update_step`](#ScopeSession.update_step).
 
 A protocol: its steps, its plate and its schedule, and the file it is read from and written to.
 
@@ -19960,6 +20025,7 @@ Each member's route. The server also answers routes of its own, which no member 
 | `POST` | `/api/v1/add_step` | [`ScopeSession.add_step`](#ScopeSession.add_step) |
 | `GET` | `/api/v1/app_runtime` | [`ScopeSession.app_runtime`](#ScopeSession.app_runtime) |
 | `GET` | `/api/v1/app_version` | [`ScopeSession.app_version`](#ScopeSession.app_version) |
+| `POST` | `/api/v1/apply_channel_settings` | [`ScopeSession.apply_channel_settings`](#ScopeSession.apply_channel_settings) |
 | `POST` | `/api/v1/apply_focus_to_channel_steps` | [`ScopeSession.apply_focus_to_channel_steps`](#ScopeSession.apply_focus_to_channel_steps) |
 | `POST` | `/api/v1/apply_remedy` | [`ScopeSession.apply_remedy`](#ScopeSession.apply_remedy) |
 | `POST` | `/api/v1/apply_tiling` | [`ScopeSession.apply_tiling`](#ScopeSession.apply_tiling) |
