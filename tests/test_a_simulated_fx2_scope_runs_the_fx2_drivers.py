@@ -26,6 +26,8 @@ from _lumascope.drivers.simulated_fx2 import (
     SimulatedFX2Device,
     bytes_per_transfer,
 )
+from _lumascope.modules.lumascope_api.simulation import SimulatedScope
+from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
@@ -172,6 +174,28 @@ def test_blue_reaches_the_peripheral_as_c(session):
         assert _device(session).leds.commands[-1][0] == 'C'
     finally:
         session.scope._led_driver.leds_off()
+
+
+def test_a_classic_another_program_holds_is_refused_and_never_written_to():
+    # What an LS620 answered on macOS with its FX2 held: the open is refused
+    # with ACCESS. A sensor set-up past it would reset the holder's camera.
+    settings = complete_settings()
+    settings['microscope'] = 'LS620'
+    session = ScopeSession.create(
+        settings,
+        simulate=True,
+        simulated_scope=SimulatedScope(classic_held_by_another_program=True),
+    )
+    try:
+        parts = {p.board: p for p in session.bring_up_record.parts}
+        assert parts[Board.CAMERA].reason == 'camera_not_initialized'
+        assert parts[Board.LED].reason == 'fx2_failed'
+        device = session.scope.simulation._camera.device
+        assert device.uploads == 0
+        assert device.sensor.registers == SimulatedFX2Device().sensor.registers
+        assert device.leds.commands == []
+    finally:
+        session.shutdown()
 
 
 # ---------------------------------------------------------------------------

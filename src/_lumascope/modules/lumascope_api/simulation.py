@@ -428,6 +428,11 @@ class SimulatedScope:
     # Empty is LumaViewPro's driver, started, on both.
     camera_usb_bindings: tuple[SimulatedUsbBinding, ...] = ()
     classic_running_lumaview_firmware: bool = False
+    # Engineering, not published: whether another program holds the simulated
+    # FX2, found running its firmware, so its open is refused as macOS
+    # refuses it; a model simulated with an FX2 alone. False is an FX2
+    # nothing holds.
+    classic_held_by_another_program: bool = False
     unidentified_usb_devices: int = 0
     boards_without_firmware: frozenset[Board] = frozenset()
 

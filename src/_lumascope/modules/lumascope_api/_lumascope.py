@@ -1101,6 +1101,7 @@ class Lumascope:
         sim_led_firmware: str = SimulatorFirmware.FIELD,
         sim_camera_usb_bindings: 'tuple[SimulatedUsbBinding, ...]' = (),
         sim_classic_running_lumaview_firmware: bool = False,
+        sim_classic_held_by_another_program: bool = False,
         sim_unidentified_usb_devices: int = 0,
         sim_boards_without_firmware: frozenset[Board] = frozenset(),
         on_progress: ProgressCallback | None = None,
@@ -1232,6 +1233,11 @@ class Lumascope:
                 (``SimulatedScope.classic_running_lumaview_firmware``).
                 Refused on real hardware and on a model not simulated with
                 an FX2.
+            sim_classic_held_by_another_program: Whether another program
+                holds the simulated FX2, so its open is refused
+                (``SimulatedScope.classic_held_by_another_program``).
+                Refused on real hardware and on a model not simulated with
+                an FX2.
             sim_unidentified_usb_devices: How many devices whose descriptor
                 Windows could not read are on the simulated bus, so the USB
                 census meets them (``SimulatedScope.unidentified_usb_devices``).
@@ -1267,9 +1273,10 @@ class Lumascope:
                 ``SimulatorTier``, a ``sim_firmware`` or ``sim_led_firmware``
                 that is not a ``SimulatorFirmware``, or a register table its
                 ``IniFiles`` names that the simulated firmware does not carry;
-                ``'not_injectable_on_board'``, ``sim_camera_usb_bindings``
-                or ``sim_classic_running_lumaview_firmware`` for a model
-                not simulated with an FX2.
+                ``'not_injectable_on_board'``, ``sim_camera_usb_bindings``,
+                ``sim_classic_running_lumaview_firmware`` or
+                ``sim_classic_held_by_another_program`` for a model not
+                simulated with an FX2.
             ScopeInUseError: ``'scope_in_use'``, a real scope asked for while
                 another LumaViewPro, REST server or script drives the
                 microscope, or while another real scope in this process is
@@ -1301,6 +1308,11 @@ class Lumascope:
                 'sim_classic_running_lumaview_firmware',
                 sim_classic_running_lumaview_firmware,
                 sim_classic_running_lumaview_firmware,
+            ),
+            (
+                'sim_classic_held_by_another_program',
+                sim_classic_held_by_another_program,
+                sim_classic_held_by_another_program,
             ),
             (
                 'sim_unidentified_usb_devices',
@@ -1393,6 +1405,7 @@ class Lumascope:
             for argument, given in (
                 ('sim_camera_usb_bindings', bool(sim_camera_usb_bindings)),
                 ('sim_classic_running_lumaview_firmware', sim_classic_running_lumaview_firmware),
+                ('sim_classic_held_by_another_program', sim_classic_held_by_another_program),
             ):
                 if given and sim_led_board != LedBoardFamily.FX2:
                     raise ArgumentRefusedError(
@@ -1664,6 +1677,7 @@ class Lumascope:
                 pixel_size=_sim_pixel_size,
                 on_bus=sim_camera_present,
                 running_lumaview_firmware=sim_classic_running_lumaview_firmware,
+                held_by_another_program=sim_classic_held_by_another_program,
                 slide=sim_slide,
                 drift=sim_drift,
             )

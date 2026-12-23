@@ -23,6 +23,7 @@ transports stand, behind the same connection.
 
 from __future__ import annotations
 
+import errno
 import threading
 import time
 from collections import deque
@@ -660,6 +661,7 @@ class SimulatedFX2Transport:
         self.device = device
         self._stream: _ByteStream | None = None
         self._on_gone: Callable[[], None] | None = None
+        self.held_by_another_program = False
         # The driver each identity is bound to, as Windows would bind it
         # with LumaViewPro's package installed. WinUSB here is our package;
         # any other driver is another package's. LumaView's firmware is on
@@ -713,7 +715,10 @@ class SimulatedFX2Transport:
         dev.vendor_out(request, value, index, data)
 
     def open(self, dev: SimulatedFX2Device) -> None:
-        pass  # nothing to claim
+        if self.held_by_another_program:
+            # What macOS answers for a device another program has claimed (an
+            # LS620, 2026-12-20). What Windows answers is unread.
+            raise OSError(errno.EACCES, 'Access denied (insufficient permissions)')
 
     def control_out(self, request: int, value: int, index: int, data: bytes, timeout: int) -> int:
         return self.device.vendor_out(request, value, index, data)
@@ -824,9 +829,10 @@ class SimulatedFX2Transport:
 class SimulatedFX2:
     """A simulated FX2 and the connection its two drivers share.
 
-    Building it puts the device on the bus, at its bootloader or still
-    running LumaView's firmware, or leaves it off as an FX2 unplugged before
-    the scope came up; ``connect`` runs the driver's own bring-up against it.
+    Building it puts the device on the bus (at its bootloader, still running
+    LumaView's firmware, or running ours and held by another program) or
+    leaves it off, as an FX2 unplugged before the scope came up; ``connect``
+    runs the driver's own bring-up against it.
     """
 
     def __init__(
@@ -838,6 +844,7 @@ class SimulatedFX2:
         pixel_size: Callable[[], float | None] | None = None,
         on_bus: bool = True,
         running_lumaview_firmware: bool = False,
+        held_by_another_program: bool = False,
         slide: Slide | RonchiRuling | ImageSlide = Slide.CELLS,
         drift: bool = False,
     ):
@@ -856,8 +863,12 @@ class SimulatedFX2:
             # LumaView ran it last and it kept power: it answers under
             # LumaView's firmware, as the 2026-11-30 bench found it.
             self.device.pid = PID_LUMAVIEW
+        elif held_by_another_program:
+            # The program holding it uploaded the firmware it runs.
+            self.device.pid = PID_APP
         # Kept for its faults: the transport is where the cable is pulled.
         self.transport = SimulatedFX2Transport(self.device)
+        self.transport.held_by_another_program = held_by_another_program
         self._timing = timing
         # The open connection, once ``connect`` has opened it.
         self.connection: _FX2Connection | None = None

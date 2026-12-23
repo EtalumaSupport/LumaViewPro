@@ -2891,6 +2891,7 @@ class ScopeSession:
                 ),
                 sim_camera_usb_bindings=simulated_scope.camera_usb_bindings,
                 sim_classic_running_lumaview_firmware=simulated_scope.classic_running_lumaview_firmware,
+                sim_classic_held_by_another_program=simulated_scope.classic_held_by_another_program,
                 sim_unidentified_usb_devices=simulated_scope.unidentified_usb_devices,
                 sim_boards_without_firmware=simulated_scope.boards_without_firmware,
                 on_progress=on_progress,
