@@ -1301,7 +1301,7 @@ class LumaViewProApp(TooltipMixin, App):
             return True
 
         session = ctx.session
-        work = session.live_work.work
+        doing = session.live_work
         locked_by = session.controls_lock.named
         # Crash-forensics: log the close request to BOTH the main log
         # (so post-mortem can correlate against the shutdown sequence)
@@ -1310,7 +1310,7 @@ class LumaViewProApp(TooltipMixin, App):
         # produces a silent shutdown -- the gap that prompted this hook.
         logger.info(
             f'[LVP Main  ] on_request_close fired; locked_by={locked_by} '
-            f'live_work={[item.kind for item in work]}'
+            f'live_work={[item.kind for item in doing.work]}'
         )
         gui_logger.window_event('close-requested', f'locked_by={locked_by}')
 
@@ -1340,18 +1340,13 @@ class LumaViewProApp(TooltipMixin, App):
         if unsaved is not None:
             logger.info(f'[LVP Main  ] close requested with unsaved changes: {unsaved}')
 
-        if not work and unsaved is None:
+        if not doing.work and unsaved is None:
             Clock.schedule_once(lambda dt: self._close_the_session(session))
             return True
 
         told = []
-        if work:
-            told.append(
-                'LumaViewPro is still doing:\n'
-                + '\n'.join(f'- {item.text}' for item in work)
-                + '\n\nExiting stops a running protocol or recording, keeping what it '
-                'captured, and lets the rest finish before LumaViewPro closes.'
-            )
+        if doing.work:
+            told.append(doing.exit_warning)
         if unsaved is not None:
             told.append(f'{unsaved} Exiting discards them.')
 

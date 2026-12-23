@@ -731,6 +731,9 @@ class PostProcessingAPI:
         # the call returns, so the lane's running task is named by it.
         self._builds: dict[IOTask, WorkItem] = {}
         self._builds_lock = threading.Lock()
+        # Each task of a finished protocol's processors that has not begun
+        # them, in the lane's queue or waiting for the run's images.
+        self._processors_waiting: set[IOTask] = set()
         # Each build whose answer has been delivered. The lane settles a
         # task's future before it lets the task go, so a caller woken by the
         # answer -- a run's files, a composite's outcome -- would otherwise
@@ -749,17 +752,19 @@ class PostProcessingAPI:
         return self.lane.queue_size() > 0 or (running is not None and running not in self._answered)
 
     def work(self) -> tuple[WorkItem, ...]:
-        """The build the lane is running and how many wait behind it.
+        """The build the lane is running, how many wait behind it, and the plugins' processing not yet begun.
 
         A task the lane runs that no member submitted is a protocol's
-        processors, which the run hands to the lane itself; it reports no
-        progress.
+        processors, which ``submit_processors`` hands it; it reports no
+        progress. Until they begin they are counted apart: the close skips
+        them, where it waits for a build.
         """
         items = []
         running = self.lane.running_task
-        if running is not None:
-            with self._builds_lock:
-                build = self._builds.get(running)
+        with self._builds_lock:
+            build = self._builds.get(running)
+            waiting = set(self._processors_waiting)
+        if running is not None and running not in waiting:
             items.append(
                 build
                 if build is not None
@@ -767,8 +772,10 @@ class PostProcessingAPI:
                     live_work.WorkKind.POST_PROCESSING, "Post-processing the protocol's images"
                 )
             )
-        queued = self.lane.queue_size()
-        if queued:
+        # Counted before they are queued, so a read between the two finds one
+        # more waiting than the queue holds.
+        queued = self.lane.queue_size() - len(waiting - {running})
+        if queued > 0:
             items.append(
                 WorkItem(
                     live_work.WorkKind.POST_PROCESSING_QUEUED,
@@ -776,7 +783,48 @@ class PostProcessingAPI:
                     left=queued,
                 )
             )
+        if waiting:
+            items.append(
+                WorkItem(
+                    live_work.WorkKind.PLUGIN_PROCESSING,
+                    "Plugins' post-processing waiting to start",
+                    left=len(waiting),
+                )
+            )
         return tuple(items)
+
+    def submit_processors(
+        self,
+        processors: Callable[[], None],
+        *,
+        after: Callable[[], object],
+        waiter: concurrent.futures.Future,
+    ) -> None:
+        """Put a finished protocol's *processors* on the lane, to begin once *after* returns.
+
+        Raises:
+            HardwareCommandRefusedError: The lane is shut; nothing was submitted.
+        """
+
+        def waits_no_more() -> None:
+            with self._builds_lock:
+                self._processors_waiting.discard(task)
+
+        def in_turn() -> None:
+            try:
+                after()
+            finally:
+                waits_no_more()
+            processors()
+
+        task = IOTask(action=in_turn)
+        with self._builds_lock:
+            self._processors_waiting.add(task)
+        try:
+            self.lane.submit(task, 'plugins.run_protocol_complete_processors', waiter=waiter)
+        except BaseException:
+            waits_no_more()
+            raise
 
     def stitch_modes(self) -> tuple[StitchMode, ...]:
         """The modes ``stitch(mode=)`` and ``Stitch(mode)`` take.

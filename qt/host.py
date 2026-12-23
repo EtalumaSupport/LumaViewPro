@@ -478,15 +478,10 @@ class QtHost:
         if confirmed:
             self._close(session)
             return
-        work = session.live_work.work
+        doing = session.live_work
         told = []
-        if work:
-            told.append(
-                'LumaViewPro is still doing:\n'
-                + '\n'.join(f'- {item.text}' for item in work)
-                + '\n\nExiting stops a running protocol or recording, keeping what it '
-                'captured, and lets the rest finish before LumaViewPro closes.'
-            )
+        if doing.work:
+            told.append(doing.exit_warning)
         if unsaved:
             # Save and Don't Save both exit, so the work's words above hold
             # whichever is chosen; only the protocol's fate is asked.

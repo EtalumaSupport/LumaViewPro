@@ -205,17 +205,19 @@ def acting(taking: 'Taking | ControllerTaking | None') -> Iterator[None]:
 
 @dataclass(frozen=True)
 class RunIdentity:
-    """Which run: who started it, and what kind of run it is.
+    """Which run: who started it, what kind of run it is, and whether it saves images.
 
     ``started_by`` is provenance -- the caller the starter's host stamped on
     its thread (``_lumascope.modules.caller``), handed to callers as a refusal's
     ``holder_trigger``. ``mode`` is the run's kind, which a refusal names by
-    its ``words`` and the session's work by its ``doing``. One object, so the
-    two cannot come from different runs.
+    its ``words`` and the session's work by its ``doing``. ``keeps_captures``
+    is whether it leaves images on disk when it is stopped. One object, so
+    none of them can come from different runs.
     """
 
     started_by: Caller
     mode: 'SequencedCaptureRunMode'
+    keeps_captures: bool
 
     @property
     def words(self) -> str:

@@ -184,7 +184,7 @@ def run_identity(
     mode: SequencedCaptureRunMode = SequencedCaptureRunMode.SINGLE_SCAN,
 ) -> RunIdentity:
     """A run's identity for a test that takes or dispatches as a run."""
-    return RunIdentity(started_by=started_by, mode=mode)
+    return RunIdentity(started_by=started_by, mode=mode, keeps_captures=not mode.is_autofocus)
 
 
 def no_post_run_builds() -> MagicMock:

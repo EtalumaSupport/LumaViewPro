@@ -374,7 +374,8 @@ def test_a_second_close_request_while_the_question_is_up_asks_nothing():
         'ctx': types.SimpleNamespace(
             session=types.SimpleNamespace(
                 live_work=types.SimpleNamespace(
-                    work=[types.SimpleNamespace(kind='run', text='a protocol run')]
+                    work=[types.SimpleNamespace(kind='run')],
+                    exit_warning='LumaViewPro is still doing: a protocol run',
                 ),
                 controls_lock=types.SimpleNamespace(named=None),
             ),

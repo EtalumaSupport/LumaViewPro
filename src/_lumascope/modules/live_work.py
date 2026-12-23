@@ -22,50 +22,109 @@ import enum
 from _lumascope.modules.api_surface import api, api_fields
 
 
+class AtClose(enum.StrEnum):
+    """What the session's close (``ScopeSession.shutdown``) does to a piece of work.
+
+    Each member's ``words`` say it to a person asked whether to exit, after
+    the work's own ``text``.
+    """
+
+    meaning: str
+    words: str
+
+    def __new__(cls, value: str, meaning: str, words: str) -> AtClose:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.meaning = meaning
+        member.words = words
+        return member
+
+    STOPPED_KEPT = (
+        'stopped_kept',
+        'it is stopped, and what it captured is kept',
+        'exiting stops it and keeps what it captured',
+    )
+    STOPPED = 'stopped', 'it is stopped', 'exiting stops it'
+    FINISHES = (
+        'finishes',
+        'the close waits until it ends by itself',
+        'finishes before LumaViewPro closes',
+    )
+    GIVEN_UP = (
+        'given_up',
+        'its images not yet saved are given up on, their save drive having stopped answering',
+        'exiting gives up on the images not yet saved',
+    )
+    SKIPPED = 'skipped', 'it is never begun', 'exiting skips it'
+
+
 class WorkKind(enum.StrEnum):
     """The kinds of work a session reports, one per place work runs.
 
     A run, a recording, a home and a diagnostic are the claim's own kinds,
-    so a holder's kind is its item's kind.
+    so a holder's kind is its item's kind. Each kind carries what the close
+    does to work of it, which an item's own facts refine
+    (``WorkItem.at_close``).
     """
 
     meaning: str
+    at_close: AtClose
 
-    def __new__(cls, value: str, meaning: str) -> WorkKind:
+    def __new__(cls, value: str, meaning: str, at_close: AtClose) -> WorkKind:
         member = str.__new__(cls, value)
         member._value_ = value
         member.meaning = meaning
+        member.at_close = at_close
         return member
 
-    PROTOCOL = 'protocol', 'a run, which holds the scope'
-    RECORDING = 'recording', 'a recording, which holds the scope'
-    HOME = 'home', 'a home, which holds the scope'
-    DIAGNOSTIC = 'diagnostic', 'a diagnostic, which holds the scope'
+    PROTOCOL = 'protocol', 'a run, which holds the scope', AtClose.STOPPED
+    RECORDING = 'recording', 'a recording, which holds the scope', AtClose.STOPPED
+    HOME = 'home', 'a home, which holds the scope', AtClose.FINISHES
+    DIAGNOSTIC = 'diagnostic', 'a diagnostic, which holds the scope', AtClose.FINISHES
     RECORDING_FINISH = (
         'recording_finish',
         'a recording that has stopped taking frames, still writing them or closing its file',
+        AtClose.FINISHES,
     )
     RUN_VIDEO_FINISH = (
         'run_video_finish',
         "a run's video, still writing its frames or closing its file after its recording ended",
+        AtClose.FINISHES,
     )
-    RUN_FILES = 'run_files', "a run's images, still being written after the run ended"
-    POST_PROCESSING = 'post_processing', 'a build running on the post-processing lane'
+    RUN_FILES = (
+        'run_files',
+        "a run's images, still being written after the run ended",
+        AtClose.FINISHES,
+    )
+    POST_PROCESSING = (
+        'post_processing',
+        'a build running on the post-processing lane',
+        AtClose.FINISHES,
+    )
     POST_PROCESSING_QUEUED = (
         'post_processing_queued',
         'builds waiting to start on the post-processing lane, ``left`` of them',
+        AtClose.FINISHES,
     )
-    SUPPORT_REPORT = 'support_report', 'a support report being written'
-    LOGS_ZIP = 'logs_zip', 'a logs zip being written'
-    PLUGIN_RUN = 'plugin_run', "a plugin's run, from its start to its end"
+    PLUGIN_PROCESSING = (
+        'plugin_processing',
+        "plugins' processing of a finished protocol, not yet begun, ``left`` protocols of it; "
+        "once begun it is ``'post_processing'``",
+        AtClose.SKIPPED,
+    )
+    SUPPORT_REPORT = 'support_report', 'a support report being written', AtClose.FINISHES
+    LOGS_ZIP = 'logs_zip', 'a logs zip being written', AtClose.FINISHES
+    PLUGIN_RUN = 'plugin_run', "a plugin's run, from its start to its end", AtClose.STOPPED
     STARTUP = (
         'startup',
         "the startup's end when it moves nothing (a skipped startup motion): the host reading",
+        AtClose.FINISHES,
     )
     STILL = (
         'still',
         'a still being captured or saved; a summed still counts its frames still to take in '
         '``left``',
+        AtClose.FINISHES,
     )
 
 
@@ -90,7 +149,15 @@ class SessionLifecycle(enum.StrEnum):
 
 
 @api_fields(
-    'kind', 'name', 'left', 'progress_pct', 'elapsed_s', 'total_s', 'discardable', 'stuck_write'
+    'kind',
+    'name',
+    'left',
+    'progress_pct',
+    'elapsed_s',
+    'total_s',
+    'discardable',
+    'stuck_write',
+    'keeps_captures',
 )
 @dataclasses.dataclass(frozen=True)
 class WorkItem:
@@ -115,6 +182,10 @@ class WorkItem:
             refused ``'files_writing_stalled'`` for it, never before. Only a run's
             images (``RUN_FILES``) are ever stuck; None while their writes
             make progress, and for all other work.
+        keeps_captures: True for a run or a recording that leaves what it
+            captured on disk when it is stopped; False for a run that saves
+            no images (an autofocus, a run started with image saving off)
+            and for all other work.
     """
 
     kind: WorkKind
@@ -125,6 +196,7 @@ class WorkItem:
     total_s: float | None = None
     discardable: bool = False
     stuck_write: str | None = None
+    keeps_captures: bool = False
 
     @api
     @property
@@ -151,6 +223,27 @@ class WorkItem:
         if self.left is not None:
             return f'{self.name} ({self.left} left)'
         return self.name
+
+    @api
+    @property
+    def at_close(self) -> AtClose:
+        """What the session's close does to this work, as it stands now.
+
+        What the close does to work of its kind, but for a run's images
+        whose write is stuck, which are given up on, and for a run or
+        recording that keeps what it captured. A drive that has only just
+        stopped answering still reads as ``FINISHES``, until its write
+        counts as stuck. Read, never stored; it crosses the wire as
+        ``text`` does.
+
+        Raises:
+            Nothing.
+        """
+        if self.stuck_write is not None:
+            return AtClose.GIVEN_UP
+        if self.keeps_captures and self.kind.at_close == AtClose.STOPPED:
+            return AtClose.STOPPED_KEPT
+        return self.kind.at_close
 
 
 @api_fields('work', 'lifecycle')
@@ -188,3 +281,20 @@ class LiveWork:
             Nothing.
         """
         return any(item.kind == kind for item in self.work)
+
+    @api(in_process=True)
+    @property
+    def exit_warning(self) -> str:
+        """What a person asked whether to exit is told: each piece of work and what exiting does to it.
+
+        A heading, then one line for each, its ``text`` and its
+        ``at_close`` in words; empty when nothing is under way, so a window
+        with nothing else to ask closes without a question.
+
+        Raises:
+            Nothing.
+        """
+        if not self.work:
+            return ''
+        lines = [f'- {item.text}: {item.at_close.words}' for item in self.work]
+        return '\n'.join(['LumaViewPro is still doing:', *lines])

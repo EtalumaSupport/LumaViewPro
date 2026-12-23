@@ -216,6 +216,7 @@ from _lumascope.modules.labware import (
     Labware,
 )
 from _lumascope.modules.live_work import (
+    AtClose,
     LiveWork,
     SessionLifecycle,
     WorkItem,
@@ -506,6 +507,7 @@ __all__ = [
     'AppliedGain',
     'ArgumentRefusedError',
     'ArgumentTypeRefusedError',
+    'AtClose',
     'AutoGainConvergence',
     'AutoGainLock',
     'AutoGainProfile',

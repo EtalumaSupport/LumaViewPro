@@ -1193,8 +1193,12 @@ class SequencedCaptureRunner:
 
     @staticmethod
     def _identity_of(plan: RunPlan) -> RunIdentity:
-        """The run a plan starts: who started it, and its kind."""
-        return RunIdentity(started_by=plan.started_by, mode=plan.run_mode)
+        """The run a plan starts: who started it, its kind, and whether it saves images."""
+        return RunIdentity(
+            started_by=plan.started_by,
+            mode=plan.run_mode,
+            keeps_captures=plan.enable_image_saving and not plan.run_mode.is_autofocus,
+        )
 
     def last_run_started_by(self) -> Caller | None:
         """Who started the run this runner last started; None before any."""

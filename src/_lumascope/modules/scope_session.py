@@ -1934,14 +1934,16 @@ class ScopeSession:
         if kind == live_work.WorkKind.RECORDING:
             recording = self.manual_recording
             if recording.is_recording:
-                return WorkItem(kind, 'Recording', elapsed_s=recording.elapsed_s)
+                return WorkItem(
+                    kind, 'Recording', elapsed_s=recording.elapsed_s, keeps_captures=True
+                )
             # The claim is held from the press through the recording's
             # set-up, before its first frame, and again while the frames it
             # took are written after it stops; it is let go before the file
             # is closed.
             if recording.is_draining:
-                return WorkItem(kind, 'Stopping the recording')
-            return WorkItem(kind, 'Starting the recording')
+                return WorkItem(kind, 'Stopping the recording', keeps_captures=True)
+            return WorkItem(kind, 'Starting the recording', keeps_captures=True)
         if kind == live_work.WorkKind.PROTOCOL:
             doing = holder.run.mode.doing
             step = self._sequenced_capture_runner.recording_video_step
@@ -1951,8 +1953,9 @@ class ScopeSession:
                     f'{doing}, recording video',
                     elapsed_s=step.elapsed_s,
                     total_s=step.total_s,
+                    keeps_captures=holder.run.keeps_captures,
                 )
-            return WorkItem(kind, doing)
+            return WorkItem(kind, doing, keeps_captures=holder.run.keeps_captures)
         return WorkItem(kind, _WORK_WORDS[kind])
 
     def _finishing_work(self) -> list[WorkItem]:
@@ -8160,7 +8163,6 @@ class ScopeSession:
         }
 
         def processors() -> None:
-            write_batch.wait_complete(None)
             self._plugins.run_protocol_complete_processors(
                 run_dir_str, manifest, write_batch.outcome
             )
@@ -8176,8 +8178,8 @@ class ScopeSession:
         waiter.set_running_or_notify_cancel()
         # The lane refuses the task when it is closed at shutdown.
         submitted = notifications.reported(
-            lambda: self.post_processing.lane.submit(
-                IOTask(action=processors), 'plugins.run_protocol_complete_processors', waiter=waiter
+            lambda: self.post_processing.submit_processors(
+                processors, after=lambda: write_batch.wait_complete(None), waiter=waiter
             ),
             category='Plugins',
         )
@@ -9211,8 +9213,10 @@ class ScopeSession:
         waiting on video frames, and any client may call it meanwhile. A
         finished run's file writer judged stuck (its ``live_work`` item's
         ``stuck_write``) is recovered by the close itself, its unwritten
-        images given up on, counted and reported. While it waits the close
-        logs what it waits for.
+        images given up on, counted and reported. A plugin's processing of a
+        finished protocol not yet begun is skipped, its plugin having been
+        unloaded. Each item's ``at_close`` says which of these its work
+        meets. While it waits the close logs what it waits for.
 
         Then metrics stop, the settings are saved once, the LEDs turned off, motion
         stopped, and the scope disconnected; the outcome listeners are

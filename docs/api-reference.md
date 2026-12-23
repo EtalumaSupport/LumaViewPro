@@ -248,6 +248,7 @@ NaN stays a NaN, and a key keeps its type.
 
 - [`AcquireMode`](#AcquireMode)
 - [`AppRuntime`](#AppRuntime)
+- [`AtClose`](#AtClose)
 - [`AutoGainConvergence`](#AutoGainConvergence)
 - [`AutoGainProfile`](#AutoGainProfile)
 - [`Axis`](#Axis)
@@ -4200,8 +4201,10 @@ support report, a still. `discard_pending_video` is the escape from
 waiting on video frames, and any client may call it meanwhile. A
 finished run's file writer judged stuck (its `live_work` item's
 `stuck_write`) is recovered by the close itself, its unwritten
-images given up on, counted and reported. While it waits the close
-logs what it waits for.
+images given up on, counted and reported. A plugin's processing of a
+finished protocol not yet begun is skipped, its plugin having been
+unloaded. Each item's `at_close` says which of these its work
+meets. While it waits the close logs what it waits for.
 
 Then metrics stop, the settings are saved once, the LEDs turned off, motion
 stopped, and the scope disconnected; the outcome listeners are
@@ -13218,12 +13221,29 @@ slightly different moments; the close waits until a read finds none.
 
 | Member | Summary |
 |---|---|
+| [`exit_warning`](#LiveWork.exit_warning) | What a person asked whether to exit is told: each piece of work and what exiting does to it. |
 | [`has`](#LiveWork.has) | Whether any item of the work is of `kind`. |
 
 **Fields**
 
 - <a id="LiveWork.lifecycle"></a>`lifecycle`: `SessionLifecycle` -- Where the session stands: `OPEN` while it takes work; `CLOSING` once its close has begun, when nothing new takes the scope and the close waits for this work; `CLOSED` once it has shut down.
 - <a id="LiveWork.work"></a>`work`: `tuple[WorkItem, ...]` -- The work still under way, in the order the session asked: what holds the scope first, then what finishes after.
+
+<a id="LiveWork.exit_warning"></a>
+### `LiveWork.exit_warning`
+
+```python
+exit_warning: str  # property
+```
+
+Marks: in-process; reads (changes nothing).  
+Raises nothing.
+
+What a person asked whether to exit is told: each piece of work and what exiting does to it.
+
+A heading, then one line for each, its `text` and its
+`at_close` in words; empty when nothing is under way, so a window
+with nothing else to ask closes without a question.
 
 <a id="LiveWork.has"></a>
 ### `LiveWork.has`
@@ -16001,18 +16021,39 @@ One piece of work the session is still doing.
 
 | Member | Summary |
 |---|---|
+| [`at_close`](#WorkItem.at_close) | What the session's close does to this work, as it stands now. |
 | [`text`](#WorkItem.text) | The work in words a person reads: its name, then its seconds, percent or count left. |
 
 **Fields**
 
 - <a id="WorkItem.discardable"></a>`discardable`: `bool = False` -- True when `ScopeSession.discard_pending_video` drops what this work has left; a host offers that discard only while some item says so.
 - <a id="WorkItem.elapsed_s"></a>`elapsed_s`: `float | None = None` -- Seconds a recording has recorded so far, a manual one's or a run's video step's; None for all other work.
+- <a id="WorkItem.keeps_captures"></a>`keeps_captures`: `bool = False` -- True for a run or a recording that leaves what it captured on disk when it is stopped; False for a run that saves no images (an autofocus, a run started with image saving off) and for all other work.
 - <a id="WorkItem.kind"></a>`kind`: `WorkKind` -- Where the work runs.
 - <a id="WorkItem.left"></a>`left`: `int | None = None` -- How many frames, images or builds it still has to finish, when it counts them; None when it does not.
 - <a id="WorkItem.name"></a>`name`: `str` -- What it is, in words a person reads.
 - <a id="WorkItem.progress_pct"></a>`progress_pct`: `float | None = None` -- How far a build has got, as its own progress last said; None before it has said, or for work that reports none.
 - <a id="WorkItem.stuck_write"></a>`stuck_write`: `str | None = None` -- The write in flight, named for a person, once it is stuck rather than slow: from the moment a new run would be refused `'files_writing_stalled'` for it, never before. Only a run's images (`RUN_FILES`) are ever stuck; None while their writes make progress, and for all other work.
 - <a id="WorkItem.total_s"></a>`total_s`: `float | None = None` -- How long that recording records, when it has a length (a run's video step); None otherwise.
+
+<a id="WorkItem.at_close"></a>
+### `WorkItem.at_close`
+
+```python
+at_close: AtClose  # property
+```
+
+Marks: reads (changes nothing).  
+Raises nothing.
+
+What the session's close does to this work, as it stands now.
+
+What the close does to work of its kind, but for a run's images
+whose write is stuck, which are given up on, and for a run or
+recording that keeps what it captured. A drive that has only just
+stopped answering still reads as `FINISHES`, until its write
+counts as stuck. Read, never stored; it crosses the wire as
+`text` does.
 
 <a id="WorkItem.text"></a>
 ### `WorkItem.text`
@@ -16239,6 +16280,22 @@ installer wrote, its marker beside the exe.
 - `source`
 - `bundle`
 - `installed`
+
+<a id="AtClose"></a>
+### `lumascope.AtClose`
+
+Returned by: [`WorkItem.at_close`](#WorkItem.at_close).
+
+What the session's close (`ScopeSession.shutdown`) does to a piece of work.
+
+Each member's `words` say it to a person asked whether to exit, after
+the work's own `text`.
+
+- `stopped_kept` -- it is stopped, and what it captured is kept.
+- `stopped` -- it is stopped.
+- `finishes` -- the close waits until it ends by itself.
+- `given_up` -- its images not yet saved are given up on, their save drive having stopped answering.
+- `skipped` -- it is never begun.
 
 <a id="AutoGainConvergence"></a>
 ### `lumascope.AutoGainConvergence`
@@ -17335,7 +17392,9 @@ Taken by: [`LiveWork.has`](#LiveWork.has).
 The kinds of work a session reports, one per place work runs.
 
 A run, a recording, a home and a diagnostic are the claim's own kinds,
-so a holder's kind is its item's kind.
+so a holder's kind is its item's kind. Each kind carries what the close
+does to work of it, which an item's own facts refine
+(`WorkItem.at_close`).
 
 - `protocol` -- a run, which holds the scope.
 - `recording` -- a recording, which holds the scope.
@@ -17346,6 +17405,7 @@ so a holder's kind is its item's kind.
 - `run_files` -- a run's images, still being written after the run ended.
 - `post_processing` -- a build running on the post-processing lane.
 - `post_processing_queued` -- builds waiting to start on the post-processing lane, `left` of them.
+- `plugin_processing` -- plugins' processing of a finished protocol, not yet begun, `left` protocols of it; once begun it is `'post_processing'`.
 - `support_report` -- a support report being written.
 - `logs_zip` -- a logs zip being written.
 - `plugin_run` -- a plugin's run, from its start to its end.

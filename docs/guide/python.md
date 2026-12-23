@@ -251,8 +251,11 @@ and disconnects (a process that is killed runs none of it), but waits for no fil
 `settings_file`, loses a setting written in its last second.
 
 `session.shutdown()` first finishes what the session is doing:
-it stops a live run and recording, then waits for their files and any
-post-processing to be written. Then it turns the LEDs off, stops motion and
+it stops a live run, recording or plugin's run, then waits for their files and any
+post-processing to be written. Each item of `session.live_work.work` says what
+the close does to it, `at_close`: a run's images whose drive has stopped
+answering are given up on, and a plugin's processing of a finished protocol that
+has not begun is skipped. Then it turns the LEDs off, stops motion and
 disconnects the scope. From its first step, new work that would take the scope
 -- a run, a recording, a home, a diagnostic -- is refused `SessionClosingError`
 (`'session_closing'`). Once it has closed, every command is refused

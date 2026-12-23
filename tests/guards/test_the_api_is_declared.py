@@ -1445,6 +1445,7 @@ OPEN_STRINGS: dict[str, str] = {
     'UsbIdentityBindings.hardware_id field': _OS,
     'UsbIdentityBindings.name field': _OS,
     'Video.frame_rate_fps field': _NUMBER_TEXT,
+    'LiveWork.exit_warning return': _PROSE,
     'WorkItem.name field': _PROSE,
     'WorkItem.text return': _PROSE,
     'WorkItem.stuck_write field': _PROSE,

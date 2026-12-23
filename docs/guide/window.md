@@ -266,7 +266,9 @@ draws with OpenGL, and is left out otherwise.
 
 A window closes the session before it closes itself. The close is a request,
 `session.start_request(session.shutdown, label=...)`, so it runs after the
-person's earlier requests, in order. While it runs, the window goes on taking
+person's earlier requests, in order. A window that asks first shows
+`session.live_work.exit_warning`: what is under way and what exiting does to
+each piece of it, empty when nothing is. While it runs, the window goes on taking
 deliveries and shows what the session is still finishing:
 `session.live_work`, read from any thread, lists it, each item's `text` the
 words to show, and its `lifecycle` is `CLOSING`. The request's `redraw` is the sign the close has returned; the
