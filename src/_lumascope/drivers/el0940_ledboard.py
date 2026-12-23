@@ -29,7 +29,7 @@ from typing import ClassVar, NamedTuple
 
 from _lumascope.drivers.board_link import LinkedBoard, key_values
 from _lumascope.drivers.exceptions import BoardPortFailedError, BoardReplyUnreadableError
-from _lumascope.drivers.protocols import LedSenseNow, SerialIdentity
+from _lumascope.drivers.protocols import LedSenseNow, LedStateNow, SerialIdentity
 from _lumascope.drivers.registry import led_registry
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, PYSERIAL, SerialBackend
 
@@ -40,6 +40,10 @@ _STIM_VERB = 'STIM'
 
 # ``READ``'s word for a current past what the board's sense amplifier reads.
 _PAST_THE_SENSE = 'over'
+
+# ``STATE``'s words for the ADC: the fitted chip's ID, or another ID.
+_ADC_OK = 'ok'
+_ADC_WRONG_ID = 'id:'
 
 
 def commanded_tenths(mA: float) -> int:
@@ -205,6 +209,27 @@ class El0940LedBoard(LinkedBoard):
         except (KeyError, ValueError) as ex:
             raise BoardReplyUnreadableError(
                 f'READ: the board answered {values!r}', in_the_language=True
+            ) from ex
+
+    def led_state_now(self) -> LedStateNow:
+        """The current the board counts on each channel, and its ADC, from
+        one ``STATE``.
+
+        Raises:
+            BoardReplyUnreadableError: the reply is not ``STATE``'s shape.
+            HardwareError: the board did not answer, or its port failed.
+        """
+        values = self._ask('STATE').values
+        try:
+            stated = key_values(values)
+            adc = stated['adc']
+            return LedStateNow(
+                commanded_ma=tuple(float(ma) for ma in stated['ma'].split(',')),
+                wrong_adc_id=None if adc == _ADC_OK else int(adc.removeprefix(_ADC_WRONG_ID)),
+            )
+        except (KeyError, ValueError) as ex:
+            raise BoardReplyUnreadableError(
+                f'STATE: the board answered {values!r}', in_the_language=True
             ) from ex
 
     # ------------------------------------------------------------------

@@ -20,7 +20,7 @@ from _lumascope.drivers.board_link import build_request
 from _lumascope.drivers.el0940_ledboard import El0940LedBoard, commanded_tenths, current_text
 from _lumascope.drivers.exceptions import BoardReplyUnreadableError, BoardReportedError
 from _lumascope.drivers.firmware_packages import FIELD_LED_BUILD, LED_BUILDS
-from _lumascope.drivers.protocols import SerialIdentity
+from _lumascope.drivers.protocols import LedStateNow, SerialIdentity
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.registry import DriverNotLiveError, led_registry
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID
@@ -135,6 +135,23 @@ def test_a_channels_current_is_read_as_a_number_or_as_past_what_the_board_measur
     assert lit.cathode_v == pytest.approx(2.0833, abs=0.001)
     board.led_on(3, 700)
     assert board.read_led_current(3).ma is None
+
+
+@pytest.mark.firmware_tier
+def test_the_board_states_the_current_it_counts_on_each_channel_and_whether_its_adc_is_there():
+    """A board whose chip gave another ID states that ID, and still counts
+    its lights: the count is what it was told, no reading."""
+    board, _backend = led_5_0_on_the_wire()
+    board.led_on(3, 100.5)
+    assert board.led_state_now() == LedStateNow(
+        commanded_ma=(0, 0, 0, 100.5, 0, 0, 0, 0), wrong_adc_id=None
+    )
+
+    without, _backend = led_5_0_on_the_wire(adc_id=0xFFFF)
+    without.led_on(7, 1)
+    assert without.led_state_now() == LedStateNow(
+        commanded_ma=(0, 0, 0, 0, 0, 0, 0, 1), wrong_adc_id=0xFFFF
+    )
 
 
 @pytest.mark.firmware_tier

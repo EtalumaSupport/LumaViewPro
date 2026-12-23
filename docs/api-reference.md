@@ -16974,7 +16974,7 @@ a channel and a channel's LED (their channel beside them); an LED board
 address (its address beside it); and the features a board may not
 have: the motor drivers' status, registers and check, the axes' positions
 read from the board, how far a home moved an axis's zero, a motor's run current set, each fan, LED engineering mode, the LED
-selftest, text commands. A refusal names the one it lacked as a
+selftest, what the LED board counts as lit, text commands. A refusal names the one it lacked as a
 `MissingPart`.
 
 - `motor`
@@ -16997,6 +16997,7 @@ selftest, text commands. A refusal names the one it lacked as a
 - `pwm_fan`
 - `led_engineering_mode`
 - `led_selftest`
+- `led_state`
 - `text_commands`
 
 <a id="PartReason"></a>

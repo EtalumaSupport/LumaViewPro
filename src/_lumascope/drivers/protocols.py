@@ -349,6 +349,28 @@ class LedSenseNow:
     cathode_v: float | None
 
 
+@dataclass(frozen=True)
+class LedStateNow:
+    """An LED board's own count of its lights, and its ADC, at the read.
+
+    Attributes:
+        commanded_ma: The current each channel was last told, in mA, channel
+            0 first; 0 for a dark one.
+        wrong_adc_id: The ID the board's ADC gave at its start when it is not
+            the fitted chip's; None when it is.
+    """
+
+    commanded_ma: tuple[float, ...]
+    wrong_adc_id: int | None
+
+
+@runtime_checkable
+class StatesItsLeds(Protocol):
+    """An LED driver whose board states what it counts as lit when asked."""
+
+    def led_state_now(self) -> LedStateNow: ...
+
+
 @runtime_checkable
 class LEDBoardProtocol(Protocol):
     """What the layers above the drivers call and read on every LED driver."""

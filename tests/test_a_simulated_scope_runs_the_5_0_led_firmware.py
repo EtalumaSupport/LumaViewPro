@@ -22,8 +22,13 @@ from fastapi.testclient import TestClient
 from _lumascope.drivers.el0940_ledboard import El0940LedBoard
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
-from _lumascope.modules.exceptions import ArgumentRefusedError
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    HardwareCommandRefusedError,
+    MissingPart,
+)
 from _lumascope.modules.lumascope_api.illumination import LedState
+from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
 from tests.settings_fixtures import complete_settings
@@ -100,6 +105,29 @@ def test_a_scope_on_the_5_0_led_board_measures_its_currents_and_states_its_facts
     info = scope.diagnostics.led_info
     assert (info.command_set, info.reset_cause, info.calibrated) == (None, 'power', False)
     assert info.build and info.uid
+
+
+@pytest.mark.firmware_tier
+def test_a_scope_on_the_5_0_led_board_reads_what_the_board_counts_as_lit(on_5_0):
+    scope = on_5_0.scope
+    address = scope.illumination.led_address_of('BF')
+    scope.illumination.led_on('BF', 100)
+    state = scope.diagnostics.read_led_state()
+    assert state.commanded_ma == {**dict.fromkeys(range(8), 0.0), address: 100.0}
+    assert state.wrong_adc_id is None
+
+
+def test_a_led_board_that_states_no_count_is_refused_the_state_read_naming_the_part(tmp_path):
+    session = _session(tmp_path, simulator_tier='fast')
+    try:
+        with pytest.raises(HardwareCommandRefusedError) as refused:
+            session.scope.diagnostics.read_led_state()
+    finally:
+        session.shutdown()
+    assert (refused.value.reason, refused.value.missing) == (
+        'not_on_this_scope',
+        MissingPart(Part.LED_STATE),
+    )
 
 
 @pytest.mark.firmware_tier

@@ -386,6 +386,9 @@ class LedBoardSpec:
     # Whether the firmware runs. False is the board at its MicroPython with
     # no firmware file, on the field runtime alone.
     runs_firmware: bool = True
+    # The ID its ADC gives: the AD7173-8's, or another for a board whose chip
+    # is missing or wrong. The field firmware never asks.
+    adc_id: int = ad7173.DEVICE_ID
 
     def __post_init__(self):
         if self.timing not in TIMINGS:
@@ -408,7 +411,8 @@ class LedBoardSpec:
 
     def image(self) -> BoardImage:
         runtime, files, firmware = _firmware('led', self.firmware, self.build, self.runs_firmware)
-        files['sim_board.json'] = json.dumps(led_board_settings(self.timing, self.oracle)).encode()
+        settings = {**led_board_settings(self.timing, self.oracle), 'adc_id': self.adc_id}
+        files['sim_board.json'] = json.dumps(settings).encode()
         return BoardImage(
             runtime=runtime,
             files=files,

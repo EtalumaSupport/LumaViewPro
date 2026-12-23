@@ -461,6 +461,28 @@ class LedSenseReading:
     cathode_v: float | None
 
 
+@api_fields('commanded_ma', 'wrong_adc_id')
+@dataclass(frozen=True)
+class LedBoardState:
+    """What the LED board counted as lit, and its ADC, when it was asked.
+
+    Read from the board, never the illumination API's record
+    (``IlluminationAPI.led_states``): the two differ when the board was
+    written or reset behind that record. It is what the board was told, not
+    a measurement of the light.
+
+    Attributes:
+        commanded_ma: Channel -> the current it was last told, in mA; 0 for
+            a dark one.
+        wrong_adc_id: The ID the board's current-measuring ADC gave at the
+            board's start when it is not the fitted chip's, so the board
+            measures no current; None when the ADC is the right one.
+    """
+
+    commanded_ma: dict[int, float]
+    wrong_adc_id: int | None
+
+
 @api_fields(
     'firmware_version',
     'firmware_date',
@@ -1694,6 +1716,36 @@ class DiagnosticsAPI:
             ch: None if now is None else LedSenseReading(now.ma, now.cathode_v)
             for ch, now in read.items()
         }
+
+    @api(in_process=True, reads=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
+    def read_led_state(self) -> LedBoardState:
+        """Read what the LED board counts as lit now, on the LED board's lane.
+
+        The board's own count, not the illumination API's record of it
+        (``IlluminationAPI.led_states``), so the two can be checked against
+        each other.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'`` (the LED
+                controller); or ``'not_on_this_scope'``,
+                ``MissingPart(Part.LED_STATE)``, a controller that states no
+                count (the field and 3.0 firmwares, the Classic's); nothing
+                was read.
+            BoardNoReplyError: the board did not answer.
+            BoardPortFailedError: the board's port is closed, or failed
+                before the read was sent.
+            BoardReplyUnreadableError: the board answered without its state.
+        """
+        self._scope.illumination.refuse_controller_not_connected('read_led_state')
+        drv = self._scope._led_driver
+        if not hasattr(drv, 'led_state_now'):
+            raise _lacking(Part.LED_STATE, 'read_led_state')
+        now = self._scope._call_on_board(
+            Board.LED, drv.led_state_now, 'read_led_state', timeout_s=self._BOARD_QUEUE_MARGIN_S
+        )
+        return LedBoardState(
+            commanded_ma=dict(enumerate(now.commanded_ma)), wrong_adc_id=now.wrong_adc_id
+        )
 
     @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def run_led_selftest(self, timeout_s: float = 90) -> str:
