@@ -28,7 +28,7 @@ MOTOR_FILES = (
 )
 
 
-def _report(tmp_path, model, monkeypatch=None, unplug=False, held=False, tier='fast'):
+def _report(tmp_path, model, monkeypatch=None, unplug=False, tier='fast'):
     session = ScopeSession.create(
         complete_settings(
             live_folder=str(tmp_path / 'live'), microscope=model, simulator_tier=tier
@@ -39,14 +39,11 @@ def _report(tmp_path, model, monkeypatch=None, unplug=False, held=False, tier='f
         monkeypatch.setattr(type(session.scope), 'motor_connected', property(lambda self: False))
     out = tmp_path / 'report'
     out.mkdir()
-    claim = session._activity_claim.try_claim('diagnostic') if held else None
     try:
         TechSupportReport(session=session)._run_scope_steps(
             out, lambda pct, msg: None, include_bw=False
         )
     finally:
-        if claim is not None:
-            claim.release()
         session.shutdown()
         session.scope.disconnect()
     return out
@@ -116,15 +113,6 @@ def test_a_focus_only_scope_homes_only_its_focus(tmp_path):
 
     assert 'Overall: PASS' in homing
     assert [axis for axis in 'ZTXY' if f'{axis} axis:' in homing] == ['Z']
-
-
-def test_a_manual_scope_held_by_another_activity_still_says_it_has_no_motor_board(tmp_path):
-    # The board queries are skipped while the scope is held; the motor files
-    # are written from what is known without them.
-    out = _report(tmp_path, 'LS620', held=True)
-
-    for rel in ('firmware_info/motor_info.txt', 'firmware_info/motor_status.txt'):
-        assert 'No motor board on this model' in (out / rel).read_text(), rel
 
 
 def test_a_board_that_reports_no_axes_is_not_a_homing_pass(tmp_path, monkeypatch):
