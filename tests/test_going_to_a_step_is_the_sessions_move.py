@@ -31,6 +31,7 @@ import pytest
 from _lumascope.modules.exceptions import (
     AxisStateUnknownError,
     CameraSettingFailedError,
+    HardwareCommandRefusedError,
     PositionOutOfRangeError,
     ProtocolRunRefusedError,
 )
@@ -41,6 +42,7 @@ from _lumascope.modules.scope_session import ScopeSession, ShownChannel
 from tests.ast_seams import parse_module, production_modules, walk_defs
 from tests.scope_fakes import TEST_TURRET_OBJECTIVES, channel_reading, home_sim_scope
 from tests.settings_fixtures import complete_settings
+from tests.still_drives import a_still_being_taken
 from tests.test_adding_a_step_is_an_api_capability import session  # noqa: F401 -- pytest fixture
 from tests.case_walk import failing_cases
 from tests.stock_channels import LED0
@@ -274,6 +276,41 @@ class TestTheRefusals:
             unhomed_session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
 
         assert moves == []
+
+    def test_a_step_on_another_channel_is_refused_while_a_still_is_being_taken(
+        self, session, monkeypatch
+    ):
+        session.show_channel(LED0)
+        moves = _spy_moves(monkeypatch, session)
+        protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
+
+        with (
+            a_still_being_taken(session),
+            pytest.raises(HardwareCommandRefusedError) as refused,
+        ):
+            session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
+
+        assert (refused.value.reason, refused.value.member) == ('capture_in_flight', 'go_to_step')
+        assert moves == []
+        assert session.shown_channel.channel == LED0
+
+    def test_a_preview_that_would_light_the_stills_dark_led_is_refused_before_anything_moves(
+        self, session, monkeypatch
+    ):
+        session.set_setting('protocol_led_on', True)
+        session.show_channel('BF')
+        moves = _spy_moves(monkeypatch, session)
+        protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
+
+        with (
+            a_still_being_taken(session),
+            pytest.raises(HardwareCommandRefusedError) as refused,
+        ):
+            session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
+
+        assert refused.value.reason == 'capture_in_flight'
+        assert moves == []
+        assert not session.shown_channel.lit
 
     # parametrize-justified: the two forms are two members, each its own surface.
     @pytest.mark.parametrize('member', ['go_to_step', 'start_go_to_step'])

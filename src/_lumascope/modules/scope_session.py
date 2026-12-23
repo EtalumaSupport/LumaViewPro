@@ -5416,8 +5416,9 @@ class ScopeSession:
                 ``'gain_range_inverted'``, as ``start_go_to_step``. Nothing
                 changes.
             HardwareCommandRefusedError: ``'not_on_this_scope'``,
-                ``'not_connected'`` or ``'scope_held'``, as
-                ``start_go_to_step``. Nothing changes.
+                ``'not_connected'``, ``'scope_held'`` or
+                ``'capture_in_flight'``, as ``start_go_to_step``. Nothing
+                changes.
             ConfigurationDefectError: ``'channels_unresolved'``, as
                 ``start_go_to_step``. Nothing changes.
             CameraSettingFailedError: ``'camera_read_failed'``, as
@@ -5545,7 +5546,8 @@ class ScopeSession:
                 ``'scope_held'``, a run, a diagnostic or a
                 home holds the scope, or a manual recording runs and the
                 step's channel is not the shown one or its preview would
-                light an LED not lit above 0 mA. Nothing changes.
+                light an LED not lit above 0 mA; ``'capture_in_flight'``, a
+                still is being taken, in the same two cases. Nothing changes.
             PositionOutOfRangeError: ``'position_out_of_range'``, the step lies outside an axis's travel;
                 any move already started is stopped, nothing else changes.
             MoveFaultError: ``'driver_failed'``, the board did not take an
@@ -5708,6 +5710,7 @@ class ScopeSession:
             )
             if refusing is not None:
                 raise command_refused(refusing, 'go_to_step')
+            self._refuse_lighting_a_still(address, step['Illumination'], 'go_to_step')
         # The step's values are judged and held to the hardware's limits
         # before anything moves, so their refusal (the camera's range unread
         # among them) leaves the stage where it is; they are stored once the
@@ -6024,7 +6027,8 @@ class ScopeSession:
 
         The one way the shown channel changes outside a run; a run's steps
         and ``go_to_step`` move it too. A refusal of the request (the
-        channel, the LED controller, a recording, a control session) is
+        channel, the LED controller, a recording, a still being taken, a
+        control session) is
         decided before any LED is turned off, so it leaves the LEDs as they
         were; what the camera, or a run or home that takes the scope, answers
         comes after the LEDs are shown. A channel this unit gives no LED is
@@ -6046,7 +6050,10 @@ class ScopeSession:
                 a diagnostic or a home holds the scope, or a manual recording
                 runs and ``channel`` is not the shown one, or its LED would be
                 lit from dark or 0 mA (a recording keeps one channel and the
-                light it started under; nothing is changed).
+                light it started under; nothing is changed);
+                ``'capture_in_flight'``, the camera is taking a saved still
+                and ``channel`` is not the shown one (a still keeps the
+                channel it was asked for; nothing is changed).
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's
                 channels could not be resolved.
             CameraSettingFailedError: the camera did not take a setting of the
@@ -6078,19 +6085,22 @@ class ScopeSession:
 
     @contextlib.contextmanager
     def _a_channel_change(self, channel: str, member: str):
-        """Change the shown channel to ``channel`` with no recording running.
+        """Change the shown channel to ``channel`` with no recording running and no still being taken.
 
         A manual recording's frames are named for one channel, so a change of
         it would falsify them: it is refused while one runs, before anything
         is changed, and a recording cannot start while it is under way (the
-        claim's falsifying-change count). Showing the channel already shown is
+        claim's falsifying-change count). A still being taken refuses it for
+        the same reason; one asked for while the change is under way is taken
+        on the channel the change ends on. Showing the channel already shown is
         no change. A control session held by someone else refuses it here
         too, before anything is changed. Any other holder of the scope
         refuses the change itself, on the lane it reaches.
 
         Raises:
             HardwareCommandRefusedError: ``'scope_held'``,
-                naming the recording.
+                naming the recording; ``'capture_in_flight'``, a still is
+                being taken.
             ControlSessionRefusedError: ``'control_session_held'``, naming
                 the session.
         """
@@ -6104,10 +6114,26 @@ class ScopeSession:
         ):
             raise command_refused(refusing, member)
         try:
+            if self.manual_capture.being_taken:
+                raise HardwareCommandRefusedError('capture_in_flight', member)
             yield
         finally:
             if refusing is None:
                 claim.leave_falsifying_change()
+
+    def _refuse_lighting_a_still(self, address: int, illumination_ma: float, member: str) -> None:
+        """Refuse a light of the LED at ``address``, dark now, while a still is being taken.
+
+        The still's frames would be part dark, part lit. An LED already lit
+        above 0 mA may be lit again, as during a recording.
+
+        Raises:
+            HardwareCommandRefusedError: ``'capture_in_flight'``.
+        """
+        if self.manual_capture.being_taken and self.scope.illumination.lights_a_dark_led(
+            {(address, illumination_ma)}
+        ):
+            raise HardwareCommandRefusedError('capture_in_flight', member)
 
     @api(admitted_by=(Admission.LANE_CALL,))
     def light_shown_channel(self, lit: bool) -> ShownChannel:
@@ -6134,7 +6160,10 @@ class ScopeSession:
                 home holds the scope, or ``lit`` is True while a manual
                 recording runs and the channel's LED is not lit above 0 mA
                 (a recording keeps the light it started under; nothing is
-                changed). One lit above 0 mA is put at the stored current.
+                changed); ``'capture_in_flight'``, ``lit`` is True while the
+                camera is taking a saved still and the channel's LED is not
+                lit above 0 mA; nothing is changed. One lit above 0 mA is put
+                at the stored current.
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's
                 channels could not be resolved.
             CameraSettingFailedError: the camera did not take a setting of the
@@ -6149,6 +6178,11 @@ class ScopeSession:
         self.scope.channel_identity.refuse_unless_on_scope(
             channel, 'light_shown_channel', then='be lit'
         )
+        address = self.scope.illumination.led_address_of(channel)
+        if lit and address is not None:
+            with self.settings_lock:
+                illumination_ma = self._settings[channel]['illumination_ma']
+            self._refuse_lighting_a_still(address, illumination_ma, 'light_shown_channel')
         was_lit = self._channel_lit(channel)
         self._show_leds(channel, lit)
         self._show_channel(channel, was_lit=was_lit)

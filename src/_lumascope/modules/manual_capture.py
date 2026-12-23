@@ -169,6 +169,11 @@ class ManualCaptureController:
         # overtake a slow grab or a slow write. Released on a lane's worker,
         # which a plain Lock allows.
         self._in_flight = threading.Lock()
+        # The camera stage's own outcome, set before the stage is put on the
+        # lane and settled by the lane on every exit, so whether a still is
+        # being taken is read from the stage itself. None before the first
+        # still, and after a call that put no stage on the lane.
+        self._stage: concurrent.futures.Future | None = None
         # The sum loop's own count, one record replaced whole, so a reader on
         # another thread never sees one pass's kept beside another's total.
         self._sum_progress: SumProgress | None = None
@@ -181,6 +186,20 @@ class ManualCaptureController:
             Nothing.
         """
         return self._in_flight.locked()
+
+    @property
+    def being_taken(self) -> bool:
+        """True from a ``start_save_still`` call until the camera has finished the still, or it has failed.
+
+        Meanwhile a change of the shown channel, or a light of a dark LED
+        through the session, is refused ``'capture_in_flight'``. False while
+        the still's files are written, when ``in_flight`` is still True.
+
+        Raises:
+            Nothing.
+        """
+        stage = self._stage
+        return stage is not None and not stage.done()
 
     @property
     def sum_progress(self) -> SumProgress | None:
@@ -338,6 +357,10 @@ class ManualCaptureController:
             # shown now waits, plus the write's own stall bound; a still
             # retaken on another shown channel shares the first capture's
             # budget.
+            # Stated before the shown channel is read, so a channel change
+            # asked from here on is refused; one already under way is what the
+            # retake is for.
+            self._stage = taken
             channel = self._shown_channel()
             channel_config = config_helpers.get_channel_configs(request.settings, [channel])[
                 channel
@@ -354,6 +377,7 @@ class ManualCaptureController:
                 write_bound_s=WRITE_STALL_FATAL_S,
             )
         except BaseException:
+            self._stage = None
             self._in_flight.release()
             raise
         return Operation.following(told)
@@ -464,12 +488,14 @@ class ManualCaptureController:
         The channel is the shown channel, the name a manual recording takes
         too, read on the lane, and the camera holds that channel's stored
         settings for the grab (``ImagingAPI.capture_holding_channel_on_lane``),
-        which refuses it while another LED is lit. The shown channel is read
-        again once the frame has passed: a channel shown during the grab
-        (``show_channel``) means the frame is taken again on it, and every
-        retake shares the first capture's budget. The frame's record says
-        which LEDs lit it, and one other than the shown channel's refuses the
-        still.
+        which refuses it while another LED is lit. A channel change asked
+        while the still is being taken is refused (``being_taken``), but one
+        admitted before the still was asked for, a ``go_to_step`` still at
+        work, can land during the grab. So the shown channel is read again
+        once the frame has passed, and one that moved means the frame is
+        taken again on it; every retake shares the first capture's budget.
+        The frame's record says which LEDs lit it, and one other than the
+        shown channel's refuses the still.
 
         Raises:
             CaptureFailedError: ``'deadline_expired'``, the shown channel kept

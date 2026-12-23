@@ -91,7 +91,11 @@ still and `capture_still(channel)` are refused before anything changes,
 `HardwareCommandRefusedError` `'other_led_lit'`. A recording's start is
 refused too, `RecordingRefusedError` `'other_led_lit'`. `capture_still()` with
 no channel takes the LEDs as they are ([A still](#a-still)). To take a still of another
-channel, show it. After a raw camera write (`scope.camera.set_gain_db` and the
+channel, show it. While the camera is taking a saved still,
+`show_channel` and a go-to to another channel, and a light of the shown channel's dark LED, are refused,
+`HardwareCommandRefusedError` `'capture_in_flight'`, before anything changes;
+turning the light off is not. The channel may change once only the still's
+files are left to write. After a raw camera write (`scope.camera.set_gain_db` and the
 other setters) the written values stand, and the frame's record says so: its
 `held_channel` is None.
 

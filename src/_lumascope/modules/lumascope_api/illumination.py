@@ -652,7 +652,8 @@ class IlluminationAPI:
         """Whether ``target`` takes an LED from unlit to a positive current.
 
         The one answer to whether an LED write would falsify a manual
-        recording. A recording keeps the light it started under: a write that
+        recording, or a still while it is being taken. A recording keeps
+        the light it started under: a write that
         lights an LED not lit at a positive current images its frames under
         another light, while a current change on an LED already lit at one,
         and every off, keep it. Lit is ``snapshot_lit_pairs``'s meaning: an
@@ -660,8 +661,9 @@ class IlluminationAPI:
         to 0 mA and raised again lights it again.
 
         A consult seam, not part of the L2 API surface: each LED write asks
-        it on the lane (``_refused_if_it_lights_under_a_recording``), and Go
-        To Step asks it before the stage moves.
+        it on the lane (``_refused_if_it_lights_under_a_recording``), Go
+        To Step asks it before the stage moves, and the session asks it
+        before it lights an LED while a still is being taken.
 
         Args:
             target: The (address, illumination_ma) pairs the write would put

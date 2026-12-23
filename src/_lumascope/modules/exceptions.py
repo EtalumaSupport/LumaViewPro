@@ -4950,7 +4950,10 @@ class HardwareCommandRefusedError(Refusal, Exception):
             Of the commands, only a home is refused
             ``'stage_unpowered_before_motion'``: a move is not checked against
             the stage's power.
-            ``'capture_in_flight'`` -- an earlier still has not finished.
+            ``'capture_in_flight'`` -- an earlier still has not finished: its
+            files are still being written, for another still; the camera is
+            still taking it, for a change of the shown channel or a light of
+            a dark LED, which would falsify it.
             ``'files_writing_stalled'`` -- a still was asked while a finished
             run's file writer has stopped, so its files would wait behind
             the stuck write; ``ProtocolRunRefusedError`` explains it as the
@@ -5199,7 +5202,7 @@ def the_activity_named(kind: str | None) -> str:
 
 def _command_refused_sentence(reason: str, holder: Holder | None) -> str:
     if reason == 'capture_in_flight':
-        return 'A capture is still being saved. Please try again in a moment.'
+        return 'A still is being taken or saved. Please try again in a moment.'
     if reason == 'home_in_flight':
         return 'The microscope is already homing. Please wait for the home to finish.'
     if reason == 'home_not_stoppable':
