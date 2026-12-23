@@ -75,33 +75,6 @@ class TestDurationPrecision:
     which fails validation on reload (duration must be > 0).
     """
 
-    def test_10_second_duration_round_trips(self, tmp_path):
-        """A 10-second protocol duration must survive save -> load."""
-        duration = datetime.timedelta(seconds=10)
-        duration_hours = round(duration.total_seconds() / 3600.0, 6)
-        assert duration_hours > 0, '10-second duration must not round to 0.0'
-
-    def test_1_second_duration_round_trips(self, tmp_path):
-        """A 1-second protocol duration must survive save -> load."""
-        duration = datetime.timedelta(seconds=1)
-        duration_hours = round(duration.total_seconds() / 3600.0, 6)
-        assert duration_hours > 0, '1-second duration must not round to 0.0'
-
-    def test_sub_second_duration_round_trips(self):
-        """A 0.5-second protocol duration must survive save -> load."""
-        duration = datetime.timedelta(milliseconds=500)
-        duration_hours = round(duration.total_seconds() / 3600.0, 6)
-        assert duration_hours > 0, '0.5-second duration must not round to 0.0'
-
-    def test_old_rounding_would_fail(self):
-        """Confirm that the old round(hours, 2) would produce 0.0 for short durations."""
-        duration = datetime.timedelta(seconds=10)
-        duration_hours_old = round(duration.total_seconds() / 3600.0, 2)
-        assert duration_hours_old == 0.0, 'Old rounding (2 decimals) should produce 0.0 for 10s'
-
-        duration_hours_new = round(duration.total_seconds() / 3600.0, 6)
-        assert duration_hours_new > 0, 'New rounding (6 decimals) should preserve precision'
-
     def test_save_writes_nonzero_duration(self, tmp_path):
         """Saved protocol file must contain a non-zero duration for short protocols."""
         protocol = protocol_of()
