@@ -85,8 +85,10 @@ class TestTheRefusalsWords:
         lid = HomingFaultError('ALL', 'lid_open', ('X', 'Y', 'Z'))
         stopped = HomingStoppedError('Z', 'stopped', ('Z',))
 
-        assert str(lid) == "Homing stopped: the microscope's lid was opened. Position is unknown."
-        assert str(stopped) == 'Z axis homing was stopped. Position is unknown.'
+        assert str(lid) == (
+            "Homing stopped: the microscope's lid was opened. X, Y, Z have no known position."
+        )
+        assert str(stopped) == 'Z axis homing was stopped: Z has no known position.'
 
 
 class TestAMoveTheLidRefuses:

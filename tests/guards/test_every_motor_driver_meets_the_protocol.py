@@ -9,7 +9,7 @@ would have come up short at its first use, and nothing would have said so
 before a scope did.
 
 So the protocols in ``drivers/protocols.py`` (the motor board's, and the
-seven that go with a capability) are held here:
+ones that go with a capability) are held here:
 
 * every motor driver has every member, taking the protocol's parameters;
 * a driver with one member of a capability's protocol has them all;
@@ -47,6 +47,8 @@ _SIMULATION = 'src/_lumascope/modules/lumascope_api/simulation.py'
 
 def _capability_protocols():
     return (
+        protocols.HomesWhole,
+        protocols.HomesAxes,
         protocols.TakesTextCommands,
         protocols.ReportsDriverStatus,
         protocols.ReadsMotorRegisters,
@@ -150,6 +152,19 @@ def test_a_driver_with_part_of_a_capability_has_all_of_it():
                     f'{sorted(_members(protocol) & has)}'
                 )
     assert not shortfalls, 'half a capability:\n  ' + '\n  '.join(shortfalls)
+
+
+def test_every_motor_driver_homes_in_exactly_one_shape():
+    """The API builds a full home from whichever of the two a driver has."""
+    shapes = {
+        cls.__name__: [
+            protocol.__name__
+            for protocol in (protocols.HomesWhole, protocols.HomesAxes)
+            if _members(protocol) <= _names_a_driver_has(cls)
+        ]
+        for cls in _motor_driver_classes()
+    }
+    assert not {name: has for name, has in shapes.items() if len(has) != 1}, shapes
 
 
 # ---------------------------------------------------------------------------

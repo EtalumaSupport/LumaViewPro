@@ -66,7 +66,7 @@ logger = logging.getLogger('LVP.drivers.board_link')
 _serial_log = logging.getLogger('LVP.serial')
 
 # The versions of the language spoken here (``INFO``'s ``proto``).
-PROTOCOL_VERSIONS = frozenset({'1'})
+PROTOCOL_VERSIONS = frozenset({'2'})
 
 # How long one reply may take. An exchange as built is a few milliseconds on
 # a bare Pico; the bound is for a board that has stopped answering.

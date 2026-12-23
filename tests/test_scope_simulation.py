@@ -83,9 +83,10 @@ def _refused(call, *args, **kwargs) -> ArgumentRefusedError:
 
 
 def test_a_dropped_position_read_refuses_the_z_move_that_needed_it(scope):
-    """With no arrival behind it (the home took Z), a leg that can fire is
-    decided from Z's position on the board; with no reply the move is
-    refused before anything is written."""
+    """With no arrival behind it (Z's own home leaves it where it ends), a
+    leg that can fire is decided from Z's position on the board; with no
+    reply the move is refused before anything is written."""
+    scope.motion.home('Z')
     scope.simulation.drop_replies('motor', command='ACTUAL_RZ')
     with pytest.raises(HardwareCommandRefusedError) as refused:
         scope.motion.move_z(1000.0, approach_from_below=True)
@@ -120,7 +121,8 @@ def test_an_unplugged_motor_board_refuses_a_z_move_then_reads_not_connected(scop
     """The pulled cable is found by the move's first read, which refuses the
     move as the board not connected; after it the board is not connected.
     What brings it back after ``replug`` is the reconnect, which is not the
-    simulator's."""
+    simulator's. Z's own home leaves no arrival, so the move reads first."""
+    scope.motion.home('Z')
     scope.simulation.unplug('motor')
     with pytest.raises(HardwareCommandRefusedError) as refused:
         scope.motion.move_z(1000.0, approach_from_below=True)

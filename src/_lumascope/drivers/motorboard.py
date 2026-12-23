@@ -1238,6 +1238,10 @@ class MotorBoard(SerialBoard):
 
         return axis_config['limits']
 
+    def position_after_home_um(self, axis: str) -> float | None:
+        """Where a full home leaves ``axis``, in um; None where its own home ends."""
+        return self.motorconfig.position_after_home_um(axis)
+
     def floor_focus_z_um(self) -> float:
         """The Z, in um, at which the optics focus on the stage floor."""
         return self.motorconfig.floor_focus_z_um()

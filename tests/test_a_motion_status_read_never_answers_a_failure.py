@@ -25,6 +25,7 @@ import pytest
 from _lumascope.drivers.exceptions import BoardNoReplyError, HardwareError
 from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
+    HomingFaultError,
     MissingPart,
     MoveNotCompletedError,
 )
@@ -160,8 +161,9 @@ def test_a_move_whose_arrival_is_never_read_ends_status_unread(make_session, cen
 def test_a_home_whose_switch_read_fails_still_homes(make_session):
     session = make_session('LS850', homed=False)
     scope = session.scope
+    # The two switch reads of each axis, before its home and after it.
     for axis in scope.capabilities.axes:
-        scope.simulation.drop_replies('motor', count=None, command=f'STATUS_R{axis}')
+        scope.simulation.drop_replies('motor', count=2, command=f'STATUS_R{axis}')
 
     scope.motion.home()
 
@@ -173,7 +175,7 @@ def test_a_home_records_a_switch_it_could_not_read_as_unread(make_session, caplo
 
     session = make_session('LS850', homed=False)
     scope = session.scope
-    scope.simulation.drop_replies('motor', count=None, command='STATUS_RZ')
+    scope.simulation.drop_replies('motor', count=1, command='STATUS_RZ')
 
     # The line is the product.
     with caplog.at_level(logging.INFO, logger='LVP'):
@@ -204,7 +206,9 @@ def test_a_home_whose_controller_goes_as_it_finishes_leaves_no_axis_homing(
 
     monkeypatch.setattr(driver, 'home', home_then_cable_pulled)
 
-    scope.motion.home()
+    with pytest.raises(HomingFaultError) as lost:
+        scope.motion.home()
+    assert lost.value.reason == 'board_lost'
 
     states = {ax: scope.motion._axis_state[ax] for ax in scope.capabilities.axes}
     assert AxisState.HOMING not in states.values(), states

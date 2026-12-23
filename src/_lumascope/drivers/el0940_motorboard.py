@@ -22,7 +22,9 @@ leave the next one moving at it. Which fans the unit has is asked
 once too, with ``FAN`` beside ``CONFIG``; what each fan is set to is the
 board's, asked each time.
 
-A home is the board's. ``HOME`` is answered as soon as the home has started
+The board homes the axes it is given, together, and leaves each at its zero;
+which home first, and where each goes afterwards, are the API's. ``HOME`` is
+answered as soon as the home has started
 and states the longest it can run; this driver then asks ``POS`` until the
 board says the home has ended, one exchange at a time, so a ``STOP`` from
 another thread reaches the board between two of them.
@@ -43,10 +45,10 @@ from typing import ClassVar, NamedTuple
 from _lumascope.drivers import motion_units
 from _lumascope.drivers.board_link import LinkedBoard, key_values
 from _lumascope.drivers.exceptions import (
+    AxesNotHomedError,
     BoardReplyUnreadableError,
     BoardReportedError,
     HardwareError,
-    MotionNotCompletedError,
     _PartAbsentError,
 )
 from _lumascope.drivers.motorconfig import (
@@ -111,7 +113,7 @@ class AxisPart(NamedTuple):
     Attributes:
         usteps_per_mm: Its scale; for the turret, microsteps a slot.
         travel: Its travel in mm; for the turret, degrees.
-        after_home: Where a full home leaves it, in microsteps; None for
+        after_home: Where the API leaves it after a full home, in microsteps; None for
             the turret, which is left at its zero.
         amax: Its full acceleration, as the driver's register holds it.
         dmax: Its full deceleration, as the driver's register holds it.
@@ -376,6 +378,10 @@ class El0940MotorBoard(LinkedBoard):
             raise _PartAbsentError(f'Unsupported axis ({axis})')
         return self.axes_config[axis].get('limits')
 
+    def position_after_home_um(self, axis: str) -> float | None:
+        """Where a full home leaves ``axis``, in um; None where its own home ends."""
+        return self.motorconfig.position_after_home_um(axis)
+
     def floor_focus_z_um(self) -> float:
         """The Z, in um, at which the optics focus on the stage floor."""
         return self.motorconfig.floor_focus_z_um()
@@ -623,36 +629,31 @@ class El0940MotorBoard(LinkedBoard):
     # Homing
     # ------------------------------------------------------------------
 
-    def home(self) -> None:
-        """Home every axis the unit has; returns once each is homed and at
-        rest at its position after home.
-
-        Raises:
-            MotionNotCompletedError: the home ended short, naming each axis
-                and why as the board states it; a ``STOP`` ended it; or it
-                was still running past the bound the board stated, and was
-                stopped.
-            HardwareError: the board refused the home or did not answer.
-        """
-        self._home(())
-
     def zhome(self) -> None:
-        """Home Z alone, as `home`."""
-        self._home(('Z',))
+        """Home Z alone, as `home_axes`."""
+        self.home_axes(('Z',))
 
     def thome(self) -> None:
-        """Home the turret alone, as `home`. Parking Z first is the caller's."""
-        self._home(('T',))
+        """Home the turret alone, as `home_axes`. Parking Z first is the caller's."""
+        self.home_axes(('T',))
 
     def supports_stopping_a_home(self) -> bool:
         """True: the board answers ``STOP`` while it homes, and this driver
         holds no lock across the home."""
         return True
 
-    def _home(self, axes: tuple[str, ...]) -> None:
-        """Start a home of ``axes``, every axis the unit has when none is
-        named, and wait for the board to say how it ended."""
-        what = f'HOME {" ".join(axes)}'.rstrip()
+    def home_axes(self, axes: tuple[str, ...]) -> None:
+        """Home ``axes`` together; returns once each is homed and at rest at
+        its zero.
+
+        Raises:
+            AxesNotHomedError: the home ended short, naming each axis that did
+                not home and why as the board states it: a move that ran out
+                its time, a ``STOP``; or it was still running past the bound
+                the board stated, and was stopped.
+            HardwareError: the board refused the home or did not answer.
+        """
+        what = f'HOME {" ".join(axes)}'
         try:
             bound_s = int(key_values(self._ask('HOME', *axes).values)['bound_ms']) / 1000
         except (KeyError, ValueError) as ex:
@@ -660,30 +661,37 @@ class El0940MotorBoard(LinkedBoard):
                 f'{what}: the board stated no bound', in_the_language=True
             ) from ex
         deadline = time.monotonic() + bound_s
-        homing = axes or tuple(self._parts)
         while True:
             positions = self._positions()
-            now = {axis: positions[axis] for axis in homing}
-            if all(axis.flags & (AT_REST | IN_A_HOME) == AT_REST for axis in now.values()):
+            now = {axis: positions[axis] for axis in axes}
+            ended = all(axis.flags & (AT_REST | IN_A_HOME) == AT_REST for axis in now.values())
+            if ended or time.monotonic() >= deadline:
                 break
-            if time.monotonic() >= deadline:
-                self._ask('STOP')
-                raise MotionNotCompletedError(
-                    f'{what}: not ended {bound_s:g} s after it started, the bound the '
-                    f'board stated; stopped. The board last stated {positions}'
-                )
             time.sleep(HOME_POLL_S)
-        short = {axis: state.ended_short for axis, state in now.items() if state.ended_short}
-        if short and set(short.values()) == {ENDED_BY_STOP}:
-            raise MotionNotCompletedError(f'{what}: the home was stopped')
-        not_homed = [axis for axis, state in now.items() if not state.flags & HOMED]
-        if short or not_homed:
-            ended = ', '.join(f'{axis} {why}' for axis, why in short.items())
-            raise MotionNotCompletedError(
-                f'{what}: the home ended short ({ended or "no reason stated"}); '
-                f'not homed: {", ".join(not_homed) or "none"}'
+        if not ended:
+            self._ask('STOP')
+        no_reason = 'no reason stated' if ended else 'the bound passed'
+        not_homed = {
+            axis: state.ended_short or no_reason
+            for axis, state in now.items()
+            if state.ended_short or not state.flags & HOMED
+        }
+        if not ended:
+            raise AxesNotHomedError(
+                f'{what}: not ended {bound_s:g} s after it started, the bound the '
+                f'board stated; stopped. The board last stated {positions}',
+                not_homed,
             )
-        logger.info(f'{self.LABEL} {what}: homed {"".join(now)}')
+        if not_homed:
+            if set(not_homed.values()) == {ENDED_BY_STOP}:
+                raise AxesNotHomedError(f'{what}: the home was stopped', not_homed)
+            raise AxesNotHomedError(
+                f'{what}: the home ended short '
+                f'({", ".join(f"{axis} {why}" for axis, why in not_homed.items())}); '
+                f'not homed: {", ".join(not_homed)}',
+                not_homed,
+            )
+        logger.info(f'{self.LABEL} {what}: homed')
 
     # ------------------------------------------------------------------
     # The fans

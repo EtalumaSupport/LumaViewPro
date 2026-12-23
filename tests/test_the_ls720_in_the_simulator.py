@@ -55,9 +55,11 @@ def test_the_ls720_runs_the_6110_driver_and_starts_unknown(scope):
     assert scope.motion.axes_without_position.keys() - {'T'}
 
 
-def test_a_home_makes_every_axis_known_at_its_index_position(homed):
+def test_a_home_leaves_x_and_y_at_their_index_and_z_at_its_position_after_home(homed):
     assert not (homed.motion.axes_without_position.keys() - {'T'})
-    assert homed.motion.get_current_positions() == {'X': 117_690.0, 'Y': 950.0, 'Z': 0.0}
+    assert homed.motion.get_current_positions() == pytest.approx(
+        {'X': 117_690.0, 'Y': 950.0, 'Z': 2_000.0}, abs=0.1
+    )
 
 
 # Where the bench LS720's board stood with A1 and H12 centred by eye

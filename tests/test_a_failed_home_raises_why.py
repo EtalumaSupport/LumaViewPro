@@ -84,7 +84,11 @@ def test_a_driver_that_raises_is_chained_not_rewrapped(scope, monkeypatch, route
         scope.motion.home(route)
 
     assert raised.value.reason == 'driver_failed'
-    assert str(raised.value) == f'{SUBJECT[route]} encountered an error. Position is unknown.'
+    axes = _axes_of(scope, route)
+    assert str(raised.value) == (
+        f'{SUBJECT[route]} encountered an error: {", ".join(axes)} '
+        f'{"has" if len(axes) == 1 else "have"} no known position.'
+    )
     assert raised.value.__cause__ is cause
     assert raised.value.axes == _axes_of(scope, route)
     assert scope.posts == []

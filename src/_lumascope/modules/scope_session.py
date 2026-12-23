@@ -9687,8 +9687,8 @@ class ScopeSession:
         # secondary cascade users report -- a second error on top of the
         # home's own, for motion that could never have been correct.
         try:
-            # The plain home: every session starts on slot 1 with Z at the
-            # bottom, whatever the person's restore setting says; a scope
+            # The plain home: every session starts on slot 1 with Z at its
+            # position after home, whatever the person's restore setting says; a scope
             # already homed at connect would otherwise have Z driven back up.
             self.scope.motion.home(HomeTarget.ALL, restore=False)
         except (HomingFailedError, HardwareCommandRefusedError) as e:

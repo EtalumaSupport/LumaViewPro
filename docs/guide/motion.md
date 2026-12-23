@@ -39,8 +39,13 @@ stopped only on a board that takes a STOP while it homes (the LS720's, and
 not the EL-0940 boards in the field). On any other, a stop while the home
 drives is refused (`'home_not_stoppable'`) and the home runs to its end.
 
-A home leaves each axis where the board's home ends it, and the turret on slot
-1: read `axis_positions` for where, never assume 0. With the setting `motion.restore_after_home` on (off as shipped;
+A home of every axis takes Z, then the turret, then X and Y, and sends each axis
+to its position after home, which differs by model: read `axis_positions` for
+where, never assume 0. Z goes no higher than the mounted objective's safe height
+(`max_safe_z_um`), and the turret is left on slot 1. A home that ends short
+raises with `axes`, those left with no known position, and `homed`, those it
+homed; a motor board in the field homes as one command, so there every axis is
+in `axes`. With the setting `motion.restore_after_home` on (off as shipped;
 Advanced Settings' *Restore Focus and Objective After Home*), it then puts the
 turret back on its slot and Z back at its target. Each is put back only when
 its position was known before the home, and nothing is while any axis has none.

@@ -212,6 +212,10 @@ class NullMotionBoard:
         cfg = self.axes_config.get(axis, {})
         return cfg.get('limits')
 
+    def position_after_home_um(self, axis: str) -> None:
+        """None: no board, so no axis a home leaves anywhere."""
+        return None
+
     def floor_focus_z_um(self) -> float:
         """No board, so no Z and no stage floor.
 

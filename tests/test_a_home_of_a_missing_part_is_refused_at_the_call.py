@@ -33,9 +33,10 @@ def session():
 def test_a_home_after_the_motor_board_is_lost_is_refused_not_connected(session):
     scope = session.scope
     scope.simulation.unplug('motor')
-    # The pulled cable is found by the next exchange with the board.
+    # The pulled cable is found by the next exchange with the board: a move
+    # by a distance reads where Z is first.
     with pytest.raises(HardwareCommandRefusedError):
-        scope.motion.move_z(1000.0)
+        scope.motion.move_z_by(10.0)
     assert not scope.motor_connected
 
     with pytest.raises(HardwareCommandRefusedError) as refused:

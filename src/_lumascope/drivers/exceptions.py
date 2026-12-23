@@ -199,6 +199,25 @@ class MotionNotCompletedError(Fault, HardwareError):
     )
 
 
+class AxesNotHomedError(MotionNotCompletedError):
+    """A home of several axes ended short, and the board says which did not home.
+
+    Attributes:
+        not_homed: Each axis of the home that did not, with why it ended as
+            the board states it; the axes homed with them that are not here
+            are homed.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'axes_not_homed': None}
+    title = 'Homing Did Not Complete'
+    words_for_person = False
+    person_words = MotionNotCompletedError.person_words
+
+    def __init__(self, message: str, not_homed: Mapping[str, str]):
+        super().__init__(message)
+        self.not_homed = dict(not_homed)
+
+
 class BoardPortFailedError(Fault, HardwareError):
     """The serial port to a controller board failed, or is not open.
 

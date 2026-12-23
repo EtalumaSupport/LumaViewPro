@@ -20,9 +20,11 @@ import time
 
 import pytest
 
+from _lumascope.drivers.exceptions import MotionNotCompletedError
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     HardwareCommandRefusedError,
+    HomingStoppedError,
     MoveNotCompletedError,
     PositionOutOfRangeError,
 )
@@ -233,16 +235,15 @@ class TestTheRecordIsLostWhenTheTurretIs:
         # a stand-in by design, as above.
         monkeypatch.setattr(motion._driver, 'supports_stopping_a_home', lambda: True)
         motion.move_turret(2)
-        real_home = motion._driver.home
 
         def _home_interrupted():
-            result = real_home()
             motion.stop_motion()
-            return result
+            raise MotionNotCompletedError('the home was stopped')
 
         monkeypatch.setattr(motion._driver, 'home', _home_interrupted)
 
-        motion._home_impl()
+        with pytest.raises(HomingStoppedError):
+            motion._home_impl()
 
         assert motion.turret_status.slot is None
 

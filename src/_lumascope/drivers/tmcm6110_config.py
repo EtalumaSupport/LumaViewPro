@@ -21,6 +21,7 @@ from _lumascope.drivers.motorconfig import FLOOR
 from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 
 SECTION = 'TMCM-6110'
+AFTER_HOME = 'Position after Home'
 AXES = ('X', 'Y', 'Z')
 
 # The TMC429's clock on the TMCM-6110 (TMCM-6110 TMCL firmware manual,
@@ -193,6 +194,7 @@ class Tmcm6110Config:
             self._homing[axis] = _frozen(self._checked_homing(axis))
 
         self._floor_focus_z_mm = self._positive(FLOOR, 'Z')
+        self._position_after_home_mm = {'Z': self._positive(AFTER_HOME, 'Z')}
 
         self._travel_margin_mm = self._positive('Travel Margin')
         for axis in AXES:
@@ -258,6 +260,12 @@ class Tmcm6110Config:
     def direction(self, axis: str) -> int:
         """+1 or -1: the sign from the board's position to the API's."""
         return self._direction[axis.upper()]
+
+    def position_after_home_um(self, axis: str) -> float | None:
+        """Where a full home leaves ``axis``, in um: Z alone has one; X and Y
+        stay at their index positions."""
+        position_mm = self._position_after_home_mm.get(axis)
+        return None if position_mm is None else position_mm * 1000.0
 
     def floor_focus_z_um(self) -> float:
         """The Z, in um, at which the optics focus on the stage floor (as

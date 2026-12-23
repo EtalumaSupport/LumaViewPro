@@ -241,8 +241,9 @@ def test_a_scope_whose_motor_board_is_lost_is_told_its_stage_stays(sim_session):
     home_sim_scope(scope)
     assert sim_session.support_report_moves_the_stage is True
     scope.simulation.unplug('motor')
-    # The pulled cable is found by the next exchange with the board.
+    # The pulled cable is found by the next exchange with the board: a move
+    # by a distance reads where Z is first.
     with pytest.raises(HardwareCommandRefusedError):
-        scope.motion.move_z(1000.0)
+        scope.motion.move_z_by(10.0)
     assert scope.capabilities.axes
     assert sim_session.support_report_moves_the_stage is False

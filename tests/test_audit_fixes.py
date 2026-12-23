@@ -602,6 +602,8 @@ class TestPositionCache:
         # Directly set the simulated motor's internal position to simulate homing
         # The simulated motor stores positions in microsteps; target_pos() converts.
         # Use move_abs_pos to set a known position, then verify refresh reads it.
+        # Z's own home leaves no arrived move, whose target would answer instead.
+        sim_scope.motion.home('Z')
         sim_scope._motion_driver.move_abs_pos('Z', 5000.0)
         # Cache still has old value since we bypassed the motion API
         assert sim_scope.motion.target_positions['Z'] != 5000.0

@@ -157,5 +157,5 @@ def test_an_outcome_built_with_a_plain_letter_holds_the_member():
     }
     assert [str(moving), str(homed)] == [
         'X and Z are still moving. Wait for them to stop, then try again.',
-        'Homing encountered an error. Position is unknown.',
+        'Homing encountered an error: Z, T have no known position.',
     ]

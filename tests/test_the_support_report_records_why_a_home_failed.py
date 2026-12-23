@@ -40,7 +40,7 @@ def test_a_failed_z_home_is_recorded_in_its_own_words(session, monkeypatch):
     assert result['passed'] is False
     assert result['axes']['Z']['status'] == 'FAIL'
     assert result['axes']['Z']['home_response'] == (
-        'Error: Z axis homing encountered an error. Position is unknown.'
+        'Error: Z axis homing encountered an error: Z has no known position.'
     )
     # The full home after it gave every axis a position, so the turret's own
     # home, refused while Z had none, runs and is judged on its own.
@@ -48,11 +48,16 @@ def test_a_failed_z_home_is_recorded_in_its_own_words(session, monkeypatch):
 
 
 def test_a_turret_home_whose_z_park_failed_is_recorded_as_the_turrets_result(session, monkeypatch):
-    def fails(*_a, **_kw):
-        raise BoardNoReplyError('no response from motor board')
+    move_abs_pos = session.scope._motion_driver.move_abs_pos
 
-    # The Z home drives by its own command; the park is the turret home's move.
-    monkeypatch.setattr(session.scope._motion_driver, 'move_abs_pos', fails)
+    def the_park_fails(axis, pos):
+        if (axis, pos) == ('Z', 0):
+            raise BoardNoReplyError('no response from motor board')
+        move_abs_pos(axis, pos)
+
+    # The turret home's park is the one move to Z's zero: the Z home drives by
+    # its own command, and the full home sends Z to its position after home.
+    monkeypatch.setattr(session.scope._motion_driver, 'move_abs_pos', the_park_fails)
 
     result = TechSupportReport(session).diag.run_homing_test()
 

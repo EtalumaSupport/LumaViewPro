@@ -19,6 +19,7 @@ from serial.tools.list_ports_common import ListPortInfo
 from _lumascope.drivers.board_link import take_check
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
 from _lumascope.drivers.exceptions import (
+    AxesNotHomedError,
     BoardPortFailedError,
     BoardReplyUnreadableError,
     BoardReportedError,
@@ -131,7 +132,7 @@ def test_a_5_0_board_that_is_not_a_motor_board_is_closed_and_named_as_another_dr
     board = El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
 
     assert (board.found, board.is_connected()) == (False, False)
-    assert board.another_drivers_board == 'a 5.0 board stating board=led proto=1'
+    assert board.another_drivers_board == 'a 5.0 board stating board=led proto=2'
     backend.open(port=MOTOR_DEVICE).close()
 
 
@@ -181,7 +182,7 @@ def test_a_5_0_board_no_driver_takes_is_the_fallbacks_detail():
     assert fallback.detail == (
         'a working board no driver here takes: '
         "MotorBoard met a motor board on the 5.0 firmware, which is another driver's; "
-        "El0940MotorBoard met a 5.0 board stating board=led proto=1, which is another driver's"
+        "El0940MotorBoard met a 5.0 board stating board=led proto=2, which is another driver's"
     )
 
 
@@ -238,18 +239,13 @@ def test_the_units_own_facts_are_its_files_and_its_parts_figures_the_boards():
 
 
 @pytest.mark.firmware_tier
-def test_a_full_home_leaves_every_axis_homed_at_its_position_after_home():
+def test_axes_homed_together_are_each_left_homed_at_their_zero_and_no_other_is():
     board, _backend = motor_5_0_on_the_wire()
-    after_home = SHIPPED_MOTOR_DEFAULTS['Initial Position after home']
 
-    board.home()
+    board.home_axes(('X', 'Y'))
 
-    assert board.detect_homed_axes() == ['X', 'Y', 'Z', 'T']
-    assert {axis: board.current_pos_steps(axis) for axis in 'XYZ'} == {
-        axis: after_home[axis] for axis in 'XYZ'
-    }
-    assert board.current_pos('T') == 1
-    assert all(board.target_status(axis) for axis in 'XYZT')
+    assert board.detect_homed_axes() == ['X', 'Y']
+    assert {axis: board.current_pos_steps(axis) for axis in 'XY'} == {'X': 0, 'Y': 0}
 
 
 @pytest.mark.firmware_tier
@@ -272,8 +268,8 @@ def test_a_stop_from_another_thread_ends_the_home():
 
     def home():
         try:
-            board.home()
-        except MotionNotCompletedError as ex:
+            board.home_axes(('Z', 'T', 'X', 'Y'))
+        except AxesNotHomedError as ex:
             raised.append(ex)
 
     lines_before = port.lines_landed()
@@ -285,7 +281,9 @@ def test_a_stop_from_another_thread_ends_the_home():
     homing.join(_PATIENCE_S)
 
     assert not homing.is_alive()
-    assert [str(ex) for ex in raised] == ['HOME: the home was stopped']
+    assert [(str(ex), ex.not_homed) for ex in raised] == [
+        ('HOME Z T X Y: the home was stopped', dict.fromkeys('ZTXY', 'stopped'))
+    ]
     assert board.supports_stopping_a_home() is True
 
 
@@ -354,7 +352,7 @@ def test_a_home_still_running_past_the_boards_bound_is_stopped_and_fails():
     # no fault makes a home's job outlive its bound).
     port = _AnsweringPort(
         {
-            'INFO': ['OK board=motor fw=5.0.0 proto=1'],
+            'INFO': ['OK board=motor fw=5.0.0 proto=2'],
             'CONFIG': [
                 '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
                 'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',
@@ -372,7 +370,7 @@ def test_a_home_still_running_past_the_boards_bound_is_stopped_and_fails():
     )
 
     with pytest.raises(MotionNotCompletedError, match=r'0\.1 s after it started.*stopped'):
-        board.home()
+        board.home_axes(('X',))
 
     assert port.asked[-1] == 'STOP'
 
@@ -385,7 +383,7 @@ def test_a_whole_answer_the_driver_cannot_read_is_raised_as_the_5_0_boards():
     # shape, so no simulated board can write another (a simulator gap: no
     # fault removes a key from a reply).
     unit = {
-        'INFO': ['OK board=motor fw=5.0.0 proto=1'],
+        'INFO': ['OK board=motor fw=5.0.0 proto=2'],
         'CONFIG': [
             '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
             'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',
@@ -404,7 +402,7 @@ def test_a_whole_answer_the_driver_cannot_read_is_raised_as_the_5_0_boards():
         with pytest.raises(BoardReplyUnreadableError, match=verb) as raised:
             El0940MotorBoard(
                 motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=_OnePortBackend(port)
-            ).home()
+            ).home_axes(('X',))
         told[verb] = raised.value.in_the_language
 
     assert told == dict.fromkeys(unreadable, True)
@@ -413,7 +411,7 @@ def test_a_whole_answer_the_driver_cannot_read_is_raised_as_the_5_0_boards():
 @pytest.mark.firmware_tier
 def test_a_move_arrives_at_the_position_asked_and_one_into_a_switch_stops_short():
     board, _backend = motor_5_0_on_the_wire()
-    board.home()
+    board.home_axes(('X', 'Y', 'Z', 'T'))
 
     board.move_abs_pos('X', 60000.0)
     _arrived(board, 'X')
@@ -445,7 +443,7 @@ def test_the_board_refuses_a_move_of_an_axis_the_unit_lacks():
 def test_a_register_read_is_the_word_the_chip_holds():
     """``REG`` reads the chip itself: X's XACTUAL is the count ``POS`` states."""
     board, _backend = motor_5_0_on_the_wire()
-    board.home()
+    board.home_axes(('X', 'Y', 'Z', 'T'))
     board.move_abs_pos('X', 1000)
     _arrived(board, 'X')
 
@@ -458,7 +456,7 @@ def test_the_positions_now_are_each_axis_the_unit_has_from_one_pos():
     unit's three axes, X's count where it stopped, its target beyond, and
     its right switch made."""
     board, _backend = motor_5_0_on_the_wire(axes='XYZ')
-    board.home()
+    board.home_axes(('X', 'Y', 'Z'))
     board.move_abs_pos('X', 125000.0)
     ends = time.monotonic() + _PATIENCE_S
     while board.limit_switch_status('X') != (0, 1):
@@ -578,7 +576,7 @@ def test_a_board_whose_parts_state_no_run_current_fails_the_connect():
     # a key from a reply).
     port = _AnsweringPort(
         {
-            'INFO': ['OK board=motor fw=5.0.0 proto=1'],
+            'INFO': ['OK board=motor fw=5.0.0 proto=2'],
             'CONFIG': [
                 '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
                 'amax=30000 dmax=30000 vmax=800000 vstop=10',
@@ -659,7 +657,7 @@ def test_a_fan_answer_the_driver_cannot_read_is_kept_as_unreadable_with_the_axes
     # shape, so no simulated board can write another (a simulator gap: no
     # fault removes a key from a reply).
     unit = {
-        'INFO': ['OK board=motor fw=5.0.0 proto=1'],
+        'INFO': ['OK board=motor fw=5.0.0 proto=2'],
         'CONFIG': [
             '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
             'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',

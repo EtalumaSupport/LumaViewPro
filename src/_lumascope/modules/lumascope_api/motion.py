@@ -38,11 +38,12 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.exceptions import (
+    AxesNotHomedError,
     HardwareError,
     MotionInterlockError,
 )
 from _lumascope.drivers.null_motorboard import NullMotionBoard
-from _lumascope.drivers.protocols import DrivesFans, SetsRunCurrent
+from _lumascope.drivers.protocols import DrivesFans, HomesWhole, SetsRunCurrent
 from _lumascope.lib.fans import Fan, FanSpeed
 from _lumascope.lib import profile_trace
 from _lumascope.lvp_logger import logger
@@ -92,6 +93,7 @@ from _lumascope.modules.sequential_io_executor import (
     IOTask,
     ask_now,
     asked_as_made,
+    asked_at,
     asked_before,
     slow_task_budget,
 )
@@ -128,6 +130,12 @@ _ASKED_BEFORE_A_STOP = -1
 _SAFE_MAX_Z_CLEARANCE_UM = 1000.0
 
 
+# The order a full home takes on a board that homes the axes it is given:
+# each row's axes together. Z first, so the objective is down before the
+# turret or the stage moves.
+_HOME_ORDER = (('Z',), ('T',), ('X', 'Y'))
+
+
 def _home_runs_its_own_moves(body):
     """A home body's own moves are asked as the home makes them.
 
@@ -157,6 +165,7 @@ _api_log = _logging.getLogger('LVP.api')
 _guarded_write = guarded_write(lambda motion: motion._scope._activity_claim)
 
 from _lumascope.lib.stage_interlock import (
+    INTERLOCK_OF_REFUSAL,
     INTERLOCK_TITLES,
     REFUSED_BEFORE_MOTION,
     STOPPED_MID_MOVE,
@@ -182,6 +191,18 @@ from _lumascope.modules.coord_transformations import (
     StageOffset,
 )
 from _lumascope.modules.live_work import WorkKind
+
+# The reason of a home whose axes all homed and whose move to a position
+# after home did not end there, by how that move ended: a home's fault says
+# each fact in a failed move's word, or the interlock's.
+_PARK_FAULTS = {
+    **{reason: reason for reason in MoveFaultError.titles},
+    **INTERLOCK_OF_REFUSAL,
+    **{stopped: interlock for interlock, stopped in STOPPED_MID_MOVE.items()},
+    'monitor_ended': 'monitor_ended_mid_move',
+    'position_unread': 'position_unread_after_move',
+    'not_connected': 'board_lost',
+}
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api._lumascope import Lumascope
@@ -865,6 +886,7 @@ class MotionAPI:
         stops_asked: int,
         states_before: Mapping[str, str],
         turret_before: int | None,
+        homed: Iterable[str] = (),
     ) -> Iterator[None]:
         """The span in which a home drives, entered immediately before it does.
 
@@ -884,7 +906,8 @@ class MotionAPI:
         ``_stop_lock``, so no Stop falls between them.
 
         Raises:
-            HomingStoppedError: ``'stopped'``, naming no axis left unknown.
+            HomingStoppedError: ``'stopped'``, naming no axis left unknown and
+                ``homed``, the axes this home homed before the span.
         """
         unstoppable = int(not self._driver.supports_stopping_a_home())
         with self._stop_lock:
@@ -893,15 +916,18 @@ class MotionAPI:
                 self._unstoppable_homes_driving += unstoppable
         if stopped:
             self._give_back_states(states_before)
-            self._record_turret_slot(turret_before)
-            raise HomingStoppedError(home, 'stopped', ())
+            if 'T' not in homed:
+                self._record_turret_slot(turret_before)
+            raise HomingStoppedError(home, 'stopped', (), homed)
         try:
             yield
         finally:
             with self._stop_lock:
                 self._unstoppable_homes_driving -= unstoppable
 
-    def _home_ending(self, home: str, stops_asked: int, axes: Iterable[str]) -> HomingFailedError:
+    def _home_ending(
+        self, home: str, stops_asked: int, axes: Iterable[str], homed: Iterable[str] = ()
+    ) -> HomingFailedError:
         """The outcome of a home that raised: a stop when a person's Stop landed during it, else the fault.
 
         ``stops_asked`` is ``_stops_asked`` as the home read it when it was
@@ -914,8 +940,13 @@ class MotionAPI:
         with self._stop_lock:
             stopped = self._stops_asked != stops_asked
         if stopped:
-            return HomingStoppedError(home, 'stopped', axes)
-        return HomingFaultError(home, 'board_lost' if self._board_lost() else 'driver_failed', axes)
+            return HomingStoppedError(home, 'stopped', axes, homed)
+        if not self._board_lost():
+            return HomingFaultError(home, 'driver_failed', axes, homed)
+        # With the board gone no axis of a full home has a known position,
+        # one it had homed or not yet reached included.
+        lost = self._scope.capabilities.axes if home == 'ALL' else axes
+        return HomingFaultError(home, 'board_lost', lost)
 
     @api(reads=True)
     def read_interlocks(self) -> frozenset[Interlock]:
@@ -1445,10 +1476,10 @@ class MotionAPI:
         """Home every axis the motor board has.
 
         This is the unified "home everything" entry point used by
-        startup and the GUI Home button. The driver homes the axes the
-        board has: Z, then T, then X/Y on a board with an XY stage, and
-        Z (then T) on a Z-only board (LS820). It returns once they are
-        homed and raises HardwareError on a failure.
+        startup and the GUI Home button: Z, then T, then X and Y together,
+        for the axes the board has, by the board itself where it homes whole
+        (``_home_steps``). Each axis with a position after home then goes
+        there (``_park_after_home``).
 
         Returns only when every homed axis has a known position.
 
@@ -1486,7 +1517,7 @@ class MotionAPI:
             part = MissingPart(Part.MOTORS)
             raise HardwareCommandRefusedError(part.reason, 'home', missing=part)
         _api_log.info('home START')
-        # What a home the interlock refuses before anything moves gives back.
+        # What the axes a home never drives are given back.
         states_before = self._axis_states(present_axes)
         turret_before = self._last_turret_position
         z_before = self._known_target('Z', states_before)
@@ -1507,56 +1538,172 @@ class MotionAPI:
         # would put the turret's change in force with no slot in the light
         # path, and a frame made then has no objective.
         with self._command(turns_turret='T' in present_axes):
+            homed: list[str] = []
             try:
-                with (
-                    self._reference_position_logger(),
-                    self._driving_home('ALL', stops_asked, states_before, turret_before),
-                ):
-                    self._driver.home()
-                # The position is read BEFORE an axis says IDLE: a reader that
-                # samples at frame rate would otherwise pair "known" with the
-                # pre-home number for the length of the serial round-trips.
-                read = self._refresh_position_cache()
-                for ax in present_axes:
-                    if ax in read:
-                        self._set_axis_state(ax, AxisState.IDLE)
-                self._raise_unread_axes('ALL', present_axes, read)
-                # The firmware homes the turret to slot 1. Recording it also lets
-                # a following move_turret(1) -- e.g. the startup select-slot-1 --
-                # recognise the turret is already there instead of running a
-                # redundant Z-retract / rotate / restore. Not after a stop: a
-                # home the stop cut short did not reach slot 1.
-                if 'T' in present_axes and not self._stopped_since(stop_generation):
-                    self._record_turret_slot(1)
-            except HomingFailedError:
-                raise
-            except MotionInterlockError as e:
-                self._note_interlock_stop(e)
-                if not e.moved:
-                    self._give_back_states(states_before)
-                    self._record_turret_slot(turret_before)
-                    raise HardwareCommandRefusedError(
-                        REFUSED_BEFORE_MOTION[e.reason], 'home'
-                    ) from e
-                for ax in present_axes:
-                    self._set_axis_state(ax, AxisState.UNKNOWN)
-                raise HomingFaultError('ALL', e.reason, present_axes) from e
-            except HardwareError as e:
-                for ax in present_axes:
-                    self._set_axis_state(ax, AxisState.UNKNOWN)
-                raise self._home_ending('ALL', stops_asked, present_axes) from e
-            except Exception:
-                # Our own defect: it leaves as itself, and the axes it may
-                # have moved are unknown all the same.
-                for ax in present_axes:
-                    self._set_axis_state(ax, AxisState.UNKNOWN)
-                raise
+                with self._reference_position_logger():
+                    for axes, drive in self._home_steps(present_axes):
+                        self._home_step(
+                            axes, drive, homed, stops_asked, states_before, turret_before
+                        )
+                self._park_after_home(homed, stops_asked)
             finally:
                 _api_log.info('home DONE')
-            # After the try, not in it: a restore's own failure is a move's,
-            # and the catch-all above would make every homed axis unknown.
+            # After the try, not in it: a restore's own failure is a move's.
             if restore and not self._stopped_since(stop_generation):
                 self._restore_after_home(turret_before if 'T' in present_axes else None, z_before)
+
+    def _home_steps(
+        self, present: Iterable[str]
+    ) -> list[tuple[tuple[str, ...], Callable[[], None]]]:
+        """The full home's steps: the axes each homes together, and the driver's call that homes them.
+
+        A board that homes itself whole is one step over every axis, in the
+        board's own order. One that homes the axes it is given takes
+        ``_HOME_ORDER``, kept to the axes the scope has.
+        """
+        if isinstance(self._driver, HomesWhole):
+            return [(tuple(present), self._driver.home)]
+        groups = (tuple(axis for axis in group if axis in present) for group in _HOME_ORDER)
+        return [(axes, functools.partial(self._driver.home_axes, axes)) for axes in groups if axes]
+
+    def _home_step(
+        self,
+        axes: tuple[str, ...],
+        drive: Callable[[], None],
+        homed: list[str],
+        stops_asked: int,
+        states_before: Mapping[str, str],
+        turret_before: int | None,
+    ) -> None:
+        """Home ``axes`` with ``drive``, and add each that homed to ``homed``.
+
+        A step that ends short leaves UNKNOWN each of its axes the board
+        does not say homed; the axes of the steps after it, which are not
+        run, get back what they had.
+
+        Raises:
+            HardwareCommandRefusedError: the stage's interlock refused the
+                home before anything moved.
+            HomingFaultError, HomingStoppedError: the step ended short,
+                naming the axes left unknown and every axis homed so far.
+        """
+        undriven = {ax: s for ax, s in states_before.items() if ax not in homed}
+        later = {ax: s for ax, s in undriven.items() if ax not in axes}
+
+        def give_back(states: Mapping[str, str]) -> None:
+            self._give_back_states(states)
+            if 'T' in states:
+                self._record_turret_slot(turret_before)
+
+        lost: tuple[str, ...] = ()
+        failure: Exception | None = None
+        try:
+            with self._driving_home('ALL', stops_asked, undriven, turret_before, homed):
+                drive()
+        except HomingStoppedError:
+            raise
+        except MotionInterlockError as e:
+            self._note_interlock_stop(e)
+            if not e.moved:
+                give_back(undriven)
+                raise HardwareCommandRefusedError(REFUSED_BEFORE_MOTION[e.reason], 'home') from e
+            lost, failure = axes, e
+        except AxesNotHomedError as e:
+            lost, failure = tuple(ax for ax in axes if ax in e.not_homed), e
+        except HardwareError as e:
+            lost, failure = axes, e
+        except Exception:
+            # Our own defect: it leaves as itself, and the axes it may have
+            # moved are unknown all the same.
+            for ax in axes:
+                self._set_axis_state(ax, AxisState.UNKNOWN)
+            give_back(later)
+            raise
+        for ax in lost:
+            self._set_axis_state(ax, AxisState.UNKNOWN)
+        # The position is read BEFORE an axis says IDLE: a reader that
+        # samples at frame rate would otherwise pair "known" with the
+        # pre-home number for the length of the serial round-trips.
+        ended = [ax for ax in axes if ax not in lost]
+        read = self._refresh_position_cache(ended)
+        for ax in ended:
+            if ax in read:
+                self._set_axis_state(ax, AxisState.IDLE)
+                homed.append(ax)
+        # The turret homes to slot 1. Recording it also lets a following
+        # move_turret(1) recognise the turret is already there instead of
+        # running a redundant Z-retract / rotate / restore.
+        if 'T' in ended and 'T' in read:
+            self._record_turret_slot(1)
+        unknown = tuple(ax for ax in axes if ax not in homed)
+        if not unknown:
+            return
+        give_back(later)
+        if failure is None and not self._board_lost():
+            raise HomingFaultError('ALL', 'position_unread_after_move', unknown, homed)
+        if isinstance(failure, MotionInterlockError):
+            raise HomingFaultError('ALL', failure.reason, unknown, homed) from failure
+        raise self._home_ending('ALL', stops_asked, unknown, homed) from failure
+
+    def _park_after_home(self, homed: list[str], stops_asked: int) -> None:
+        """Send each homed axis with a position after home there, and wait for every one.
+
+        Z starts first, never past the safe height of the objective the home
+        left in the light path; with none known there, to its position after
+        home. The moves are asked as one, so a Stop that lands after the
+        first withholds the rest.
+
+        Raises:
+            HomingStoppedError: a Stop ended it; every axis stopped where it
+                was, its position known.
+            HomingFaultError: a move did not arrive, or was refused.
+        """
+        asked = ask_now()
+        with self._stop_lock:
+            if self._stops_asked != stops_asked:
+                raise HomingStoppedError('ALL', 'stopped', (), homed)
+        moves: list[Operation] = []
+        ended: list[Exception] = []
+        with asked_at(asked):
+            try:
+                for axis in sorted(homed, key='ZXYT'.index):
+                    position = self._driver.position_after_home_um(axis)
+                    if position is None:
+                        continue
+                    if axis == 'Z':
+                        # A scope no session has bound has no settings, so no
+                        # objective is known on it.
+                        bound = self._scope._settings_reader is not None
+                        objective_id = (
+                            self._scope.runtime_state.get_current_objective_id() if bound else None
+                        )
+                        if objective_id is not None:
+                            position = min(position, self.max_safe_z_um(objective_id))
+                    moves.append(self._move_absolute_impl(axis, position=position, member='home'))
+            except (
+                MoveNotCompletedError,
+                HardwareCommandRefusedError,
+                AxisStateUnknownError,
+            ) as e:
+                ended.append(e)
+            for move in moves:
+                try:
+                    move.result()
+                except MoveNotCompletedError as e:
+                    ended.append(e)
+        if not ended:
+            return
+        # A fault halts the other axes, whose moves then end stopped: it is the cause.
+        cause = next((e for e in ended if isinstance(e, MoveFaultError)), ended[0])
+        states = self._read_axis_states()
+        unknown = [ax for ax in homed if states[ax] == AxisState.UNKNOWN]
+        known = [ax for ax in homed if ax not in unknown]
+        if isinstance(cause, MoveStoppedError) and cause.reason == 'stopped':
+            raise HomingStoppedError('ALL', 'stopped', unknown, known) from cause
+        reason = _PARK_FAULTS.get(cause.reason)
+        if reason is None:
+            raise cause
+        raise HomingFaultError('ALL', reason, unknown, known) from cause
 
     def _known_target(self, axis: str, states: Mapping[str, str]) -> float | None:
         """``axis``'s target when ``states`` holds it IDLE, else None: a home puts back only a number that was true."""
@@ -3197,8 +3344,8 @@ class MotionAPI:
         if unread:
             raise HomingFaultError(home, 'position_unread_after_move', unread)
 
-    def _refresh_position_cache(self) -> set[str]:
-        """Read every axis's position from the hardware into the cache.
+    def _refresh_position_cache(self, axes: Iterable[str] | None = None) -> set[str]:
+        """Read the position of ``axes``, every axis by default, from the hardware into the cache.
 
         Called after a home, and by ``_init_axes``, to sync the cache
         with the hardware; during normal operation the cache is updated
@@ -3215,7 +3362,7 @@ class MotionAPI:
             set[str]: The axes whose position was read.
         """
         positions = {}
-        for ax in list(self._axis_state):
+        for ax in list(self._axis_state) if axes is None else axes:
             try:
                 positions[ax] = self._driver.target_pos(axis=ax)
             except HardwareError as e:
@@ -3303,8 +3450,9 @@ class MotionAPI:
         sent, before the board has taken its target, it is where the move
         it replaces was going, which the board still drives to. Where no
         target was reached it is the polled position: before the axis's
-        first move, after a home, and after a STOP ended the move, its leg
-        included. A refused move writes nothing, so the previous target
+        first move, after a home that leaves the axis where its home ends
+        (one that sends it to a position after home is a move there), and
+        after a STOP ended the move, its leg included. A refused move writes nothing, so the previous target
         stands, unless the interlock stopped the stage in refusing it: then
         it is the polled position, as after any STOP.
 
@@ -4956,11 +5104,11 @@ class MotionAPI:
 
         Returns only when the home established a reference: every homed
         axis has a known position (for ``'ALL'``, the axes the board has).
-        A home leaves the axes where the firmware's home ends them -- for
-        ``'ALL'``, each axis at the position after home its board's
+        ``'ALL'`` leaves each axis at the position after home its board's
         configuration sets, which differs by model (on the LS850, Z at
-        4000 um and the stage at the middle of its travel), or Z at 0 on a
-        scope with no XY stage; for ``'Z'``, Z at 0, the bottom; the turret
+        4000 um and the stage at the middle of its travel; on the LS720, Z
+        at 2000 um), Z never past ``max_safe_z_um`` for the objective in the
+        light path; ``'Z'`` leaves Z at 0, the bottom; the turret is left
         on slot 1 -- unless it puts back: then the turret returns to the slot
         it was on and Z to its target, each only when its position was
         known before the home. Nothing is put back while any axis of the
@@ -4979,8 +5127,8 @@ class MotionAPI:
             target: ``'Z'`` homes the Z axis only. ``'T'`` homes the turret
                 (parks Z at 0, homes T, restores Z), and is refused while
                 any axis has no known position, since its park is a move.
-                ``'ALL'`` (default) homes every axis the board has; the
-                firmware routine homes Z, then T, then X/Y. ``'ALL'`` and
+                ``'ALL'`` (default) homes every axis the board has, Z, then
+                T, then X and Y. ``'ALL'`` and
                 ``'Z'`` run whatever the axes' state.
             restore: Whether the home puts the turret and Z back; None
                 (default) as the stored setting ``motion.restore_after_home``
@@ -5011,10 +5159,14 @@ class MotionAPI:
                 ``'board_lost'``, the motor board is no longer connected;
                 ``'position_unread_after_move'``, a homed axis's position
                 could not be read; ``'lid_open'``, the lid was opened while
-                the home moved. The axes it names are UNKNOWN.
-            HomingStoppedError: a Stop ended the home. The axes it names
-                are UNKNOWN; none, when the Stop landed before the home was
-                driven.
+                the home moved; and for ``'ALL'``, once every axis had
+                homed, ``'stalled'``, ``'faulted'``, ``'status_unread'``,
+                ``'monitor_ended_mid_move'`` or ``'stage_unpowered'``, an
+                axis did not reach its position after home. Its ``axes`` are
+                UNKNOWN; its ``homed`` keep the position the home gave them.
+            HomingStoppedError: a Stop ended the home. Its ``axes`` are
+                UNKNOWN and its ``homed`` known, as above; both are empty
+                when the Stop landed before the home was driven.
             AxisStateUnknownError: for ``'T'``, an axis of the scope has no
                 known position; nothing was driven. ``'ALL'`` recovers it.
             MoveFaultError: for ``'T'``, ``'driver_failed'``, the board did

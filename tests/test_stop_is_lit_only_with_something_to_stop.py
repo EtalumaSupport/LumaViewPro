@@ -97,9 +97,10 @@ def test_a_protocol_waiting_for_its_next_scan_lights_stop(session, tmp_path):
 
 def test_a_lost_board_with_nothing_running_has_nothing_to_stop(session):
     session.scope.simulation.unplug('motor')
-    # The loss is found by the next exchange, as on a real board.
+    # The loss is found by the next exchange, as on a real board: a move by
+    # a distance reads where Z is first.
     with pytest.raises(HardwareCommandRefusedError):
-        session.scope.motion.move_z(100.0)
+        session.scope.motion.move_z_by(10.0)
     assert not session.scope.motor_connected
 
     assert session.something_to_stop is False

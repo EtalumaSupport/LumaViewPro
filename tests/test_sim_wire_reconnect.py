@@ -46,6 +46,9 @@ def scope():
     )
     try:
         session.scope.motion.home()
+        # Z's own home leaves it where it ends, with no arrival behind it, so
+        # a Z move whose backlash leg can fire reads the board before it drives.
+        session.scope.motion.home('Z')
         assert session.scope.motion.axes_without_position == {}
         yield session.scope
     finally:
@@ -202,6 +205,7 @@ def test_over_the_wire_a_lost_board_is_a_restart_refusal():
     )
     try:
         session.scope.motion.home()
+        session.scope.motion.home('Z')  # no arrival behind Z, so its move reads first
         session.scope.simulation.unplug('motor')
         with pytest.raises(HardwareCommandRefusedError):
             session.scope.motion.move_z(100.0)  # the exchange that finds the board gone

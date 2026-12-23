@@ -269,12 +269,12 @@ def test_a_whole_info_the_driver_cannot_read_is_that_5_0_board_failing_and_its_p
     # shape, so no simulated board can write these (a simulator gap: the
     # change faults change letters and digits, which breaks the check).
     answers = {
-        'no limits': ['+ HEAP INFO OFF ON', 'OK board=led fw=5.0.0 proto=1'],
+        'no limits': ['+ HEAP INFO OFF ON', 'OK board=led fw=5.0.0 proto=2'],
         'a word that is no key=value': [
             '+ HEAP INFO OFF ON',
-            'OK board=led fw5.0.0 proto=1 channels=8',
+            'OK board=led fw5.0.0 proto=2 channels=8',
         ],
-        'a line of none of the four kinds': ['WHAT board=led', 'OK board=led fw=5.0.0 proto=1'],
+        'a line of none of the four kinds': ['WHAT board=led', 'OK board=led fw=5.0.0 proto=2'],
         'an ERR with no code': ['ERR'],
     }
     told = {}

@@ -1497,7 +1497,7 @@ class FirmwareDiagnostics:
         if caps.has_focus:
             _record('Z', _home('Z'))
 
-        # Home XY (the firmware's full home, as the raw HOME was)
+        # Home XY (the full home, which is what homes X and Y)
         if caps.has_xy_stage:
             _record('XY', _home('ALL'))
 

@@ -12,6 +12,7 @@ import types
 from collections.abc import Mapping
 from typing import ClassVar
 
+from _lumascope.drivers import motion_units
 from _lumascope.drivers.exceptions import ConfigReadError, _PartAbsentError
 from _lumascope.lib.log_helpers import logger
 from _lumascope.lib.real_numbers import is_count, is_finite_number
@@ -425,16 +426,20 @@ class MotorConfig:
         return int(self._figure(ANTIBACKLASH, axis.upper()))
 
     def position_after_home_usteps(self, axis: str) -> int:
-        """Where the firmware's HOME leaves ``axis``, in microsteps.
-
-        The firmware homes, sets the new zero, then sets these targets, so
-        a homed stage stands here, not at zero.
+        """Where a full home leaves ``axis``, in microsteps from its zero.
 
         Raises:
             KeyError: ``axis`` has no position after home (T: the turret
                 stays where its home leaves it).
         """
         return int(self._figure(AFTER_HOME, axis.upper()))
+
+    def position_after_home_um(self, axis: str) -> float | None:
+        """Where a full home leaves ``axis``, in um; None for an axis the
+        config states no position after home for (the turret)."""
+        if axis not in self._config[AFTER_HOME]:
+            return None
+        return motion_units.steps_to_position(self, axis, self.position_after_home_usteps(axis))
 
     # --- Turret ---
 

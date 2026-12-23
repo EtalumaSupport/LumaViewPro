@@ -9205,11 +9205,11 @@ Home the given target, and wait for it.
 
 Returns only when the home established a reference: every homed
 axis has a known position (for `'ALL'`, the axes the board has).
-A home leaves the axes where the firmware's home ends them -- for
-`'ALL'`, each axis at the position after home its board's
+`'ALL'` leaves each axis at the position after home its board's
 configuration sets, which differs by model (on the LS850, Z at
-4000 um and the stage at the middle of its travel), or Z at 0 on a
-scope with no XY stage; for `'Z'`, Z at 0, the bottom; the turret
+4000 um and the stage at the middle of its travel; on the LS720, Z
+at 2000 um), Z never past `max_safe_z_um` for the objective in the
+light path; `'Z'` leaves Z at 0, the bottom; the turret is left
 on slot 1 -- unless it puts back: then the turret returns to the slot
 it was on and Z to its target, each only when its position was
 known before the home. Nothing is put back while any axis of the
@@ -9226,7 +9226,7 @@ runs as that activity's work and takes no claim of its own.
 
 **Args**
 
-- `target`: `'Z'` homes the Z axis only. `'T'` homes the turret (parks Z at 0, homes T, restores Z), and is refused while any axis has no known position, since its park is a move. `'ALL'` (default) homes every axis the board has; the firmware routine homes Z, then T, then X/Y. `'ALL'` and `'Z'` run whatever the axes' state.
+- `target`: `'Z'` homes the Z axis only. `'T'` homes the turret (parks Z at 0, homes T, restores Z), and is refused while any axis has no known position, since its park is a move. `'ALL'` (default) homes every axis the board has, Z, then T, then X and Y. `'ALL'` and `'Z'` run whatever the axes' state.
 - `restore`: Whether the home puts the turret and Z back; None (default) as the stored setting `motion.restore_after_home` says, read when the home is asked.
 
 **Raises**
@@ -9234,8 +9234,8 @@ runs as that activity's work and takes no claim of its own.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; nothing was started (`start_home` is the form for a button). `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread.
 - `ArgumentRefusedError`: `'not_offered'`, `target` is not `'Z'`, `'T'` or `'ALL'`; nothing was asked of the scope.
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller, no axis, or no Z or turret to home; `'scope_held'`, a run, a diagnostic or a recording holds the scope; `'home_in_flight'`, a home asked earlier, by any caller, has not ended; `'lid_open_before_motion'`, the stage's lid is open, or `'stage_unpowered_before_motion'`, the stage has no power, and nothing moves. After a home that succeeded, the restore's move refused before it drove (`'lid_open_before_motion'`, `'monitor_ended'`). For `'T'`, the Z park before the turret's home refused before Z moved (`'monitor_ended'`, or an interlock reason), the turret as it was.
-- `HomingFaultError`: the home was driven and did not establish a reference: `'driver_failed'`, the driver raised; `'board_lost'`, the motor board is no longer connected; `'position_unread_after_move'`, a homed axis's position could not be read; `'lid_open'`, the lid was opened while the home moved. The axes it names are UNKNOWN.
-- `HomingStoppedError`: a Stop ended the home. The axes it names are UNKNOWN; none, when the Stop landed before the home was driven.
+- `HomingFaultError`: the home was driven and did not establish a reference: `'driver_failed'`, the driver raised; `'board_lost'`, the motor board is no longer connected; `'position_unread_after_move'`, a homed axis's position could not be read; `'lid_open'`, the lid was opened while the home moved; and for `'ALL'`, once every axis had homed, `'stalled'`, `'faulted'`, `'status_unread'`, `'monitor_ended_mid_move'` or `'stage_unpowered'`, an axis did not reach its position after home. Its `axes` are UNKNOWN; its `homed` keep the position the home gave them.
+- `HomingStoppedError`: a Stop ended the home. Its `axes` are UNKNOWN and its `homed` known, as above; both are empty when the Stop landed before the home was driven.
 - `AxisStateUnknownError`: for `'T'`, an axis of the scope has no known position; nothing was driven. `'ALL'` recovers it.
 - `MoveFaultError`: for `'T'`, `'driver_failed'`, the board did not take a command; or the Z park before the turret's home or the Z restore after it did not arrive and Z is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`. The turret keeps its state and slot when it was never driven, else it is UNKNOWN. A park refused before Z moved is a `HardwareCommandRefusedError`, above. After a home that succeeded, the restore's turret change or Z move did not arrive; every homed axis keeps the position the home established.
 - `MoveStoppedError`: for `'T'`, `'stopped'`, a Stop ended the Z park or the Z restore, or `'lid_open_mid_move'`, the lid was opened while Z moved, the turret as for `MoveFaultError`; or either ended the restore after a home that succeeded, every homed axis keeping the position the home established. The home holds the scope, so no other move takes Z from it.
@@ -9250,7 +9250,7 @@ runs as that activity's work and takes no claim of its own.
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered)
-- [`HomingFaultError`](#HomingFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`lid_open`](#reason-lid_open)
+- [`HomingFaultError`](#HomingFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`lid_open`](#reason-lid_open), [`stalled`](#reason-stalled), [`faulted`](#reason-faulted), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`stage_unpowered`](#reason-stage_unpowered)
 - [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 - [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
@@ -10722,8 +10722,9 @@ carries that target's microstep rounding. While a move is being
 sent, before the board has taken its target, it is where the move
 it replaces was going, which the board still drives to. Where no
 target was reached it is the polled position: before the axis's
-first move, after a home, and after a STOP ended the move, its leg
-included. A refused move writes nothing, so the previous target
+first move, after a home that leaves the axis where its home ends
+(one that sends it to a position after home is a move there), and
+after a STOP ended the move, its leg included. A refused move writes nothing, so the previous target
 stands, unless the interlock stopped the stage in refusing it: then
 it is the polled position, as after any STOP.
 
@@ -18217,6 +18218,7 @@ when the home failed, `HomingStoppedError` when a Stop ended it.
 - `home`: What was homed, a `HomeTarget`.
 - `reason`: The child's code for how the home ended.
 - `axes`: The axes left without a known position, each an `Axis`.
+- `homed`: The axes this home homed, each with a known position, in the order they homed.
 
 <a id="HomingFaultError"></a>
 ### `lumascope.HomingFaultError`
@@ -18234,9 +18236,9 @@ branching on one reads it the same from a home and from a move.
 
 **Attributes**
 
-- `reason`: `'driver_failed'` -- the home raised; `'board_lost'` -- the home raised and the motor board is no longer connected; `'position_unread_after_move'` -- homed, but `axes` could not be read; `'lid_open'` -- the lid was opened while the home was moving. The stage's power is read before a home, never during one, so a home without it is refused, never failed.
+- `reason`: `'driver_failed'` -- the home raised; `'board_lost'` -- the home raised and the motor board is no longer connected; `'position_unread_after_move'` -- homed, but `axes` could not be read; `'lid_open'` -- the lid was opened while the home was moving; `'stage_unpowered'` -- every axis homed, and the stage had no power for the move to its position after home. `'stalled'`, `'faulted'`, `'monitor_ended_mid_move'`, `'status_unread'` -- every axis homed, and the move of one to its position after home failed, as `MoveFaultError` says.
 
-Reasons `board_lost`, `driver_failed`, `lid_open`, `position_unread_after_move`: no cause, REST 500.
+Reasons `board_lost`, `driver_failed`, `faulted`, `lid_open`, `monitor_ended_mid_move`, `position_unread_after_move`, `stage_unpowered`, `stalled`, `status_unread`: no cause, REST 500.
 
 <a id="HomingStoppedError"></a>
 ### `lumascope.HomingStoppedError`
@@ -18248,12 +18250,13 @@ A home was ended by a Stop: nothing failed.
 A notice: the person whose home someone else stopped is told so, as
 information, and a REST caller is answered 409. A Stop that landed
 before the driver was asked to home names no axis: nothing it homes
-had moved.
+had moved. One that landed between two axes' homes names those already
+homed, the rest as they were.
 
 **Attributes**
 
 - `reason`: `'stopped'` -- a Stop ended the home.
-- `axes`: The axes left without a known position; empty for a home a Stop ended before it was driven.
+- `axes`: The axes left without a known position; empty when no axis was being homed as the Stop landed.
 
 Reason `stopped`: cause state, REST 409.
 
@@ -19489,6 +19492,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-autofocus_failed"></a>`autofocus_failed` | fault | -- | reported, never an answer | Autofocus Failed | -- | -- |
 | <a id="reason-autofocus_not_started"></a>`autofocus_not_started` | fault | -- | reported, never an answer | Autofocus Not Started | -- | -- |
 | <a id="reason-autofocus_running"></a>`autofocus_running` | refusal | state | REST 409 | Autofocus Running | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-axes_not_homed"></a>`axes_not_homed` | fault | -- | reported, never an answer | Homing Did Not Complete | -- | -- |
 | <a id="reason-axis_absent"></a>`axis_absent` | refusal | request | REST 422 | Not on This Microscope | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
 | <a id="reason-axis_moving"></a>`axis_moving` | refusal | state | REST 409 | Axis Moving | -- | [`AxisMovingError`](#AxisMovingError) |
 | <a id="reason-axis_not_plottable"></a>`axis_not_plottable` | refusal | request | REST 422 | Column Not Plottable | -- | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
@@ -19610,7 +19614,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-fans_not_known"></a>`fans_not_known` | refusal | restart | REST 503 | Fans Not Known | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
 | <a id="reason-fault_bound"></a>`fault_bound` | refusal | request | REST 422 | Not a Simulated Fault | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-fault_unknown"></a>`fault_unknown` | refusal | request | REST 422 | Not a Simulated Fault | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) |
-| <a id="reason-faulted"></a>`faulted` | fault | -- | REST 500 | Move Did Not Complete | -- | [`MoveFaultError`](#MoveFaultError) |
+| <a id="reason-faulted"></a>`faulted` | fault | -- | REST 500 | Move Did Not Complete | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
 | <a id="reason-file_dialog_may_be_open"></a>`file_dialog_may_be_open` | notice | -- | reported, never an answer | A File Dialog May Already Be Open | caution | -- |
 | <a id="reason-file_exists"></a>`file_exists` | refusal | request | REST 422 | Path Not Available | -- | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-file_writer_not_stuck"></a>`file_writer_not_stuck` | refusal | state | REST 409 | File Writer Not Stuck | -- | [`FileWriterNotStuckError`](#FileWriterNotStuckError) |
@@ -19694,7 +19698,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-model_named_by_board"></a>`model_named_by_board` | refusal | request | REST 422 | Setting Not Changed | -- | [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-model_unknown"></a>`model_unknown` | refusal | request | REST 422 | Scope Model Not Known | -- | [`CatalogNameRefusedError`](#CatalogNameRefusedError) |
 | <a id="reason-monitor_ended"></a>`monitor_ended` | refusal | restart | REST 503 | Motion Monitor Stopped | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
-| <a id="reason-monitor_ended_mid_move"></a>`monitor_ended_mid_move` | fault | -- | REST 500 | Motion Monitor Stopped | -- | [`MoveFaultError`](#MoveFaultError) |
+| <a id="reason-monitor_ended_mid_move"></a>`monitor_ended_mid_move` | fault | -- | REST 500 | Motion Monitor Stopped | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
 | <a id="reason-motion_not_completed"></a>`motion_not_completed` | fault | -- | reported, never an answer | Motion Did Not Complete | -- | -- |
 | <a id="reason-motor_stop_failed"></a>`motor_stop_failed` | fault | -- | REST 500 | Motor Stop Failed | -- | [`MotorStopFailedError`](#MotorStopFailedError) |
 | <a id="reason-name_taken"></a>`name_taken` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
@@ -19855,11 +19859,11 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-slot_unknown"></a>`slot_unknown` | refusal | state | REST 409 | Objective Unknown | -- | [`ObjectiveUnknownError`](#ObjectiveUnknownError) |
 | <a id="reason-slow_file_writes"></a>`slow_file_writes` | notice | -- | reported, never an answer | Very Slow File Writes | caution | -- |
 | <a id="reason-stage_stopped"></a>`stage_stopped` | notice | -- | reported, never an answer | Stopped | none | -- |
-| <a id="reason-stage_unpowered"></a>`stage_unpowered` | fault | -- | reported, never an answer | No Stage Power | -- | -- |
+| <a id="reason-stage_unpowered"></a>`stage_unpowered` | fault | -- | REST 500 | No Stage Power | -- | [`HomingFaultError`](#HomingFaultError) |
 | <a id="reason-stage_unpowered_before_motion"></a>`stage_unpowered_before_motion` | refusal | state | REST 409 | No Stage Power | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
-| <a id="reason-stalled"></a>`stalled` | fault | -- | REST 500 | Motor Axis Stalled | -- | [`MoveFaultError`](#MoveFaultError) |
+| <a id="reason-stalled"></a>`stalled` | fault | -- | REST 500 | Motor Axis Stalled | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
 | <a id="reason-start_failed"></a>`start_failed` | fault | -- | reported, never an answer | Run Failed to Start | -- | -- |
-| <a id="reason-status_unread"></a>`status_unread` | fault | -- | REST 500 | Motor Position Unknown | -- | [`MoveFaultError`](#MoveFaultError) |
+| <a id="reason-status_unread"></a>`status_unread` | fault | -- | REST 500 | Motor Position Unknown | -- | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
 | <a id="reason-step_list_changed"></a>`step_list_changed` | quiet outcome | state | REST 409 | Step List Changed | -- | [`StepListChangedError`](#StepListChangedError) |
 | <a id="reason-step_position_missing"></a>`step_position_missing` | refusal | request | REST 422 | Step Has No Position | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-step_value_refused"></a>`step_value_refused` | refusal | request | REST 422 | Step Not Changed | -- | [`StepEditRefusedError`](#StepEditRefusedError) |

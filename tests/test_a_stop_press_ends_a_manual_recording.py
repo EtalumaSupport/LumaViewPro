@@ -45,9 +45,10 @@ def test_a_press_ends_a_manual_recording_as_the_persons_stop(session):
 def test_a_press_with_the_motor_board_lost_still_ends_the_recording(session):
     recording = session.manual_recording.start()
     session.scope.simulation.unplug('motor')
-    # The loss is found by the next exchange, as on a real board.
+    # The loss is found by the next exchange, as on a real board: a move by
+    # a distance reads where Z is first.
     with pytest.raises(HardwareCommandRefusedError):
-        session.scope.motion.move_z(100.0)
+        session.scope.motion.move_z_by(10.0)
     assert not session.scope.motor_connected
 
     with pytest.raises(HardwareCommandRefusedError) as refused:

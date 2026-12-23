@@ -31,7 +31,7 @@ from tests.language_lines import checked
 
 # The field LED firmware's answer to INFO, and a 5.0 board's.
 FIELD_INFO = ['Etaluma LED Controller', 'Firmware: 2024-02-01', 'EL-0940-01']
-FIVE_INFO = [checked('OK fw=5.0.1 board=led proto=1')]
+FIVE_INFO = [checked('OK fw=5.0.1 board=led proto=2')]
 
 # Every byte value, the control bytes the raw REPL acts on among them.
 EVERY_BYTE = bytes(range(256)) * 12
@@ -236,7 +236,7 @@ def test_the_opening_keeps_what_the_running_firmware_answered_and_nothing_from_a
     """A 5.0 board's answer states its board, build and chip; a field
     board's states none of them; a board at its prompt or silent answered
     nothing."""
-    five = [checked('OK board=led fw=5.0.0 build=cd061785 proto=1 mp=1.19.1 uid=e661410353494d01')]
+    five = [checked('OK board=led fw=5.0.0 build=cd061785 proto=2 mp=1.19.1 uid=e661410353494d01')]
     cases = {
         'a 5.0 board': (
             {'answers': {'INFO': five}},
@@ -258,7 +258,7 @@ def test_the_opening_keeps_what_the_running_firmware_answered_and_nothing_from_a
         'board': 'led',
         'fw': '5.0.0',
         'build': 'cd061785',
-        'proto': '1',
+        'proto': '2',
         'mp': '1.19.1',
         'uid': 'e661410353494d01',
     }

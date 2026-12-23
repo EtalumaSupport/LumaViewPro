@@ -60,6 +60,9 @@
         "Z Focus on Stage Floor": {
             "Z": 2.0
         },
+        "Position after Home": {
+            "Z": 2.0
+        },
         "Index Position": {
             "X": 117.69,
             "Y": 0.95,

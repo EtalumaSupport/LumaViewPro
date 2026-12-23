@@ -1,7 +1,7 @@
 """Motion P17: where a home leaves Z, put back off.
 
 ``MotionAPI.home``'s docstring: a home that does not put back leaves Z where
-the firmware's home ends it -- for ``'ALL'``, at the position after home its
+the home sends it -- for ``'ALL'``, at the position after home its
 board's configuration sets, which differs by model, and for ``'Z'``, at 0,
 the bottom. Z is first moved off both
 (``--z``), then each home runs with ``restore=False`` and
@@ -18,7 +18,7 @@ the bottom. Z is first moved off both
     python tests/capability/motion_p17_where_a_home_leaves_z.py --hardware  # the connected scope
 
 Nothing is lit and nothing is saved. Z moves only to ``--z`` (default
-2000 um, below 4 mm) and wherever a home takes it.
+1000 um, off every model's position after home) and wherever a home takes it.
 """
 
 import argparse
@@ -35,7 +35,7 @@ def _arguments():
     parser = argparse.ArgumentParser()
     parser.add_argument('--hardware', action='store_true')
     parser.add_argument('--trials', type=int, default=2)
-    parser.add_argument('--z', type=float, default=2000.0, help='um; Z before each home')
+    parser.add_argument('--z', type=float, default=1000.0, help='um; Z before each home')
     return parser.parse_args()
 
 

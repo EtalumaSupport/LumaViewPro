@@ -119,7 +119,7 @@ def test_a_reply_is_read_to_its_status_line(wired):
     reply = link.ask('INFO', timeout_s=_PATIENCE_S)
     assert reply.data == (_LED_VERBS,)
     assert re.fullmatch(
-        r'board=led fw=5\.0\.0 build=[0-9a-f]{8} proto=1 '
+        r'board=led fw=5\.0\.0 build=[0-9a-f]{8} proto=2 '
         rf'mp={re.escape(micropython)} uid=e661410353494d01 reset=power '
         r'channels=8 max=1000 total=3000 cal=0 adc=ok',
         reply.values,
@@ -270,7 +270,7 @@ def test_the_link_writes_no_timeout_to_its_port_after_the_open():
     led.led_on(0, 100)
     led.led_off(0)
     motor, motor_backend = motor_5_0_on_the_wire()
-    motor.home()
+    motor.home_axes(('X', 'Y', 'Z', 'T'))
     motor.move_abs_pos('X', 1000.0)
 
     opened = (*led_backend.opened, *motor_backend.opened)
@@ -290,14 +290,14 @@ def test_only_a_line_a_5_0_board_writes_reads_as_this_languages():
     whose check can be all digits."""
     whole = checked('OK free=182304 alloc=9120')
     expected = {
-        checked('OK board=motor fw=5.0.0 build=b7c223bb proto=1 mp=1.29.0'): True,
-        checked('OK board=led fw=5.0.0 proto=1 #k3') + '\r': True,
+        checked('OK board=motor fw=5.0.0 build=b7c223bb proto=2 mp=1.29.0'): True,
+        checked('OK board=led fw=5.0.0 proto=2 #k3') + '\r': True,
         checked('ERR UNKNOWN_CMD'): True,
         checked('+ CONFIG DRV HEAP HOME INFO MOVE PARAM POS STOP'): True,
         checked('! BOOT'): True,
         checked('OK'): True,
         whole.replace('182304', '182305'): True,
-        'OK board=motor fw=5.0.0 proto=1': False,
+        'OK board=motor fw=5.0.0 proto=2': False,
         whole[:-8] + whole[-8:].upper(): False,
         '>INFO#0A*12345678': False,
         'INFO#0A*12345678': False,

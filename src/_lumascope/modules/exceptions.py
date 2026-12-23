@@ -6600,6 +6600,8 @@ class HomingFailedError(_Umbrella, Exception):
         home: What was homed, a ``HomeTarget``.
         reason: The child's code for how the home ended.
         axes: The axes left without a known position, each an ``Axis``.
+        homed: The axes this home homed, each with a known position, in the
+            order they homed.
     """
 
     _SUBJECTS: ClassVar[dict[HomeTarget, str]] = {
@@ -6608,12 +6610,29 @@ class HomingFailedError(_Umbrella, Exception):
         HomeTarget.T: 'Turret homing',
     }
 
-    def __init__(self, home: HomeTarget, reason: str, axes: Iterable[Axis]):
+    def __init__(
+        self,
+        home: HomeTarget,
+        reason: str,
+        axes: Iterable[Axis],
+        homed: Iterable[Axis] = (),
+    ):
         self._refuse_if_bare()
         self.home = HomeTarget(home)
         self.reason = reason
         self.axes = tuple(Axis(axis) for axis in axes)
+        self.homed = tuple(Axis(axis) for axis in homed)
         super().__init__(self._sentence(self._SUBJECTS[self.home]))
+
+    def _positions(self) -> str:
+        """Which axes have no known position and which homed, as the end of a sentence."""
+        said = []
+        if self.axes:
+            have = 'has' if len(self.axes) == 1 else 'have'
+            said.append(f'{", ".join(self.axes)} {have} no known position')
+        if self.homed:
+            said.append(f'{", ".join(self.homed)} homed')
+        return '; '.join(said) or 'the position is as it was'
 
     def _sentence(self, subject: str) -> str:
         raise NotImplementedError
@@ -6634,8 +6653,11 @@ class HomingFaultError(Fault, HomingFailedError):
             the home raised and the motor board is no longer connected;
             ``'position_unread_after_move'`` -- homed, but ``axes`` could
             not be read; ``'lid_open'`` -- the lid was opened while the home
-            was moving. The stage's power is read before a home, never during
-            one, so a home without it is refused, never failed.
+            was moving; ``'stage_unpowered'`` -- every axis homed, and the
+            stage had no power for the move to its position after home.
+            ``'stalled'``, ``'faulted'``, ``'monitor_ended_mid_move'``,
+            ``'status_unread'`` -- every axis homed, and the move of one to
+            its position after home failed, as ``MoveFaultError`` says.
     """
 
     words_for_person = True
@@ -6643,25 +6665,47 @@ class HomingFaultError(Fault, HomingFailedError):
         'driver_failed': MoveFaultError.titles['driver_failed'],
         'board_lost': MoveFaultError.titles['board_lost'],
         'position_unread_after_move': MoveFaultError.titles['position_unread_after_move'],
-        'lid_open': INTERLOCK_TITLES['lid_open'],
+        'stalled': MoveFaultError.titles['stalled'],
+        'faulted': MoveFaultError.titles['faulted'],
+        'monitor_ended_mid_move': MoveFaultError.titles['monitor_ended_mid_move'],
+        'status_unread': MoveFaultError.titles['status_unread'],
+        **INTERLOCK_TITLES,
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles)
     same_fact_as = (MotionInterlockError, MoveFaultError)
 
+    # How each reason's sentence opens; which axes are known ends it.
+    _OPENINGS: ClassVar[dict[str, str]] = {
+        'driver_failed': '{subject} encountered an error:',
+        'board_lost': (
+            '{subject} stopped: the motor board is not connected. '
+            'Check the USB cable, then restart LumaViewPro.'
+        ),
+        'lid_open': "{subject} stopped: the microscope's lid was opened.",
+        'stage_unpowered': '{subject} stopped: the stage has no power.',
+        'stalled': (
+            '{subject} stopped: an axis stopped moving on the way to its position after the '
+            'home. Check for an obstruction, then home again.'
+        ),
+        'faulted': '{subject} stopped: an axis did not reach its position after the home.',
+        'monitor_ended_mid_move': (
+            '{subject} stopped: the software that watches moves has stopped. '
+            'Restart LumaViewPro, then home again.'
+        ),
+        'status_unread': (
+            '{subject} stopped: the motor board did not report whether an axis reached its '
+            'position after the home.'
+        ),
+    }
+
     def _sentence(self, subject: str) -> str:
         if self.reason == 'position_unread_after_move':
-            return (
-                f'Homing finished but the position of {", ".join(self.axes)} '
-                'could not be read. Position is unknown.'
+            opening = (
+                f'{subject} finished but the position of {", ".join(self.axes)} could not be read.'
             )
-        if self.reason == 'lid_open':
-            return f"{subject} stopped: the microscope's lid was opened. Position is unknown."
-        if self.reason == 'board_lost':
-            return (
-                f'{subject} stopped: the motor board is not connected. '
-                'Check the USB cable, then restart LumaViewPro. Position is unknown.'
-            )
-        return f'{subject} encountered an error. Position is unknown.'
+        else:
+            opening = self._OPENINGS[self.reason].format(subject=subject)
+        return f'{opening} {self._positions()}.'
 
 
 class HomingStoppedError(Notice, HomingFailedError):
@@ -6670,12 +6714,13 @@ class HomingStoppedError(Notice, HomingFailedError):
     A notice: the person whose home someone else stopped is told so, as
     information, and a REST caller is answered 409. A Stop that landed
     before the driver was asked to home names no axis: nothing it homes
-    had moved.
+    had moved. One that landed between two axes' homes names those already
+    homed, the rest as they were.
 
     Attributes:
         reason: ``'stopped'`` -- a Stop ended the home.
-        axes: The axes left without a known position; empty for a home a
-            Stop ended before it was driven.
+        axes: The axes left without a known position; empty when no axis
+            was being homed as the Stop landed.
     """
 
     title = ENDING_TITLES['stopped']
@@ -6684,9 +6729,9 @@ class HomingStoppedError(Notice, HomingFailedError):
     same_fact_as = (MoveStoppedError,)
 
     def _sentence(self, subject: str) -> str:
-        if not self.axes:
-            return f'{subject} was stopped before it began. The position is as it was.'
-        return f'{subject} was stopped. Position is unknown.'
+        if not self.axes and not self.homed:
+            return f'{subject} was stopped before it began: {self._positions()}.'
+        return f'{subject} was stopped: {self._positions()}.'
 
 
 # Below MoveStoppedError: a class names in same_fact_as only a carrier already defined.

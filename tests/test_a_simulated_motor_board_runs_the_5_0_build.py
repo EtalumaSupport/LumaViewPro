@@ -93,14 +93,13 @@ def test_a_unit_with_z_alone_boots_with_z_alone(booted):
 
 
 @pytest.mark.firmware_tier
-def test_a_full_home_ends_with_every_axis_homed_at_its_position_after_home(booted):
+def test_every_axis_homes_on_its_flag_and_is_left_at_its_zero(booted):
     """The stage the drivers' model moves is the one the board's parts are
     for: a home of all four axes finds each flag and ends, in the simulator's
-    instant timing, with X, Y and Z where the unit rests after a home."""
-    link, spec = booted('XYZT')
-    after_home = spec.motorconfig()['Initial Position after home']
+    instant timing, with each at the zero its home set."""
+    link, _spec = booted('XYZT')
 
-    link.ask('HOME', timeout_s=_PATIENCE_S)
+    link.ask('HOME', 'X', 'Y', 'Z', 'T', timeout_s=_PATIENCE_S)
     ends = time.monotonic() + _HOME_PATIENCE_S
     while True:
         axes = {
@@ -118,6 +117,4 @@ def test_a_full_home_ends_with_every_axis_homed_at_its_position_after_home(boote
     assert {axis: (len(values), int(values[2], 16) & _HOMED) for axis, values in axes.items()} == (
         dict.fromkeys('XYZT', (3, _HOMED))
     )
-    assert {axis: int(axes[axis][0]) for axis in 'XYZ'} == {
-        axis: after_home[axis] for axis in 'XYZ'
-    }
+    assert {axis: int(axes[axis][0]) for axis in 'XYZT'} == dict.fromkeys('XYZT', 0)

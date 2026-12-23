@@ -7,7 +7,8 @@ a motor driver, whichever board it drives: every member is one a caller
 uses, and a member that goes with a capability is on that capability's own
 protocol (``TakesTextCommands``, ``ReportsDriverStatus``,
 ``ReadsMotorRegisters``, ``ReportsPositionsNow``, ``StatesBoardFacts``,
-``DrivesFans``).
+``DrivesFans``). A board homes in one of two shapes, and its driver meets
+exactly one of their protocols: ``HomesWhole`` or ``HomesAxes``.
 ``tests/guards/test_every_motor_driver_meets_the_protocol.py`` holds every
 motor driver to it and every read above the drivers to its members, so a
 member the API calls and some driver lacks fails the suite.
@@ -60,6 +61,9 @@ class MotorBoardProtocol(Protocol):
     def axis_limits(self, axis: str) -> Mapping[str, float] | None: ...
     def floor_focus_z_um(self) -> float: ...
     def backlash_um(self) -> float: ...
+    # Where a full home leaves the axis, in um; None for an axis left where
+    # its own home ends.
+    def position_after_home_um(self, axis: str) -> float | None: ...
 
     # --- Movement ---
     def move_abs_pos(self, axis: str, pos: float) -> None: ...
@@ -84,8 +88,8 @@ class MotorBoardProtocol(Protocol):
     # --- Homing ---
     # A home returns once homed and raises when it cannot: there is no
     # answer to read, so none can be mistaken for success.
+    # A full home is ``HomesWhole``'s or ``HomesAxes``'s.
     def zhome(self) -> None: ...
-    def home(self) -> None: ...
     def thome(self) -> None: ...
     # Whether a STOP sent while the board homes ends the home. A board
     # that cannot take one mid-home has its Stop refused for the home.
@@ -109,6 +113,28 @@ class MotorBoardProtocol(Protocol):
     # Whether the board takes text commands; one that does is a
     # ``TakesTextCommands``.
     takes_text_commands: bool
+
+
+@runtime_checkable
+class HomesWhole(Protocol):
+    """A motor driver whose board homes every axis it has as one command, in an order of its own."""
+
+    # Returns once every axis is homed; raises HardwareError when any is not,
+    # with nothing said of which.
+    def home(self) -> None: ...
+
+
+@runtime_checkable
+class HomesAxes(Protocol):
+    """A motor driver whose board homes the axes it is given and decides nothing else.
+
+    Which axes home first, and where each goes afterwards, are the API's.
+    """
+
+    # Home these axes together, each left at its zero. Raises
+    # AxesNotHomedError naming those the board says did not home; any other
+    # HardwareError says nothing of which did.
+    def home_axes(self, axes: tuple[str, ...]) -> None: ...
 
 
 @runtime_checkable

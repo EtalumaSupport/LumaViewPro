@@ -142,6 +142,7 @@ def test_a_hardware_fault_answers_500_naming_which_fault_it_was(client, session,
     """Each fault a driver raises answers its own reason and title, never one shared by all."""
     import _lumascope.drivers.exceptions as driver_exceptions
     from _lumascope.drivers.exceptions import (
+        AxesNotHomedError,
         BoardFirmwareStoppedError,
         CameraUsbDriverUnusableError,
         HardwareError,
@@ -159,6 +160,7 @@ def test_a_hardware_fault_answers_500_naming_which_fault_it_was(client, session,
     assert len(faults) >= 10, 'the discovery drifted'
     # A fault that carries more than its message is built with what it carries.
     carries = {
+        AxesNotHomedError: {'not_homed': {'X': 'stopped'}},
         CameraUsbDriverUnusableError: {'refused_words': 'Windows has it on no driver'},
         BoardFirmwareStoppedError: {'written': ('>>>',)},
     }

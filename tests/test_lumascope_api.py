@@ -300,24 +300,10 @@ class TestFrameValidityDuringHoming:
     def test_home_marks_frame_invalid_z_only_board(self):
         """LS820: only Z present. home() must invalidate z_move only,
         not xy_move or turret (those sources aren't in motion)."""
-        from _lumascope.modules.scope_capabilities import ScopeCapabilities
-
-        scope = build_scope(simulate=True)
+        scope = build_scope(simulate=True, sim_model='LS820')
         bind_settings_like_a_session(scope)
+        assert scope.capabilities.axes == ('Z',)
         validity = scope.imaging._frame_validity
-        scope._motion_driver.detect_present_axes = lambda: ['Z']
-        # Rebuild the capability snapshot after patching the driver --
-        # post-B7, `axes_present()` reads from `capabilities.axes` (a
-        # frozen snapshot built at init), so the test needs to
-        # re-snapshot to reflect the patched motion.
-        scope.capabilities = ScopeCapabilities.from_drivers(
-            motion=scope._motion_driver,
-            led=scope._led_driver,
-            camera=scope._camera_driver,
-            channel_identity=scope.channel_identity,
-            scope_models=scope.scope_models,
-            timing_record=None,
-        )
         captured = {}
 
         def fake_home(*args, **kwargs):
