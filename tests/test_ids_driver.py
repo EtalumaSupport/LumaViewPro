@@ -389,12 +389,16 @@ class TestGainDbConversion:
 class _FakeBuffer:
     """A finished/incomplete GenTL buffer stand-in (identity == the buffer)."""
 
-    def __init__(self, tag, complete=True):
+    def __init__(self, tag, complete=True, frame_id=0):
         self.tag = tag
+        self._frame_id = frame_id
         self._complete = complete
 
     def IsIncomplete(self):
         return not self._complete
+
+    def FrameID(self):
+        return self._frame_id
 
     # The ids_peak Buffer's own members, and no others: a fake that answered a
     # name the SDK lacks (SizeFilled) hid that the incomplete-buffer warning
@@ -484,8 +488,9 @@ class _FakeDataStream:
 
     WaitForFinishedBuffer yields each scripted buffer in turn, then blocks until
     KillWait/stop releases it (mirroring the real blocking poll). Records
-    QueueBuffer / KillWait so teardown + re-queue counts are assertable; QueueBuffer is called from both the poll and worker threads,
-    so its record is lock-guarded.
+    QueueBuffer / KillWait so teardown + re-queue counts are assertable;
+    QueueBuffer is called from both the poll and worker threads, so its record
+    is lock-guarded.
     """
 
     def __init__(self, buffers):
@@ -2124,8 +2129,8 @@ class TestPipelineLifecycle:
         h = _ids_handler(ds)
         stored = []
         h._unpack = lambda buf: (buf.tag, 12)
-        h._store_frame = lambda img, *, handed_over, significant_bits, wire_bytes: stored.append(
-            (img, significant_bits, wire_bytes)
+        h._store_frame = lambda img, *, chunks, handed_over, significant_bits, wire_bytes: (
+            stored.append((img, significant_bits, wire_bytes))
         )
         h.start()
         self._wait_until(lambda: stored)
@@ -2189,8 +2194,8 @@ class TestPipelineLifecycle:
             return buf.tag, 12
 
         h._unpack = slow_unpack
-        h._store_frame = lambda img, *, handed_over, significant_bits, wire_bytes: stored.append(
-            img
+        h._store_frame = lambda img, *, chunks, handed_over, significant_bits, wire_bytes: (
+            stored.append(img)
         )
         h.start()
         time.sleep(0.3)  # all three drain while the worker is held on b0
@@ -2207,6 +2212,46 @@ class TestPipelineLifecycle:
         for b in bufs:
             assert ds.requeued.count(b) == 1
 
+    def test_a_frame_replaced_before_the_worker_is_a_gap_in_the_stored_frames_ids(self):
+        # The recorder counts a camera's lost frames by the gaps in its frames'
+        # FrameID, so each stored frame carries its own buffer's.
+        ds = _FakeDataStream([_FakeBuffer(f'b{i}', frame_id=i) for i in (30, 31, 32)])
+        h = _ids_handler(ds)
+        first_held, last_in_slot, last_stored = (threading.Event() for _ in range(3))
+        wait_for_buffer = ds.WaitForFinishedBuffer
+
+        def wait(timeout):
+            # 31 and 32 finish while the worker holds 30, so 32 replaces 31.
+            if len(ds._pending) == 2:
+                assert first_held.wait(timeout=5)
+            elif not ds._pending:
+                last_in_slot.set()
+            return wait_for_buffer(timeout)
+
+        ds.WaitForFinishedBuffer = wait
+
+        def slow_unpack(buf):
+            first_held.set()
+            assert last_in_slot.wait(timeout=5)
+            return np.zeros((2, 2), dtype=np.uint8), 8
+
+        h._unpack = slow_unpack
+        h.frame_window = None
+        stored = []
+
+        def keep(frame):
+            stored.append(frame)
+            if len(stored) == 2:
+                last_stored.set()
+
+        h.register_frame_callback(keep)
+        h.start()
+        try:
+            assert last_stored.wait(timeout=5)
+        finally:
+            h.stop()
+        assert [(frame.chunks or {}).get('FrameID') for frame in stored] == [30, 32]
+
     def test_worker_survives_unpack_exception_and_still_requeues(self):
         boom = _FakeBuffer('boom')
         good = _FakeBuffer('good')
@@ -2220,8 +2265,8 @@ class TestPipelineLifecycle:
             return buf.tag, 12
 
         h._unpack = flaky_unpack
-        h._store_frame = lambda img, *, handed_over, significant_bits, wire_bytes: stored.append(
-            img
+        h._store_frame = lambda img, *, chunks, handed_over, significant_bits, wire_bytes: (
+            stored.append(img)
         )
         h.start()
         self._wait_until(lambda: 'good' in stored)

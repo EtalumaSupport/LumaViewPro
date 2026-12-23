@@ -12546,7 +12546,7 @@ records are equal only when they are the same delivery (identity).
 **Fields**
 
 - <a id="Frame.arrived_ns"></a>`arrived_ns`: `int` -- The scope's steady clock (`ScopeSession.host_steady_ns`) at the hand-over, where the driver first had the frame: a steady time to set against when a change was made.
-- <a id="Frame.chunks"></a>`chunks`: `Mapping[str, int | float] | None` -- The camera's per-frame metadata (`ExposureTime`, `Gain`, `FrameID`, `Timestamp` on a Basler), or None for a camera that stamps none (IDS, FX2).
+- <a id="Frame.chunks"></a>`chunks`: `Mapping[str, int | float] | None` -- The camera's per-frame metadata (`ExposureTime`, `Gain`, `FrameID`, `Timestamp` on a Basler; `FrameID` alone on an IDS), or None for a camera that stamps none (FX2).
 - <a id="Frame.image"></a>`image`: `ndarray` -- The pixels, cropped to the camera's window, read-only.
 - <a id="Frame.seq"></a>`seq`: `int` -- Hand-over ordinal: how many frames this camera's handler had been handed when the driver first had this one. Only goes up, whatever the clocks do, and may skip a number for a frame handed over and never stored.
 - <a id="Frame.significant_bits"></a>`significant_bits`: `int` -- Payload depth of these pixels (12 for Mono12 in a uint16 container), from the frame's own format.

@@ -138,8 +138,8 @@ class Frame:
         significant_bits: Payload depth of these pixels (12 for Mono12 in a
             uint16 container), from the frame's own format.
         chunks: The camera's per-frame metadata (``ExposureTime``, ``Gain``,
-            ``FrameID``, ``Timestamp`` on a Basler), or None for a camera
-            that stamps none (IDS, FX2).
+            ``FrameID``, ``Timestamp`` on a Basler; ``FrameID`` alone on an
+            IDS), or None for a camera that stamps none (FX2).
     """
 
     image: np.ndarray
@@ -535,8 +535,9 @@ class ImageHandlerBase:
 
         Args:
             image: numpy array (already copied from SDK buffer).
-            chunks: optional per-frame chunk metadata dict. None for cameras
-                without chunk support.
+            chunks: optional per-frame metadata dict, what the camera says
+                of this frame (``Frame.chunks``). None for a camera that says
+                nothing.
             handed_over: The frame's ``hand_over()``, taken where the driver
                 first had it -- REQUIRED, so no frame is stored without the
                 ordinal and steady time a change is set against, and none is

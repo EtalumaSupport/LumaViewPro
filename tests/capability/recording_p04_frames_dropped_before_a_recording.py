@@ -3,9 +3,11 @@
 An IDS camera's driver hands each finished buffer to a one-frame slot; an
 unpack worker takes the newest and a buffer it did not reach in time is
 replaced. The frame is numbered at that hand-over (``Frame.seq``), so a
-replaced one is a gap in the numbers of the frames that arrive. IDS frames
-carry no ``FrameID``, so a recording's own ``frames_lost_at_camera`` is not
-known there and nothing else counts the gap. This probe counts it.
+replaced one is a gap in the numbers of the frames that arrive. This probe
+counts those gaps, to set beside the recording's own ``frames_lost_at_camera``,
+which counts the gaps in the camera's ``FrameID``: a frame lost on the link or
+delivered incomplete is in that count and not in this one, and the listener
+here runs a little longer than the recording.
 
 One manual recording with no rate limit (``video.max_fps`` 0, every frame),
 as long as DURATION_S, at a 1900 x 1900 8-bit frame and a 5 ms exposure, so
@@ -106,6 +108,10 @@ def _measure(session):
             'timestamp_source',
         ):
             figure(f'manifest.{key}', manifest.get(key))
+        check(
+            'the recording knows how many frames it lost',
+            manifest['frames_lost_at_camera'] is not None,
+        )
         check(
             'every selected frame was written',
             manifest['frames_selected'] == manifest['frames_written'],

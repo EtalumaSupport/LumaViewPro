@@ -3813,8 +3813,12 @@ class ImageHandler(ImageHandlerBase):
                 array, significant_bits = self._unpack(buffer)
                 # Stamp the frame with the depth it was captured under so depth
                 # and pixels stay paired across a later format switch.
+                # The camera's own frame number goes with it: a buffer replaced
+                # before this worker reached it, or lost on the link, is a gap
+                # in the numbers, which a recording counts.
                 self._store_frame(
                     array,
+                    chunks={'FrameID': buffer.FrameID()},
                     handed_over=handed_over,
                     significant_bits=significant_bits,
                     wire_bytes=buffer.DeliveredDataSize(),
