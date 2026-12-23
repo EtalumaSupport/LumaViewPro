@@ -64,7 +64,7 @@ class Choice:
         key: The value's name in a run's ``PanelRunInputs.values``; unique in the
             panel.
         label: The words beside the control.
-        options: The options, in the order they are shown.
+        options: The options, in the order they are shown; each once.
         default: The option chosen when the panel is drawn; one of
             ``options``.
     """
@@ -201,7 +201,8 @@ class Folded:
 
     Attributes:
         title: The heading's words.
-        controls: The controls under it, in order; no ``Folded`` among them.
+        controls: The controls under it, in order; at least one, and no
+            ``Folded`` among them.
     """
 
     title: str
@@ -243,10 +244,10 @@ class Tab:
 class Panel:
     """A plugin's panel, described as data: whichever window LumaViewPro has draws it.
 
-    Checked when it is registered: a key or run name used twice in the
-    panel, a tab with no controls, a ``Folded`` inside a ``Folded`` and a
-    default its choice does not offer are refused then, never when it is
-    drawn.
+    Checked when it is registered: a key or run name that is empty or used
+    twice in the panel, a tab or a ``Folded`` with no controls, a ``Folded``
+    inside a ``Folded``, and a choice that lists an option twice or does not
+    offer its default are refused then, never when it is drawn.
 
     Attributes:
         title: The panel's title, as the window names it.
@@ -387,7 +388,11 @@ def description_refused(panel: Panel) -> tuple[str, str] | None:
         if not tab.controls:
             return 'tab_empty', f'The tab "{tab.title}" holds no control.'
         for control in tab.controls:
-            if isinstance(control, Folded) and any(isinstance(c, Folded) for c in control.controls):
+            if not isinstance(control, Folded):
+                continue
+            if not control.controls:
+                return 'folded_empty', f'The Folded "{control.title}" holds no control.'
+            if any(isinstance(c, Folded) for c in control.controls):
                 return 'folded_in_folded', f'"{control.title}" holds a Folded; a Folded holds none.'
         for control in controls_in(tab.controls):
             if not isinstance(control, (*_VALUED, Facts, RunButton)):
@@ -395,10 +400,18 @@ def description_refused(panel: Panel) -> tuple[str, str] | None:
             name = control.name if isinstance(control, RunButton) else getattr(control, 'key', None)
             if name is None:
                 continue
+            if not name:
+                return 'key_empty', f'"{control.label}" has an empty key or run name.'
             if name in names:
                 return 'key_taken', f'"{name}" names two of the panel\'s controls.'
             names.add(name)
-            if isinstance(control, Choice) and control.default not in control.options:
+            if not isinstance(control, Choice):
+                continue
+            if len(set(control.options)) != len(control.options):
+                return 'option_repeated', (
+                    f'"{control.label}" lists an option twice: {control.options}.'
+                )
+            if control.default not in control.options:
                 return 'default_not_offered', (
                     f'"{control.label}" offers {control.options}; its default '
                     f'{control.default!r} is not one.'
@@ -498,7 +511,9 @@ class LiveRun:
     own lock guards it, so a stop asked on the window's thread never waits
     on the registry. ``tell`` is the registry's: it tells the run-state
     listeners after each change. ``call`` runs the plugin's own code the
-    host calls, its raise the plugin's failure (``PluginRegistry.call_plugin``).
+    host calls, its raise the plugin's failure (``PluginRegistry.call_plugin``);
+    ``failed`` records and reports a failure that raised nothing
+    (``PluginRegistry.record_runtime_error``).
     """
 
     def __init__(
@@ -508,11 +523,13 @@ class LiveRun:
         *,
         tell: Callable[[str], None],
         call: Callable[[str, str, Callable[[], object]], bool],
+        failed: Callable[..., None],
     ) -> None:
         self.plugin_name = plugin_name
         self.button = button
         self._tell = tell
         self._call = call
+        self._failed = failed
         self._changed = threading.Condition()
         self.stop_asked = False
         self.closing = False
@@ -521,6 +538,7 @@ class LiveRun:
         self._answer: bool | None = None
         self.progress_pct: float | None = None
         self.status = ''
+        self._bad_progress_told = False
         # Set by the run's task as it ends; None when it never ran.
         self.end: PanelRunEnd | None = None
         self.result: PanelRunResult | None = None
@@ -588,11 +606,23 @@ class LiveRun:
         return True
 
     def progress(self, percent: float, status: str | None) -> None:
+        good = is_finite_number(percent) and 0 <= percent <= 100
         with self._changed:
-            self.progress_pct = percent
+            if good:
+                self.progress_pct = percent
             if status is not None:
                 self.status = status
+            # Once a run: the plugin's health is never trimmed, and a run may
+            # report its progress for hours.
+            tell_bad = not good and not self._bad_progress_told
+            self._bad_progress_told = self._bad_progress_told or tell_bad
         self._tell(self.plugin_name)
+        if tell_bad:
+            self._failed(
+                self.plugin_name,
+                'progress',
+                detail=f'its run gave {percent!r} as its progress, not a number from 0 to 100',
+            )
 
 
 @api_fields('values')
@@ -615,6 +645,12 @@ class PanelRunInputs:
     @api(in_process=True)
     def progress(self, progress_pct: float, status: str | None = None) -> None:
         """Say how far the run has got: a ``ProgressCallback``, to hand on as one.
+
+        A figure that is not a finite number from 0 to 100 never ends the
+        run, where other members refuse one: it is dropped, the last good
+        figure stays with the words given, and the first in a run is
+        reported as the plugin's failure (``'progress'``) and kept in its
+        health under ``panels``.
 
         Args:
             progress_pct: How far, 0 to 100.

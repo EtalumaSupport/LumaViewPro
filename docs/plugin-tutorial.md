@@ -345,9 +345,10 @@ panel as data: tabs of controls, from the kinds `lumascope` publishes
 `Folded`). The window draws it as a section of its left panel, after its
 own sections, with the run strip in view under it, so the plugin
 writes no window code and its panel survives a change of window. The
-description is checked whole when it is registered: a key used twice, an
-empty tab, a `Folded` inside a `Folded` or a choice's default it does not
-offer is refused then (`PluginRegistrationError`), never when it is drawn.
+description is checked whole when it is registered: a key that is empty or used
+twice, an empty tab or `Folded`, a `Folded` inside a `Folded`, or a choice that
+lists an option twice or does not offer its default is refused then
+(`PluginRegistrationError`), never when it is drawn.
 
 A `RunButton` names a run: a plain blocking function, `run(inputs)`, that
 LumaViewPro runs on a worker of its own, so the plugin builds no thread. It
@@ -356,7 +357,9 @@ is handed a `PanelRunInputs`:
 - `values`: its own tab's values, already checked. A number box's text is
   read as a number (None for an empty box), and one holding no number is
   refused `not_a_number`, naming the box, before the run is called;
-- `progress(progress_pct, status)`: how far it has got, for the panel's bar;
+- `progress(progress_pct, status)`: how far it has got, 0 to 100, for the
+  panel's status line; a figure that is not a number from 0 to 100 is dropped
+  and reported once, and the run goes on;
 - `ask(message)`: a yes or no question to the person, which waits, without
   a time limit, until it is answered or the run is stopped;
 - `is_stopping`, and `on_stop(callback)` for a run that has a stop of its own:

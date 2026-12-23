@@ -117,6 +117,12 @@ def test_a_malformed_description_is_refused_at_register_saying_why():
         ),
         'key_taken, a run name': Panel('P', (Tab('A', (NumberField('go', 'N'), run)),)),
         'tab_empty': Panel('P', (Tab('A', ()),)),
+        'key_empty': Panel('P', (Tab('A', (NumberField('', 'N'),)),)),
+        'key_empty, a run name': Panel(
+            'P', (Tab('A', (RunButton('', 'Go', lambda inputs: PanelRunResult('x')),)),)
+        ),
+        'folded_empty': Panel('P', (Tab('A', (Folded('F', ()),)),)),
+        'option_repeated': Panel('P', (Tab('A', (Choice('c', 'C', ('a', 'b', 'a'), 'a'),)),)),
         'default_not_offered': Panel('P', (Tab('A', (Choice('c', 'C', ('a', 'b'), 'z'),)),)),
         'folded_in_folded': Panel('P', (Tab('A', (Folded('F', (Folded('G', (run,)),)),)),)),
     }
@@ -271,6 +277,30 @@ def test_a_second_start_while_a_run_is_live_is_refused_in_its_own_panel_and_in_a
     panels.stop_run('first')
     with pytest.raises(PanelRunStoppedError):
         live.result(timeout=_WAIT_S)
+
+
+def test_a_refused_start_names_the_run_asked_for_and_the_one_that_is_live(sim_session):
+    run = _Held()
+    panels = _load(
+        sim_session,
+        (
+            'two',
+            Panel(
+                'Two',
+                (Tab('Main', (RunButton('go', 'Go', run), RunButton('other', 'Measure', run))),),
+            ),
+        ),
+    )
+    live = panels.start_run('two', 'go', {})
+    assert run.started.wait(_WAIT_S)
+
+    with pytest.raises(PluginRunRefusedError) as refused:
+        panels.start_run('two', 'other', {})
+    run.release.set()
+    live.result(timeout=_WAIT_S)
+
+    assert (refused.value.run_label, refused.value.live_run_label) == ('Measure', 'Go')
+    assert str(refused.value).startswith('"Measure" of the "two" plugin was not started: "Go"')
 
 
 def test_a_run_is_live_work_from_its_start_and_gone_once_its_result_returns(sim_session):
@@ -626,6 +656,53 @@ def test_a_run_reads_stopping_from_its_stop_before_its_callbacks_run_to_its_end(
     assert isinstance(started.exception(timeout=_WAIT_S), PanelRunStoppedError)
     panels.remove_panel_state_listener(heard)
     assert panels.panel_state('stopping').is_stopping is False
+
+
+def test_a_bad_progress_figure_is_dropped_told_once_and_never_ends_the_run(
+    sim_session, centre_posts
+):
+    seen = []
+
+    def run(inputs):
+        for figure in (40, float('nan'), 150, -5):
+            inputs.progress(figure, f'at {figure}')
+            state = sim_session.plugins.panels.panel_state('badfigure')
+            seen.append((state.progress_pct, state.status))
+        return PanelRunResult('ended')
+
+    panels = _load(sim_session, ('badfigure', _one_run_panel(run)))
+
+    answered = panels.start_run('badfigure', 'go', {}).result(timeout=_WAIT_S)
+
+    assert answered.message == 'ended'
+    assert seen == [(40, 'at 40'), (40, 'at nan'), (40, 'at 150'), (40, 'at -5')]
+    health = {ns.namespace: ns for ns in sim_session.plugins.health().namespaces}
+    assert [f.hook for f in health['panels'].runtime_failures] == ['progress']
+    (told,) = [p.detail for p in centre_posts if '"badfigure"' in p.detail]
+    assert 'the run went on' in told
+    assert 'did not complete' not in told
+
+
+def test_a_raising_on_stop_is_told_as_a_stop_that_went_on(sim_session, centre_posts):
+    def raises(closing):
+        raise RuntimeError('stop broke')
+
+    run = _Held()
+
+    def first(inputs):
+        inputs.on_stop(raises)
+        return run(inputs)
+
+    panels = _load(sim_session, ('stopwords', _one_run_panel(first)))
+    started = panels.start_run('stopwords', 'go', {})
+    assert run.started.wait(_WAIT_S)
+    panels.stop_run('stopwords')
+    run.release.set()
+
+    assert isinstance(started.exception(timeout=_WAIT_S), PanelRunStoppedError)
+    (told,) = [p.detail for p in centre_posts if '"stopwords"' in p.detail]
+    assert 'the stop went on' in told
+    assert 'did not complete' not in told
 
 
 def test_a_raising_on_stop_is_the_plugins_failure_under_panels_and_the_stop_goes_on(

@@ -1246,6 +1246,7 @@ OPEN_STRINGS: dict[str, str] = {
     'TextField.key field': _PANEL_KEY,
     'TextField.label field': _PROSE,
     'PluginRunRefusedError.plugin_name field': _PLUGIN,
+    'PluginRunRefusedError.run_label field': _PROSE,
     'PluginRunRefusedError.live_plugin_name field': _PLUGIN,
     'PluginRunRefusedError.live_run_label field': _PROSE,
     'PanelRunStoppedError.plugin_name field': _PLUGIN,

@@ -101,7 +101,7 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # reads it at its own entry through session.plugin_api_level and refuses
 # below what it needs; a host older than the level has no such member,
 # which the plugin reads as 0.
-PLUGIN_API_LEVEL = 377
+PLUGIN_API_LEVEL = 378
 
 
 class UIMountPoint(enum.StrEnum):
@@ -139,11 +139,14 @@ class PluginRegistrationError(Refusal, PluginError):
             REST routes in this release. A panel's description refused
             (``PanelRegistry.register``): ``'panel_empty'`` -- it holds no
             tab; ``'not_a_tab'`` -- one of its tabs is not a ``Tab``;
-            ``'tab_empty'`` -- a tab holds no control; ``'folded_in_folded'``
+            ``'tab_empty'`` -- a tab holds no control; ``'folded_empty'`` --
+            a ``Folded`` holds no control; ``'folded_in_folded'``
             -- a ``Folded`` holds a ``Folded``; ``'not_a_control'`` -- a tab
             holds something that is not one of the control kinds;
+            ``'key_empty'`` -- a control's key or a run's name is empty;
             ``'key_taken'`` -- a key or run name names two of its controls,
-            so a run's values would collide; ``'default_not_offered'`` -- a
+            so a run's values would collide; ``'option_repeated'`` -- a
+            choice lists an option twice; ``'default_not_offered'`` -- a
             choice's default is not among its options.
     """
 
@@ -155,9 +158,12 @@ class PluginRegistrationError(Refusal, PluginError):
             'panel_empty',
             'not_a_tab',
             'tab_empty',
+            'folded_empty',
             'folded_in_folded',
             'not_a_control',
+            'key_empty',
             'key_taken',
+            'option_repeated',
             'default_not_offered',
         ),
         RefusalCause.REQUEST,
@@ -624,12 +630,14 @@ class PanelRegistry(_BaseNamespace):
         unloaded: Callable[[str], bool],
         call: Callable[[str, str, Callable[[], object]], bool],
         record: Callable[[str, str, BaseException | None, str], None],
+        failed: Callable[..., None],
     ) -> None:
         super().__init__()
         self._run_starter = run_starter
         self._unloaded = unloaded
         self._call = call
         self._record = record
+        self._failed = failed
         # The one store of which plugin run is live, under the namespace's lock.
         self._live: LiveRun | None = None
         # How each panel's last run ended and what it answered, by plugin.
@@ -649,8 +657,9 @@ class PanelRegistry(_BaseNamespace):
         Raises:
             PluginRegistrationError: ``'name_taken'``, the plugin already
                 registered a panel; ``'panel_empty'``, ``'not_a_tab'``,
-                ``'tab_empty'``, ``'folded_in_folded'``, ``'not_a_control'``,
-                ``'key_taken'`` or ``'default_not_offered'``, the description
+                ``'tab_empty'``, ``'folded_empty'``, ``'folded_in_folded'``,
+                ``'not_a_control'``, ``'key_empty'``, ``'key_taken'``,
+                ``'option_repeated'`` or ``'default_not_offered'``, the description
                 is refused, saying where. A record built with a field of
                 another type was refused as it was built
                 (``ArgumentTypeRefusedError``).
@@ -731,8 +740,8 @@ class PanelRegistry(_BaseNamespace):
         tab, button = run_button_in(self._panel_of(plugin_name), run_name)
         checked = checked_values(tab, values)
         if self._run_starter is None:
-            raise PluginRunRefusedError('runs_not_hosted', plugin_name)
-        live = LiveRun(plugin_name, button, tell=self._tell, call=self._call)
+            raise PluginRunRefusedError('runs_not_hosted', plugin_name, button.label)
+        live = LiveRun(plugin_name, button, tell=self._tell, call=self._call, failed=self._failed)
         with self._lock:
             held = self._live
             if held is None:
@@ -741,6 +750,7 @@ class PanelRegistry(_BaseNamespace):
             raise PluginRunRefusedError(
                 'plugin_run_live',
                 plugin_name,
+                button.label,
                 live_plugin_name=held.plugin_name,
                 live_run_label=held.button.label,
             )
@@ -749,7 +759,7 @@ class PanelRegistry(_BaseNamespace):
         # that begins after it finds the run in the slot and stops it.
         try:
             if self._unloaded(plugin_name):
-                raise PluginRunRefusedError('plugin_unloaded', plugin_name)
+                raise PluginRunRefusedError('plugin_unloaded', plugin_name, button.label)
             started = self._run_starter(
                 self._task_of(live, PanelRunInputs(live, checked)),
                 name=live.name,
@@ -1014,6 +1024,7 @@ class PluginRegistry:
             unloaded=self._is_unloaded,
             call=self.call_plugin,
             record=self._record_runtime_failure,
+            failed=self.record_runtime_error,
         )
         if run_starter is not None:
             # A press of STOP, from any client, stops a plugin's live run, as
@@ -1471,6 +1482,7 @@ _HOOK_NAMESPACES = {
     'facts': PanelRegistry.NAMESPACE,
     'panel_run': PanelRegistry.NAMESPACE,
     'on_stop': PanelRegistry.NAMESPACE,
+    'progress': PanelRegistry.NAMESPACE,
     'mount': UIRegistry.NAMESPACE,
     'ui_event': UIRegistry.NAMESPACE,
     'auto_run_on_protocol_complete': PostProcessingRegistry.NAMESPACE,

@@ -4745,11 +4745,20 @@ class PluginFailedError(Fault, PluginError):
     causes: ClassVar[dict[str, RefusalCause | None]] = {'plugin_failed': None}
     title = 'Plugin Error'
 
+    # What became of the work a hook's failure happened in, by hook: these two
+    # only tell the plugin or are told by it, so the work goes on without them.
+    _went_on: ClassVar[dict[str, str]] = {
+        'on_stop': 'the stop went on',
+        'progress': 'the run went on',
+    }
+
     def __init__(self, plugin_name: str, hook: str, detail: str = ''):
+        went_on = self._went_on.get(hook)
+        became = f', and {went_on}' if went_on else ', so that action did not complete'
         said = f' It said: {ended(detail)}' if detail else ''
         super().__init__(
-            f'The "{plugin_name}" plugin failed ({hook}), so that action did not '
-            f'complete. The rest of LumaViewPro is unaffected.{said}'
+            f'The "{plugin_name}" plugin failed ({hook}){became}. '
+            f'The rest of LumaViewPro is unaffected.{said}'
         )
         self.plugin_name = plugin_name
         self.hook = hook
@@ -4787,7 +4796,7 @@ class PluginProcessorSkippedError(Fault, PluginError):
         self.folder = folder
 
 
-@api_fields('plugin_name', 'live_plugin_name', 'live_run_label')
+@api_fields('plugin_name', 'run_label', 'live_plugin_name', 'live_run_label')
 class PluginRunRefusedError(Refusal, PluginError):
     """A run of a plugin's panel was not started (``PanelRegistry.start_run``); nothing was started.
 
@@ -4800,6 +4809,7 @@ class PluginRunRefusedError(Refusal, PluginError):
             plugin's own test builds one: it registers and checks panels,
             and runs none.
         plugin_name: The plugin whose run was asked for.
+        run_label: The label of the run asked for.
         live_plugin_name: For ``'plugin_run_live'``, the plugin whose run is
             live; None otherwise.
         live_run_label: For ``'plugin_run_live'``, the live run's label; None
@@ -4808,6 +4818,7 @@ class PluginRunRefusedError(Refusal, PluginError):
 
     title = 'Plugin Run Not Started'
     plugin_name: str
+    run_label: str
     live_plugin_name: str | None
     live_run_label: str | None
     causes: ClassVar[dict[str, RefusalCause]] = {
@@ -4820,6 +4831,7 @@ class PluginRunRefusedError(Refusal, PluginError):
         self,
         reason: str,
         plugin_name: str,
+        run_label: str,
         *,
         live_plugin_name: str | None = None,
         live_run_label: str | None = None,
@@ -4829,20 +4841,21 @@ class PluginRunRefusedError(Refusal, PluginError):
                 "PluginRunRefusedError names the live run exactly for 'plugin_run_live'"
             )
         if reason == 'plugin_run_live':
-            sentence = (
-                f'The "{plugin_name}" run was not started: "{live_run_label}" of the '
-                f'"{live_plugin_name}" plugin is running. Please start it again when that ends.'
+            why = (
+                f'"{live_run_label}" of the "{live_plugin_name}" plugin is running. '
+                'Please start it again when that ends.'
             )
         elif reason == 'plugin_unloaded':
-            sentence = f'The "{plugin_name}" run was not started: the plugin has been unloaded.'
+            why = 'the plugin has been unloaded.'
         else:
-            sentence = (
-                f'The "{plugin_name}" run was not started: this plugin registry runs no '
-                "runs. A session's plugins (ScopeSession.plugins) run them."
+            why = (
+                "this plugin registry runs no runs. A session's plugins "
+                '(ScopeSession.plugins) run them.'
             )
-        super().__init__(sentence)
+        super().__init__(f'"{run_label}" of the "{plugin_name}" plugin was not started: {why}')
         self.reason = reason
         self.plugin_name = plugin_name
+        self.run_label = run_label
         self.live_plugin_name = live_plugin_name
         self.live_run_label = live_run_label
 

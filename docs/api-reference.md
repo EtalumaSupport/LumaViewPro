@@ -12088,7 +12088,7 @@ A choice from a list: a run is handed the option chosen, as its text.
 - <a id="Choice.default"></a>`default`: `str` -- The option chosen when the panel is drawn; one of `options`.
 - <a id="Choice.key"></a>`key`: `str` -- The value's name in a run's `PanelRunInputs.values`; unique in the panel.
 - <a id="Choice.label"></a>`label`: `str` -- The words beside the control.
-- <a id="Choice.options"></a>`options`: `tuple[str, ...]` -- The options, in the order they are shown.
+- <a id="Choice.options"></a>`options`: `tuple[str, ...]` -- The options, in the order they are shown; each once.
 
 <a id="ClockMapping"></a>
 ## `lumascope.ClockMapping`
@@ -12523,7 +12523,7 @@ A heading whose controls are hidden until it is opened; a run of its tab is hand
 
 **Fields**
 
-- <a id="Folded.controls"></a>`controls`: `tuple[Control, ...]` -- The controls under it, in order; no `Folded` among them.
+- <a id="Folded.controls"></a>`controls`: `tuple[Control, ...]` -- The controls under it, in order; at least one, and no `Folded` among them.
 - <a id="Folded.title"></a>`title`: `str` -- The heading's words.
 
 <a id="Frame"></a>
@@ -13598,10 +13598,10 @@ Taken by: [`PanelRegistry.register`](#PanelRegistry.register).
 
 A plugin's panel, described as data: whichever window LumaViewPro has draws it.
 
-Checked when it is registered: a key or run name used twice in the
-panel, a tab with no controls, a `Folded` inside a `Folded` and a
-default its choice does not offer are refused then, never when it is
-drawn.
+Checked when it is registered: a key or run name that is empty or used
+twice in the panel, a tab or a `Folded` with no controls, a `Folded`
+inside a `Folded`, and a choice that lists an option twice or does not
+offer its default are refused then, never when it is drawn.
 
 **Fields**
 
@@ -13750,11 +13750,11 @@ The description is checked here, never when it is drawn.
 
 **Raises**
 
-- `PluginRegistrationError`: `'name_taken'`, the plugin already registered a panel; `'panel_empty'`, `'not_a_tab'`, `'tab_empty'`, `'folded_in_folded'`, `'not_a_control'`, `'key_taken'` or `'default_not_offered'`, the description is refused, saying where. A record built with a field of another type was refused as it was built (`ArgumentTypeRefusedError`).
+- `PluginRegistrationError`: `'name_taken'`, the plugin already registered a panel; `'panel_empty'`, `'not_a_tab'`, `'tab_empty'`, `'folded_empty'`, `'folded_in_folded'`, `'not_a_control'`, `'key_empty'`, `'key_taken'`, `'option_repeated'` or `'default_not_offered'`, the description is refused, saying where. A record built with a field of another type was refused as it was built (`ArgumentTypeRefusedError`).
 
 **Outcomes**
 
-- [`PluginRegistrationError`](#PluginRegistrationError): [`name_taken`](#reason-name_taken), [`panel_empty`](#reason-panel_empty), [`not_a_tab`](#reason-not_a_tab), [`tab_empty`](#reason-tab_empty), [`folded_in_folded`](#reason-folded_in_folded), [`not_a_control`](#reason-not_a_control), [`key_taken`](#reason-key_taken), [`default_not_offered`](#reason-default_not_offered)
+- [`PluginRegistrationError`](#PluginRegistrationError): [`name_taken`](#reason-name_taken), [`panel_empty`](#reason-panel_empty), [`not_a_tab`](#reason-not_a_tab), [`tab_empty`](#reason-tab_empty), [`folded_empty`](#reason-folded_empty), [`folded_in_folded`](#reason-folded_in_folded), [`not_a_control`](#reason-not_a_control), [`key_empty`](#reason-key_empty), [`key_taken`](#reason-key_taken), [`option_repeated`](#reason-option_repeated), [`default_not_offered`](#reason-default_not_offered)
 
 <a id="PanelRegistry.remove_panel_state_listener"></a>
 ### `PanelRegistry.remove_panel_state_listener`
@@ -13936,6 +13936,12 @@ Marks: in-process.
 Raises nothing.
 
 Say how far the run has got: a `ProgressCallback`, to hand on as one.
+
+A figure that is not a finite number from 0 to 100 never ends the
+run, where other members refuse one: it is dropped, the last good
+figure stays with the words given, and the first in a run is
+reported as the plugin's failure (`'progress'`) and kept in its
+health under `panels`.
 
 **Args**
 
@@ -18744,9 +18750,9 @@ is the request.
 
 **Attributes**
 
-- `reason`: `'name_taken'` -- the namespace already holds a plugin of that name; `'rest_namespace_reserved'` -- a plugin cannot add REST routes in this release. A panel's description refused (`PanelRegistry.register`): `'panel_empty'` -- it holds no tab; `'not_a_tab'` -- one of its tabs is not a `Tab`; `'tab_empty'` -- a tab holds no control; `'folded_in_folded'` -- a `Folded` holds a `Folded`; `'not_a_control'` -- a tab holds something that is not one of the control kinds; `'key_taken'` -- a key or run name names two of its controls, so a run's values would collide; `'default_not_offered'` -- a choice's default is not among its options.
+- `reason`: `'name_taken'` -- the namespace already holds a plugin of that name; `'rest_namespace_reserved'` -- a plugin cannot add REST routes in this release. A panel's description refused (`PanelRegistry.register`): `'panel_empty'` -- it holds no tab; `'not_a_tab'` -- one of its tabs is not a `Tab`; `'tab_empty'` -- a tab holds no control; `'folded_empty'` -- a `Folded` holds no control; `'folded_in_folded'` -- a `Folded` holds a `Folded`; `'not_a_control'` -- a tab holds something that is not one of the control kinds; `'key_empty'` -- a control's key or a run's name is empty; `'key_taken'` -- a key or run name names two of its controls, so a run's values would collide; `'option_repeated'` -- a choice lists an option twice; `'default_not_offered'` -- a choice's default is not among its options.
 
-Reasons `default_not_offered`, `folded_in_folded`, `key_taken`, `name_taken`, `not_a_control`, `not_a_tab`, `panel_empty`, `rest_namespace_reserved`, `tab_empty`: cause request, REST 422.
+Reasons `default_not_offered`, `folded_empty`, `folded_in_folded`, `key_empty`, `key_taken`, `name_taken`, `not_a_control`, `not_a_tab`, `option_repeated`, `panel_empty`, `rest_namespace_reserved`, `tab_empty`: cause request, REST 422.
 
 <a id="PluginRunRefusedError"></a>
 ### `lumascope.PluginRunRefusedError`
@@ -18764,6 +18770,7 @@ A run of a plugin's panel was not started (`PanelRegistry.start_run`); nothing w
 - <a id="PluginRunRefusedError.live_plugin_name"></a>`live_plugin_name`: `str | None` -- For `'plugin_run_live'`, the plugin whose run is live; None otherwise.
 - <a id="PluginRunRefusedError.live_run_label"></a>`live_run_label`: `str | None` -- For `'plugin_run_live'`, the live run's label; None otherwise.
 - <a id="PluginRunRefusedError.plugin_name"></a>`plugin_name`: `str` -- The plugin whose run was asked for.
+- <a id="PluginRunRefusedError.run_label"></a>`run_label`: `str` -- The label of the run asked for.
 
 | Reason | Cause | REST status |
 |---|---|---|
@@ -19631,6 +19638,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-focus_kept"></a>`focus_kept` | notice | -- | reported, never an answer | Autofocus Scan Ended Early | caution | -- |
 | <a id="reason-focus_not_given"></a>`focus_not_given` | refusal | request | REST 422 | No Focus Given | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-focus_not_written"></a>`focus_not_written` | refusal | state | reported, never an answer | Focus Not Written | -- | -- |
+| <a id="reason-folded_empty"></a>`folded_empty` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-folded_in_folded"></a>`folded_in_folded` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-folders_not_restored"></a>`folders_not_restored` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) |
 | <a id="reason-foreign_origin"></a>`foreign_origin` | refusal | request | REST 403, the server | Foreign Origin | -- | -- |
@@ -19670,6 +19678,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-job_running"></a>`job_running` | refusal | state | REST 409, the server | Job Running | -- | -- |
 | <a id="reason-keep_awake_refused"></a>`keep_awake_refused` | notice | -- | reported, never an answer | Computer May Sleep | warning | -- |
 | <a id="reason-keep_awake_unsupported"></a>`keep_awake_unsupported` | notice | -- | reported, never an answer | Computer May Sleep | warning | -- |
+| <a id="reason-key_empty"></a>`key_empty` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-key_taken"></a>`key_taken` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-labware_not_given"></a>`labware_not_given` | fault | -- | REST 500 | Configuration Fault | -- | [`ConfigurationDefectError`](#ConfigurationDefectError) |
 | <a id="reason-labware_unknown"></a>`labware_unknown` | refusal | request | REST 422 | Labware Not Known | -- | [`CatalogNameRefusedError`](#CatalogNameRefusedError) |
@@ -19766,6 +19775,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-objective_not_mounted"></a>`objective_not_mounted` | refusal | state | REST 409 | Objective Not Mounted | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-objectives_require_turret"></a>`objectives_require_turret` | refusal | request | REST 422 | One Objective at a Time | -- | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-optics_undeclared"></a>`optics_undeclared` | refusal | request | REST 422 | Pixel Size Unknown | -- | [`PixelSizeUnknownError`](#PixelSizeUnknownError) |
+| <a id="reason-option_repeated"></a>`option_repeated` | refusal | request | REST 422 | Plugin Not Registered | -- | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-other_led_lit"></a>`other_led_lit` | refusal | state | REST 409 | Another Light Is On | -- | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
 | <a id="reason-out_of_range"></a>`out_of_range` | refusal | request | REST 422 | Value Out of Range | -- | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-out_of_travel"></a>`out_of_travel` | refusal | state | reported, never an answer | Autofocus Not Started | -- | -- |
