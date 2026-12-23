@@ -1,33 +1,48 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The support report's hardware steps hold the scope, or skip and say so.
+"""The support report holds the scope for its tests, or is refused.
 
 The report's LED selftest, LED leakage check and homing test drive the
-hardware. Nothing arbitrated them: the report button stays live
-during runs, and a report pressed during a recording homed the stage under
-it. The steps now run under the session's diagnostic claim. When another
-activity holds the scope the claim is refused: every step that sends a
-board command records that it was skipped and why, the firmware-info step
-writes what the drivers cached at connect, and the camera step still runs.
+hardware, and its disk test writes 256 MB to the drive a run saves to. All
+of them run under the session's diagnostic claim, so nothing can start
+beside them; while anything else holds the scope the report is refused, at
+the API, and writes nothing. ``make_logs_zip`` is made at any time.
 """
+
+import contextlib
+import threading
+import zipfile
 
 import pytest
 
+from _lumascope.modules import tech_support_report
 from _lumascope.modules.caller import Caller, calling
-from _lumascope.modules.tech_support_report import TechSupportReport
-from tests.scope_fakes import session_on_a_simulated_scope
-
-WRITING_STEPS = ('_step_firmware_tests', '_step_led_checks', '_step_homing_test')
-BOARD_QUERY_STEPS = ('_step_configbackup', '_step_motor_driver_registers', '_step_serial_latency')
-ALWAYS_STEPS = ('_step_firmware_info', '_step_camera_diagnostics')
-READING_STEPS = BOARD_QUERY_STEPS + ALWAYS_STEPS
-SKIPPED_FILES = (
-    'firmware_tests/led_selftest.txt',
-    'hardware_checks/led_leakage.txt',
-    'motion_tests/homing_test.txt',
-    'firmware_configs/config_backup.txt',
-    'hardware_checks/motor_driver_registers.txt',
-    'hardware_checks/serial_latency.txt',
+from _lumascope.modules.exceptions import (
+    ControlSessionRefusedError,
+    DiagnosticRefusedError,
+    SessionClosingError,
 )
+from _lumascope.modules.tech_support_report import TechSupportReport
+from tests.scope_fakes import home_sim_scope, session_on_a_simulated_scope
+
+HARDWARE_STEPS = (
+    '_step_firmware_info',
+    '_step_configbackup',
+    '_step_firmware_tests',
+    '_step_led_checks',
+    '_step_motor_driver_registers',
+    '_step_serial_latency',
+    '_step_homing_test',
+    '_step_camera_diagnostics',
+)
+
+
+@pytest.fixture
+def without_the_hosts_reads(monkeypatch):
+    # a stand-in by design: the host's USB inventory lists this machine's real
+    # serial ports, which no test may touch, and its system information takes
+    # seconds; neither is the subject.
+    monkeypatch.setattr(tech_support_report, '_collect_usb_devices', lambda: [])
+    monkeypatch.setattr(TechSupportReport, '_step_system_info', lambda self, tmp: None)
 
 
 def test_a_report_is_made_only_on_a_session():
@@ -39,82 +54,138 @@ def test_a_report_is_made_only_on_a_session():
         TechSupportReport(scope=object())
 
 
-@pytest.fixture
-def report_and_calls(monkeypatch):
-    """A report over a session whose nine scope steps are spies.
-
-    Each spy records the scope's holder at the moment it ran, which is the
-    fact under test: the hardware itself is not.
-    """
-    session = session_on_a_simulated_scope()
-    report = TechSupportReport(session=session)
-    calls = []
-    for name in WRITING_STEPS + READING_STEPS:
-
-        def _spy(tmp, *_args, _name=name):
-            calls.append((_name, session._activity_claim.owner))
-            return 'SN0000' if _name == '_step_firmware_info' else None
-
-        monkeypatch.setattr(report, name, _spy)
-    return session, report, calls
-
-
-def test_the_writing_steps_run_while_the_report_holds_the_scope(report_and_calls, tmp_path):
-    session, report, calls = report_and_calls
-
-    sn = report._run_scope_steps(tmp_path, lambda pct, msg: None, include_bw=False)
-
-    assert sn == 'SN0000'
-    held_during = dict(calls)
-    for name in WRITING_STEPS:
-        assert held_during[name] == 'diagnostic', f'{name} ran without the scope held'
-    assert session._activity_claim.owner is None, 'the report left the scope held'
-
-
-def test_during_a_recording_the_board_steps_are_skipped_and_say_so(report_and_calls, tmp_path):
-    session, report, calls = report_and_calls
-    recording = session._activity_claim.try_claim('recording')
+@contextlib.contextmanager
+def _claimed(session, kind):
+    held = session._activity_claim.try_claim(kind)
     try:
-        report._run_scope_steps(tmp_path, lambda pct, msg: None, include_bw=False)
+        yield
     finally:
-        recording.release()
-
-    ran = {name for name, _ in calls}
-    board_steps = set(WRITING_STEPS) | set(BOARD_QUERY_STEPS)
-    assert ran.isdisjoint(board_steps), (
-        f'board-command steps ran during a recording: {sorted(ran & board_steps)}'
-    )
-    assert set(ALWAYS_STEPS) <= ran, (
-        'the firmware-info (cached) and camera steps must still run when the scope is in use'
-    )
-    for rel in SKIPPED_FILES:
-        text = (tmp_path / rel).read_text()
-        assert 'SKIPPED' in text and 'recording' in text, (rel, text)
+        held.release()
 
 
-def test_under_a_held_control_session_the_board_steps_are_skipped_and_say_so(
-    report_and_calls, tmp_path
-):
-    """A control session held by someone else refuses the report's claim as
-    another activity does: the board steps are skipped and say why, and the
-    report goes on to save."""
-    session, report, calls = report_and_calls
+@contextlib.contextmanager
+def _controlled(session):
     with calling(Caller.REST):
         controller = session._activity_claim.take_control('plate reader', finishing=lambda: None)
     try:
-        report._run_scope_steps(tmp_path, lambda pct, msg: None, include_bw=False)
+        yield
     finally:
         session._activity_claim.end_control(controller.id)
 
-    ran = {name for name, _ in calls}
-    board_steps = set(WRITING_STEPS) | set(BOARD_QUERY_STEPS)
-    assert ran.isdisjoint(board_steps), (
-        f'board-command steps ran under a held session: {sorted(ran & board_steps)}'
-    )
-    assert set(ALWAYS_STEPS) <= ran
-    for rel in SKIPPED_FILES:
-        text = (tmp_path / rel).read_text()
-        assert 'SKIPPED' in text and 'plate reader' in text, (rel, text)
+
+def test_a_report_is_refused_and_writes_nothing_while_anything_holds_the_scope(tmp_path):
+    session = session_on_a_simulated_scope()
+    holds = {
+        'recording': (_claimed(session, 'recording'), DiagnosticRefusedError, 'recording'),
+        'home': (_claimed(session, 'home'), DiagnosticRefusedError, 'home'),
+        'diagnostic': (_claimed(session, 'diagnostic'), DiagnosticRefusedError, 'diagnostic'),
+        'control': (_controlled(session), ControlSessionRefusedError, 'plate reader'),
+    }
+    said = {}
+    for name, (hold, refusal, _named) in holds.items():
+        out = tmp_path / name
+        with hold, pytest.raises(refusal) as refused:
+            session.make_support_report(output_dir=out)
+        said[name] = (refused.value.reason, str(refused.value), out.exists())
+
+    assert {name: reason for name, (reason, _, _) in said.items()} == {
+        'recording': 'scope_held',
+        'home': 'scope_held',
+        'diagnostic': 'scope_held',
+        'control': 'control_session_held',
+    }
+    unnamed = {
+        name: said[name][1] for name, (*_, named) in holds.items() if named not in said[name][1]
+    }
+    assert unnamed == {}, 'the refusal names what holds the scope'
+    assert [name for name, (*_, made) in said.items() if made] == []
+
+
+def test_a_report_asked_for_as_the_session_closes_is_refused_as_closing(tmp_path):
+    session = session_on_a_simulated_scope()
+    session._activity_claim.begin_closing()
+    try:
+        with pytest.raises(SessionClosingError):
+            session.make_support_report(output_dir=tmp_path / 'out')
+    finally:
+        session._activity_claim.end_closing(closed=False)
+    assert not (tmp_path / 'out').exists()
+
+
+def test_the_report_holds_the_scope_through_its_hardware_steps_and_its_disk_test(
+    sim_session, tmp_path, monkeypatch, without_the_hosts_reads
+):
+    """The scope is held for what drives it and for the disk test, and free for the copies after."""
+    held_during = {}
+    for name in (*HARDWARE_STEPS, '_step_disk_speed', '_step_usb_devices', '_step_logs'):
+
+        def _spy(self, *args, _name=name):
+            held_during[_name] = sim_session._activity_claim.owner
+            for section in ('hardware_checks', 'camera_info'):
+                (args[0] / section).mkdir(exist_ok=True)
+
+        monkeypatch.setattr(TechSupportReport, name, _spy)
+
+    sim_session.make_support_report(output_dir=tmp_path / 'out')
+
+    assert held_during == {
+        **dict.fromkeys((*HARDWARE_STEPS, '_step_disk_speed'), 'diagnostic'),
+        '_step_usb_devices': None,
+        '_step_logs': None,
+    }
+    assert sim_session._activity_claim.owner is None, 'the report left the scope held'
+
+
+def test_a_recording_asked_for_during_the_disk_test_is_refused(
+    sim_session, tmp_path, monkeypatch, without_the_hosts_reads
+):
+    from _lumascope.modules.exceptions import RecordingRefusedError
+
+    refused = []
+
+    def _record(self, tmp):
+        def _start():
+            try:
+                sim_session.manual_recording.start()
+            except RecordingRefusedError as e:
+                refused.append((e.reason, e.holder))
+
+        # Another thread's press: the report's own thread acts under its claim.
+        other = threading.Thread(target=_start)
+        other.start()
+        other.join(30.0)
+
+    monkeypatch.setattr(TechSupportReport, '_step_disk_speed', _record)
+    sim_session.make_support_report(output_dir=tmp_path / 'out')
+    assert refused == [('scope_held', 'diagnostic')]
+
+
+def test_a_logs_zip_is_saved_while_a_recording_holds_the_scope(sim_session, tmp_path):
+    with _claimed(sim_session, 'recording'):
+        saved = sim_session.make_logs_zip(output_dir=tmp_path / 'out')
+    with zipfile.ZipFile(saved.path) as bundle:
+        assert any(name.startswith('logs/') for name in bundle.namelist())
+
+
+def test_a_camera_that_refuses_its_settings_at_the_end_is_written_in_a_saved_report(
+    sim_session, tmp_path, monkeypatch, without_the_hosts_reads
+):
+    """The shown channel's settings go back as the scope is let go; a camera
+    that refuses them is what a report is made to show, so it costs a file's
+    line, never the report."""
+    scope = sim_session.scope
+
+    def _then_refuse(self, tmp):
+        scope.camera.set_exposure_ms(33.0)
+        scope.simulation.refuse_camera_write('exposure', 'raise', count=5)
+
+    monkeypatch.setattr(TechSupportReport, '_step_disk_speed', _then_refuse)
+    saved = sim_session.make_support_report(output_dir=tmp_path / 'out')
+
+    with zipfile.ZipFile(saved.path) as bundle:
+        said = bundle.read('hardware_checks/channel_settings_not_put_back.txt').decode()
+    assert 'The camera rejected the exposure change' in said, said
+    assert sim_session._activity_claim.owner is None
 
 
 def test_the_session_supplies_the_scope(tmp_path):
@@ -123,106 +194,22 @@ def test_the_session_supplies_the_scope(tmp_path):
     assert report.scope is session.scope
 
 
-def test_under_another_hold_the_bandwidth_test_is_skipped_and_the_report_saved(
-    tmp_path, monkeypatch
-):
-    """The bandwidth test reaches the camera through its lane, which refuses
-    a bystander while another activity holds the scope; run outside the
-    report's own claim it was refused at its first frame and the whole report
-    was lost. It runs under that claim with the other hardware steps, and is
-    skipped and says so when the claim is refused."""
-    import threading
-    import zipfile
+def test_what_holds_the_scope_does_not_change_whether_a_report_moves_the_stage(sim_session):
+    """``support_report_moves_the_stage`` is what a person clears the stage by.
 
-    from _lumascope.modules import tech_support_report
-    from _lumascope.modules.scope_session import ScopeSession
-    from tests.settings_fixtures import complete_settings
-
-    # The host's USB inventory lists this machine's real serial ports, which
-    # no test may touch; it is the one host read stood in for.
-    monkeypatch.setattr(tech_support_report, '_collect_usb_devices', lambda: [])
-    session = ScopeSession.create(
-        complete_settings(live_folder=str(tmp_path / 'live')), simulate=True
-    )
-    held, done = threading.Event(), threading.Event()
-
-    def _holder():
-        with session.diagnostic_claim():
-            held.set()
-            done.wait(60.0)
-
-    holder = threading.Thread(target=_holder)
-    holder.start()
-    try:
-        assert held.wait(10.0)
-        # The report itself: the bandwidth test is no published member's
-        # argument, so the session's report never asks for it.
-        saved = tech_support_report.TechSupportReport(session=session).generate(
-            include_bandwidth_test=True, output_dir=tmp_path / 'reports'
-        )
-    finally:
-        done.set()
-        holder.join(10.0)
-        session.shutdown()
-
-    with zipfile.ZipFile(saved) as report:
-        summary = next(n for n in report.namelist() if n.endswith('bandwidth_test/summary.txt'))
-        text = report.read(summary).decode()
-    assert 'SKIPPED' in text and 'diagnostic' in text, text
-
-
-def test_the_session_says_the_report_moves_the_stage_exactly_when_it_homes(
-    report_and_calls, tmp_path
-):
-    """``support_report_moves_the_stage`` is the report's own rule, read before it starts.
-
-    A window tells a person to clear the stage from this read. Under each
-    hold that makes the report skip its hardware steps (a recording, a
-    diagnostic, someone else's control session) it says the stage stays,
-    and the report then does not home; with nothing holding the scope it
-    says the stage moves, and the report homes.
+    A recording that has stopped and is still writing holds the scope with
+    the windows' controls free: a report asked for then starts once it is
+    done, and homes. Answering that the stage stays, because something holds
+    the scope now, left the warning out ahead of that home.
     """
-    import contextlib
-
-    session, report, calls = report_and_calls
-
-    @contextlib.contextmanager
-    def _claimed(kind):
-        held = session._activity_claim.try_claim(kind)
-        try:
-            yield
-        finally:
-            held.release()
-
-    @contextlib.contextmanager
-    def _controlled():
-        with calling(Caller.REST):
-            controller = session._activity_claim.take_control(
-                'plate reader', finishing=lambda: None
-            )
-        try:
-            yield
-        finally:
-            session._activity_claim.end_control(controller.id)
-
-    holds = {
-        'nothing': contextlib.nullcontext,
-        'a recording': lambda: _claimed('recording'),
-        'a diagnostic': session.diagnostic_claim,
-        'a control session': _controlled,
-    }
-    disagreements = {}
-    for name, hold in holds.items():
-        calls.clear()
-        with hold():
-            said = session.support_report_moves_the_stage
-            folder = tmp_path / name.replace(' ', '_')
-            folder.mkdir()
-            report._run_scope_steps(folder, lambda pct, msg: None, include_bw=False)
-        homed = '_step_homing_test' in {step for step, _ in calls}
-        if said != homed or said != (name == 'nothing'):
-            disagreements[name] = {'said': said, 'homed': homed}
-    assert disagreements == {}
+    home_sim_scope(sim_session.scope)
+    said = {}
+    for kind in ('recording', 'diagnostic'):
+        with _claimed(sim_session, kind):
+            said[kind] = sim_session.support_report_moves_the_stage
+    with _controlled(sim_session):
+        said['control'] = sim_session.support_report_moves_the_stage
+    assert said == dict.fromkeys(('recording', 'diagnostic', 'control'), True)
 
 
 @pytest.mark.parametrize('sim_session', [{'microscope': 'LS620'}], indirect=True)
@@ -235,7 +222,6 @@ def test_a_scope_with_no_motor_board_is_told_its_stage_stays(sim_session):
 def test_a_scope_whose_motor_board_is_lost_is_told_its_stage_stays(sim_session):
     """A board lost since bring-up leaves the axes declared, and the report homes nothing on it."""
     from _lumascope.modules.exceptions import HardwareCommandRefusedError
-    from tests.scope_fakes import home_sim_scope
 
     scope = sim_session.scope
     home_sim_scope(scope)

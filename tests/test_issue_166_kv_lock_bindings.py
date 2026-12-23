@@ -5,8 +5,8 @@ The App holds the Session's lock record (``app.lock``, a ``ControlsLock``).
 The kv binds ``disabled: app.lock.run_lockout``
 on every LOCK control so the whole control surface greys out during a scan --
 EXCEPT a small KEEP roster (the two view-transform buttons, the three
-run/abort toggles, the panel show/hide toggles, the read-only support/log
-buttons, and the display-only histogram log toggle).
+run/abort toggles, the panel show/hide toggles, the Zip Logs
+button, and the display-only histogram log toggle).
 
 This test reads ``ui/lumaviewpro.kv`` as text (the suite mocks Kivy; it does
 not instantiate widgets) and asserts the binding structure:
@@ -18,7 +18,7 @@ not instantiate widgets) and asserts the binding structure:
   fast_preview_stitch_btn) carry
   it on their own block even though another token may be present.
 - NEGATIVE (critical): the KEEP roster -- fit_btn, one2one_btn,
-  btn_support_report, btn_zip_logs, logHistogram_id,
+  btn_zip_logs, logHistogram_id,
   toggle_motionsettings, toggle_imagesettings, and the three run/abort toggles
   -- must NOT carry the binding in their own widget block. Stranding the abort
   toggle is the worst regression this guards against.
@@ -223,6 +223,8 @@ LOCK_REPRESENTATIVES = {
     # its own bind.
     'show_tooltips_btn': 'ANCESTOR',
     'btn_advanced_settings': None,
+    # A report tests the microscope, which the API refuses while it is held.
+    'btn_support_report': None,
 }
 
 
@@ -375,7 +377,6 @@ KEEP_CONTROLS = (
     'fit_btn',
     'one2one_btn',
     # The record of what already happened, which the API makes at any time.
-    'btn_support_report',
     'btn_zip_logs',
     'logHistogram_id',
     'toggle_motionsettings',

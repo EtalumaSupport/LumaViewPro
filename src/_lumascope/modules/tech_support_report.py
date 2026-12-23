@@ -57,8 +57,7 @@ from _lumascope.modules import host_network, windows_update
 from _lumascope.modules.exceptions import (
     HARDWARE_STATE_REASONS,
     AxisStateUnknownError,
-    ControlSessionRefusedError,
-    DiagnosticRefusedError,
+    CameraSettingFailedError,
     HardwareCommandRefusedError,
     SUPPORT_ADDRESS,
     HomingFailedError,
@@ -873,13 +872,6 @@ def _firmware_version_line(version: str | None) -> str:
     return f'Firmware version (read at connect): {version or "not known"}\n'
 
 
-def _serial_line(serial: str | None) -> str:
-    """The motor file's serial number line: the one the board stated at connect, or that it stated none."""
-    if serial is None:
-        return 'Serial Number: not stated at connect\n'
-    return f'Serial Number: {serial}\n'
-
-
 def _record_lines(record) -> str:
     """A board's record (``MotorBoardInfo``) a field to a line; a field the
     board did not state is written as such, never as None."""
@@ -973,14 +965,6 @@ class _NotRead:
 
     def __str__(self) -> str:
         return f'not read: {self.words}'
-
-
-@dataclasses.dataclass(frozen=True)
-class _SkippedStep:
-    """Why the report's hardware steps did not run, and what that meant for each."""
-
-    reason: str
-    consequence: str
 
 
 def _hardware_reading(read: Callable[[], object]) -> object:
@@ -1151,13 +1135,14 @@ class FirmwareDiagnostics:
         """Run one hardware call of a step: None when it went through, else its words.
 
         What is caught is what the hardware says, as ``run_homing_test``'s
-        home catches it: a board fault, and a refusal for the board's state
-        or a part this scope does not have. Any other refusal (a lane, a
-        claim) re-raises: it is the report's own defect, not the board's.
+        home catches it: a board fault, a setting the camera did not take,
+        and a refusal for the board's state or a part this scope does not
+        have. Any other refusal (a lane, a claim) re-raises: it is the
+        report's own defect, not the board's.
         """
         try:
             action()
-        except HardwareError as e:
+        except (HardwareError, CameraSettingFailedError) as e:
             return str(e)
         except HardwareCommandRefusedError as e:
             if e.reason not in HARDWARE_STATE_REASONS and e.missing is None:
@@ -1620,12 +1605,12 @@ class TechSupportReport:
         # Store scope as primary interface -- avoid extracting raw driver
         # objects at this level.  FirmwareDiagnostics handles board access.
         #
-        # A session is what lets the hardware steps hold the scope: the
-        # report takes the session's diagnostic claim around them, so a
-        # run or a recording cannot start underneath a homing, and a report
-        # started during one skips those steps instead
-        # of driving the hardware out from under it. The report is built on
-        # its session alone, so none is made without the claim.
+        # A session is what lets the report hold the scope: it takes the
+        # session's diagnostic claim around its hardware steps and its disk
+        # test, so a run or a recording cannot start underneath a homing or
+        # beside the test's writes, and a report asked for while anything
+        # else holds the scope is refused. The report is built on its
+        # session alone, so none is made without the claim.
         self._session = session
         self.scope = session.scope
 
@@ -1666,9 +1651,19 @@ class TechSupportReport:
     ) -> pathlib.Path:
         """Make the full report and return the ZIP's path.
 
+        The scope is held for the hardware steps and the disk test, and let
+        go before the PC is read and the files are copied.
+
         Raises:
             PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before the report starts.
+            DiagnosticRefusedError: ``'scope_held'``, a run, a recording, a
+                home or another diagnostic holds the scope. Nothing was
+                written.
+            ControlSessionRefusedError: ``'control_session_held'``, a
+                control session is held by someone else. Nothing was written.
+            SessionClosingError: ``'session_closing'``, the session's close
+                has begun. Nothing was written.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries. What the hardware says
                 when it fails (a board fault, a refusal for its state or a
@@ -1680,12 +1675,16 @@ class TechSupportReport:
         """
         output_dir = folder_to_make(output_dir)
         cb = callback or (lambda pct, msg: None)
-        try:
-            return self._generate(cb, include_bandwidth_test, output_dir)
-        except Exception as e:
-            raise SupportReportNotSavedError(SupportReportKind.SUPPORT_REPORT, e) from e
+        with contextlib.ExitStack() as held:
+            # Outside the catch below: a refusal reaches the caller as itself.
+            held.enter_context(self._session.diagnostic_claim())
+            try:
+                return self._generate(cb, include_bandwidth_test, output_dir, held)
+            except Exception as e:
+                raise SupportReportNotSavedError(SupportReportKind.SUPPORT_REPORT, e) from e
 
-    def _generate(self, cb, include_bw, output_dir):
+    def _generate(self, cb, include_bw, output_dir, held: contextlib.ExitStack):
+        """Make the report under the claim ``held`` holds, letting it go once the disk test is done."""
         cb(0, 'Starting report generation...')
         self._write_log_delimiter()
 
@@ -1695,17 +1694,19 @@ class TechSupportReport:
             # 1-9. Firmware, board, motion and camera steps  (0-48%)
             sn = self._run_scope_steps(tmp, cb, include_bw=include_bw)
 
-            # 10. System info  (48-52%)
-            cb(49, 'Collecting system information...')
+            # 10. Disk speed test  (48-53%)
+            cb(49, 'Testing disk write speed...')
+            self._step_disk_speed(tmp)
+
+            self._let_the_scope_go(tmp, held)
+
+            # 11. System info  (53-57%)
+            cb(54, 'Collecting system information...')
             self._step_system_info(tmp)
 
-            # 11. USB devices  (52-55%)
-            cb(53, 'Scanning USB devices...')
+            # 12. USB devices  (57-60%)
+            cb(58, 'Scanning USB devices...')
             self._step_usb_devices(tmp)
-
-            # 12. Disk speed test  (55-60%)
-            cb(56, 'Testing disk write speed...')
-            self._step_disk_speed(tmp)
 
             # 13-16. What every bundle carries  (60-72%)
             self._run_every_bundles_steps(tmp, cb, 60, 72)
@@ -1720,11 +1721,24 @@ class TechSupportReport:
             cb(100, f'Done -- {zip_path.name}')
             return zip_path
 
+    def _let_the_scope_go(self, tmp, held: contextlib.ExitStack) -> None:
+        """Release the claim, writing down what the hardware says as the shown channel's settings go back.
+
+        The claim's end puts them on the camera, and a camera that does not
+        take them is what a report is made to show, so its words go in the
+        report. The claim is released either way.
+        """
+        said = self.diag._what_the_hardware_said(held.pop_all().close)
+        if said is not None:
+            (tmp / 'hardware_checks' / 'channel_settings_not_put_back.txt').write_text(
+                "The shown channel's settings were not all put back after the tests.\n"
+                f'{_statement(said)}\n',
+                encoding='utf-8',
+            )
+
     # -- Steps ---------------------------------------------------------------
 
-    def _step_firmware_info(self, tmp, skip=None):
-        if skip is not None:
-            return self._step_firmware_info_cached(tmp, skip)
+    def _step_firmware_info(self, tmp):
         d = tmp / 'firmware_info'
         d.mkdir()
 
@@ -1775,51 +1789,6 @@ class TechSupportReport:
         self._meta['motor_info'] = str(motor_info)
         return sn
 
-    def _step_firmware_info_cached(self, tmp, skip):
-        """Step 1 while the scope is in use: another activity holds it, or a control session.
-
-        The board queries go through the raw command channel, which the
-        lane refuses to anyone but the holder. What the drivers cached at
-        connect -- model, serial number, firmware versions -- still goes in,
-        and so do the typed driver-status and fan reads, which take the
-        board's own lock and are not refused.
-        """
-        d = tmp / 'firmware_info'
-        d.mkdir()
-        led_info = self.scope.diagnostics.led_info.to_dict()
-        skipped = (
-            f'SKIPPED board queries: {skip.reason}\n'
-            'The microscope was in use; these are the values cached at connect.\n'
-        )
-        with open(d / 'led_info.txt', 'w', encoding='utf-8') as f:
-            f.write(f'{Board.LED.label} (cached at connect):\n{led_info}\n\n{skipped}')
-        if self._no_motor_board_on_this_model():
-            motor_info = MotorBoardPresence.NOT_ON_THIS_MODEL.value
-            sn = None
-            self._write_no_motor_board(d)
-        else:
-            motor_info = self.scope.diagnostics.motor_info.to_dict()
-            sn = motor_info['serial_number']
-            with open(d / 'motor_info.txt', 'w', encoding='utf-8') as f:
-                f.write(f'{Board.MOTOR.label} (cached at connect):\n{motor_info}\n\n')
-                f.write(f'{_serial_line(sn)}\n{skipped}')
-            checked = self.diag.get_driver_check()
-            drvstat = self.diag.get_driver_status_all()
-            fans = self.diag.get_fans()
-            with open(d / 'motor_status.txt', 'w', encoding='utf-8') as f:
-                f.write('Motor Positions: not read.\n')
-                f.write(skipped)
-                _write_axis_section(f, '\nMotor Driver Status', drvstat, _driver_status)
-                _write_driver_check(f, checked)
-                _write_fans(f, fans, self.scope.capabilities.tachometer_shared)
-        with open(d / 'peripherals.txt', 'w', encoding='utf-8') as f:
-            f.write('I2C Scan and LED Readings: not read.\n')
-            f.write(skipped)
-        self._meta['serial_number'] = sn
-        self._meta['led_info'] = str(led_info)
-        self._meta['motor_info'] = str(motor_info)
-        return sn
-
     def _step_configbackup(self, tmp):
         """Say, for each board, why its config files are not in the report.
 
@@ -1847,127 +1816,48 @@ class TechSupportReport:
     def _run_scope_steps(self, tmp, cb, *, include_bw):
         """Steps 1-9: every step that talks to the scope. Returns the serial number.
 
-        Every step that sends a board command or grabs a frame runs under
-        the session's diagnostic claim. When another activity holds the
-        scope the claim is refused, and the lanes would refuse those
-        commands too: each such step records that it was skipped and why,
-        in the file its result would have gone to, so the report says what
-        it did not do rather than leaving a gap. What does not need the
-        lanes still goes in -- the identity the drivers cached at connect,
-        the typed driver-status read, and the camera temperatures.
+        Run under the session's diagnostic claim, which ``generate`` takes.
         ``include_bw`` adds the camera bandwidth test, step 9.
         """
-        with contextlib.ExitStack() as held:
-            in_use = None
-            skip = None
-            # Another activity holding the scope, or a control session
-            # held by someone else: either way the microscope is in use.
-            try:
-                held.enter_context(self._session.diagnostic_claim())
-            except DiagnosticRefusedError as e:
-                in_use = e.message
-            except ControlSessionRefusedError as e:
-                in_use = str(e)
-            if in_use is not None:
-                skip = _SkippedStep(
-                    in_use,
-                    'The microscope was in use, so this step did not drive the hardware.',
-                )
-                logger.info(f'Report: hardware steps skipped -- {in_use}')
+        # 1. Firmware info + serial number  (0-5%)
+        cb(1, 'Querying firmware...')
+        sn = self._step_firmware_info(tmp)
 
-            # 1. Firmware info + serial number  (0-5%)
-            cb(1, 'Querying firmware...')
-            sn = self._step_firmware_info(tmp, skip)
+        # 2. Why each board's config files are not collected  (5-10%)
+        cb(6, 'Noting firmware config files...')
+        self._step_configbackup(tmp)
 
-            # 2. Why each board's config files are not collected  (5-10%)
-            cb(6, 'Noting firmware config files...')
-            self._run_or_record_skipped(
-                skip,
-                lambda: self._step_configbackup(tmp),
-                tmp / 'firmware_configs',
-                'config_backup.txt',
-                'Config Backup',
-            )
+        # 3. LED selftest  (10-15%)
+        cb(11, 'Running LED selftest...')
+        self._step_firmware_tests(tmp)
 
-            # 3. LED selftest  (10-15%)
-            cb(11, 'Running LED selftest...')
-            self._run_or_record_skipped(
-                skip,
-                lambda: self._step_firmware_tests(tmp),
-                tmp / 'firmware_tests',
-                'led_selftest.txt',
-                'LED SELFTEST',
-            )
+        # 4. LED leakage check  (15-18%)
+        cb(16, 'Checking LED leakage...')
+        self._step_led_checks(tmp)
 
-            # 4. LED leakage check  (15-18%)
-            cb(16, 'Checking LED leakage...')
-            self._run_or_record_skipped(
-                skip,
-                lambda: self._step_led_checks(tmp),
-                tmp / 'hardware_checks',
-                'led_leakage.txt',
-                'LED Leakage Check',
-            )
+        # 5. Motor driver register dump  (18-20%)
+        cb(19, 'Reading motor driver registers...')
+        self._step_motor_driver_registers(tmp)
 
-            # 5. Motor driver register dump  (18-20%)
-            cb(19, 'Reading motor driver registers...')
-            self._run_or_record_skipped(
-                skip,
-                lambda: self._step_motor_driver_registers(tmp),
-                tmp / 'hardware_checks',
-                'motor_driver_registers.txt',
-                'Motor Driver Registers',
-            )
+        # 6. Serial latency measurement  (23-27%)
+        cb(24, 'Measuring serial latency...')
+        self._step_serial_latency(tmp)
 
-            # 6. Serial latency measurement  (23-27%)
-            cb(24, 'Measuring serial latency...')
-            self._run_or_record_skipped(
-                skip,
-                lambda: self._step_serial_latency(tmp),
-                tmp / 'hardware_checks',
-                'serial_latency.txt',
-                'Serial Latency',
-            )
+        # 7. Homing test  (27-35%)
+        cb(28, 'Homing all axes...')
+        self._step_homing_test(tmp)
 
-            # 7. Homing test  (27-35%)
-            cb(28, 'Homing all axes...')
-            self._run_or_record_skipped(
-                skip,
-                lambda: self._step_homing_test(tmp),
-                tmp / 'motion_tests',
-                'homing_test.txt',
-                'Homing Test',
-            )
+        # 8. Camera diagnostics (temp)  (38-41%)
+        cb(39, 'Checking camera...')
+        self._step_camera_diagnostics(tmp)
 
-            # 8. Camera diagnostics (temp)  (38-41%)
-            cb(39, 'Checking camera...')
-            self._step_camera_diagnostics(tmp)
-
-            # 9. Bandwidth test (optional)  (41-48%)
-            # With no camera, camera_info/no_camera.txt says why there is no test.
-            if include_bw:
-                cb(41, 'Running camera bandwidth test (this takes a while)...')
-                if skip is not None or self._camera_active():
-                    self._run_or_record_skipped(
-                        skip,
-                        lambda: self._step_bandwidth(tmp, cb),
-                        tmp / 'bandwidth_test',
-                        'summary.txt',
-                        'Camera Bandwidth Test',
-                    )
+        # 9. Bandwidth test (optional)  (41-48%)
+        # With no camera, camera_info/no_camera.txt says why there is no test.
+        if include_bw:
+            cb(41, 'Running camera bandwidth test (this takes a while)...')
+            if self._camera_active():
+                self._step_bandwidth(tmp, cb)
         return sn
-
-    @staticmethod
-    def _run_or_record_skipped(skip, run, directory, filename, title):
-        """Run a step that drives the hardware, or, when ``skip`` says the scope is in use, write why it did not where its result would have gone."""
-        if skip is None:
-            run()
-            return
-        directory.mkdir(exist_ok=True)
-        with open(directory / filename, 'w', encoding='utf-8') as f:
-            f.write(f'{title}\n' + '=' * 40 + '\n\n')
-            f.write(f'SKIPPED: {skip.reason}\n')
-            f.write(f'{skip.consequence}\n')
 
     def _no_motor_board_on_this_model(self) -> bool:
         return self.diag.motor_board_presence() is MotorBoardPresence.NOT_ON_THIS_MODEL
@@ -2219,18 +2109,8 @@ class TechSupportReport:
             write_elapsed = time.monotonic() - start
             write_mbps = DISK_SPEED_TEST_MB / write_elapsed
 
-            # Read test
-            start = time.monotonic()
-            with open(test_file, 'rb') as f:
-                while f.read(1024 * 1024):
-                    pass
-            read_elapsed = time.monotonic() - start
-            read_mbps = DISK_SPEED_TEST_MB / read_elapsed
-
             results['write_mbps'] = round(write_mbps, 1)
             results['write_elapsed_s'] = round(write_elapsed, 2)
-            results['read_mbps'] = round(read_mbps, 1)
-            results['read_elapsed_s'] = round(read_elapsed, 2)
             results['passed'] = write_mbps >= DISK_SPEED_WARN_MBPS
 
             # Check free space while we're at it
@@ -2267,11 +2147,7 @@ class TechSupportReport:
             else:
                 f.write(
                     f'Write speed: {results.get("write_mbps", "?")} MB/s '
-                    f'({results.get("write_elapsed_s", "?")}s)\n'
-                )
-                f.write(
-                    f'Read speed:  {results.get("read_mbps", "?")} MB/s '
-                    f'({results.get("read_elapsed_s", "?")}s)\n\n'
+                    f'({results.get("write_elapsed_s", "?")}s)\n\n'
                 )
                 if 'disk_free_gb' in results:
                     f.write(f'Disk total:  {results["disk_total_gb"]} GB\n')

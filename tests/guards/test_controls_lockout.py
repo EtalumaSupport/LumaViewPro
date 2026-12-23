@@ -111,7 +111,7 @@ class TestTheLockRecord:
             len(re.findall(r'app\.lock\.(run_lockout|controls_locked)\b', text))
             for text in kv_sources.values()
         )
-        assert bound == 100, f'{bound} lock bindings; each greyed surface binds the record'
+        assert bound == 101, f'{bound} lock bindings; each greyed surface binds the record'
 
 
 class TestKvBindingTopology:
@@ -139,8 +139,8 @@ class TestKvBindingTopology:
         # The non-exempt motion regions re-acquire the lock at their rule
         # or content roots so the locked surface matches the old accordion
         # bind minus exactly the stop toggles. Microscope Settings locks a
-        # box around its rows and Advanced Settings instead, so Zip Logs and
-        # the support report stay live (test_issue_166_kv_lock_bindings.py,
+        # box around its rows and two of its buttons instead, so Zip Logs
+        # stays live (test_issue_166_kv_lock_bindings.py,
         # the KEEP roster and the lock representatives).
         for marker in ('<PostProcessingAccordion>:',):
             idx = KV_SRC.find(marker)

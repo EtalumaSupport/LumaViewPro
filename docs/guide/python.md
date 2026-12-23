@@ -180,10 +180,12 @@ than the process already has is refused (`LoggingConfigurationRefusedError`,
 **The support report.** What Etaluma support asks for is
 `session.make_support_report(output_dir=...)`: a ZIP of the boards', motors'
 and camera's answers, the data folder and the logs, written into `output_dir`.
-It takes minutes, and its hardware steps hold the scope as a diagnostic does;
-started while a run holds the scope, it skips them and says so in the ZIP.
+It takes minutes, and its hardware steps and disk speed test hold the scope as
+a diagnostic does; while a run, a recording or anything else holds the scope it
+is refused (`DiagnosticRefusedError`, `'scope_held'`, or
+`ControlSessionRefusedError`), and nothing is written.
 `session.support_report_moves_the_stage` says beforehand whether a report
-started now would home and move the stage, so a client asks for the stage to
+homes and moves this scope's stage, so a client asks for the stage to
 be cleared only then.
 `session.make_logs_zip(output_dir=...)` zips the logs, the data folder and the
 settings alone, touching no hardware and holding nothing. Each answers a

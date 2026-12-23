@@ -356,11 +356,11 @@ class MicroscopeSettingsPanel(Panel):
         column.setContentsMargins(0, 8, 0, 0)
         self._advanced_button = QPushButton('Advanced Settings...')
         self._advanced_button.clicked.connect(self.open_advanced_settings)
-        report = QPushButton('Generate Support Report...')
-        report.clicked.connect(self._support.generate_support_report)
+        self._report_button = QPushButton('Generate Support Report...')
+        self._report_button.clicked.connect(self._support.generate_support_report)
         zip_logs = QPushButton('Zip Logs Only')
         zip_logs.clicked.connect(self._support.zip_logs_only)
-        for button in (self._advanced_button, report, zip_logs):
+        for button in (self._advanced_button, self._report_button, zip_logs):
             column.addWidget(centered(button))
         return actions
 
@@ -476,6 +476,7 @@ class MicroscopeSettingsPanel(Panel):
         lock = session.controls_lock
         self._settings_box.setEnabled(not lock.controls_locked)
         self._advanced_button.setEnabled(not lock.controls_locked)
+        self._report_button.setEnabled(not lock.controls_locked)
         self._show_application_menu()
 
         identity = scope.channel_identity

@@ -1300,7 +1300,7 @@ class ScopeSession:
     def diagnostic_claim(self) -> Iterator[HeldClaim]:
         """Hold the scope for a diagnostic for the length of a ``with`` block.
 
-        A diagnostic -- a characterization, the support report's hardware
+        A diagnostic -- a characterization, a support report's hardware
         steps -- drives every axis, the LEDs and the camera directly. While
         it holds the claim, a run or a recording start is refused, the
         controls lock and the objective cannot change, exactly as during a
@@ -1355,8 +1355,7 @@ class ScopeSession:
             named = the_holder_named(holder)
             raise DiagnosticRefusedError(
                 reason='scope_held',
-                message=f'{named} is using the microscope. Please let it finish, then start the '
-                'diagnostic.',
+                message=f'{named} is using the microscope. Please let it finish, then try again.',
                 holder=kind,
                 holder_trigger=(holder.run_started_by if holder is not None else None),
             )
@@ -1401,25 +1400,20 @@ class ScopeSession:
     @api
     @property
     def support_report_moves_the_stage(self) -> bool:
-        """Whether a support report started now would home and move the stage.
+        """Whether a support report homes and moves this scope's stage.
 
         What a client asks before a report, to tell a person to clear the
-        stage only when it will move. The report homes the axes this scope
-        has, on a connected motor board, under its diagnostic claim; a
-        report started while anything holds the scope (``diagnostic_claim``
-        refused: a run, a recording, a home, another diagnostic, someone
-        else's control session) skips its hardware steps and says so in the
-        ZIP. A read of now: what holds the scope can change before the
-        report takes its claim.
+        stage only when it will move: true with a connected motor board and
+        any axis to home. What holds the scope now is not part of the
+        answer: a report asked for while something holds it is refused
+        (``make_support_report``), and one that starts once the holder is
+        done homes the stage.
 
         Raises:
             Nothing.
         """
         scope = self.scope
-        if not (scope.motor_connected and scope.capabilities.axes):
-            return False
-        claim = self._activity_claim
-        return claim.holder is None and claim.refusing_control(current_taking()) is None
+        return bool(scope.motor_connected and scope.capabilities.axes)
 
     @api
     def take_control(self, name: str) -> ControlTaken:
@@ -7809,11 +7803,12 @@ class ScopeSession:
     ) -> 'SupportReportSaved':
         """Make the full Tech Support Report: the boards, the motors, the camera and the files.
 
-        Blocks for minutes. The hardware steps hold the scope for a
-        diagnostic, so a run cannot start under a homing; a report started
-        while a run holds the scope skips those steps and says so in the
-        ZIP. What the hardware answers when a step fails is
-        written into the ZIP; the report does not stop for it.
+        Blocks for minutes. The hardware steps and the disk speed test hold
+        the scope as a diagnostic does, so a run cannot start under them;
+        while anything else holds the scope the report is refused, and
+        ``make_logs_zip`` still sends the logs. What the hardware answers
+        when a step fails is written into the ZIP; the report does not stop
+        for it.
 
         Args:
             output_dir: The folder the ZIP is written into, made if it is
@@ -7832,6 +7827,13 @@ class ScopeSession:
                 listener on the motion monitor's thread. Nothing was started.
             PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before anything is made.
+            DiagnosticRefusedError: ``'scope_held'``, a run, a recording, a
+                home or another diagnostic holds the scope; nothing was
+                written.
+            ControlSessionRefusedError: ``'control_session_held'``, a
+                control session is held by someone else; nothing was written.
+            SessionClosingError: ``'session_closing'``, the session's close
+                has begun; nothing was written.
             SupportReportNotSavedError: ``'support_report_not_saved'``, no ZIP was saved; chained from the
                 failure, whose words it carries: a failure that is not the
                 hardware's answer, such as the data folder's copy.
@@ -7927,6 +7929,11 @@ class ScopeSession:
             PathRefusedError: ``'not_a_folder'``, a file is at ``output_dir``
                 or above it, as ``make_support_report``; the operation raises it, never
                 the call.
+            DiagnosticRefusedError: ``'scope_held'``, something else holds the
+                scope when the report's turn on the lane comes, as
+                ``make_support_report``; the operation raises it, never the call.
+            ControlSessionRefusedError: ``'control_session_held'``, as
+                ``make_support_report``; the operation raises it, never the call.
             SupportReportNotSavedError: ``'support_report_not_saved'``, no ZIP
                 was saved, as ``make_support_report``; the operation raises it, never the
                 call.

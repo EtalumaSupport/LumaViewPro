@@ -19,7 +19,7 @@ def test_every_composite_failure_and_a_diagnostic_refusal_say_a_sentence_without
     said = {reason: str(CompositeFailedError(reason)) for reason in CompositeFailedError.causes}
     diagnostic = DiagnosticRefusedError(
         'scope_held',
-        'A run is using the microscope. Please let it finish, then start the diagnostic.',
+        'A run is using the microscope. Please let it finish, then try again.',
     )
     said[f'diagnostic {diagnostic.reason}'] = str(diagnostic)
 

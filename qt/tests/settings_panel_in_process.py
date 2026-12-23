@@ -971,9 +971,9 @@ def test_the_support_reports_question_asks_to_clear_the_stage_only_when_the_repo
 ):
     """Generate Support Report asks to clear the stage from the session's read, as the report decides.
 
-    With nothing holding the scope the report homes, and the box says so;
-    while a diagnostic holds it the report skips its hardware steps, and the
-    box does not ask a person to clear a stage that will not move.
+    The report homes a scope with a stage, and the box says so. While a
+    diagnostic holds the scope a report is refused, and the button is greyed;
+    Zip Logs Only stays live.
     """
     app, session = session
     from PySide6.QtWidgets import QMessageBox, QPushButton
@@ -998,8 +998,11 @@ def test_the_support_reports_question_asks_to_clear_the_stage_only_when_the_repo
 
     try:
         assert 'remove any samples' in asked()
+        zip_logs = next(b for b in panel.findChildren(QPushButton) if b.text() == 'Zip Logs Only')
         with session.diagnostic_claim():
-            assert 'remove any samples' not in asked()
+            pump_until(app, lambda: not panel._report_button.isEnabled(), 30)
+            assert zip_logs.isEnabled()
+        pump_until(app, lambda: panel._report_button.isEnabled(), 30)
     finally:
         panel.close_panel()
         window.close()

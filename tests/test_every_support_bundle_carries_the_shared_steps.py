@@ -16,7 +16,6 @@ import pytest
 
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.tech_support_report import TechSupportReport
-from tests.protocol_drives import run_identity
 from tests.settings_fixtures import complete_settings
 
 # Read by the one writer from every bundle, whatever steps it ran.
@@ -53,24 +52,16 @@ def _metadata(zip_path):
 
 def _both_bundles(session, tmp_path):
     report = TechSupportReport(session=session)
-    # A run holds the scope, so the full report's hardware steps write that they
-    # were skipped: the steps under test are the ones every bundle carries.
-    run = session._activity_claim.try_claim('protocol', run=run_identity())
-    try:
-        # a stand-in by design: the full report's own host reads (pip freeze,
-        # the serial-port and USB enumeration, a disk write test) reach what the
-        # test process does not; neither bundle shares them.
-        with (
-            patch.object(TechSupportReport, '_step_system_info', lambda self, tmp: None),
-            patch.object(TechSupportReport, '_step_usb_devices', lambda self, tmp: None),
-            patch.object(TechSupportReport, '_step_disk_speed', lambda self, tmp: None),
-        ):
-            full = report.generate(output_dir=tmp_path / 'full')
-        logs_only = TechSupportReport(session=session).generate_logs_only(
-            output_dir=tmp_path / 'logs'
-        )
-    finally:
-        run.release()
+    # a stand-in by design: the full report's own host reads (pip freeze,
+    # the serial-port and USB enumeration, a disk write test) reach what the
+    # test process does not; neither bundle shares them.
+    with (
+        patch.object(TechSupportReport, '_step_system_info', lambda self, tmp: None),
+        patch.object(TechSupportReport, '_step_usb_devices', lambda self, tmp: None),
+        patch.object(TechSupportReport, '_step_disk_speed', lambda self, tmp: None),
+    ):
+        full = report.generate(output_dir=tmp_path / 'full')
+    logs_only = TechSupportReport(session=session).generate_logs_only(output_dir=tmp_path / 'logs')
     return full, logs_only
 
 

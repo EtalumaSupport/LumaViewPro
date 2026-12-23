@@ -551,7 +551,7 @@ Session things are its members; hardware is `scope`
 | [`startup_motion`](#ScopeSession.startup_motion) | Run the standard startup motion, and wait for it. |
 | [`start_startup_motion`](#ScopeSession.start_startup_motion) | Start the standard startup motion; returns its `Operation` without waiting for it to end, and `result()` waits. |
 | [`status`](#ScopeSession.status) | What the scope is doing: its work, its axes and its camera, in one read. |
-| [`support_report_moves_the_stage`](#ScopeSession.support_report_moves_the_stage) | Whether a support report started now would home and move the stage. |
+| [`support_report_moves_the_stage`](#ScopeSession.support_report_moves_the_stage) | Whether a support report homes and moves this scope's stage. |
 | [`take_back_control`](#ScopeSession.take_back_control) | End whatever control session is held, and stop the run or recording taken in it, as `end_control`. |
 | [`take_control`](#ScopeSession.take_control) | Take the one control session: from now on only work in it writes to the scope. |
 | [`tiling_config`](#ScopeSession.tiling_config) | The tiling grids this installation offers: the scope's copy, read at bring-up. |
@@ -1636,7 +1636,7 @@ Marks: in-process.
 
 Hold the scope for a diagnostic for the length of a `with` block.
 
-A diagnostic -- a characterization, the support report's hardware
+A diagnostic -- a characterization, a support report's hardware
 steps -- drives every axis, the LEDs and the camera directly. While
 it holds the claim, a run or a recording start is refused, the
 controls lock and the objective cannot change, exactly as during a
@@ -2541,11 +2541,12 @@ Marks: in-process.
 
 Make the full Tech Support Report: the boards, the motors, the camera and the files.
 
-Blocks for minutes. The hardware steps hold the scope for a
-diagnostic, so a run cannot start under a homing; a report started
-while a run holds the scope skips those steps and says so in the
-ZIP. What the hardware answers when a step fails is
-written into the ZIP; the report does not stop for it.
+Blocks for minutes. The hardware steps and the disk speed test hold
+the scope as a diagnostic does, so a run cannot start under them;
+while anything else holds the scope the report is refused, and
+`make_logs_zip` still sends the logs. What the hardware answers
+when a step fails is written into the ZIP; the report does not stop
+for it.
 
 **Args**
 
@@ -2560,13 +2561,19 @@ Where the ZIP is, and the words that say where to send it.
 
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_make_support_report`. `'wait_on_motion_monitor'`, called in a position or turret listener on the motion monitor's thread. Nothing was started.
 - `PathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it; refused before anything is made.
+- `DiagnosticRefusedError`: `'scope_held'`, a run, a recording, a home or another diagnostic holds the scope; nothing was written.
+- `ControlSessionRefusedError`: `'control_session_held'`, a control session is held by someone else; nothing was written.
+- `SessionClosingError`: `'session_closing'`, the session's close has begun; nothing was written.
 - `SupportReportNotSavedError`: `'support_report_not_saved'`, no ZIP was saved; chained from the failure, whose words it carries: a failure that is not the hardware's answer, such as the data folder's copy.
 
 **Outcomes**
 
+- [`DiagnosticRefusedError`](#DiagnosticRefusedError): [`scope_held`](#reason-scope_held)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`wait_on_motion_monitor`](#reason-wait_on_motion_monitor)
 - [`PathRefusedError`](#PathRefusedError): [`not_a_folder`](#reason-not_a_folder)
 - [`SupportReportNotSavedError`](#SupportReportNotSavedError): [`support_report_not_saved`](#reason-support_report_not_saved)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.start_make_support_report"></a>
 ### `ScopeSession.start_make_support_report`
@@ -2601,12 +2608,15 @@ started during either waits for it to end.
 
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 - `PathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it, as `make_support_report`; the operation raises it, never the call.
+- `DiagnosticRefusedError`: `'scope_held'`, something else holds the scope when the report's turn on the lane comes, as `make_support_report`; the operation raises it, never the call.
+- `ControlSessionRefusedError`: `'control_session_held'`, as `make_support_report`; the operation raises it, never the call.
 - `SupportReportNotSavedError`: `'support_report_not_saved'`, no ZIP was saved, as `make_support_report`; the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
+- 409: [`DiagnosticRefusedError`](#DiagnosticRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`PathRefusedError`](#PathRefusedError): [`not_a_folder`](#reason-not_a_folder)
 - 500: [`SupportReportNotSavedError`](#SupportReportNotSavedError): [`support_report_not_saved`](#reason-support_report_not_saved)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -4683,16 +4693,14 @@ Marks: reads (changes nothing).
 Route: `GET /api/v1/support_report_moves_the_stage`.  
 Raises nothing.
 
-Whether a support report started now would home and move the stage.
+Whether a support report homes and moves this scope's stage.
 
 What a client asks before a report, to tell a person to clear the
-stage only when it will move. The report homes the axes this scope
-has, on a connected motor board, under its diagnostic claim; a
-report started while anything holds the scope (`diagnostic_claim`
-refused: a run, a recording, a home, another diagnostic, someone
-else's control session) skips its hardware steps and says so in the
-ZIP. A read of now: what holds the scope can change before the
-report takes its claim.
+stage only when it will move: true with a connected motor board and
+any axis to home. What holds the scope now is not part of the
+answer: a report asked for while something holds it is refused
+(`make_support_report`), and one that starts once the holder is
+done homes the stage.
 
 <a id="ScopeSession.take_back_control"></a>
 ### `ScopeSession.take_back_control`

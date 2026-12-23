@@ -206,35 +206,28 @@ class TestBringUp:
 
 
 class TestTheSupportReportDuringARun:
-    def test_it_sends_no_board_command_and_still_records_identity_and_temperature(
-        self, sim_session, tmp_path
-    ):
-        from _lumascope.modules.tech_support_report import TechSupportReport
+    def test_it_is_refused_and_sends_no_board_command(self, sim_session, tmp_path):
+        from _lumascope.modules.exceptions import DiagnosticRefusedError
 
         sc = sim_session.scope
-        report = TechSupportReport(session=sim_session)
         led_cmd, led_sent = _spy(sc, '_led_driver', 'exchange_command')
         led_multi, led_multi_sent = _spy(sc, '_led_driver', 'exchange_multiline')
         motor_cmd, motor_sent = _spy(sc, '_motion_driver', 'exchange_command')
         motor_multi, motor_multi_sent = _spy(sc, '_motion_driver', 'exchange_multiline')
         run = sim_session._activity_claim.try_claim('protocol', run=run_identity())
         try:
-            with led_cmd, led_multi, motor_cmd, motor_multi:
-                sn = report._run_scope_steps(tmp_path, lambda pct, msg: None, include_bw=False)
+            with (
+                led_cmd,
+                led_multi,
+                motor_cmd,
+                motor_multi,
+                pytest.raises(DiagnosticRefusedError) as refused,
+            ):
+                sim_session.make_support_report(output_dir=tmp_path / 'out')
         finally:
             run.release()
 
+        assert refused.value.reason == 'scope_held'
+        assert 'The scan run' in str(refused.value)
         assert led_sent == [] and led_multi_sent == [], 'an LED command went out during a run'
         assert motor_sent == [] and motor_multi_sent == [], 'a motor command went out during a run'
-        assert sn == sc.diagnostics.motor_info.serial_number
-        motor_info = (tmp_path / 'firmware_info' / 'motor_info.txt').read_text()
-        assert sn in motor_info and 'SKIPPED' in motor_info
-        for rel in (
-            'firmware_configs/config_backup.txt',
-            'hardware_checks/motor_driver_registers.txt',
-            'hardware_checks/serial_latency.txt',
-        ):
-            text = (tmp_path / rel).read_text()
-            assert 'SKIPPED' in text and 'The scan run' in text, (rel, text)
-        camera = (tmp_path / 'camera_info' / 'camera_info.txt').read_text()
-        assert 'emperature' in camera, camera

@@ -60,7 +60,8 @@ _OWNERS = (
 # Public members that reach a write unguarded, each with why that is right.
 _NOT_GUARDED = {
     'ScopeSession.make_support_report': (
-        'writes a support artefact and changes no scope state; made by anyone'
+        'writes a support artefact, under the diagnostic claim it takes for its tests, '
+        'which refuses it while anything else holds the scope'
     ),
     'ScopeSession.make_logs_zip': (
         'writes a support artefact and changes no scope state; made by anyone'

@@ -2514,8 +2514,7 @@
 			# Every row but the action buttons locks while a run, a recording or
 			# a held control session holds the scope. Kivy disables every child
 			# of a disabled widget, so the lock sits here, not on the rule root,
-			# to leave Zip Logs and the support report live; the API makes both
-			# at any time.
+			# to leave Zip Logs live; the API makes it at any time.
 			BoxLayout:
 				orientation: 'vertical'
 				size_hint_y: None
@@ -2957,6 +2956,7 @@
 					on_release: root.open_advanced_settings()
 				RoundedButton:
 					id: btn_support_report
+					disabled: app.lock.controls_locked
 					text: 'Generate Support Report'
 					font_size: '12sp'
 					size_hint_x: NARROW_WIDTH

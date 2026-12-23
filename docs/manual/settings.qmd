@@ -168,8 +168,9 @@ over it. Default: [off]{.default setting="show_tooltips"}.
 
 While a protocol is running, a video is recording, or another program
 controls the microscope, every control in Microscope Settings is greyed out except
-[Generate Support Report]{.guilabel} and [Zip Logs Only]{.guilabel}, so
-the logs can be sent while a long run is still going.
+[Zip Logs Only]{.guilabel}, so the logs can be sent while a long run is
+still going. A support report tests the microscope, so it waits until the
+microscope is free.
 
 ## The Advanced Settings window {#sec-advanced-settings}
 
