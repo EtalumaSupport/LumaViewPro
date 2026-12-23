@@ -1717,9 +1717,9 @@ class DiagnosticsAPI:
             for ch, now in read.items()
         }
 
-    @api(in_process=True, reads=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
+    @api(in_process=True, reads=True, engineering=True)
     def read_led_state(self) -> LedBoardState:
-        """Read what the LED board counts as lit now, on the LED board's lane.
+        """Read what the LED board counts as lit now.
 
         The board's own count, not the illumination API's record of it
         (``IlluminationAPI.led_states``), so the two can be checked against
@@ -1740,14 +1740,12 @@ class DiagnosticsAPI:
         drv = self._scope._led_driver
         if not hasattr(drv, 'led_state_now'):
             raise _lacking(Part.LED_STATE, 'read_led_state')
-        now = self._scope._call_on_board(
-            Board.LED, drv.led_state_now, 'read_led_state', timeout_s=self._BOARD_QUEUE_MARGIN_S
-        )
+        now = drv.led_state_now()
         return LedBoardState(
             commanded_ma=dict(enumerate(now.commanded_ma)), wrong_adc_id=now.wrong_adc_id
         )
 
-    @api(in_process=True, reads=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
+    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def scan_led_i2c(self) -> tuple[int, ...]:
         """Look for the devices on the LED board's I2C bus (connector J30), on its lane.
 
