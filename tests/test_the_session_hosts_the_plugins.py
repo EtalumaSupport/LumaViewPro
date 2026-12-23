@@ -261,6 +261,29 @@ class TestAFullProtocolRunsTheOptedInProcessors:
 
         assert seen_build_ended == [True]
 
+    def test_a_run_no_plugin_asked_for_puts_nothing_on_the_lane(self, tmp_path, monkeypatch):
+        """With no processor opted in, a finished protocol saving its images
+        is doing that alone: "Post-processing the protocol's images" was
+        listed beside it for work that did not exist."""
+        from tests.test_a_runs_unwritten_images_are_counted_when_given_up import _hold_saves
+
+        release, started, _saved = _hold_saves(monkeypatch)
+        try:
+            with open_composite_session(headless_settings(tmp_path)) as (session, runner):
+                _load(session, _plugin('by_hand', processor=_recording_processor()))
+                run = runner.start_protocol(
+                    protocol=_one_scan_protocol(), parent_dir=str(tmp_path / 'runs')
+                )
+                run.result(timeout=WAIT_S)
+                assert started.acquire(timeout=WAIT_S), 'the save never began'
+                doing = [item.kind for item in session.live_work.work]
+                release.set()
+                run.files.result(timeout=WAIT_S)
+        finally:
+            release.set()
+
+        assert doing == ['run_files']
+
     def test_the_run_does_not_wait_for_its_processors(self, tmp_path):
         release = threading.Event()
         started = threading.Event()

@@ -8145,9 +8145,10 @@ class ScopeSession:
         are put on the lane behind them, isolated from the run, without
         waiting: there they wait for the run's images to be written, then run
         with the files' outcome. Their task's outcome is answered here as it
-        settles, so it is never left with nobody to read it.
+        settles, so it is never left with nobody to read it. With no
+        processor opted in, nothing is put on the lane.
         """
-        if self._plugins is None:
+        if self._plugins is None or not self._plugins.has_protocol_complete_processors():
             return
         from _lumascope.modules.notification_center import notifications
 

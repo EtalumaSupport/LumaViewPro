@@ -1394,6 +1394,15 @@ class PluginRegistry:
             except Exception:
                 logger.warning(f'[Plugins ] {name}: unregister failed', exc_info=True)
 
+    def has_protocol_complete_processors(self) -> bool:
+        """Whether any plugin opted in to run at a protocol's end, one unloaded since included.
+
+        An unloaded one's processor is not run, and is told as skipped.
+        """
+        return any(
+            spec.auto_run_on_protocol_complete for spec, _ in self.post_processing.handlers()
+        )
+
     def run_protocol_complete_processors(
         self,
         input_dir: str,
