@@ -537,7 +537,8 @@ class HyperstacksSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
     Attributes:
         reason: ``'hyperstacks_saved'`` -- every hyperstack was built as
             asked, or there was nothing to stack. ``'hyperstacks_degraded'``
-            -- one or more was saved in a lesser form, which the words name.
+            -- one or more hyperstacks were saved in a lesser form, which
+            the words name.
     """
 
     title = 'Hyperstacks Saved'
@@ -604,7 +605,7 @@ class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
 
 
 class LowSystemResourcesNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """This PC may slow LumaViewPro: what was past its line when its startup motion ended.
+    """This PC may slow LumaViewPro: its memory, save drive, CPU or GPU was past a limit as the startup motion ended.
 
     Told once a session, by the session's startup reading
     (``ScopeSession.host_reading``), when available memory, free space on
@@ -782,11 +783,11 @@ def _gb(size_bytes: int) -> str:
 
 
 class CellCountScaleDroppedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """A method file saved before the count read each image's own scale.
+    """A saved cell-count method's scale was dropped: the count now reads each image's own.
 
-    Every such file carries the old default of 1.0 pixels per um, which
-    described no image, so the load drops it and the count measures each
-    image at its own scale. A person who meant 1.0 types it again.
+    Every method file saved before the count did so carries the old default
+    of 1.0 pixels per um, which described no image, so the load drops it
+    and the count measures each image at its own scale. A person who meant 1.0 types it again.
     """
 
     title = 'Cell-Count Scale Dropped'
@@ -1143,10 +1144,11 @@ class KeepAwakeNotHeldNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
     cannot start. Told at most once per session and reason.
 
     Attributes:
-        reason: ``'keep_awake_unsupported'`` -- this host has no way to take
-            the request (a platform LVP has no backend for, a Linux without
-            ``systemd-inhibit``); ``'keep_awake_refused'`` -- the operating
-            system declined it, or a hold it had granted ended by itself.
+        reason: ``'keep_awake_unsupported'`` -- this computer has no way to
+            take the request to stay awake (a platform LumaViewPro does not
+            support it on, a Linux without ``systemd-inhibit``);
+            ``'keep_awake_refused'`` -- the operating system declined the
+            request to stay awake, or a hold it had granted ended by itself.
         detail: The operating system's own words.
     """
 
@@ -1508,8 +1510,7 @@ class CameraNotAvailableError(Fault, BringUpError):
     Attributes:
         reason: ``'port_in_use'`` -- the part was found and its port could
             not be opened, most often because another program holds it.
-            ``'not_detected'`` -- no driver found the part on USB. These two
-            are the hardware registry's own causes, the LED board's too.
+            ``'not_detected'`` -- no driver found the part on USB.
             ``'camera_driver_unavailable'`` -- no camera was found, and a
             camera driver this scope could be using did not load on this
             installation.
@@ -2060,11 +2061,11 @@ class LedBoardUnavailableError(Fault, BringUpError):
             or: ``'not_responding'`` -- the board's port opened and the board
             answered nothing. ``'no_firmware'`` -- the board's MicroPython
             answered and no firmware runs on it. ``'connect_failed'`` -- the
-            board's driver raised while connecting. ``'no_driver'`` -- no real LED board
-            driver is registered on this installation. Or, not the
-            registry's: ``'led_driver_unavailable'`` -- no LED board was
-            found, and an LED driver this scope could be using did not load
-            on this installation.
+            board's driver raised while connecting. ``'no_driver'`` -- no
+            driver for the real board is registered on this installation.
+            ``'led_driver_unavailable'`` -- no LED board was found, and an
+            LED driver this scope could be using did not load on this
+            installation.
     """
 
     _ADVICE: ClassVar[dict[str, str]] = {
@@ -3247,7 +3248,8 @@ class HyperstackNotBuiltError(Fault, CaptureError):
 
     Attributes:
         message: The builder's one-paragraph reason, user-facing.
-        reason: ``'builder_declined'`` -- the builder answered status=False;
+        reason: ``'builder_declined'`` -- the builder declined to make the
+            hyperstack; the message says why;
             ``'unreadable_input_frame'`` -- a frame could not be read;
             ``'input_frames_not_one_size'`` -- the frames are not all one
             size; ``'mixed_input_pixel_types'`` -- frames of different pixel
@@ -3952,12 +3954,13 @@ class RunFilesNotWrittenError(Fault, CaptureError):
     Raised by the wait a post-run build makes on its run's writes -- the
     composite merge and the hyperstack build -- so neither builds from a
     folder that is still filling or that lost images: the artifact would be
-    silently incomplete. Nothing is built.
+    silently incomplete. Nothing is built. ``RunImagesNotSavedError``
+    carries every reason but the first as the same facts.
 
     Attributes:
         reason: ``'write_batch_timeout'`` -- the run's writes did not finish
-            within the build's bound. ``'write_batch_abandoned'`` -- some of
-            the run's writes never ran: the file writer was recovered, or
+            within the time a build waits for them.
+            ``'write_batch_abandoned'`` -- some of the run's writes never ran: the file writer was recovered, or
             the app shut down, while they were outstanding.
             ``'write_batch_not_taken'`` -- some of the run's images never
             reached the file writer: it was stuck, or had stopped taking
@@ -3966,8 +3969,7 @@ class RunFilesNotWrittenError(Fault, CaptureError):
             ``'write_batch_disk_full'`` -- some of the run's images were
             refused because the save drive was nearly full.
             ``'write_batch_video_unfinished'`` -- a video step's file did
-            not finish. ``RunImagesNotSavedError`` carries all but the
-            first as the same facts.
+            not finish.
         unfinished_video: For ``'write_batch_video_unfinished'``, the first
             video that did not finish and why, as (the video, the cause),
             which the words state.
@@ -4273,14 +4275,16 @@ class RecordingStoppedError(Fault, CaptureError):
     (``VideoNotFinishedError``).
 
     Attributes:
-        reason: ``'camera_disconnected'`` -- the camera is no longer active.
+        reason: ``'camera_disconnected'`` -- the camera was found
+            disconnected, in a recording or a run.
             ``'camera_stalled'`` -- the camera stopped delivering frames for
             longer than the recording's exposure allows.
-            ``'disk_space_critical'``, as ``RunFailedError`` explains it: a
-            recording stops as a run ends.
-            ``'write_failed'``, as ``RunFailedError`` explains it: two frames
-            in a row could not be saved, and the words say why in the
-            system's.
+            ``'disk_space_critical'`` -- free disk at the save location fell
+            below what the recording or run needs, so it stopped to save
+            what it has.
+            ``'write_failed'`` -- the save location refused two frames in a
+            row of a recording or of a run's video step, so it stopped; the
+            message gives the operating system's reason.
     """
 
     titles: ClassVar[dict[str, str]] = {
@@ -4645,10 +4649,10 @@ class FrameHandlerRemovedNotice(Notice, Exception):  # noqa: N818 -- a notice, n
 
     Attributes:
         name: The handler's display name.
-        reason: ``'handler_over_budget'`` -- it ran past the per-frame budget
-            for the drop count of frames in a row; ``'handler_raised'`` -- it
-            raised for the drop count of frames in a row, the first of them
-            named in the words.
+        reason: ``'handler_over_budget'`` -- the frame handler ran past its
+            time budget on too many frames in a row; ``'handler_raised'`` --
+            the frame handler raised on too many frames in a row, the first
+            of the errors named in the words.
     """
 
     title = 'Frame Handler Removed'
@@ -6889,10 +6893,10 @@ class AutofocusRunEnded(Quiet, AutofocusAborted):
 
 
 class AutofocusLedsHeldError(Refusal, AutofocusAborted):
-    """The sweep's run is live, but another lease on top of the run's holds the LEDs.
+    """The autofocus did not start: its run is live, but other work holds the LEDs.
 
-    Without them the sweep would scan an unlit field and commit a wrong Z,
-    so it does not start. The run goes on and captures at its fallback Z.
+    That work's lease is on top of the run's. Without the LEDs the sweep
+    would scan an unlit field and commit a wrong Z, so it does not start. The run goes on and captures at its fallback Z.
 
     Attributes:
         reason: ``'leds_held'``.

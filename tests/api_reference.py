@@ -70,6 +70,7 @@ from _lumascope.modules.exceptions import Notice, Quiet, Refusal, Remedy, Server
 from _lumascope.modules.image_utils import _FORMER_KEYS_READ_BACK, FILE_FACTS, FactKind
 from _lumascope.modules.lumascope_api.frame_record import FrameRecord
 from _lumascope.modules.run_events import RunEvents
+from _lumascope.modules.run_outcome import RunEndReason
 from _lumascope.modules.scope_session import ScopeSession, _owner_of, owned_setting_read
 from _lumascope.rest import problems
 from _lumascope.rest.app import PREFIX, served
@@ -789,6 +790,10 @@ _MET_BEFORE_A_MEMBER = {
 }
 
 
+# What a reason only a listener and the log are given says in the *Answer* column.
+_REPORTED = 'reported, never an answer'
+
+
 def _answer(reason: str, carriers: list[type], index: _Index) -> str:
     """What *reason* is to a caller: the REST status a member or the server answers it with, or reported only."""
     for cls in carriers:
@@ -799,11 +804,57 @@ def _answer(reason: str, carriers: list[type], index: _Index) -> str:
             if issubclass(cls, Notice) and cls.__name__ not in index.answers:
                 continue
             return f'REST {problems._status_of(cls, reason)}' + (', the server' if server else '')
-    return 'reported, never an answer'
+    return _REPORTED
+
+
+# Where one entry of a class's reason list ends and the next begins: a reason
+# named at the start of a list item or of a sentence.
+_NEXT_REASON = re.compile(r"(?:^|\n|(?<=[.;:]) )(?:- )?(?=``'\w+'``)")
+_LISTED_REASON = re.compile(r"``'(\w+)'`` -- (.+)", re.DOTALL)
+
+
+def _listed_reasons(cls: type) -> dict[str, str]:
+    """What each reason means where *cls*'s docstring lists it: in its ``reason`` attribute."""
+    words = field_descriptions(cls).get('reason', '')
+    entries = (_LISTED_REASON.match(part) for part in _NEXT_REASON.split(words))
+    return dict(entry.groups() for entry in entries if entry)
+
+
+def _first_sentence(doc: str) -> str:
+    return re.split(r'(?<=\.)\s', ' '.join(doc.split('\n\n')[0].split()))[0]
+
+
+def _as_a_sentence(words: str) -> str:
+    return f'{words[0].upper()}{words[1:].rstrip(".;")}.'
+
+
+def _reason_meaning(reason: str, carriers: list[type]) -> str:
+    """What a reported-only *reason* means, from where the code says it.
+
+    Its class's reason list; else, for each class carrying that reason
+    alone, the class's first sentence; else, for the way a run ended,
+    ``RunEndReason``'s meaning.
+
+    Raises:
+        ValueError: none of the three says it, so the reference would list
+            a reason no reader can look up.
+    """
+    for cls in carriers:
+        if reason in (listed := _listed_reasons(cls)):
+            return _as_a_sentence(listed[reason])
+    alone = [own_doc(cls) for cls in carriers if list(cls.causes) == [reason]]
+    if said := ' '.join(_first_sentence(doc) for doc in alone if doc):
+        return said
+    if reason in set(RunEndReason):
+        return _as_a_sentence(RunEndReason(reason).meaning)
+    raise ValueError(
+        f'{reason!r} is only reported and nothing says what it means: write it in the '
+        f'reason list of {", ".join(c.__name__ for c in carriers)}'
+    )
 
 
 def _reason_table(index: _Index) -> str:
-    """Every reason any outcome carries, published class or not: its kind, cause, title, level and answer.
+    """Every reason any outcome carries, published class or not: its kind, cause, answer, title and level, and what a reported-only one means.
 
     A reason means one thing wherever it is carried (``LumascopeError``'s
     check), so one row says it; a class a caller can catch is named beside
@@ -829,19 +880,22 @@ def _reason_table(index: _Index) -> str:
             for c in carriers
             if c.__name__ in index.published_outcomes
         )
+        answer = _answer(reason, carriers, index)
+        means = _reason_meaning(reason, carriers) if answer == _REPORTED else None
         cells = [
             f'<a id="reason-{reason}"></a>`{reason}`',
             kind,
             '--' if cause is None else cause.value,
-            _answer(reason, carriers, index),
+            answer,
             '--' if title is None else title.replace('|', '\\|'),
             '--' if level is None else level.value,
             named or '--',
+            '--' if means is None else markdown_of(means).replace('|', '\\|'),
         ]
         rows.append('| ' + ' | '.join(cells) + ' |')
     head = (
-        '| Reason | Kind | Cause | Answer | Title | Level | Class |\n'
-        '|---|---|---|---|---|---|---|\n'
+        '| Reason | Kind | Cause | Answer | Title | Level | Class | Means |\n'
+        '|---|---|---|---|---|---|---|---|\n'
     )
     return head + '\n'.join(rows)
 
@@ -1405,7 +1459,9 @@ def render(sections: Declared) -> str:
         '### Every reason\n\nEvery reason an outcome carries, whether a caller can catch its '
         'class or not: a reason means one thing wherever it is carried. *Answer* is the HTTP '
         'status a member or the server answers it with, or that it is only reported, to a '
-        'listener and the log; *Class* the published classes that carry it. The reasons the '
+        'listener and the log; *Class* the published classes that carry it, '
+        'which explain the reasons a caller can catch; *Means* what one that is only reported '
+        'means. The reasons the '
         'server answers are explained in [Problems](guide/rest.md#problems).\n\n'
         + _reason_table(index)
     )

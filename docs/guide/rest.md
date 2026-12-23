@@ -412,7 +412,8 @@ null where unused, so a client corrects its request without reading the
 words. An outcome that declares no reason is `type` `about:blank`.
 
 The status is the outcome's [cause](concepts.md#outcomes), or the server's own
-refusal's. Every reason and its status is in the reference's
+refusal's. Every reason and its status, and what each one that is only
+reported means, is in the reference's
 [Every reason](../api-reference.md#every-reason).
 
 | Status | Means |

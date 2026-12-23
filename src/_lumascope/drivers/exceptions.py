@@ -18,7 +18,7 @@ class HardwareError(_Umbrella, Exception):
 
 
 class ConfigReadError(Fault, HardwareError):
-    """The board's per-unit config could not be READ (no answer, or an
+    """The board's per-unit config could not be read (no answer, or an
     unparseable payload), or a value in it is not one the field can hold
     (an optics value that is not a number).
 
@@ -300,7 +300,7 @@ class CameraNoAnswerError(Fault, HardwareError):
 
 
 class CameraUsbNotFoundError(Fault, HardwareError):
-    """No USB device the camera driver can stream from answers to its identity.
+    """No USB device with the camera's identity was found that its driver can stream from.
 
     On Windows: none bound to WinUSB, which is what the stream opens.
     The words carry the identity and the system's own text.
@@ -335,7 +335,7 @@ class CameraUsbLookupFailedError(Fault, HardwareError):
 
 
 class CameraUsbDriverUnusableError(Fault, HardwareError):
-    """The camera's USB device is not on LumaViewPro's driver, started by Windows.
+    """Windows does not have the camera's USB device running on LumaViewPro's driver.
 
     Windows binds each of the Lumascope Classic's two USB identities to a
     driver on its own; a device with none, on another package, or on ours
@@ -653,26 +653,26 @@ class BoardBootloaderError(Fault, Exception):
 
     Not a ``HardwareError``: a copy to a drive on this computer fails it too.
 
-    Outcomes:
-        ``'two_bootloader_drives'`` -- more than one board is in its
-            bootloader.
-        ``'two_boards'`` -- more than one board of the kind sought is listed.
-        ``'port_held'`` -- the board's port could not be opened.
-        ``'no_bootloader_drive'`` -- no board came up in its bootloader in
-            the wait's bound.
-        ``'uf2_not_taken'`` -- the copy failed, or the drive stayed after it.
-        ``'drive_did_not_return'`` -- an erase image ended and the board
-            did not come back in its bootloader.
-        ``'board_did_not_return'`` -- a MicroPython image ended and the
-            board's port did not come back.
-        ``'not_a_uf2'`` -- the image given is not a UF2 file; judged
-            before any board is touched.
-        ``'image_for_another_chip'`` -- the image holds no block for the
-            RP2040.
-        ``'runtime_not_the_builds'`` -- the MicroPython image states another
-            MicroPython than the build needs, or none.
-        ``'not_an_erase_image'`` -- the image given as an erase image
-            states a MicroPython.
+    Attributes:
+        reason: ``'two_bootloader_drives'`` -- more than one board is in its
+                bootloader.
+            ``'two_boards'`` -- more than one board of the kind sought is listed.
+            ``'port_held'`` -- the board's port could not be opened.
+            ``'no_bootloader_drive'`` -- no board came up in its bootloader in
+                the wait's bound.
+            ``'uf2_not_taken'`` -- the copy failed, or the drive stayed after it.
+            ``'drive_did_not_return'`` -- an erase image ended and the board
+                did not come back in its bootloader.
+            ``'board_did_not_return'`` -- a MicroPython image ended and the
+                board's port did not come back.
+            ``'not_a_uf2'`` -- the image given is not a UF2 file; judged
+                before any board is touched.
+            ``'image_for_another_chip'`` -- the image holds no block for the
+                RP2040.
+            ``'runtime_not_the_builds'`` -- the MicroPython image states another
+                MicroPython than the build needs, or none.
+            ``'not_an_erase_image'`` -- the image given as an erase image
+                states a MicroPython.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_BOOTLOADER_FAILED_WORDS)

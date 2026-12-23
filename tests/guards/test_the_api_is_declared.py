@@ -102,12 +102,12 @@ import os
 import re
 import sys
 import types
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
 
-from _lumascope.lib.lumascope_error import LumascopeError
+from _lumascope.lib.lumascope_error import Fault, LumascopeError
 from _lumascope.modules import wire_encoding
 from _lumascope.modules.api_surface import API, Admission, api, entries_of, own_doc
 from _lumascope.modules.image_utils import FILE_FACTS, FactKind
@@ -206,6 +206,28 @@ def test_the_reference_is_current(rendered: str) -> None:
         f'{REFERENCE.name} is not the render of the marks and docstrings; regenerate it:\n'
         f'  {REGENERATE}\n' + '\n'.join(changed[:60])
     )
+
+
+def test_a_reported_only_reason_with_no_meaning_stops_the_render(sections: Declared) -> None:
+    """A listener handed a reason looks its meaning up in "Every reason": one
+    its class does not explain is refused, by name."""
+
+    class _UnexplainedError(Fault, Exception):
+        """Two reasons, one of them explained.
+
+        Attributes:
+            reason: ``'explained_here'`` -- what it means.
+        """
+
+        causes: ClassVar = {'explained_here': None, 'explained_nowhere': None}
+        titles: ClassVar = {'explained_here': 'One', 'explained_nowhere': 'Two'}
+
+    index = dataclasses.replace(
+        sections.index, outcomes={**sections.index.outcomes, '_UnexplainedError': _UnexplainedError}
+    )
+
+    with pytest.raises(ValueError, match="'explained_nowhere' is only reported"):
+        render(dataclasses.replace(sections, index=index))
 
 
 def test_the_reference_names_no_internal_tool(rendered: str) -> None:
