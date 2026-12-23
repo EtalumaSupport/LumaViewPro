@@ -2,7 +2,7 @@
 """A Windows support report reads the host's CPU, memory, disks and display without `wmic`.
 
 Current Windows 11 has no `wmic`, so a report that ran it carried
-``[WinError 2]`` in all six fields. The report reads the same WMI classes
+``[WinError 2]`` in all of these fields. The report reads the same WMI classes
 in-process, and each field holds its class's instances as ``Property=Value``
 lines (a null as ``Property=``), or says why it has none: a class Windows
 refuses, a class with no instances, or WMI that cannot be reached at all.
@@ -18,7 +18,7 @@ import pytest
 
 from _lumascope.modules import tech_support_report
 
-_FIELDS = ('cpu_detail', 'ram_detail', 'ram_total', 'disk_drives', 'disk_partitions', 'display')
+_FIELDS = ('cpu_detail', 'ram_detail', 'disk_drives', 'disk_partitions', 'display')
 
 _ANSWERS = {
     'Win32_Processor': [
@@ -33,7 +33,6 @@ _ANSWERS = {
         {'Capacity': '8589934592', 'Speed': 2133, 'Manufacturer': 'Samsung'},
         {'Capacity': '8589934592', 'Speed': 2133, 'Manufacturer': 'Samsung'},
     ],
-    'Win32_ComputerSystem': [{'TotalPhysicalMemory': '17054613504'}],
     'Win32_DiskDrive': [
         {
             'Model': 'SAMSUNG MZVLW512',
@@ -145,7 +144,6 @@ def test_each_field_is_its_classs_instances_and_no_wmic_runs(monkeypatch, ran):
         'Capacity=8589934592\nSpeed=2133\nManufacturer=Samsung\n\n'
         'Capacity=8589934592\nSpeed=2133\nManufacturer=Samsung'
     )
-    assert info['ram_total'] == 'TotalPhysicalMemory=17054613504'
     assert info['disk_drives'] == (
         'Model=SAMSUNG MZVLW512\nSize=512105932800\nInterfaceType=SCSI\n'
         'MediaType=Fixed hard disk media\nStatus=OK'
@@ -165,7 +163,6 @@ def test_a_class_windows_refuses_says_so_and_the_others_are_read(monkeypatch, ra
     info = tech_support_report._collect_system_info()
 
     assert info['ram_detail'] == 'Win32_PhysicalMemory not read: Access denied'
-    assert info['ram_total'] == 'TotalPhysicalMemory=17054613504'
     assert info['cpu_detail'].startswith('Name=Intel(R) Core(TM)')
 
 
@@ -210,7 +207,6 @@ def test_on_a_windows_host_each_field_holds_its_first_property():
     first = {
         'cpu_detail': 'Name=',
         'ram_detail': 'Capacity=',
-        'ram_total': 'TotalPhysicalMemory=',
         'disk_drives': 'Model=',
         'disk_partitions': 'DeviceID=',
         'display': 'Name=',

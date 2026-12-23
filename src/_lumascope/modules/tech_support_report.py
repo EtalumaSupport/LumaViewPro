@@ -37,7 +37,9 @@ import zipfile
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
-from _lumascope.lib.real_numbers import is_finite_number, is_integer_number, whole_number_in
+import psutil
+
+from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 from _lumascope.drivers import motorconfig
 from _lumascope.drivers.exceptions import CameraUsbLookupFailedError, HardwareError
 from _lumascope.drivers.usb_census import CensusDevice, read_device_list
@@ -489,7 +491,6 @@ _WINDOWS_SYSTEM_CLASSES = {
         ('Name', 'NumberOfCores', 'NumberOfLogicalProcessors', 'MaxClockSpeed'),
     ),
     'ram_detail': ('Win32_PhysicalMemory', ('Capacity', 'Speed', 'Manufacturer')),
-    'ram_total': ('Win32_ComputerSystem', ('TotalPhysicalMemory',)),
     'disk_drives': ('Win32_DiskDrive', ('Model', 'Size', 'InterfaceType', 'MediaType', 'Status')),
     'disk_partitions': (
         'Win32_LogicalDisk',
@@ -571,6 +572,8 @@ def _collect_system_info():
         'python_version': sys.version,
         'python_executable': sys.executable,
         'cpu': platform.processor() or 'Unknown',
+        'cpu_cores': psutil.cpu_count(),
+        'ram_total_gb': round(psutil.virtual_memory().total / 1024**3, 1),
     }
 
     is_win = platform.system() == 'Windows'
@@ -582,7 +585,6 @@ def _collect_system_info():
         info['cpu_detail'] = windows['cpu_detail']
     elif is_mac:
         info['cpu_detail'] = _run(['sysctl', '-n', 'machdep.cpu.brand_string'])
-        info['cpu_cores'] = _run(['sysctl', '-n', 'hw.ncpu'])
     else:
         try:
             with open('/proc/cpuinfo', encoding='utf-8') as f:
@@ -590,17 +592,10 @@ def _collect_system_info():
         except OSError:
             pass
 
-    # RAM
+    # RAM detail
     if is_win:
         info['ram_detail'] = windows['ram_detail']
-        info['ram_total'] = windows['ram_total']
-    elif is_mac:
-        mem = _run(['sysctl', '-n', 'hw.memsize'])
-        ram_bytes = whole_number_in(mem)
-        info['ram_total_gb'] = (
-            f'{ram_bytes / (1024**3):.1f} GB' if ram_bytes is not None else f'not read: {mem}'
-        )
-    else:
+    elif not is_mac:
         try:
             with open('/proc/meminfo', encoding='utf-8') as f:
                 info['ram_detail'] = f.read()[:1000]
@@ -2324,10 +2319,7 @@ class TechSupportReport:
             f.write(f'CPU:     {info.get("cpu")}\n')
             if 'cpu_detail' in info:
                 f.write(f'         {info["cpu_detail"][:200]}\n')
-            for k in ['ram_total_gb', 'ram_total']:
-                if k in info:
-                    f.write(f'RAM:     {info[k]}\n')
-                    break
+            f.write(f'RAM:     {info["ram_total_gb"]} GB\n')
             f.write(f'\nPower scheme: {info.get("power_scheme", "N/A")}\n')
             if 'usb_selective_suspend' in info:
                 f.write(f'USB selective suspend:\n{info["usb_selective_suspend"]}\n')
