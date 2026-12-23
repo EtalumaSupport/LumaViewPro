@@ -17,11 +17,14 @@ autofocus that had found its focus failed "Focus curve is flat or invalid"
 and put Z back where it started.
 """
 
+import logging
+import re
+
 import numpy as np
 import pytest
 
 from _lumascope.modules.autofocus_runner import AutofocusRunner
-from _lumascope.modules.exceptions import AutofocusFailedError
+from _lumascope.modules.exceptions import AutofocusFailedError, CaptureFailedError
 from tests.af_drives import (
     FOCAL_Z_UM,
     PARKED_Z_UM,
@@ -274,6 +277,64 @@ def test_a_dark_frame_is_scored_as_it_is_with_one_capture_per_point(ronchi_scope
 
     assert any(mean < 1.0 for mean in scored)
     assert len(captured) == len(scored)
+
+
+def _autofocus_lines(caplog):
+    return [r for r in caplog.records if r.name == 'LVP.autofocus']
+
+
+def test_a_dark_sweep_says_dark_on_each_points_line_and_warns_of_none(ronchi_scope, caplog):
+    """autofocus.log is what a person reads after a failed focus: it held a
+    warning beside every point of a dim sweep."""
+    caplog.set_level(logging.INFO, logger='LVP.autofocus')
+
+    sweep(
+        AutofocusRunner(scope=ronchi_scope),
+        ronchi_scope,
+        objective_id=_RONCHI_OBJECTIVE,
+        led_illumination=5.0,
+        camera_exposure=2.0,
+        camera_gain=1.0,
+    )
+
+    records = _autofocus_lines(caplog)
+    assert [r.getMessage() for r in records if r.levelno >= logging.WARNING] == []
+    points = [r.getMessage() for r in records if ' score=' in r.getMessage()]
+    assert points
+    not_dark = [m for m in points if not re.search(r' DARK mean=0\.\d\d ', m)]
+    assert not_dark == [], not_dark
+
+
+def test_a_point_whose_frame_took_more_than_one_try_says_so_on_its_line(
+    ronchi_scope, monkeypatch, caplog
+):
+    caplog.set_level(logging.INFO, logger='LVP.autofocus')
+    capture_still = ronchi_scope.imaging.capture_still
+    asked = []
+
+    def two_failures_first(**kwargs):
+        # A stand-in by design: the simulator cannot fail a chosen capture.
+        asked.append(None)
+        if len(asked) <= 2:
+            raise CaptureFailedError('no_frame')
+        return capture_still(**kwargs)
+
+    monkeypatch.setattr(ronchi_scope.imaging, 'capture_still', two_failures_first)
+
+    sweep(
+        AutofocusRunner(scope=ronchi_scope),
+        ronchi_scope,
+        objective_id=_RONCHI_OBJECTIVE,
+        led_illumination=25.0,
+        camera_exposure=25.0,
+        camera_gain=0.0,
+    )
+
+    records = _autofocus_lines(caplog)
+    assert [r.getMessage() for r in records if r.levelno >= logging.WARNING] == []
+    points = [r.getMessage() for r in records if ' score=' in r.getMessage()]
+    assert ' frame on try 3 ' in points[0], points[0]
+    assert not any('on try' in m for m in points[1:]), points
 
 
 def test_the_same_ruling_lit_focuses_on_it(ronchi_scope):

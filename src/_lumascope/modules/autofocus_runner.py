@@ -1037,7 +1037,7 @@ class AutofocusRunner:
             except CaptureFailedError as failed:
                 if attempt == num_retries:
                     raise
-                _af_log.warning(f'  NO FRAME ({failed.reason}), try {attempt}/{num_retries}')
+                _af_log.debug(f'  NO FRAME ({failed.reason}), try {attempt}/{num_retries}')
 
         if self._abort_event is not None and self._abort_event.is_set():
             self._is_focusing_event.clear()
@@ -1046,10 +1046,11 @@ class AutofocusRunner:
         # A dark frame is the sample's: the capture waited out the light's
         # change (frame_validity), so it is no frame taken before the light
         # came up. It is scored as it is; one with nothing in it scores NaN,
-        # no point.
+        # no point. The point's one line says so, never a warning of its own:
+        # a dim sweep is dark at every point.
         mean_intensity = float(np.mean(still.image))
-        if mean_intensity < 1.0:
-            _af_log.warning(f'  DARK FRAME: mean={mean_intensity:.2f}, scored as it is')
+        dark = f'DARK mean={mean_intensity:.2f} ' if mean_intensity < 1.0 else ''
+        tries = f'frame on try {attempt} ' if attempt > 1 else ''
 
         focus_score = autofocus_functions.autofocus_score(image=still.image)
         current_pos = round(
@@ -1063,7 +1064,7 @@ class AutofocusRunner:
             }
         )
         _af_log.info(
-            f'  Z={current_pos:.2f} score={focus_score:.1f} '
+            f'  Z={current_pos:.2f} score={focus_score:.1f} {dark}{tries}'
             f'sat={still.record.saturated_fraction * 100.0:.1f}% '
             f'masked={autofocus_functions.masked_fraction(still.image) * 100.0:.1f}%'
         )
