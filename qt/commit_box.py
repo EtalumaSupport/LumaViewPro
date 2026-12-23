@@ -3,8 +3,9 @@
 
 ``committed`` carries the box's text when the person presses Enter in it,
 whatever it holds, or leaves it edited. A click in and out with nothing
-typed commits nothing. Enter gives up the focus before it commits, as
-Kivy's does, so the commit's own redraw can write the box.
+typed commits nothing. Enter in a box nobody typed in commits the newest
+text written from code, shown yet or not. Enter gives up the focus before
+it commits, as Kivy's does, so the commit's own redraw can write the box.
 
 The owner parses the text: an entry that is no number ('', '-', '.', which
 a validator admits while typing) is the owner's to put back and record,
@@ -75,6 +76,9 @@ class CommitBox(TextBox):
             return
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             event.accept()
+            # Unedited, the older text still shown would undo what was written since.
+            if self._held is not None and not self.isModified():
+                self.setText(self._held)
             text = self.text()
             # Left as committed, not as edited: the focus goes first, then the commit.
             self.setModified(False)

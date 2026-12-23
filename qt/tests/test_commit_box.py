@@ -2,7 +2,8 @@
 """Every typed box commits as Kivy's ``CommitInput``: ``qt.commit_box.CommitBox``.
 
 Pins the box's contract:
-- Enter commits whatever it holds, and leaves the box;
+- Enter commits whatever it holds, and leaves the box; in it unedited, that
+  is the newest write from code, shown yet or not;
 - leaving it edited commits;
 - leaving it unedited commits nothing;
 - a write from code while the person is in it is shown as they leave it
@@ -90,6 +91,14 @@ def test_a_write_while_typing_is_held_until_the_box_is_left_unedited(form):
     other.setFocus()
     app.processEvents()
     assert committed == ['8'] and box.text() == '8'
+
+
+def test_enter_unedited_commits_the_newest_write_not_the_older_text_it_shows(form):
+    app, box, _other, committed = form
+    into(app, box)
+    box.show_text('13.0')
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    assert committed == ['13.0'] and box.text() == '13.0'
 
 
 def test_a_box_left_while_its_window_is_not_in_front_commits_once(form):
