@@ -296,19 +296,18 @@ def main() -> None:
         pump_until(settled, 10)
         report['label_after_rename'] = panel.protocol.step_row(0)['Label']
         report['name_box_after_rename'] = panel.step_name.text()
-        type_into(panel.period, '0.05')
+        type_into(panel.period, '0:0:3')
         pump_until(settled, 10)
         report['period_s'] = panel.protocol.period_s
-        # Kivy's float filter: letters are not taken, so the box keeps the stored duration.
-        report['duration_typed'] = type_into(panel.duration, 'soon')
-        pump_until(settled, 10)
+        report['period_box'] = panel.period.text()
+        # A comma for the point: refused as typed, never the 25 s its other keys spell.
         before = len(report['outcomes'])
-        type_into(panel.duration, '-1')
+        report['duration_typed'] = type_into(panel.duration, '0:0:2,5')
         pump_until(lambda: settled() and len(report['outcomes']) > before, 10)
         report['duration_refused'] = report['outcomes'][before:]
         report['duration_box_after_refusal'] = panel.duration.text()
-        # A few scans: 0.002 h is 7.2 s, at the 3 s period.
-        type_into(panel.duration, '0.002')
+        # A few scans, at the 3 s period.
+        type_into(panel.duration, '0:0:7')
         pump_until(settled, 10)
         report['duration_s'] = panel.protocol.duration_s
 
@@ -502,6 +501,24 @@ def main() -> None:
         report['protocol_status_after_stop'] = [status.text(), status.isVisibleTo(page)]
         report['protocol_outcomes'] = [o['title'] for o in report['outcomes'][outcomes_before:]]
 
+        # The file as 4.0.0 wrote 5 and 20 minutes, loaded, and Enter pressed in both boxes unedited.
+        rows = saved.read_text(encoding='utf-8').split('\n')
+        assert [row.split('\t')[0] for row in rows[2:4]] == ['Period', 'Duration']
+        rows[2:4] = ['Period\t5.0', 'Duration\t0.333333']
+        rounded = INSTALLATION.live_folder / 'rounded.tsv'
+        rounded.write_text('\n'.join(rows), encoding='utf-8')
+        panel.load(str(rounded), navigate=False)
+        pump_until(settled, 30)
+        held_before = panel.protocol.duration_s
+        for box in (panel.period, panel.duration):
+            type_into(box, box.text())
+            pump_until(settled, 10)
+        report['rounded_file'] = {
+            'boxes': [panel.period.text(), panel.duration.text()],
+            'duration_kept': panel.protocol.duration_s == held_before,
+            'file': panel.file_name.text(),
+        }
+
         # Load the saved file back: two steps, its name, no unsaved changes.
         panel.load(str(saved), navigate=True)
         pump_until(settled, 30)
@@ -531,7 +548,7 @@ def main() -> None:
 
         # New on the 96-well plate with BF acquiring: a step per well. A
         # period typed first leaves the protocol unsaved, marked on its name, so New asks.
-        type_into(panel.period, '4')
+        type_into(panel.period, '0:4:0')
         pump_until(settled, 10)
         report['file_after_edit'] = panel.file_name.text()
         responses: list[str] = []

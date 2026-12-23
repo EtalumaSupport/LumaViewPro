@@ -657,11 +657,13 @@ class ProtocolScheduleRefusedError(ProtocolFormatError):
         'duration': 'a duration is 0 (one scan) or more',
     }
 
-    def __init__(self, key: str, value: object, file=None):
+    def __init__(self, key: str, value: object, file=None, *, unread: str | None = None):
+        # unread: why typed text was not taken as a schedule at all, in words.
         shown = (
             f'{value.total_seconds():g} s' if isinstance(value, datetime.timedelta) else repr(value)
         )
-        super().__init__(f'the {key} {shown} cannot be run: {self._RULES[key]}', file=file)
+        why = f'cannot be run: {self._RULES[key]}' if unread is None else f'was not read: {unread}'
+        super().__init__(f'the {key} {shown} {why}', file=file)
         self.key = key
         self.value = value
 
@@ -775,10 +777,14 @@ PROTOCOL_FILE_CEILING_BYTES = 16 * 1024 * 1024
 _MIN_PERIOD = datetime.timedelta(seconds=1)
 _UNITS = {'period': 'minutes', 'duration': 'hours'}
 
-# The most six decimals of a minute and of an hour can be off by. The windows'
-# boxes hold a schedule so, and so do the files 4.0.0 and earlier saved.
+# The most six decimals of a minute and of an hour can be off by. The Kivy
+# window's boxes hold a schedule so, and so do the files 4.0.0 and earlier saved.
 _PERIOD_ROUNDING = datetime.timedelta(minutes=0.5e-6)
 _DURATION_ROUNDING = datetime.timedelta(hours=0.5e-6)
+_ROUNDING = {'period': _PERIOD_ROUNDING, 'duration': _DURATION_ROUNDING}
+
+# A schedule as a person types it: hours:minutes:seconds, the seconds with a fraction or not.
+_TYPED_SCHEDULE = re.compile(r'([0-9]+):([0-9]+):([0-9]+(?:\.[0-9]+)?)')
 
 
 def _refuse_unless_runnable(
@@ -1465,8 +1471,8 @@ def schedule_from_units(
 ) -> datetime.timedelta | None:
     """A period in minutes or a duration in hours, as the protocol takes it.
 
-    The units the protocol file, the settings store and the GUI's fields
-    all hold; ``unit='seconds'`` takes the API's. Anything that is not a
+    The units the protocol file, the settings store and the Kivy window's
+    boxes all hold; ``unit='seconds'`` takes the API's. Anything that is not a
     finite number, or (when ``judged``) is a number the protocol cannot
     run, is refused here in the range rule's words.
 
@@ -1483,6 +1489,50 @@ def schedule_from_units(
     if judged:
         _refuse_unless_runnable(key, schedule, file)
     return schedule
+
+
+def schedule_from_text(key: str, text: str) -> datetime.timedelta:
+    """A period or duration typed as hours:minutes:seconds.
+
+    Minutes and seconds past 59 count as what they add up to. Only the form
+    is judged here; whether the protocol can run it is judged where it is set.
+
+    Raises:
+        ProtocolScheduleRefusedError: ``text`` is not in the form, or is
+            longer than a schedule can hold.
+    """
+    typed = _TYPED_SCHEDULE.fullmatch(text.strip())
+    if typed is None:
+        raise ProtocolScheduleRefusedError(
+            key,
+            text,
+            unread='please type hours:minutes:seconds, such as 00:20:00 for 20 minutes',
+        )
+    hours, minutes, seconds = typed.groups()
+    try:
+        return datetime.timedelta(hours=int(hours), minutes=int(minutes), seconds=float(seconds))
+    except (OverflowError, ValueError):  # ValueError: more digits than int() reads
+        raise ProtocolScheduleRefusedError(
+            key, text, unread='it is longer than a protocol can hold'
+        ) from None
+
+
+def schedule_text(key: str, seconds: float | None) -> str:
+    """A period or duration as hours:minutes:seconds, as ``schedule_from_text`` reads it.
+
+    One within the rounding of six decimals of a whole second is that
+    second: 4.0.0 saved 20 minutes as 0.333333 hours, 1199.9988 s.
+    """
+    schedule = datetime.timedelta(seconds=seconds or 0)
+    whole = datetime.timedelta(seconds=round(schedule.total_seconds()))
+    if abs(schedule - whole) <= _ROUNDING[key]:
+        schedule = whole
+    total_minutes, second = divmod(schedule // datetime.timedelta(seconds=1), 60)
+    hour, minute = divmod(total_minutes, 60)
+    text = f'{hour:02}:{minute:02}:{second:02}'
+    if schedule.microseconds:
+        text += f'.{schedule.microseconds:06}'.rstrip('0')
+    return text
 
 
 @api_fields('message', 'num_steps', 'run_mb', 'scan_mb')

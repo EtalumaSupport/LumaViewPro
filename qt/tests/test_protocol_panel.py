@@ -49,9 +49,9 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert words == [
             ('QLabel', 'Time Settings', 'Set Interval and Duration for time lapse'),
             ('QLabel', 'Interval', 'Interval between acquisitions'),
-            ('QLabel', 'minutes', ''),
+            ('QLabel', 'h:m:s', ''),
             ('QLabel', 'Duration', 'Total length of Protocol'),
-            ('QLabel', 'hours', ''),
+            ('QLabel', 'h:m:s', ''),
             (
                 'QPushButton',
                 'New',
@@ -147,12 +147,13 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['label_after_rename'] == 'first_well'
         assert report['name_box_after_rename'] == 'first_well'
 
-        # The schedule: the period taken in minutes; a duration that is no number refused and put back.
+        # The schedule, in hours:minutes:seconds: an entry not in that form refused and the box put back.
         assert report['period_s'] == 3.0
-        assert report['duration_typed'] == '48.0'
+        assert report['period_box'] == '00:00:03'
+        assert report['duration_typed'] == '0:0:2,5'
         assert [o['title'] for o in report['duration_refused']] == ['Protocol Refused']
-        assert report['duration_box_after_refusal'] == '48.0'
-        assert report['duration_s'] == 7.2
+        assert report['duration_box_after_refusal'] == '48:00:00'
+        assert report['duration_s'] == 7.0
 
         # Save: the file, its name on the panel, and the next start's protocol.
         assert report['saved_exists']
@@ -219,6 +220,13 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['protocol_stopped']
         assert report['protocol_status'] == 'aborted'
         assert report['protocol_status_after_stop'] == ['', False]
+
+        # A 4.0.0 file's rounded 20 minutes is shown whole, and Enter on it changes nothing.
+        assert report['rounded_file'] == {
+            'boxes': ['00:05:00', '00:20:00'],
+            'duration_kept': True,
+            'file': 'rounded.tsv',
+        }
 
         # Load brings the saved two steps back; New builds one BF step per well of the 96-well plate.
         assert report['steps_after_load'] == 2

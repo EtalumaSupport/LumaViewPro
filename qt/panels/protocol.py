@@ -31,7 +31,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QLocale, QSize, Qt
-from PySide6.QtGui import QDoubleValidator, QIntValidator
+from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -47,7 +47,7 @@ from PySide6.QtWidgets import (
 )
 
 from _lumascope.modules import common_utils, gui_logger, gui_request
-from _lumascope.modules.protocol import schedule_from_units
+from _lumascope.modules.protocol import schedule_from_text, schedule_text
 from _lumascope.modules.scope_session import ScopeSession
 from qt import questions
 from qt.commit_box import CommitBox
@@ -126,26 +126,23 @@ class ProtocolPanel(Panel):
 
         # ---- time settings ----
         outer.addWidget(heading('Time Settings', 'Set Interval and Duration for time lapse'))
-        # Numbers as Python writes them, whatever the system's locale: Kivy's float filter.
-        number = QDoubleValidator(self)
-        number.setLocale(QLocale.c())
+        # The boxes take any key: a filter would drop a wrong one unsaid and
+        # keep the rest, so 0:0:2,5 would be taken as 25 seconds.
         self.period = CommitBox()
-        self.period.setValidator(number)
         self.period.committed.connect(
             lambda text: self._schedule_typed('period', text, 'PROTOCOL_PERIOD')
         )
         self.duration = CommitBox()
-        self.duration.setValidator(number)
         self.duration.committed.connect(
             lambda text: self._schedule_typed('duration', text, 'PROTOCOL_DURATION')
         )
         for words, tip, box, unit in (
-            ('Interval', 'Interval between acquisitions', self.period, 'minutes'),
-            ('Duration', 'Total length of Protocol', self.duration, 'hours'),
+            ('Interval', 'Interval between acquisitions', self.period, 'h:m:s'),
+            ('Duration', 'Total length of Protocol', self.duration, 'h:m:s'),
         ):
             box.setAlignment(Qt.AlignmentFlag.AlignRight)
-            # One second, in minutes, as the box shows it.
-            box.holds_number('0.016667')
+            # A week.
+            box.holds_number('168:00:00')
             outer.addWidget(_row(_label(words, tip, 95), box, QLabel(unit), packed=True))
         self.labware = QComboBox()
         self.labware.setToolTip('Select Labware to be used in the Protocol')
@@ -736,10 +733,15 @@ class ProtocolPanel(Panel):
         protocol = self.protocol
 
         def _reschedule() -> None:
-            # The field's minutes or hours, in the API's seconds; the Session
-            # judges whether the protocol can run it.
             schedule = {'period_s': protocol.period_s, 'duration_s': protocol.duration_s}
-            schedule[f'{key}_s'] = schedule_from_units(key, text, judged=False).total_seconds()
+            # The text the box shows is no edit: written back, it would move a
+            # schedule shown as the whole second it is within rounding of.
+            if text == schedule_text(key, schedule[f'{key}_s']):
+                return
+            # Read here, inside the edit, so a start pressed straight off a
+            # refused entry starts nothing. The Session judges whether the
+            # protocol can run it.
+            schedule[f'{key}_s'] = schedule_from_text(key, text).total_seconds()
             self.session.set_protocol_schedule(protocol, **schedule)
 
         self._edit(label, _reschedule)
@@ -913,13 +915,8 @@ class ProtocolPanel(Panel):
             return
         protocol = self.protocol
         self.capture_root.show_text(protocol.file_name_prefix)
-        for box, seconds, unit in (
-            (self.period, protocol.period_s, 60),
-            (self.duration, protocol.duration_s, 3600),
-        ):
-            # Six decimals, so a short schedule does not show as 0.0: one
-            # second is 0.000278 hours.
-            box.show_text(str(round(0 if seconds is None else seconds / unit, 6)))
+        self.period.show_text(schedule_text('period', protocol.period_s))
+        self.duration.show_text(schedule_text('duration', protocol.duration_s))
         if self._steps_dirty:
             self._steps_dirty = False
             steps = protocol.step_records

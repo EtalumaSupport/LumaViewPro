@@ -80,12 +80,12 @@ class _Window:
             }
         )
 
-    def type_period(self, minutes: str) -> None:
+    def type_period(self, typed: str) -> None:
         field = self.panel.period
         field.setFocus(Qt.FocusReason.MouseFocusReason)
         self.app.processEvents()
         field.selectAll()
-        QTest.keyClicks(field, minutes)
+        QTest.keyClicks(field, typed)
         self.app.processEvents()
 
     def press(self, widget) -> None:
@@ -136,7 +136,7 @@ def test_one_press_is_one_input(window):
 
 def test_a_typed_value_is_the_protocols_before_a_button_checkbox_or_slider_pressed_after_it(window):
     for minutes, name in (('7', 'button'), ('8', 'check'), ('9', 'slider')):
-        window.type_period(minutes)
+        window.type_period(f'0:{minutes}:0')
         window.press(getattr(window, name))
         assert window.seen[-1]['control'] == name
         assert window.seen[-1]['period_s'] == int(minutes) * 60, window.seen[-1]
