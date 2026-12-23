@@ -95,7 +95,12 @@ channel, show it. While the camera is taking a saved still,
 `show_channel` and a go-to to another channel, and a light of the shown channel's dark LED, are refused,
 `HardwareCommandRefusedError` `'capture_in_flight'`, before anything changes;
 turning the light off is not. The channel may change once only the still's
-files are left to write. After a raw camera write (`scope.camera.set_gain_db` and the
+files are left to write. While `capture_still(channel)` runs, another channel is
+refused the same way, and the shown channel's LED may still be turned on or off;
+`capture_still()` with no channel refuses neither. Between two stills of a loop
+the channel is free, so a script that must not be interrupted takes [the control
+session](concepts.md#the-control-session), which refuses every other client's
+write until it ends. After a raw camera write (`scope.camera.set_gain_db` and the
 other setters) the written values stand, and the frame's record says so: its
 `held_channel` is None.
 

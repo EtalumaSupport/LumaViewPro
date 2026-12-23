@@ -1130,6 +1130,10 @@ class ScopeSession:
         # across its motion lane and LED board's lane halves, so a second
         # cannot interleave with it. Taken by no lane worker.
         self._going_to_a_step = threading.Lock()
+        # How many capture_still calls naming the shown channel are under way.
+        # Counted, since several clients may each be inside one.
+        self._stills_of_the_shown_channel = 0
+        self._stills_of_the_shown_channel_lock = threading.Lock()
         # The lock each channel's last turning off of auto-gain took, by
         # channel: what the camera reached, readable after the setter has
         # answered (a setting's URL answers only its read). A record of that
@@ -4323,8 +4327,10 @@ class ScopeSession:
                 them. After a raw camera write (``CameraAPI.set_gain_db``,
                 ``set_exposure_ms``, ``set_auto_gain``) the camera holds no channel's
                 settings, and none are written: the raw values stand, and the record's
-                ``held_channel`` is None. None (the default) takes the camera
-                as it is set.
+                ``held_channel`` is None. Until the call returns, a change of
+                the shown channel is refused ``'capture_in_flight'``. None (the
+                default) takes the camera as it is set, and the channel may
+                change meanwhile.
             force_to_8bit: Convert the image to 8 bits; False (the default)
                 keeps the camera's depth (``CapturedStill.significant_bits``).
             accept_dark: Skip the dark-frame judgment, the record's ``dark``
@@ -4404,23 +4410,40 @@ class ScopeSession:
             self.scope.channel_identity.refuse_unless_on_scope(
                 channel, 'capture_still', then='be captured'
             )
-            if channel != self._shown_channel:
+        keeping = contextlib.nullcontext() if channel is None else self._keeping_the_shown_channel()
+        with keeping:
+            if channel is not None and channel != self._shown_channel:
                 raise HardwareCommandRefusedError('channel_not_shown', 'capture_still')
-        still = self.scope.imaging.capture_still(
-            channel,
-            force_to_8bit=force_to_8bit,
-            accept_dark=accept_dark,
-            measure_saturation=measure_saturation,
-            timeout_s=timeout_s,
-            frames_summed=frames_summed,
-            sum_delay_s=sum_delay_s,
-            exposed_after_call=exposed_after_call,
-        )
+            still = self.scope.imaging.capture_still(
+                channel,
+                force_to_8bit=force_to_8bit,
+                accept_dark=accept_dark,
+                measure_saturation=measure_saturation,
+                timeout_s=timeout_s,
+                frames_summed=frames_summed,
+                sum_delay_s=sum_delay_s,
+                exposed_after_call=exposed_after_call,
+            )
         if channel is not None and lit_other_than(
             self.scope.illumination, channel, still.record.illumination_by_address_ma
         ):
             raise HardwareCommandRefusedError('other_led_lit', 'capture_still')
         return still
+
+    @contextlib.contextmanager
+    def _keeping_the_shown_channel(self):
+        """Refuse a change of the shown channel until the block ends: a still named for it is being taken.
+
+        Entered before the shown channel is read, so a change asked for after
+        that read finds the still counted.
+        """
+        with self._stills_of_the_shown_channel_lock:
+            self._stills_of_the_shown_channel += 1
+        try:
+            yield
+        finally:
+            with self._stills_of_the_shown_channel_lock:
+                self._stills_of_the_shown_channel -= 1
 
     @api
     def new_protocol(
@@ -5552,7 +5575,9 @@ class ScopeSession:
                 home holds the scope, or a manual recording runs and the
                 step's channel is not the shown one or its preview would
                 light an LED not lit above 0 mA; ``'capture_in_flight'``, a
-                still is being taken, in the same two cases. Nothing changes.
+                saved still is being taken, in the same two cases, or a
+                ``capture_still`` that names the shown channel is, and the
+                step's channel is another. Nothing changes.
             PositionOutOfRangeError: ``'position_out_of_range'``, the step lies outside an axis's travel;
                 any move already started is stopped, nothing else changes.
             MoveFaultError: ``'driver_fault'``, the board refused it for a
@@ -6057,8 +6082,9 @@ class ScopeSession:
                 runs and ``channel`` is not the shown one, or its LED would be
                 lit from dark or 0 mA (a recording keeps one channel and the
                 light it started under; nothing is changed);
-                ``'capture_in_flight'``, the camera is taking a saved still
-                and ``channel`` is not the shown one (a still keeps the
+                ``'capture_in_flight'``, the camera is taking a saved still,
+                or a ``capture_still`` that names the shown channel, and
+                ``channel`` is not the shown one (a still keeps the
                 channel it was asked for; nothing is changed).
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's
                 channels could not be resolved.
@@ -6097,7 +6123,8 @@ class ScopeSession:
         it would falsify them: it is refused while one runs, before anything
         is changed, and a recording cannot start while it is under way (the
         claim's falsifying-change count). A still being taken refuses it for
-        the same reason; one asked for while the change is under way is taken
+        the same reason, a saved one or a client's that names the shown channel;
+        a saved one asked for while the change is under way is taken
         on the channel the change ends on. Showing the channel already shown is
         no change. A control session held by someone else refuses it here
         too, before anything is changed. Any other holder of the scope
@@ -6120,7 +6147,7 @@ class ScopeSession:
         ):
             raise command_refused(refusing, member)
         try:
-            if self.manual_capture.being_taken:
+            if self.manual_capture.being_taken or self._stills_of_the_shown_channel:
                 raise HardwareCommandRefusedError('capture_in_flight', member)
             yield
         finally:

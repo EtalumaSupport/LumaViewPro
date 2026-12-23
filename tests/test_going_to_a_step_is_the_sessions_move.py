@@ -42,7 +42,7 @@ from _lumascope.modules.scope_session import ScopeSession, ShownChannel
 from tests.ast_seams import parse_module, production_modules, walk_defs
 from tests.scope_fakes import TEST_TURRET_OBJECTIVES, channel_reading, home_sim_scope
 from tests.settings_fixtures import complete_settings
-from tests.still_drives import a_still_being_taken
+from tests.still_drives import a_clients_still_being_taken, a_still_being_taken
 from tests.test_adding_a_step_is_an_api_capability import session  # noqa: F401 -- pytest fixture
 from tests.case_walk import failing_cases
 from tests.stock_channels import LED0
@@ -286,6 +286,23 @@ class TestTheRefusals:
 
         with (
             a_still_being_taken(session),
+            pytest.raises(HardwareCommandRefusedError) as refused,
+        ):
+            session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)
+
+        assert (refused.value.reason, refused.value.member) == ('capture_in_flight', 'go_to_step')
+        assert moves == []
+        assert session.shown_channel.channel == LED0
+
+    def test_a_step_on_another_channel_is_refused_while_a_client_takes_a_still_of_the_shown_one(
+        self, session, monkeypatch
+    ):
+        session.show_channel(LED0)
+        moves = _spy_moves(monkeypatch, session)
+        protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
+
+        with (
+            a_clients_still_being_taken(session, LED0),
             pytest.raises(HardwareCommandRefusedError) as refused,
         ):
             session.go_to_step(protocol, 0, step_list_revision=protocol.step_list_revision)

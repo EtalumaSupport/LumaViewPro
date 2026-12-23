@@ -6,6 +6,10 @@ LED under it: the still was lost, or an image of the other channel was
 saved in its place. The change is refused instead, as a recording refuses
 it, before any LED changes; so is a light of a dark LED. An LED off always
 works, and the channel is free again once only the files are left to write.
+
+A client's still (``ScopeSession.capture_still``) that names its channel keeps
+it the same way. One that names none is the camera and the LEDs as they are,
+so the channel may change under it; and a dark LED may be lit under either.
 """
 
 import threading
@@ -18,7 +22,12 @@ from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequential_io_executor import IOTask
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
-from tests.still_drives import STILL_WAIT_S, a_still_being_taken, lane_held
+from tests.still_drives import (
+    STILL_WAIT_S,
+    a_clients_still_being_taken,
+    a_still_being_taken,
+    lane_held,
+)
 from tests.stock_channels import LED0
 
 
@@ -117,4 +126,49 @@ def test_a_still_refused_at_its_call_leaves_the_channel_free(session):
         held.release()
 
     assert not session.manual_capture.being_taken
+    assert session.show_channel('BF').channel == 'BF'
+
+
+def test_another_channel_is_refused_while_a_client_takes_a_still_of_the_shown_one(session):
+    session.light_shown_channel(True)
+    lit = session.scope.illumination.led_states
+
+    with a_clients_still_being_taken(session, LED0) as still:
+        with pytest.raises(HardwareCommandRefusedError) as refused:
+            session.show_channel('BF')
+        assert (refused.value.reason, refused.value.member) == (
+            'capture_in_flight',
+            'show_channel',
+        )
+        assert session.scope.illumination.led_states == lit
+        assert session.shown_channel.channel == LED0
+
+    assert still.result(timeout=STILL_WAIT_S).record.held_channel == LED0
+    assert session.show_channel('BF').channel == 'BF'
+
+
+def test_the_channel_may_change_under_a_clients_still_that_names_none(session):
+    with a_clients_still_being_taken(session, None) as still:
+        assert session.show_channel('BF').channel == 'BF'
+    still.result(timeout=STILL_WAIT_S)
+
+
+def test_a_dark_led_may_be_lit_under_a_clients_still(session):
+    with a_clients_still_being_taken(session, LED0) as still:
+        assert session.light_shown_channel(True).lit
+    assert still.result(timeout=STILL_WAIT_S).record.held_channel == LED0
+
+
+def test_a_clients_still_that_is_refused_leaves_the_channel_free(session):
+    # Refused inside the capture, by the scope's holder, not at its arguments.
+    held = session._activity_claim.try_claim('diagnostic')
+    try:
+        with a_clients_still_being_taken(session, LED0) as still:
+            pass
+        with pytest.raises(HardwareCommandRefusedError) as refused:
+            still.result(timeout=STILL_WAIT_S)
+        assert refused.value.reason == 'scope_held'
+    finally:
+        held.release()
+
     assert session.show_channel('BF').channel == 'BF'
