@@ -77,6 +77,7 @@ from _lumascope.modules.path_utils import (
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.axes import Axis, MotorDriverChip
 from _lumascope.modules.scope_parts import Board
+from _lumascope.modules.video_recording import MANIFEST_FILENAME
 from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
 from _lumascope.modules.api_surface import ProgressCallback, api, api_fields
 
@@ -276,6 +277,17 @@ def get_recent_protocols(
 # ---------------------------------------------------------------------------
 
 
+# The manifests of a recording saved as frames, now and before the engine.
+_FRAMES_MANIFESTS = frozenset({MANIFEST_FILENAME, 'session_manifest.json'})
+
+_MP4_MANIFEST_SUFFIX = '_manifest.json'
+
+
+def _is_mp4_manifest(name: str) -> bool:
+    """The ``<name>_manifest.json`` an MP4 recording writes beside its ``<name>.mp4``."""
+    return name.endswith(_MP4_MANIFEST_SUFFIX) and name not in _FRAMES_MANIFESTS
+
+
 def _is_manifest_file(name: str) -> bool:
     """Matches every manifest generation and leg by ONE rule: the
     canonical recording_manifest.json, the legacy session_manifest.json,
@@ -288,10 +300,13 @@ def find_video_recording_dirs(capture_dir: pathlib.Path, limit: int) -> list:
     """Newest-first video recording folders under the capture tree.
 
     A folder qualifies by NAME (a protocol video step's own folder) or by
-    CONTENT (an engine manifest or frame files). Content-matching keeps
-    manual Video_* folders in the census and, deliberately, folders whose
-    manifest was lost -- a recording that cannot prove its own delivery
-    is exactly the one a support bundle must surface.
+    CONTENT (an engine manifest, frame files, or a manual recording's MP4).
+    Content-matching keeps manual Video_* folders in the census and,
+    deliberately, recordings whose manifest was lost or not written yet -- a
+    recording that cannot prove its own delivery is exactly the one a
+    support bundle must surface. A video built afterwards is no recording;
+    a protocol step's MP4 without its manifest is named as one is, and is
+    not found.
     """
     hits = []
     for path in capture_dir.rglob('*'):
@@ -305,6 +320,7 @@ def find_video_recording_dirs(capture_dir: pathlib.Path, limit: int) -> list:
             recording_frames.is_video_recording_dir_name(path.name)
             or any(_is_manifest_file(name) for name in files)
             or any(recording_frames.is_video_frame(name) for name in files)
+            or any(recording_frames.is_manual_mp4(name) for name in files)
         ):
             hits.append(path)
     hits.sort(key=lambda p: p.stat().st_mtime, reverse=True)
@@ -316,7 +332,10 @@ def video_recording_inventory(path: pathlib.Path) -> dict:
 
     Frame count plus min/max frame numbers let support see truncation and
     gaps directly (count < max-min+1 means dropped frames); manifests and
-    MP4 sizes travel as names/bytes only.
+    MP4 sizes travel as names/bytes only. A folder of MP4 recordings alone
+    was never going to hold frame files, so its frame figures are None, not
+    0: a 0 is a recording whose frames are gone. ``mp4s_not_there`` names
+    the MP4 of each manifest that has none beside it.
     """
     frame_names = []
     frame_total_bytes = 0
@@ -341,16 +360,48 @@ def video_recording_inventory(path: pathlib.Path) -> dict:
             frame_numbers.append(recording_frames.frame_number(name))
         except ValueError:
             pass
+    mp4s_written = [
+        f'{name.removesuffix(_MP4_MANIFEST_SUFFIX)}.mp4'
+        for name in manifests
+        if _is_mp4_manifest(name)
+    ]
+    mp4s_alone = bool(mp4s or mp4s_written) and not (
+        frame_names
+        or _FRAMES_MANIFESTS.intersection(manifests)
+        or recording_frames.is_video_recording_dir_name(path.name)
+    )
+    there = {mp4['name'] for mp4 in mp4s}
     return {
         'folder': str(path),
-        'frame_count': len(frame_names),
+        'frame_count': None if mp4s_alone else len(frame_names),
         'frame_number_min': min(frame_numbers) if frame_numbers else None,
         'frame_number_max': max(frame_numbers) if frame_numbers else None,
-        'frame_total_bytes': frame_total_bytes,
+        'frame_total_bytes': None if mp4s_alone else frame_total_bytes,
         'manifests': manifests,
         'mp4s': mp4s,
+        'mp4s_not_there': [name for name in mp4s_written if name not in there],
         'other_file_count': other_file_count,
     }
+
+
+def _receipt_lines(number: int, folder: pathlib.Path, inventory: dict, record) -> str:
+    """One recording folder's entry in the receipts' index."""
+    lines = [f'{number:2d}. {folder.name}', f'    Path:      {folder}']
+    if inventory['frame_count'] is not None:
+        lines.append(
+            f'    Frames:    {inventory["frame_count"]}'
+            f' (numbers {inventory["frame_number_min"]}..{inventory["frame_number_max"]},'
+            f' {inventory["frame_total_bytes"]} bytes)'
+        )
+    lines.append(f'    Manifests: {", ".join(inventory["manifests"]) or "NONE"}')
+    lines.append(f'    MP4s:      {len(inventory["mp4s"])}')
+    lines.extend(f'      {mp4["name"]} ({mp4["bytes"]} bytes)' for mp4 in inventory['mp4s'])
+    lines.extend(
+        f'      {name}: its manifest is here, the MP4 is not'
+        for name in inventory['mp4s_not_there']
+    )
+    lines.append(f'    Execution record: {record.name if record else "none"}')
+    return '\n'.join(lines) + '\n'
 
 
 def find_execution_record(recording_dir: pathlib.Path, max_up: int = 3):
@@ -2523,7 +2574,7 @@ class TechSupportReport:
             )
             return
         meta_rows = []
-        index_lines = [f'Most Recent {len(recordings)} Video Recordings\n{"=" * 40}\n']
+        index_lines = [f'Most Recent {len(recordings)} Video Recording Folders\n{"=" * 40}\n']
         for i, rec in enumerate(recordings, 1):
             bundle = d / f'{i:02d}_{rec.name}'
             try:
@@ -2535,16 +2586,7 @@ class TechSupportReport:
                 record = find_execution_record(rec)
                 if record is not None:
                     shutil.copy2(record, bundle / record.name)
-                index_lines.append(
-                    f'{i:2d}. {rec.name}\n'
-                    f'    Path:      {rec}\n'
-                    f'    Frames:    {inventory["frame_count"]}'
-                    f' (numbers {inventory["frame_number_min"]}..{inventory["frame_number_max"]},'
-                    f' {inventory["frame_total_bytes"]} bytes)\n'
-                    f'    Manifests: {", ".join(inventory["manifests"]) or "NONE"}\n'
-                    f'    MP4s:      {len(inventory["mp4s"])}\n'
-                    f'    Execution record: {record.name if record else "none"}\n'
-                )
+                index_lines.append(_receipt_lines(i, rec, inventory, record))
                 meta_rows.append(
                     {
                         'folder': rec.name,
@@ -2555,6 +2597,9 @@ class TechSupportReport:
                 )
             except Exception as e:
                 (d / f'{i:02d}_{rec.name}_ERROR.txt').write_text(f'Receipt failed: {e}\n')
+                index_lines.append(
+                    f'{i:2d}. {rec.name}\n    Path:      {rec}\n    Receipt failed: {e}\n'
+                )
         (d / '_index.txt').write_text('\n'.join(index_lines))
         self._meta['video_receipts'] = meta_rows
 

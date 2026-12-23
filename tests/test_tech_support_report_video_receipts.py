@@ -99,6 +99,74 @@ def test_inventory_exposes_truncation_and_gaps(tmp_path):
     assert inventory['other_file_count'] == 1
 
 
+def _receipts(session, capture, tmp_path):
+    """The receipts step's index text and metadata rows over ``capture``."""
+    session.set_live_folder(str(capture))
+    report = TechSupportReport(session)
+    out = tmp_path / 'bundle'
+    out.mkdir()
+    report._step_video_receipts(out)
+    index = out / 'video_receipts' / '_index.txt'
+    return index.read_text() if index.exists() else '', report._meta.get('video_receipts', [])
+
+
+def test_an_mp4_recording_is_described_by_its_mp4s_never_as_no_frames(sim_session, tmp_path):
+    """Finished with its manifest, still being written without one, and its MP4 moved away."""
+    manual = tmp_path / 'capture' / 'Manual'
+    manual.mkdir(parents=True)
+    (manual / 'Video_2026-12-22_10.00.00.mp4').write_bytes(b'm' * 44)
+    (manual / 'Video_2026-12-22_10.00.00_manifest.json').write_text('{}')
+    (manual / 'Video_2026-12-22_11.00.00.mp4').write_bytes(b'm' * 7)
+    (manual / 'Video_2026-12-22_09.00.00_manifest.json').write_text('{}')
+
+    index, rows = _receipts(sim_session, tmp_path / 'capture', tmp_path)
+
+    assert 'Frames:' not in index, index
+    assert 'Video_2026-12-22_10.00.00.mp4 (44 bytes)' in index
+    assert 'Video_2026-12-22_11.00.00.mp4 (7 bytes)' in index
+    assert 'Video_2026-12-22_09.00.00.mp4: its manifest is here, the MP4 is not' in index
+    assert [(row['folder'], row['frame_count']) for row in rows] == [('Manual', None)]
+
+
+def test_an_mp4_with_no_manifest_is_a_recording_and_a_built_video_is_not(sim_session, tmp_path):
+    capture = tmp_path / 'capture'
+    (capture / 'Manual').mkdir(parents=True)
+    (capture / 'Manual' / 'Video_2026-12-22_11.00.00.mp4').write_bytes(b'm')
+    (capture / 'run_A' / 'BF').mkdir(parents=True)
+    (capture / 'run_A' / 'BF' / 'A1_BF_0000_video.mp4').write_bytes(b'm')
+
+    index, rows = _receipts(sim_session, capture, tmp_path)
+
+    assert [(row['folder'], row['frame_count']) for row in rows] == [('Manual', None)]
+    assert 'Frames:' not in index
+
+
+def test_a_frames_recording_with_none_left_still_says_no_frames(sim_session, tmp_path):
+    """Its frames deleted, and a video built from them left behind: a real loss, said as one."""
+    rec = _make_protocol_recording(tmp_path / 'capture' / 'run_A', frame_numbers=())
+    (rec / f'{rec.name}.mp4').write_bytes(b'm')
+
+    index, rows = _receipts(sim_session, tmp_path / 'capture', tmp_path)
+
+    assert 'Frames:    0 (' in index
+    assert [row['frame_count'] for row in rows] == [0]
+
+
+def test_a_receipt_that_failed_is_listed_as_failed(sim_session, tmp_path, monkeypatch):
+    # a stand-in by design: a drive that fails a read, which the simulator
+    # cannot produce.
+    from _lumascope.modules import tech_support_report
+
+    rec = _make_protocol_recording(tmp_path / 'capture' / 'run_A')
+
+    def _fails(path):
+        raise OSError('the drive did not answer')
+
+    monkeypatch.setattr(tech_support_report, 'video_recording_inventory', _fails)
+    index, _rows = _receipts(sim_session, tmp_path / 'capture', tmp_path)
+    assert rec.name in index and 'Receipt failed: the drive did not answer' in index
+
+
 def test_execution_record_found_walking_up_and_absent_for_manual(tmp_path):
     run = tmp_path / 'run_A'
     rec = _make_protocol_recording(run)

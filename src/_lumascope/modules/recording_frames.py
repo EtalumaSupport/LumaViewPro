@@ -78,6 +78,11 @@ _FRAME_NUM_RE = re.compile(rf'{_FRAME_TOKEN}(\d+)')
 _MANUAL_FRAME_RE = re.compile(rf'{re.escape(_MANUAL_FRAME_PREFIX)}\d')
 
 
+# The file a manual MP4 recording writes into the flat Manual folder,
+# Video_<start time>.mp4, numbered after the time when the name was taken.
+_MANUAL_MP4_RE = re.compile(r'Video_\d.*\.mp4', re.IGNORECASE)
+
+
 def protocol_frame_filename_template(step_name: str, output_format: 'OutputFormat') -> str:
     """Frame-file template for a protocol video step's recording in *output_format*, the run's."""
     return f'{step_name}{_FRAME_TOKEN}{{n:04d}}{image_utils.derived_file_suffix(output_format)}'
@@ -121,6 +126,16 @@ def is_video_frame(filename: str | pathlib.Path) -> bool:
     """True for any recording-engine frame file, manual or protocol."""
     name = pathlib.PurePath(str(filename)).name
     return is_manual_video_frame(name) or is_protocol_video_frame(name)
+
+
+def is_manual_mp4(filename: str) -> bool:
+    """True for the MP4 a manual recording writes, by its name.
+
+    A protocol step's MP4 has no such predicate: a video built from a
+    protocol recording's frames takes the step's name too, so only its
+    manifest says which it is.
+    """
+    return _MANUAL_MP4_RE.fullmatch(filename) is not None
 
 
 def is_video_recording_dir_name(dirname: str) -> bool:
