@@ -1,11 +1,11 @@
 {
   "board": "combined",
-  "build": "0f01e512",
+  "build": "bfb12eb8",
   "micropython": "v1.29.0",
   "files": {
     "build_id.mpy": {
       "size": 69,
-      "sha256": "11d578e0dfe9d2728b19095daffc36cb7cb488ade31172cc65998729017a35c5"
+      "sha256": "5d665483bbef4be6ca94bacd9a3095f5a47e9a12b7f9f4b93106d0599cbd4f7d"
     },
     "commands.mpy": {
       "size": 2045,
@@ -20,8 +20,8 @@
       "sha256": "c020c3deb074edc47fb2b26e3ef75c97fdb1eb2b2c03dee860e8c89c82891ac0"
     },
     "motor.mpy": {
-      "size": 9684,
-      "sha256": "1ad11ce3ec9abd4d54de836156b8813e19b340276ce43c3ac66376b140633593"
+      "size": 9924,
+      "sha256": "e67ebf5ccc78fc8982cc40a6d99d813641f9d681eb914bd177795eecf011f810"
     },
     "parts.mpy": {
       "size": 1381,
