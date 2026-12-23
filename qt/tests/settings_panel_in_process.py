@@ -421,7 +421,7 @@ def test_each_section_is_framed_under_its_heading_centred_on_the_frame(session):
         app.processEvents()
         boxes = {box.title(): box for box in panel.findChildren(QGroupBox)}
         drawn = {}
-        for title in ('Microscope', 'Camera', 'Saving', 'Display'):
+        for title in ('Microscope', 'Camera', 'Save format', 'Display'):
             box = boxes[title]
             image = box.grab().toImage()
             width, height = image.width(), image.height()
@@ -440,7 +440,7 @@ def test_each_section_is_framed_under_its_heading_centred_on_the_frame(session):
             }
         assert drawn == {
             title: {'title_drawn_in_cyan': True, 'title_centred': True, 'framed_on_the_left': True}
-            for title in ('Microscope', 'Camera', 'Saving', 'Display')
+            for title in ('Microscope', 'Camera', 'Save format', 'Display')
         }
     finally:
         panel.close_panel()

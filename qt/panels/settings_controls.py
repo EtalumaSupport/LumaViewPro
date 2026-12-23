@@ -132,7 +132,7 @@ def _percent(value: object) -> str:
 LIVE_IMAGE_FORMAT = Picker(
     'image_output_format.live',
     'LIVE_IMAGE_OUTPUT_FORMAT',
-    'Live image format',
+    'Live image',
     _label_of(OUTPUT_FORMAT_LABELS),
     'TIFF / OME-TIFF (scientific, full depth) or JPG (8-bit, lossy,\n'
     'displayed color baked in) for a live capture',
@@ -140,7 +140,7 @@ LIVE_IMAGE_FORMAT = Picker(
 SEQUENCED_IMAGE_FORMAT = Picker(
     'image_output_format.run',
     'SEQUENCED_IMAGE_OUTPUT_FORMAT',
-    'Sequenced image format',
+    'Sequenced image',
     _label_of(OUTPUT_FORMAT_LABELS),
     "TIFF, OME-TIFF, Hyperstack or JPG for a protocol's captures.\n"
     'Hyperstack saves each well as one OME-TIFF stack after the run.\n'
@@ -150,7 +150,7 @@ SEQUENCED_IMAGE_FORMAT = Picker(
 VIDEO_RECORDING_FORMAT = Picker(
     'video_recording_format',
     'VIDEO_RECORDING_FORMAT',
-    'Video recording format',
+    'Video recording',
     _label_of(RECORDING_FORMAT_LABELS),
 )
 SHOW_TOOLTIPS = Toggle(

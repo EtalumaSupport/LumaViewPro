@@ -272,7 +272,7 @@ class MicroscopeSettingsPanel(Panel):
         return box
 
     def _build_saving(self) -> QGroupBox:
-        box = section_box('Saving')
+        box = section_box('Save format')
         form = QFormLayout(box)
         for row in (LIVE_IMAGE_FORMAT, SEQUENCED_IMAGE_FORMAT):
             form.addRow(self._tip(QLabel(row.text), row.tip), self._rows.widget(row))
@@ -300,7 +300,7 @@ class MicroscopeSettingsPanel(Panel):
             quality,
         )
         form.addRow(QLabel(VIDEO_RECORDING_FORMAT.text), self._rows.widget(VIDEO_RECORDING_FORMAT))
-        # A picker too wide beside its label (Sequenced image format) goes
+        # A picker too wide beside its label in this platform's font goes
         # under it, so the rows fit the panel.
         wrap_long_rows(form)
         return box
