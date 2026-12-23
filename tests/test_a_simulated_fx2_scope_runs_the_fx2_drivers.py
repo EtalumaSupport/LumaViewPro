@@ -13,6 +13,7 @@ channel lit.
 
 from __future__ import annotations
 
+import threading
 import time
 
 import numpy as np
@@ -209,8 +210,6 @@ def test_the_stream_arrives_a_transfer_of_the_wires_bytes_at_a_time_frames_back_
     # A whole frame delivered at once left the grab loop spinning on a
     # frame's worth of bytes with no delimiter after it, a core at 100%; a
     # transfer always full bunched a small window's frames seconds apart.
-    import threading
-
     device = _running_device()
     device.sensor.write(bytes([fx2driver.REG_COL_SIZE, 0, 103]))  # the driver writes w + 3
     device.sensor.write(bytes([fx2driver.REG_ROW_SIZE, 0, 81]))
@@ -245,8 +244,6 @@ def test_the_stream_arrives_a_transfer_of_the_wires_bytes_at_a_time_frames_back_
 def test_a_window_change_lets_the_frame_in_flight_finish_in_its_own_period():
     # The sensor finishes the frame it is reading at that frame's rate. Paced
     # at the new, smaller window's rate, a 1900-wide frame took about 17 s.
-    import threading
-
     device = _running_device()
     device.sensor.write(bytes([fx2driver.REG_COL_SIZE, 0x07, 0x6F]))  # 1903, the driver's w + 3
     device.sensor.write(bytes([fx2driver.REG_ROW_SIZE, 0x07, 0x6D]))  # 1901
@@ -273,6 +270,93 @@ def test_a_window_change_lets_the_frame_in_flight_finish_in_its_own_period():
     finally:
         device.stop()
     assert delimiters[1] - delimiters[0] < 1.5 * old_period_s
+
+
+def _write(device, register, value):
+    device.vendor_out(
+        fx2driver.VR_I2C_WRITE, 0, fx2driver.I2C_SENSOR, bytes([register, value >> 8, value & 0xFF])
+    )
+
+
+def _light_bf(device, brightness):
+    for byte in (0xFF, ord('D'), brightness):
+        device.vendor_out(fx2driver.VR_I2C_WRITE, 0, fx2driver.I2C_LED, bytes([byte]))
+
+
+def _frame_means(device, count, *, at_start=None, at_end=None) -> list[float]:
+    """The mean level of a stream's first ``count`` frames.
+
+    ``at_start`` runs as frame 1 starts to arrive and ``at_end`` as its last
+    bytes do, both on the stream's own thread, so where in the frame a change
+    falls does not depend on how busy the host is.
+    """
+    frame_bytes = fx2driver.frame_layout(*device.sensor.window()).frame_bytes
+    frames: list[bytearray] = []
+    done = threading.Event()
+
+    def sink(data: bytes) -> None:
+        if data == fx2driver.FRAME_DELIM:
+            frames.append(bytearray())
+            if len(frames) == 2 and at_start is not None:
+                at_start()
+            return
+        frames[-1].extend(data)
+        if len(frames[-1]) == frame_bytes:
+            if len(frames) == 2 and at_end is not None:
+                at_end()
+            if len(frames) == count:
+                done.set()
+
+    device.attach(sink)
+    device.vendor_out(fx2driver.VR_START_STREAMING, 0, 0, b'')
+    try:
+        assert done.wait(20.0)
+    finally:
+        device.stop()
+    return [float(np.frombuffer(bytes(f), dtype=np.uint8).mean()) for f in frames[:count]]
+
+
+def _device_at(shutter_rows) -> SimulatedFX2Device:
+    device = _running_device()
+    _write(device, fx2driver.REG_COL_SIZE, 1003)  # the driver writes w + 3
+    _write(device, fx2driver.REG_ROW_SIZE, 1001)
+    _write(device, fx2driver.REG_EXPOSURE, shutter_rows)
+    return device
+
+
+def test_an_exposure_shows_two_frames_after_the_one_it_is_written_in_and_a_gain_one():
+    # The data sheet's shutter width (DS_F p29), and the LS720's record: a
+    # median of two frames for the exposure, one for the gain. Frame 0 began
+    # its exposure before the LED was lit; frame 1 is the first lit one.
+    device = _device_at(100)
+    _light_bf(device, 0x40)
+    exposed = _frame_means(device, 5, at_start=lambda: _write(device, fx2driver.REG_EXPOSURE, 200))
+    assert exposed[1] == exposed[2] > 0
+    assert exposed[3] == exposed[4] == pytest.approx(2 * exposed[1], rel=0.1)
+
+    device = _device_at(100)
+    _light_bf(device, 0x40)
+    assert device.sensor.gain() == 1.0
+    gained = _frame_means(
+        device, 4, at_start=lambda: _write(device, fx2driver.REG_GLOBAL_GAIN, 0x10)
+    )
+    assert gained[1] > 0
+    assert gained[2] == gained[3] == pytest.approx(2 * gained[1], rel=0.1)
+
+
+def test_a_frame_shows_the_light_that_was_lit_when_its_exposure_began():
+    # A row collects light before it is read out, so an LED changed once the
+    # next frame's exposure has begun is that frame's stale light: the LS720's
+    # record counts one frame or two by where in the frame the LED changed.
+    device = _device_at(200)  # a fifth of the frame: begun late in the one before
+    before = _frame_means(device, 4, at_start=lambda: _light_bf(device, 0x40))
+    assert before[0] == before[1] == 0
+    assert before[2] > 0 and before[3] > 0
+
+    device = _device_at(1000)  # nearly the whole frame: long begun as the one before ends
+    after = _frame_means(device, 4, at_end=lambda: _light_bf(device, 0x40))
+    assert after[0] == after[1] == after[2] == 0
+    assert after[3] > 0
 
 
 @pytest.mark.parametrize('window', [(1900, 1900), (1000, 1000)], ids=['1900x1900', '1000x1000'])

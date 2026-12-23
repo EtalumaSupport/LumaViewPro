@@ -26,6 +26,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -142,6 +143,9 @@ class _Mt9p031:
 
     def __init__(self):
         self.registers = dict(_POWER_ON)
+        # The shutter width the next frame is exposed under, latched as the
+        # frame before it starts; None before a stream's first frame.
+        self._next_shutter_width: int | None = None
 
     def write(self, data: bytes) -> None:
         if len(data) != 3:
@@ -163,16 +167,34 @@ class _Mt9p031:
         output_h = self.registers[REG_ROW_SIZE] + 1
         return self.registers[REG_COL_SIZE] - COLUMN_SIZE_OVER_WIDTH, output_h - 2
 
-    def exposure_s(self) -> float:
-        """The integration the shutter width gives at the window's row time."""
-        return exposure_s(self.registers[REG_EXPOSURE], self.registers[REG_COL_SIZE])
+    def start_stream(self) -> None:
+        """The next frame is a stream's first, exposed under what the register holds."""
+        self._next_shutter_width = None
 
-    def frame_period_s(self) -> float:
-        """The sensor's frame time for the window and shutter width it holds."""
+    def start_frame(self) -> int:
+        """Start reading a frame out; return the shutter width it was exposed under.
+
+        A shutter width written while a frame is read out takes effect two
+        frames after it (DS_F p29): the frame between is already set to be
+        exposed under the old one.
+        """
+        written = self.registers[REG_EXPOSURE]
+        exposed_under = self._next_shutter_width
+        self._next_shutter_width = written
+        return written if exposed_under is None else exposed_under
+
+    def exposure_s(self, shutter_width: int | None = None) -> float:
+        """The integration a shutter width gives at the window's row time; None: the register's."""
+        if shutter_width is None:
+            shutter_width = self.registers[REG_EXPOSURE]
+        return exposure_s(shutter_width, self.registers[REG_COL_SIZE])
+
+    def frame_period_s(self, shutter_width: int | None = None) -> float:
+        """The frame time for the window held and a shutter width; None: the register's."""
+        if shutter_width is None:
+            shutter_width = self.registers[REG_EXPOSURE]
         return frame_time_s(
-            self.registers[REG_COL_SIZE],
-            self.registers[REG_ROW_SIZE],
-            self.registers[REG_EXPOSURE],
+            self.registers[REG_COL_SIZE], self.registers[REG_ROW_SIZE], shutter_width
         )
 
     def gain(self) -> float:
@@ -205,6 +227,11 @@ class _LedPeripheral:
         self.lost_commands = 0
         self._expecting = 'preamble'
         self._channel: int | None = None
+        # What was lit from when, oldest first. A command appends; only the
+        # stream's thread takes from the front, in ``brightness_at``.
+        self._lit_from: deque[tuple[float, dict[int, int]]] = deque(
+            [(float('-inf'), dict(self.brightness))]
+        )
 
     def receive(self, byte: int) -> None:
         if byte == _LED_PREAMBLE:
@@ -220,21 +247,38 @@ class _LedPeripheral:
             return
         if self._expecting == 'brightness':
             self.brightness[self._channel] = byte
+            self._lit_from.append((time.monotonic(), dict(self.brightness)))
             self.commands.append((chr(self._channel), byte))
             self._expecting = 'preamble'
             return
         raise ValueError(f'LED peripheral got 0x{byte:02X} outside a command')
 
-    def lit(self) -> bool:
-        return any(self.brightness.values())
+    def brightness_at(self, when: float) -> dict[int, int]:
+        """Each channel's brightness at ``when`` (``time.monotonic``).
 
-    def lit_ma(self) -> dict[int, float]:
-        """The current each lit LED address drives, in mA."""
-        return {
-            _I2C_TO_ADDRESS[channel]: byte * _MA_PER_STEP
-            for channel, byte in self.brightness.items()
-            if byte
-        }
+        ``when`` never goes back from one call to the next, so what was lit
+        before it is dropped.
+        """
+        while len(self._lit_from) > 1 and self._lit_from[1][0] <= when:
+            self._lit_from.popleft()
+        return self._lit_from[0][1]
+
+
+def _lit_ma(brightness: dict[int, int]) -> dict[int, float]:
+    """The current each lit LED address drives, in mA."""
+    return {
+        _I2C_TO_ADDRESS[channel]: byte * _MA_PER_STEP
+        for channel, byte in brightness.items()
+        if byte
+    }
+
+
+@dataclass(frozen=True)
+class _Exposure:
+    """What one frame was exposed under."""
+
+    shutter_width: int
+    brightness: dict[int, int]
 
 
 class SimulatedFX2Device:
@@ -288,6 +332,11 @@ class SimulatedFX2Device:
         self._drift_steps = DRIFT_STEPS if drift else ((0, 0),)
         self._frame_index = 0
         self._pending: deque[bytes] = deque()
+        # What the frame being read out was exposed under, and when it
+        # started. None outside a stream: a frame asked for then is drawn
+        # under what the sensor and the LEDs hold.
+        self._exposure: _Exposure | None = None
+        self._frame_started = float('-inf')
         self.extra_rows = 0
         # Every Nth frame's delimiter lost, or written as other bytes: the
         # two ways the shipped firmware fails it at some windows. 0 is never.
@@ -433,9 +482,11 @@ class SimulatedFX2Device:
     def frame(self) -> bytes:
         """The next frame's bytes as the wire carries them, without the delimiter.
 
-        The window, exposure and gain are read here, at the frame's start, so
-        a change takes effect on the next frame. The first and last output
-        rows are sensor rows the parser does not store, as on the wire.
+        The window and gain are read here, at the frame's start, so a change
+        takes effect on the next frame. The exposure and the light are those
+        the frame was exposed under, set before it started (``_start_frame``).
+        The first and last output rows are sensor rows the parser does not
+        store, as on the wire.
         ``extra_rows`` rows of zeros after the frame make it the wrong
         length for its window, the shape the parser counts as shifted. The
         columns a row carries beyond the window trail it, as on the wire; the
@@ -487,23 +538,27 @@ class SimulatedFX2Device:
 
     def _pixels(self, w: int, h: int) -> np.ndarray:
         """The specimen as this sensor sees it where the stage stands: black unless an LED is lit."""
-        if not self.leds.lit():
+        exposure = self._exposure or _Exposure(
+            self.sensor.registers[REG_EXPOSURE], self.leds.brightness
+        )
+        if not any(exposure.brightness.values()):
             return np.zeros((h, w), dtype=np.uint8)
         x, y = (None, None) if self._stage_xy is None else self._stage_xy()
         um_per_px = None if self._pixel_size is None else self._pixel_size()
         drift = self._drift_steps[self._frame_index % len(self._drift_steps)]
         self._frame_index += 1
+        integration_s = self.sensor.exposure_s(exposure.shutter_width)
         if self._light_of is None:
             # Unwired, no LED names a channel: the slide shows what it shows
             # under the light no channel names.
-            scale = self.sensor.exposure_s() / _REFERENCE_EXPOSURE_S * self.sensor.gain()
+            scale = integration_s / _REFERENCE_EXPOSURE_S * self.sensor.gain()
             field = self._specimen.view(x, y, h, w, um_per_px, shift=drift)
             return np.clip(field.astype(np.float32) * scale, 0, 255).astype(np.uint8)
         light_by_channel: dict[Lit, float] = {}
-        for address, ma in self.leds.lit_ma().items():
+        for address, ma in _lit_ma(exposure.brightness).items():
             channel, light = self._light_of(address)
             light_by_channel[channel] = light_by_channel.get(channel, 0.0) + ma * light
-        settings = self.sensor.exposure_s() * self.sensor.gain()
+        settings = integration_s * self.sensor.gain()
         # Each picture the slide shows under the lit channels, with its light
         # and what it is drawn for.
         if self._specimen.per_channel:
@@ -539,9 +594,17 @@ class SimulatedFX2Device:
 
         A frame's bytes come at the rate of the window and shutter it was
         started with: the sensor finishes the frame it is reading in that
-        frame's period, and a change takes effect on the next.
+        frame's period, and a change takes effect on a later one.
         """
         self._pending = deque()
+        self.sensor.start_stream()
+        try:
+            self._deliver()
+        finally:
+            self._exposure = None
+
+    def _deliver(self) -> None:
+        """The stream's frames, until it stops or its sink goes (``_stream_loop``)."""
         owed = 0.0
         rate = 0.0
         deadline = time.monotonic()
@@ -565,9 +628,22 @@ class SimulatedFX2Device:
                 return
 
     def _start_frame(self) -> float:
-        """Queue the next frame's packets; return the bytes a transfer carries of it."""
+        """Queue the next frame's packets; return the bytes a transfer carries of it.
+
+        A row collects light before it is read out, so the frame shows what
+        was lit when its exposure began: its start less its exposure, which
+        falls within the frame before it. The start is read from the clock,
+        and frames started late on a busy host come closer together than
+        their period; the frame before still bounds it. Rows exposed on both
+        sides of an LED change are not drawn: the frame is stale either way.
+        """
+        started = time.monotonic()
+        shutter_width = self.sensor.start_frame()
+        began = max(self._frame_started, started - self.sensor.exposure_s(shutter_width))
+        self._frame_started = started
+        self._exposure = _Exposure(shutter_width, self.leds.brightness_at(began))
         w, h = self.sensor.window()
-        rate = bytes_per_transfer(w, h, self.sensor.frame_period_s())
+        rate = bytes_per_transfer(w, h, self.sensor.frame_period_s(shutter_width))
         self._pending.extend(self.packets())
         return rate
 
