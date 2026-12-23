@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 from qt.testing import Installation, enter, isolated_session
 
 if TYPE_CHECKING:
-    from lumascope import SettingsChanged
+    from lumascope import SettingsChanged, TurretChanged
 
 INSTALLATION = Installation(pathlib.Path(sys.argv[1]))
 SCREENSHOT = sys.argv[2]
@@ -231,6 +231,20 @@ def main() -> None:
             settings_panel.close_panel()
             settings_window.close()
 
+            # Slot 2 double-clicked: the turret turns there, once.
+            turret_heard: list[TurretChanged] = []
+            motion.add_turret_listener(turret_heard.append)
+            panel._turret_buttons[2].click()
+            pump_until(lambda: False, 0.15)
+            panel._turret_buttons[2].click()
+            pump_until(lambda: motion.turret_status.slot == 2 and idle(), 30)
+            settle(1.0)
+            motion.remove_turret_listener(turret_heard.append)
+            report['turret_double_press'] = {
+                'slot': motion.turret_status.slot,
+                'heard': [[str(c.status.state), c.status.slot] for c in turret_heard],
+            }
+
         # A fine jog right: X grows by the fine XY step.
         x_before = at('X')
         step = motion.jog_step_um('X', coarse=False)
@@ -255,6 +269,23 @@ def main() -> None:
             'after': at('Z'),
             'step': z_step,
             'box': panel._z_box.text(),
+        }
+
+        # Ten fine Z up clicks with no wait between them: every one is a step.
+        z_before = at('Z')
+        fine_step = motion.jog_step_um('Z', coarse=False)
+        outcomes_before = len(report['outcomes'])
+        records_before = len(recorded)
+        for _ in range(10):
+            panel._z_jog_buttons[(1, False)].click()
+        pump_until(lambda: abs(at('Z') - z_before - 10 * fine_step) < 0.05 and idle(), 20)
+        settle()
+        report['jog_z_quick'] = {
+            'before': z_before,
+            'after': at('Z'),
+            'step': fine_step,
+            'records': recorded[records_before:],
+            'outcomes': report['outcomes'][outcomes_before:],
         }
 
         from PySide6.QtTest import QTest
@@ -569,12 +600,22 @@ def main() -> None:
         def button_in(group, text: str):
             return next(b for b in group.findChildren(QPushButton) if b.text() == text)
 
-        # Home Z: Z ends homed and known; the home's settling is read without a report.
+        # Home Z double-clicked: the button is gray by the second click, so one home runs.
+        # Z ends homed and known; the home's settling is read without a report.
         outcomes_before = len(report['outcomes'])
-        button_in(panel._focus_block, 'Home').click()
+        records_before = len(recorded)
+        home_z = button_in(panel._focus_block, 'Home')
+        home_z.click()
+        z_home_grayed = pump_until(lambda: not home_z.isEnabled(), 10)
+        home_z.click()
         pump_until(lambda: at('Z') is not None and at('Z') < 1 and idle(), 60)
         settle(1.0)
-        report['home_z'] = {'after': at('Z'), 'outcomes': report['outcomes'][outcomes_before:]}
+        report['home_z'] = {
+            'after': at('Z'),
+            'grayed_while_homing': z_home_grayed,
+            'records': recorded[records_before:],
+            'outcomes': report['outcomes'][outcomes_before:],
+        }
 
         # Home Stage: every axis homes; the session's controls lock holds
         # the run surface while it does, and the panel grays its stage

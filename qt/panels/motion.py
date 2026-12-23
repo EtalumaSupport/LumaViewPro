@@ -60,7 +60,6 @@ from PySide6.QtWidgets import (
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.coord_transformations import PlateLocation
-from _lumascope.modules.debounce import debounce
 from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
 from qt import gestures
@@ -495,7 +494,6 @@ class MotionPanel(Panel):
 
     # -- requests ----------------------------------------------------------------
 
-    @debounce(0.2)
     def _jog(self, axis: str, direction: int, coarse: bool) -> None:
         if axis == 'Z':
             label = f'Z_{"COARSE" if coarse else "FINE"}_{"UP" if direction > 0 else "DOWN"}'
@@ -617,12 +615,10 @@ class MotionPanel(Panel):
             session, label, lambda: session.start_go_to_bookmark(axes), self.redraw
         )
 
-    @debounce(1.0)
     def _home_stage(self) -> None:
         gui_logger.button('HOME_XY')
         self._home('ALL', 'HOME_XY')
 
-    @debounce(1.0)
     def _home_z(self) -> None:
         gui_logger.button('HOME_Z')
         self._home('Z', 'HOME_Z')
@@ -646,7 +642,6 @@ class MotionPanel(Panel):
             lane=session.executor_bundle.worker_pool,
         )
 
-    @debounce(0.5)
     def _turret_pressed(self, slot: int) -> None:
         gui_logger.button(f'TURRET_POS_{slot}')
         motion = self.session.scope.motion

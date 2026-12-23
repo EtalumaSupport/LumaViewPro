@@ -12,6 +12,7 @@ objective, which the turret scope only has once a slot is assigned.
 from __future__ import annotations
 
 import functools
+import itertools
 
 import pytest
 
@@ -47,6 +48,11 @@ def _common(report: dict, errors: str) -> None:
     assert jog['after'] - jog['before'] == pytest.approx(jog['step'], abs=0.5)
     jog = report['jog_z']
     assert jog['after'] - jog['before'] == pytest.approx(jog['step'], abs=0.5)
+    # Ten quick fine Z clicks move ten steps, each recorded as the press it is.
+    quick = report['jog_z_quick']
+    assert quick['after'] - quick['before'] == pytest.approx(10 * quick['step'], abs=0.05)
+    assert quick['records'] == [['button', 'Z_FINE_UP']] * 10
+    assert quick['outcomes'] == []
     # A typed Z goes there; the box and the slider show it.
     typed = report['typed_z']
     assert typed['after'] == pytest.approx(1234.5, abs=0.5)
@@ -113,6 +119,9 @@ def _common(report: dict, errors: str) -> None:
     # stage and Z controls while the lock holds, and frees them after.
     assert report['home_z']['after'] == pytest.approx(0, abs=1)
     assert report['home_z']['outcomes'] == []
+    # A double press of Home Z is one home: the button is gray by the second.
+    assert report['home_z']['grayed_while_homing'] is True
+    assert report['home_z']['records'] == [['button', 'HOME_Z']]
     stage = report['home_stage']
     assert stage['grayed_while_homing'] and stage['z_grayed_too'] and stage['lock_named']
     assert stage['freed_after'] and stage['outcomes'] == []
@@ -230,6 +239,12 @@ def test_on_a_turret_scope_a_slot_press_turns_it_and_asks_for_its_objective():
     fov = report['fov_after_a_turn']
     assert fov['optics'] != fov['before']
     assert fov['shown'] == fov['optics']
+    # A slot double-clicked turns the turret there once: the slot is unknown (None)
+    # while the turret turns, so each turn is one run of None.
+    double = report['turret_double_press']
+    assert double['slot'] == 2
+    slots_in_turn = [slot for slot, _ in itertools.groupby(double['heard'], key=lambda h: h[1])]
+    assert slots_in_turn.count(None) == 1, double['heard']
     _common(report, errors)
 
 
