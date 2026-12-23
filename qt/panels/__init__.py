@@ -240,6 +240,5 @@ def close_row(dialog: QDialog) -> QDialogButtonBox:
     # button in a dialog is auto-default, so a Return the box passes on
     # would press Close.
     buttons.button(QDialogButtonBox.StandardButton.Close).setAutoDefault(False)
-    buttons.setCenterButtons(True)
     buttons.rejected.connect(dialog.reject)
     return buttons

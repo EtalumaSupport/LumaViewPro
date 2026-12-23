@@ -79,8 +79,9 @@ def test_every_side_panel_page_fits_the_panels_width(report):
 
 
 def test_every_button_box_and_drop_down_is_as_wide_as_what_it_holds(report):
-    """A button and a drop-down as wide as their words, none cut, a lone button centred, a text box
-    as wide as the number or name it says it holds, in every section, drawer and dialog."""
+    """A button and a drop-down as wide as their words, none cut, a lone button centred (a dialog's
+    Close at its right), a text box as wide as the number or name it says it
+    holds, in every section, drawer and dialog."""
     assert 'Wide Words' in report['sections']
     # Every page and dialog was opened and read, each but Session, which only states facts, with a control on it.
     for name in report['sections'] + report['dialogs']:

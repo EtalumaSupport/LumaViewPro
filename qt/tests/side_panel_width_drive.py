@@ -14,9 +14,10 @@ vertical scroll bar the style stands beside the page rather than over it
 counted as there. The window is at its least size, so the pages scroll, and
 every fold is open. On each page, and in the three dialogs the panels open,
 it reads every push button, text box and drop-down shown and records each
-that is not the width of what it holds, is a lone button off its row's
-centre, or is a drop-down that cuts its longest choice (``_misfits``). Then
-it closes. It prints, on one line after the mark, what it read.
+that is not the width of what it holds, is a lone button out of its place
+(a dialog's Close at the right, any other at its row's centre), or is a
+drop-down that cuts its longest choice (``_misfits``). Then it closes. It
+prints, on one line after the mark, what it read.
 """
 
 from __future__ import annotations
@@ -33,8 +34,8 @@ REPORT_MARK = 'SIDE_PANEL_WIDTH_REPORT '
 
 _report: dict = {'pages': [], 'over': [], 'controls': {}, 'misfits': []}
 
-# How far off its row's centre a lone button may be: the halves' rounding.
-_CENTRE_PX = 2
+# How far out of its place a lone button may be: the halves' rounding.
+_PLACE_PX = 2
 
 
 @dataclasses.dataclass
@@ -86,26 +87,28 @@ def _layout_of(widget):
     return within(widget.parentWidget().layout())
 
 
-def _off_centre(button) -> int:
-    """How far a button alone on its row is from the row's middle; 0 for one that shares its row."""
+def _out_of_place(button) -> int:
+    """How far a button alone on its row is from its place; 0 for one that shares its row.
+
+    The place is the row's right end for a dialog's own Close, else its middle.
+    """
     from PySide6.QtWidgets import QDialogButtonBox, QFormLayout, QHBoxLayout
 
     box = button.parentWidget()
     if isinstance(box, QDialogButtonBox):
         if len([b for b in box.buttons() if b.isVisible()]) > 1:
             return 0
-        room = box.contentsRect()
-    else:
-        layout = _layout_of(button)
-        if isinstance(layout, QHBoxLayout):
-            widgets = [layout.itemAt(i).widget() for i in range(layout.count())]
-            if [w for w in widgets if w is not None and w.isVisible()] != [button]:
-                return 0
-        elif isinstance(layout, QFormLayout):
-            _row, role = layout.getWidgetPosition(button)
-            if role != QFormLayout.ItemRole.SpanningRole:
-                return 0
-        room = layout.contentsRect()
+        return button.geometry().right() - box.contentsRect().right()
+    layout = _layout_of(button)
+    if isinstance(layout, QHBoxLayout):
+        widgets = [layout.itemAt(i).widget() for i in range(layout.count())]
+        if [w for w in widgets if w is not None and w.isVisible()] != [button]:
+            return 0
+    elif isinstance(layout, QFormLayout):
+        _row, role = layout.getWidgetPosition(button)
+        if role != QFormLayout.ItemRole.SpanningRole:
+            return 0
+    room = layout.contentsRect()
     return button.geometry().center().x() - room.center().x()
 
 
@@ -150,9 +153,9 @@ def _misfits(root, page: str, *, dialog: bool) -> None:
         counted += 1
         if button.width() != button.sizeHint().width():
             wrong(button.text(), f'button {button.width()} px for {button.sizeHint().width()}')
-        off = _off_centre(button)
-        if abs(off) > _CENTRE_PX:
-            wrong(button.text(), f'button alone on its row, {off} px off its centre')
+        off = _out_of_place(button)
+        if abs(off) > _PLACE_PX:
+            wrong(button.text(), f'button alone on its row, {off} px out of its place')
     for box in root.findChildren(QLineEdit):
         if not box.isVisible():
             continue
