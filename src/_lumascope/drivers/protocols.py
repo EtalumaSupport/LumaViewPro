@@ -29,6 +29,7 @@ from typing import Protocol, runtime_checkable
 
 from _lumascope.drivers.exceptions import BoardReportedError, HardwareError
 from _lumascope.lib.fans import FanSpeed
+from _lumascope.lib.motor_drivers import MotorDriverFault
 
 
 @runtime_checkable
@@ -209,6 +210,33 @@ class ReportsHomeShifts(Protocol):
     def home_shifts_now(self) -> dict[str, HomeShiftNow]: ...
 
 
+@dataclass(frozen=True)
+class MotorDriverNow:
+    """One axis's motor driver as its board's last check found it.
+
+    Attributes:
+        faults: What failed, empty for a driver that is healthy.
+        chip_version: The version byte of the axis's driver chip, None when
+            the answer that stated the check did not carry it.
+    """
+
+    faults: tuple[MotorDriverFault, ...]
+    chip_version: int | None
+
+
+@runtime_checkable
+class ChecksItsDrivers(Protocol):
+    """A motor driver whose board checks each axis's motor driver, at its
+    start and when asked, and refuses to drive an axis whose driver failed."""
+
+    # Every axis by its letter, one the unit lacks among them, as the last
+    # check the board stated found it: no exchange.
+    drivers: dict[str, MotorDriverNow]
+
+    # Run the check again; ``drivers`` is its answer from then on.
+    def check_drivers(self) -> dict[str, MotorDriverNow]: ...
+
+
 @runtime_checkable
 class ReportsPositionsNow(Protocol):
     """A motor driver whose board states every axis's count, target and
@@ -233,9 +261,6 @@ class StatesBoardFacts(Protocol):
     # Why the chip last started: 'power', 'commanded', or the runtime's
     # number for another cause.
     reset_cause: str | None
-    # The axes whose motor answered at boot, in the order XYZT, empty for
-    # none; None when the board read none, having no usable unit file.
-    motors_found: tuple[str, ...] | None
 
 
 @dataclass(frozen=True)

@@ -48,6 +48,9 @@ from _lumascope.lib.lumascope_error import (
     NoticeLevel,
     RefusalCause,
 )
+from _lumascope.lib.motor_drivers import (
+    MotorDriverFault,
+)
 from _lumascope.lvp_logger import (
     configure_logging,
 )
@@ -249,6 +252,7 @@ from _lumascope.modules.lumascope_api.diagnostics import (
     DiagnosticsAPI,
     LedBoardInfo,
     LedCommandSet,
+    MotorAxisDriver,
     MotorBoardInfo,
     MotorCommandSet,
     UsbBoundDriver,
@@ -665,8 +669,10 @@ __all__ = [
     'MissingPart',
     'Modality',
     'MotionAPI',
+    'MotorAxisDriver',
     'MotorBoardInfo',
     'MotorCommandSet',
+    'MotorDriverFault',
     'MotorStopFailedError',
     'MoveBehindAFailureError',
     'MoveFaultError',

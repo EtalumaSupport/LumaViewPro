@@ -160,8 +160,8 @@ class BoardReportedError(Fault, HardwareError):
     Attributes:
         code: The board's own error code where its firmware states one
             (``UNKNOWN_CMD``, ``BAD_PARAM``, ``RANGE``, ``SAFETY``, ``BUSY``,
-            ``TIMEOUT``, ``HW_ERROR``, ``NOT_PRESENT`` or ``BAD_CHECK``); None
-            from a firmware that states none.
+            ``TIMEOUT``, ``HW_ERROR``, ``NOT_PRESENT``, ``BAD_CHECK`` or
+            ``DRIVER_FAULT``); None from a firmware that states none.
         said: What a 5.0 board said after its code, why it refused; ``''``
             when it said no more, and from every other firmware.
     """
@@ -501,6 +501,10 @@ _UPDATE_FAILED_WORDS: Mapping[str, str] = {
         "The {board} board's new firmware is running but did not take the board's calibration "
         '({detail}). Please send a support report to Etaluma support.'
     ),
+    'drivers_not_ok': (
+        "The {board} board's new firmware is running but a motor driver on the board failed its "
+        'check ({detail}). Please send a support report to Etaluma support.'
+    ),
     'unit_file_not_taken': (
         "The {board} board's new firmware is running but did not take the unit's file "
         '({detail}). Please send a support report to Etaluma support.'
@@ -558,8 +562,10 @@ class FirmwareUpdateFailedError(Fault, Exception):
             board or build than the one installed.
         ``'calibration_not_taken'`` -- the board holds a calibration and the
             new firmware states it did not take it.
-        ``'unit_file_not_taken'`` -- the new firmware states it did not read
-            the unit's file written with it.
+        ``'drivers_not_ok'`` -- the new firmware states that an axis's motor
+            driver failed its check.
+        ``'unit_file_not_taken'`` -- the new firmware could not take its axes
+            from the unit's file written with it.
         ``'backup_damaged'`` -- a restore's folder cannot be read, or a
             backup's files are not the ones its manifest records; nothing on
             the board changed.

@@ -884,15 +884,30 @@ def _record_lines(record) -> str:
     """A board's record (``MotorBoardInfo``) a field to a line; a field the
     board did not state is written as such, never as None."""
     lines = []
-    for name, value in record.to_dict().items():
+    for field in dataclasses.fields(record):
+        value = getattr(record, field.name)
         if value is None:
             shown = 'not stated'
-        elif isinstance(value, (tuple, list)):
-            shown = ''.join(str(item) for item in value) or 'none'
+        elif isinstance(value, dict):
+            shown = _by_axis(value)
         else:
             shown = str(value)
-        lines.append(f'  {name}: {shown}\n')
+        lines.append(f'  {field.name}: {shown}\n')
     return ''.join(lines)
+
+
+def _by_axis(drivers: dict) -> str:
+    """Each axis's motor driver as the board's check found it, on one line."""
+    return ', '.join(f'{axis} {driver}' for axis, driver in drivers.items())
+
+
+def _write_driver_check(f, checked: object) -> None:
+    """Write what the board's check of its motor drivers found, or that it
+    was not read; nothing for a board that makes none."""
+    if isinstance(checked, _NotOnThisBoard):
+        return
+    shown = _by_axis(checked) if isinstance(checked, dict) else checked
+    f.write(f'\nMotor Driver Check: {shown}\n')
 
 
 def _write_axis_section(f, heading: str, entries: dict, show=str) -> None:
@@ -1279,6 +1294,16 @@ class FirmwareDiagnostics:
             timeout_s=30,
             end_markers=['LED7 LED_K', 'AIN1)', 'ERROR'],
         )
+
+    def get_driver_check(self) -> object:
+        """Every axis's motor driver, checked now: a ``MotorAxisDriver`` by axis,
+        ``_NotOnThisBoard`` for a board that makes no check, or ``_NotRead``.
+
+        Asked before ``get_driver_status_all``: a check clears the shutdown
+        its chip latched, and each status read has a 5.0 board check again,
+        so only the first states a driver that shut down and recovered.
+        """
+        return _capability_reading(self._scope.diagnostics.read_motor_drivers)
 
     def get_driver_status_all(self) -> dict:
         """DRVSTAT for all 4 axes (raw 32-bit register values).
@@ -1728,6 +1753,7 @@ class TechSupportReport:
                 f.write(f'{Board.MOTOR.label} FULLINFO:\n{fullinfo}\n')
 
             positions = self.diag.get_motor_positions_all()
+            checked = self.diag.get_driver_check()
             drvstat = self.diag.get_driver_status_all()
             fans = self.diag.get_fans()
             with open(d / 'motor_status.txt', 'w', encoding='utf-8') as f:
@@ -1735,6 +1761,7 @@ class TechSupportReport:
                     f, 'Motor Positions', positions, lambda v: json.dumps(v, default=str)
                 )
                 _write_axis_section(f, '\nMotor Driver Status', drvstat, _driver_status)
+                _write_driver_check(f, checked)
                 _write_fans(f, fans, self.scope.capabilities.tachometer_shared)
 
         i2c = self.diag.get_i2c_scan()
@@ -1776,12 +1803,14 @@ class TechSupportReport:
             with open(d / 'motor_info.txt', 'w', encoding='utf-8') as f:
                 f.write(f'{Board.MOTOR.label} (cached at connect):\n{motor_info}\n\n')
                 f.write(f'{_serial_line(sn)}\n{skipped}')
+            checked = self.diag.get_driver_check()
             drvstat = self.diag.get_driver_status_all()
             fans = self.diag.get_fans()
             with open(d / 'motor_status.txt', 'w', encoding='utf-8') as f:
                 f.write('Motor Positions: not read.\n')
                 f.write(skipped)
                 _write_axis_section(f, '\nMotor Driver Status', drvstat, _driver_status)
+                _write_driver_check(f, checked)
                 _write_fans(f, fans, self.scope.capabilities.tachometer_shared)
         with open(d / 'peripherals.txt', 'w', encoding='utf-8') as f:
             f.write('I2C Scan and LED Readings: not read.\n')

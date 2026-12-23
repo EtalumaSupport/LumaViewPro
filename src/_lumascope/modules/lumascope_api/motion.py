@@ -39,6 +39,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.exceptions import (
     AxesNotHomedError,
+    BoardReportedError,
     HardwareError,
     MotionInterlockError,
 )
@@ -752,6 +753,16 @@ class MotionAPI:
         """
         return state in (AxisState.IDLE, AxisState.MOVING)
 
+    def _drive_failure(self, cause: Exception | None) -> str:
+        """The reason of a move or a home the driver raised ``cause`` for:
+        the board lost, the board's refusal to drive an axis whose motor
+        driver failed its check, or any other failure of the command."""
+        if self._board_lost():
+            return 'board_lost'
+        if isinstance(cause, BoardReportedError) and cause.code == 'DRIVER_FAULT':
+            return 'driver_fault'
+        return 'driver_failed'
+
     def _fail_drive(self, axis: str, move: _Move, cause: Exception) -> NoReturn:
         """A commanded move failed at the driver: the axis is UNKNOWN, and raise.
 
@@ -766,12 +777,13 @@ class MotionAPI:
         Raises:
             MoveFaultError: the fault the move ended with --
                 ``'board_lost'`` when the motor board is no longer
-                connected, else ``'driver_failed'``, chained from the
-                driver's error; unless the monitor gave the axis up first
+                connected, ``'driver_fault'`` when the board refused it for
+                the axis's failed motor driver, else ``'driver_failed'``,
+                chained from the driver's error; unless the monitor gave the axis up first
                 (a lost board), whose object it then is. The one object
                 its caller reports.
         """
-        failed = MoveFaultError(axis, 'board_lost' if self._board_lost() else 'driver_failed')
+        failed = MoveFaultError(axis, self._drive_failure(cause))
         failed.__cause__ = cause
         self._set_axis_state(axis, AxisState.UNKNOWN, fault=failed)
         raise move.fault or failed
@@ -926,7 +938,12 @@ class MotionAPI:
                 self._unstoppable_homes_driving -= unstoppable
 
     def _home_ending(
-        self, home: str, stops_asked: int, axes: Iterable[str], homed: Iterable[str] = ()
+        self,
+        home: str,
+        stops_asked: int,
+        axes: Iterable[str],
+        cause: Exception | None,
+        homed: Iterable[str] = (),
     ) -> HomingFailedError:
         """The outcome of a home that raised: a stop when a person's Stop landed during it, else the fault.
 
@@ -934,19 +951,21 @@ class MotionAPI:
         asked. A halt the scope sent itself -- a stall's, an interlock's --
         moves the stop generation but is no one's Stop, so a home it ended
         ends in its fault: ``'board_lost'`` when the motor board is no
-        longer connected, so the home that finds the loss says so, else
-        ``'driver_failed'``. The caller chains it from what was raised.
+        longer connected, so the home that finds the loss says so, else as
+        ``_drive_failure`` reads ``cause``, what was raised, which the caller
+        chains it from.
         """
         with self._stop_lock:
             stopped = self._stops_asked != stops_asked
         if stopped:
             return HomingStoppedError(home, 'stopped', axes, homed)
-        if not self._board_lost():
-            return HomingFaultError(home, 'driver_failed', axes, homed)
+        reason = self._drive_failure(cause)
+        if reason != 'board_lost':
+            return HomingFaultError(home, reason, axes, homed)
         # With the board gone no axis of a full home has a known position,
         # one it had homed or not yet reached included.
         lost = self._scope.capabilities.axes if home == 'ALL' else axes
-        return HomingFaultError(home, 'board_lost', lost)
+        return HomingFaultError(home, reason, lost)
 
     @api(reads=True)
     def read_interlocks(self) -> frozenset[Interlock]:
@@ -1495,11 +1514,12 @@ class MotionAPI:
                 interlock reason, the stage's interlock refused the home
                 before anything moved. Nothing was driven, and every axis
                 keeps the state it had.
-            HomingFaultError: ``'driver_failed'``, the driver raised a
+            HomingFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the driver raised a
                 hardware fault; ``'position_unread_after_move'``, a homed
-                axis's position could not be read; ``'board_lost'``, the
-                motor board is no longer connected; ``'lid_open'``, the lid
-                was opened while the home moved.
+                axis's position could not be read; ``'board_lost'``, the motor
+                board is no longer connected; ``'lid_open'``, the lid was
+                opened while the home moved.
             HomingStoppedError: ``'stopped'``, a Stop ended it.
             MoveNotCompletedError, HardwareCommandRefusedError: the restore,
                 as ``_restore_after_home`` raises; every axis keeps the position the
@@ -1643,7 +1663,7 @@ class MotionAPI:
             raise HomingFaultError('ALL', 'position_unread_after_move', unknown, homed)
         if isinstance(failure, MotionInterlockError):
             raise HomingFaultError('ALL', failure.reason, unknown, homed) from failure
-        raise self._home_ending('ALL', stops_asked, unknown, homed) from failure
+        raise self._home_ending('ALL', stops_asked, unknown, failure, homed) from failure
 
     def _park_after_home(self, homed: list[str], stops_asked: int) -> None:
         """Send each homed axis with a position after home there, and wait for every one.
@@ -1907,7 +1927,7 @@ class MotionAPI:
                 raise
             except HardwareError as e:
                 self._set_axis_state('T', AxisState.UNKNOWN)
-                raise self._home_ending('T', stops_asked, ('T',)) from e
+                raise self._home_ending('T', stops_asked, ('T',), e) from e
             except Exception:
                 # The Z park's or restore's own outcome, or our own defect:
                 # each leaves as itself. A turret driven is unknown.
@@ -3079,12 +3099,12 @@ class MotionAPI:
                 ``refuse_absent``); or an interlock reason, the stage's
                 interlock refused the home before anything moved. Nothing
                 was driven, and Z keeps the state it had.
-            HomingFaultError: ``'driver_failed'``, the driver raised a
+            HomingFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the driver raised a
                 hardware fault (no response, a firmware error);
                 ``'position_unread_after_move'``, Z's position could not be
-                read; ``'board_lost'``, the motor board is no longer
-                connected; ``'lid_open'``, the lid was opened while the home
-                moved.
+                read; ``'board_lost'``, the motor board is no longer connected;
+                ``'lid_open'``, the lid was opened while the home moved.
             HomingStoppedError: ``'stopped'``, a Stop ended it.
             MoveNotCompletedError, HardwareCommandRefusedError: the restore,
                 as ``_restore_after_home`` raises; Z keeps the position the home
@@ -3130,7 +3150,7 @@ class MotionAPI:
                 raise HomingFaultError('Z', e.reason, ('Z',)) from e
             except HardwareError as e:
                 self._set_axis_state('Z', AxisState.UNKNOWN)
-                raise self._home_ending('Z', stops_asked, ('Z',)) from e
+                raise self._home_ending('Z', stops_asked, ('Z',), e) from e
             except Exception:
                 # Our own defect: it leaves as itself, and Z is unknown all the same.
                 self._set_axis_state('Z', AxisState.UNKNOWN)
@@ -3639,9 +3659,10 @@ class MotionAPI:
                 whose backlash leg can fire, from a place no arrival
                 tells, whose position the board did not report; nothing
                 was driven.
-            MoveFaultError: ``'driver_failed'``, the board did not
-                take the command;
-                ``'board_lost'``, the board is no longer connected.
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take the command; ``'board_lost'``, the board is no longer
+                connected.
         """
         self._refuse_absolute(member, axis, position, 'position', ignore_limits)
         return self._drive(
@@ -3740,12 +3761,12 @@ class MotionAPI:
                 tells, whose position the board did not report;
                 the interlock's reason (``'lid_open_before_motion'``); ``'monitor_ended'``.
                 Nothing of this axis was driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take the
-                command;
-                ``'board_lost'``, the board is no longer connected. For the
-                move's first target only: a final target written after a
-                backlash leg that fails ends the move, through its
-                ``Operation``.
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take the command; ``'board_lost'``, the board is no longer
+                connected. For the move's first target only: a final target
+                written after a backlash leg that fails ends the move, through
+                its ``Operation``.
             None of these for a move to the target the axis holds, which
             reads and sends nothing.
         """
@@ -4036,16 +4057,16 @@ class MotionAPI:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command;
-                ``'board_lost'``, the board is no longer connected. When it
-                is Y's, the X already driving is stopped first, by one STOP
-                that withholds no move asked before it, and waited on until
-                it settles. The operation raises the motion monitor's ``'stalled'``,
-                ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``, an axis that did not
-                arrive and is UNKNOWN, and ``'board_lost'`` when the board is lost
-                mid-move.
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; ``'board_lost'``, the board is no longer
+                connected. When it is Y's, the X already driving is stopped
+                first, by one STOP that withholds no move asked before it, and
+                waited on until it settles. The operation raises the motion
+                monitor's ``'stalled'``, ``'position_unread_after_move'``,
+                ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
+                ``'faulted'``, an axis that did not arrive and is UNKNOWN, and
+                ``'board_lost'`` when the board is lost mid-move.
             MotorStopFailedError: Y's command failed after X was driven, and
                 the board did not take that STOP or X did not settle after it.
             MoveStoppedError: ``'stopped'``, a stop ended the move, or
@@ -4080,11 +4101,13 @@ class MotionAPI:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command; or an axis did not arrive and is UNKNOWN, the motion
-                monitor's ``'stalled'``, ``'board_lost'``,
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; or an axis did not arrive and is UNKNOWN, the
+                motion monitor's ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
+                ``'monitor_ended_mid_move'``, or ``'faulted'``; see
+                ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
                 ``'lid_open_mid_move'``, the lid was opened while it moved.
             MoveSupersededError: ``'superseded'``, another move or a home
@@ -4132,12 +4155,13 @@ class MotionAPI:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'`` or ``'board_lost'``, as
-                ``start_move_to_plate``. The operation raises the motion monitor's
-                ``'stalled'``, ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``, an axis that did not
-                arrive and is UNKNOWN, and ``'board_lost'`` when the board is lost
-                mid-move.
+            MoveFaultError: ``'driver_fault'``, ``'driver_failed'`` or
+                ``'board_lost'``, as ``start_move_to_plate``. The operation
+                raises the motion monitor's ``'stalled'``,
+                ``'position_unread_after_move'``, ``'status_unread'`` or
+                ``'monitor_ended_mid_move'``, or ``'faulted'``, an axis that
+                did not arrive and is UNKNOWN, and ``'board_lost'`` when the
+                board is lost mid-move.
             MotorStopFailedError: as ``start_move_to_plate``.
             MoveStoppedError: ``'stopped'``, a stop ended the move, or
                 ``'lid_open_mid_move'``, the lid was opened while it moved; the
@@ -4179,11 +4203,13 @@ class MotionAPI:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command; or an axis did not arrive and is UNKNOWN, the motion
-                monitor's ``'stalled'``, ``'board_lost'``,
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; or an axis did not arrive and is UNKNOWN, the
+                motion monitor's ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
+                ``'monitor_ended_mid_move'``, or ``'faulted'``; see
+                ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
                 ``'lid_open_mid_move'``, the lid was opened while it moved.
             MoveSupersededError: ``'superseded'``, another move or a home
@@ -4275,12 +4301,13 @@ class MotionAPI:
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
             CatalogNameRefusedError: ``'labware_unknown'``, as ``start_move_to_plate``.
-            MoveFaultError: ``'driver_failed'`` or ``'board_lost'``, as
-                ``start_move_to_plate``. The operation raises the motion monitor's
-                ``'stalled'``, ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``, an axis that did not
-                arrive and is UNKNOWN, and ``'board_lost'`` when the board is lost
-                mid-move.
+            MoveFaultError: ``'driver_fault'``, ``'driver_failed'`` or
+                ``'board_lost'``, as ``start_move_to_plate``. The operation
+                raises the motion monitor's ``'stalled'``,
+                ``'position_unread_after_move'``, ``'status_unread'`` or
+                ``'monitor_ended_mid_move'``, or ``'faulted'``, an axis that
+                did not arrive and is UNKNOWN, and ``'board_lost'`` when the
+                board is lost mid-move.
             MotorStopFailedError: as ``start_move_to_plate``.
             MoveStoppedError: ``'stopped'``, a stop ended the move, or
                 ``'lid_open_mid_move'``, the lid was opened while it moved; the
@@ -4321,11 +4348,13 @@ class MotionAPI:
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
             CatalogNameRefusedError: ``'labware_unknown'``, as ``start_move_to_plate``.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command; or an axis did not arrive and is UNKNOWN, the motion
-                monitor's ``'stalled'``, ``'board_lost'``,
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; or an axis did not arrive and is UNKNOWN, the
+                motion monitor's ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
+                ``'monitor_ended_mid_move'``, or ``'faulted'``; see
+                ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
                 ``'lid_open_mid_move'``, the lid was opened while it moved.
             MoveSupersededError: ``'superseded'``, another move or a home
@@ -4427,16 +4456,16 @@ class MotionAPI:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command;
-                ``'board_lost'``, the board is no longer connected. When it
-                is Y's, the X already driving is stopped first, by one STOP
-                that withholds no move asked before it, and waited on until
-                it settles. The operation raises the motion monitor's ``'stalled'``,
-                ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``, an axis that did not
-                arrive and is UNKNOWN, and ``'board_lost'`` when the board is lost
-                mid-move.
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; ``'board_lost'``, the board is no longer
+                connected. When it is Y's, the X already driving is stopped
+                first, by one STOP that withholds no move asked before it, and
+                waited on until it settles. The operation raises the motion
+                monitor's ``'stalled'``, ``'position_unread_after_move'``,
+                ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
+                ``'faulted'``, an axis that did not arrive and is UNKNOWN, and
+                ``'board_lost'`` when the board is lost mid-move.
             MotorStopFailedError: Y's command failed after X was driven, and
                 the board did not take that STOP or X did not settle after it.
             MoveStoppedError: ``'stopped'``, a stop ended the move, or
@@ -4482,11 +4511,13 @@ class MotionAPI:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command; or an axis did not arrive and is UNKNOWN, the motion
-                monitor's ``'stalled'``, ``'board_lost'``,
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; or an axis did not arrive and is UNKNOWN, the
+                motion monitor's ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
+                ``'monitor_ended_mid_move'``, or ``'faulted'``; see
+                ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
                 ``'lid_open_mid_move'``, the lid was opened while it moved.
             MoveSupersededError: ``'superseded'``, another move or a home
@@ -4544,16 +4575,16 @@ class MotionAPI:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command;
-                ``'board_lost'``, the board is no longer connected. When it
-                is Y's, the X already driving is stopped first, by one STOP
-                that withholds no move asked before it, and waited on until
-                it settles. The operation raises the motion monitor's ``'stalled'``,
-                ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``, an axis that did not
-                arrive and is UNKNOWN, and ``'board_lost'`` when the board is lost
-                mid-move.
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; ``'board_lost'``, the board is no longer
+                connected. When it is Y's, the X already driving is stopped
+                first, by one STOP that withholds no move asked before it, and
+                waited on until it settles. The operation raises the motion
+                monitor's ``'stalled'``, ``'position_unread_after_move'``,
+                ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
+                ``'faulted'``, an axis that did not arrive and is UNKNOWN, and
+                ``'board_lost'`` when the board is lost mid-move.
             MotorStopFailedError: Y's command failed after X was driven, and
                 the board did not take that STOP or X did not settle after it.
             MoveStoppedError: ``'stopped'``, a stop ended the move, or
@@ -4592,11 +4623,13 @@ class MotionAPI:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command; or an axis did not arrive and is UNKNOWN, the motion
-                monitor's ``'stalled'``, ``'board_lost'``,
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; or an axis did not arrive and is UNKNOWN, the
+                motion monitor's ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
+                ``'monitor_ended_mid_move'``, or ``'faulted'``; see
+                ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
                 ``'lid_open_mid_move'``, the lid was opened while it moved.
             MoveSupersededError: ``'superseded'``, another move or a home
@@ -4651,6 +4684,7 @@ class MotionAPI:
             otherwise: ``MoveFaultError``
             (``'stalled'``, ``'board_lost'``, ``'position_unread_after_move'``,
             ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
+            ``'driver_fault'`` or
             ``'driver_failed'``, the board did not take the target after a
             move down's backlash leg) or
             ``'faulted'``, each leaving Z UNKNOWN;
@@ -4684,13 +4718,14 @@ class MotionAPI:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take the
-                move's first target;
-                ``'board_lost'``, the board is no longer connected. The operation raises
-                the motion monitor's ``'stalled'``, ``'position_unread_after_move'``,
-                ``'status_unread'`` or ``'monitor_ended_mid_move'``, or ``'faulted'``,
-                an axis that did not arrive and is UNKNOWN, and ``'board_lost'`` when
-                the board is lost mid-move.
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take the move's first target; ``'board_lost'``, the board is no
+                longer connected. The operation raises the motion monitor's
+                ``'stalled'``, ``'position_unread_after_move'``,
+                ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
+                ``'faulted'``, an axis that did not arrive and is UNKNOWN, and
+                ``'board_lost'`` when the board is lost mid-move.
             MoveStoppedError: ``'stopped'``, a stop ended the move, or
                 ``'lid_open_mid_move'``, the lid was opened while it moved; the
                 operation raises it, never the call.
@@ -4735,11 +4770,13 @@ class MotionAPI:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command; or an axis did not arrive and is UNKNOWN, the motion
-                monitor's ``'stalled'``, ``'board_lost'``,
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; or an axis did not arrive and is UNKNOWN, the
+                motion monitor's ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
+                ``'monitor_ended_mid_move'``, or ``'faulted'``; see
+                ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
                 ``'lid_open_mid_move'``, the lid was opened while it moved.
             MoveSupersededError: ``'superseded'``, another move or a home
@@ -4798,13 +4835,14 @@ class MotionAPI:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take the
-                command;
-                ``'board_lost'``, the board is no longer connected. The operation raises
-                the motion monitor's ``'stalled'``, ``'position_unread_after_move'``,
-                ``'status_unread'`` or ``'monitor_ended_mid_move'``, or ``'faulted'``,
-                an axis that did not arrive and is UNKNOWN, and ``'board_lost'`` when
-                the board is lost mid-move.
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take the command; ``'board_lost'``, the board is no longer
+                connected. The operation raises the motion monitor's
+                ``'stalled'``, ``'position_unread_after_move'``,
+                ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
+                ``'faulted'``, an axis that did not arrive and is UNKNOWN, and
+                ``'board_lost'`` when the board is lost mid-move.
             MoveStoppedError: ``'stopped'``, a stop ended the move, or
                 ``'lid_open_mid_move'``, the lid was opened while it moved; the
                 operation raises it, never the call.
@@ -4842,11 +4880,13 @@ class MotionAPI:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command; or an axis did not arrive and is UNKNOWN, the motion
-                monitor's ``'stalled'``, ``'board_lost'``,
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; or an axis did not arrive and is UNKNOWN, the
+                motion monitor's ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
+                ``'monitor_ended_mid_move'``, or ``'faulted'``; see
+                ``start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
                 ``'lid_open_mid_move'``, the lid was opened while it moved.
             MoveSupersededError: ``'superseded'``, another move or a home
@@ -4924,13 +4964,14 @@ class MotionAPI:
                 objective confirmed). Nothing was driven.
             PositionOutOfRangeError: ``'position_out_of_range'``, the jog
                 is beyond the safety limit (1,000,000 um). Nothing was driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take the
-                command; ``'board_lost'``, the board is no longer connected. The
-                operation raises the motion monitor's ``'stalled'``,
-                ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``, an axis that did not
-                arrive and is UNKNOWN, and ``'board_lost'`` when the board is lost
-                mid-move.
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take the command; ``'board_lost'``, the board is no longer
+                connected. The operation raises the motion monitor's
+                ``'stalled'``, ``'position_unread_after_move'``,
+                ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
+                ``'faulted'``, an axis that did not arrive and is UNKNOWN, and
+                ``'board_lost'`` when the board is lost mid-move.
             MoveStoppedError: ``'stopped'``, a stop ended the move, or
                 ``'lid_open_mid_move'``, the lid was opened while it moved; the
                 operation raises it, never the call.
@@ -5036,15 +5077,16 @@ class MotionAPI:
                 ``'binning_unread'`` or ``'frame_size_unread'``, the
                 objective is known but no distance can be measured.
                 Nothing was driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take the
-                command; ``'board_lost'``, the board is no longer connected.
-                When it is Y's, the X already driving is stopped first, by
-                one STOP that withholds no move asked before it, and waited
-                on until it settles. The operation raises the motion monitor's
-                ``'stalled'``, ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``, an axis that did not
-                arrive and is UNKNOWN, and ``'board_lost'`` when the board is lost
-                mid-move.
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take the command; ``'board_lost'``, the board is no longer
+                connected. When it is Y's, the X already driving is stopped
+                first, by one STOP that withholds no move asked before it, and
+                waited on until it settles. The operation raises the motion
+                monitor's ``'stalled'``, ``'position_unread_after_move'``,
+                ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
+                ``'faulted'``, an axis that did not arrive and is UNKNOWN, and
+                ``'board_lost'`` when the board is lost mid-move.
             MotorStopFailedError: Y's command failed after X was driven, and
                 the board did not take that STOP or X did not settle after it.
             MoveStoppedError: ``'stopped'``, a stop ended the move, or
@@ -5154,33 +5196,35 @@ class MotionAPI:
                 ``'T'``, the Z park before the turret's home refused before
                 Z moved (``'monitor_ended'``, or an interlock reason), the
                 turret as it was.
-            HomingFaultError: the home was driven and did not establish
-                a reference: ``'driver_failed'``, the driver raised;
+            HomingFaultError: the home was driven and did not establish a
+                reference: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the driver raised;
                 ``'board_lost'``, the motor board is no longer connected;
-                ``'position_unread_after_move'``, a homed axis's position
-                could not be read; ``'lid_open'``, the lid was opened while
-                the home moved; and for ``'ALL'``, once every axis had
-                homed, ``'stalled'``, ``'faulted'``, ``'status_unread'``,
-                ``'monitor_ended_mid_move'`` or ``'stage_unpowered'``, an
-                axis did not reach its position after home. Its ``axes`` are
+                ``'position_unread_after_move'``, a homed axis's position could
+                not be read; ``'lid_open'``, the lid was opened while the home
+                moved; and for ``'ALL'``, once every axis had homed,
+                ``'stalled'``, ``'faulted'``, ``'status_unread'``,
+                ``'monitor_ended_mid_move'`` or ``'stage_unpowered'``, an axis
+                did not reach its position after home. Its ``axes`` are
                 UNKNOWN; its ``homed`` keep the position the home gave them.
             HomingStoppedError: a Stop ended the home. Its ``axes`` are
                 UNKNOWN and its ``homed`` known, as above; both are empty
                 when the Stop landed before the home was driven.
             AxisStateUnknownError: for ``'T'``, an axis of the scope has no
                 known position; nothing was driven. ``'ALL'`` recovers it.
-            MoveFaultError: for ``'T'``, ``'driver_failed'``, the board did
-                not take a command; or the Z park before the turret's home or
-                the Z restore after it did not arrive and Z is UNKNOWN, the
+            MoveFaultError: for ``'T'``, ``'driver_fault'``, the board refused
+                it for a failed motor driver; ``'driver_failed'``, the board
+                did not take a command; or the Z park before the turret's home
+                or the Z restore after it did not arrive and Z is UNKNOWN, the
                 motion monitor's ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see
-                ``start_move_z``. The turret keeps its state
-                and slot when it was never driven, else it is UNKNOWN. A
-                park refused before Z moved is a ``HardwareCommandRefusedError``,
-                above. After a home that succeeded, the restore's turret
-                change or Z move did not arrive; every homed axis keeps the
-                position the home established.
+                ``start_move_z``. The turret keeps its state and slot when it
+                was never driven, else it is UNKNOWN. A park refused before Z
+                moved is a ``HardwareCommandRefusedError``, above. After a home
+                that succeeded, the restore's turret change or Z move did not
+                arrive; every homed axis keeps the position the home
+                established.
             MoveStoppedError: for ``'T'``, ``'stopped'``, a Stop ended the Z
                 park or the Z restore, or ``'lid_open_mid_move'``, the lid was
                 opened while Z moved, the turret as for ``MoveFaultError``; or
@@ -5241,16 +5285,18 @@ class MotionAPI:
                 ``'lid_open_before_motion'``, ``'stage_unpowered_before_motion'``
                 or ``'monitor_ended'``.
             ConfigurationDefectError: ``'scope_not_composed'``, as for ``home``.
-            HomingFaultError: ``'driver_failed'``, ``'board_lost'``,
-                ``'position_unread_after_move'`` or ``'lid_open'``, as ``home``;
-                the operation raises it, never the call.
+            HomingFaultError: ``'driver_fault'``, ``'driver_failed'``,
+                ``'board_lost'``, ``'position_unread_after_move'`` or
+                ``'lid_open'``, as ``home``; the operation raises it, never the
+                call.
             HomingStoppedError: ``'stopped'``, a Stop ended the home; the
                 operation raises it, never the call.
             AxisStateUnknownError: ``'position_unknown'``, for ``'T'``, an
                 axis of the scope has no known position; the operation
                 raises it, never the call.
             MoveFaultError: for ``'T'``, or the restore after a home, as
-                ``home``: ``'driver_failed'``, ``'stalled'``, ``'board_lost'``,
+                ``home``: ``'driver_fault'``, ``'driver_failed'``,
+                ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'``,
                 ``'monitor_ended_mid_move'`` or ``'faulted'``; the operation
                 raises it, never the call.
@@ -5406,9 +5452,10 @@ class MotionAPI:
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
             PositionOutOfRangeError: The slot is not a whole number 1 to 4.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command; or the Z park, the turret move or the Z restore did
-                not arrive and its axis is UNKNOWN, the motion monitor's
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; or the Z park, the turret move or the Z restore
+                did not arrive and its axis is UNKNOWN, the motion monitor's
                 ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``. The slot is
@@ -5463,10 +5510,11 @@ class MotionAPI:
             AxisStateUnknownError: ``'position_unknown'``, an axis of the scope
                 does not know its position, the turret or another; the
                 operation raises it, never the call.
-            MoveFaultError: ``'driver_failed'``, ``'stalled'``, ``'board_lost'``,
+            MoveFaultError: ``'driver_fault'``, ``'driver_failed'``,
+                ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'``,
-                ``'monitor_ended_mid_move'`` or ``'faulted'``, as ``move_turret``;
-                the operation raises it, never the call.
+                ``'monitor_ended_mid_move'`` or ``'faulted'``, as
+                ``move_turret``; the operation raises it, never the call.
             MoveStoppedError: ``'stopped'`` or ``'lid_open_mid_move'``, as
                 ``move_turret``; the operation raises it, never the call.
             MoveSupersededError: ``'superseded'``, as ``move_turret``; the
@@ -5810,7 +5858,7 @@ class MotionAPI:
         board was already sent runs on.
 
         A board that does not take the write ends the move here, given up
-        with ``'board_lost'`` or ``'driver_failed'`` for ``move`` alone,
+        with ``_drive_failure``'s reason for ``move`` alone,
         outside ``_stop_lock``, which a stall's halt takes.
         """
         failed = None
@@ -5830,7 +5878,7 @@ class MotionAPI:
         if failed is not None:
             self._give_axis_up(
                 axis,
-                'board_lost' if self._board_lost() else 'driver_failed',
+                self._drive_failure(failed),
                 verdict_for=move,
                 cause=failed,
             )

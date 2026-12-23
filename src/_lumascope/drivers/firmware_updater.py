@@ -20,9 +20,10 @@ Each step raises `FirmwareUpdateFailedError` with its reason when it fails:
    ``main.py`` last. Every other file, an LED unit's calibration and its
    own ``.bak`` files among them, stays as it was.
 3. The read-back: the close restarts the board, and the firmware's own
-   ``INFO`` answer must state the build installed, and that it took what
-   the unit holds: the LED board's calibration when it held one, the motor
-   board's unit file always.
+   ``INFO`` answer must state the build installed. An LED board that held
+   a calibration must state it took it; a motor board must state every motor
+   driver healthy, and answer ``CONFIG``, which it refuses when it could not
+   take its unit file.
 
 The install restores nothing after itself: it changes code and the unit's
 file alone. `restore_board` is the backup's reader: it puts a backup, or a
@@ -36,6 +37,7 @@ import pathlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from _lumascope.drivers.board_link import REPLY_TIMEOUT_S, BoardLink
 from _lumascope.drivers.board_files import BoardFiles, firmware_stated, stated_by_a_5_0_board
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
@@ -44,7 +46,7 @@ from _lumascope.drivers.exceptions import (
     HardwareError,
 )
 from _lumascope.drivers.firmware_packages import FirmwarePackage
-from _lumascope.drivers.serial_backend import SerialBackend
+from _lumascope.drivers.serial_backend import SERIAL_PORT_ERRORS, SerialBackend
 from _lumascope.drivers.unit_file import migrated, unit_file_bytes
 from _lumascope.lib.lumascope_error import system_words
 
@@ -64,9 +66,7 @@ TRIED = 'tried'
 _CALIBRATION = 'cal.json'
 
 # The unit's file, the one the 5.0 motor build reads (its ``UNIT_FILE``).
-# Its ``INFO`` states ``motors=unread`` when it could not take it.
 MOTOR_UNIT_FILE = 'motorconfig2.json'
-_UNIT_FILE_UNREAD = 'unread'
 # The field firmware's, which stays on the board, unread by a 5.0 build.
 _FIELD_UNIT_FILE = 'motorconfig.json'
 
@@ -132,7 +132,7 @@ def install_motor_build(
     *,
     unit_file: bytes,
     backed_up_to: pathlib.Path | None,
-) -> str:
+) -> None:
     """Install ``package`` and the unit's file on the motor board on ``port``.
 
     The board is one a bring-up has just put its runtime on, so it is
@@ -148,11 +148,6 @@ def install_motor_build(
             its runtime was copied on, which the failures name; None when
             there was no backup, a board that answered nothing.
 
-    Returns:
-        What the running build states of its motors, ``motors=`` in its
-        ``INFO``: the axes the unit's file marks present whose driver reads
-        a motor, or ``none``.
-
     Raises:
         FirmwareUpdateFailedError: the step that failed, by its reason.
     """
@@ -161,8 +156,8 @@ def install_motor_build(
         on_board = _judged(files, package)
         _install(files, package, {MOTOR_UNIT_FILE: unit_file}, on_board.names, backed_up_to)
         stated = _read_back(files, package, backed_up_to, calibration_held=False)
-    logger.info(f'{_LABEL} {port}: build {package.build} installed, motors={stated["motors"]}')
-    return stated['motors']
+    _judge_the_motor_board(backend, port, package, stated, backed_up_to)
+    logger.info(f'{_LABEL} {port}: build {package.build} installed, its motor drivers ok')
 
 
 def read_unit_file(folder: pathlib.Path) -> bytes:
@@ -653,15 +648,15 @@ def _read_back(
     calibration_held: bool,
 ) -> dict[str, str]:
     """Step 3: the restarted firmware states the build installed, and that
-    it took the unit's file or calibration; what its ``INFO`` states.
+    it took the calibration the board held; what its ``INFO`` states.
 
     Args:
         calibration_held: Whether the LED board held its calibration.
 
     Raises:
         FirmwareUpdateFailedError: ``firmware_did_not_start``,
-            ``firmware_did_not_answer``, ``not_the_build_installed``,
-            ``calibration_not_taken`` or ``unit_file_not_taken``.
+            ``firmware_did_not_answer``, ``not_the_build_installed`` or
+            ``calibration_not_taken``.
     """
 
     def failed(reason: str, detail: str) -> FirmwareUpdateFailedError:
@@ -687,9 +682,40 @@ def _read_back(
             'calibration_not_taken',
             f'the board holds {_CALIBRATION} and its firmware states cal={stated.get("cal")}',
         )
-    if package.board == 'motor' and stated.get('motors', _UNIT_FILE_UNREAD) == _UNIT_FILE_UNREAD:
-        raise failed(
-            'unit_file_not_taken',
-            f'{MOTOR_UNIT_FILE} was written and its firmware states motors={stated.get("motors")}',
-        )
     return stated
+
+
+def _judge_the_motor_board(
+    backend: SerialBackend,
+    port: str,
+    package: FirmwarePackage,
+    stated: Mapping[str, str],
+    backup_to: pathlib.Path | None,
+) -> None:
+    """Step 3 on a motor board, once the file session has closed the port:
+    every motor driver healthy in ``stated``, what the build's ``INFO``
+    stated, and the unit's axes taken from its file.
+
+    Raises:
+        FirmwareUpdateFailedError: ``drivers_not_ok``,
+            ``unit_file_not_taken`` with the board's own reason, or
+            ``firmware_did_not_answer``.
+    """
+
+    def failed(reason: str, detail: str) -> FirmwareUpdateFailedError:
+        return FirmwareUpdateFailedError(reason, detail, board=package.board, backup=backup_to)
+
+    if stated.get('drivers') != 'ok':
+        raise failed('drivers_not_ok', f'its firmware states drivers={stated.get("drivers")}')
+    try:
+        link = BoardLink(backend, port, _LABEL)
+        try:
+            link.ask('CONFIG', timeout_s=REPLY_TIMEOUT_S)
+        finally:
+            link.close()
+    except BoardReportedError as ex:
+        raise failed(
+            'unit_file_not_taken', f'{MOTOR_UNIT_FILE} was written; {ex.code}: {ex.said}'
+        ) from ex
+    except (HardwareError, *SERIAL_PORT_ERRORS) as ex:
+        raise failed('firmware_did_not_answer', system_words(ex)) from ex

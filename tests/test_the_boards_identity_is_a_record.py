@@ -8,8 +8,8 @@ answer ``MotorBoardInfo`` and ``LedBoardInfo``, every unknown None, and the
 LED answer leaves whether a board is connected to ``led_connected``. Each
 board's command set is a member of its own set, ``MotorCommandSet`` and
 ``LedCommandSet``. A 5.0 motor board's record also carries what its
-``INFO`` stated of itself (its build, its chip, why it last started, the
-motors it found), each None on the field firmware.
+``INFO`` stated of itself (its build, its chip, why it last started, its
+motor drivers' health), each None on the field firmware.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def test_a_connected_board_reports_its_identity(session):
         build=None,
         uid=None,
         reset_cause=None,
-        motors_found=None,
+        drivers=None,
     )
     led = session.scope.diagnostics.led_info
     assert led == LedBoardInfo(
@@ -99,7 +99,6 @@ def test_a_5_0_board_reports_what_its_info_stated_of_itself(tmp_path):
     )
     try:
         motor = s.scope.diagnostics.motor_info
-        axes = s.scope.capabilities.axes
     finally:
         s.shutdown()
     assert (motor.firmware_version, motor.build, motor.reset_cause) == (
@@ -107,7 +106,10 @@ def test_a_5_0_board_reports_what_its_info_stated_of_itself(tmp_path):
         read_package(MOTOR_BUILD).build,
         'power',
     )
-    assert set(motor.motors_found) == set(axes)
+    # Every axis the board drives, T, which this unit lacks, among them.
+    assert {axis: str(driver) for axis, driver in motor.drivers.items()} == dict.fromkeys(
+        'XYZT', 'ok'
+    )
     assert re.fullmatch('[0-9a-f]{16}', motor.uid)
 
 

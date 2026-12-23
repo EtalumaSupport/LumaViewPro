@@ -100,6 +100,11 @@ def test_a_5_0_boards_report_carries_every_section_its_firmware_answers(tmp_path
         session.startup_motion()
         session.scope.motion.set_on_off_fan(FanSpeed.LOW)
         sent = _text_sent(monkeypatch, session)
+        # T's driver, which this unit has no motor on, so every section still
+        # answers. It shut down after the connect and has recovered, so the
+        # first check from here states it and every later one does not.
+        session.scope.simulation.fail_motor_driver('T', 'drv_err')
+        session.scope.simulation.clear()
         out = _report(session, tmp_path)
         after = session.scope.motion.read_fans()
     finally:
@@ -110,7 +115,7 @@ def test_a_5_0_boards_report_carries_every_section_its_firmware_answers(tmp_path
     info = (out / 'firmware_info' / 'motor_info.txt').read_text()
     for fact in ('build', 'uid', 'reset_cause'):
         assert re.search(rf'^  {fact}: (?!not stated)\S', info, re.M), (fact, info)
-    assert '  motors_found: XYZ\n' in info
+    assert '  drivers: X ok, Y ok, Z ok, T ok\n' in info
     assert 'Motor Controller INFO:' not in info
     assert f'FULLINFO:\n{NO_MOTOR_TEXT}' in info
 
@@ -118,6 +123,7 @@ def test_a_5_0_boards_report_carries_every_section_its_firmware_answers(tmp_path
     assert '\nFans:\n  On/off fan: low\n  PWM fan: 100 %\n' in status, status
     assert (after.on_off_fan, after.pwm_fan_pct) == (FanSpeed.LOW, 100), 'the report set no fan'
     assert '(the fans share one tachometer line)' in status
+    assert '\nMotor Driver Check: X ok, Y ok, Z ok, T drv_err\n' in status, status
     positions, drvstat = status.split('\nMotor Driver Status:\n')
     rows = {
         axis: json.loads(row) for axis, row in re.findall(r'^  ([XYZT]): (.*)$', positions, re.M)

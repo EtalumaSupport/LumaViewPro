@@ -4873,11 +4873,12 @@ class ScopeSession:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command;
-                ``'board_lost'``, the board is no longer connected. Any move
-                already started is stopped first, by one STOP that withholds
-                no move asked before it, and waited on until it settles.
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; ``'board_lost'``, the board is no longer
+                connected. Any move already started is stopped first, by one
+                STOP that withholds no move asked before it, and waited on
+                until it settles.
             MotorStopFailedError: ``'motor_stop_failed'``, a move already started could not be
                 stopped: the board did not take the STOP, or the move did not
                 settle after it.
@@ -4923,11 +4924,13 @@ class ScopeSession:
             AxisStateUnknownError: ``'position_unknown'``, an axis of the scope does not know its
                 position, whichever axes are named. Any move already
                 started is stopped.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command; or an axis did not arrive and is UNKNOWN, the motion
-                monitor's ``'stalled'``, ``'board_lost'``,
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; or an axis did not arrive and is UNKNOWN, the
+                motion monitor's ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``MotionAPI.start_move_z``.
+                ``'monitor_ended_mid_move'``, or ``'faulted'``; see
+                ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
                 ``'lid_open_mid_move'``, the lid was opened while it moved.
             MoveSupersededError: ``'superseded'``, another move or a home
@@ -4973,8 +4976,10 @@ class ScopeSession:
                 a window's request (``Caller.GUI``) asked before a window's move
                 failed and lost an axis: that failure is its answer. Nothing was
                 driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take the
-                command; ``'board_lost'``, the board is no longer connected.
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take the command; ``'board_lost'``, the board is no longer
+                connected.
         """
         from _lumascope.modules.exceptions import NoSavedFocusError
 
@@ -5006,9 +5011,10 @@ class ScopeSession:
                 Nothing was driven.
             AxisStateUnknownError: ``'position_unknown'``, an axis of the scope does not know its
                 position, Z or another. Nothing was driven.
-            MoveFaultError: ``'driver_failed'``, the board did not take the
-                command; or Z did not arrive and is UNKNOWN, the motion
-                monitor's ``'stalled'``, ``'board_lost'``,
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take the command; or Z did not arrive and is UNKNOWN, the
+                motion monitor's ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see
                 ``MotionAPI.start_move_z``.
@@ -5429,12 +5435,14 @@ class ScopeSession:
             AxisStateUnknownError: ``'position_unknown'``, as ``start_go_to_step``. Nothing changes.
             PositionOutOfRangeError: ``'position_out_of_range'``, as ``start_go_to_step``; any move
                 already started is stopped, nothing else changes.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command, and any move already started is stopped; or an axis
-                did not arrive and is UNKNOWN, the motion
-                monitor's ``'stalled'``, ``'board_lost'``,
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command, and any move already started is stopped; or an
+                axis did not arrive and is UNKNOWN, the motion monitor's
+                ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'`` or
-                ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``MotionAPI.start_move_z``.
+                ``'monitor_ended_mid_move'``, or ``'faulted'``; see
+                ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, a stop ended a move;
                 ``'lid_open_mid_move'``, the lid was opened while it moved.
             MoveSupersededError: ``'superseded'``, another move or a home
@@ -5550,11 +5558,12 @@ class ScopeSession:
                 still is being taken, in the same two cases. Nothing changes.
             PositionOutOfRangeError: ``'position_out_of_range'``, the step lies outside an axis's travel;
                 any move already started is stopped, nothing else changes.
-            MoveFaultError: ``'driver_failed'``, the board did not take an
-                axis's command, and any move already started is stopped;
-                ``'board_lost'``, the board is no longer connected; or the
-                turret's move to the step's slot did not arrive and the turret
-                is UNKNOWN, the motion monitor's ``'stalled'``,
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take an axis's command, and any move already started is
+                stopped; ``'board_lost'``, the board is no longer connected; or
+                the turret's move to the step's slot did not arrive and the
+                turret is UNKNOWN, the motion monitor's ``'stalled'``,
                 ``'position_unread_after_move'``, ``'status_unread'`` or
                 ``'monitor_ended_mid_move'``, or ``'faulted'``; see
                 ``MotionAPI.start_move_z``.
@@ -8601,13 +8610,14 @@ class ScopeSession:
                 ``'not_connected'`` or ``'axis_absent'``, nothing moved.
             AxisStateUnknownError: ``'position_unknown'``, an axis of the scope does not know its
                 position, the turret or another.
-            MoveFaultError: ``'driver_failed'``, the board did not take a
-                command; or the Z park, the turret move or the Z restore did
-                not arrive and its axis is UNKNOWN, the motion monitor's
-                ``'stalled'``, ``'board_lost'``, ``'position_unread_after_move'``,
-                ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
-                ``'faulted'``; see ``MotionAPI.start_move_z``. The slot is
-                unknown afterwards.
+            MoveFaultError: ``'driver_fault'``, the board refused it for a
+                failed motor driver; ``'driver_failed'``, the board did not
+                take a command; or the Z park, the turret move or the Z restore
+                did not arrive and its axis is UNKNOWN, the motion monitor's
+                ``'stalled'``, ``'board_lost'``,
+                ``'position_unread_after_move'``, ``'status_unread'`` or
+                ``'monitor_ended_mid_move'``, or ``'faulted'``; see
+                ``MotionAPI.start_move_z``. The slot is unknown afterwards.
             MoveStoppedError: ``'stopped'`` or ``'lid_open_mid_move'``, the
                 Z park, the turret move or the Z restore was ended; the slot
                 is unknown afterwards, and Z stays where the stop left it, as
@@ -8660,7 +8670,8 @@ class ScopeSession:
             AxisStateUnknownError: ``'position_unknown'``, an axis of the
                 scope does not know its position; the operation raises it,
                 never the call.
-            MoveFaultError: ``'driver_failed'``, ``'stalled'``, ``'board_lost'``,
+            MoveFaultError: ``'driver_fault'``, ``'driver_failed'``,
+                ``'stalled'``, ``'board_lost'``,
                 ``'position_unread_after_move'``, ``'status_unread'``,
                 ``'monitor_ended_mid_move'`` or ``'faulted'``, as
                 ``select_objective``; the slot is unknown afterwards. The

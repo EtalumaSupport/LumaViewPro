@@ -17,7 +17,7 @@ import pytest
 from serial.tools.list_ports_common import ListPortInfo
 
 from _lumascope.drivers.board_link import take_check
-from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
+from _lumascope.drivers.el0940_motorboard import El0940MotorBoard, read_drivers
 from _lumascope.drivers.exceptions import (
     AxesNotHomedError,
     BoardPortFailedError,
@@ -25,6 +25,7 @@ from _lumascope.drivers.exceptions import (
     BoardReportedError,
     MotionNotCompletedError,
 )
+from _lumascope.drivers.protocols import MotorDriverNow
 from _lumascope.drivers.registry import DriverNotLiveError, motor_registry
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID
 from _lumascope.drivers.firmware_packages import FACTORY_LED_BUILD, MOTOR_BUILD, read_package
@@ -44,6 +45,7 @@ from _lumascope.drivers.sim_wire.mp.tmc5072 import (
 from _lumascope.drivers.sim_wire.port import EmulatedBoard, RegisterWrite
 from _lumascope.drivers.unit_file import unit_file_bytes
 from _lumascope.lib.fans import FanSpeed
+from _lumascope.lib.motor_drivers import MotorDriverFault
 from tests.language_lines import checked
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 from tests.scope_fakes import _TEARDOWNS
@@ -352,7 +354,7 @@ def test_a_home_still_running_past_the_boards_bound_is_stopped_and_fails():
     # no fault makes a home's job outlive its bound).
     port = _AnsweringPort(
         {
-            'INFO': ['OK board=motor fw=5.0.0 proto=2'],
+            'INFO': ['OK board=motor fw=5.0.0 proto=2 drivers=ok'],
             'CONFIG': [
                 '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
                 'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',
@@ -383,7 +385,7 @@ def test_a_whole_answer_the_driver_cannot_read_is_raised_as_the_5_0_boards():
     # shape, so no simulated board can write another (a simulator gap: no
     # fault removes a key from a reply).
     unit = {
-        'INFO': ['OK board=motor fw=5.0.0 proto=2'],
+        'INFO': ['OK board=motor fw=5.0.0 proto=2 drivers=ok'],
         'CONFIG': [
             '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
             'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',
@@ -416,7 +418,7 @@ def test_a_shift_the_driver_cannot_read_is_raised_never_left_out():
     # fault garbles a value the check covers).
     port = _AnsweringPort(
         {
-            'INFO': ['OK board=motor fw=5.0.0 proto=2'],
+            'INFO': ['OK board=motor fw=5.0.0 proto=2 drivers=ok'],
             'CONFIG': [
                 '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
                 'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',
@@ -532,12 +534,86 @@ def test_a_driver_status_of_an_axis_the_unit_lacks_is_the_boards_refusal():
 
 
 @pytest.mark.firmware_tier
-def test_the_board_states_its_build_its_chip_why_it_started_and_its_motors():
+def test_the_board_states_its_build_its_chip_and_why_it_started():
     board, _backend = motor_5_0_on_the_wire(axes='XYZ')
 
     assert board.firmware_build == read_package(MOTOR_BUILD).build
     assert re.fullmatch('[0-9a-f]{16}', board.chip_uid)
-    assert (board.reset_cause, board.motors_found) == ('power', ('X', 'Y', 'Z'))
+    assert board.reset_cause == 'power'
+
+
+@pytest.mark.firmware_tier
+def test_a_board_with_a_failed_driver_chip_connects_with_its_other_axes_driven():
+    """The connect writes each axis's normal run current, and the
+    acceleration limit X's and Y's ramp, both of which the board refuses on
+    an axis whose driver failed: neither is asked for one, so a bad XY chip
+    leaves Z in use, and a move of X is the board's refusal, by its code."""
+    first, backend = motor_5_0_on_the_wire(axes='XYZ')
+    backend.motor_board.inject('XY', 'uv_cp')
+    first.check_drivers()
+    first.disconnect()
+
+    board, _ = motor_5_0_on_the_wire(backend=backend)
+    board.set_acceleration_limits(50)
+    board.move_abs_pos('Z', 100.0)
+    _arrived(board, 'Z')
+    with pytest.raises(BoardReportedError) as refused:
+        board.move_abs_pos('X', 100.0)
+
+    uv_cp = (MotorDriverFault.UV_CP,)
+    assert {axis: driver.faults for axis, driver in board.drivers.items()} == {
+        'X': uv_cp,
+        'Y': uv_cp,
+        'Z': (),
+        'T': (),
+    }
+    assert (refused.value.code, refused.value.said) == ('DRIVER_FAULT', 'X uv_cp')
+
+
+@pytest.mark.firmware_tier
+def test_a_check_on_asking_is_what_the_driver_states_from_then_on():
+    """``DRV`` checks every driver whichever axis it is asked of, so a
+    status read of Z finds T's driver shut down, and one check later, the
+    fault gone, every driver is healthy. The chip's version is stated for the
+    axes the answer named."""
+    board, backend = motor_5_0_on_the_wire(axes='XYZ')
+    simulated = backend.motor_board
+    at_connect = dict(board.drivers)
+
+    simulated.inject('ZT', 'drv_err1')
+    board.read_drv_status('Z')
+    found = dict(board.drivers)
+    simulated.clear('ZT', 'drv_err1')
+    after = board.check_drivers()
+
+    assert at_connect == dict.fromkeys('XYZT', MotorDriverNow((), None))
+    assert found == {
+        **at_connect,
+        'Z': MotorDriverNow((), 0x10),
+        'T': MotorDriverNow((MotorDriverFault.DRV_ERR,), None),
+    }
+    assert after == {
+        **dict.fromkeys('XYZ', MotorDriverNow((), 0x10)),
+        'T': MotorDriverNow((), None),
+    }
+    assert board.drivers == after
+
+
+def test_a_statement_of_the_drivers_is_read_whole_or_raised():
+    """Two faults of one axis are both kept. A line with no ``drivers=``, as
+    a motor build older than the driver writes, or with a word this driver
+    does not know, is raised, never read as healthy."""
+    assert read_drivers({'drivers': 'Y:uv_cp+drv_err'}, {})['Y'].faults == (
+        MotorDriverFault.UV_CP,
+        MotorDriverFault.DRV_ERR,
+    )
+    read = []
+    for stated in ({'motors': 'XYZ'}, {'drivers': 'Y:melted'}, {'drivers': 'Q:uv_cp'}):
+        try:
+            read.append(read_drivers(stated, {}))
+        except BoardReplyUnreadableError as raised:
+            assert raised.in_the_language
+    assert read == []
 
 
 @pytest.mark.firmware_tier
@@ -606,7 +682,7 @@ def test_a_board_whose_parts_state_no_run_current_fails_the_connect():
     # a key from a reply).
     port = _AnsweringPort(
         {
-            'INFO': ['OK board=motor fw=5.0.0 proto=2'],
+            'INFO': ['OK board=motor fw=5.0.0 proto=2 drivers=ok'],
             'CONFIG': [
                 '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
                 'amax=30000 dmax=30000 vmax=800000 vstop=10',
@@ -687,7 +763,7 @@ def test_a_fan_answer_the_driver_cannot_read_is_kept_as_unreadable_with_the_axes
     # shape, so no simulated board can write another (a simulator gap: no
     # fault removes a key from a reply).
     unit = {
-        'INFO': ['OK board=motor fw=5.0.0 proto=2'],
+        'INFO': ['OK board=motor fw=5.0.0 proto=2 drivers=ok'],
         'CONFIG': [
             '+ X present=1 offset=0 usteps_per_mm=20157 travel=120 after_home=1221838 '
             'amax=30000 dmax=30000 vmax=800000 vstop=10 irun=17',

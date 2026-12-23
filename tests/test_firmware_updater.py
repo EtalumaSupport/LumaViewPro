@@ -34,13 +34,22 @@ from _lumascope.drivers.firmware_updater import (
     read_unit_file,
     restore_board,
 )
-from _lumascope.drivers.serial_backend import PYSERIAL
+from _lumascope.drivers.serial_backend import PYSERIAL, PyserialBackend
 from tests.board_file_ports.protocol_mpy import RuntimeBoard
 from tests.board_file_ports.protocol_scripted import ScriptedBoard
 from tests.board_file_ports.stub_builds import STUB_BUILD, STUB_LED, STUB_UID, stub_package
 
 # A unit's file the motor stub takes: Z marked present.
 UNIT_FILE = b'{"axes": ["Z"]}'
+
+
+class _FilePorts(PyserialBackend):
+    """The production backend, its ports opened by URL: the runtime's port is
+    one, and ``serial.Serial`` opens only a device's name."""
+
+    def open(self, **kwargs):
+        return serial.serial_for_url(kwargs.pop('port'), **kwargs)
+
 
 # A field LED firmware: it answers INFO as the field one does and leaves for
 # the prompt only on Ctrl-C.
@@ -351,8 +360,8 @@ def test_a_unit_folder_without_its_unit_file_is_refused(tmp_path):
 @pytest.mark.firmware_tier
 def test_a_bare_motor_board_ends_holding_the_build_and_the_unit_file_alone(board, tmp_path):
     """The unit's folder is a backup's: of its code, markers, other unit
-    files and .bak files, only the unit file reaches the board; the running
-    build states the axes it took from it."""
+    files and .bak files, only the unit file reaches the board, and the
+    running build takes its axes from it."""
     unit = tmp_path / 'unit'
     unit.mkdir()
     (unit / MOTOR_UNIT_FILE).write_bytes(UNIT_FILE)
@@ -360,32 +369,39 @@ def test_a_bare_motor_board_ends_holding_the_build_and_the_unit_file_alone(board
         (unit / name).write_bytes(b'not for the board')
     package = stub_package('motor')
 
-    motors = install_motor_build(
-        PYSERIAL,
+    install_motor_build(
+        _FilePorts(),
         'mpy://led',
         package,
         unit_file=read_unit_file(unit),
         backed_up_to=tmp_path / 'b',
     )
 
-    assert motors == 'Z'
     assert _files(board.folder) == {**package.files, MOTOR_UNIT_FILE: UNIT_FILE}
 
 
 @pytest.mark.firmware_tier
-def test_a_motor_build_stating_its_unit_file_unread_fails_the_install(board, tmp_path):
-    with pytest.raises(FirmwareUpdateFailedError) as told:
-        install_motor_build(
-            PYSERIAL,
-            'mpy://led',
-            stub_package('motor'),
-            unit_file=b'not a unit file',
-            backed_up_to=tmp_path / 'b',
-        )
+def test_a_motor_board_that_runs_the_build_and_cannot_be_used_fails_the_install(board, tmp_path):
+    """The build is on the board and answering, and the board drives
+    nothing: its unit file was not taken, told in the board's own reason, or
+    a motor driver failed its check, told by axis."""
+    told = {}
+    for unit_file in (b'not a unit file', b'{"axes": ["Z"], "drivers": "X:uv_cp,Y:uv_cp"}'):
+        with pytest.raises(FirmwareUpdateFailedError) as raised:
+            install_motor_build(
+                _FilePorts(),
+                'mpy://led',
+                stub_package('motor'),
+                unit_file=unit_file,
+                backed_up_to=tmp_path / 'b',
+            )
+        assert raised.value.backup == tmp_path / 'b'
+        assert str(raised.value).startswith("The motor board's new firmware is running")
+        told[raised.value.reason] = str(raised.value)
 
-    assert told.value.reason == 'unit_file_not_taken'
-    assert told.value.backup == tmp_path / 'b'
-    assert str(told.value).startswith("The motor board's new firmware is running")
+    assert set(told) == {'unit_file_not_taken', 'drivers_not_ok'}
+    assert 'SAFETY: no axes' in told['unit_file_not_taken']
+    assert 'drivers=X:uv_cp,Y:uv_cp' in told['drivers_not_ok']
 
 
 @pytest.mark.firmware_tier

@@ -16,7 +16,8 @@ it cannot change while the board runs. What else that file states (the
 unit's serial number and model, its optics, its turret's slots, a filterset
 of its own) is read once too, with ``UNIT`` before ``CONFIG``, whose figures
 stand over it. Each axis's run current is written
-back to its part's normal at connect: a level set lower lasts on the board
+back to its part's normal at connect, unless its motor driver failed the board's
+check, which the board then refuses to drive: a level set lower lasts on the board
 until it boots, and a session that died inside a measurement would otherwise
 leave the next one moving at it. Which fans the unit has is asked
 once too, with ``FAN`` beside ``CONFIG``; what each fan is set to is the
@@ -37,7 +38,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import time
 from collections.abc import Mapping
 from typing import ClassVar, NamedTuple
@@ -58,10 +58,16 @@ from _lumascope.drivers.motorconfig import (
     MotorConfig,
     read_only_axes_config,
 )
-from _lumascope.drivers.protocols import AxisPositionNow, FansNow, HomeShiftNow
+from _lumascope.drivers.protocols import (
+    AxisPositionNow,
+    FansNow,
+    HomeShiftNow,
+    MotorDriverNow,
+)
 from _lumascope.drivers.registry import motor_registry
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
 from _lumascope.lib.fans import FanSpeed
+from _lumascope.lib.motor_drivers import MotorDriverFault
 from _lumascope.lib.real_numbers import whole_number_in
 
 logger = logging.getLogger('LVP.drivers.el0940_motorboard')
@@ -89,6 +95,9 @@ _SPEEDS = {speed.value: speed for speed in FanSpeed}
 _VSTOP_COARSE = 1000
 
 _ACCELERATION_AXES = ('X', 'Y')
+
+# The axes a motor board drives, in the order it states them.
+_BOARD_AXES = ('X', 'Y', 'Z', 'T')
 
 
 class AxisNow(NamedTuple):
@@ -179,6 +188,34 @@ def read_parts(data: tuple[str, ...]) -> dict[str, AxisPart]:
         ) from ex
 
 
+def read_drivers(
+    stated: Mapping[str, str], versions: Mapping[str, int]
+) -> dict[str, MotorDriverNow]:
+    """The board's check of its motor drivers, for every axis, from the
+    ``drivers=`` of ``stated``, a status line's values; ``versions`` is the
+    chip version of each axis the same answer stated one for.
+
+    Raises:
+        BoardReplyUnreadableError: the line states no ``drivers=``, as a
+            motor build older than this driver does, or one this driver
+            cannot read.
+    """
+    try:
+        words = stated['drivers']
+        faults = {}
+        if words != 'ok':
+            for word in words.split(','):
+                axis, found = word.split(':')
+                faults[axis] = tuple(MotorDriverFault(fault) for fault in found.split('+'))
+        if not faults.keys() <= set(_BOARD_AXES):
+            raise ValueError(words)
+    except (KeyError, ValueError) as ex:
+        raise BoardReplyUnreadableError(
+            f'drivers=: the board answered {dict(stated)!r}', in_the_language=True
+        ) from ex
+    return {axis: MotorDriverNow(faults.get(axis, ()), versions.get(axis)) for axis in _BOARD_AXES}
+
+
 # Tried after the field driver, which meets every EL-0940 motor board first,
 # and before the TMCM-6110's.
 @motor_registry.register('el0940', priority=90)
@@ -197,7 +234,8 @@ class El0940MotorBoard(LinkedBoard):
     Raises:
         HardwareError: a 5.0 motor board was found and its ``CONFIG`` could
             not be read (a ``BoardReplyUnreadableError`` when a part states
-            no ``irun``, a build older than this driver) or was refused for
+            no ``irun``, or its ``INFO`` no ``drivers``: a build older than
+            this driver) or was refused for
             anything but its unit file, or it refused an axis's normal run
             current (``BUSY`` while a home it was already running goes on),
             or stopped answering before it stated its fans; its port is
@@ -218,15 +256,24 @@ class El0940MotorBoard(LinkedBoard):
         self.axes_config = read_only_axes_config({})
         self.fans_at_connect: FansNow | HardwareError = FansNow(None, None, None)
         self.unit_fault: BoardReportedError | None = None
+        self.drivers: dict[str, MotorDriverNow] = {}
 
         super().__init__(backend)
         if not self.found:
             return
         try:
+            self.drivers = read_drivers(self.info, {})
+            for axis in _BOARD_AXES:
+                if self._driver_failed(axis):
+                    logger.warning(
+                        f'{self.LABEL} {axis} cannot be driven: its motor driver failed the '
+                        f"board's check: {'+'.join(self.drivers[axis].faults)}"
+                    )
             self._read_unit_file()
             self._parts = self._parts_at_connect()
             for axis, part in self._parts.items():
-                self.set_run_current(axis, part.irun)
+                if not self._driver_failed(axis):
+                    self.set_run_current(axis, part.irun)
             self.fans_at_connect = self._fans_at_connect()
         except HardwareError:
             self.disconnect()
@@ -344,17 +391,9 @@ class El0940MotorBoard(LinkedBoard):
         """Why the chip last started, as ``INFO`` stated it at connect."""
         return self.info.get('reset')
 
-    @property
-    def motors_found(self) -> tuple[str, ...] | None:
-        """The axes whose motor answered at the board's boot, as ``INFO`` stated them.
-
-        Empty when none answered; None when the board read none, having no
-        usable unit file, or stated nothing.
-        """
-        stated = self.info.get('motors')
-        if stated in (None, 'unread'):
-            return None
-        return () if stated == 'none' else tuple(stated)
+    def _driver_failed(self, axis: str) -> bool:
+        """Whether the board refuses to drive ``axis``, by its last check."""
+        return bool(self.drivers[axis].faults)
 
     def detect_present_axes(self) -> list:
         """The axes the board's unit file says the unit has."""
@@ -487,8 +526,8 @@ class El0940MotorBoard(LinkedBoard):
     def read_drv_status(self, axis: str) -> int:
         """The DRV_STATUS word of ``axis``'s motor on its TMC5072, unsigned.
 
-        The board answers ``DRV`` with one data line, the axis, the raw word
-        and its fields: ``Z raw=0x80040000 sg=0 cs=4 stst=1 ...``.
+        The board checks every motor driver to answer it, so ``drivers`` is
+        that check's from then on.
 
         Raises:
             BoardReportedError: the board refused the read (``NOT_PRESENT``
@@ -497,17 +536,51 @@ class El0940MotorBoard(LinkedBoard):
             BoardReplyUnreadableError: the reply does not carry this axis's word.
             HardwareError: the board did not answer.
         """
-        data = self._ask('DRV', axis).data
-        word = (
-            re.fullmatch(rf'{axis} raw=0x([0-9A-Fa-f]{{8}})(?: .*)?', data[0])
-            if len(data) == 1
-            else None
-        )
-        if word is None:
+        words = self._run_the_driver_check(axis)
+        if set(words) != {axis}:
             raise BoardReplyUnreadableError(
-                f'DRV: the board answered {data!r}', in_the_language=True
+                f'DRV {axis}: the board answered for {", ".join(words) or "no axis"}',
+                in_the_language=True,
             )
-        return int(word.group(1), 16)
+        return words[axis]
+
+    def check_drivers(self) -> dict[str, MotorDriverNow]:
+        """Have the board check every axis's motor driver now; what it found.
+
+        The board states a chip version for the axes the unit has.
+
+        Raises:
+            BoardReportedError: the board refused the check (``SAFETY`` with
+                no usable unit file), carrying its words.
+            BoardReplyUnreadableError: the reply is not ``DRV``'s shape.
+            HardwareError: the board did not answer.
+        """
+        self._run_the_driver_check()
+        return self.drivers
+
+    def _run_the_driver_check(self, *axis: str) -> dict[str, int]:
+        """Ask ``DRV``, of one axis or of every one the unit has, and keep
+        what the check found as ``drivers``; each stated axis's DRV_STATUS word.
+
+        A data line is the axis, its word, the word's fields, its chip's
+        version and what the check found: ``Z raw=0x80040000 sg=0 ...
+        version=0x10 driver=ok``. The status line states ``drivers=`` as
+        ``INFO`` does.
+        """
+        reply = self._ask('DRV', *axis)
+        words, versions = {}, {}
+        try:
+            for line in reply.data:
+                name, _, said = line.partition(' ')
+                stated = key_values(said)
+                words[name] = int(stated['raw'], 16)
+                versions[name] = int(stated['version'], 16)
+        except (KeyError, ValueError) as ex:
+            raise BoardReplyUnreadableError(
+                f'DRV: the board answered {reply.data!r}', in_the_language=True
+            ) from ex
+        self.drivers = read_drivers(key_values(reply.values), versions)
+        return words
 
     def limit_switch_status(self, axis: str) -> tuple[int, int]:
         """``(left, right)``: 1 made, 0 clear, as the driver reads them.
@@ -607,13 +680,14 @@ class El0940MotorBoard(LinkedBoard):
         The base is the part's value ``CONFIG`` stated, never what the
         board was last told, so the same percentage writes the same figure
         whatever was written before. The range is the API's: it refuses a
-        value outside it before any board is commanded.
+        value outside it before any board is commanded. An axis whose motor
+        driver failed is not written: the board refuses to drive it.
 
         Raises:
             HardwareError: the board did not take a write.
         """
         for axis in _ACCELERATION_AXES:
-            if axis not in self._parts:
+            if axis not in self._parts or self._driver_failed(axis):
                 continue
             part = self._parts[axis]
             self._ask('PARAM', axis, 'AMAX', str(round(part.amax * val_pct / 100)))

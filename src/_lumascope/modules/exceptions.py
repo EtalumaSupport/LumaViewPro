@@ -6233,7 +6233,10 @@ class MoveFaultError(Fault, MoveNotCompletedError):
 
     Attributes:
         reason: ``'driver_failed'`` -- the motor board did not take the
-            command (chained from the driver's error). ``'stalled'`` --
+            command (chained from the driver's error). ``'driver_fault'`` --
+            the board refused it because the axis's motor driver, the chip
+            that drives the motor, failed the board's check
+            (``diagnostics.motor_info.drivers``). ``'stalled'`` --
             the motion monitor gave the axis up: its position stopped
             changing short of its target, and the stage was halted.
             ``'monitor_ended_mid_move'`` -- the motion monitor ended while the
@@ -6255,6 +6258,10 @@ class MoveFaultError(Fault, MoveNotCompletedError):
         'driver_failed': (
             'the motor board did not take the command. The {axis} position is now '
             'unknown -- please home the scope before moving it again.'
+        ),
+        'driver_fault': (
+            'the motor board reports that the driver of the {axis} motor has failed. The '
+            '{axis} position is now unknown -- please send a support report to Etaluma support.'
         ),
         'stalled': (
             'it stopped moving before it reached its target, and the stage was '
@@ -6284,6 +6291,7 @@ class MoveFaultError(Fault, MoveNotCompletedError):
 
     titles: ClassVar[dict[str, str]] = {
         'driver_failed': 'Motor Command Failed',
+        'driver_fault': 'Motor Driver Failed',
         'faulted': 'Move Did Not Complete',
         'stalled': 'Motor Axis Stalled',
         'monitor_ended_mid_move': 'Motion Monitor Stopped',
@@ -6695,7 +6703,10 @@ class HomingFaultError(Fault, HomingFailedError):
     branching on one reads it the same from a home and from a move.
 
     Attributes:
-        reason: ``'driver_failed'`` -- the home raised; ``'board_lost'`` --
+        reason: ``'driver_failed'`` -- the home raised; ``'driver_fault'`` --
+            the board refused it because the motor driver of an axis it
+            homes failed the board's check, and none of them moved;
+            ``'board_lost'`` --
             the home raised and the motor board is no longer connected;
             ``'position_unread_after_move'`` -- homed, but ``axes`` could
             not be read; ``'lid_open'`` -- the lid was opened while the home
@@ -6709,6 +6720,7 @@ class HomingFaultError(Fault, HomingFailedError):
     words_for_person = True
     titles: ClassVar[dict[str, str]] = {
         'driver_failed': MoveFaultError.titles['driver_failed'],
+        'driver_fault': MoveFaultError.titles['driver_fault'],
         'board_lost': MoveFaultError.titles['board_lost'],
         'position_unread_after_move': MoveFaultError.titles['position_unread_after_move'],
         'stalled': MoveFaultError.titles['stalled'],
@@ -6726,6 +6738,10 @@ class HomingFaultError(Fault, HomingFailedError):
         'driver_failed': (
             '{subject} encountered an error:',
             'Please home the microscope again.',
+        ),
+        'driver_fault': (
+            '{subject} stopped: the motor board reports that a motor driver has failed.',
+            'Please send a support report to Etaluma support.',
         ),
         'board_lost': (
             '{subject} stopped: the motor board is not connected.',

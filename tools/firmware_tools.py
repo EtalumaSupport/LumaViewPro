@@ -155,17 +155,20 @@ def cmd_info(args):
 
 
 def _print_info(session) -> None:
+    identity = session.scope.diagnostics.motor_info
     stated = {
-        name: value
-        for name, value in dataclasses.asdict(session.scope.diagnostics.motor_info).items()
-        if value is not None
+        field.name: value
+        for field in dataclasses.fields(identity)
+        if (value := getattr(identity, field.name)) is not None
     }
     if not stated:
         print('ERROR: No motor board identity: none is connected, or it did not answer')
         sys.exit(1)
     for name, value in stated.items():
-        # The motors found are axes; each is printed by its letter.
-        print(f'{name}: {(" ".join(value) or "none") if isinstance(value, tuple) else value}')
+        # The motor drivers are by axis, each printed in its own words.
+        if isinstance(value, dict):
+            value = ', '.join(f'{axis} {driver}' for axis, driver in value.items())
+        print(f'{name}: {value}')
     unhomed = session.scope.motion.axes_without_position
     print(f'axes without a position: {", ".join(unhomed) or "none"}')
 
@@ -299,7 +302,7 @@ def bring_up(
     runtime: Path,
     backup_to: Path,
     told: Callable[[str], None],
-) -> str:
+) -> None:
     """The motor board from any state to the 5.0 build this LumaViewPro
     carries, holding the unit's ``motorconfig2.json``.
 
@@ -313,9 +316,6 @@ def bring_up(
     the build installed with the unit's file. The board is not erased: its
     own files (`motorconfig.json`, the INIs, a calibration) stay on it, and
     the install removes the code the build does not carry.
-
-    Returns:
-        What the running build states of its motors.
 
     Raises:
         FirmwareUpdateFailedError: ``no_unit_file`` or
@@ -353,15 +353,14 @@ def bring_up(
     port = bootloader.copy_runtime(image, drive, backend)
     done(f'answering on {port}')
     done = _step(told, f'Installing build {package.build} with the unit file')
-    motors = install_motor_build(
+    install_motor_build(
         backend,
         port,
         package,
         unit_file=unit_file,
         backed_up_to=backup_to if backed_up is not None else None,
     )
-    done(f'build {package.build} running, motors={motors}')
-    return motors
+    done(f'build {package.build} running, its motor drivers ok')
 
 
 def _run_on_the_board[T](step: Callable[[], T]) -> T:

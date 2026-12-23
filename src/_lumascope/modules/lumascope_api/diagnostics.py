@@ -13,12 +13,14 @@ import enum
 import pathlib
 import re
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.drivers.camera import CameraNodeHasNoValue, CameraNodeValue
 from _lumascope.drivers.usb_driver_binding import UsbIdentityState
+from _lumascope.lib.motor_drivers import MotorDriverFault
 from _lumascope.lvp_logger import log_dir, logger
 from _lumascope.modules.finite_number import refuse_outside, refuse_unless_wait_s
 from _lumascope.modules.api_surface import Admission, ProgressCallback, api, api_fields
@@ -39,6 +41,7 @@ if TYPE_CHECKING:
     from _lumascope.drivers.protocols import (
         LEDBoardProtocol,
         MotorBoardProtocol,
+        MotorDriverNow,
         TakesTextCommands,
     )
     from _lumascope.modules.lumascope_api._lumascope import Lumascope
@@ -325,6 +328,26 @@ class LedCommandSet(enum.StrEnum):
     V2 = 'v2'
 
 
+@api_fields('faults', 'chip_version')
+@dataclass(frozen=True)
+class MotorAxisDriver:
+    """One axis's motor driver, as the motor board's check found it.
+
+    As text, its faults, or that it is ok.
+
+    Attributes:
+        faults: What failed, empty for a driver that is healthy.
+        chip_version: The version its driver chip states, None when the
+            check that found this did not state it.
+    """
+
+    faults: tuple[MotorDriverFault, ...]
+    chip_version: int | None
+
+    def __str__(self) -> str:
+        return '+'.join(self.faults) or 'ok'
+
+
 @api_fields(
     'model',
     'serial_number',
@@ -334,11 +357,11 @@ class LedCommandSet(enum.StrEnum):
     'build',
     'uid',
     'reset_cause',
-    'motors_found',
+    'drivers',
 )
 @dataclass(frozen=True)
 class MotorBoardInfo:
-    """The motor board's identity, as it reported it at connect.
+    """The motor board's identity, as it reported it at connect, and its motor drivers' health.
 
     Each field is None when it is unknown: no board, a board that did not
     answer, or a reply that could not be read.
@@ -360,11 +383,12 @@ class MotorBoardInfo:
             the connect: ``'power'``, ``'commanded'`` (a restart the board
             was told to make), or the runtime's number for another cause;
             None on the field and 3.0 firmwares.
-        motors_found: The axes whose motor a 5.0 board found answering at
-            its boot, in the order X, Y, Z, T, empty for none; it refuses
-            nothing, the unit file saying which axes the unit has. None
-            when the board read none, having no usable unit file, and on
-            the field and 3.0 firmwares.
+        drivers: Each axis's motor driver as a 5.0 board's last check found
+            it, at its start or when a diagnostic had it check again. X, Y,
+            Z and T, an axis the unit lacks among them. An axis whose driver
+            failed is refused every move and home (``'driver_fault'``). It
+            says nothing of whether a motor is connected. None on the field
+            and 3.0 firmwares.
     """
 
     model: str | None
@@ -375,7 +399,7 @@ class MotorBoardInfo:
     build: str | None
     uid: str | None
     reset_cause: str | None
-    motors_found: tuple[Axis, ...] | None
+    drivers: dict[Axis, MotorAxisDriver] | None
 
 
 @api_fields('count_usteps', 'target_usteps', 'left_switch', 'right_switch')
@@ -439,6 +463,14 @@ class LedBoardInfo:
     command_set: LedCommandSet | None
 
 
+def _axis_drivers(now: Mapping[str, MotorDriverNow]) -> dict[Axis, MotorAxisDriver]:
+    """A driver's record of its board's motor drivers, as the API states it."""
+    return {
+        Axis(axis): MotorAxisDriver(faults=driver.faults, chip_version=driver.chip_version)
+        for axis, driver in now.items()
+    }
+
+
 # What ``firmware_version`` names for a board that answered INFO with no
 # version string: the original firmware, which predates version numbers and
 # is told apart by its date. None is kept for a board that did not answer.
@@ -463,13 +495,12 @@ def _board_facts(driver: MotorBoardProtocol) -> dict:
     """What a 5.0 motor board's ``INFO`` stated of itself, each None on a
     board that states none (``StatesBoardFacts``)."""
     if not hasattr(driver, 'firmware_build'):
-        return dict.fromkeys(('build', 'uid', 'reset_cause', 'motors_found'))
-    motors = driver.motors_found
+        return dict.fromkeys(('build', 'uid', 'reset_cause', 'drivers'))
     return {
         'build': driver.firmware_build,
         'uid': driver.chip_uid,
         'reset_cause': driver.reset_cause,
-        'motors_found': None if motors is None else tuple(Axis(axis) for axis in motors),
+        'drivers': _axis_drivers(driver.drivers),
     }
 
 
@@ -1290,6 +1321,37 @@ class DiagnosticsAPI:
         return drv.read_drv_status(axis)
 
     @api(in_process=True, reads=True, engineering=True)
+    def read_motor_drivers(self) -> dict[Axis, MotorAxisDriver]:
+        """Read every axis's motor driver now: the motor board checks each one again.
+
+        The power-on self test, run again: the board reads each driver
+        chip's version and status, refuses to drive an axis whose driver
+        failed, and drives again one that is healthy. ``motor_info.drivers``
+        is this answer from then on. Nothing moves.
+
+        Returns:
+            dict[Axis, MotorAxisDriver]: X, Y, Z and T, an axis the unit
+            lacks among them, that one with no chip version.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'`` (the motor
+                controller), or ``'axis_absent'``, ``MissingPart(Part.MOTORS)`` on
+                a manual scope; or ``'not_on_this_scope'``,
+                ``MissingPart(Part.MOTOR_DRIVER_CHECK)``, a controller that
+                does not check its drivers (the field firmware, the
+                TMCM-6110); nothing was checked.
+            BoardReportedError: ``'board_reported_error'``, the board refused
+                the check, ``code`` ``SAFETY``: it could not use its unit file.
+            BoardNoReplyError: the board did not answer.
+            BoardReplyUnreadableError: the board's answer could not be read.
+        """
+        self._scope.motion.refuse_absent('read_motor_drivers')
+        drv = self._scope._motion_driver
+        if not hasattr(drv, 'check_drivers'):
+            raise _lacking(Part.MOTOR_DRIVER_CHECK, 'read_motor_drivers')
+        return _axis_drivers(drv.check_drivers())
+
+    @api(in_process=True, reads=True, engineering=True)
     def read_motor_register(self, chip: MotorDriverChip, address: int) -> int:
         """Read one register of one TMC5072 motor driver chip.
 
@@ -1482,7 +1544,8 @@ class DiagnosticsAPI:
         """The motor board's identity.
 
         The identity the board reported when it connected, with no board
-        read: it is fixed for the life of a connection.
+        read: it is fixed for the life of a connection, but for ``drivers``,
+        which is the board's last check of them.
 
         Returns:
             MotorBoardInfo: Each field None when unknown, all of them with
@@ -1503,7 +1566,7 @@ class DiagnosticsAPI:
                 build=None,
                 uid=None,
                 reset_cause=None,
-                motors_found=None,
+                drivers=None,
             )
         driver = self._scope._motion_driver
         return MotorBoardInfo(

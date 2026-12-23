@@ -27,16 +27,27 @@ commands.board_info = lambda: 'cal=%d' % _cal
 """
 
 # The board module of the motor stub: it states, as the motor board's does,
-# ``motors=unread`` when it could not take its unit file, and else the axes
-# the file marks present, every one reading a motor here.
+# what its check of its motor drivers found, here what the unit file's
+# ``drivers`` says, and refuses ``CONFIG`` with its reason when it could not
+# take its axes from the file.
 STUB_MOTOR = b"""import json
 import commands
+import wire
 try:
     with open('motorconfig2.json') as f:
-        _axes = json.load(f)['axes']
-except (OSError, ValueError, KeyError):
-    _axes = None
-commands.board_info = lambda: 'motors=unread' if _axes is None else 'motors=' + ''.join(_axes)
+        _unit = json.load(f)
+except (OSError, ValueError):
+    _unit = {}
+
+
+def _config(arguments):
+    if 'axes' not in _unit:
+        raise wire.Refused(wire.SAFETY, 'no axes')
+    return ''
+
+
+commands.board_info = lambda: 'drivers=' + _unit.get('drivers', 'ok')
+commands.TABLE[b'CONFIG'] = _config
 """
 
 

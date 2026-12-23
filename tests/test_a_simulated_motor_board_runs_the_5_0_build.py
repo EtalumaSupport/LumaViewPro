@@ -54,7 +54,7 @@ def _stated(line):
 @pytest.mark.firmware_tier
 def test_the_board_boots_as_the_unit_its_spec_states(booted):
     """The unit file the image carries is one the firmware takes: the board
-    finds its four motors and states each axis with the unit's own offset,
+    finds its two drivers healthy and states each axis with the unit's own offset,
     and Z as its module's part."""
     link, spec = booted('XYZT')
     offsets = spec.motorconfig()['Axis Offset']
@@ -64,7 +64,7 @@ def test_the_board_boots_as_the_unit_its_spec_states(booted):
     )
     config = link.ask('CONFIG', timeout_s=_PATIENCE_S)
 
-    assert (info['board'], info['motors']) == ('motor', 'XYZT')
+    assert (info['board'], info['drivers']) == ('motor', 'ok')
     assert config.values == 'z_module=EL-1210'
     stated = dict(_stated(line) for line in config.data)
     assert {axis: values['present'] for axis, values in stated.items()} == dict.fromkeys(

@@ -104,6 +104,7 @@ ERROR_CODES = frozenset(
         'TIMEOUT',
         'NOT_PRESENT',
         'BAD_CHECK',
+        'DRIVER_FAULT',
     }
 )
 

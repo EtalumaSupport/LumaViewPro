@@ -54,6 +54,7 @@ def _capability_protocols():
         protocols.ReadsMotorRegisters,
         protocols.ReportsPositionsNow,
         protocols.ReportsHomeShifts,
+        protocols.ChecksItsDrivers,
         protocols.StatesBoardFacts,
         protocols.DrivesFans,
         protocols.ReadsAUnitFile,

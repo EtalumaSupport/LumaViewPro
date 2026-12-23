@@ -46,7 +46,7 @@ class Part(enum.StrEnum):
     axis's motor (``AXIS``, its axis beside it), the turret, the XY stage;
     a channel and a channel's LED (their channel beside them); an LED board
     address (its address beside it); and the features a board may not
-    have: the motor drivers' status and registers, the axes' positions
+    have: the motor drivers' status, registers and check, the axes' positions
     read from the board, how far a home moved an axis's zero, a motor's run current set, each fan, LED engineering mode, the LED
     selftest, text commands. A refusal names the one it lacked as a
     ``MissingPart``.
@@ -64,6 +64,7 @@ class Part(enum.StrEnum):
     LED_ADDRESS = 'led_address'
     MOTOR_DRIVER_STATUS = 'motor_driver_status'
     MOTOR_REGISTERS = 'motor_registers'
+    MOTOR_DRIVER_CHECK = 'motor_driver_check'
     MOTOR_POSITIONS = 'motor_positions'
     MOTOR_HOME_SHIFTS = 'motor_home_shifts'
     MOTOR_RUN_CURRENT = 'motor_run_current'
@@ -146,6 +147,11 @@ _WORDS: dict[Part, _Words] = {
         'motor driver registers',
         'not_on_this_scope',
         "This microscope's motor controller does not read its motor drivers' registers.",
+    ),
+    Part.MOTOR_DRIVER_CHECK: _Words(
+        'motor driver check',
+        'not_on_this_scope',
+        "This microscope's motor controller does not check its motor drivers.",
     ),
     Part.MOTOR_POSITIONS: _Words(
         'motor positions',

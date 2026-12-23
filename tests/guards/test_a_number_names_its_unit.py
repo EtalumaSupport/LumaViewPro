@@ -73,6 +73,7 @@ EXEMPT = {
     'Operation.result(timeout)': "concurrent.futures.Future's signature, in seconds",
     'Operation.exception(timeout)': "concurrent.futures.Future's signature, in seconds",
     'ScopeSession.plugin_api_level': 'a version number',
+    'MotorAxisDriver.chip_version': 'a version number',
 }
 
 # Names whose absence would mean the walk lost its way: a field, an

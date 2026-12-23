@@ -30,6 +30,7 @@ import enum
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
+from _lumascope.drivers.protocols import ChecksItsDrivers
 from _lumascope.drivers.sim_wire.port import EmulatedBoard
 from _lumascope.drivers.camera import Frame
 from _lumascope.drivers.simulated_camera import SensorExposure, SimulatedCamera, SimulatedStall
@@ -38,6 +39,7 @@ from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
 from _lumascope.drivers.simulated_specimen import ImageSlide, RonchiRuling, Slide, read_pictures
 from _lumascope.drivers.simulated_tmcm6110 import SimulatedTmcm6110
+from _lumascope.lib.motor_drivers import MotorDriverFault
 from _lumascope.modules.activity_claim import guarded_write
 from _lumascope.modules.api_surface import Admission, api, api_fields
 from _lumascope.modules.channel_record import refuse_unknown_channel
@@ -54,6 +56,16 @@ from _lumascope.modules.operation import Operation
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api._lumascope import Lumascope
+
+
+# Each axis's motor driver in the simulated hardware: its chip, and the
+# chip's fault that shuts down that axis's motor alone.
+_DRIVER_OF_AXIS = {
+    'X': ('XY', 'drv_err1'),
+    'Y': ('XY', 'drv_err2'),
+    'T': ('ZT', 'drv_err1'),
+    'Z': ('ZT', 'drv_err2'),
+}
 
 
 class HomeFault(enum.StrEnum):
@@ -900,6 +912,41 @@ class SimulationAPI:
         else:
             raise self._not_injectable('fail_home', target)
         self._record('fail_home', undo, axis=axis, how=how)
+
+    @api(admitted_by=(Admission.GUARDED_WRITE,))
+    @_guarded_write
+    def fail_motor_driver(self, axis: Axis, fault: MotorDriverFault) -> None:
+        """``axis``'s motor driver fails in the simulated hardware, until ``clear``.
+
+        The board finds it when it next checks its motor drivers. The fault
+        shows in what the driver chip states, and the motor still turns.
+
+        Args:
+            axis: The axis whose driver fails.
+            fault: What fails. ``'no_answer'`` and ``'uv_cp'`` are the whole
+                chip's, so the other axis it drives fails too: X with Y, Z
+                with T.
+
+        Raises:
+            ArgumentRefusedError: ``'not_offered'`` for ``axis`` or
+                ``fault``; ``'needs_simulated_scope'``; ``'fault_unknown'``
+                for a scope with no motor board;
+                ``'not_injectable_on_board'`` on every board but one on the
+                5.0 firmware, the only one that checks its motor drivers.
+        """
+        self._refuse_unless_simulated('fail_motor_driver')
+        target = self._board('fail_motor_driver', Board.MOTOR)
+        if not (
+            isinstance(target, EmulatedBoard)
+            and isinstance(self._scope._motion_driver, ChecksItsDrivers)
+        ):
+            raise self._not_injectable('fail_motor_driver', target)
+        chip, shut_down = _DRIVER_OF_AXIS[axis]
+        chip_fault = shut_down if fault == MotorDriverFault.DRV_ERR else fault.value
+        target.inject(chip, chip_fault)
+        self._record(
+            'fail_motor_driver', lambda: target.clear(chip, chip_fault), axis=axis, fault=fault
+        )
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
