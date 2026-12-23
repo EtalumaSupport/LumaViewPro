@@ -775,6 +775,11 @@ PROTOCOL_FILE_CEILING_BYTES = 16 * 1024 * 1024
 _MIN_PERIOD = datetime.timedelta(seconds=1)
 _UNITS = {'period': 'minutes', 'duration': 'hours'}
 
+# The most six decimals of a minute and of an hour can be off by. The windows'
+# boxes hold a schedule so, and so do the files 4.0.0 and earlier saved.
+_PERIOD_ROUNDING = datetime.timedelta(minutes=0.5e-6)
+_DURATION_ROUNDING = datetime.timedelta(hours=0.5e-6)
+
 
 def _refuse_unless_runnable(
     key: str, value: object, file: pathlib.Path | str | None = None
@@ -1855,6 +1860,11 @@ class Protocol:
     def num_scans(self) -> int:
         """How many scans a full run of the protocol takes: its duration over its period, whole.
 
+        A duration short of one more scan only by rounding takes that scan:
+        20 minutes entered as 0.333333 hours is 4 scans at 5 minutes. The
+        rounding allowed is six decimals' worth, 30 microseconds for each
+        period and 1.8 milliseconds for the duration.
+
         A period of 0 or None is one scan, and so is a duration shorter than
         one period: a run captures its first scan before any period elapses.
 
@@ -1862,9 +1872,12 @@ class Protocol:
             Nothing.
         """
         period, duration = self._config['period'], self._config['duration']
-        if not period:
+        if not period or not duration:
             return 1
-        return max(1, int((duration or datetime.timedelta(0)) / period))
+        nearest = round(duration / period)
+        if abs(duration - nearest * period) <= nearest * _PERIOD_ROUNDING + _DURATION_ROUNDING:
+            return max(1, nearest)
+        return max(1, int(duration / period))
 
     @api
     @property
@@ -2133,12 +2146,11 @@ class Protocol:
         # Z-Stack TSV round-trips cleanly. Pre-fix, Apply-Z-Projection on
         # any Manual Z-Stack aborted with "Invalid 'Period' value... must
         # be >= 0" because the writer emitted -1 (issue #669).
-        # Period (Interval) needs the same sub-minute precision as Duration:
-        # at 2 decimals a 1-second interval (0.016667 min) quantizes to 0.02
-        # min on disk, corrupting the stored value. Match Duration's 6 decimals.
+        # Unrounded, so a load reads back the period and the duration the save
+        # was given: at six decimals 10 seconds came back as 10.00002.
         period_s, duration_s = self.period_s, self.duration_s
-        period_minutes = 0 if period_s is None else round(period_s / 60.0, 6)
-        duration_hours = 0 if duration_s is None else round(duration_s / 3600.0, 6)
+        period_minutes = 0 if period_s is None else period_s / 60.0
+        duration_hours = 0 if duration_s is None else duration_s / 3600.0
 
         out = io.StringIO()
         csvwriter = csv.writer(out, delimiter='\t', lineterminator='\n')

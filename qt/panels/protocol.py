@@ -917,7 +917,8 @@ class ProtocolPanel(Panel):
             (self.period, protocol.period_s, 60),
             (self.duration, protocol.duration_s, 3600),
         ):
-            # Six decimals, as the file holds them: one second is 0.000278 hours.
+            # Six decimals, so a short schedule does not show as 0.0: one
+            # second is 0.000278 hours.
             box.show_text(str(round(0 if seconds is None else seconds / unit, 6)))
         if self._steps_dirty:
             self._steps_dirty = False

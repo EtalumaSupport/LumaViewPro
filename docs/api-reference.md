@@ -14541,6 +14541,11 @@ Raises nothing.
 
 How many scans a full run of the protocol takes: its duration over its period, whole.
 
+A duration short of one more scan only by rounding takes that scan:
+20 minutes entered as 0.333333 hours is 4 scans at 5 minutes. The
+rounding allowed is six decimals' worth, 30 microseconds for each
+period and 1.8 milliseconds for the duration.
+
 A period of 0 or None is one scan, and so is a duration shorter than
 one period: a run captures its first scan before any period elapses.
 

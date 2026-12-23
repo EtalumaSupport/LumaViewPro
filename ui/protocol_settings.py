@@ -351,9 +351,9 @@ class ProtocolSettings(FloatLayout):
     def _show_schedule(self) -> None:
         """Show the protocol's period in minutes and duration in hours.
 
-        Six decimals, matching the file, so a short schedule does not show
-        as 0.0: one second is 0.000278 hours. Decimal units stay awkward for
-        short values; H:M:S entry is the tracked follow-up.
+        Six decimals, so a short schedule does not show as 0.0: one second
+        is 0.000278 hours. Decimal units stay awkward for short values;
+        H:M:S entry is the tracked follow-up.
         """
         for field, seconds, unit in (
             ('capture_period', self._protocol.period_s, 60),
