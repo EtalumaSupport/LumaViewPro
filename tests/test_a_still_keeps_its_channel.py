@@ -68,14 +68,16 @@ def test_the_light_goes_off_at_once_during_a_still(session):
     dark = threading.Event()
     session.add_shown_channel_listener(lambda shown: None if shown.lit else dark.set())
     # Its camera half waits for the still, so the call is made off this thread.
-    off = threading.Thread(target=lambda: session.light_shown_channel(False))
+    answered = []
+    off = threading.Thread(target=lambda: answered.append(session.light_shown_channel(False)))
 
     with a_still_being_taken(session):
         off.start()
         assert dark.wait(2.0), 'the LED stayed lit behind the still'
         assert not session.shown_channel.lit
+        assert not answered, 'the call returned before the camera was free'
     off.join(STILL_WAIT_S)
-    assert not off.is_alive()
+    assert [shown.lit for shown in answered] == [False]
 
 
 def test_the_channel_may_change_while_only_the_files_are_left(session):

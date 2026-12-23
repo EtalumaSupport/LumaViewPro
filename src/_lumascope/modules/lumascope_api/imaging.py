@@ -1238,10 +1238,10 @@ class ImagingAPI:
         grab_s = self._capture_wait_s(
             (), timeout_s, frames_summed, sum_delay_s, exposed_after_call=False
         )
-        lane = self._camera._submit_camera(body, member, args=args, waiter=waiter)
-        return lane.bounded(
-            ended, member, grab_s + self._camera._CAMERA_WRITE_TIMEOUT_S + write_bound_s
-        )
+        # The hold's writes run in the same task, ahead of the capture.
+        cost_s = grab_s + self._camera._CAMERA_WRITE_TIMEOUT_S
+        lane = self._camera._submit_camera(body, member, args=args, waiter=waiter, cost_s=cost_s)
+        return lane.bounded(ended, member, cost_s + write_bound_s)
 
     def capture_holding_channel_on_lane(
         self, channel: str, member: str, **capture
@@ -2494,8 +2494,9 @@ class ImagingAPI:
             CameraReadFailedError: The camera did not answer its grab state.
             HardwareCommandRefusedError: ``'scope_disconnected'``, the lane
                 closed as the question was put.
-            LaneCallStillRunningError: ``'call_overran'``, what is queued
-                ahead outlasted the restore's bound, 170 s.
+            LaneCallStillRunningError: ``'call_overran'``, the camera work
+                ahead is stuck, or the read ran past the restore's bound,
+                170 s.
         """
         if self.read_streaming():
             return True

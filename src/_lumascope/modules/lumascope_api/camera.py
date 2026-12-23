@@ -1897,10 +1897,10 @@ class CameraAPI:
     # runs the body inline.
 
     # How long a dispatched camera write waits on the camera worker before
-    # giving up. A gain or exposure write is a short SDK call behind at most
-    # a few queued camera commands, so this is a liveness bound rather than
-    # a budget -- if it ever expires, the worker is wedged and the caller
-    # should hear about it instead of blocking forever. Deliberately not a
+    # giving up, counted from its turn. A gain or exposure write is a short
+    # SDK call, so this is a liveness bound rather than a budget -- if it
+    # ever expires, the worker is wedged and the caller should hear about it
+    # instead of blocking forever. Deliberately not a
     # public parameter: an external caller has no way to know what value
     # would be right.
     _CAMERA_WRITE_TIMEOUT_S = 5.0
@@ -1908,11 +1908,10 @@ class CameraAPI:
     # A command whose body may stop and restart the grab is slower than a
     # value write: a grab restart on a Pylon body has been measured at 11 s
     # (frame size, pixel format, and on Pylon the conversion-gain mode and
-    # line-noise reduction too), and the dispatcher's wait bounds QUEUE TIME
-    # plus execution -- a restart queued behind another one must not time
-    # out while both are healthy. Such a command takes this bound once per
-    # restart it may make. The bound stays a liveness verdict, not a
-    # budget: `fut.result` ABANDONS on timeout without cancelling, so a
+    # line-noise reduction too). Such a command takes this bound once per
+    # restart it may make, and the calls queued behind it wait that long
+    # before they judge the camera stuck. The bound stays a liveness verdict,
+    # not a budget: the wait ABANDONS at it without cancelling, so a
     # timed-out write still lands later and the caller's view of the camera
     # diverges -- which is why this must be sized so a healthy write can
     # never hit it.
@@ -1962,6 +1961,11 @@ class CameraAPI:
         ``satisfied_when_absent`` is what the command answers with no camera
         connected: an off whose end state already holds. Left out, the
         command is refused naming the camera.
+
+        ``timeout_s`` is how long the command may healthily run, so the lane
+        is told it as the task's cost too: a call queued behind this one, or
+        a run waiting for the lane, waits that long before it judges the
+        camera stuck.
         """
         kwargs = kwargs or {}
         task = IOTask(
@@ -1969,6 +1973,7 @@ class CameraAPI:
             args=args,
             kwargs=kwargs,
             falsifies_recording=falsifies_recording,
+            slow_task_threshold_sec=timeout_s,
         )
         return self._scope._lane_for(Board.CAMERA).call(task, name, timeout_s)
 
@@ -1978,11 +1983,11 @@ class CameraAPI:
         The one way a published camera read reaches the camera: a node read
         must not interleave with a camera write, and a run, a diagnostic, a
         home or a control session changes nothing a read reports, so none of
-        them stops it (``call_overriding``). It waits for what is queued
-        ahead as well as for itself, up to the restore's bound, since a
-        restore runs at every run end and autofocus end, when a client is
-        likeliest to be reading; a long summed capture or an engineering
-        diagnostic ahead of it can outlast that.
+        them stops it (``call_overriding``). It waits its turn behind what is
+        queued ahead, each command there for the cost it declared, and an
+        engineering diagnostic, which declares none, up to the restore's
+        bound. A read declares no cost of its own, so a call behind a read
+        the camera does not answer gives up at its own bound.
 
         The camera is asked for before dispatch, so after the scope's shutdown,
         when the lane would refuse, the read still answers as it does with
@@ -2001,8 +2006,11 @@ class CameraAPI:
             task, name, self._CAMERA_RESTORE_TIMEOUT_S, self._scope._camera_override_key
         )
 
-    def _submit_camera(self, impl, name, args=(), *, waiter) -> SequentialIOExecutor:
+    def _submit_camera(self, impl, name, args=(), *, waiter, cost_s) -> SequentialIOExecutor:
         """Put one camera command on the camera lane without waiting for it.
+
+        ``cost_s`` is how long the command may healthily run, the task's
+        declared cost, as ``_dispatch_camera``'s ``timeout_s`` is.
 
         The command is admitted or refused on the calling thread, as
         ``_dispatch_camera`` admits it, so a refusal raises here; its outcome
@@ -2019,7 +2027,9 @@ class CameraAPI:
                 its taking.
         """
         task = IOTask(
-            action=self._asking_for_the_camera(impl, name, _REFUSED_WHEN_ABSENT), args=args
+            action=self._asking_for_the_camera(impl, name, _REFUSED_WHEN_ABSENT),
+            args=args,
+            slow_task_threshold_sec=cost_s,
         )
         executor = self._scope._lane_for(Board.CAMERA)
         executor.submit(task, name, waiter=waiter)
@@ -3552,7 +3562,7 @@ class CameraAPI:
     def read_black_level(self) -> float | None:
         """Read the camera's black level from the camera.
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         The value is the camera's own black level parameter, in the camera's
         own units, as the vendors' EMVA 1288 sheets state it: on a Basler
@@ -3583,7 +3593,7 @@ class CameraAPI:
         """Read the range ``set_black_level`` accepts, live, in the units of
         ``read_black_level``.
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         The camera's own minimum and maximum for its current pixel format;
         the range changes with the format. ``set_black_level`` refuses a value
@@ -3619,7 +3629,7 @@ class CameraAPI:
         """Read from the camera the frame rate its current settings allow, in
         frames per second.
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         The camera's own figure: Basler's resulting acquisition frame rate,
         IDS's AcquisitionFrameRate maximum, the simulator's pacing rate. The
@@ -3845,7 +3855,7 @@ class CameraAPI:
     def read_gain_db(self) -> float:
         """Read the camera's gain from the camera, in dB.
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         Returns:
             float: The gain.
@@ -3864,7 +3874,7 @@ class CameraAPI:
     def read_exposure_ms(self) -> float:
         """Read the camera's exposure time from the camera, in milliseconds.
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         Returns:
             float: The exposure.
@@ -3882,7 +3892,7 @@ class CameraAPI:
     def read_auto_gain(self) -> CameraAutoMode:
         """Read the camera's auto-gain mode from the camera.
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         A camera without hardware auto-gain answers ``OFF`` unasked.
 
@@ -3902,7 +3912,7 @@ class CameraAPI:
     def read_auto_exposure(self) -> CameraAutoMode:
         """Read the camera's auto-exposure mode from the camera.
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         A camera without hardware auto-exposure answers ``OFF`` unasked.
 
@@ -3923,7 +3933,7 @@ class CameraAPI:
     def read_binning(self) -> int:
         """Read the camera's binning factor from the camera.
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         Returns:
             int: The factor, 1 or more.
@@ -3942,7 +3952,7 @@ class CameraAPI:
     def read_frame_size(self) -> FrameSize:
         """Read the size of the frames the camera delivers, from the camera.
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         Returns:
             FrameSize: The delivered size, in pixels after binning.
@@ -3962,7 +3972,7 @@ class CameraAPI:
     def read_pixel_format(self) -> str:
         """Read the camera's pixel format from the camera (e.g. ``'Mono12'``).
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         The format follows ``set_image_mode``, which chooses it.
 
@@ -4522,8 +4532,9 @@ class CameraAPI:
                 camera, which left while the snapshot waited on its lane or
                 read it.
             LaneCallStillRunningError: ``'call_overran'``, the snapshot
-                waited past the restore's bound, 170 s; ``'lane_closed'``,
-                the scope disconnected while it was read.
+                ran past the restore's bound, 170 s, or the camera work ahead
+                of it is stuck; ``'lane_closed'``, the scope disconnected
+                while it was read.
         """
         # One task on the camera lane, so no camera write lands between the
         # snapshot's reads. With no camera it reads nothing of one, and is

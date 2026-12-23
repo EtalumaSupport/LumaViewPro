@@ -525,7 +525,7 @@ class DiagnosticsAPI:
     def read_camera_temperatures_degc(self) -> dict[str, float] | None:
         """Get all camera temperature sensor readings.
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         Returns:
             dict[str, float] | None: Each sensor's temperature in degC, by
@@ -557,7 +557,7 @@ class DiagnosticsAPI:
     def read_camera_link(self) -> CameraLink | None:
         """Read the camera's link, live.
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         Returns:
             CameraLink | None: The link, each field None where the camera
@@ -592,7 +592,7 @@ class DiagnosticsAPI:
         reset. The clock is the one a capture maps onto the host's
         (``imaging.map_camera_clock``), latched now.
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         Returns:
             float | None: The seconds since the camera's last power-up or
@@ -637,7 +637,7 @@ class DiagnosticsAPI:
         ``camera.read_frame_rate_fps``, the sensor's temperatures
         ``diagnostics.read_camera_temperatures_degc``.
 
-        Waits behind queued camera work, up to 170 s.
+        Waits its turn behind queued camera work, then up to 170 s for its answer.
 
         Args:
             name: The node's name, as the camera's SDK names it.

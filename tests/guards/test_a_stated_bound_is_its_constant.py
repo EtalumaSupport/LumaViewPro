@@ -18,8 +18,8 @@ from _lumascope.modules.lumascope_api.imaging import (
     ImagingAPI,
 )
 
-# A camera read waits behind queued camera work up to the restore's bound.
-_LANE_WAIT = re.compile(r'queued camera work,\s+up\s+to\s+(\d+)\s+s')
+# A camera read's own bound, counted from its turn, is the restore's.
+_LANE_WAIT = re.compile(r'queued camera work,\s+then\s+up\s+to\s+(\d+)\s+s')
 
 
 def _docstrings(*classes: type) -> dict[str, str]:

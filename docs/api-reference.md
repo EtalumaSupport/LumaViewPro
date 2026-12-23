@@ -7473,7 +7473,7 @@ Route: `GET /api/v1/scope/camera/read_binning`.
 
 Read the camera's binning factor from the camera.
 
-Waits behind queued camera work, up to 170 s.
+Waits its turn behind queued camera work, then up to 170 s for its answer.
 
 **Returns**
 
@@ -7501,7 +7501,7 @@ Route: `GET /api/v1/scope/camera/read_black_level`.
 
 Read the camera's black level from the camera.
 
-Waits behind queued camera work, up to 170 s.
+Waits its turn behind queued camera work, then up to 170 s for its answer.
 
 The value is the camera's own black level parameter, in the camera's
 own units, as the vendors' EMVA 1288 sheets state it: on a Basler
@@ -7537,7 +7537,7 @@ Route: `GET /api/v1/scope/camera/read_black_level_range`.
 Read the range `set_black_level` accepts, live, in the units of
 `read_black_level`.
 
-Waits behind queued camera work, up to 170 s.
+Waits its turn behind queued camera work, then up to 170 s for its answer.
 
 The camera's own minimum and maximum for its current pixel format;
 the range changes with the format. `set_black_level` refuses a value
@@ -7571,7 +7571,7 @@ Route: `GET /api/v1/scope/camera/read_exposure_ms`.
 
 Read the camera's exposure time from the camera, in milliseconds.
 
-Waits behind queued camera work, up to 170 s.
+Waits its turn behind queued camera work, then up to 170 s for its answer.
 
 **Returns**
 
@@ -7600,7 +7600,7 @@ Route: `GET /api/v1/scope/camera/read_frame_rate_fps`.
 Read from the camera the frame rate its current settings allow, in
 frames per second.
 
-Waits behind queued camera work, up to 170 s.
+Waits its turn behind queued camera work, then up to 170 s for its answer.
 
 The camera's own figure: Basler's resulting acquisition frame rate,
 IDS's AcquisitionFrameRate maximum, the simulator's pacing rate. The
@@ -7634,7 +7634,7 @@ Route: `GET /api/v1/scope/camera/read_frame_size`.
 
 Read the size of the frames the camera delivers, from the camera.
 
-Waits behind queued camera work, up to 170 s.
+Waits its turn behind queued camera work, then up to 170 s for its answer.
 
 **Returns**
 
@@ -7662,7 +7662,7 @@ Route: `GET /api/v1/scope/camera/read_gain_db`.
 
 Read the camera's gain from the camera, in dB.
 
-Waits behind queued camera work, up to 170 s.
+Waits its turn behind queued camera work, then up to 170 s for its answer.
 
 **Returns**
 
@@ -7690,7 +7690,7 @@ Route: `GET /api/v1/scope/camera/read_pixel_format`.
 
 Read the camera's pixel format from the camera (e.g. `'Mono12'`).
 
-Waits behind queued camera work, up to 170 s.
+Waits its turn behind queued camera work, then up to 170 s for its answer.
 
 The format follows `set_image_mode`, which chooses it.
 
@@ -8232,7 +8232,7 @@ Route: `GET /api/v1/scope/diagnostics/read_camera_link`.
 
 Read the camera's link, live.
 
-Waits behind queued camera work, up to 170 s.
+Waits its turn behind queued camera work, then up to 170 s for its answer.
 
 **Returns**
 
@@ -8259,7 +8259,7 @@ Route: `GET /api/v1/scope/diagnostics/read_camera_temperatures_degc`.
 
 Get all camera temperature sensor readings.
 
-Waits behind queued camera work, up to 170 s.
+Waits its turn behind queued camera work, then up to 170 s for its answer.
 
 **Returns**
 

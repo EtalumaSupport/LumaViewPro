@@ -288,12 +288,13 @@ def test_capture_wait_scales_with_the_declared_work(sim_scope, executors):
     pending = imaging._frame_validity.owed().frames
     assert pending > 0
 
-    class _RecordingFuture:
-        def result(self, timeout=None):
-            recorded['timeout'] = timeout
-            return None
+    def record_bound(task, member, timeout_s):
+        recorded['timeout'] = timeout_s
+        recorded['cost'] = task.declared_slow_task_budget()
 
-    with patch.object(executors['camera'], 'put', return_value=_RecordingFuture()):
+    # a stand-in by design: the bound is read as the lane is handed it, since
+    # a wait that long cannot be run out in a test.
+    with patch.object(executors['camera'], 'call', side_effect=record_bound):
         imaging.capture_still(timeout_s=5.0, frames_summed=10, sum_delay_s=0.2)
 
     frame_cost = max(
@@ -309,6 +310,10 @@ def test_capture_wait_scales_with_the_declared_work(sim_scope, executors):
     assert recorded['timeout'] == pytest.approx(expected), (
         f'the executor wait must be base + content budget + summed-frame '
         f'time + pending settle work; got {recorded["timeout"]}, expected {expected}'
+    )
+    assert recorded['cost'] == recorded['timeout'], (
+        'the capture must tell the lane the cost its own caller is given, or what '
+        'waits behind it calls a healthy capture stuck'
     )
 
 

@@ -314,6 +314,48 @@ class TestAnOverrun:
         [line] = [r.getMessage() for r in caplog.records if 'overran' in r.getMessage()]
         assert '2 queued, 0 on the run queue, running hold' in line
 
+    def test_a_call_behind_work_within_its_declared_cost_waits_its_turn(self, lane):
+        """The bound is the call's own: healthy work ahead, slow by its own
+        declaration, is never charged to it."""
+        started, release = threading.Event(), threading.Event()
+        lane.put(_blocking_task(started, release, slow_task_threshold_sec=60.0))
+        assert started.wait(_WAIT_S)
+        # Released well past the call's bound, so the wait outlasts it.
+        threading.Timer(1.5, release.set).start()
+
+        assert lane.call(IOTask(action=lambda: 'ran'), 'set_gain_db', timeout_s=0.5) == 'ran'
+
+    def test_a_call_behind_work_past_its_declared_cost_is_answered(self, lane):
+        started, release = threading.Event(), threading.Event()
+        lane.put(_blocking_task(started, release, slow_task_threshold_sec=0.2))
+        assert started.wait(_WAIT_S)
+        try:
+            with pytest.raises(LaneCallStillRunningError) as overran:
+                lane.call(IOTask(action=lambda: None), 'set_gain_db', timeout_s=0.05)
+            assert not release.is_set()
+        finally:
+            release.set()
+        assert (overran.value.reason, overran.value.timeout_s) == ('call_overran', 0.05)
+
+    def test_a_call_past_its_own_bound_is_answered_while_it_runs(self, lane):
+        started, release = threading.Event(), threading.Event()
+        try:
+            with pytest.raises(LaneCallStillRunningError) as overran:
+                lane.call(_blocking_task(started, release), 'set_gain_db', timeout_s=0.05)
+        finally:
+            release.set()
+        assert started.is_set()
+        assert overran.value.reason == 'call_overran'
+
+    def test_a_task_that_raises_a_timeout_is_not_an_overrun(self, lane):
+        """A task's own ``TimeoutError`` is its outcome, handed to its caller at once."""
+
+        def fail():
+            raise TimeoutError('the device said so')
+
+        with pytest.raises(TimeoutError, match='the device said so'):
+            lane.call(IOTask(action=fail), 'set_gain_db', timeout_s=_WAIT_S)
+
 
 class TestTheSessionsLanesClosing:
     def test_a_queued_file_write_and_one_after_the_close_are_not_done(self, sim_session):

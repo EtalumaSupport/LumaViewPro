@@ -130,6 +130,21 @@ class TestAStillInFlightFinishesFirst:
         )
         assert seen['lane_busy'] is False, "the run's first step ran while the lane held work"
 
+    def test_a_still_longer_than_the_stall_limit_is_not_a_stuck_camera(self, lane_session):
+        """A still states how long it may take, so a run started behind one
+        longer than the lane's stall limit waits for it, where it failed
+        ``'camera_lane_stalled'`` and asked for a restart."""
+        session, runner, tmp_path = lane_session
+        # The bound is 30 s; shortened at the one name the takeover reads,
+        # below the still's one 800 ms frame.
+        with patch.object(runner_module, 'WRITE_STALL_FATAL_S', 0.5):
+            still = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
+            outcome = runner.start_composite(parent_dir=str(tmp_path))
+            result = outcome.result(timeout=RESULT_TIMEOUT_S)
+
+        assert result.status == 'completed', result
+        assert still.result(timeout=RESULT_TIMEOUT_S)[0].file.exists()
+
     @pytest.mark.slow
     def test_a_still_on_an_idle_lane_is_kept_however_late_the_worker_wakes(self, lane_session):
         """Order decides, never thread timing: a still put on an idle camera

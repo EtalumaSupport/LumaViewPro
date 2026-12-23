@@ -7,7 +7,6 @@
 
 import concurrent.futures
 from concurrent.futures import CancelledError
-from concurrent.futures import TimeoutError as FutureTimeoutError
 import contextlib
 import heapq
 import itertools
@@ -133,6 +132,10 @@ class _ReusableTaskWaiter:
     def set_exception(self, exc) -> None:
         self._exception = exc
         self._event.set()
+
+    def wait(self, timeout: float) -> bool:
+        """Whether the task has settled this waiter, waiting up to ``timeout`` seconds for it."""
+        return self._event.wait(timeout)
 
     def result(self, timeout: float | None = None) -> object:
         """The task's result, or its exception raised; read once, by the caller it was handed to.
@@ -351,6 +354,11 @@ IOTask
 
 
 SLOW_TASK_BUDGET_ATTR = 'slow_task_budget_s'
+
+# How often a waiting call asks what its lane is running. The lane changes
+# tasks without telling the calls behind them, so a call that slept to one
+# task's limit would judge the next one late.
+_WAIT_JUDGED_EVERY_S = 0.25
 
 
 def slow_task_budget(seconds: float) -> Callable:
@@ -978,10 +986,12 @@ class SequentialIOExecutor:
                 the run ended.
             ControlSessionRefusedError: ``'control_session_held'``, a control
                 session is held and this call is not its holder's.
-            LaneCallStillRunningError: ``'call_overran'``, ``timeout_s``, the
-                API's own bound, ran out with the task queued or running;
-                ``'lane_closed'``, the lane closed while the task ran. Either
-                way it may still finish.
+            LaneCallStillRunningError: ``'call_overran'``, the task ran past
+                ``timeout_s``, the API's own bound, counted from its turn, or
+                the work ahead of it is stuck (past the cost it declared, or
+                past ``timeout_s`` where it declared none); ``'lane_closed'``,
+                the lane closed while the task ran. Either way it may still
+                finish.
         """
         return self._wait_on(task, member, timeout_s, None)
 
@@ -1007,10 +1017,12 @@ class SequentialIOExecutor:
                 scope's lane closed before the task started, or before the
                 call was made (another executor raises the closed answer its
                 closer states).
-            LaneCallStillRunningError: ``'call_overran'``, ``timeout_s``, the
-                API's own bound, ran out with the task queued or running;
-                ``'lane_closed'``, the lane closed while the task ran. Either
-                way it may still finish.
+            LaneCallStillRunningError: ``'call_overran'``, the task ran past
+                ``timeout_s``, the API's own bound, counted from its turn, or
+                the work ahead of it is stuck (past the cost it declared, or
+                past ``timeout_s`` where it declared none); ``'lane_closed'``,
+                the lane closed while the task ran. Either way it may still
+                finish.
         """
         return self._wait_on(task, member, timeout_s, key)
 
@@ -1032,20 +1044,27 @@ class SequentialIOExecutor:
         refuse_blocking_on_a_lane_worker(member)
         refuse_blocking_inline(member)
         fut = self.submit(task, member, override=override)
-        try:
-            return fut.result(timeout=timeout_s)
-        except FutureTimeoutError:
+        if timeout_s is None:
+            return fut.result()
+        submitted = time.monotonic()
+        while not fut.wait(min(timeout_s, _WAIT_JUDGED_EVERY_S)):
+            if self._wait_left_s(task, submitted, timeout_s) > 0:
+                continue
             # Take the registration back under the lock the epilogue decides
             # under. Still there: no one will hand this caller the outcome,
             # so a late one is the epilogue's to log. Gone: the epilogue
             # already claimed it for this caller and is completing the
-            # future, so the outcome is this caller's after all.
+            # future, so the outcome is this caller's after all. Judged again
+            # first: the lane starts a task under this lock, so a call whose
+            # turn has just begun is given its bound.
             with self._caller_futures_lock:
+                if self._wait_left_s(task, submitted, timeout_s) > 0:
+                    continue
                 mine = self.caller_futures.pop(task, None)
                 if mine is not None:
                     self._caller_futures_pop_count += 1
             if mine is None:
-                return fut.result()
+                break
             # What the call waited behind, so an overrun reads as a slow
             # device or as a long queue.
             logger.info(
@@ -1053,7 +1072,28 @@ class SequentialIOExecutor:
                 f'{self.queue.qsize()} queued, {self.protocol_queue.qsize()} on the run '
                 f'queue, running {self.describe_running_task()}'
             )
-            raise LaneCallStillRunningError('call_overran', member, timeout_s) from None
+            raise LaneCallStillRunningError('call_overran', member, timeout_s)
+        return fut.result()
+
+    def _wait_left_s(self, task: IOTask, submitted: float, timeout_s: float) -> float:
+        """Seconds a call waiting on ``task`` still waits, judged by what this lane is running now.
+
+        The call's bound counts from its turn, so healthy work ahead of it is
+        never charged to it. While that work runs, it is what is judged: past
+        the cost it declared, or past the call's own bound where it declared
+        none, it is stuck and the call's turn will not come
+        (``_stall_threshold_s``, the lane's one judgement of stuck). Between
+        two tasks the bound counts from the last one's end.
+        """
+        running = self.running_task
+        started = self._running_task_started_monotonic
+        if running is None or started is None:
+            since, allowed_s = max(submitted, self.last_task_done_monotonic), timeout_s
+        elif running is task:
+            since, allowed_s = started, timeout_s
+        else:
+            since, allowed_s = started, self._stall_threshold_s(timeout_s)
+        return since + allowed_s - time.monotonic()
 
     def submit(
         self,
