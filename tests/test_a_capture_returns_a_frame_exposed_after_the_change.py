@@ -196,7 +196,12 @@ class Delivered:
             self._arrived.notify_all()
 
     def __getitem__(self, frame_id):
+        """The frame, once it is here: the camera wakes a waiting capture
+        before it hands the frame to its listeners, so a capture can return
+        a frame this one has not been given yet."""
         with self._arrived:
+            if not self._arrived.wait_for(lambda: frame_id in self._frames, timeout=5.0):
+                raise TimeoutError(f'frame {frame_id} was never delivered to this listener')
             return self._frames[frame_id]
 
     def next_one(self):
