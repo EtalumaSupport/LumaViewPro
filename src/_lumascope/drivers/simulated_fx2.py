@@ -11,8 +11,9 @@ unless the peripheral holds a channel lit.
 The device answers only what the driver sends on the wire: the firmware
 upload on the bootloader, then ``VR_I2C_WRITE`` to the sensor or the LED
 peripheral and the stream's start and stop on the running firmware. Any
-other request, or an I2C address it does not model, raises, so a new driver
-request cannot pass unmodeled. A fault of the device's own (off the bus, a
+other request, an I2C address it does not model, or an LED write of more
+than the one byte the driver sends, raises, so a new driver request cannot
+pass unmodeled. A fault of the device's own (off the bus, a
 stalled pipe) raises ``OSError``, as the USB libraries do; a request the
 driver should not have sent raises as the driver's own defect.
 
@@ -367,6 +368,11 @@ class SimulatedFX2Device:
         if self.pid != PID_APP:
             raise OSError('the simulated FX2 is not on the bus')
         if request == VR_I2C_WRITE:
+            if index == I2C_LED and len(data) != 1:
+                raise ValueError(
+                    f'LED write of {len(data)} bytes; the driver sends one at a time, and there '
+                    f'is no record of what the LED controller makes of more'
+                )
             written = bytes(data[:_I2C_MAX_BYTES])
             if index == I2C_SENSOR:
                 self.sensor.write(written)
@@ -374,8 +380,7 @@ class SimulatedFX2Device:
                 if self.refused_led_writes:
                     self.refused_led_writes -= 1
                     raise OSError('VR_I2C_WRITE refused: the control pipe stalled')
-                for byte in written:
-                    self.leds.receive(byte)
+                self.leds.receive(written[0])
             else:
                 raise ValueError(f'the simulated FX2 models no I2C device at 0x{index:02X}')
             return len(written)

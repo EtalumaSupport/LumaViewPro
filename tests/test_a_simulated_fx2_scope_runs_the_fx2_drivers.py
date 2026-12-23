@@ -387,6 +387,17 @@ def test_a_request_the_device_does_not_model_raises():
         device.vendor_out(fx2driver.VR_I2C_WRITE, 0, 0x50, b'\x00')
 
 
+def test_an_led_write_of_more_than_one_byte_raises_and_lights_nothing():
+    # The driver sends the LED command a byte at a time; nothing records what
+    # the LED controller makes of a longer write.
+    device = _running_device()
+    with pytest.raises(ValueError, match='no record'):
+        device.vendor_out(
+            fx2driver.VR_I2C_WRITE, 0, fx2driver.I2C_LED, bytes([0xFF, ord('D'), 0x40])
+        )
+    assert not any(device.leds.brightness.values())
+
+
 def test_an_image_that_is_not_the_shipped_firmware_is_refused():
     device = SimulatedFX2Device()
     device.vendor_out(fx2driver.VR_ANCHOR_DLD, 0xE600, 0, b'\x01')
