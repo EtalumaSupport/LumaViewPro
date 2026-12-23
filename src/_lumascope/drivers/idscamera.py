@@ -2016,6 +2016,11 @@ class IDSCamera(Camera):
                 buffer = self.data_stream.AllocAndAnnounceBuffer(payload_size)
                 self.data_stream.QueueBuffer(buffer)
 
+            # Clear any KillWait a previous stop() left pending, so the first
+            # wait of this start is not aborted on arrival. Here because the
+            # SDK takes the flush only while the stream is stopped.
+            self.data_stream.FlushPendingKillWaits()
+
             # Start the host stream before the device (IDS example ordering).
             self.data_stream.StartAcquisition()
             self.write_node('AcquisitionStart', self.RUN)
@@ -2228,15 +2233,12 @@ class IDSCamera(Camera):
         unpack path is untouched. ``label`` tags the warning/debug lines so a log
         shows what drove the stream.
         """
-        # Pause the worker so this loop owns the finished-buffer flow, and clear
-        # any KillWait the stop posted so the first wait is not aborted on arrival.
+        # Pause the worker so this loop owns the finished-buffer flow. A KillWait
+        # that stop leaves pending aborts the first wait below, which is told and
+        # passed over: the SDK clears one only on a stopped stream.
         handler = self.cam_image_handler
         if handler is not None:
             handler.stop()
-        try:
-            self.data_stream.FlushPendingKillWaits()
-        except _IDS_ERRORS as e:
-            logger.debug(f'[CAM Class ] {label}: FlushPendingKillWaits unavailable: {e}')
 
         try:
             for _ in range(n_frames):
@@ -3438,17 +3440,10 @@ class ImageHandler(ImageHandlerBase):
         self._wait_error_told = False
         self._bad_frames_since_complete = 0
         self._slot = _LatestBufferSlot(self._requeue)
-        # Clear any KillWait left pending by a previous stop() so the first
-        # WaitForFinishedBuffer of this session is not aborted on arrival.
-        try:
-            self.data_stream.FlushPendingKillWaits()
-            flushed = 'flushed'
-        except _IDS_ERRORS as e:
-            flushed = f'not flushed: {type(e).__name__}: {e!r}'
         self._started_at = time.monotonic()
         _cam_log.info(
             f'[CAM Class ] IDS grab threads starting: handler={id(self):#x} '
-            f'stream={id(self.data_stream):#x}; pending KillWaits {flushed}'
+            f'stream={id(self.data_stream):#x}'
         )
         self._worker_thread = threading.Thread(
             target=self._worker_loop, name='IDSUnpackWorker', daemon=True
@@ -3636,12 +3631,11 @@ class ImageHandler(ImageHandlerBase):
         An AbortedException reaching here is a SPURIOUS abort, never our own
         teardown: _poll_loop checks the stop event BEFORE calling this, so a
         requested stop has already broken the loop. The only abort left is a
-        KillWait posted by a previous stop() that outlived its
-        FlushPendingKillWaits and landed on a freshly (re)started poll thread's
-        first wait -- seen under rapid reconfigure (e.g. fast binning toggles).
-        Flush the stale abort and keep polling (return False); returning True
-        here would strand the live view with a dead poll thread and no frames
-        until the next reconfigure.
+        KillWait posted by a previous stop() that landed on a restarted poll
+        thread's first wait. A stream start clears those before it starts, so
+        one here is told; the wait it aborted has used it up, so keep polling
+        (return False). Returning True here would strand the live view with a
+        dead poll thread and no frames until the next reconfigure.
 
         An InvalidInstanceException is a wedged stream, routed to the removal
         drop. Every other wait error -- a timeout, or anything else that
@@ -3653,12 +3647,10 @@ class ImageHandler(ImageHandlerBase):
         rest of that stall's are not.
         """
         if isinstance(e, ids_peak.AbortedException):
-            try:
-                self.data_stream.FlushPendingKillWaits()
-            except _IDS_ERRORS as fe:
-                logger.debug(
-                    f'[CAM Class ] FlushPendingKillWaits (spurious abort) unavailable: {fe}'
-                )
+            _cam_log.warning(
+                '[CAM Class ] IDS wait aborted with no stop asked for: a KillWait left '
+                f'from an earlier stop; polling goes on ({self._identity()})'
+            )
             return False
         if isinstance(e, ids_peak.InvalidInstanceException):
             # The data stream was revoked/reset out from under the live wait, so

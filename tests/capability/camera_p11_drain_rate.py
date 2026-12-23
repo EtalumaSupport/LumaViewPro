@@ -343,10 +343,8 @@ def _timed_drain(driver, n_frames):
     handler = driver.cam_image_handler
     if handler is not None:
         handler.stop()
-    try:
-        driver.data_stream.FlushPendingKillWaits()
-    except Exception:
-        pass
+    # A KillWait that stop leaves pending costs the first wait, counted in
+    # waits_failed: the SDK clears one only on a stopped stream.
     frames, waits_failed = [], 0
     try:
         for _ in range(n_frames):

@@ -484,8 +484,7 @@ class _FakeDataStream:
 
     WaitForFinishedBuffer yields each scripted buffer in turn, then blocks until
     KillWait/stop releases it (mirroring the real blocking poll). Records
-    QueueBuffer / KillWait / FlushPendingKillWaits so teardown + re-queue counts
-    are assertable; QueueBuffer is called from both the poll and worker threads,
+    QueueBuffer / KillWait so teardown + re-queue counts are assertable; QueueBuffer is called from both the poll and worker threads,
     so its record is lock-guarded.
     """
 
@@ -495,7 +494,6 @@ class _FakeDataStream:
         self._lock = threading.Lock()
         self.requeued = []
         self.kill_wait_calls = 0
-        self.flush_calls = 0
 
     def WaitForFinishedBuffer(self, timeout):
         if self._pending:
@@ -512,9 +510,6 @@ class _FakeDataStream:
     def KillWait(self):
         self.kill_wait_calls += 1
         self._gate.set()
-
-    def FlushPendingKillWaits(self):
-        self.flush_calls += 1
 
 
 def _ids_handler(data_stream):
@@ -576,30 +571,18 @@ class TestADroppedHandlerFreesItsStream:
 class TestSpuriousAbortKeepsPolling:
     """_handle_wait_error is reached only AFTER _poll_loop checks the stop event,
     so an AbortedException here is never our own teardown -- it is a KillWait
-    leaked by a previous stop() that outlived its FlushPendingKillWaits and
-    landed on a freshly (re)started poll thread's first wait (rapid binning
-    toggles). The handler must flush it and keep polling, not kill the thread,
-    which stranded the live view with no frames after fast toggles."""
+    left by a previous stop() that landed on a freshly (re)started poll
+    thread's first wait (rapid binning toggles). The handler must keep polling,
+    not kill the thread, which stranded the live view with no frames after fast
+    toggles."""
 
-    def test_abort_without_stop_request_flushes_and_continues(self):
-        ds = MagicMock()
-        h = _ids_handler(ds)
+    def test_abort_without_stop_request_continues(self):
+        h = _ids_handler(MagicMock())
         assert not h._stop_event.is_set()  # stop was NOT requested
 
         should_stop = h._handle_wait_error(ids_peak.AbortedException('WaitForFinishedBuffer'))
 
         assert should_stop is False  # keep polling -- do NOT break the loop
-        ds.FlushPendingKillWaits.assert_called_once()
-
-    def test_non_abort_error_is_not_flushed_as_spurious(self):
-        # A genuine fault must not be mistaken for a spurious abort: no flush,
-        # whatever its words say.
-        ds = MagicMock()
-        h = _ids_handler(ds)
-
-        h._handle_wait_error(ids_peak.InternalErrorException('WaitForFinishedBuffer aborted'))
-
-        ds.FlushPendingKillWaits.assert_not_called()
 
 
 class TestStallNotRemoval:
@@ -729,8 +712,8 @@ class TestSustainedStallPresenceProbe:
         h._parent._handle_device_lost.assert_called_once()
 
     def test_an_abort_does_not_run_the_stall_clock(self):
-        # A KillWait left from a stop is no stall: it is flushed, and the
-        # presence check is never asked for it.
+        # A KillWait left from a stop is no stall: the presence check is
+        # never asked for it.
         from _lumascope.drivers import idscamera
 
         h = _ids_handler(MagicMock())
@@ -1317,6 +1300,72 @@ class TestStartTakesTheTransportLockFirst:
             seen.index(('AcquisitionStart', 'run')),
         ]
         assert order == sorted(order), seen
+
+
+class _StreamKeepingItsKillWaits(_FakeDataStream):
+    """The data stream's KillWait rules as an LS820's U3-34LxXLS-M answered
+    them (bench, 2026-12-22): a KillWait no wait has met stays pending across
+    a stop and a start and aborts the next wait, and FlushPendingKillWaits is
+    taken only while the stream is stopped."""
+
+    def __init__(self, *, pending_kill_waits):
+        super().__init__([])
+        self.pending_kill_waits = pending_kill_waits
+        self.started = False
+        self.first_wait = None
+        self.waited = threading.Event()
+
+    def IsGrabbing(self):
+        return self.started
+
+    def StartAcquisition(self):
+        self.started = True
+
+    def StopAcquisition(self):
+        self.started = False
+
+    def FlushPendingKillWaits(self):
+        if self.started:
+            raise ids_peak.BadAccessException('Stream is started!')
+        self.pending_kill_waits = 0
+
+    def WaitForFinishedBuffer(self, timeout):
+        aborted = self.pending_kill_waits > 0
+        if self.first_wait is None:
+            self.first_wait = 'aborted' if aborted else 'waiting'
+            self.waited.set()
+        if aborted:
+            self.pending_kill_waits -= 1
+            raise ids_peak.AbortedException('WaitForFinishedBuffer')
+        return super().WaitForFinishedBuffer(timeout)
+
+    def NumBuffersAnnouncedMinRequired(self):
+        return 1
+
+    def AnnouncedBuffers(self):
+        return []
+
+    def AllocAndAnnounceBuffer(self, size):
+        return _FakeBuffer('pool')
+
+
+class TestAStartClearsWhatAStopLeft:
+    # A stand-in by design: the simulated scope does not run the IDS driver,
+    # so the stream above stands for the SDK's.
+    def test_a_kill_wait_left_by_a_stop_does_not_abort_the_next_starts_first_wait(self):
+        from _lumascope.drivers import idscamera
+
+        stream = _StreamKeepingItsKillWaits(pending_kill_waits=1)
+        cam = bare_ids_camera()
+        cam._configure_free_run = MagicMock()
+        cam.data_stream = stream
+        cam.cam_image_handler = idscamera.ImageHandler(stream, parent_cam=cam)
+        cam.start_grabbing()
+        try:
+            assert stream.waited.wait(timeout=5)
+        finally:
+            cam.stop_grabbing()
+        assert stream.first_wait == 'waiting'
 
 
 class TestBufferPoolReclaim:
