@@ -291,7 +291,7 @@ free](window.md#the-ui-thread-stays-free)).
 | The startup motion | `session.startup_motion()`. | `session.start_startup_motion()`, its `Operation`'s done callback the sign it has ended. |
 | The objective question | `session.objective_question`, answered with `session.confirm_objective`. | `session.add_objective_question_listener`, added before the startup motion: each question told is put to the person, the answer sent as a request, and a None told closes any box open. |
 | Work | Each member called, or started and its `Operation` waited for. | Each of the person's requests through `session.start_request`, which runs it on the session's one ordered worker and reports what it raises, so the window shows the outcome from its listener. |
-| The close | `session.shutdown()`, in a `finally`. | `session.start_request(session.shutdown, label=...)`, after the person's earlier requests. The window shows `session.live_work` while the close runs, and is destroyed once the request ends. |
+| The close | `session.shutdown()`, in a `finally`. | `session.start_request(session.shutdown, label=...)`, after the person's earlier requests. The window shows `session.live_work.listed` while the close runs, and is destroyed once the request ends. |
 
 What each step does:
 

@@ -13223,11 +13223,12 @@ slightly different moments; the close waits until a read finds none.
 |---|---|
 | [`exit_warning`](#LiveWork.exit_warning) | What a person asked whether to exit is told: each piece of work and what exiting does to it. |
 | [`has`](#LiveWork.has) | Whether any item of the work is of `kind`. |
+| [`listed`](#LiveWork.listed) | The work as a person counts it: `work` without each item that is part of another one there. |
 
 **Fields**
 
 - <a id="LiveWork.lifecycle"></a>`lifecycle`: `SessionLifecycle` -- Where the session stands: `OPEN` while it takes work; `CLOSING` once its close has begun, when nothing new takes the scope and the close waits for this work; `CLOSED` once it has shut down.
-- <a id="LiveWork.work"></a>`work`: `tuple[WorkItem, ...]` -- The work still under way, in the order the session asked: what holds the scope first, then what finishes after.
+- <a id="LiveWork.work"></a>`work`: `tuple[WorkItem, ...]` -- The work still under way, in the order the session asked: what holds the scope first, then what finishes after. One piece of work can be several items here, one from each owner; `listed` has it once.
 
 <a id="LiveWork.exit_warning"></a>
 ### `LiveWork.exit_warning`
@@ -13241,7 +13242,7 @@ Raises nothing.
 
 What a person asked whether to exit is told: each piece of work and what exiting does to it.
 
-A heading, then one line for each, its `text` and its
+A heading, then one line for each of `listed`, its `text` and its
 `at_close` in words; empty when nothing is under way, so a window
 with nothing else to ask closes without a question.
 
@@ -13264,6 +13265,29 @@ Whether any item of the work is of `kind`.
 **Returns**
 
 bool: True when an item of `work` is of `kind`.
+
+<a id="LiveWork.listed"></a>
+### `LiveWork.listed`
+
+```python
+listed: tuple[WorkItem, ...]  # property
+```
+
+Marks: reads (changes nothing).  
+Raises nothing.
+
+The work as a person counts it: `work` without each item that is part of another one there.
+
+A plugin's run or a support report stands for the diagnostic it
+holds the scope with and the run it lent that claim to; a recording
+stopped and still writing its frames is its finish alone; a run's
+video still being written is the run's. What a window
+shows; what waits for the work, or asks whether any of it can be
+discarded, reads `work`. Empty only when `work` is. Read, never
+stored; it crosses the wire as a field of its own.
+
+A diagnostic of a script's own, held while a plugin's run holds
+nothing, is not listed until that run ends.
 
 <a id="MissingPart"></a>
 ## `lumascope.MissingPart`
@@ -16015,6 +16039,7 @@ A step that ends before it records sends no phase and no `ENDED`.
 ## `lumascope.WorkItem`
 
 A record ([`to_dict()`](#to_dict)).  
+Returned by: [`LiveWork.listed`](#LiveWork.listed).  
 Held in: [`LiveWork.work`](#LiveWork.work).
 
 One piece of work the session is still doing.

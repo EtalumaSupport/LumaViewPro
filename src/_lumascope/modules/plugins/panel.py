@@ -520,6 +520,7 @@ class LiveRun:
     def __init__(
         self,
         plugin_name: str,
+        panel_title: str,
         button: RunButton,
         *,
         tell: Callable[[str], None],
@@ -527,6 +528,7 @@ class LiveRun:
         failed: Callable[..., None],
     ) -> None:
         self.plugin_name = plugin_name
+        self.panel_title = panel_title
         self.button = button
         self._tell = tell
         self._call = call
@@ -546,8 +548,13 @@ class LiveRun:
 
     @property
     def name(self) -> str:
-        """The run as the lane and the live work name it: its plugin and its label."""
+        """The run as the log and the refusals name it: its plugin and its label."""
         return f'{self.plugin_name}: {self.button.label}'
+
+    @property
+    def shown_name(self) -> str:
+        """The run as a person sees it named: its panel's title and its label."""
+        return f'{self.panel_title}: {self.button.label}'
 
     def ask_stop(self, *, closing: bool) -> None:
         """Ask the run to stop, for LumaViewPro's close when ``closing``; only asks.

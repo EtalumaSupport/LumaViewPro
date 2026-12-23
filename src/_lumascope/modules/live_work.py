@@ -135,6 +135,25 @@ SCOPE_HOLDERS = frozenset(
 )
 
 
+# What each kind of work is part of when that is under way as well, so a
+# person is told of one piece of work once. A recording and its own finish
+# are together only while its frames are written after its stop.
+_PART_OF = {
+    WorkKind.DIAGNOSTIC: frozenset({WorkKind.PLUGIN_RUN, WorkKind.SUPPORT_REPORT}),
+    WorkKind.RECORDING: frozenset({WorkKind.RECORDING_FINISH}),
+    WorkKind.RUN_VIDEO_FINISH: frozenset({WorkKind.PROTOCOL}),
+}
+
+
+def _is_part_of_another(kind: WorkKind, under_way: frozenset[WorkKind]) -> bool:
+    """Whether work of ``kind`` is part of other work ``under_way``."""
+    # A run beside a diagnostic acts under the claim it was lent, so it is
+    # part of whatever the diagnostic is.
+    lent = kind == WorkKind.PROTOCOL and WorkKind.DIAGNOSTIC in under_way
+    wholes = _PART_OF.get(WorkKind.DIAGNOSTIC if lent else kind, frozenset())
+    return not wholes.isdisjoint(under_way)
+
+
 class SessionLifecycle(enum.StrEnum):
     """Where a session stands in its close.
 
@@ -257,7 +276,9 @@ class LiveWork:
 
     Attributes:
         work: The work still under way, in the order the session asked:
-            what holds the scope first, then what finishes after.
+            what holds the scope first, then what finishes after. One
+            piece of work can be several items here, one from each owner;
+            ``listed`` has it once.
         lifecycle: Where the session stands: ``OPEN`` while it takes
             work; ``CLOSING`` once its close has begun, when nothing new
             takes the scope and the close waits for this work; ``CLOSED``
@@ -282,12 +303,34 @@ class LiveWork:
         """
         return any(item.kind == kind for item in self.work)
 
+    @api
+    @property
+    def listed(self) -> tuple[WorkItem, ...]:
+        """The work as a person counts it: ``work`` without each item that is part of another one there.
+
+        A plugin's run or a support report stands for the diagnostic it
+        holds the scope with and the run it lent that claim to; a recording
+        stopped and still writing its frames is its finish alone; a run's
+        video still being written is the run's. What a window
+        shows; what waits for the work, or asks whether any of it can be
+        discarded, reads ``work``. Empty only when ``work`` is. Read, never
+        stored; it crosses the wire as a field of its own.
+
+        A diagnostic of a script's own, held while a plugin's run holds
+        nothing, is not listed until that run ends.
+
+        Raises:
+            Nothing.
+        """
+        under_way = frozenset(item.kind for item in self.work)
+        return tuple(item for item in self.work if not _is_part_of_another(item.kind, under_way))
+
     @api(in_process=True)
     @property
     def exit_warning(self) -> str:
         """What a person asked whether to exit is told: each piece of work and what exiting does to it.
 
-        A heading, then one line for each, its ``text`` and its
+        A heading, then one line for each of ``listed``, its ``text`` and its
         ``at_close`` in words; empty when nothing is under way, so a window
         with nothing else to ask closes without a question.
 
@@ -296,5 +339,5 @@ class LiveWork:
         """
         if not self.work:
             return ''
-        lines = [f'- {item.text}: {item.at_close.words}' for item in self.work]
+        lines = [f'- {item.text}: {item.at_close.words}' for item in self.listed]
         return '\n'.join(['LumaViewPro is still doing:', *lines])

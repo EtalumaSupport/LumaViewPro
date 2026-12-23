@@ -73,7 +73,7 @@ class SessionInfoPanel(Panel):
         shown = session.shown_channel
         self._channel.setText(f'{shown.channel}, {"lit" if shown.lit else "dark"}')
         self._lock.setText(session.controls_lock.named or 'Free')
-        work = session.live_work.work
+        work = session.live_work.listed
         self._work.setText('\n'.join(item.name for item in work) or 'Nothing')
 
     def _draw_figures(self) -> None:

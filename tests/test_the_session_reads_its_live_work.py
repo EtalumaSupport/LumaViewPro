@@ -663,3 +663,132 @@ def test_a_skipped_startup_motions_count_is_gone_from_the_live_work_when_its_res
         assert [w.kind for w in session.live_work.work] == []
     finally:
         session.shutdown()
+
+
+# ---------------------------------------------------------------------------
+# One piece of work is one line: ``listed``
+# ---------------------------------------------------------------------------
+
+
+def test_a_panels_run_with_its_diagnostic_and_autofocus_is_one_line(sim_session):
+    from _lumascope.modules.exceptions import PanelRunStoppedError
+    from _lumascope.modules.plugins.panel import PanelRunResult
+    from tests.test_plugin_panel import _load, _one_run_panel
+
+    ending, let_go = threading.Event(), threading.Event()
+    runner = sim_session._sequenced_capture_runner
+    cleanup = runner._cleanup_inner
+
+    def held_cleanup(*args, **kwargs):
+        ending.set()
+        let_go.wait(SETTLE_S)
+        return cleanup(*args, **kwargs)
+
+    # The autofocus is held at its end, so it is live when the list is read.
+    runner._cleanup_inner = held_cleanup
+
+    def characterize(inputs):
+        with sim_session.diagnostic_claim() as claim:
+            sim_session.protocol_runner.run_autofocus('BF', claim=claim)
+        return PanelRunResult('done')
+
+    panels = _load(sim_session, ('bench_plugin', _one_run_panel(characterize)))
+    started = panels.start_run('bench_plugin', 'go', {})
+    try:
+        assert ending.wait(SETTLE_S), 'the autofocus never reached its end'
+        read = sim_session.live_work
+    finally:
+        let_go.set()
+        with contextlib.suppress(PanelRunStoppedError):
+            started.result(timeout=SETTLE_S)
+
+    assert {item.kind for item in read.work} == {
+        live_work.WorkKind.DIAGNOSTIC,
+        live_work.WorkKind.PROTOCOL,
+        live_work.WorkKind.PLUGIN_RUN,
+    }
+    # Named by the panel's title ('Hello'), not by the plugin's module.
+    assert [item.name for item in read.listed] == ['Running Hello: Go']
+    assert read.exit_warning.splitlines()[1:] == ['- Running Hello: Go: exiting stops it']
+
+
+def test_a_support_report_with_its_diagnostic_is_one_line(sim_session, tmp_path, monkeypatch):
+    # The report lists the host's serial ports; the suite touches no real one.
+    monkeypatch.setattr('serial.tools.list_ports.comports', lambda include_links: [])
+    reads = []
+    # Told at each change of what holds the scope, the report's claim among them.
+    sim_session.add_status_listener(lambda: reads.append(sim_session.live_work))
+
+    sim_session.make_support_report(output_dir=str(tmp_path))
+
+    held = [read for read in reads if read.has(live_work.WorkKind.DIAGNOSTIC)]
+    assert held, 'the report was never read while it held the scope'
+    assert {tuple(item.kind for item in read.listed) for read in held} == {
+        (live_work.WorkKind.SUPPORT_REPORT,)
+    }
+
+
+def test_a_recording_still_saving_after_its_stop_is_one_line(sim_session, monkeypatch):
+    recording = sim_session.manual_recording
+    writing, let_go = threading.Event(), threading.Event()
+    write = recording._write_mp4_frame
+
+    def held_write(*args, **kwargs):
+        writing.set()
+        let_go.wait(SETTLE_S)
+        return write(*args, **kwargs)
+
+    monkeypatch.setattr(recording, '_write_mp4_frame', held_write)
+    started = recording.start()
+    try:
+        assert writing.wait(SETTLE_S), 'no frame reached the writer'
+        recording.stop()
+        read = sim_session.live_work
+    finally:
+        let_go.set()
+        started.result(timeout=SETTLE_S)
+
+    assert [item.kind for item in read.work] == [
+        live_work.WorkKind.RECORDING,
+        live_work.WorkKind.RECORDING_FINISH,
+    ]
+    assert [item.kind for item in read.listed] == [live_work.WorkKind.RECORDING_FINISH]
+
+
+def test_a_runs_video_step_is_one_line_the_runs(sim_session, tmp_path, monkeypatch):
+    from _lumascope.modules.protocol_recording import ProtocolVideoStep
+    from tests.test_what_a_run_keeps_is_bounded_by_its_protocol import _protocol, _videos
+
+    writing, let_go = threading.Event(), threading.Event()
+    write = ProtocolVideoStep._write_frame
+
+    def held_write(*args, **kwargs):
+        writing.set()
+        let_go.wait(SETTLE_S)
+        return write(*args, **kwargs)
+
+    monkeypatch.setattr(ProtocolVideoStep, '_write_frame', held_write)
+    run = sim_session.protocol_runner.start_single_scan(
+        _protocol(_videos(1), 1), parent_dir=str(tmp_path / 'runs')
+    )
+    try:
+        assert writing.wait(SETTLE_S), "the run's video wrote no frame"
+        read = sim_session.live_work
+    finally:
+        let_go.set()
+        run.result(timeout=30)
+
+    assert [item.kind for item in read.work] == [
+        live_work.WorkKind.PROTOCOL,
+        live_work.WorkKind.RUN_VIDEO_FINISH,
+    ]
+    assert [item.kind for item in read.listed] == [live_work.WorkKind.PROTOCOL]
+
+
+def test_a_scripts_diagnostic_and_the_run_it_lent_its_claim_to_are_both_listed():
+    # Neither is part of anything larger: the close stops the run and waits for the diagnostic.
+    work = (
+        live_work.WorkItem(live_work.WorkKind.DIAGNOSTIC, 'Running a diagnostic'),
+        live_work.WorkItem(live_work.WorkKind.PROTOCOL, 'Autofocusing'),
+    )
+    assert live_work.LiveWork(work, SessionLifecycle.OPEN).listed == work

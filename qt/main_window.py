@@ -557,7 +557,7 @@ class MainWindow(QMainWindow):
             if isinstance(plate, PlateLocation):
                 sx, sy = (round(v, 2) + 0.0 for v in (plate.x_mm, plate.y_mm))
                 text += f' | Plate: ({sx:.2f}, {sy:.2f}) mm'
-        work = session.live_work.work
+        work = session.live_work.listed
         hold = live_view.named_hold
         doing = work_title(work, hold)
         if doing:

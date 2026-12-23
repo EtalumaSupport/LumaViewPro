@@ -583,7 +583,7 @@ caught and logged at WARNING; shutdown is not blocked by a plugin's
 teardown failure. It runs before the hardware is disconnected: a plugin
 driving the scope stops that work here and waits, bounded, for it to
 put the scope back. Make a run of your own a panel's run ([A panel](#a-panel)):
-`live_work` names it, and the close stops it and waits for it, with nothing
+`live_work` names it by the panel's title and the run's label, and the close stops it and waits for it, with nothing
 more from you. `ctx.plugin_run_in_flight()`, which counted a run on a worker
 you started, is deprecated: it works through 4.x with a `FutureWarning` and is
 removed in 5.0.0.

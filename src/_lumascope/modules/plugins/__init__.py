@@ -101,7 +101,7 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # reads it at its own entry through session.plugin_api_level and refuses
 # below what it needs; a host older than the level has no such member,
 # which the plugin reads as 0.
-PLUGIN_API_LEVEL = 386
+PLUGIN_API_LEVEL = 387
 
 
 class UIMountPoint(enum.StrEnum):
@@ -737,11 +737,19 @@ class PanelRegistry(_BaseNamespace):
                 an LVP outcome, or answered other than a ``PanelRunResult``; the
                 operation raises it, never the call.
         """
-        tab, button = run_button_in(self._panel_of(plugin_name), run_name)
+        panel = self._panel_of(plugin_name)
+        tab, button = run_button_in(panel, run_name)
         checked = checked_values(tab, values)
         if self._run_starter is None:
             raise PluginRunRefusedError('runs_not_hosted', plugin_name, button.label)
-        live = LiveRun(plugin_name, button, tell=self._tell, call=self._call, failed=self._failed)
+        live = LiveRun(
+            plugin_name,
+            panel.title,
+            button,
+            tell=self._tell,
+            call=self._call,
+            failed=self._failed,
+        )
         with self._lock:
             held = self._live
             if held is None:
@@ -850,10 +858,10 @@ class PanelRegistry(_BaseNamespace):
             live.ask_stop(closing=False)
 
     def live_run_named(self) -> str | None:
-        """The live run as the session's live work names it, its plugin and its label; None when none is live."""
+        """The live run as the session's live work names it, its panel's title and its label; None when none is live."""
         with self._lock:
             live = self._live
-        return None if live is None else live.name
+        return None if live is None else live.shown_name
 
     def _stop_runs(self, plugin_name: str) -> None:
         """Stop the plugin's live run for LumaViewPro's close: the plugin's unload."""

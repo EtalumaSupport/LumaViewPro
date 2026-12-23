@@ -61,7 +61,7 @@ def test_the_tick_reads_the_sessions_live_work():
         for node in ast.walk(update)
         if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == ast.unparse(argument)
     }
-    assert reads == {'ctx.session.live_work.work'}, reads
+    assert reads == {'ctx.session.live_work.listed'}, reads
 
 
 def test_a_held_still_is_said_after_the_work_with_its_seconds_counting_down():

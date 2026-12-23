@@ -581,20 +581,21 @@ class QtHost:
 
         def watch() -> None:
             if not self._close_request.done():
-                work = session.live_work.work
+                doing = session.live_work
                 words = (
-                    'Finishing before LumaViewPro closes:\n' + '\n'.join(item.text for item in work)
-                    if work
+                    'Finishing before LumaViewPro closes:\n'
+                    + '\n'.join(item.text for item in doing.listed)
+                    if doing.work
                     else 'Closing LumaViewPro...'
                 )
                 if self._close_dialog is not None:
                     self._close_dialog.say(words)
-                    self._close_dialog.offer_discard(any(item.discardable for item in work))
+                    self._close_dialog.offer_discard(any(item.discardable for item in doing.work))
                 # The words are the progress; the work still waited on is the stage.
                 gui_logger.display(
                     'CLOSE_PROGRESS',
                     words,
-                    stage=', '.join(item.name for item in work) or 'Closing LumaViewPro...',
+                    stage=', '.join(item.name for item in doing.listed) or 'Closing LumaViewPro...',
                 )
                 return
             timer.stop()

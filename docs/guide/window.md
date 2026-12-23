@@ -270,8 +270,8 @@ person's earlier requests, in order. A window that asks first shows
 `session.live_work.exit_warning`: what is under way and what exiting does to
 each piece of it, empty when nothing is. While it runs, the window goes on taking
 deliveries and shows what the session is still finishing:
-`session.live_work`, read from any thread, lists it, each item's `text` the
-words to show, and its `lifecycle` is `CLOSING`. The request's `redraw` is the sign the close has returned; the
+`session.live_work.listed`, read from any thread, has each piece of work once,
+its `text` the words to show, and `live_work.lifecycle` is `CLOSING`. The request's `redraw` is the sign the close has returned; the
 window is destroyed then. The frame and objective question listeners are
 removed first (rule 11), so nothing is handed to a window that is going. While the close runs, no outcome is shown: a
 failure of work the close cut off, or a disconnect that failed, goes to the

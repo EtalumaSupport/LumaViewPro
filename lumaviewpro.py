@@ -1431,20 +1431,21 @@ class LumaViewProApp(TooltipMixin, App):
 
         def _watch(dt):
             if not self._close.done():
-                work = session.live_work.work
+                doing = session.live_work
                 message = (
-                    'Finishing before LumaViewPro closes:\n' + '\n'.join(item.text for item in work)
-                    if work
+                    'Finishing before LumaViewPro closes:\n'
+                    + '\n'.join(item.text for item in doing.listed)
+                    if doing.work
                     else 'Closing LumaViewPro...'
                 )
                 set_message(message)
-                set_discard_shown(any(item.discardable for item in work))
+                set_discard_shown(any(item.discardable for item in doing.work))
                 # The percent and count left are progress; the work still
                 # waited on is the stage.
                 gui_logger.display(
                     'CLOSE_PROGRESS',
                     message,
-                    stage=', '.join(item.name for item in work) or 'Closing LumaViewPro...',
+                    stage=', '.join(item.name for item in doing.listed) or 'Closing LumaViewPro...',
                 )
                 return True
             # The app stops whatever the dismiss does: a raise in it is

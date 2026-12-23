@@ -334,7 +334,7 @@ void main (void) {
 
         It composes 'Camera: X fps[, Z MB/s] | Display: Y fps
         [ | Pixel: (px, py) [ | Plate: (sx, sy) mm ] ]', then what the session
-        is doing (``ScopeSession.live_work``), each piece in its own words
+        is doing (``ScopeSession.live_work``), each piece once and in its own words
         (``WorkItem.text``), then the held image the display names. The window's title
         is the product name and version, set once at startup, and nothing
         here writes it.
@@ -363,7 +363,7 @@ void main (void) {
                 plate = ctx.lumaview.scope.runtime_state.frame_point_plate(
                     *self._mouse_fraction
                 ).location
-            work = ctx.session.live_work.work
+            work = ctx.session.live_work.listed
             hold = ctx.scope_display_thread.named_hold
             doing = work_title(work, hold=hold)
             self.status_text = status + cursor_title(pixel, plate) + doing

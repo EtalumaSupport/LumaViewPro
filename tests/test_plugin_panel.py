@@ -315,7 +315,7 @@ def test_a_run_is_live_work_from_its_start_and_gone_once_its_result_returns(sim_
     with pytest.raises(PluginFailedError):
         started.result(timeout=_WAIT_S)
 
-    assert named == [(live_work.WorkKind.PLUGIN_RUN, 'Running busy: Go')]
+    assert named == [(live_work.WorkKind.PLUGIN_RUN, 'Running Hello: Go')]
     assert [
         line.startswith('the PLUGIN_RUN lane (busy: Go') for line in lane if 'busy' in line
     ] == [True]
