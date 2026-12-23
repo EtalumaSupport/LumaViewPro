@@ -155,6 +155,15 @@ def test_the_board_states_the_current_it_counts_on_each_channel_and_whether_its_
 
 
 @pytest.mark.firmware_tier
+def test_a_scan_answers_the_address_of_each_device_on_the_boards_i2c_bus():
+    found = {}
+    for devices in ((), (60,), (60, 104)):
+        board, _backend = led_5_0_on_the_wire(i2c_addresses=devices)
+        found[devices] = board.scan_i2c()
+    assert found == {(): (), (60,): (60,), (60, 104): (60, 104)}
+
+
+@pytest.mark.firmware_tier
 def test_a_light_the_board_refuses_raises_with_the_boards_code_and_writes_nothing():
     """The API judges both limits before it writes, so these are a host and
     a board that disagree: the driver hands on what the board said."""

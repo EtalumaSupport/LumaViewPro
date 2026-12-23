@@ -372,6 +372,14 @@ class StatesItsLeds(Protocol):
 
 
 @runtime_checkable
+class ScansItsI2c(Protocol):
+    """An LED driver whose board looks for the devices on its I2C bus when asked."""
+
+    # The address of each device that answered, lowest first.
+    def scan_i2c(self) -> tuple[int, ...]: ...
+
+
+@runtime_checkable
 class LEDBoardProtocol(Protocol):
     """What the layers above the drivers call and read on every LED driver."""
 

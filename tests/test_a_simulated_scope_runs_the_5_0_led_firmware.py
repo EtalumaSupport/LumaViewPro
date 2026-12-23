@@ -117,17 +117,29 @@ def test_a_scope_on_the_5_0_led_board_reads_what_the_board_counts_as_lit(on_5_0)
     assert state.wrong_adc_id is None
 
 
-def test_a_led_board_that_states_no_count_is_refused_the_state_read_naming_the_part(tmp_path):
+@pytest.mark.firmware_tier
+def test_a_scope_on_the_5_0_led_board_with_nothing_on_its_i2c_bus_scans_no_address(on_5_0):
+    assert on_5_0.scope.diagnostics.scan_led_i2c() == ()
+
+
+def test_an_led_board_without_the_state_or_the_scan_is_refused_each_naming_the_part(tmp_path):
     session = _session(tmp_path, simulator_tier='fast')
+    diagnostics = session.scope.diagnostics
+    refusals = {}
     try:
-        with pytest.raises(HardwareCommandRefusedError) as refused:
-            session.scope.diagnostics.read_led_state()
+        for read, part in (
+            (diagnostics.read_led_state, Part.LED_STATE),
+            (diagnostics.scan_led_i2c, Part.LED_I2C_SCAN),
+        ):
+            with pytest.raises(HardwareCommandRefusedError) as refused:
+                read()
+            refusals[part] = (refused.value.reason, refused.value.missing)
     finally:
         session.shutdown()
-    assert (refused.value.reason, refused.value.missing) == (
-        'not_on_this_scope',
-        MissingPart(Part.LED_STATE),
-    )
+    assert refusals == {
+        part: ('not_on_this_scope', MissingPart(part))
+        for part in (Part.LED_STATE, Part.LED_I2C_SCAN)
+    }
 
 
 @pytest.mark.firmware_tier

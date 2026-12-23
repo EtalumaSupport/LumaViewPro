@@ -48,7 +48,8 @@ class Part(enum.StrEnum):
     address (its address beside it); and the features a board may not
     have: the motor drivers' status, registers and check, the axes' positions
     read from the board, how far a home moved an axis's zero, a motor's run current set, each fan, LED engineering mode, the LED
-    selftest, what the LED board counts as lit, text commands. A refusal names the one it lacked as a
+    selftest, what the LED board counts as lit,
+    a scan of its I2C bus, text commands. A refusal names the one it lacked as a
     ``MissingPart``.
     """
 
@@ -73,6 +74,7 @@ class Part(enum.StrEnum):
     LED_ENGINEERING_MODE = 'led_engineering_mode'
     LED_SELFTEST = 'led_selftest'
     LED_STATE = 'led_state'
+    LED_I2C_SCAN = 'led_i2c_scan'
     TEXT_COMMANDS = 'text_commands'
 
 
@@ -195,6 +197,11 @@ _WORDS: dict[Part, _Words] = {
         'LED state',
         'not_on_this_scope',
         "This microscope's LED controller does not report its LEDs' state when asked.",
+    ),
+    Part.LED_I2C_SCAN: _Words(
+        'LED controller I2C scan',
+        'not_on_this_scope',
+        "This microscope's LED controller does not scan its I2C bus.",
     ),
     Part.TEXT_COMMANDS: _Words(
         'text commands',

@@ -45,6 +45,9 @@ _PAST_THE_SENSE = 'over'
 _ADC_OK = 'ok'
 _ADC_WRONG_ID = 'id:'
 
+# ``I2C SCAN``'s word for a bus on which no device answered.
+_NO_ADDRESS = 'none'
+
 
 def commanded_tenths(mA: float) -> int:
     """The current the 5.0 LED firmware is commanded for a request, in
@@ -230,6 +233,26 @@ class El0940LedBoard(LinkedBoard):
         except (KeyError, ValueError) as ex:
             raise BoardReplyUnreadableError(
                 f'STATE: the board answered {values!r}', in_the_language=True
+            ) from ex
+
+    def scan_i2c(self) -> tuple[int, ...]:
+        """The address of each device that answers on the board's I2C bus,
+        lowest first, from one ``I2C SCAN``.
+
+        Raises:
+            BoardReportedError: ``HW_ERROR``, the bus failed.
+            BoardReplyUnreadableError: the reply is not ``I2C SCAN``'s shape.
+            HardwareError: the board did not answer, or its port failed.
+        """
+        values = self._ask('I2C', 'SCAN').values
+        try:
+            addresses = key_values(values)['addresses']
+            if addresses == _NO_ADDRESS:
+                return ()
+            return tuple(int(address) for address in addresses.split(','))
+        except (KeyError, ValueError) as ex:
+            raise BoardReplyUnreadableError(
+                f'I2C SCAN: the board answered {values!r}', in_the_language=True
             ) from ex
 
     # ------------------------------------------------------------------

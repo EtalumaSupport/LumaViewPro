@@ -1747,6 +1747,36 @@ class DiagnosticsAPI:
             commanded_ma=dict(enumerate(now.commanded_ma)), wrong_adc_id=now.wrong_adc_id
         )
 
+    @api(in_process=True, reads=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
+    def scan_led_i2c(self) -> tuple[int, ...]:
+        """Look for the devices on the LED board's I2C bus (connector J30), on its lane.
+
+        Returns:
+            tuple: The 7-bit address of each device that answered, lowest
+                first; empty when none did, as on a scope with nothing
+                connected there.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'`` (the LED
+                controller); or ``'not_on_this_scope'``,
+                ``MissingPart(Part.LED_I2C_SCAN)``, a controller this member
+                cannot have scan (the field and 3.0 firmwares, the
+                Classic's); nothing was asked.
+            BoardReportedError: ``'board_reported_error'``, the bus failed,
+                ``code`` ``HW_ERROR``.
+            BoardNoReplyError: the board did not answer.
+            BoardPortFailedError: the board's port is closed, or failed
+                before the scan was sent.
+            BoardReplyUnreadableError: the board answered without addresses.
+        """
+        self._scope.illumination.refuse_controller_not_connected('scan_led_i2c')
+        drv = self._scope._led_driver
+        if not hasattr(drv, 'scan_i2c'):
+            raise _lacking(Part.LED_I2C_SCAN, 'scan_led_i2c')
+        return self._scope._call_on_board(
+            Board.LED, drv.scan_i2c, 'scan_led_i2c', timeout_s=self._BOARD_QUEUE_MARGIN_S
+        )
+
     @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
     def run_led_selftest(self, timeout_s: float = 90) -> str:
         """Run the LED board's SELFTEST, leave every LED dark and able to light, and wait for it.

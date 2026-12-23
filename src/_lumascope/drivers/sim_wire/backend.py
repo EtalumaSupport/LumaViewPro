@@ -389,6 +389,9 @@ class LedBoardSpec:
     # The ID its ADC gives: the AD7173-8's, or another for a board whose chip
     # is missing or wrong. The field firmware never asks.
     adc_id: int = ad7173.DEVICE_ID
+    # The addresses of the devices on its I2C bus, connector J30: none, as on
+    # a shipped scope.
+    i2c_addresses: tuple[int, ...] = ()
 
     def __post_init__(self):
         if self.timing not in TIMINGS:
@@ -411,7 +414,11 @@ class LedBoardSpec:
 
     def image(self) -> BoardImage:
         runtime, files, firmware = _firmware('led', self.firmware, self.build, self.runs_firmware)
-        settings = {**led_board_settings(self.timing, self.oracle), 'adc_id': self.adc_id}
+        settings = {
+            **led_board_settings(self.timing, self.oracle),
+            'adc_id': self.adc_id,
+            'i2c_devices': {str(address): [] for address in self.i2c_addresses},
+        }
         files['sim_board.json'] = json.dumps(settings).encode()
         return BoardImage(
             runtime=runtime,
