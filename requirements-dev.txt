@@ -327,7 +327,7 @@ pypiwin32==223 ; sys_platform == 'win32'
     # via
     #   -c requirements-build.txt
     #   kivy
-pypylon==26.10
+pypylon==26.11
     # via
     #   -c requirements-build.txt
     #   -r requirements.in

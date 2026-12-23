@@ -125,7 +125,7 @@ pyparsing==3.3.4
     # via matplotlib
 pypiwin32==223 ; sys_platform == 'win32'
     # via kivy
-pypylon==26.10
+pypylon==26.11
     # via -r requirements.in
 pyserial==3.5
     # via

@@ -178,11 +178,14 @@ def _child(tmp_path, code, *, stand_in=True):
 
 
 def test_the_package_s_import_refuses_a_run_whose_packages_are_not_as_pinned(tmp_path):
+    lines = (REPO / 'requirements.txt').read_text(encoding='utf-8').splitlines()
+    pinned = next(line.partition('==')[2] for line in lines if line.startswith('pypylon=='))
+
     done = _child(tmp_path, 'import _lumascope')
 
     assert done.returncode == 1
     assert 'PackagesNotAsPinnedError' in done.stderr
-    assert '    pypylon    26.4.1 installed, 26.10 needed' in done.stderr
+    assert f'    pypylon    26.4.1 installed, {pinned} needed' in done.stderr
 
 
 def test_the_package_s_import_passes_on_the_pins(tmp_path):
