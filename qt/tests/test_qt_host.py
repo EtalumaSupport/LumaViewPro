@@ -312,11 +312,11 @@ def test_the_close_stops_a_live_panel_run_for_the_close_and_names_it_while_it_wa
     """A panel run live at the close is told it is the close's stop, and the close waits for it, naming it.
 
     The run unwinds for a moment after its stop, so the Closing box's
-    progress names it by its plugin and button while the close waits.
+    progress names it by its panel's title and button while the close waits.
     """
     report = _plugins_read('--no-engineering', '--run-at-close', test_plugins=True)
     assert report['stop_told'] == [True]
-    assert any('qt_test_panel_plugin: Hold' in line for line in report['close_progress']), report[
+    assert any('Running Test Panel: Hold' in line for line in report['close_progress']), report[
         'close_progress'
     ]
 
