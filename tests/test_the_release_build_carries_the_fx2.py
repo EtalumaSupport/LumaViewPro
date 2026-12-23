@@ -130,9 +130,9 @@ def test_the_shipped_clone_ships_the_drivers_own_libusb_where_its_module_looks()
 
 
 def test_a_missing_hex_refuses_the_build_naming_it(tmp_path):
-    root = _source_tree(tmp_path, ['LumascopeClassic.hex'])
+    root = _source_tree(tmp_path, [])
 
-    with pytest.raises(SystemExit, match=r'Lumascope600\.hex'):
+    with pytest.raises(SystemExit, match=r'LumascopeClassic\.hex'):
         fx2_bundle.fx2_bundle_entries(str(root))
 
 

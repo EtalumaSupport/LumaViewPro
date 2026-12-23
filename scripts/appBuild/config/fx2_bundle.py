@@ -22,7 +22,7 @@ import glob
 import importlib.util
 import os
 
-FX2_HEX_FILES = ('LumascopeClassic.hex', 'Lumascope600.hex')
+FX2_HEX_FILES = ('LumascopeClassic.hex',)
 DRIVER_STEP_EXE = 'lvp_fx2_driver_step.exe'
 LICENCES_DIR = os.path.join('docs', 'licenses')
 # The driver's module that names its Windows libusb, from the clone's root.

@@ -333,11 +333,6 @@ class TestIntelHexParser:
         assert end_addr <= 0x4000  # within program space
         assert data[end_addr:] == b'\xff' * (0x4000 - end_addr)  # tail unused = 0xFF
 
-    def test_parses_fallback_firmware(self):
-        hex_path = REPO_ROOT / 'firmware' / 'Lumascope600.hex'
-        _, end_addr = fx2driver.parse_intel_hex(str(hex_path))
-        assert end_addr > 0
-
 
 # ---------------------------------------------------------------------------
 # Camera ABC conformance

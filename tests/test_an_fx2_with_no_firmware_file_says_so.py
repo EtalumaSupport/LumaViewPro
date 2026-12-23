@@ -12,6 +12,9 @@ The simulated FX2 is the bus: it answers in its bootloader, so the driver
 reaches the upload and looks for the file.
 """
 
+import pathlib
+import shutil
+
 import pytest
 
 from _lumascope.drivers import fx2driver
@@ -19,6 +22,8 @@ from _lumascope.drivers.exceptions import CameraFirmwareMissingError
 from _lumascope.drivers.registry import DriverRegistry
 from _lumascope.drivers.simulated_fx2 import SimulatedFX2Device, SimulatedFX2Transport
 from _lumascope.modules.lumascope_api._lumascope import _camera_failure_cause
+
+SHIPPED_HEX = pathlib.Path(__file__).resolve().parent.parent / 'firmware' / 'LumascopeClassic.hex'
 
 
 @pytest.fixture
@@ -49,15 +54,22 @@ def test_the_connect_raises_the_firmware_fault_naming_the_file(no_firmware_file)
         fx2driver._FX2Connection(SimulatedFX2Transport(SimulatedFX2Device()))
 
 
-def test_the_fault_names_the_build_roots_two_firmware_files_and_nowhere_else(no_firmware_file):
+def test_an_older_versions_firmware_file_is_never_uploaded_in_its_place(no_firmware_file):
+    # An upgrade can leave the older file behind. It holds a good image here,
+    # so only its name keeps it off the camera.
+    folder = no_firmware_file / 'firmware'
+    folder.mkdir()
+    shutil.copy(SHIPPED_HEX, folder / 'Lumascope600.hex')
+
+    with pytest.raises(CameraFirmwareMissingError, match=r'LumascopeClassic\.hex'):
+        fx2driver._FX2Connection(SimulatedFX2Transport(SimulatedFX2Device()))
+
+
+def test_the_fault_names_the_build_roots_one_firmware_file_and_nowhere_else(no_firmware_file):
     with pytest.raises(CameraFirmwareMissingError) as caught:
         fx2driver._FX2Connection.find_firmware_path()
 
-    firmware = no_firmware_file / 'firmware'
-    assert caught.value.searched == (
-        str(firmware / 'LumascopeClassic.hex'),
-        str(firmware / 'Lumascope600.hex'),
-    )
+    assert caught.value.searched == (str(no_firmware_file / 'firmware' / 'LumascopeClassic.hex'),)
 
 
 def test_bring_up_s_camera_cause_is_the_missing_firmware(no_firmware_file, simulated_bus):

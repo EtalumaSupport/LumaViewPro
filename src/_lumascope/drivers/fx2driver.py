@@ -2211,17 +2211,13 @@ class _FX2Connection:
     def find_firmware_path() -> str:
         """Locate the FX2 firmware hex file among the build's files.
 
-        Two hex files ship with the driver:
-
-        - ``LumascopeClassic.hex`` (45068 bytes) -- **patched** variant
-          with a modified product string ("LS Classic") to improve
-          device enumeration after firmware upload. Confirmed identical
-          (SHA256 ``c15a9294...``) to ``LumascopeClassic_patched.hex`` in
-          the ``LumaviewClassic`` development repo. This is the primary
-          production firmware.
-        - ``Lumascope600.hex`` (28434 bytes) -- original smaller firmware
-          (AUTOIN=1024). Kept as a fallback for any unit that refuses
-          to re-enumerate with the patched variant.
+        One hex file ships with the driver, ``LumascopeClassic.hex``
+        (45068 bytes): the **patched** variant with a modified product
+        string ("LS Classic") to improve device enumeration after firmware
+        upload. Confirmed identical (SHA256 ``c15a9294...``) to
+        ``LumascopeClassic_patched.hex`` in the ``LumaviewClassic``
+        development repo. No other firmware stands in for it: the driver
+        finds a frame's end by the short packet this one sends there.
 
         History note: the ``4.0.0-LVCtest`` integration branch in LVP
         shipped the **unpatched** ``LumascopeClassic_original.hex``
@@ -2232,21 +2228,18 @@ class _FX2Connection:
         NOT from the ``4.0.0-LVCtest`` branch. If this file is ever
         re-copied from anywhere, verify its SHA256 matches.
 
-        Search order (first hit wins):
-          1. ``<build root>/firmware/LumascopeClassic.hex``   (patched -- preferred)
-          2. ``<build root>/firmware/Lumascope600.hex``       (original -- fallback)
-
-        The build root is ``_lumascope.lib.build_files.build_root``: the checkout in a
+        It is read from ``<build root>/firmware/``. The build root is
+        ``_lumascope.lib.build_files.build_root``: the checkout in a
         source run, the bundle's folder in a PyInstaller build, where the
         release spec puts ``firmware/``.
-        """
-        firmware = build_root() / 'firmware'
-        candidates = [str(firmware / name) for name in ('LumascopeClassic.hex', 'Lumascope600.hex')]
-        for path in candidates:
-            if os.path.isfile(path):
-                return path
 
-        raise CameraFirmwareMissingError(candidates)
+        Raises:
+            CameraFirmwareMissingError: The file is not there.
+        """
+        path = str(build_root() / 'firmware' / 'LumascopeClassic.hex')
+        if not os.path.isfile(path):
+            raise CameraFirmwareMissingError([path])
+        return path
 
     def _upload_firmware(self, dev, hex_path: str, data: bytes, end_addr: int):
         """Upload the firmware image read from ``hex_path`` to the FX2 via vendor request 0xA0."""
