@@ -57,6 +57,16 @@ def test_live_skip_is_logged(handler_and_log):
     assert len(cam_lines(logging.INFO)) == 1
 
 
+def test_skips_that_repeat_are_counted_in_frames(handler_and_log):
+    handler, _parent, cam_lines = handler_and_log
+    for _ in range(50):
+        handler.OnImagesSkipped(camera=None, countOfSkippedImages=3)
+    handler._worker.stop()
+    lines = cam_lines(logging.INFO)
+    assert len(lines) == 2, lines
+    assert '150 in ' in lines[1], lines[1]
+
+
 def test_zero_count_skip_is_silent(handler_and_log):
     """The SDK can fire with countOfSkippedImages=0; nothing to report."""
     handler, _parent, cam_lines = handler_and_log

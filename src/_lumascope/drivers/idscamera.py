@@ -23,9 +23,9 @@ from ids_peak import ids_peak_ipl_extension
 
 from _lumascope.lib import log_helpers
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
-from _lumascope.lib.log_helpers import logger
+from _lumascope.lib.log_helpers import FRAME_FAULT_QUIET_S, FaultBurst, logger
 from _lumascope.lib.log_helpers import VERBOSE
-from _lumascope.lib.real_numbers import is_finite_number
+from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 
 from _lumascope.drivers.camera import (
     AutoGainProfile,
@@ -3416,6 +3416,23 @@ class ImageHandler(ImageHandlerBase):
         # on every call cannot fill the log. Touched only by the poll thread;
         # cleared with the stall clock.
         self._wait_error_told = False
+        # The faults one frame can meet, each logged by cause and counted:
+        # the first two on the poll thread, the last on the unpack worker.
+        self._incomplete = FaultBurst(
+            'IDS incomplete frames',
+            lambda line: _cam_log.warning(f'[CAM Class ] {line}'),
+            quiet_s=FRAME_FAULT_QUIET_S,
+        )
+        self._unreadable = FaultBurst(
+            'IDS unreadable buffers',
+            lambda line: _cam_log.warning(f'[CAM Class ] {line}'),
+            quiet_s=FRAME_FAULT_QUIET_S,
+        )
+        self._not_unpacked = FaultBurst(
+            'IDS unpack failures',
+            lambda line: _cam_log.warning(f'[CAM Class ] {line}'),
+            quiet_s=FRAME_FAULT_QUIET_S,
+        )
 
     def start(self) -> None:
         # Never launch a second consumer while EITHER grab thread is still alive
@@ -3483,8 +3500,11 @@ class ImageHandler(ImageHandlerBase):
         # launch a second poll thread onto the same data stream).
         if not poll_alive:
             self._poll_thread = None
+            self._incomplete.end()
+            self._unreadable.end()
         if not worker_alive:
             self._worker_thread = None
+            self._not_unpacked.end()
         quiesced = not poll_alive and not worker_alive
         if not quiesced:
             _cam_log.error(
@@ -3582,6 +3602,8 @@ class ImageHandler(ImageHandlerBase):
             # bad-frame run so earlier blips do not accrue toward escalation across
             # a good frame.
             self._bad_frames_since_complete = 0
+            self._incomplete.good()
+            self._unreadable.good()
 
             # Hand the buffer to the worker, numbered here, where the driver
             # first has it. A buffer this displaces is re-queued by the slot;
@@ -3711,8 +3733,8 @@ class ImageHandler(ImageHandlerBase):
             )
             self._parent._handle_device_lost()
             return True
-        _cam_log.warning(
-            f'[CAM Class ] ImageHandler buffer access exception: {type(e).__name__}: {e!r}'
+        self._unreadable.happened(
+            type(e).__name__, f'ImageHandler buffer access exception: {type(e).__name__}: {e!r}'
         )
         return False
 
@@ -3777,9 +3799,8 @@ class ImageHandler(ImageHandlerBase):
         return self._parent._check_presence()
 
     def _log_incomplete(self, buffer):
-        # Log every incomplete buffer with fill info. Partial-fill extent is the
-        # only signal we get for USB packet loss / bandwidth saturation;
-        # throttling loses the cause distribution.
+        # Partial-fill extent is the only signal we get for USB packet loss /
+        # bandwidth saturation, so it is the cause each one is counted under.
         # The SDK's own names (ids_peak Buffer): DeliveredDataSize short of
         # ExpectedDataSize is the loss. Each is read on its own: IDS peak 26.06
         # answers one of an incomplete buffer's sizes (BUFFER_INFO_DATA_SIZE)
@@ -3791,12 +3812,17 @@ class ImageHandler(ImageHandlerBase):
             except _IDS_ERRORS as e:
                 return f'<not available: {type(e).__name__}>'
 
-        fill = (
-            f'delivered={_size(buffer.DeliveredDataSize)} '
-            f'expected={_size(buffer.ExpectedDataSize)} '
-            f'capacity={_size(buffer.Size)}'
+        delivered, expected = _size(buffer.DeliveredDataSize), _size(buffer.ExpectedDataSize)
+        if is_integer_number(delivered) and is_integer_number(expected) and expected > 0:
+            tenth = min(10 * delivered // expected, 9)
+            cause = f'{10 * tenth}-{10 * tenth + 10}% arrived'
+        else:
+            cause = 'share arrived unknown'
+        self._incomplete.happened(
+            cause,
+            f'IDS buffer.IsIncomplete()=True delivered={delivered} expected={expected} '
+            f'capacity={_size(buffer.Size)}',
         )
-        _cam_log.warning(f'[CAM Class ] IDS buffer.IsIncomplete()=True {fill}')
 
     def _worker_loop(self):
         """Stage B: unpack the freshest buffer, store it, and re-queue it."""
@@ -3823,10 +3849,13 @@ class ImageHandler(ImageHandlerBase):
                     significant_bits=significant_bits,
                     wire_bytes=buffer.DeliveredDataSize(),
                 )
+                self._not_unpacked.good()
             except Exception as e:  # noqa: BLE001 -- the unpack worker's loop, one frame
                 # One bad frame must not kill the worker; the next stores
-                # normally. Log so the cause stays visible without throttling.
-                _cam_log.warning(f'[CAM Class ] IDS unpack failed: {type(e).__name__}: {e!r}')
+                # normally.
+                self._not_unpacked.happened(
+                    type(e).__name__, f'IDS unpack failed: {type(e).__name__}: {e!r}'
+                )
             finally:
                 # Re-queue exactly once, whether the unpack succeeded or threw --
                 # ConvertTo has already copied the pixels out, so the SDK may

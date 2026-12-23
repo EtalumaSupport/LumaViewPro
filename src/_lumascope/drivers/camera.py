@@ -642,7 +642,7 @@ class ImageHandlerBase:
             )
 
     def _record_failure(self):
-        """Called by subclass when a grab fails.
+        """Called by subclass when a grab fails; the subclass logs it with its cause.
 
         Returns True if the failure count has reached MAX_CONSECUTIVE_FAILURES,
         indicating the caller should stop grabbing.
@@ -650,8 +650,6 @@ class ImageHandlerBase:
         with self._frame_lock:
             self._last_frame = None
         self._failed_grabs += 1
-        if self._failed_grabs % 5 == 1:
-            _cam_log.warning(f'[CAM Class ] Grab failed ({self._failed_grabs} consecutive)')
         return self._failed_grabs >= self.MAX_CONSECUTIVE_FAILURES
 
 

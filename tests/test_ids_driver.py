@@ -523,20 +523,8 @@ def _ids_handler(data_stream):
     Mac-testable core) without the real ids_peak SDK."""
     from _lumascope.drivers import idscamera
 
-    handler = idscamera.ImageHandler.__new__(idscamera.ImageHandler)
-    idscamera.ImageHandlerBase.__init__(handler)
-    handler.data_stream = data_stream
+    handler = idscamera.ImageHandler(data_stream, MagicMock())
     handler.timeout_ms = 50
-    handler._parent = MagicMock()
-    handler._stop_event = threading.Event()
-    handler._requeue = idscamera._buffer_requeue(data_stream)
-    handler._slot = idscamera._LatestBufferSlot(handler._requeue)
-    handler._poll_thread = None
-    handler._worker_thread = None
-    handler._started_at = None
-    handler._stall_started = None
-    handler._wait_error_told = False
-    handler._bad_frames_since_complete = 0
     return handler
 
 
@@ -2181,6 +2169,57 @@ class TestPipelineLifecycle:
         assert 'delivered=3' in line
         assert 'capacity=2' in line
         assert 'expected=<not available: NotAvailableException>' in line
+
+    def _stream(self, buffers, unpack):
+        """Run the handler's own threads over ``buffers``, then stop it."""
+        ds = _FakeDataStream(list(buffers))
+        h = _ids_handler(ds)
+        h._unpack = unpack
+        h._store_frame = lambda *a, **k: None
+        h.start()
+        self._wait_until(lambda: len(ds.requeued) == len(buffers))
+        h.stop()
+        assert len(ds.requeued) == len(buffers)
+
+    def test_incomplete_frames_among_good_ones_are_counted_not_logged_each(self, caplog):
+        """An IDS that loses packets steadily wrote a WARNING for every incomplete frame."""
+        buffers = [_FakeBuffer(f'b{i}', complete=bool(i % 2)) for i in range(200)]
+        with caplog.at_level(logging.WARNING):
+            self._stream(buffers, lambda buf: (buf.tag, 12))
+        lines = _cam_lines(caplog, logging.WARNING)
+        assert len(lines) == 2, lines
+        assert 'delivered=3 expected=4' in lines[0]
+        assert '100 in ' in lines[1] and '(70-80% arrived x100)' in lines[1], lines[1]
+
+    def test_unreadable_buffers_among_good_ones_are_counted_not_logged_each(self, caplog):
+        class _Unreadable(_FakeBuffer):
+            def IsIncomplete(self):
+                raise ids_peak.InternalErrorException('transient fault')
+
+        buffers = [(_FakeBuffer if i % 2 else _Unreadable)(f'b{i}') for i in range(200)]
+        with caplog.at_level(logging.WARNING):
+            self._stream(buffers, lambda buf: (buf.tag, 12))
+        lines = _cam_lines(caplog, logging.WARNING)
+        assert len(lines) == 2, lines
+        assert '(InternalErrorException x100)' in lines[1], lines[1]
+
+    def test_unpack_failures_are_counted_not_logged_each(self, caplog):
+        def unpack(buf):
+            raise ValueError(f'no pixels in {buf.tag}')
+
+        ds = _FakeDataStream([])
+        h = _ids_handler(ds)
+        h._unpack = unpack
+        h.start()
+        with caplog.at_level(logging.WARNING):
+            for i in range(20):
+                h._slot.put(_FakeBuffer(f'b{i}'), HandOver(i, 0, 0))
+                self._wait_until(lambda n=i: len(ds.requeued) == n + 1)
+            h.stop()
+        lines = _cam_lines(caplog, logging.WARNING)
+        assert len(lines) == 2, lines
+        assert 'no pixels in b0' in lines[0]
+        assert '(ValueError x20)' in lines[1], lines[1]
 
     def test_newest_wins_requeues_every_buffer_exactly_once(self):
         bufs = [_FakeBuffer(f'b{i}') for i in range(3)]

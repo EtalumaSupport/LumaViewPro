@@ -96,6 +96,12 @@ def log_to(*loggers, level: str, message: str) -> None:
             primary.debug(f'log_to: mirror.{level}() raised')
 
 
+# The quiet that ends a frame fault's burst. Set above the gaps on record
+# (8-10 discarded payloads a minute from a Basler dart, 2-7 incomplete frames
+# in 10 s from an IDS): below them most events would be a burst of their own.
+FRAME_FAULT_QUIET_S = 30.0
+
+
 class FaultBurst:
     """One fault that can repeat on every frame: said once per cause, then counted.
 
@@ -144,10 +150,11 @@ class FaultBurst:
         self._lock = threading.Lock()
         self._started = self._last = self._last_total = 0.0
 
-    def happened(self, cause: str, text: str, *, count: int = 1) -> None:
+    def happened(self, cause: str, text: str, *, count: int = 1, detail: str = '') -> None:
         """The fault happened: ``text`` is written if ``cause`` is new to the burst.
 
-        ``count`` is how many this one event stands for (frames skipped).
+        ``count`` is how many this one event stands for (frames skipped);
+        ``detail`` goes on the lines after ``text`` (a traceback).
         """
         with self._lock:
             now = self._clock()
@@ -159,7 +166,7 @@ class FaultBurst:
             self._events += 1
             self._last = now
             if is_new:
-                self._write(f'{text}; repeats are counted')
+                self._write(f'{text}; repeats are counted' + (f'\n{detail}' if detail else ''))
             if now - self._last_total >= self.TOTAL_EVERY_S:
                 self._last_total = now
                 self._write(self._total('still going'))

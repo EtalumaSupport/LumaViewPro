@@ -7,6 +7,7 @@ import queue
 import sys
 import threading
 import time
+import traceback
 from collections import deque
 from collections.abc import Callable
 from typing import Any, ClassVar
@@ -42,7 +43,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers.registry import camera_registry
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
-from _lumascope.lib.log_helpers import FaultBurst, log_to, logger
+from _lumascope.lib.log_helpers import FRAME_FAULT_QUIET_S, FaultBurst, log_to, logger
 from _lumascope.lib.log_helpers import VERBOSE
 
 from _lumascope.lib import profile_trace
@@ -54,7 +55,7 @@ from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 _PYLON_ERRORS: tuple[type[BaseException], ...] = (genicam.GenericException,)
 
 
-def _log_safely(message: str) -> None:
+def _log_safely(message: str, level: int = logging.WARNING) -> None:
     """Best-effort logger for native-callback contexts.
 
     Pylon's OnImageGrabbed / OnCameraDeviceRemoved callbacks run on
@@ -67,7 +68,7 @@ def _log_safely(message: str) -> None:
     raises, the swallow stands.
     """
     try:
-        _cam_log.warning(f'[CAM Class ] {message}')
+        _cam_log.log(level, f'[CAM Class ] {message}')
     except BaseException:  # noqa: BLE001 -- logging from a native callback
         # If the logger itself fails there is no safer fallback from
         # a native callback context. The swallow stands.
@@ -3996,10 +3997,11 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
             if self._parent._device_removed:
                 return
             if countOfSkippedImages > 0:
-                _cam_log.info(
-                    f'[CAM Class ] OnImagesSkipped: '
-                    f'{countOfSkippedImages} frame(s) discarded by SDK '
-                    f'(grab strategy = LatestImageOnly)'
+                self._worker.skipped.happened(
+                    'frame',
+                    f'OnImagesSkipped: {countOfSkippedImages} frame(s) discarded by SDK '
+                    f'(grab strategy = LatestImageOnly)',
+                    count=countOfSkippedImages,
                 )
         except Exception as e:  # noqa: BLE001 -- the SDK callback OnImagesSkipped
             _log_safely(f'OnImagesSkipped logging raised: {e}')
@@ -4063,7 +4065,9 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
             try:
                 grab_succeeded = grabResult.GrabSucceeded()
             except _PYLON_ERRORS as e:
-                _cam_log.warning(f'[CAM Class ] GrabSucceeded() failed: {e}; a failed grab')
+                self._worker.unanswered.happened(
+                    type(e).__name__, f'GrabSucceeded() failed: {e}, a failed grab'
+                )
                 try:
                     owned = pylon.GrabResult(grabResult)
                 except _PYLON_ERRORS:
@@ -4250,11 +4254,50 @@ class _PylonImageGrabWorker:
         self._cond = threading.Condition()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
-        # The grabs Stage A dropped in one stall of the queue. Written on
-        # Stage A's thread, inside the SDK's callback, so its writer never raises.
+        # Stage A's faults: the grabs dropped in one stall of the queue, the
+        # frames the SDK skipped, the grabs whose GrabSucceeded() raised.
+        # Written on Stage A's thread, inside the SDK's callback, so their
+        # writer never raises.
         self._drop_burst = FaultBurst(
             'Stage A: worker queue full', _log_safely, quiet_s=self._DROP_QUIET_S, clock=clock
         )
+        self.skipped = FaultBurst(
+            'OnImagesSkipped',
+            lambda line: _log_safely(line, logging.INFO),
+            quiet_s=FRAME_FAULT_QUIET_S,
+            clock=clock,
+        )
+        self.unanswered = FaultBurst(
+            'GrabSucceeded() failed', _log_safely, quiet_s=FRAME_FAULT_QUIET_S, clock=clock
+        )
+        self._stage_a_bursts = (self._drop_burst, self.skipped, self.unanswered)
+        # Stage B's: failed grabs, payloads the camera discarded, frames that
+        # could not be read, and a defect of ours in handling one.
+        self._failures = FaultBurst(
+            'Failed grabs',
+            lambda line: _cam_log.warning(f'[CAM Class ] {line}'),
+            quiet_s=FRAME_FAULT_QUIET_S,
+            clock=clock,
+        )
+        self._discarded = FaultBurst(
+            'payload discarded',
+            lambda line: _cam_log.info(f'[CAM Class ] {line}'),
+            quiet_s=FRAME_FAULT_QUIET_S,
+            clock=clock,
+        )
+        self._unread = FaultBurst(
+            "the frame's read failed on worker",
+            lambda line: _log_cam('warning', f'[CAM Class ] {line}'),
+            quiet_s=FRAME_FAULT_QUIET_S,
+            clock=clock,
+        )
+        self._raised = FaultBurst(
+            'worker handling raised',
+            lambda line: _cam_log.error(f'[CAM Class ] {line}'),
+            quiet_s=FRAME_FAULT_QUIET_S,
+            clock=clock,
+        )
+        self._stage_b_bursts = (self._failures, self._discarded, self._unread, self._raised)
         # The validity chunks whose last read failed, so each failure is told
         # once while it lasts (_read_validity_chunks); this worker's thread alone.
         self._chunks_failing: set[str] = set()
@@ -4340,7 +4383,8 @@ class _PylonImageGrabWorker:
             # when Stage A returns.
             del evicted
             return
-        self._drop_burst.good()
+        for burst in self._stage_a_bursts:
+            burst.good()
 
     def _count_drop(self, kind: str, error_code: int | str | None) -> None:
         """Count one dropped item in the stall's burst."""
@@ -4374,15 +4418,19 @@ class _PylonImageGrabWorker:
                 still hold a grab result.
         """
         # StopGrabbing has returned (the contract above), so Stage A no
-        # longer writes the burst.
-        self._drop_burst.end()
+        # longer writes its bursts.
+        for burst in self._stage_a_bursts:
+            burst.end()
         with self._cond:
             self._stop_event.set()
             self._cond.notify_all()
-        if self._thread is None:
-            return True
-        self._thread.join(timeout=timeout)
-        return not self._thread.is_alive()
+        if self._thread is not None:
+            self._thread.join(timeout=timeout)
+            if self._thread.is_alive():
+                return False
+        for burst in self._stage_b_bursts:
+            burst.end()
+        return True
 
     def _run(self) -> None:
         # Loop structure: always take a pending item before checking the
@@ -4410,8 +4458,14 @@ class _PylonImageGrabWorker:
                     self._process_frame(grabResult, handed_over)
                 elif kind == 'fail':
                     self._process_failure(grabResult)
+                for burst in self._stage_b_bursts:
+                    burst.good()
             except Exception as e:  # noqa: BLE001 -- the frame worker's loop
-                _cam_log.exception(f'[CAM Class ] worker handling raised: {e}')
+                self._raised.happened(
+                    type(e).__name__,
+                    f'worker handling raised: {e}',
+                    detail=traceback.format_exc().rstrip(),
+                )
             finally:
                 # Explicit release semantics. Per CGrabResultPtr docs:
                 # "grabbing will stop with an input queue underrun,
@@ -4466,9 +4520,9 @@ class _PylonImageGrabWorker:
                 _gid = grabResult.GetID()
             except _PYLON_ERRORS:
                 _gid = None
-            _log_cam(
-                'warning',
-                f"[CAM Class ] the frame's read failed on worker: {e} "
+            self._unread.happened(
+                type(e).__name__,
+                f"the frame's read failed on worker: {e} "
                 f'(Stage B re-check: GrabSucceeded={_gs_now} '
                 f'err_code={_err_code} err_desc={_err_desc!r} '
                 f'BlockID={_bid} GrabID={_gid}), '
@@ -4502,12 +4556,15 @@ class _PylonImageGrabWorker:
             # Stage A could not copy the result it was handed: a failed grab
             # with nothing left to read, counted as the generic one.
             err_code, err_desc = None, 'the grab result could not be copied'
+            cause = 'result not copied'
         else:
             try:
                 err_code = grabResult.GetErrorCode()
                 err_desc = grabResult.GetErrorDescription()
+                cause = _error_code_words(err_code)
             except _PYLON_ERRORS as e:
                 err_code, err_desc = None, repr(e)
+                cause = f'error unreadable: {type(e).__name__}'
 
         if err_code == _PYLON_ERR_BUFFER_CANCELED or self._parent._device_removed:
             # Cancelled buffers (StopGrabbing mid-flight) and any failure
@@ -4529,19 +4586,19 @@ class _PylonImageGrabWorker:
             # the cause distribution stays visible in camera.log without
             # raising the noise floor; NOT counted toward
             # MAX_CONSECUTIVE_FAILURES because acquisition is healthy.
-            _cam_log.info(
-                f'[CAM Class ] payload discarded (camera-side FIFO '
-                f'overflow during host stall) err_code={err_code} '
-                f'desc={err_desc!r}'
+            self._discarded.happened(
+                cause,
+                f'payload discarded (camera-side FIFO overflow during host stall) '
+                f'err_code={err_code} desc={err_desc!r}',
             )
         else:
             # err_code/desc varies (USB CRC, partial frame, underrun);
-            # log each to preserve cause distribution + count toward the
+            # count each by its cause + count toward the
             # consecutive-failure cascade so MAX_CONSECUTIVE_FAILURES
             # eventually trips auto-disconnect on a wedged transport.
-            _cam_log.warning(
-                f'[CAM Class ] grabResult.GrabSucceeded()=False '
-                f'err_code={err_code} desc={err_desc!r}'
+            self._failures.happened(
+                cause,
+                f'grabResult.GrabSucceeded()=False err_code={err_code} desc={err_desc!r}',
             )
             self._count_failed_grab()
 

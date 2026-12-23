@@ -37,7 +37,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.lib import profile_trace
 from _lumascope.lvp_logger import logger
-from _lumascope.lib.log_helpers import VERBOSE
+from _lumascope.lib.log_helpers import FRAME_FAULT_QUIET_S, VERBOSE, FaultBurst
 from _lumascope.modules.activity_claim import a_guarded_write
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
@@ -348,6 +348,7 @@ class _BudgetedHandler:
         '_handler',
         '_imaging',
         '_name',
+        '_over_budget',
         '_removed',
     )
 
@@ -360,6 +361,12 @@ class _BudgetedHandler:
         # The first error of the current run of failures, for the removal's words.
         self._first_error: str | None = None
         self._removed = False
+        # Counted, since a handler slow every other frame is never removed.
+        self._over_budget = FaultBurst(
+            f"live_processing handler '{name}' over budget",
+            lambda line: logger.warning(f'[SCOPE API ] {line}'),
+            quiet_s=FRAME_FAULT_QUIET_S,
+        )
         # Budget-consumption census. The over-budget branch below already
         # logs, but only once it is ALREADY over -- so a handler sitting just
         # under the cap is indistinguishable from one costing nothing, right
@@ -412,15 +419,21 @@ class _BudgetedHandler:
             )
         if elapsed_ms > HANDLER_BUDGET_MS:
             self._consecutive_over += 1
-            logger.warning(
-                f"[SCOPE API ] live_processing handler '{self._name}' "
-                f'over budget: {elapsed_ms:.1f}ms (budget {HANDLER_BUDGET_MS}ms) '
-                f'-- consecutive {self._consecutive_over}/{HANDLER_DROP_K}'
+            self._over_budget.happened(
+                'over budget',
+                f"live_processing handler '{self._name}' over budget: {elapsed_ms:.1f}ms "
+                f'(budget {HANDLER_BUDGET_MS}ms); {HANDLER_DROP_K} in a row remove it',
             )
             if self._consecutive_over >= HANDLER_DROP_K:
                 self._auto_remove('handler_over_budget', elapsed_ms)
         else:
             self._consecutive_over = 0
+            self._over_budget.good()
+
+    def retire(self) -> None:
+        """No call reaches the handler from here on, whatever the driver goes on calling."""
+        self._removed = True
+        self._over_budget.end()
 
     def _auto_remove(self, reason: str, last_elapsed_ms: float = 0.0) -> None:
         """Drop trigger: K consecutive over-budget or raising calls.
@@ -430,7 +443,7 @@ class _BudgetedHandler:
         outcome is built and handed to the reporter; the author of the
         handler learns it from the warning.
         """
-        self._removed = True
+        self.retire()
         self._imaging._remove_wrapper(self)
         notifications.report_outcome(
             FrameHandlerRemovedNotice(
@@ -3040,7 +3053,7 @@ class ImagingAPI:
             wrapper = self._frame_listener_wrappers.pop(listener, None)
         if wrapper is None:
             return
-        wrapper._removed = True
+        wrapper.retire()
         if not self._driver:
             return
         try:

@@ -279,6 +279,41 @@ class TestARemovalIsReportedAndStopsCalls:
         assert _tracebacks(caplog) == []
 
 
+def test_a_handler_slow_every_other_frame_is_counted_not_logged_each(
+    sim_scope, monkeypatch, caplog
+):
+    """It is never removed, so it warned on every other frame for as long as it was registered."""
+
+    class _HandClock:
+        now = 0.0
+
+        def perf_counter(self):
+            return self.now
+
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+    clock = _HandClock()
+    monkeypatch.setattr(imaging_mod, 'time', clock)
+    slow_next = [True]
+
+    def handler(_frame):
+        if slow_next[0]:
+            clock.now += (HANDLER_BUDGET_MS + 5) / 1000.0
+        slow_next[0] = not slow_next[0]
+
+    sim_scope.imaging.add_frame_listener(handler, name='half_slow')
+    wrapper = sim_scope.imaging._frame_listener_wrappers[handler]
+    for _ in range(200):
+        wrapper(None)
+    sim_scope.imaging.remove_frame_listener(handler)
+
+    lines = [r.getMessage() for r in _warnings(caplog)]
+    assert len(lines) == 2, lines
+    assert "'half_slow' over budget" in lines[0]
+    assert '100 in ' in lines[1], lines[1]
+
+
 class TestTheUnwindAndRemovalEdges:
     """Each pins one hunk that no test above catches when reverted."""
 

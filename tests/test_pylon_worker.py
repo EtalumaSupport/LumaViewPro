@@ -32,6 +32,7 @@ from _lumascope.drivers.pyloncamera import (
     _PYLON_ERR_PAYLOAD_DISCARDED,
     _PylonImageGrabWorker,
 )
+from tests.camera_fakes import bare_grab_worker
 
 
 class _FakeGrabResult:
@@ -565,6 +566,94 @@ def test_a_burst_still_open_when_the_worker_stops_is_summarized_there(caplog):
         '[CAM Class ] Stage A: worker queue full: still going at the end; '
         '2 in 0.0 s (failed grab unknown x2)'
     ), lines[1]
+
+
+def _run_through(caplog, worker, items):
+    """Hand each (kind, grab result) to a running worker, then stop it, which drains it."""
+    caplog.set_level(logging.INFO, logger='LVP.camera')
+    worker.start()
+    for kind, result in items:
+        worker.enqueue(kind, result, HandOver(1, 0, 0) if kind == 'frame' else None)
+    assert worker.stop(timeout=10.0)
+    return [r for r in caplog.records if r.name == 'LVP.camera']
+
+
+def test_failed_grabs_among_good_ones_are_counted_by_error_code_not_logged_each(caplog):
+    worker, _, _ = _make_worker(queue_depth=500)
+    items = []
+    for i in range(100):
+        code = 0xE1000014 if i % 2 else 0xE1000015
+        items += [('fail', _FakeGrabResult(code, 'link')), ('frame', _FakeGrabResult())]
+
+    lines = [r.getMessage() for r in _run_through(caplog, worker, items)]
+
+    assert len(lines) == 3, lines
+    assert '100 in ' in lines[2], lines[2]
+    assert lines[2].endswith('(0xE1000015 x50, 0xE1000014 x50)'), lines[2]
+
+
+def test_discarded_payloads_are_counted_at_info_not_logged_each(caplog):
+    """A Basler dart's log held 3,441 of these from one 19 hour run."""
+    worker, _, _ = _make_worker(queue_depth=500)
+    discarded = _FakeGrabResult(_PYLON_ERR_PAYLOAD_DISCARDED, 'discarded')
+
+    records = _run_through(
+        caplog, worker, [('fail', discarded), ('frame', _FakeGrabResult())] * 100
+    )
+
+    assert [r.levelno for r in records] == [logging.INFO] * 2, [r.getMessage() for r in records]
+    assert 'payload discarded' in records[0].getMessage()
+    assert records[1].getMessage().endswith('(0xE2000212 x100)'), records[1].getMessage()
+
+
+def test_frames_the_worker_cannot_read_are_counted_not_logged_each(caplog):
+    class _Unreadable(_FakeGrabResult):
+        def GetArray(self):
+            raise genicam.RuntimeException('buffer gone')
+
+        def GrabSucceeded(self):
+            return False
+
+        def GetBlockID(self):
+            return 7
+
+        def GetID(self):
+            return 7
+
+    worker, _, _ = _make_worker(queue_depth=500)
+
+    records = _run_through(caplog, worker, [('frame', _Unreadable())] * 100)
+
+    lines = [r.getMessage() for r in records]
+    assert len(lines) == 2, lines
+    assert 'buffer gone' in lines[0]
+    assert lines[1].endswith('(RuntimeException x100)'), lines[1]
+
+
+def test_a_defect_met_on_every_frame_is_one_traceback_and_a_count(caplog):
+    worker, _, base = _make_worker(queue_depth=500)
+    base._store_frame.side_effect = ValueError('no such row')
+
+    records = _run_through(caplog, worker, [('frame', _FakeGrabResult())] * 100)
+
+    assert [r.levelno for r in records] == [logging.ERROR] * 2, [r.getMessage() for r in records]
+    first, total = (r.getMessage() for r in records)
+    assert 'no such row; repeats are counted' in first and 'Traceback' in first, first
+    assert total.endswith('(ValueError x100)') and 'Traceback' not in total, total
+
+
+def test_an_isolated_failed_grab_is_one_line(caplog):
+    """It was two: the worker's, and the failure counter's own."""
+    worker, base = bare_grab_worker()
+    del base._record_failure  # the real counter
+
+    lines = [
+        r.getMessage()
+        for r in _run_through(caplog, worker, [('fail', _FakeGrabResult(0xE1000014, 'link'))])
+    ]
+
+    assert len(lines) == 1, lines
+    assert '0xE1000014' in lines[0] or '3774873620' in lines[0], lines
 
 
 if __name__ == '__main__':
