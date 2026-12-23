@@ -90,12 +90,17 @@ class TestZeroFrameOutcomeMapping:
     failure and a strike toward the 3-strike run abort -- for a step
     the USER ended. Only a recording that ran its course with nothing
     delivered is the silent-camera failure.
+
+    No frame arrives because the camera's stream is stopped before the
+    step begins; a streaming camera can deliver one before the step ends.
     """
 
     def _run_with_outcome(self, scope, tmp_path, outcome):
         clock = {'t': 1000.0}
         recorder = _make_recorder(scope, tmp_path, clock)
         recorder._recording_format = RecordingFormat.FRAMES
+        # Returns once the stream's threads have ended, so no frame is on its way.
+        scope.imaging.disable_streaming()
         with (
             patch.object(protocol_recording, 'VideoRecordingEngine', MagicMock()),
             patch.object(recorder, '_prologue', return_value=None),
