@@ -42,7 +42,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers.registry import camera_registry
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
-from _lumascope.lib.log_helpers import log_to, logger
+from _lumascope.lib.log_helpers import FaultBurst, log_to, logger
 from _lumascope.lib.log_helpers import VERBOSE
 
 from _lumascope.lib import profile_trace
@@ -4188,56 +4188,6 @@ def _error_code_words(code: int | str | None) -> str:
     return 'unknown' if code is None else code
 
 
-class _DropBurst:
-    """The grabs Stage A dropped in one stall of the worker queue.
-
-    A field bundle held 568 per-drop warnings in four bursts, and the failed
-    grabs among them named no error code, so neither the bursts' bounds nor
-    whether the failures were buffer underruns could be read. A burst is said
-    at its start and summarized at its end instead. Written only on Stage A's
-    thread; ``stop`` reads it after StopGrabbing has returned.
-
-    A stall drops grabs and takes some between them, so the burst stays open
-    until the queue has gone ``QUIET_S`` without a drop: closed at the first
-    grab taken after a drop, a field box's one 1 s stall logged as 5 - 24
-    bursts of 0.0 - 0.2 s each, each understating the stall it was part of.
-    """
-
-    QUIET_S = 1.0
-
-    def __init__(self, now: float) -> None:
-        self.started = now
-        self.last_drop = now
-        self.frames = 0
-        self.failures: dict[str, int] = {}
-
-    def add(self, kind: str, error_code: int | str | None, now: float) -> None:
-        """Count one dropped grab: a frame, or a failed grab under its error code."""
-        self.last_drop = now
-        if kind == 'frame':
-            self.frames += 1
-        else:
-            words = _error_code_words(error_code)
-            self.failures[words] = self.failures.get(words, 0) + 1
-
-    def is_over(self, now: float) -> bool:
-        """Whether the queue has gone ``QUIET_S`` since the burst's last drop."""
-        return now - self.last_drop >= self.QUIET_S
-
-    def summary(self, ended: str) -> str:
-        """The burst's one closing line, ``ended`` saying how it ended.
-
-        Its length runs from the first drop to the last, the stall itself.
-        """
-        failed = sum(self.failures.values())
-        codes = ', '.join(f'{words} x{n}' for words, n in sorted(self.failures.items()))
-        return (
-            f'Stage A: {ended}; the burst lasted {self.last_drop - self.started:.1f} s and '
-            f'dropped {self.frames} frame(s) and {failed} failed grab(s)'
-            + (f' (error codes: {codes})' if codes else '')
-        )
-
-
 class _PylonImageGrabWorker:
     """Stage B worker for the OnImageGrabbed two-stage split.
 
@@ -4278,6 +4228,11 @@ class _PylonImageGrabWorker:
     # via the queue_depth kwarg to __init__.
     _DEFAULT_QUEUE_DEPTH = 8
 
+    # A stall drops grabs and takes some between them. Closed at the first
+    # grab taken after a drop, a field box's one 1 s stall logged as 5 - 24
+    # bursts of 0.0 - 0.2 s each, each understating the stall it was part of.
+    _DROP_QUIET_S = 1.0
+
     def __init__(
         self,
         parent,
@@ -4295,10 +4250,11 @@ class _PylonImageGrabWorker:
         self._cond = threading.Condition()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
-        # The drops of the stall in progress; None while the queue takes every grab.
-        self._drop_burst: _DropBurst | None = None
-        # The burst's time source, a test's own in place of the monotonic clock.
-        self._clock = clock
+        # The grabs Stage A dropped in one stall of the queue. Written on
+        # Stage A's thread, inside the SDK's callback, so its writer never raises.
+        self._drop_burst = FaultBurst(
+            'Stage A: worker queue full', _log_safely, quiet_s=self._DROP_QUIET_S, clock=clock
+        )
         # The validity chunks whose last read failed, so each failure is told
         # once while it lasts (_read_validity_chunks); this worker's thread alone.
         self._chunks_failing: set[str] = set()
@@ -4338,12 +4294,9 @@ class _PylonImageGrabWorker:
         (stop_event already set); the caller's `grabResult` local will
         release the SDK buffer when Stage A returns.
 
-        The drops are logged as bursts, each drop counted as the item
-        dropped (the evicted frame, or the new item): a burst's first drop
-        is said once, later drops are counted, and the first grab the
-        queue takes without a drop once it has gone ``_DropBurst.QUIET_S``
-        without one closes the burst with one summary (its frames, its
-        failed grabs by error code, its length from first drop to last).
+        The drops are logged as one burst per stall (``FaultBurst``), each
+        counted as the item dropped: the evicted frame, or the new item, a
+        failed grab under its error code.
 
         Args:
             kind: 'frame' for a successful grab, 'fail' for a failure
@@ -4387,25 +4340,16 @@ class _PylonImageGrabWorker:
             # when Stage A returns.
             del evicted
             return
-        if self._drop_burst is not None and self._drop_burst.is_over(self._clock()):
-            _log_safely(
-                self._drop_burst.summary(
-                    f'the worker queue took every grab for {_DropBurst.QUIET_S:.1f} s'
-                )
-            )
-            self._drop_burst = None
+        self._drop_burst.good()
 
     def _count_drop(self, kind: str, error_code: int | str | None) -> None:
-        """Count one dropped item in the burst, opening the burst with its one line."""
-        now = self._clock()
-        if self._drop_burst is None:
-            self._drop_burst = _DropBurst(now)
-            _log_safely(
-                f'Stage A: worker queue full -- dropping a '
-                f'{"frame" if kind == "frame" else "failed grab"}; further drops '
-                f'are counted until the queue goes {_DropBurst.QUIET_S:.1f} s without one'
-            )
-        self._drop_burst.add(kind, error_code, now)
+        """Count one dropped item in the stall's burst."""
+        if kind == 'frame':
+            cause, item = 'frame', 'a frame'
+        else:
+            words = _error_code_words(error_code)
+            cause, item = f'failed grab {words}', f'a failed grab (error code: {words})'
+        self._drop_burst.happened(cause, f'Stage A: worker queue full -- dropping {item}')
 
     def stop(self, timeout: float = 1.0) -> bool:
         """Signal stop, wake the worker, join with bounded timeout; whether it ended.
@@ -4430,10 +4374,8 @@ class _PylonImageGrabWorker:
                 still hold a grab result.
         """
         # StopGrabbing has returned (the contract above), so Stage A no
-        # longer writes the burst: one still open is summarized here.
-        if self._drop_burst is not None:
-            _log_safely(self._drop_burst.summary('the worker stopped with a burst still open'))
-            self._drop_burst = None
+        # longer writes the burst.
+        self._drop_burst.end()
         with self._cond:
             self._stop_event.set()
             self._cond.notify_all()

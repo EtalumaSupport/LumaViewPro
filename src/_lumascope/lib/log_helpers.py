@@ -15,6 +15,8 @@ import collections
 import enum
 import logging
 import threading
+import time
+from collections.abc import Callable
 
 # Between INFO and DEBUG: the routine hardware traffic, a line per command (a
 # serial exchange, a camera setter, an LED lit, a move made). INFO keeps the
@@ -92,6 +94,104 @@ def log_to(*loggers, level: str, message: str) -> None:
             getattr(mirror, level)(message)
         except Exception:
             primary.debug(f'log_to: mirror.{level}() raised')
+
+
+class FaultBurst:
+    """One fault that can repeat on every frame: said once per cause, then counted.
+
+    The first event of each cause is written in full and later ones are
+    counted. A burst ends once ``quiet_s`` passes without an event, noticed
+    at the next event or good one, or at ``end``, and closes with
+    one line: how many, over how long (first event to last), and how many of
+    each cause. A burst of one event has no closing line. One still going
+    writes a running total every ``TOTAL_EVERY_S``, since a support report is
+    taken while the fault is happening.
+
+    Considered a ``logging`` filter on repeated text; rejected because the
+    lines differ (an error's text, a byte count) and a filter never hears the
+    good events that say the fault stopped.
+
+    Any thread may call it: a frame listener is removed from one thread while
+    the frame thread is counting it.
+
+    Args:
+        what: The fault's name, which starts its count lines.
+        write: Writes one line to the log. It must not raise where the caller
+            cannot let an exception out (an SDK's own thread).
+        quiet_s: How long without an event ends the burst. Longer than the
+            fault's usual gap, or each event is a burst of its own.
+        clock: The time source, in seconds.
+    """
+
+    TOTAL_EVERY_S = 600.0
+
+    def __init__(
+        self,
+        what: str,
+        write: Callable[[str], None],
+        *,
+        quiet_s: float,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._what = what
+        self._write = write
+        self._quiet_s = quiet_s
+        self._clock = clock
+        # Each cause's count in the open burst, in the order they appeared;
+        # empty when no burst is open.
+        self._causes: dict[str, int] = {}
+        self._events = 0
+        self._lock = threading.Lock()
+        self._started = self._last = self._last_total = 0.0
+
+    def happened(self, cause: str, text: str, *, count: int = 1) -> None:
+        """The fault happened: ``text`` is written if ``cause`` is new to the burst.
+
+        ``count`` is how many this one event stands for (frames skipped).
+        """
+        with self._lock:
+            now = self._clock()
+            self._close_if_quiet(now)
+            if not self._causes:
+                self._started = self._last_total = now
+            is_new = cause not in self._causes
+            self._causes[cause] = self._causes.get(cause, 0) + count
+            self._events += 1
+            self._last = now
+            if is_new:
+                self._write(f'{text}; repeats are counted')
+            if now - self._last_total >= self.TOTAL_EVERY_S:
+                self._last_total = now
+                self._write(self._total('still going'))
+
+    def good(self) -> None:
+        """It worked this time: closes the burst if its quiet time has passed."""
+        with self._lock:
+            self._close_if_quiet(self._clock())
+
+    def end(self) -> None:
+        """Nothing more will be told: closes a burst still open."""
+        with self._lock:
+            self._close_if_quiet(self._clock())
+            if self._causes:
+                self._close('still going at the end')
+
+    def _close_if_quiet(self, now: float) -> None:
+        if self._causes and now - self._last >= self._quiet_s:
+            self._close(f'over, none for {self._quiet_s:g} s')
+
+    def _close(self, how: str) -> None:
+        if self._events > 1:
+            self._write(self._total(how))
+        self._causes = {}
+        self._events = 0
+
+    def _total(self, how: str) -> str:
+        causes = ', '.join(f'{cause} x{n}' for cause, n in self._causes.items())
+        return (
+            f'{self._what}: {how}; {sum(self._causes.values())} in '
+            f'{self._last - self._started:.1f} s ({causes})'
+        )
 
 
 class _LinesBeforeAWarning(logging.Handler):

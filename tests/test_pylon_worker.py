@@ -199,7 +199,7 @@ def test_a_failed_grab_is_never_dropped_for_a_frame(caplog):
     assert _stage_b_order(worker, base, 3) == ['fail', 2, 3]
     lines = _stage_a_lines(caplog)
     assert lines[0].startswith('[CAM Class ] Stage A: worker queue full -- dropping a frame;')
-    assert lines[1].endswith('dropped 1 frame(s) and 0 failed grab(s)'), lines
+    assert len(lines) == 1, lines
 
 
 class TestProcessFrame(unittest.TestCase):
@@ -498,7 +498,8 @@ def _take(worker):
 
 
 def test_a_drop_burst_is_said_at_its_start_and_summarized_once_the_queue_goes_quiet(caplog):
-    """One line opens a burst; a grab taken a quiet second later closes it with the counts and codes.
+    """A line for each cause's first drop; a grab taken a quiet second later closes the burst
+    with the counts and codes.
 
     A field bundle held one warning per dropped grab (568 in four bursts),
     and its failed grabs named no error code.
@@ -515,13 +516,13 @@ def test_a_drop_burst_is_said_at_its_start_and_summarized_once_the_queue_goes_qu
     _take(worker)
 
     lines = _stage_a_lines(caplog)
-    assert len(lines) == 2, lines
+    assert len(lines) == 4, lines
     assert lines[0].startswith('[CAM Class ] Stage A: worker queue full -- dropping a frame;')
-    assert lines[1] == (
-        '[CAM Class ] Stage A: the worker queue took every grab for 1.0 s; '
-        'the burst lasted 0.3 s and dropped 2 frame(s) and 2 failed grab(s) '
-        '(error codes: 0xE2000212 x1, exception x1)'
-    ), lines[1]
+    assert '0xE2000212' in lines[1] and 'exception' in lines[2], lines
+    assert lines[3] == (
+        '[CAM Class ] Stage A: worker queue full: over, none for 1 s; 4 in 0.3 s '
+        '(frame x2, failed grab 0xE2000212 x1, failed grab exception x1)'
+    ), lines[3]
 
 
 def test_drops_between_grabs_taken_inside_a_quiet_second_are_one_burst(caplog):
@@ -536,34 +537,33 @@ def test_drops_between_grabs_taken_inside_a_quiet_second_are_one_burst(caplog):
         _drop(worker, 'frame')
         clock.now += 0.2
         _take(worker)
-    _drop(worker, 'fail', error_code=_PYLON_ERR_PAYLOAD_DISCARDED)
     assert len(_stage_a_lines(caplog)) == 1, _stage_a_lines(caplog)
+    _drop(worker, 'fail', error_code=_PYLON_ERR_PAYLOAD_DISCARDED)
 
     clock.now += 1.0
     _take(worker)
 
     lines = _stage_a_lines(caplog)
-    assert len(lines) == 2, lines
-    assert lines[1] == (
-        '[CAM Class ] Stage A: the worker queue took every grab for 1.0 s; '
-        'the burst lasted 0.8 s and dropped 4 frame(s) and 1 failed grab(s) '
-        '(error codes: 0xE2000212 x1)'
-    ), lines[1]
+    assert len(lines) == 3, lines
+    assert lines[2] == (
+        '[CAM Class ] Stage A: worker queue full: over, none for 1 s; 5 in 0.8 s '
+        '(frame x4, failed grab 0xE2000212 x1)'
+    ), lines[2]
 
 
 def test_a_burst_still_open_when_the_worker_stops_is_summarized_there(caplog):
     worker = _full_worker(caplog, _Clock())
+    _drop(worker, 'fail', error_code=None)
     _drop(worker, 'fail', error_code=None)
 
     worker.stop(timeout=0.1)
 
     lines = _stage_a_lines(caplog)
     assert len(lines) == 2, lines
-    assert lines[0].startswith('[CAM Class ] Stage A: worker queue full -- dropping a failed grab;')
+    assert lines[0].startswith('[CAM Class ] Stage A: worker queue full -- dropping a failed grab ')
     assert lines[1] == (
-        '[CAM Class ] Stage A: the worker stopped with a burst still open; '
-        'the burst lasted 0.0 s and dropped 0 frame(s) and 1 failed grab(s) '
-        '(error codes: unknown x1)'
+        '[CAM Class ] Stage A: worker queue full: still going at the end; '
+        '2 in 0.0 s (failed grab unknown x2)'
     ), lines[1]
 
 
