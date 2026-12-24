@@ -9,20 +9,17 @@
 # exist on `main` yet, so a `main` job today would fail for the wrong reason
 # and teach everyone to ignore it. Add `main` when 4.0.0 promotes.
 #
-# Two depths, the same on every branch. A push gets the FAST check: one
-# Python, 3.13, every test not marked slow -- a clean Linux checkout that
-# installs, imports and passes, in minutes. The local push suite already ran
-# every test on the other interpreter (its summary names which). The FULL
-# suite, every test on each Python from 3.12 to 3.14, runs on a pull request,
-# on a run started by hand (Actions, Run workflow: before a build is cut from
-# a release branch), and nightly on each live line: `nightly.yml` on main
-# calls this file once per line with its ref, because GitHub schedules only
-# from the default branch. A slow, shared runner
-# is where timing races show (a z-stack's autofocus centred on the floor,
-# 2026-11-02, was found only here), so the full depth still runs every day; on
-# every push it cost 45-50 minutes a run, and the next push cancelled most of
-# them. A failed run emails the pusher. Only the newest push's run is wanted,
-# so a newer push on the same branch cancels the run in progress.
+# Every run runs every test. A push runs them on one Python, 3.13: the session
+# that pushed ran only the quick tests and its change's own
+# (tests/push_set.py), so this is where the slow ones and the window tests
+# run. Each push has a run of its own that a later push does not cancel, so a
+# red names the push that brought it. A pull request, a run started by hand
+# (Actions, Run workflow: before a build is cut from a release branch) and the
+# nightly run them on each Python from 3.12 to 3.14: `nightly.yml` on main
+# calls this file once per live line with its ref, because GitHub schedules
+# only from the default branch. A slow, shared runner is where timing races
+# show (a z-stack's autofocus centred on the floor, 2026-11-02, was found only
+# here). A failed run emails the pusher.
 #
 # FIRST-RUN RISK, named in advance so a red first run is diagnosed rather than
 # guessed at. It cannot be settled without executing this on a real runner,
@@ -35,18 +32,18 @@
 #
 # The nightly's call also judges every `slow` mark (`tools/slow_marks.py`):
 # one more job on 3.13, the whole suite with each file whole on one worker,
-# each file holding a test at or over the line run again alone. This runner
-# is the judge because its fast check is what the marks select for. A mark
+# each file holding a test its mark disagrees with run again alone. A mark
 # that disagrees is a warning and a list in the run's summary, never a red
 # run; the report is kept as the artifact `slow-marks-report`, and
 # `tools/slow_marks.py apply` writes it into the tests.
 #
 # The audit job checks every pinned package against the published security
-# advisories (pip-audit, PyPI's advisory database): the app lock,
-# requirements.txt, which is what ships, on every run; the dev lock, the
-# test, lint and profiling tools that never reach a user, only in the
-# nightly's call, so an advisory against pytest does not turn every track's
-# push red. Red names the package, the advisory and the fixed version; the
+# advisories (pip-audit, PyPI's advisory database), on every run but a push's:
+# an advisory is published on its own day, and at a push it turned every
+# track's run red for a package none of them had touched. The app lock,
+# requirements.txt, is what ships; the dev lock, the test, lint and profiling
+# tools that never reach a user, is audited only in the nightly's call. Red
+# names the package, the advisory and the fixed version; the
 # fix is `python tools/lock_requirements.py --upgrade` and its commit.
 #
 # NOT a risk, though it looks like one: pyenchant needs the system libenchant
@@ -76,12 +73,16 @@ on:
 concurrency:
   # The nightly calls this once per line from one run on main, so the group
   # is the line tested, never the caller's ref, or one line's run cancels
-  # the other's.
-  group: tests-${{ inputs.ref || github.ref }}
+  # the other's. A push's group is its branch and its commit, so no push
+  # cancels another's run; the commit alone would let two branches pushed at
+  # one commit cancel each other. A pull request's new commit still cancels
+  # the run of the one it replaces.
+  group: tests-${{ inputs.ref || github.event_name == 'push' && format('{0}@{1}', github.ref, github.sha) || github.ref }}
   cancel-in-progress: true
 
 jobs:
   audit:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -145,8 +146,7 @@ jobs:
     # answers. A push runs 3.13 alone (the header). Every run splits
     # its test files across four jobs per interpreter, shard 0 to 3, so the
     # answer comes in minutes: the full suite as one job per interpreter
-    # took about an hour (2026-11-28 to 12-06), a push's fast check in four
-    # about 15 minutes.
+    # took about an hour (2026-11-28 to 12-06), in four about 17 minutes.
     strategy:
       fail-fast: false
       matrix:
@@ -154,8 +154,6 @@ jobs:
         shard: ["0", "1", "2", "3"]
         include: ${{ fromJSON(inputs.ref && '[{"python-version":"3.13","shard":"marks"}]' || '[]') }}
     env:
-      # The fast check's selection; empty selects every test.
-      MARKS: ${{ github.event_name == 'push' && 'not slow' || '' }}
       SHARDS: 4
     steps:
       - uses: actions/checkout@v4
@@ -207,7 +205,8 @@ jobs:
       # A shard takes every fourth test file in git's order, so the four
       # together run each file exactly once: the files pytest collects from
       # testpaths, `tests` and `qt/tests` (its default test_*.py and
-      # *_test.py), listed here by name since a shard names its files.
+      # *_test.py), listed here by name since a shard names its files. A run
+      # that names its files leaves none of their tests out.
       - name: Tests
         if: matrix.shard != 'marks'
         run: |
@@ -215,7 +214,7 @@ jobs:
             | awk -v n="$SHARDS" -v i="${{ matrix.shard }}" 'NR % n == i' > "$RUNNER_TEMP/shard_files.txt"
           echo "shard ${{ matrix.shard }} of $SHARDS: $(wc -l < "$RUNNER_TEMP/shard_files.txt") test files"
           xvfb-run -a -s '-screen 0 1920x1080x24' \
-            python -m pytest -n logical -rfE -m "$MARKS" $(cat "$RUNNER_TEMP/shard_files.txt")
+            python -m pytest -n logical -rfE $(cat "$RUNNER_TEMP/shard_files.txt")
 
       - name: Slow marks
         if: matrix.shard == 'marks'
