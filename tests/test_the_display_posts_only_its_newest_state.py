@@ -218,14 +218,14 @@ def _render_held(gui_ctx, display, monkeypatch):
 
 def test_the_run_thread_only_hands_its_saved_frame_over(gui_ctx, display, held):
     """The hold starts on the run's thread; nothing is rendered or posted there."""
-    display.hold_protocol_saved_image(_frame(5), 1, 8, held=_HELD)
+    display.hold_protocol_saved_image(_frame(5), 1, 8, 8, held=_HELD)
     assert ui_backlog() == 0, 'the saved frame was rendered on the run thread'
     assert gui_ctx.scope_display_thread.protocol_hold_in_force
 
 
 def test_a_sum_is_shown_against_one_frames_white(gui_ctx, display, held, monkeypatch):
     summed = np.full((4, 4), 255, dtype=np.uint16)
-    display.hold_protocol_saved_image(summed, 3, 8, held=_HELD)
+    display.hold_protocol_saved_image(summed, 3, 8, 8, held=_HELD)
     _render_held(gui_ctx, display, monkeypatch)
     held.run()
     assert _drawn(display) == np.full((4, 4), 255, dtype=np.uint8).tobytes()
@@ -235,7 +235,7 @@ def test_a_saved_frame_is_not_drawn_over_by_a_live_one_during_its_hold(
     gui_ctx, display, held, monkeypatch
 ):
     for value in range(50):
-        display.hold_protocol_saved_image(_frame(value), 1, 8, held=_HELD)
+        display.hold_protocol_saved_image(_frame(value), 1, 8, 8, held=_HELD)
     _render_held(gui_ctx, display, monkeypatch)
     assert ui_backlog() == 1, f'{ui_backlog()} saved frames pending'
 
@@ -269,7 +269,7 @@ def test_a_saved_frame_and_derived_images_wait_as_one_held_frame(
     shown = []
     # a stand-in by design: the draw is Kivy's texture upload; the subject is the post.
     display.hold_derived_image = lambda image, bits, held_s, label: shown.append(int(image[0, 0]))
-    display.hold_protocol_saved_image(_frame(1), 1, 8, held=_HELD)
+    display.hold_protocol_saved_image(_frame(1), 1, 8, 8, held=_HELD)
     _render_held(gui_ctx, display, monkeypatch)
     for value in range(50):
         post_processing.QuickEnhanceControls._queue_derived_image(None, _frame(value), 8)
@@ -282,7 +282,7 @@ def test_a_saved_frame_is_held_its_whole_time_from_its_draw(gui_ctx, display, he
     # The hold began on the run's thread when the frame was handed over, so
     # the time the post waited for a slow UI thread came out of it: here all
     # of it. Counted from the draw, the frame is held its whole time.
-    display.hold_protocol_saved_image(_frame(7), 1, 8, held=_HELD)
+    display.hold_protocol_saved_image(_frame(7), 1, 8, 8, held=_HELD)
     _render_held(gui_ctx, display, monkeypatch)
     gui_ctx.scope_display_thread.bump_protocol_hold(0, label=None)  # the wait used it all
     held.run()
@@ -325,7 +325,7 @@ def test_a_runs_saved_frame_is_held_a_second_from_its_draw(gui_ctx, display, hel
     from ui.ui_helpers import show_captured_frame
 
     gui_ctx.scope_display = display
-    show_captured_frame(FrameCaptured(_frame(9), 1, 8, 'BF'))
+    show_captured_frame(FrameCaptured(_frame(9), 1, 8, 8, 'BF'))
     _render_held(gui_ctx, display, monkeypatch)
     clock = _hold_clock(monkeypatch)
     held.run()
@@ -340,7 +340,7 @@ def test_a_still_is_held_the_users_time_from_its_draw(gui_ctx, display, held, mo
 
     gui_ctx.scope_display = display
     gui_ctx.session.set_setting('capture_shown_s', 5)
-    show_captured_still(FrameCaptured(_frame(11), 1, 8, 'BF'))
+    show_captured_still(FrameCaptured(_frame(11), 1, 8, 8, 'BF'))
     _render_held(gui_ctx, display, monkeypatch)
     clock = _hold_clock(monkeypatch)
     held.run()

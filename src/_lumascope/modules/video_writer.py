@@ -323,8 +323,7 @@ class VideoWriter:
             # of scaling. So depth is REQUIRED with non-uint8 pixels;
             # guessing either way produces a silently wrong video. Every
             # producer has the true depth (load_pixels returns it with
-            # the pixels; the recording legs read it from their capture
-            # config), so this raise is unreachable except through a new
+            # the pixels; the recording legs carry each frame's own), so this raise is unreachable except through a new
             # caller that dropped the depth on the floor.
             if image.dtype != np.uint8:
                 if significant_bits is None:

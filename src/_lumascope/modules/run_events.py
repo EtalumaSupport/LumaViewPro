@@ -110,7 +110,7 @@ class StepStarted:
     step_index: int
 
 
-@api_fields('image', 'frames_summed', 'frame_significant_bits', 'channel')
+@api_fields('image', 'frames_summed', 'frame_significant_bits', 'frame_white_bits', 'channel')
 @dataclasses.dataclass(frozen=True)
 class FrameCaptured:
     """A ``frame_captured`` event, sent for each frame whose write the run's writer has taken.
@@ -121,6 +121,8 @@ class FrameCaptured:
             single frame.
         frame_significant_bits: The depth each summed frame was delivered
             at; with ``frames_summed`` it gives the sum's depth and full scale.
+        frame_white_bits: The depth whose full scale the image is shown
+            white at, a sum's included.
         channel: The key name of the channel the frame was taken for, the
             step's.
     """
@@ -128,6 +130,7 @@ class FrameCaptured:
     image: np.ndarray
     frames_summed: int
     frame_significant_bits: int
+    frame_white_bits: int
     channel: str
 
 

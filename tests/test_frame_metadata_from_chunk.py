@@ -72,7 +72,7 @@ def _imaging(chunk_reads=None):
     imaging._camera = camera
     # The reducer's account of the frame just made: one frame, 12 bits.
     imaging._state_lock = threading.Lock()
-    imaging._last_frame_summing = (1, 12)
+    imaging._last_frame_summing = (1, 12, 12)
     return imaging
 
 

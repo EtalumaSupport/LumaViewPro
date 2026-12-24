@@ -2117,8 +2117,10 @@ class TestPipelineLifecycle:
         h = _ids_handler(ds)
         stored = []
         h._unpack = lambda buf: (buf.tag, 12)
-        h._store_frame = lambda img, *, chunks, handed_over, significant_bits, wire_bytes: (
-            stored.append((img, significant_bits, wire_bytes))
+        h._store_frame = (
+            lambda img, *, chunks, handed_over, significant_bits, white_bits, wire_bytes: (
+                stored.append((img, significant_bits, wire_bytes))
+            )
         )
         h.start()
         self._wait_until(lambda: stored)
@@ -2233,8 +2235,10 @@ class TestPipelineLifecycle:
             return buf.tag, 12
 
         h._unpack = slow_unpack
-        h._store_frame = lambda img, *, chunks, handed_over, significant_bits, wire_bytes: (
-            stored.append(img)
+        h._store_frame = (
+            lambda img, *, chunks, handed_over, significant_bits, white_bits, wire_bytes: (
+                stored.append(img)
+            )
         )
         h.start()
         time.sleep(0.3)  # all three drain while the worker is held on b0
@@ -2304,8 +2308,10 @@ class TestPipelineLifecycle:
             return buf.tag, 12
 
         h._unpack = flaky_unpack
-        h._store_frame = lambda img, *, chunks, handed_over, significant_bits, wire_bytes: (
-            stored.append(img)
+        h._store_frame = (
+            lambda img, *, chunks, handed_over, significant_bits, white_bits, wire_bytes: (
+                stored.append(img)
+            )
         )
         h.start()
         self._wait_until(lambda: 'good' in stored)

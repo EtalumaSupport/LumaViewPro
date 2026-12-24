@@ -347,6 +347,7 @@ def show_captured_frame(captured: FrameCaptured) -> None:
         captured.image,
         captured.frames_summed,
         captured.frame_significant_bits,
+        captured.frame_white_bits,
         held=HeldFrame(BRIEF_HOLD_S, captured.channel, label=None),
     )
 
@@ -366,6 +367,7 @@ def show_captured_still(captured: FrameCaptured) -> None:
         captured.image,
         captured.frames_summed,
         captured.frame_significant_bits,
+        captured.frame_white_bits,
         held=HeldFrame(
             ctx.session.setting('capture_shown_s'), captured.channel, label='the captured still'
         ),

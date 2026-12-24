@@ -3002,6 +3002,7 @@ class FX2Camera(Camera):
                         image,
                         handed_over=handed_over,
                         significant_bits=image.dtype.itemsize * 8,
+                        white_bits=image.dtype.itemsize * 8,
                         wire_bytes=len(FRAME_DELIM) + len(frame_data),
                     )
                     stats.record_good_frame()

@@ -1751,6 +1751,7 @@ def test_a_derived_file_and_a_hyperstack_state_their_time_in_the_tiff_form(sim_s
             pixel_size_um=None,
         ),
         hyperstack_options={'photometric': 'minisblack'},
+        white_bits=None,
     )
 
     stated = {}
@@ -1929,6 +1930,7 @@ def test_a_hyperstack_shows_its_record_and_its_build_time(sim_scope, tmp_path):
         np.uint16,
         metadata,
         {'photometric': 'minisblack'},
+        white_bits=None,
     )
     valid_description(hyperstack)
     with tf.TiffFile(str(hyperstack)) as tif:

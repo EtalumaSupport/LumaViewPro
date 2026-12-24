@@ -29,6 +29,7 @@ def _delivered(image: np.ndarray, significant_bits: int) -> Frame:
         arrived_ns=0,
         wall_ns=0,
         significant_bits=significant_bits,
+        white_bits=significant_bits,
         chunks=None,
     )
 

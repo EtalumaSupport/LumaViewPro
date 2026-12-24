@@ -137,6 +137,9 @@ class Frame:
             backwards; order by ``seq``.
         significant_bits: Payload depth of these pixels (12 for Mono12 in a
             uint16 container), from the frame's own format.
+        white_bits: The depth whose full scale is white when the frame is
+            shown: ``significant_bits``, or below it for a frame whose values
+            pass one pixel's full scale.
         chunks: The camera's per-frame metadata (``ExposureTime``, ``Gain``,
             ``FrameID``, ``Timestamp`` on a Basler; ``FrameID`` alone on an
             IDS), or None for a camera that stamps none (FX2).
@@ -148,6 +151,7 @@ class Frame:
     arrived_ns: int
     wall_ns: int
     significant_bits: int
+    white_bits: int
     chunks: Mapping[str, int | float] | None
 
 
@@ -529,6 +533,7 @@ class ImageHandlerBase:
         *,
         handed_over: HandOver,
         significant_bits: int,
+        white_bits: int,
         wire_bytes: int,
     ) -> Frame | None:
         """Called by subclass when a new frame is successfully grabbed.
@@ -549,6 +554,10 @@ class ImageHandlerBase:
                 that deliver true container-depth frames), so the depth and the
                 pixels stay together and a later format switch cannot make the
                 buffered frame's depth read wrong.
+            white_bits: the depth whose full scale THIS frame is shown white
+                at (``Frame.white_bits``) -- REQUIRED, so a driver whose
+                values pass one pixel's full scale cannot leave them shown
+                against the wider range, dark.
             wire_bytes: the bytes THIS frame took on the link -- REQUIRED, so
                 the wire rate cannot be left uncounted for a driver. The
                 transport's own figure for the frame (the grab result's
@@ -602,6 +611,7 @@ class ImageHandlerBase:
                 arrived_ns=handed_over.arrived_ns,
                 wall_ns=handed_over.wall_ns,
                 significant_bits=significant_bits,
+                white_bits=white_bits,
                 chunks=chunks,
             )
             self._last_frame = frame

@@ -30,7 +30,7 @@ BRIEF_HOLD_S = 1.0
 def hold(
     live_view: LiveView,
     image: np.ndarray,
-    significant_bits: int,
+    white_bits: int,
     seconds: float,
     channel: str | None,
     *,
@@ -39,6 +39,7 @@ def hold(
 ) -> None:
     """Show ``image`` on the live view for ``seconds``; from any thread, drawn on the UI thread, newest only.
 
+    ``white_bits`` is the depth whose full scale is drawn white.
     ``label`` names what is held on the status line while it is shown (Kivy's
     named hold), None for a frame shown unnamed. ``reported_as`` is the
     ``UI:`` label a raise in the draw is reported under, as Kivy reports the
@@ -46,7 +47,7 @@ def hold(
     """
 
     def draw() -> None:
-        live_view.show_held(image, significant_bits, seconds=seconds, channel=channel, label=label)
+        live_view.show_held(image, white_bits, seconds=seconds, channel=channel, label=label)
 
     ScopeSession.post_state_to_ui(
         (live_view, 'held'),
@@ -58,14 +59,14 @@ def hold_brief(live_view: LiveView):
     """A run's ``frame_captured`` handler: each frame held ``BRIEF_HOLD_S`` in its channel's color.
 
     A sum is shown against one frame's white, as its file renders it, so the
-    depth handed on is the frame's, not the sum's.
+    white handed on is the frame's, not the sum's depth.
     """
 
     def held(frame: FrameCaptured) -> None:
         hold(
             live_view,
             frame.image,
-            frame.frame_significant_bits,
+            frame.frame_white_bits,
             BRIEF_HOLD_S,
             frame.channel,
             label=None,

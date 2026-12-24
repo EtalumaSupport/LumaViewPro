@@ -34,6 +34,7 @@ def detached_camera():
         chunks=None,
         handed_over=handler.hand_over(),
         significant_bits=12,
+        white_bits=12,
         wire_bytes=0,
     )
     parent.cam_image_handler = handler
@@ -54,6 +55,7 @@ class TestDetachedDeviceReportsNoFrame:
             chunks=None,
             handed_over=handler.hand_over(),
             significant_bits=12,
+            white_bits=12,
             wire_bytes=0,
         )
         parent.cam_image_handler = handler

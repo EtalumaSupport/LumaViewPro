@@ -1824,17 +1824,19 @@ def _parsed_tiff_datetime(stated: str) -> datetime.datetime | None:
         return None
 
 
-def read_tiff_depth_and_record(path: pathlib.Path) -> tuple[int, dict | None]:
-    """Header-only read of a TIFF's payload depth and its record.
+def read_tiff_depth_and_record(path: pathlib.Path) -> tuple[int, int | None, dict | None]:
+    """Header-only read of a TIFF's payload depth, its white and its record.
 
-    One open serves both; the pixel data is never decoded, so a pre-scan over
+    One open serves all three; the pixel data is never decoded, so a pre-scan over
     hundreds of recorded frames costs one IFD parse each. See
-    read_tiff_significant_bits for the depth resolution order and
+    read_tiff_significant_bits for the depth resolution order, load_pixels
+    for the white, None when the file states none, and
     read_file_record for the record, None when the file states none;
     stated_frame_time gives the record's capture time.
     """
     with _open_saved_tiff(path) as tif:
-        return _significant_bits_from_open(tif, path), _record_from_open(tif, path)
+        depth = _significant_bits_from_open(tif, path)
+        return depth, _white_bits_from_open(tif, path, depth), _record_from_open(tif, path)
 
 
 def agreed_facts(records: Iterable[dict | None]) -> dict:
@@ -2709,7 +2711,12 @@ def convert_to_8bit(
 
 
 def convert_sum_to_8bit(
-    image: np.ndarray, frames_summed: int, frame_bits: int, out: np.ndarray | None = None
+    image: np.ndarray,
+    frames_summed: int,
+    frame_bits: int,
+    out: np.ndarray | None = None,
+    *,
+    white_bits: int,
 ) -> np.ndarray:
     """Render a captured frame to 8 bits the way it is shown: a sum brighter.
 
@@ -2717,19 +2724,20 @@ def convert_sum_to_8bit(
     one frame's white: N times brighter than one frame, and white wherever it
     passes one frame's white. Its full range stays in the frame (and in a
     full-depth file); only the rendering saturates. A single frame renders
-    against its own depth, as ``convert_to_8bit`` does.
+    against its own white, as ``convert_to_8bit`` does.
 
     Args:
         image: The captured frame, a sum or a single frame.
         frames_summed: How many frames it holds.
         frame_bits: The depth of each frame, as delivered.
         out: Optional caller buffer, as for ``convert_to_8bit``.
+        white_bits: The depth whose full scale one frame is white at.
     """
     return convert_to_8bit(
         image,
         summed_significant_bits(frames_summed, frame_bits),
         out=out,
-        white_bits=frame_bits,
+        white_bits=white_bits,
     )
 
 
@@ -2847,6 +2855,8 @@ def write_hyperstack_tiff(
     hyperstack_metadata: dict,
     hyperstack_options: dict,
     hyperstack_resolution: tuple | None = None,
+    *,
+    white_bits: int | None,
 ) -> None:
     """Stream a 5D TZCYX hyperstack to disk with caller-prepared OME metadata.
 
@@ -2874,6 +2884,9 @@ def write_hyperstack_tiff(
     duplicate keyword (``TypeError``). Keeping these
     apart lets write_tiff demand significant_bits as a required argument,
     which this path carries inside its OME dict rather than as a scalar.
+    ``white_bits`` is the depth whose full scale the planes are white at, as
+    ``write_tiff`` takes it: no schema attribute holds it, so it rides in the
+    private tag, beside the depth's.
 
     tifffile's OME serializer drops the dict's ``Instrument``, so it is
     spliced into the description once the file is written and before it
@@ -2904,6 +2917,7 @@ def write_hyperstack_tiff(
                 metadata=tiff_metadata,
                 software=f'LumaViewPro {version}',
                 datetime=record['datetime'].strftime(_TIFF_DATETIME),
+                extratags=_depth_extratags(record['significant_bits'], white_bits),
                 **_tiff_codec(shape, dtype),
                 **hyperstack_options,
             )
@@ -3708,6 +3722,7 @@ def add_scale_bar(
     *,
     frames_summed: int,
     frame_bits: int,
+    white_bits: int,
     capabilities: 'ScopeCapabilities',
 ) -> np.ndarray:
     """``image`` with the scale bar drawn, on a read-only copy; ``image`` is never written.
@@ -3729,6 +3744,7 @@ def add_scale_bar(
         binning_size: The camera's binning, for the pixel size.
         frames_summed: How many frames ``image`` holds; 1 for a single frame.
         frame_bits: The depth of each frame, as delivered.
+        white_bits: The depth whose full scale one frame is white at.
         capabilities: The scope's, for the pixel size.
     """
     global _scale_bar_cache
@@ -3768,7 +3784,7 @@ def add_scale_bar(
     box = cached['box']
     mask = cached['mask']
 
-    if float(image[box].mean()) >= ((1 << frame_bits) - 1) / 2:
+    if float(image[box].mean()) >= ((1 << white_bits) - 1) / 2:
         value = 0
     elif dtype == np.uint8:
         value = 255

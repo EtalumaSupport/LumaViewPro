@@ -43,6 +43,7 @@ class TestABufferedFrameKeepsItsDepth:
             np.zeros((4, 4), dtype=np.uint16),
             handed_over=h.hand_over(),
             significant_bits=12,
+            white_bits=12,
             wire_bytes=0,
         )
         # (no new frame stored under the new format)

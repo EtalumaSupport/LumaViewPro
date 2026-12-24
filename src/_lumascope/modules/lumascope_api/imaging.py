@@ -520,7 +520,7 @@ class ImagingAPI:
         # capture produced, set by the reducer that summed it, or None before
         # the first. The one account of a capture's sum, read only by the
         # record the capture builds, so no caller restates the count.
-        self._last_frame_summing: tuple[int, int] | None = None
+        self._last_frame_summing: tuple[int, int, int] | None = None
 
         # Frame validity -- ground-truth for "is this frame ready to score /
         # save?" The scope builds the one instance and hands it to the camera,
@@ -1310,7 +1310,7 @@ class ImagingAPI:
         """
         camera = self._scope.capabilities
         with self._state_lock:
-            frames_summed, frame_significant_bits = self._last_frame_summing
+            frames_summed, frame_significant_bits, frame_white_bits = self._last_frame_summing
         return grab_record(
             captured_at=captured_at,
             chunks=chunks,
@@ -1321,6 +1321,7 @@ class ImagingAPI:
             lit=dict(lit),
             frames_summed=frames_summed,
             frame_significant_bits=frame_significant_bits,
+            frame_white_bits=frame_white_bits,
             binning=self._camera._held_or_read('binning'),
             camera_model=camera.camera_model,
             camera_timestamp_tick_hz=camera.camera_timestamp_tick_hz,
@@ -2021,8 +2022,9 @@ class ImagingAPI:
         # The depth the frames were delivered at, carried by the frames
         # themselves: with the count, it is the sum's whole account.
         frame_bits = first.significant_bits
+        white_bits = first.white_bits
         with self._state_lock:
-            self._last_frame_summing = (sum_count, frame_bits)
+            self._last_frame_summing = (sum_count, frame_bits, white_bits)
 
         if sum_count == 1:
             image = first.image
@@ -2036,19 +2038,19 @@ class ImagingAPI:
         # The caller declared illumination ON: whether the image kept carries
         # any signal is a fact for its record, judged before the scale bar's
         # white is drawn on it. A sum is judged as summed, against one
-        # frame's full scale, so a dim sample summed for its signal is lit
+        # frame's white, so a dim sample summed for its signal is lit
         # once its total clears the floor. Darkness says nothing about the
         # LED -- only tracked illumination state does -- so it chooses no
         # frame; whoever took the capture tells it, as a blown frame.
         kept_dark = None
         if dark_floor_check:
-            lit = self._lit_fraction(first.image if sum_count == 1 else combined, frame_bits)
+            lit = self._lit_fraction(first.image if sum_count == 1 else combined, white_bits)
             kept_dark = lit < self._DARK_MIN_LIT_FRACTION
             if kept_dark:
                 logger.debug(
                     f'[SCOPE API ] capture_image: kept a dark image -- {lit:.6f} of '
-                    f"pixels above {self._DARK_FLOOR_FRACTION:.0%} of one frame's full "
-                    f'scale (minimum {self._DARK_MIN_LIT_FRACTION}) with illumination '
+                    f"pixels above {self._DARK_FLOOR_FRACTION:.0%} of one frame's "
+                    f'white (minimum {self._DARK_MIN_LIT_FRACTION}) with illumination '
                     f'expected ON'
                 )
 
@@ -2057,13 +2059,17 @@ class ImagingAPI:
         # A sum carries the bits it can reach; a single frame carries the
         # camera's native payload depth. The scale bar's white value follows
         # that depth so the bar is full white in the file, and the 8-bit
-        # rendering scales a single frame against it and a sum against one
+        # rendering scales a frame and a sum alike against one
         # frame's white -- a sum is rendered brighter, which is what summing
         # is for.
-        image = self._draw_scale_bar(image, frames_summed=sum_count, frame_bits=frame_bits)
+        image = self._draw_scale_bar(
+            image, frames_summed=sum_count, frame_bits=frame_bits, white_bits=white_bits
+        )
 
         if need_8bit:
-            image = image_utils.convert_sum_to_8bit(image, sum_count, frame_bits)
+            image = image_utils.convert_sum_to_8bit(
+                image, sum_count, frame_bits, white_bits=white_bits
+            )
 
         # Read-only whichever path made it, as the camera's own frame is: the
         # capture's image is the instrument's account, not a scratch buffer.
@@ -2331,10 +2337,17 @@ class ImagingAPI:
         if stride > 1:
             tmp = tmp[::stride, ::stride]
         else:
-            tmp = self._draw_scale_bar(tmp, frames_summed=1, frame_bits=frame.significant_bits)
+            tmp = self._draw_scale_bar(
+                tmp,
+                frames_summed=1,
+                frame_bits=frame.significant_bits,
+                white_bits=frame.white_bits,
+            )
 
         if force_to_8bit and tmp.dtype != np.uint8:
-            tmp = image_utils.convert_to_8bit(tmp, frame.significant_bits, out=out_8bit)
+            tmp = image_utils.convert_to_8bit(
+                tmp, frame.significant_bits, out=out_8bit, white_bits=frame.white_bits
+            )
 
         return tmp, frame
 
@@ -2581,10 +2594,15 @@ class ImagingAPI:
             ConfigurationDefectError: ``'scope_not_composed'``, no session
                 has bound this scope, so it has no scale-bar setting to read.
         """
-        return self._draw_scale_bar(frame.image, frames_summed=1, frame_bits=frame.significant_bits)
+        return self._draw_scale_bar(
+            frame.image,
+            frames_summed=1,
+            frame_bits=frame.significant_bits,
+            white_bits=frame.white_bits,
+        )
 
     def _draw_scale_bar(
-        self, image: np.ndarray, *, frames_summed: int, frame_bits: int
+        self, image: np.ndarray, *, frames_summed: int, frame_bits: int, white_bits: int
     ) -> np.ndarray:
         """``image`` with the scale bar drawn when the setting asks and the objective is known.
 
@@ -2606,6 +2624,7 @@ class ImagingAPI:
             binning_size=self._camera.binning,
             frames_summed=frames_summed,
             frame_bits=frame_bits,
+            white_bits=white_bits,
             capabilities=self._scope.capabilities,
         )
 
@@ -3071,8 +3090,8 @@ class ImagingAPI:
         """``frame`` as the live view shows it: 2-D 8-bit gray, for a window to draw.
 
         The same pixels the REST live view encodes: the frame shrunk to
-        ``max_width`` first, then scaled from its own depth
-        (``frame.significant_bits``) to 0-255. A color frame is shown as
+        ``max_width`` first, then scaled from its own white
+        (``frame.white_bits``) to 0-255. A color frame is shown as
         the mean of its channels, so the result is always 2-D (height,
         width), ``uint8``. An 8-bit frame already no wider than
         ``max_width`` comes back as the frame's own read-only pixels: a
@@ -3104,7 +3123,9 @@ class ImagingAPI:
         """
         if max_width is not None:
             refuse_unless_count(max_width, 'max_width')
-        return image_utils.preview_pixels(frame.image, frame.significant_bits, max_width)
+        return image_utils.preview_pixels(
+            frame.image, frame.significant_bits, max_width, white_bits=frame.white_bits
+        )
 
     def _remove_wrapper(self, wrapper: _BudgetedHandler) -> None:
         """Internal: auto-removal path. Called by _BudgetedHandler when

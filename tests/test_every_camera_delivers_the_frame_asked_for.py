@@ -27,6 +27,7 @@ def _store(handler, w, h):
         np.zeros((h, w), dtype=np.uint8),
         handed_over=handler.hand_over(),
         significant_bits=8,
+        white_bits=8,
         wire_bytes=0,
     )
 

@@ -245,7 +245,7 @@ class _Held:
     """A frame shown in place of the live view until ``until`` (monotonic s)."""
 
     image: np.ndarray
-    significant_bits: int
+    white_bits: int
     channel: str | None
     until: float
     label: str | None
@@ -425,7 +425,7 @@ class LiveView(QOpenGLWidget):
     def show_held(
         self,
         image: np.ndarray,
-        significant_bits: int,
+        white_bits: int,
         *,
         seconds: float,
         channel: str | None,
@@ -436,7 +436,7 @@ class LiveView(QOpenGLWidget):
         Args:
             image: Mono (H, W) uint8 or uint16, or (H, W, 3) uint8 in RGB order, as LVP
                 holds every color image in memory.
-            significant_bits: The depth of each pixel's value.
+            white_bits: The depth whose full scale is drawn white; a value past it is white.
             seconds: How long it stays before live frames are drawn again.
             channel: The channel a mono frame was taken for, drawn in that
                 channel's color; None for a live-colored or a color image.
@@ -447,7 +447,7 @@ class LiveView(QOpenGLWidget):
         self._holds_shown += 1
         self._held = _Held(
             np.ascontiguousarray(image),
-            significant_bits,
+            white_bits,
             channel,
             time.monotonic() + seconds,
             label,
@@ -513,9 +513,9 @@ class LiveView(QOpenGLWidget):
         return self._bullseye
 
     def _drawn(
-        self, image: np.ndarray, significant_bits: int
+        self, image: np.ndarray, significant_bits: int, white_bits: int
     ) -> tuple[np.ndarray, int, tuple[float, float]]:
-        """A live frame as it is drawn, with its black and white points: the bullseye map while on, else stretched while the setting is on and no run holds the scope.
+        """A live frame as it is drawn, with the depth it is white at and its black and white points: the bullseye map while on, else stretched while the setting is on and no run holds the scope.
 
         The bullseye map is the API's (``capture_overlays.transform_to_bullseye``)
         of the frame at 8 bits, RGB, so it is drawn untinted; Kivy draws no
@@ -526,7 +526,8 @@ class LiveView(QOpenGLWidget):
         """
         if self._bullseye:
             self._bullseye_buf = capture_overlays.transform_to_bullseye(
-                image_utils.convert_to_8bit(image, significant_bits), out=self._bullseye_buf
+                image_utils.convert_to_8bit(image, significant_bits, white_bits=white_bits),
+                out=self._bullseye_buf,
             )
             return self._bullseye_buf, 8, _FULL_RANGE
         stretcher = self._stretcher
@@ -534,9 +535,9 @@ class LiveView(QOpenGLWidget):
         if stretcher is not None:
             gui_logger.display('LIVE_EQUALIZATION', 'off while the scope is held' if held else 'on')
         if stretcher is None or held:
-            return image, significant_bits, _FULL_RANGE
-        full_scale = float((1 << significant_bits) - 1)
-        return image, significant_bits, stretcher.window(image, full_scale)
+            return image, white_bits, _FULL_RANGE
+        full_scale = float((1 << white_bits) - 1)
+        return image, white_bits, stretcher.window(image, full_scale)
 
     @property
     def crosshairs_shown(self) -> bool:
@@ -761,7 +762,7 @@ class LiveView(QOpenGLWidget):
         self._texture_shape = shape
         return texture
 
-    def _upload(self, image: np.ndarray, significant_bits: int) -> None:
+    def _upload(self, image: np.ndarray, white_bits: int) -> None:
         """Copy ``image`` into the texture and rebuild its mipmaps, with the interpreter free for both calls.
 
         The two GL calls go through ctypes, not ``QOpenGLTexture.setData``:
@@ -780,10 +781,10 @@ class LiveView(QOpenGLWidget):
             self._to_full_scale = 1.0
         elif image.dtype == np.uint16:
             pixel_format, pixel_type = _GL_RED, _GL_UNSIGNED_SHORT
-            self._to_full_scale = 65535.0 / float((1 << significant_bits) - 1)
+            self._to_full_scale = 65535.0 / float((1 << white_bits) - 1)
         else:
             pixel_format, pixel_type = _GL_RED, _GL_UNSIGNED_BYTE
-            self._to_full_scale = 255.0 / float((1 << significant_bits) - 1)
+            self._to_full_scale = 255.0 / float((1 << white_bits) - 1)
         gl = QOpenGLContext.currentContext().functions()
         texture.bind()
         gl.glPixelStorei(_GL_UNPACK_ALIGNMENT, 1)
@@ -822,7 +823,7 @@ class LiveView(QOpenGLWidget):
         if held is not None:
             key = ('held', held.number)
             if key != self._uploaded_key:
-                self._upload(held.image, held.significant_bits)
+                self._upload(held.image, held.white_bits)
                 self._black, self._white = _FULL_RANGE
                 self._uploaded_key = key
                 self._layout_kind = 1 if held.image.ndim == 3 else 0
@@ -837,10 +838,12 @@ class LiveView(QOpenGLWidget):
                 # asks for it; the frame's own pixels otherwise, which can be
                 # a non-contiguous view.
                 image = self._scope.imaging.pixels_with_scale_bar(frame)
-                image, significant_bits, points = self._drawn(image, frame.significant_bits)
+                image, white_bits, points = self._drawn(
+                    image, frame.significant_bits, frame.white_bits
+                )
                 if not image.flags.c_contiguous:
                     image = np.ascontiguousarray(image)
-                self._upload(image, significant_bits)
+                self._upload(image, white_bits)
                 self._black, self._white = points
                 self._uploaded_key = key
                 self._layout_kind = 1 if image.ndim == 3 else 0

@@ -51,6 +51,8 @@ def frame_record(**overrides) -> FrameRecord:
         'auto_gain_convergence': None,
     }
     fields.update(overrides)
+    # White at its own depth, as every frame but a multiplied one is.
+    fields.setdefault('frame_white_bits', fields['frame_significant_bits'])
     if isinstance(fields['captured_at'], datetime.datetime):
         fields['captured_at'] = FrameTime(
             at=fields['captured_at'], source=TimestampSource.HOST_ARRIVAL

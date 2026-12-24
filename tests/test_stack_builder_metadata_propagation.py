@@ -727,6 +727,7 @@ def test_write_hyperstack_streams_a_plane_iterator(tmp_path):
         # photometric pins the trailing dims as YX; without it tifffile's
         # shape heuristics can read a <=4-wide last dimension as samples.
         hyperstack_options={'photometric': 'minisblack'},
+        white_bits=None,
     )
 
     with tf.TiffFile(str(out)) as tif:

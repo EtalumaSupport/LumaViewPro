@@ -215,5 +215,6 @@ def test_a_caller_cannot_choose_the_hyperstack_codec(tmp_path):
             dtype=np.uint8,
             hyperstack_metadata=metadata,
             hyperstack_options={'photometric': 'minisblack', 'compression': 'lzw'},
+            white_bits=None,
         )
     assert not (tmp_path / 'chosen.ome.tiff').exists()

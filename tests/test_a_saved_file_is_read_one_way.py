@@ -297,6 +297,7 @@ def _hyperstack(path, record, *, channels, z_positions, positions=True):
             pixel_size_um=0.65,
         ),
         {'photometric': 'minisblack'},
+        white_bits=None,
     )
     return path
 

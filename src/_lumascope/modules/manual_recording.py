@@ -77,6 +77,7 @@ from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.operation import Operation
 from _lumascope.modules.recording_frames import (
     MANUAL_HYPERSTACK_FILENAME,
+    FrameDepth,
     RecordingCamera,
     arrival,
     manual_frame_filename_template,
@@ -636,7 +637,6 @@ class ManualRecordingController:
                 false_color_on=claimed['false_color'],
                 channel_colors=self._channel_colors(),
                 save_encoding=capture_config.save_encoding,
-                capture_depth=capture_config.capture_depth,
                 camera=claimed['camera'],
                 objective_id=claimed['objective'],
                 labware=claimed['labware'],
@@ -921,7 +921,7 @@ class ManualRecordingController:
                 camera=plan.camera,
             )
             if plan.recording_format.writes_frames
-            else None
+            else FrameDepth(frame.significant_bits, frame.white_bits)
         )
         engine.ingest_frame(frame.image, timestamp_s, chunks, fact=facts)
 
@@ -939,13 +939,15 @@ class ManualRecordingController:
 
         if recording.plan.recording_format.writes_frames:
             return self._write_tiff_frame(recording, image, frame_number, config, facts)
-        return self._write_mp4_frame(recording, image, timestamp_s)
+        return self._write_mp4_frame(recording, image, timestamp_s, facts)
 
     def _write_tiff_frame(self, recording, image, frame_number, config, facts) -> Path:
         plan = recording.plan
-        _fact, light, _record = facts
+        _fact, light, record = facts
         if config.bit_depth == 8 and image.dtype != np.uint8:
-            image = image_utils.convert_to_8bit(image, config.bit_depth)
+            image = image_utils.convert_to_8bit(
+                image, record.frame_significant_bits, white_bits=record.frame_white_bits
+            )
 
         file_loc = config.output_dir / config.filename_template.format(
             n=frame_number, ts=filename_time(facts)
@@ -987,10 +989,14 @@ class ManualRecordingController:
             )
         return file_loc
 
-    def _write_mp4_frame(self, recording, image, timestamp_s) -> Path:
+    def _write_mp4_frame(self, recording, image, timestamp_s, depth: FrameDepth) -> Path:
         writer = recording.writer
-        significant_bits = recording.plan.capture_depth if image.dtype != np.uint8 else None
-        writer.add_frame(image=image, timestamp=timestamp_s, significant_bits=significant_bits)
+        writer.add_frame(
+            image=image,
+            timestamp=timestamp_s,
+            significant_bits=depth.significant_bits,
+            white_bits=depth.white_bits,
+        )
         return writer.output_path
 
     def _check_room_to_write(self, recording, config) -> None:
@@ -1364,7 +1370,6 @@ class _RecordingPlan:
     # as the channel that lit it, so one colour would not do.
     channel_colors: channel_record.ChannelColors
     save_encoding: str
-    capture_depth: int
     # The camera facts every frame shares, read at start(); None when the
     # recording saves no frame files.
     camera: RecordingCamera | None

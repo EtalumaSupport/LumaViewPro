@@ -3847,6 +3847,7 @@ class ImageHandler(ImageHandlerBase):
                     chunks={'FrameID': buffer.FrameID()},
                     handed_over=handed_over,
                     significant_bits=significant_bits,
+                    white_bits=significant_bits,
                     wire_bytes=buffer.DeliveredDataSize(),
                 )
                 self._not_unpacked.good()

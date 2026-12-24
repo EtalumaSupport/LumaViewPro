@@ -187,6 +187,7 @@ class LightTiming(enum.StrEnum):
     'exposure_source',
     'frame_id',
     'frame_significant_bits',
+    'frame_white_bits',
     'frames_summed',
     'gain_db',
     'gain_source',
@@ -230,8 +231,11 @@ class FrameRecord:
         frames_summed: Number of frames summed into the image.
         frame_significant_bits: The depth each summed frame was delivered at
             (the driver's per-frame stamp). With ``frames_summed`` it is what
-            the sum's tag, its rendering and its saturation are worked out
-            from.
+            the sum's tag and its saturation are worked out from.
+        frame_white_bits: The depth whose full scale the image is shown
+            white at, a sum's included: ``frame_significant_bits``, or below
+            it for a frame whose values pass one pixel's full scale
+            (``Frame.white_bits``).
         camera_timestamp_ticks: The camera's own clock for the frame
             (for a summed capture, the first frame's).
         camera_timestamp_tick_hz: Ticks per second of ``camera_timestamp_ticks``' clock
@@ -254,7 +258,7 @@ class FrameRecord:
             capture, its most saturated frame. None when it did not ask.
         dark: True when the image kept has essentially no pixel above the
             dark floor while illumination was commanded on; a summed
-            capture is judged as summed, against one frame's full scale.
+            capture is judged as summed, against one frame's white.
             The frame is kept either way. None when the capture did not
             judge it (no LED on, or ``accept_dark``).
         held_channel: The key name of the channel whose stored settings the
@@ -277,6 +281,7 @@ class FrameRecord:
     illumination_timing: LightTiming
     frames_summed: int
     frame_significant_bits: int
+    frame_white_bits: int
     camera_timestamp_ticks: int | None
     camera_timestamp_tick_hz: int | None
     frame_id: int | None
@@ -350,6 +355,7 @@ def grab_record(
     lit: Mapping[int, float],
     frames_summed: int,
     frame_significant_bits: int,
+    frame_white_bits: int,
     binning: int,
     camera_model: str | None,
     camera_timestamp_tick_hz: int | None,
@@ -390,6 +396,7 @@ def grab_record(
         illumination_timing=LightTiming.BEFORE_GRAB,
         frames_summed=frames_summed,
         frame_significant_bits=frame_significant_bits,
+        frame_white_bits=frame_white_bits,
         camera_timestamp_ticks=facts.ticks,
         camera_timestamp_tick_hz=camera_timestamp_tick_hz,
         frame_id=facts.frame_id,
@@ -409,6 +416,7 @@ def delivered_frame_record(
     captured_at: FrameTime,
     chunks: Mapping[str, int | float] | None,
     frame_significant_bits: int,
+    frame_white_bits: int,
     lit: Mapping[int, float],
     held_channel: str | None,
     high_conversion_gain: bool | None,
@@ -441,6 +449,7 @@ def delivered_frame_record(
         illumination_timing=LightTiming.ON_ARRIVAL,
         frames_summed=1,
         frame_significant_bits=frame_significant_bits,
+        frame_white_bits=frame_white_bits,
         camera_timestamp_ticks=facts.ticks,
         camera_timestamp_tick_hz=camera_timestamp_tick_hz,
         frame_id=facts.frame_id,

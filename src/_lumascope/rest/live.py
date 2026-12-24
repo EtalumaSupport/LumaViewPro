@@ -49,6 +49,7 @@ class Frame:
     ordinal: int
     image: np.ndarray
     significant_bits: int
+    white_bits: int
     timestamp: datetime.datetime
 
     def headers(self) -> dict[str, str]:
@@ -60,7 +61,9 @@ class Frame:
 
 def encode(frame: Frame, max_width: int | None) -> bytes:
     """The frame in 8-bit gray, as JPEG, no wider than *max_width* (half its width when None)."""
-    return image_utils.preview_jpeg(frame.image, frame.significant_bits, max_width)
+    return image_utils.preview_jpeg(
+        frame.image, frame.significant_bits, max_width, white_bits=frame.white_bits
+    )
 
 
 class LiveView:
@@ -226,6 +229,7 @@ class LiveView:
                 self._ordinal,
                 frame.image,
                 frame.significant_bits,
+                frame.white_bits,
                 wall_time.local_time(frame.wall_ns),
             )
             if self._loop is not None:

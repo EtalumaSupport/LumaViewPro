@@ -1389,6 +1389,7 @@ class SimulatedCamera(Camera):
             chunks,
             handed_over=handed_over,
             significant_bits=bits,
+            white_bits=bits,
             wire_bytes=image.nbytes,
         )
 

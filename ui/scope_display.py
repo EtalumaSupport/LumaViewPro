@@ -1230,7 +1230,9 @@ class ScopeDisplay(Image):
             self._judge_live_draw(time.monotonic())
         # _schedule_next retired; ScopeDisplayThread loop owns pacing.
 
-    def hold_protocol_saved_image(self, image, frames_summed, frame_significant_bits, *, held):
+    def hold_protocol_saved_image(
+        self, image, frames_summed, frame_significant_bits, frame_white_bits, *, held
+    ):
         """Show the most-recent protocol-saved image and hold it; on the run's thread, which goes on.
 
         Called by the GUI's ``frame_captured`` handler on the run's thread,
@@ -1251,6 +1253,7 @@ class ScopeDisplay(Image):
             frames_summed: How many frames ``image`` holds; a sum is shown
                 against one frame's white, brighter.
             frame_significant_bits: The depth of each frame, as delivered.
+            frame_white_bits: The depth whose full scale one frame is white at.
             held: The frame's ``HeldFrame``, its seconds on screen and its
                 channel; the caller's, which knows what the frame is.
         """
@@ -1261,13 +1264,19 @@ class ScopeDisplay(Image):
         # live blit draws nothing while the hold is in force.
         self._hold_from_now(held.seconds, held.label)
         _app_ctx.ctx.scope_display_thread.render_held(
-            lambda: self._show_saved_frame(image, frames_summed, frame_significant_bits, held=held),
+            lambda: self._show_saved_frame(
+                image, frames_summed, frame_significant_bits, frame_white_bits, held=held
+            ),
             category='frame_captured',
         )
 
-    def _show_saved_frame(self, image, frames_summed, frame_significant_bits, *, held):
+    def _show_saved_frame(
+        self, image, frames_summed, frame_significant_bits, frame_white_bits, *, held
+    ):
         """Render a run's saved frame as a JPG save renders it and post it; on the display thread."""
-        arr = image_utils.convert_sum_to_8bit(image, frames_summed, frame_significant_bits)
+        arr = image_utils.convert_sum_to_8bit(
+            image, frames_summed, frame_significant_bits, white_bits=frame_white_bits
+        )
         shape = arr.shape
         data = arr.tobytes()
         gen = self._current_generation()

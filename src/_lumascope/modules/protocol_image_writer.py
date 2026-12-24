@@ -1810,6 +1810,7 @@ class ProtocolImageWriter:
                             still.image,
                             frame_record.frames_summed,
                             frame_record.frame_significant_bits,
+                            frame_record.frame_white_bits,
                             step['channel'],
                         ),
                     )
@@ -1974,7 +1975,7 @@ class ProtocolImageWriter:
                     stage_z_um=captured_image.position.z_um,
                     save_encoding=self._config.save_encoding,
                     significant_bits=captured_image.still.significant_bits,
-                    white_bits=captured_image.still.record.frame_significant_bits,
+                    white_bits=captured_image.still.record.frame_white_bits,
                     objective_id=captured_image.objective_id,
                     frame_record=captured_image.still.record,
                     labware=self._labware,

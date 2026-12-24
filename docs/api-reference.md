@@ -8744,8 +8744,8 @@ Marks: in-process.
 `frame` as the live view shows it: 2-D 8-bit gray, for a window to draw.
 
 The same pixels the REST live view encodes: the frame shrunk to
-`max_width` first, then scaled from its own depth
-(`frame.significant_bits`) to 0-255. A color frame is shown as
+`max_width` first, then scaled from its own white
+(`frame.white_bits`) to 0-255. A color frame is shown as
 the mean of its channels, so the result is always 2-D (height,
 width), `uint8`. An 8-bit frame already no wider than
 `max_width` comes back as the frame's own read-only pixels: a
@@ -12673,6 +12673,7 @@ records are equal only when they are the same delivery (identity).
 - <a id="Frame.significant_bits"></a>`significant_bits`: `int` -- Payload depth of these pixels (12 for Mono12 in a uint16 container), from the frame's own format.
 - <a id="Frame.stored"></a>`stored`: `int` -- How many frames this camera's handler had stored, this one included. The frames stored between two records are the difference less one; the hand-over numbers overstate it by every frame never stored.
 - <a id="Frame.wall_ns"></a>`wall_ns`: `int` -- The host's wall clock (`time.time_ns()`) at the hand-over, the arrival a saved file states. It can step backwards; order by `seq`.
+- <a id="Frame.white_bits"></a>`white_bits`: `int` -- The depth whose full scale is white when the frame is shown: `significant_bits`, or below it for a frame whose values pass one pixel's full scale.
 
 <a id="FrameCaptured"></a>
 ## `lumascope.FrameCaptured`
@@ -12686,6 +12687,7 @@ A `frame_captured` event, sent for each frame whose write the run's writer has t
 
 - <a id="FrameCaptured.channel"></a>`channel`: `str` -- The key name of the channel the frame was taken for, the step's.
 - <a id="FrameCaptured.frame_significant_bits"></a>`frame_significant_bits`: `int` -- The depth each summed frame was delivered at; with `frames_summed` it gives the sum's depth and full scale.
+- <a id="FrameCaptured.frame_white_bits"></a>`frame_white_bits`: `int` -- The depth whose full scale the image is shown white at, a sum's included.
 - <a id="FrameCaptured.frames_summed"></a>`frames_summed`: `int` -- How many frames are summed into `image`; 1 for a single frame.
 - <a id="FrameCaptured.image"></a>`image`: `np.ndarray` -- The frame as its file gets it, a sum when summing; read-only.
 
@@ -12739,11 +12741,12 @@ recorded frame's are built the same way.
 - <a id="FrameRecord.camera_timestamp_ticks"></a>`camera_timestamp_ticks`: `int | None` -- The camera's own clock for the frame (for a summed capture, the first frame's).
 - <a id="FrameRecord.captured_at"></a>`captured_at`: `FrameTime` -- When the frame was taken, with what that time is (`FrameTime`).
 - <a id="FrameRecord.clock_mapping"></a>`clock_mapping`: `ClockMapping | None` -- The camera's clock mapped onto the host's, latched by the capture at the top of the cycle that grabbed the frame, before it began waiting for its changes (`ClockMapping`); None on a camera without a latch (`capabilities.camera_has_clock_latch`), and when the latch probe failed as the camera came up.
-- <a id="FrameRecord.dark"></a>`dark`: `bool | None` -- True when the image kept has essentially no pixel above the dark floor while illumination was commanded on; a summed capture is judged as summed, against one frame's full scale. The frame is kept either way. None when the capture did not judge it (no LED on, or `accept_dark`).
+- <a id="FrameRecord.dark"></a>`dark`: `bool | None` -- True when the image kept has essentially no pixel above the dark floor while illumination was commanded on; a summed capture is judged as summed, against one frame's white. The frame is kept either way. None when the capture did not judge it (no LED on, or `accept_dark`).
 - <a id="FrameRecord.exposure_ms"></a>`exposure_ms`: `float | None` -- The frame's exposure, in ms. For a summed capture this is each frame's exposure, not the total; `frames_summed` says how many. None for a recorded frame that carries no exposure of its own.
 - <a id="FrameRecord.exposure_source"></a>`exposure_source`: `SettingSource | None` -- Whether `exposure_ms` is the frame's own or the setting read beside the grab (`SettingSource`); None exactly when `exposure_ms` is.
 - <a id="FrameRecord.frame_id"></a>`frame_id`: `int | None` -- The camera's frame counter for the frame.
-- <a id="FrameRecord.frame_significant_bits"></a>`frame_significant_bits`: `int` -- The depth each summed frame was delivered at (the driver's per-frame stamp). With `frames_summed` it is what the sum's tag, its rendering and its saturation are worked out from.
+- <a id="FrameRecord.frame_significant_bits"></a>`frame_significant_bits`: `int` -- The depth each summed frame was delivered at (the driver's per-frame stamp). With `frames_summed` it is what the sum's tag and its saturation are worked out from.
+- <a id="FrameRecord.frame_white_bits"></a>`frame_white_bits`: `int` -- The depth whose full scale the image is shown white at, a sum's included: `frame_significant_bits`, or below it for a frame whose values pass one pixel's full scale (`Frame.white_bits`).
 - <a id="FrameRecord.frames_summed"></a>`frames_summed`: `int` -- Number of frames summed into the image.
 - <a id="FrameRecord.gain_db"></a>`gain_db`: `float | None` -- Gain the frame was taken at, in dB; None as `exposure_ms` is.
 - <a id="FrameRecord.gain_source"></a>`gain_source`: `SettingSource | None` -- Whether `gain_db` is the frame's own or the setting read beside the grab; None exactly when `gain_db` is.

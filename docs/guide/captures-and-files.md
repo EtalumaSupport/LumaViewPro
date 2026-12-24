@@ -30,7 +30,9 @@ a channel to its addresses.
 
 Three of the record's words have a near twin, each its own fact. Its
 `frame_significant_bits` is the depth each summed frame was delivered at;
-`still.significant_bits` is the image's, which a sum raises. Its `frame_id`
+`still.significant_bits` is the image's, which a sum raises. Its
+`frame_white_bits` is the depth whose full scale the image is shown white at,
+a sum's included. Its `frame_id`
 is the camera's own frame counter; a judgment's `frame_seq` is the frame's
 place in the order LumaViewPro was handed frames, so the two need not
 agree. Its `binning` is the factor the frame was delivered at, as
@@ -240,7 +242,7 @@ by `(1 << depth) - 1` to scale it. A `SavedStill` states the frame's depth, not 
 file's: its `significant_bits` is 12 for a 12-bit frame in every mode, and its
 `statistics` are in those counts, so a `SCALED` file's values are them
 shifted left by `16 - significant_bits` bits (16 times them, for 12); an
-8-bit frame, a Classic's in any mode, is saved as it is. A still's or a run's image also carries private tag
+8-bit frame, a Classic's in any mode, is saved as it is. A still, a run's image, a recorded frame and a hyperstack also carry private tag
 65124: the depth one frame's white is at. For a single frame it is the same as
 65123 (8 and 8 for an 8-bit still). For a full-depth sum it is lower: the sum
 states the bits it can reach, 14 for four 12-bit frames, and 65124 is 12. Every sum states

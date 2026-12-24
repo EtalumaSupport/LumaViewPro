@@ -28,6 +28,7 @@ def _store_one(handler, chunks=None):
         chunks=chunks,
         handed_over=handler.hand_over(),
         significant_bits=12,
+        white_bits=12,
         wire_bytes=0,
     )
 

@@ -297,6 +297,15 @@ class Arrival(NamedTuple):
     record: FrameRecord
 
 
+class FrameDepth(NamedTuple):
+    """What an MP4 recording keeps of an arrived frame beside its pixels: the
+    depth they are at and the depth they are white at (``Frame``), which its
+    write scales them by."""
+
+    significant_bits: int
+    white_bits: int
+
+
 def arrival(
     scope: 'Lumascope',
     frame: 'Frame',
@@ -332,6 +341,7 @@ def arrival(
             captured_at=frame_time,
             chunks=frame.chunks,
             frame_significant_bits=frame.significant_bits,
+            frame_white_bits=frame.white_bits,
             lit=dict(snapshot_lit_pairs(readings)),
             held_channel=scope.camera.get_held_channel(),
             high_conversion_gain=scope.camera.high_conversion_gain,

@@ -221,11 +221,11 @@ class TestTheGuiHandlerLooksTheDisplayUpLate:
         monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(scope_display=display))
         image = np.full((2, 2), 200, dtype=np.uint8)
 
-        show_captured_frame(FrameCaptured(image, 1, 8, LED0))
+        show_captured_frame(FrameCaptured(image, 1, 8, 8, LED0))
 
-        ((held, frames_summed, bits), kw) = display.hold_protocol_saved_image.call_args
+        ((held, frames_summed, bits, white), kw) = display.hold_protocol_saved_image.call_args
         assert held is image, 'the frame is handed over as saved, unrendered'
-        assert (frames_summed, bits) == (1, 8)
+        assert (frames_summed, bits, white) == (1, 8, 8)
         assert kw['held'].channel == LED0, 'the frame is drawn in its own channel colour'
 
 
@@ -351,6 +351,6 @@ class TestTheHoldGetsASumWithItsCount:
 
         _capture_one_still(writer)
 
-        ((image, frames_summed, bits), _kw) = display.hold_protocol_saved_image.call_args
+        ((image, frames_summed, bits, white), _kw) = display.hold_protocol_saved_image.call_args
         assert image.dtype == np.uint16 and int(image.min()) == 255
-        assert (frames_summed, bits) == (3, 8)
+        assert (frames_summed, bits, white) == (3, 8, 8)

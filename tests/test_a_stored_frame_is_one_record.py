@@ -23,6 +23,7 @@ def _store(handler, value, *, chunks=None, handed_over=None):
         chunks=chunks,
         handed_over=handed_over if handed_over is not None else handler.hand_over(),
         significant_bits=8,
+        white_bits=8,
         wire_bytes=16,
     )
 

@@ -43,7 +43,7 @@ def test_frames_posted_faster_than_the_window_draws_are_held_once_the_newest():
         # A run's three frames, a sum of 4 among them, then a still, all
         # before the UI thread runs.
         for value in (1, 2, 3):
-            brief(FrameCaptured(np.full((2, 2), value, np.uint16), 4, 12, 'BF'))
+            brief(FrameCaptured(np.full((2, 2), value, np.uint16), 4, 12, 12, 'BF'))
         hold(
             shown,
             np.full((2, 2), 9, np.uint16),
@@ -67,7 +67,7 @@ def test_frames_posted_faster_than_the_window_draws_are_held_once_the_newest():
 
         # One run frame alone: held briefly, at the frame's depth, in its channel.
         def one_frame() -> None:
-            brief(FrameCaptured(np.full((2, 2), 7, np.uint16), 4, 12, 'BF'))
+            brief(FrameCaptured(np.full((2, 2), 7, np.uint16), 4, 12, 12, 'BF'))
 
         shown.held.clear()
         worker = threading.Thread(target=one_frame)

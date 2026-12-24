@@ -632,6 +632,7 @@ def delivered_frame(
     seq: int = 1,
     stored: int | None = None,
     significant_bits: int | None = None,
+    white_bits: int | None = None,
     arrived_ns: int | None = None,
     wall_ns: int | None = None,
 ) -> Frame:
@@ -640,20 +641,22 @@ def delivered_frame(
     Built the way ``ImageHandlerBase._store_frame`` builds one: read-only
     pixels (a read-only view, so the caller's array stays its own) and
     read-only chunks. ``stored`` defaults to ``seq`` (every frame handed
-    over was stored); ``significant_bits`` to the container width;
+    over was stored); ``significant_bits`` to the container width
+    and ``white_bits`` to ``significant_bits``;
     ``arrived_ns`` and ``wall_ns`` to the host's clocks now.
     """
     view = image.view()
     view.flags.writeable = False
+    if significant_bits is None:
+        significant_bits = image.dtype.itemsize * 8
     return Frame(
         image=view,
         seq=seq,
         stored=stored if stored is not None else seq,
         arrived_ns=arrived_ns if arrived_ns is not None else host_clock.steady_ns(),
         wall_ns=wall_ns if wall_ns is not None else host_clock.wall_ns(),
-        significant_bits=(
-            significant_bits if significant_bits is not None else image.dtype.itemsize * 8
-        ),
+        significant_bits=significant_bits,
+        white_bits=white_bits if white_bits is not None else significant_bits,
         chunks=MappingProxyType(dict(chunks)) if chunks is not None else None,
     )
 

@@ -4541,6 +4541,7 @@ class _PylonImageGrabWorker:
             chunks=chunks,
             handed_over=handed_over,
             significant_bits=significant_bits,
+            white_bits=significant_bits,
             wire_bytes=wire_bytes,
         )
 

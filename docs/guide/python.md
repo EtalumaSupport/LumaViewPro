@@ -413,8 +413,8 @@ records and writes. `run_ended` comes once the run has let go of the scope, and
 merge settles, which may be after its `files_written`. A handler's raise is
 reported under its event's name. Each handler is handed one argument, its
 event's record: `scan_started` a `ScanStarted`, `frame_captured` a
-`FrameCaptured` (`image`, `frames_summed`, `frame_significant_bits` and
-`channel`, the channel the frame was taken for), and so on, as `RunEvents`
+`FrameCaptured` (`image`, `frames_summed`, `frame_significant_bits`,
+`frame_white_bits` and `channel`, the channel the frame was taken for), and so on, as `RunEvents`
 names each. A still (`manual_capture.start_save_still`) takes
 `events` as well and sends `frame_captured` alone, once its file is written.
 

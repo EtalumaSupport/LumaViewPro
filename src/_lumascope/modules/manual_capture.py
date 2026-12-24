@@ -682,7 +682,7 @@ class ManualCaptureController:
             append=taken.append,
             tail_id_mode='increment',
             significant_bits=significant_bits,
-            white_bits=frame_record.frame_significant_bits,
+            white_bits=frame_record.frame_white_bits,
             channel=channel,
             false_color_on=taken.false_color_on,
             channel_colors=request.channel_colors,
@@ -707,6 +707,7 @@ class ManualCaptureController:
                 array,
                 frame_record.frames_summed,
                 frame_record.frame_significant_bits,
+                frame_record.frame_white_bits,
                 channel,
             ),
         )
@@ -733,7 +734,10 @@ class ManualCaptureController:
             # as: a sum against one frame's white, brighter, so its bullseye
             # bands sit where the sum is bright.
             overlay = image_utils.convert_sum_to_8bit(
-                array, frame_record.frames_summed, frame_record.frame_significant_bits
+                array,
+                frame_record.frames_summed,
+                frame_record.frame_significant_bits,
+                white_bits=frame_record.frame_white_bits,
             )
             if request.bullseye:
                 overlay = capture_overlays.transform_to_bullseye(overlay)

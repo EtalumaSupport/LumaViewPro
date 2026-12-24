@@ -91,20 +91,21 @@ def test_a_sum_saturates_at_what_it_can_hold(frames, bits, full_scale):
 
 def test_a_sum_renders_against_one_frames_white():
     three_8bit_frames = np.array([[0, 64, 255, 765]], dtype=np.uint16)
-    rendered = image_utils.convert_sum_to_8bit(three_8bit_frames, 3, 8)
+    rendered = image_utils.convert_sum_to_8bit(three_8bit_frames, 3, 8, white_bits=8)
     assert rendered.tolist() == [[0, 64, 255, 255]]
 
 
 def test_a_single_frame_renders_as_it_always_has():
     frame = np.array([[0, 2048, 4095]], dtype=np.uint16)
     assert np.array_equal(
-        image_utils.convert_sum_to_8bit(frame, 1, 12), image_utils.convert_to_8bit(frame, 12)
+        image_utils.convert_sum_to_8bit(frame, 1, 12, white_bits=12),
+        image_utils.convert_to_8bit(frame, 12),
     )
 
 
 def test_a_value_past_what_the_sum_can_reach_is_still_refused():
     with pytest.raises(FrameDepthError):
-        image_utils.convert_sum_to_8bit(np.array([[1024]], dtype=np.uint16), 4, 8)
+        image_utils.convert_sum_to_8bit(np.array([[1024]], dtype=np.uint16), 4, 8, white_bits=8)
 
 
 # --- the capture --------------------------------------------------------------
@@ -529,7 +530,7 @@ def test_a_saved_sum_reopens_against_one_frames_white(
 
     assert white == stored_white
     reopened = image_utils.convert_to_8bit(pixels, bits, white_bits=white)
-    captured = image_utils.convert_sum_to_8bit(_FOUR_SUM, 4, 12)
+    captured = image_utils.convert_sum_to_8bit(_FOUR_SUM, 4, 12, white_bits=12)
     assert int(np.abs(reopened.astype(int) - captured.astype(int)).max()) <= tolerance
 
 

@@ -68,6 +68,7 @@ from _lumascope.modules.lumascope_api.frame_record import (
     camera_frame_time,
 )
 from _lumascope.modules.recording_frames import (
+    FrameDepth,
     RecordingCamera,
     arrival,
     fit_to_recording,
@@ -712,7 +713,7 @@ class ProtocolVideoStep:
                 camera=self._camera,
             )
             if self._recording_format.writes_frames
-            else None
+            else FrameDepth(frame.significant_bits, frame.white_bits)
         )
         engine.ingest_frame(frame.image, timestamp_s, chunks, fact=facts)
 
@@ -729,7 +730,10 @@ class ProtocolVideoStep:
         step = self._step
         if self._recording_format.writes_frames:
             if config.bit_depth == 8 and image.dtype != np.uint8:
-                image = image_utils.convert_to_8bit(image, config.bit_depth)
+                record = facts.record
+                image = image_utils.convert_to_8bit(
+                    image, record.frame_significant_bits, white_bits=record.frame_white_bits
+                )
             file_loc = config.output_dir / config.filename_template.format(n=frame_number)
             write_frame(
                 self._scope,
@@ -747,8 +751,12 @@ class ProtocolVideoStep:
             return file_loc
 
         writer = self._writer
-        significant_bits = self._capture_config.capture_depth if image.dtype != np.uint8 else None
-        writer.add_frame(image=image, timestamp=timestamp_s, significant_bits=significant_bits)
+        writer.add_frame(
+            image=image,
+            timestamp=timestamp_s,
+            significant_bits=facts.significant_bits,
+            white_bits=facts.white_bits,
+        )
         return writer.output_path
 
     def _check_room_to_write(self, config) -> None:

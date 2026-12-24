@@ -145,8 +145,7 @@ def write_recorded_frame(
         # depth it was delivered at.
         significant_bits=8 if frame.dtype == np.uint8 else frame_record.frame_significant_bits,
         save_encoding=save_encoding,
-        # A recorded frame is one frame, never a sum: white is its depth.
-        white_bits=None,
+        white_bits=8 if frame.dtype == np.uint8 else frame_record.frame_white_bits,
     )
 
 

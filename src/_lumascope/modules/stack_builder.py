@@ -458,9 +458,12 @@ class StackBuilder(ProtocolPostProcessor):
         headers = [
             _counted(image_utils.read_tiff_depth_and_record(path / fp)) for fp in df['Filepath']
         ]
-        input_depths = [depth for depth, _ in headers]
-        output_depth = image_utils.resolve_output_depth(input_depths)
-        input_records = [record for _, record in headers]
+        output_depth = image_utils.resolve_output_depth([depth for depth, _, _ in headers])
+        # The planes keep their inputs' values, so the stack is white where they are.
+        output_white = image_utils.resolve_output_white(
+            [(depth, white) for depth, white, _ in headers]
+        )
+        input_records = [record for _, _, record in headers]
         timestamps = [image_utils.stated_frame_time(record) for record in input_records]
 
         # Each plane states where its frame was taken, as the frame's file
@@ -566,6 +569,7 @@ class StackBuilder(ProtocolPostProcessor):
             hyperstack_metadata=ome_info['metadata'],
             hyperstack_options=ome_info['options'],
             hyperstack_resolution=ome_info['resolution'],
+            white_bits=output_white,
         )
 
         return {

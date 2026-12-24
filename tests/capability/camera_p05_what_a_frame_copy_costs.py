@@ -111,6 +111,7 @@ def _measure(session):
             binning_size=binning,
             frames_summed=1,
             frame_bits=frames[0].significant_bits,
+            white_bits=frames[0].white_bits,
             capabilities=scope.capabilities,
         )
 

@@ -59,6 +59,7 @@ def _add(image, *, frames_summed=1, frame_bits=8):
         binning_size=1,
         frames_summed=frames_summed,
         frame_bits=frame_bits,
+        white_bits=frame_bits,
         capabilities=_OPTICS,
     )
 
@@ -245,6 +246,7 @@ def test_a_frame_drawn_while_another_shape_takes_the_cache_gets_its_own_bar():
             binning_size=1,
             frames_summed=1,
             frame_bits=8,
+            white_bits=8,
             capabilities=_OPTICS,
         )
     finally:
@@ -317,6 +319,7 @@ def _drawn_on_the_ls850(sim_scope, shape, binning, objective_id):
         binning_size=binning,
         frames_summed=1,
         frame_bits=12,
+        white_bits=12,
         capabilities=sim_scope.capabilities,
     )
     return drawn != 0
@@ -439,6 +442,7 @@ def test_a_frame_of_one_shape_at_another_binning_gets_its_own_bars_length(sim_sc
             binning_size=binning,
             frames_summed=1,
             frame_bits=12,
+            white_bits=12,
             capabilities=sim_scope.capabilities,
         )
         bar_cols, _ = _bar_and_label(drawn != 0)

@@ -98,16 +98,19 @@ def test_a_file_stating_a_depth_no_frame_has_is_unreadable(tmp_path, reader, cas
     _assert_unreadable_naming(reader, path, named)
 
 
-# parametrize-justified: each case is its own file on disk. The header read
-# (read_tiff_depth_and_record) returns no white, so the white is judged by the
-# pixel read, the one that hands it to a renderer.
+# parametrize-justified: each case is its own file on disk, and each reader its own door.
 @pytest.mark.parametrize('case', _UNUSABLE_WHITE, ids=str)
-def test_a_file_stating_a_white_outside_its_depth_is_unreadable(tmp_path, case):
+@pytest.mark.parametrize(
+    'reader',
+    [image_utils.load_pixels, image_utils.read_tiff_depth_and_record],
+    ids=lambda f: f.__name__,
+)
+def test_a_file_stating_a_white_outside_its_depth_is_unreadable(tmp_path, reader, case):
     write, named = _UNUSABLE_WHITE[case]
     path = tmp_path / f'{case}.tif'
     write(path)
 
-    _assert_unreadable_naming(image_utils.load_pixels, path, named)
+    _assert_unreadable_naming(reader, path, named)
 
 
 def test_a_non_tiff_whose_pixels_are_wider_than_a_frame_is_unreadable(tmp_path):
@@ -153,8 +156,9 @@ def test_every_depth_and_white_lvp_saves_still_reads(tmp_path):
         path = tmp_path / f'{depth}_{ome}_{white}.tif'
         _lvp_save(path, depth, ome, white)
         _, read_depth, read_white = image_utils.load_pixels(path)
-        header_depth, _ = image_utils.read_tiff_depth_and_record(path)
-        if (read_depth, header_depth, read_white) != (depth, depth, white):
-            misread.append(((depth, ome, white), (read_depth, header_depth, read_white)))
+        header_depth, header_white, _ = image_utils.read_tiff_depth_and_record(path)
+        read = (read_depth, header_depth, read_white, header_white)
+        if read != (depth, depth, white, white):
+            misread.append(((depth, ome, white), read))
 
     assert not misread, misread

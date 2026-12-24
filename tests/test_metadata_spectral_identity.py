@@ -303,6 +303,7 @@ class TestDerivedOutputs:
             np.uint16,
             out,
             {'photometric': 'minisblack'},
+            white_bits=None,
         )
         back = image_utils.read_file_record(stack)
         assert back['channel_display'] == '488 nm'

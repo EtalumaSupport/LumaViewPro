@@ -331,13 +331,13 @@ class CapturePanel(Panel):
         """The still's ``frame_captured``, on the file lane: hold it for the user's time.
 
         A sum is shown against one frame's white, as its file renders it, so
-        the depth handed on is the frame's, not the sum's.
+        the white handed on is the frame's, not the sum's depth.
         """
         seconds = float(self.session.setting('capture_shown_s'))
         hold(
             self.context.live_view,
             frame.image,
-            frame.frame_significant_bits,
+            frame.frame_white_bits,
             seconds,
             frame.channel,
             label='the captured still',
