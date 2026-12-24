@@ -168,6 +168,7 @@ def test_a_box_kept_on_top_is_drawn_above_a_box_shown_after_it_and_takes_its_pre
     window.close()
 
 
+@pytest.mark.slow
 def test_the_box_on_top_has_the_keyboard_and_the_windows_shortcuts_wait_for_it():
     _app()
     window, _stop, other, _pressed = _window()

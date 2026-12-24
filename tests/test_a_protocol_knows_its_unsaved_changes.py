@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import datetime
 
+import pytest
+
 from _lumascope.modules.protocol import Protocol
 from tests.guards.test_the_gui_edits_protocols_through_the_api import WRITERS
 from tests.scope_fakes import home_sim_scope
@@ -173,6 +175,7 @@ def _unordered_file(session, tmp_path):
     return session.save_protocol(protocol, tmp_path / 'base.tsv')
 
 
+@pytest.mark.slow
 def test_every_writer_of_the_protocol_is_an_unsaved_change(make_session, tmp_path):
     """Each writer's edit, on a protocol loaded unordered on a turret scope; then a save undoes it."""
     assert set(_EDITS) == WRITERS - {'record_saved'}

@@ -36,6 +36,7 @@ def _protocol(session):
     return session.create_empty_protocol()
 
 
+@pytest.mark.slow
 def test_steps_added_with_no_place_follow_the_last_step_in_channel_order(session):
     protocol = _protocol(session)
     session.set_channel_settings(LED0, acquire=AcquireMode.IMAGE)
@@ -48,6 +49,7 @@ def test_steps_added_with_no_place_follow_the_last_step_in_channel_order(session
     assert [protocol.step_row(step_index=i)['channel'] for i in range(3)] == [LED0, 'BF', LED0]
 
 
+@pytest.mark.slow
 def test_the_protocols_own_insert_names_its_place(session):
     # The placement primitive has no default of its own: one that put a
     # step first would contradict the API's "add goes last".
@@ -70,6 +72,7 @@ def test_the_protocols_own_insert_names_its_place(session):
     assert protocol.num_steps == 1
 
 
+@pytest.mark.slow
 def test_a_place_on_both_sides_is_still_refused(session):
     protocol = _protocol(session)
     session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)

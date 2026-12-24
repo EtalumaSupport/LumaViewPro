@@ -70,6 +70,7 @@ def _transport(session):
     return session.scope._led_driver._fx2._transport
 
 
+@pytest.mark.slow
 def test_an_unplug_while_streaming_disconnects_the_camera_and_the_led(session):
     scope = session.scope
     camera = scope._camera_driver
@@ -87,6 +88,7 @@ def test_an_unplug_while_streaming_disconnects_the_camera_and_the_led(session):
     assert _wait_until(lambda: scope._camera_driver.active is None, 6.0)
 
 
+@pytest.mark.slow
 def test_a_transfer_that_finds_the_device_gone_removes_it_before_the_silence_bound(session):
     scope = session.scope
     start = time.monotonic()
@@ -113,6 +115,7 @@ def test_a_silent_device_still_on_the_bus_loses_its_camera_at_the_ceiling_and_ke
     assert scope.led_connected is True
 
 
+@pytest.mark.slow
 def test_a_gain_written_after_the_removal_is_refused_and_reads_unknown(session):
     scope = session.scope
     before = scope.camera.gain_db
@@ -126,6 +129,7 @@ def test_a_gain_written_after_the_removal_is_refused_and_reads_unknown(session):
     assert scope.camera.gain_db is None
 
 
+@pytest.mark.slow
 def test_a_write_to_a_camera_removed_while_it_is_not_streaming_is_refused_not_connected():
     # No stream, so no grab loop hears the silence: the failed write is the
     # driver's only word that the device is gone, and the bus decides it.
@@ -163,6 +167,7 @@ def _ls620_not_streaming_then_unplugged():
     return session
 
 
+@pytest.mark.slow
 def test_a_stream_start_on_a_camera_removed_while_it_is_not_streaming_is_refused_not_connected():
     # The start is the first transfer since the pull, so it is what finds
     # the device gone; its fault is not the answer for a camera not there.
@@ -179,6 +184,7 @@ def test_a_stream_start_on_a_camera_removed_while_it_is_not_streaming_is_refused
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_a_stream_stop_that_finds_its_camera_removed_is_satisfied(session):
     # An off holds without a camera, so finding the camera gone satisfies it.
     scope = session.scope
@@ -188,6 +194,7 @@ def test_a_stream_stop_that_finds_its_camera_removed_is_satisfied(session):
     assert scope.camera.camera_removed is True
 
 
+@pytest.mark.slow
 def test_an_led_on_that_finds_the_device_unplugged_is_refused_not_connected():
     # The LED shares the camera's USB device; its write is the first
     # transfer since the pull, so it is what finds the device gone.
@@ -204,6 +211,7 @@ def test_an_led_on_that_finds_the_device_unplugged_is_refused_not_connected():
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_an_all_off_that_finds_the_device_unplugged_with_nothing_lit_is_satisfied():
     session = _ls620_not_streaming_then_unplugged()
     scope = session.scope
@@ -214,6 +222,7 @@ def test_an_all_off_that_finds_the_device_unplugged_with_nothing_lit_is_satisfie
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_the_scopes_own_off_that_finds_the_device_unplugged_reports_no_controller():
     # Bring-up, shutdown and the safety off call it directly; its answer
     # is the only thing it tells, so the answer is what is asserted.
@@ -225,6 +234,7 @@ def test_the_scopes_own_off_that_finds_the_device_unplugged_reports_no_controlle
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_the_disconnect_off_that_finds_the_device_unplugged_writes_nothing_and_does_not_raise():
     # The disconnect reaches it first when the lane's own off never ran.
     session = _ls620_not_streaming_then_unplugged()
@@ -235,6 +245,7 @@ def test_the_disconnect_off_that_finds_the_device_unplugged_writes_nothing_and_d
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_a_lease_release_that_finds_the_device_unplugged_is_refused_and_its_led_stays_lit():
     # The release could not darken the LED, so it must not be believed dark.
     settings = complete_settings()
@@ -263,6 +274,7 @@ def test_a_lease_release_that_finds_the_device_unplugged_is_refused_and_its_led_
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_an_led_write_refused_with_the_device_still_present_keeps_its_fault(session):
     # Only a controller gone turns a fault into not_connected: one still
     # on the bus refused this write, and that is what the caller hears.
@@ -276,6 +288,7 @@ def test_an_led_write_refused_with_the_device_still_present_keeps_its_fault(sess
     assert scope.led_connected is True
 
 
+@pytest.mark.slow
 def test_a_gain_written_before_the_teardown_ends_is_refused_and_reads_unknown(session):
     # Between the camera marking itself removed and its teardown releasing
     # it, the camera is still active, but it no longer answers connected:
@@ -292,6 +305,7 @@ def test_a_gain_written_before_the_teardown_ends_is_refused_and_reads_unknown(se
     assert scope.camera.gain_db is None
 
 
+@pytest.mark.slow
 def test_the_settings_are_saved_after_the_scope_is_unplugged(tmp_path):
     # Found at bring-up, not connected now: the session's values came from
     # the scope, so its close still saves them.
@@ -309,6 +323,7 @@ def test_the_settings_are_saved_after_the_scope_is_unplugged(tmp_path):
     assert out.exists()
 
 
+@pytest.mark.slow
 def test_the_shutdown_after_a_removal_raises_nothing():
     settings = complete_settings()
     settings['microscope'] = 'LS620'
@@ -321,6 +336,7 @@ def test_the_shutdown_after_a_removal_raises_nothing():
     session.shutdown()
 
 
+@pytest.mark.slow
 def test_a_second_stop_of_the_stream_does_not_reach_the_transport(session, monkeypatch):
     # The libusb transport's stop closes its context, so a second stop raised
     # AttributeError; the removal's teardown and the app's own shutdown can
@@ -345,6 +361,7 @@ def test_the_stream_says_how_long_since_a_byte_arrived():
     assert stream.seconds_since_arrival(time.monotonic()) < 0.1
 
 
+@pytest.mark.slow
 def test_the_removal_is_not_run_on_the_grab_thread(session):
     # The grab loop cannot join itself; the teardown is the base Camera's thread.
     seen = []
@@ -412,6 +429,7 @@ def test_a_defect_under_a_resubmit_leaves_as_itself():
         transport._iso_callback(_cancelled_transfer_whose_resubmit_raises(TypeError('a defect')))
 
 
+@pytest.mark.slow
 def test_the_shutdown_after_a_removal_writes_nothing_to_the_gone_led():
     settings = complete_settings()
     settings['microscope'] = 'LS620'

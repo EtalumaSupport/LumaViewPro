@@ -86,6 +86,7 @@ for typed in ('0.005', '20'):
 """
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_run_off_a_refused_period_does_not_start_and_off_a_taken_one_does(tmp_path):
     # Kivy reads its config from and writes its logs and icons into KIVY_HOME,

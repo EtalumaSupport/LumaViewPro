@@ -178,6 +178,7 @@ def test_the_ceilings_are_64_kib_of_json_and_four_of_the_largest_protocol_for_an
     assert _lumascope.rest.app.UPLOAD_CEILING_BYTES == 4 * PROTOCOL_FILE_CEILING_BYTES
 
 
+@pytest.mark.slow
 def test_the_description_names_both_ceilings_so_a_client_knows_them_before_it_sends(session):
     """The 4XX range every route declares states the ceilings the server refuses past."""
     routes = build_app(session).openapi()['paths']

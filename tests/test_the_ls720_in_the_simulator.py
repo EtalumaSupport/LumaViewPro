@@ -57,6 +57,7 @@ def test_the_ls720_runs_the_6110_driver_and_starts_unknown(scope):
     assert scope.motion.axes_without_position.keys() - {'T'}
 
 
+@pytest.mark.slow
 def test_a_home_leaves_x_and_y_at_their_index_and_z_at_its_position_after_home(homed):
     assert not (homed.motion.axes_without_position.keys() - {'T'})
     assert homed.motion.get_current_positions() == pytest.approx(
@@ -75,6 +76,7 @@ BENCH_BOARD_USTEPS = {
 BY_EYE_USTEPS = 0.3 * 6400
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('well', ['A1', 'H12'])
 def test_a_move_to_a_well_drives_the_board_where_the_bench_found_it(homed, well):
     """The plate frame is the one every model shares; the LS720's index
@@ -96,6 +98,7 @@ def _at(scope, axis):
     return scope._motion_driver.current_pos(axis)
 
 
+@pytest.mark.slow
 def test_each_axis_moves_through_the_api(homed):
     homed.motion.move_xy(x_um=12_000)
     homed.motion.move_xy(y_um=8_000)
@@ -106,6 +109,7 @@ def test_each_axis_moves_through_the_api(homed):
     assert _at(homed, 'Z') == pytest.approx(2_500, abs=0.1)
 
 
+@pytest.mark.slow
 def test_the_lid_refuses_x_and_y_and_lets_z_move(homed):
     homed.simulation.interlock(lid_open=True)
     assert homed.motion.read_interlocks() == {'lid_open'}
@@ -124,6 +128,7 @@ def _ended(handle):
     return raised.value.reason
 
 
+@pytest.mark.slow
 def test_a_lid_refusal_ends_a_waited_move_on_another_axis_naming_the_lid(homed):
     """The stage stops all three axes in refusing an X move for the lid, so
     a Z move in flight learns the lid stopped it, instead of reading its halt
@@ -136,6 +141,7 @@ def test_a_lid_refusal_ends_a_waited_move_on_another_axis_naming_the_lid(homed):
     assert 0 < _at(homed, 'Z') < 8_000
 
 
+@pytest.mark.slow
 def test_a_home_asked_as_the_lid_stops_a_move_is_refused_for_the_lid(homed, monkeypatch):
     """The lid opening under an X move stops every axis, and a Z home asked
     in that moment is refused for the lid, not ended as a Stop someone asked
@@ -169,6 +175,7 @@ def test_a_home_asked_as_the_lid_stops_a_move_is_refused_for_the_lid(homed, monk
     assert 100_000 < _at(homed, 'X') < 117_690
 
 
+@pytest.mark.slow
 def test_a_home_with_the_lid_open_is_refused_and_moves_nothing(homed):
     homed.motion.move_z(1_000)
     homed.simulation.interlock(lid_open=True)
@@ -179,6 +186,7 @@ def test_a_home_with_the_lid_open_is_refused_and_moves_nothing(homed):
     assert not (homed.motion.axes_without_position.keys() - {'T'})
 
 
+@pytest.mark.slow
 def test_a_position_the_board_does_not_report_is_unread_not_none(homed):
     """A board that stays silent leaves the position unread: a relative
     move is refused before anything drives, and the read raises, as on an
@@ -194,6 +202,7 @@ def test_a_position_the_board_does_not_report_is_unread_not_none(homed):
         homed.simulation.unsilence('motor')
 
 
+@pytest.mark.slow
 def test_a_run_whose_lid_read_fails_raises_the_boards_fault(homed, executor, tmp_path):
     """A board that does not answer the lid read leaves the stage's state
     unknown: the run is neither admitted nor refused, and what the read
@@ -219,6 +228,7 @@ def test_a_run_whose_lid_read_fails_raises_the_boards_fault(homed, executor, tmp
 _BF_STEP = {'color': 'BF', 'x': 10.0, 'y': 20.0, 'illumination_ma': 50.0}
 
 
+@pytest.mark.slow
 def test_a_protocol_with_tiling_and_a_z_stack_completes(homed, executor, tmp_path):
     tiles = [
         {
@@ -261,6 +271,7 @@ def test_bring_up_on_an_ls720_host_finds_the_6110():
         board.disconnect()
 
 
+@pytest.mark.slow
 def test_a_simulated_ls720s_stage_runs_faster_than_the_bench(scope):
     """So a simulated home takes seconds, not the minute and a half the
     simulated board takes at real speed."""
@@ -294,6 +305,7 @@ def test_the_api_registers_the_6110_with_the_other_motor_drivers():
     assert 'tmcm6110' in names
 
 
+@pytest.mark.slow
 def test_a_z_move_down_drives_one_leg_on_a_stage_with_no_backlash(homed):
     # The motion API approaches a downward Z target from below on a board
     # with a backlash; the 6110 has none, so the move is the target alone,

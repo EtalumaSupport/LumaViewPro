@@ -14,6 +14,7 @@ import pytest
 from ui.vertical_control import VerticalControl
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('sim_session', [{'microscope': 'LS720'}], indirect=True)
 def test_the_focus_slider_spans_the_scopes_z_travel(gui_ctx):
     travel = gui_ctx.scope.motion.axis_limits('Z')

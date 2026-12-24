@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
 
 KV_PATH = Path(__file__).resolve().parents[1] / 'ui' / 'lumaviewpro.kv'
 
@@ -32,6 +34,7 @@ def _rule_block(content: str, rule_header: str) -> str:
     return content[start : start + 1 + nxt.start()] if nxt else content[start:]
 
 
+@pytest.mark.slow
 def test_lumaviewpro_kv_parses_with_quick_enhance_controls():
     kv_path = Path(__file__).resolve().parents[1] / 'ui' / 'lumaviewpro.kv'
     script = (

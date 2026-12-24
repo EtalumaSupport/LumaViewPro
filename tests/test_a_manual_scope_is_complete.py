@@ -70,6 +70,7 @@ def _session(model: str, tier: str) -> ScopeSession:
     )
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('tier', TIERS)
 # parametrize-justified: each model and tier brings up its own session
 @pytest.mark.parametrize('model', MANUAL)

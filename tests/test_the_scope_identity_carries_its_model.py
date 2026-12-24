@@ -77,11 +77,13 @@ def ls620_session(tmp_path):
 
 
 class TestTheRunningScopeHasOneModel:
+    @pytest.mark.slow
     def test_the_identity_carries_the_selected_model_of_an_fx2_scope(self, ls620_session):
         # The null motor board reports no model; the selection is the identity.
         assert ls620_session.scope.diagnostics.motor_info.model is None
         assert ls620_session.scope.channel_identity.model == 'LS620'
 
+    @pytest.mark.slow
     def test_a_saved_image_records_the_identitys_model(self, ls620_session):
         from _lumascope.modules import image_save
 
@@ -102,6 +104,7 @@ class TestTheRunningScopeHasOneModel:
 
 
 class TestAModelSelectionAppliesAtTheNextStart:
+    @pytest.mark.slow
     def test_the_selection_is_saved_and_the_running_scope_is_unchanged(self, ls620_session):
         scope = ls620_session.scope
         identity = scope.channel_identity
@@ -114,6 +117,7 @@ class TestAModelSelectionAppliesAtTheNextStart:
         assert scope.capabilities is capabilities
         assert scope.channel_identity.model == 'LS620'
 
+    @pytest.mark.slow
     def test_a_model_the_catalogue_lacks_is_refused_and_nothing_is_saved(self, ls620_session):
         from _lumascope.modules.exceptions import CatalogNameRefusedError
 
@@ -128,6 +132,7 @@ class TestAModelSelectionAppliesAtTheNextStart:
         assert 'LS9999' in str(refused.value)
         assert ls620_session.settings['microscope'] == 'LS620'
 
+    @pytest.mark.slow
     def test_the_declared_turret_answer_is_the_running_scopes(self, ls620_session):
         # With no motor board to ask, the turret question reads the declared
         # model -- the one the scope is running as, not a selection saved
@@ -138,6 +143,7 @@ class TestAModelSelectionAppliesAtTheNextStart:
 
 
 class TestNothingReselectsARunningScope:
+    @pytest.mark.slow
     def test_a_scopes_channels_are_resolved_only_when_it_is_built(self):
         # Re-resolving the layers of a running scope is what split one scope
         # into two models: its capabilities are fixed when it is built, so
@@ -164,6 +170,7 @@ class TestNothingReselectsARunningScope:
             ('src/_lumascope/modules/lumascope_api/_lumascope.py', 'Lumascope.__init__')
         }
 
+    @pytest.mark.slow
     def test_the_selection_is_the_only_writer_of_the_stored_model(self):
         # Bring-up does not write it: the stored model is the selection, kept
         # for a scope that does not report its own, never the board's model.

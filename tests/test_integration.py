@@ -832,6 +832,7 @@ class TestRestAPIPrep:
         finally:
             session.shutdown()
 
+    @pytest.mark.slow
     def test_autofocus_thread_run_and_complete(self):
         """AutofocusThread.run_autofocus() resolves Future with the
         best focus position when AF completes."""

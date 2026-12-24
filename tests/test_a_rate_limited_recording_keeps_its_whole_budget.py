@@ -15,6 +15,8 @@ end from the recording's manifest.
 
 import json
 
+import pytest
+
 from tests.disk_fakes import PLENTY_MB, free_space_is
 from tests.protocol_drives import a_claim_its_scope_asks
 from _lumascope.modules.channel_record import release_colors
@@ -32,6 +34,7 @@ def _the_manifest(folder):
     return json.loads(path.read_text())
 
 
+@pytest.mark.slow
 def test_a_video_steps_last_frame_held_on_its_way_is_kept(sim_scope, tmp_path, monkeypatch):
     free_space_is(monkeypatch, PLENTY_MB)
     sim_scope.simulation.delay_delivery(BACKLOG_FRAMES)
@@ -48,6 +51,7 @@ def test_a_video_steps_last_frame_held_on_its_way_is_kept(sim_scope, tmp_path, m
     assert (manifest['end_reason'], manifest['frames_written']) == ('frame_budget_filled', 20)
 
 
+@pytest.mark.slow
 def test_a_manual_recordings_last_frame_held_on_its_way_is_kept(
     sim_scope, tmp_path, monkeypatch, post_processing
 ):

@@ -111,6 +111,7 @@ def test_a_move_the_closes_failed_stop_was_meant_to_end_ends_stopped(session):
     assert _ending(handle) == (MoveStoppedError, 'stopped')
 
 
+@pytest.mark.slow
 def test_a_move_a_home_cannot_read_the_position_of_ends_position_unread(session):
     """A Z home reads every axis's position; a failed read of a moving X
     ended X's move 'faulted', the words of a stall or a lost board."""

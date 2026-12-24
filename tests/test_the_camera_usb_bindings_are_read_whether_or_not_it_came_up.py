@@ -32,6 +32,7 @@ def fx2_session():
     session.shutdown()
 
 
+@pytest.mark.slow
 def test_a_simulated_classic_reports_its_running_firmware_on_winusb(fx2_session):
     bootloader, firmware = fx2_session.scope.diagnostics.read_camera_usb_bindings()
 
@@ -47,6 +48,7 @@ def test_a_simulated_classic_reports_its_running_firmware_on_winusb(fx2_session)
     assert [(d.present, d.service, d.ours) for d in firmware.devices] == [(True, 'WinUSB', True)]
 
 
+@pytest.mark.slow
 def test_a_running_firmware_rebound_to_libusbk_reads_unusable(fx2_session):
     fx2_session.scope.simulation.bind_camera_usb_driver(FX2_FIRMWARE, 'libusbK', problem_code=None)
 

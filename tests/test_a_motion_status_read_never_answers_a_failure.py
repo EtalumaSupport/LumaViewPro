@@ -74,6 +74,7 @@ def test_a_turret_the_scope_lacks_is_refused(make_session, member):
     assert (refusal.reason, refusal.missing) == ('axis_absent', MissingPart(Part.TURRET))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('member', ['get_target_status', 'read_limit_switches'])
 def test_a_manual_scope_has_no_motors_to_read(make_session, member):
     scope = make_session('LS620').scope

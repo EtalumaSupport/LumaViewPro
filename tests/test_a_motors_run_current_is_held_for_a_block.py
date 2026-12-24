@@ -72,6 +72,7 @@ def _levels(board, axis: str) -> list[int]:
     ]
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_level_holds_inside_the_block_and_the_normal_is_back_however_it_ends(five_o):
     session, board = five_o
@@ -90,6 +91,7 @@ def test_the_level_holds_inside_the_block_and_the_normal_is_back_however_it_ends
     assert normal != 4
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_level_write_the_board_took_unanswered_is_undone_and_its_failure_raised(five_o):
     """The board takes the level and its reply is lost: the write raises, and
@@ -107,6 +109,7 @@ def test_a_level_write_the_board_took_unanswered_is_undone_and_its_failure_raise
     assert _levels(board, 'Y') == [4, normal]
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_block_failure_is_raised_when_the_normal_is_not_written_back(five_o):
     """The block's failure is what the caller catches; the normal's lost
@@ -122,6 +125,7 @@ def test_a_block_failure_is_raised_when_the_normal_is_not_written_back(five_o):
     assert any("Y's normal run current" in note for note in raised.value.__notes__)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_level_an_axis_or_a_holder_the_write_cannot_take_is_refused_and_nothing_is_sent(
     five_o,
@@ -156,6 +160,7 @@ def test_a_level_an_axis_or_a_holder_the_write_cannot_take_is_refused_and_nothin
     assert _levels(board, 'X') == []
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_controller_that_sets_no_run_current_refuses_it_naming_the_part(tmp_path):
     """The field firmware's motor board: neither the normal nor a block."""

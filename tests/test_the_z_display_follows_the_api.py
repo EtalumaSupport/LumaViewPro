@@ -74,6 +74,7 @@ def test_a_held_slider_is_left_under_the_users_drag(control):
     assert control.ids['z_position_id'].text == '1800.00'
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('sim_session', [{'microscope': 'LS620'}], indirect=True)
 def test_a_scope_with_no_z_leaves_the_slider_where_it_is(control):
     """An LS620 has no focus motor, so the API holds no Z target."""
@@ -137,6 +138,7 @@ def test_a_redraw_shows_no_z_while_the_api_does_not_know_it(gui_ctx, monkeypatch
     assert ctrl.ids['obj_position'].value == 1234.0
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('sim_session', [{'microscope': 'LS620'}], indirect=True)
 def test_a_redraw_on_a_scope_with_no_z_draws_nothing(control):
     """An LS620 has no focus motor: the panel is left as it is. Called

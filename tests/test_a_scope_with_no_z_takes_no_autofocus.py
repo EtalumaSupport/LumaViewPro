@@ -40,6 +40,7 @@ def no_z_session():
     session.shutdown()
 
 
+@pytest.mark.slow
 def test_an_added_step_does_not_autofocus(no_z_session):
     protocol = _empty_protocol_for_add()
 
@@ -48,18 +49,21 @@ def test_an_added_step_does_not_autofocus(no_z_session):
     assert not protocol.steps()['Auto_Focus'].astype(bool).any()
 
 
+@pytest.mark.slow
 def test_a_new_protocol_config_does_not_autofocus(no_z_session):
     config = no_z_session.get_sequenced_capture_config()
 
     assert not any(cfg['autofocus'] for cfg in config['channel_configs'].values())
 
 
+@pytest.mark.slow
 def test_the_capture_snapshot_does_not_autofocus(no_z_session):
     snapshot = no_z_session.capture_settings_snapshot()
 
     assert not any(snapshot[layer]['autofocus'] for layer in LAYERS_SAVED_WITH_AUTOFOCUS)
 
 
+@pytest.mark.slow
 def test_the_saved_switch_is_left_as_the_user_set_it(no_z_session):
     no_z_session.add_step(_empty_protocol_for_add(), before_step_index=0)
     no_z_session.get_sequenced_capture_config()

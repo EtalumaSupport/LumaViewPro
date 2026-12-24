@@ -10,6 +10,8 @@ set at it by the API.
 
 from __future__ import annotations
 
+import pytest
+
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 from _lumascope.modules.scope_capabilities import FrameSize
@@ -27,6 +29,7 @@ def _session(tmp_path, microscope):
     )
 
 
+@pytest.mark.slow
 def test_the_ls560_sets_a_frame_above_1700_at_1700(tmp_path):
     s = _session(tmp_path, 'LS560')
     try:
@@ -40,6 +43,7 @@ def test_the_ls560_sets_a_frame_above_1700_at_1700(tmp_path):
         s.scope.disconnect()
 
 
+@pytest.mark.slow
 def test_a_model_that_declares_no_maximum_is_bounded_by_its_camera(tmp_path):
     s = _session(tmp_path, 'LS620')
     try:

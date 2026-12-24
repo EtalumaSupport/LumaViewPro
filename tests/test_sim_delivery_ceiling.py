@@ -15,6 +15,8 @@ import itertools
 import threading
 import time
 
+import pytest
+
 from _lumascope.drivers.simulated_camera import SimulatedCamera
 
 # Stand-in for the cost of building a full-size frame; large enough that a
@@ -75,6 +77,7 @@ def test_short_exposure_free_run_stays_under_the_delivery_ceiling():
     assert min(gaps) >= period_ticks, f'exposures started {min(gaps)} ticks apart: {gaps}'
 
 
+@pytest.mark.slow
 def test_generation_time_does_not_lower_the_delivered_rate():
     cam = SimulatedCamera(width=32, height=24)
     cam.exposure_t(1.0)

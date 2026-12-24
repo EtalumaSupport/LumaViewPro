@@ -651,6 +651,7 @@ def test_every_action_reaches_its_widget_as_a_touch_would(tmp_path):
     assert (tmp_path / 'after.png').is_file()
 
 
+@pytest.mark.slow
 def test_a_control_shown_only_while_the_mouse_moves_is_pressed_and_pictured(tmp_path):
     """A person moves the mouse to a control before pressing it, so the walk does too.
 
@@ -675,6 +676,7 @@ def test_a_control_shown_only_while_the_mouse_moves_is_pressed_and_pictured(tmp_
     assert result['reads'][0]['props'] == {'opacity': 1}, result
 
 
+@pytest.mark.slow
 def test_a_choose_ends_once_the_chosen_path_has_reached_the_window(tmp_path):
     # The dialog takes the scripted answer at the press, and its path reaches
     # the window only when the UI thread runs the delivery, here late: the
@@ -688,6 +690,7 @@ def test_a_choose_ends_once_the_chosen_path_has_reached_the_window(tmp_path):
     assert result['hits'] == ['file /tmp/walk.tsv'], result
 
 
+@pytest.mark.slow
 def test_a_press_inside_a_view_it_is_already_in_scrolls_nothing(tmp_path):
     """A person clicks what they can see without scrolling, so a walk's press does too.
 
@@ -709,6 +712,7 @@ def test_a_press_inside_a_view_it_is_already_in_scrolls_nothing(tmp_path):
     )
 
 
+@pytest.mark.slow
 def test_a_read_of_a_property_named_like_the_record_keeps_both(tmp_path):
     """A slider's ``step`` is read as the slider's, and the walk's step number survives it.
 
@@ -729,6 +733,7 @@ def test_a_read_of_a_property_named_like_the_record_keeps_both(tmp_path):
     ], result
 
 
+@pytest.mark.slow
 def test_an_uncommitted_entry_commits_in_the_frame_of_the_next_press(tmp_path):
     result = _run(
         tmp_path,
@@ -742,6 +747,7 @@ def test_an_uncommitted_entry_commits_in_the_frame_of_the_next_press(tmp_path):
     assert result['frames']['commit'] == result['frames']['btn'], result
 
 
+@pytest.mark.slow
 def test_a_name_with_two_live_widgets_stops_the_walk(tmp_path):
     result = _run(
         tmp_path, [{'do': 'press', 'path': 'Layer/go'}, {'do': 'press', 'path': 'Panel/btn'}]
@@ -751,6 +757,7 @@ def test_a_name_with_two_live_widgets_stops_the_walk(tmp_path):
     assert result['hits'] == [], result
 
 
+@pytest.mark.slow
 def test_a_press_inside_a_collapsed_drawer_stops_and_opens_nothing(tmp_path):
     result = _run(tmp_path, [{'do': 'press', 'path': 'Drawers/hidden'}])
     assert result['outcome'].startswith('stopped at step 1'), result
@@ -759,6 +766,7 @@ def test_a_press_inside_a_collapsed_drawer_stops_and_opens_nothing(tmp_path):
     assert not any('SELECT' in r for r in result['records']), result['records']
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ('step', 'says'),
     [
@@ -788,6 +796,7 @@ def test_a_type_or_press_on_a_control_no_person_can_use_stops_and_does_nothing(
     assert result['hits'] == [], result
 
 
+@pytest.mark.slow
 def test_a_press_under_an_open_modal_stops(tmp_path):
     result = _run(
         tmp_path, [{'do': 'press', 'path': 'Panel/modalbtn'}, {'do': 'press', 'path': 'Panel/btn'}]
@@ -797,6 +806,7 @@ def test_a_press_under_an_open_modal_stops(tmp_path):
     assert 'btn' not in result['hits'], result
 
 
+@pytest.mark.slow
 def test_the_popup_on_top_is_the_one_answered(tmp_path):
     result = _run(
         tmp_path,
@@ -810,6 +820,7 @@ def test_the_popup_on_top_is_the_one_answered(tmp_path):
     assert result['hits'] == ['ok'], result
 
 
+@pytest.mark.slow
 def test_two_popups_with_the_same_button_are_answered_top_first(tmp_path):
     """A person can touch only the popup on top, so an answer is that one's,
     and the next answer is the one under it."""
@@ -825,6 +836,7 @@ def test_two_popups_with_the_same_button_are_answered_top_first(tmp_path):
     assert result['hits'] == ['ok LED', 'ok Camera'], result
 
 
+@pytest.mark.slow
 def test_an_answer_the_popup_on_top_lacks_stops_naming_that_popup(tmp_path):
     result = _run(
         tmp_path,
@@ -837,6 +849,7 @@ def test_an_answer_the_popup_on_top_lacks_stops_naming_that_popup(tmp_path):
     assert "the popup on top ('Outer') has no 'OK' button" in result['outcome'], result
 
 
+@pytest.mark.slow
 def test_a_popup_closing_as_another_opens_is_not_answered(tmp_path):
     """A dismissed popup stays on the window while it fades; the answer is
     the one still open, as a person sees only it."""
@@ -855,6 +868,7 @@ def test_a_popup_closing_as_another_opens_is_not_answered(tmp_path):
     assert result['hits'] == ['ok Saved'], result
 
 
+@pytest.mark.slow
 def test_a_popup_opened_while_an_answer_waits_is_the_one_answered(tmp_path):
     """The touch lands on whichever popup is on top when it is sent, as a
     person's would, so the answer is that one's, and the one under it waits
@@ -872,6 +886,7 @@ def test_a_popup_opened_while_an_answer_waits_is_the_one_answered(tmp_path):
     assert result['hits'] == ['ok Second', 'ok First'], result
 
 
+@pytest.mark.slow
 def test_a_spinner_inside_a_popup_takes_its_pick(tmp_path):
     """The option list is on the window, not in the popup; it is the popup's
     spinner's list, so a pick from it is inside the popup on top."""
@@ -886,6 +901,7 @@ def test_a_spinner_inside_a_popup_takes_its_pick(tmp_path):
     assert result['hits'] == ['popspin b'], result
 
 
+@pytest.mark.slow
 def test_a_missing_control_stops_the_walk_and_no_later_step_runs(tmp_path):
     result = _run(
         tmp_path, [{'do': 'press', 'path': 'Panel/nosuch'}, {'do': 'press', 'path': 'Panel/btn'}]
@@ -895,6 +911,7 @@ def test_a_missing_control_stops_the_walk_and_no_later_step_runs(tmp_path):
     assert result['hits'] == [], result
 
 
+@pytest.mark.slow
 def test_a_required_popup_that_never_comes_stops_the_walk(tmp_path):
     result = _run(tmp_path, [{'do': 'answer', 'button': 'OK', 'timeout_s': 0.5}])
     assert result['outcome'].startswith('stopped at step 1'), result
@@ -1059,6 +1076,7 @@ def test_the_walk_file_parser_names_each_defect():
     )
 
 
+@pytest.mark.slow
 def test_a_hold_runs_nothing_on_the_ui_thread_for_its_seconds(tmp_path):
     # A held thread as a stall makes one: the clock's own ticks stop for the
     # whole hold, not just the walk's next step.
@@ -1070,6 +1088,7 @@ def test_a_hold_runs_nothing_on_the_ui_thread_for_its_seconds(tmp_path):
     )
 
 
+@pytest.mark.slow
 def test_an_inject_calls_its_fault_and_a_refused_one_stops_the_walk(tmp_path):
     result = _run(tmp_path, [{'do': 'inject', 'fault': 'unplug', 'args': {'board': 'led'}}])
     assert (result['outcome'], result['hits']) == ('done', ['unplug led']), result
@@ -1084,6 +1103,7 @@ def test_an_inject_calls_its_fault_and_a_refused_one_stops_the_walk(tmp_path):
     assert stopped['hits'] == [], stopped
 
 
+@pytest.mark.slow
 def test_a_walk_ending_in_quit_stops_the_app_when_it_stops_early(tmp_path):
     # Nobody is at the screen for such a walk; an LVP left open blocks every
     # other sim launch. The stop is recorded first, and a picture kept.
@@ -1096,6 +1116,7 @@ def test_a_walk_ending_in_quit_stops_the_app_when_it_stops_early(tmp_path):
     assert (tmp_path / 'logs' / 'stopped_at_step_1.png').is_file()
 
 
+@pytest.mark.slow
 def test_a_walk_not_ending_in_quit_leaves_the_app_open_when_it_stops(tmp_path):
     result = _run(tmp_path, [{'do': 'press', 'path': 'Panel/nosuch'}, {'do': 'wait'}])
     assert result['outcome'].startswith('stopped at step 1'), result
@@ -1103,6 +1124,7 @@ def test_a_walk_not_ending_in_quit_leaves_the_app_open_when_it_stops(tmp_path):
     assert result['shots'] == [], result
 
 
+@pytest.mark.slow
 def test_a_walk_ending_in_quit_stops_the_app_as_a_platform_quit_does(tmp_path):
     # Not through the window's close gate: with work live it asks, and nobody
     # is there to answer.
@@ -1112,6 +1134,7 @@ def test_a_walk_ending_in_quit_stops_the_app_as_a_platform_quit_does(tmp_path):
     assert result['shots'] == [], result
 
 
+@pytest.mark.slow
 def test_close_presses_the_windows_x_and_later_steps_run(tmp_path):
     # The gate asks; later steps answer it. Done, the app closes itself.
     result = _run(tmp_path, [{'do': 'close'}, {'do': 'press', 'path': 'Panel/btn'}])
@@ -1120,6 +1143,7 @@ def test_close_presses_the_windows_x_and_later_steps_run(tmp_path):
     assert result['hits'] == ['btn'], result
 
 
+@pytest.mark.slow
 def test_a_walk_that_presses_close_stops_the_app_when_it_stops(tmp_path):
     # Nobody is at the screen: a stop after the close does not leave the app
     # open behind the confirm nobody answered.
@@ -1128,6 +1152,7 @@ def test_a_walk_that_presses_close_stops_the_app_when_it_stops(tmp_path):
     assert (result['closes'], result['stops']) == (1, 1), result
 
 
+@pytest.mark.slow
 def test_step_1_waits_until_bring_up_owes_nothing(tmp_path):
     """The app's ready flag is a timer; the walk waits on bring-up's facts."""
     result = _run(
@@ -1140,6 +1165,7 @@ def test_step_1_waits_until_bring_up_owes_nothing(tmp_path):
     assert result['polls'] > 5, result
 
 
+@pytest.mark.slow
 def test_bring_ups_notices_are_pressed_ok_before_step_1(tmp_path):
     """A notice bring-up raises, before it finishes or in the quiet after,
     never stops step 1: the walk presses its OK and says so (about 14 walks
@@ -1166,6 +1192,7 @@ def test_bring_ups_notices_are_pressed_ok_before_step_1(tmp_path):
     assert result['records'][0].startswith('WALK SCRIPTED fragment'), result['records']
 
 
+@pytest.mark.slow
 def test_a_question_bring_up_raises_is_left_for_the_walks_steps(tmp_path):
     result = _run(
         tmp_path,
@@ -1177,6 +1204,7 @@ def test_a_question_bring_up_raises_is_left_for_the_walks_steps(tmp_path):
     assert not [line for line in result['walk_lines'] if 'before step 1' in line], result
 
 
+@pytest.mark.slow
 def test_a_walk_that_keeps_startup_notices_answers_them_by_step(tmp_path):
     result = _run(
         tmp_path,
@@ -1195,6 +1223,7 @@ def test_a_walk_that_keeps_startup_notices_answers_them_by_step(tmp_path):
     assert 'POPUP_RESPONSE OK | Caution' in result['records'], result['records']
 
 
+@pytest.mark.slow
 def test_notices_that_never_stop_opening_stop_the_walk_before_step_1(tmp_path):
     result = _run(
         tmp_path,
@@ -1211,6 +1240,7 @@ def test_notices_that_never_stop_opening_stop_the_walk_before_step_1(tmp_path):
     assert result['hits'] == [], result
 
 
+@pytest.mark.slow
 def test_a_notice_its_ok_does_not_close_stops_the_walk_before_step_1(tmp_path):
     result = _run(
         tmp_path,
@@ -1223,6 +1253,7 @@ def test_a_notice_its_ok_does_not_close_stops_the_walk_before_step_1(tmp_path):
     assert result['hits'] == [], result
 
 
+@pytest.mark.slow
 def test_a_bring_up_that_never_finishes_stops_the_walk_before_step_1(tmp_path):
     result = _run(
         tmp_path,
@@ -1271,6 +1302,7 @@ def test_a_wait_holds_while_a_lane_works_and_names_it_at_the_timeout(tmp_path):
     ), stopped['outcome']
 
 
+@pytest.mark.slow
 def test_a_wait_stops_at_once_at_a_popup_that_waits_for_a_person(tmp_path):
     """A refusal or a question is answered by nobody but a person, so a
     ``wait`` behind one stops the walk in the next press's words, not at its
@@ -1286,6 +1318,7 @@ def test_a_wait_stops_at_once_at_a_popup_that_waits_for_a_person(tmp_path):
     assert stopped - started < 5.0, 'the wait held behind the popup'
 
 
+@pytest.mark.slow
 def test_a_wait_after_a_press_that_closed_a_popup_runs_on(tmp_path):
     """The popup a press inside it dismissed fades before it leaves the
     window; it asks nothing, so the wait after it runs on, once it is gone."""
@@ -1304,6 +1337,7 @@ def test_a_wait_after_a_press_that_closed_a_popup_runs_on(tmp_path):
     assert waited >= result['frames']['notice_gone'], 'the wait ended while the popup faded'
 
 
+@pytest.mark.slow
 def test_a_shot_writes_exactly_its_name_replacing_what_is_there(tmp_path):
     """A re-run re-takes a manual's figure in place: the name is the file, never a counted copy."""
     figures = tmp_path / 'figs'
@@ -1318,6 +1352,7 @@ def test_a_shot_writes_exactly_its_name_replacing_what_is_there(tmp_path):
     assert cv2.imread(str(figures / 'after.png')).shape == (height, width, 3)
 
 
+@pytest.mark.slow
 def test_a_shot_into_a_folder_that_is_not_there_stops_naming_it(tmp_path):
     result = _run(tmp_path, [{'do': 'shot', 'name': 'nosuch/after'}])
 
@@ -1326,6 +1361,7 @@ def test_a_shot_into_a_folder_that_is_not_there_stops_naming_it(tmp_path):
     assert result['shots'] == [], result
 
 
+@pytest.mark.slow
 def test_a_shot_of_a_control_is_the_screen_inside_its_bounds(tmp_path):
     """The crop is what the window showed there, not a redraw of the control alone."""
     result = _run(
@@ -1349,6 +1385,7 @@ def test_a_shot_of_a_control_is_the_screen_inside_its_bounds(tmp_path):
     assert (crop == window[height - top : height - bottom, left:right]).all()
 
 
+@pytest.mark.slow
 def test_a_shot_of_a_control_ends_a_margin_below_its_last_drawn_row(tmp_path):
     """A drawer taller than what it draws is pictured to a margin below it, not to its bottom.
 
@@ -1381,6 +1418,7 @@ def test_a_shot_of_a_control_ends_a_margin_below_its_last_drawn_row(tmp_path):
     assert drawn < rows < len(on_screen), (drawn, rows, len(on_screen))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ('path', 'says'),
     [
@@ -1400,6 +1438,7 @@ def test_a_shot_of_a_control_the_screen_does_not_wholly_show_stops_and_writes_no
     assert not (tmp_path / 'part.png').exists()
 
 
+@pytest.mark.slow
 def test_a_picture_waits_for_a_closing_popup_to_leave(tmp_path):
     """A popup fading out is neither its open nor its closed state, so a
     picture taken while one fades waits until it has left the window."""
@@ -1419,6 +1458,7 @@ def test_a_picture_waits_for_a_closing_popup_to_leave(tmp_path):
     assert gone is not None and pictured >= gone, 'the picture caught the fading popup'
 
 
+@pytest.mark.slow
 def test_a_wait_holds_for_a_progress_popup_until_it_closes_itself(tmp_path):
     result = _run(
         tmp_path,
@@ -1436,6 +1476,7 @@ def test_a_wait_holds_for_a_progress_popup_until_it_closes_itself(tmp_path):
     )
 
 
+@pytest.mark.slow
 def test_a_press_waits_for_the_drawer_it_sits_in_to_settle(tmp_path):
     """Bring-up opens a drawer in the frame the walk starts; the first
     press went out while the drawer was still animating open and never

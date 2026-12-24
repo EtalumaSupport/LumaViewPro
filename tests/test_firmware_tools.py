@@ -196,6 +196,7 @@ def _push_ini(tmp_path, *, dry_run=False):
     )
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_an_ini_push_backs_up_the_file_it_replaces(listed_motor_board, tmp_path):
     (listed_motor_board / 'xymotorconfig.ini').write_bytes(b"the unit's own settings")
@@ -214,6 +215,7 @@ def _held(folder) -> dict[str, bytes]:
     return {path.name: path.read_bytes() for path in sorted(folder.iterdir()) if path.is_file()}
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_an_ini_push_to_a_5_0_board_is_refused_with_nothing_written(
     listed_motor_board, tmp_path, capsys
@@ -279,6 +281,7 @@ def test_an_ini_push_dry_run_says_what_it_would_write_and_lists_no_port(
     assert not (tmp_path / 'b').exists()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_info_on_a_simulated_5_0_board_prints_its_build_and_moves_nothing(monkeypatch, capsys):
     root = installation_of_its_own()
@@ -335,6 +338,7 @@ def _homing_test(axes, cycles=2):
 
 
 # parametrize-justified: each firmware is spoken by its own driver.
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 @pytest.mark.parametrize('firmware', ['field', '5.0'])
 def test_the_homing_test_moves_away_and_homes_through_the_api(scope_up, capsys, firmware):
@@ -367,6 +371,7 @@ def test_a_failed_home_or_move_away_fails_its_cycle_and_the_test_exits_1(scope_u
     assert 'FAIL' in second and 'Z move-away' in second
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_tool_refuses_a_lone_x_or_y_home(scope_up, capsys):
     # Neither firmware has XHOME or YHOME; the tool used to send one anyway.
@@ -378,6 +383,7 @@ def test_the_tool_refuses_a_lone_x_or_y_home(scope_up, capsys):
     assert 'X and Y home only together' in capsys.readouterr().out
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_boards_own_unit_file_is_the_one_it_holds_else_made_from_its_field_one(
     listed_motor_board,

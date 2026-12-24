@@ -321,6 +321,7 @@ def test_an_objective_change_rescales_the_image_by_the_ratio_of_the_pixel_sizes(
     assert _likeness(shrunk, _centre(wide, size)) > 0.8
 
 
+@pytest.mark.slow
 def test_brightfield_falls_as_the_square_of_the_magnification_and_fluorescence_does_not():
     """BF at its shipped settings shows the clear field a quarter as bright on a 40x as on the 20x, a ninth on a 60x.
 

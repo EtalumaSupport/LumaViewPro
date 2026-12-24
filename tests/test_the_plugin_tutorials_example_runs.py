@@ -21,6 +21,8 @@ import subprocess
 import sys
 import tomllib
 
+import pytest
+
 _TUTORIAL = pathlib.Path(__file__).resolve().parents[1] / 'docs' / 'plugin-tutorial.md'
 
 
@@ -91,6 +93,7 @@ def _passed(tmp_path, plugin: str, pyproject: str, tests: str) -> list[str]:
     return sorted(re.findall(rf'^PASSED tests/test_{plugin}\.py::(\w+)', proc.stdout, re.M))
 
 
+@pytest.mark.slow
 def test_the_tutorials_post_processor_passes_the_tutorials_tests(tmp_path):
     passed = _passed(
         tmp_path,
@@ -106,6 +109,7 @@ def test_the_tutorials_post_processor_passes_the_tutorials_tests(tmp_path):
     ]
 
 
+@pytest.mark.slow
 def test_the_tutorials_panel_passes_the_tutorials_tests(tmp_path):
     passed = _passed(
         tmp_path,

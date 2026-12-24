@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+import pytest
 
 from _lumascope.modules import ui_queue
 from _lumascope.modules.scope_session import ScopeSession
@@ -63,6 +64,7 @@ def _held_lines(caplog) -> list[str]:
     ]
 
 
+@pytest.mark.slow
 def test_a_ui_thread_held_past_a_second_is_said_once_less_the_stretch_no_thread_ran(caplog):
     """Pins ``UiHoldWatch``: a hold of the main thread past ``UI_HOLD_REPORT_S`` is logged once, on its return.
 

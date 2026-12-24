@@ -154,6 +154,7 @@ def _refused_otherwise(commands: dict, motion) -> dict:
     return wrong
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('model', MANUAL)
 def test_a_manual_scope_has_no_motors(make_session, model):
     scope = make_session(model).scope
@@ -163,6 +164,7 @@ def test_a_manual_scope_has_no_motors(make_session, model):
     assert _refused_otherwise(commands, scope.motion) == {}
 
 
+@pytest.mark.slow
 def test_a_stop_press_on_a_manual_scope_ends_the_run_and_is_taken(make_session, tmp_path):
     """A manual scope has no board to send a STOP to: a press, from Python or
     over REST, ends the run as it does on any scope and raises nothing."""
@@ -187,6 +189,7 @@ def test_a_stop_press_on_a_manual_scope_ends_the_run_and_is_taken(make_session, 
     assert answer.status_code == 200, answer.json()
 
 
+@pytest.mark.slow
 def test_a_halt_on_a_manual_scope_is_refused_naming_its_motors(make_session):
     """``halt`` is no one's press: the holder's own stop is refused where there
     are no motors, as every motion command is."""
@@ -228,6 +231,7 @@ def test_a_scope_with_no_turret_names_the_turret(make_session, monkeypatch):
     assert scope.motion.turret_status is None
 
 
+@pytest.mark.slow
 def test_the_travel_of_an_axis_the_tmcm_stage_lacks_is_refused_over_the_wire(make_session):
     """The TMCM-6110 stage has no turret: its travel was a 500 fault from the driver, and is
     now the request's refusal, as every other command for the turret is."""
@@ -393,6 +397,7 @@ def _protocol(n_scans: int | None = None, rows=None):
     return _build_real_protocol(rows, period_min=0.02, duration_hrs=0.02 * n_scans / 60)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('model', ('LS620', 'LS820'))
 def test_a_time_lapse_returns_to_its_first_step_on_the_axes_it_has(
     make_session, monkeypatch, tmp_path, model
@@ -425,6 +430,7 @@ def test_a_time_lapse_returns_to_its_first_step_on_the_axes_it_has(
     assert returns and all(r is None for r in returns), returns
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('model', MANUAL)
 def test_a_single_scan_and_a_composite_on_a_manual_scope_complete(make_session, tmp_path, model):
     session = make_session(model, acquiring=('BF', LED0, LED1))
@@ -466,6 +472,7 @@ def test_go_to_step_on_a_z_only_scope_moves_z(make_session):
     assert session.scope.motion.get_current_position('Z') == pytest.approx(3000.0, abs=1.0)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('model', MANUAL)
 def test_go_to_step_on_a_manual_scope_moves_nothing_and_loads_the_layer(make_session, model):
     protocol = _protocol()

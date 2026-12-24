@@ -220,6 +220,7 @@ def test_a_field_led_board_is_closed_and_not_found():
     backend.open(port=LED_DEVICE).close()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_auto_hands_each_5_0_led_build_from_the_field_driver_to_this_one(caplog):
     """The field driver meets every LED board first. A 5.0 board answers
@@ -239,6 +240,7 @@ def test_auto_hands_each_5_0_led_build_from_the_field_driver_to_this_one(caplog)
     assert [record.getMessage() for record in caplog.records] == []
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_led_board_asked_for_by_the_field_drivers_name_is_refused_as_another_drivers():
     backend = SimWireBackend(

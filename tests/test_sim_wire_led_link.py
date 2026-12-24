@@ -89,6 +89,7 @@ def _driven(board) -> dict:
     }
 
 
+@pytest.mark.slow
 def test_a_dropped_echo_leaves_the_answer_and_the_api_is_right(scope):
     illumination, board, posts, simulation = scope
     simulation.drop_replies('led')
@@ -104,6 +105,7 @@ def _state(illumination, address: int) -> LedState:
     return next(r.state for r in illumination.led_states if r.address == address)
 
 
+@pytest.mark.slow
 def test_a_write_the_board_did_not_answer_raises_and_its_led_is_unknown(scope):
     # The firmware lights the channel and its answer comes after the
     # driver's wait: the LED is on, and nothing the host was told says so.
@@ -133,6 +135,7 @@ def test_a_garbled_reply_does_not_confirm_a_write(scope):
     assert _state(illumination, 0) is not LedState.LIT
 
 
+@pytest.mark.slow
 def test_a_write_the_board_never_got_is_refused_and_not_believed(scope):
     # The write is what finds the board gone, so the call is answered as one
     # made with no LED controller, chained to the port's failure. Nothing
@@ -150,6 +153,7 @@ def test_a_write_the_board_never_got_is_refused_and_not_believed(scope):
     assert _warnings(posts) == []
 
 
+@pytest.mark.slow
 def test_a_write_sent_before_the_port_failed_is_held_unknown(scope, monkeypatch):
     # The command went out and the cable was pulled while the driver read
     # the answer: the board may have lit the LED, so it is believed neither
@@ -173,6 +177,7 @@ def test_a_write_sent_before_the_port_failed_is_held_unknown(scope, monkeypatch)
     assert _state(illumination, 1) is LedState.UNKNOWN
 
 
+@pytest.mark.slow
 def test_a_write_to_a_lost_board_fails_out_loud(scope):
     illumination, _board, _posts, simulation = scope
     simulation.unplug('led')
@@ -207,6 +212,7 @@ def _states(illumination) -> set:
     return {r.state for r in illumination.led_states}
 
 
+@pytest.mark.slow
 def test_an_all_off_the_board_did_not_answer_raises_and_every_led_is_unknown(scope):
     illumination, _board, _posts, simulation = scope
     illumination.led_on_by_address(0, 10)
@@ -216,6 +222,7 @@ def test_an_all_off_the_board_did_not_answer_raises_and_every_led_is_unknown(sco
     assert _states(illumination) == {LedState.UNKNOWN}
 
 
+@pytest.mark.slow
 def test_the_safety_off_the_board_did_not_answer_says_so_without_raising(scope, wire_session):
     illumination, _board, _posts, simulation = scope
     illumination.led_on_by_address(0, 10)
@@ -225,6 +232,7 @@ def test_the_safety_off_the_board_did_not_answer_says_so_without_raising(scope, 
     assert _states(illumination) == {LedState.UNKNOWN}
 
 
+@pytest.mark.slow
 def test_a_lease_release_darkens_the_led_its_unanswered_write_left_unknown(scope):
     illumination, board, _posts, simulation = scope
     lease = illumination.acquire_led_lease('protocol', claim=held_run_claim())

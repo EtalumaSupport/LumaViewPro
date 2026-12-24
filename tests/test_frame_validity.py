@@ -578,6 +578,7 @@ class TestCaptureTimeChunkVerification:
         image = sim_scope.imaging.capture_image(verify_chunk_targets=True, timeout_s=0.5)
         assert isinstance(image, np.ndarray)
 
+    @pytest.mark.slow
     def test_chunkless_camera_skips_verification(self):
         """Cameras without chunk support rely on skip-count settling alone."""
         from _lumascope.modules.scope_session import ScopeSession

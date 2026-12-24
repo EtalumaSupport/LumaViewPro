@@ -18,6 +18,7 @@ from _lumascope.drivers.sim_wire.port import EmulatedBoard
 from tests.wire_boards import field_led_driver_over
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_led_board_is_sent_the_detect_alone_closed_and_named_as_another_drivers(caplog):
     board = EmulatedBoard(LedBoardSpec('LS850T', firmware='5.0', build=FACTORY_LED_BUILD).image())
@@ -34,6 +35,7 @@ def test_a_5_0_led_board_is_sent_the_detect_alone_closed_and_named_as_another_dr
     assert [record.getMessage() for record in caplog.records] == []
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_board_is_never_logged_as_legacy_firmware(caplog):
     """The log is what a support report carries of the connect: a board

@@ -91,6 +91,7 @@ class TestTheRefusalCarriesItsRemedy:
 
 
 class TestTheSessionAppliesARemedyByName:
+    @pytest.mark.slow
     def test_the_stalled_refusal_s_remedy_recovers_the_writer(self, session, tmp_path):
         batch = _draining(session, stalled=True, writes=2)
         refusal = _refused_start(session, tmp_path)

@@ -245,6 +245,7 @@ def test_first_still_saves_a_lit_unsaturated_still_and_its_record():
     assert (record['channel'], record['illumination_ma'], record['dark']) == ('BF', 5.0, False)
 
 
+@pytest.mark.slow
 def test_first_still_over_rest_saves_the_same_still(served):
     from _lumascope.modules.image_utils import read_file_record
 
@@ -341,6 +342,7 @@ def test_channel_settings_takes_each_still_with_the_settings_it_wrote():
         assert _lit_and_unsaturated(s.record.dark, s.statistics.maximum, s.significant_bits), s
 
 
+@pytest.mark.slow
 def test_channel_settings_over_rest_takes_the_same_stills(served):
     client, _ = served('channel_settings')
     stills = [job['result'][0] for job in _jobs_of(client, 'start_save_still')]
@@ -375,6 +377,7 @@ def test_scan_completes_and_keeps_an_image_of_each_well():
     ]
 
 
+@pytest.mark.slow
 def test_scan_over_rest_completes_and_keeps_its_images(served):
     from _lumascope.modules.image_utils import read_file_record
 
@@ -393,6 +396,7 @@ def test_scan_over_rest_completes_and_keeps_its_images(served):
     )
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('microscope', ['LS850T'])
 def test_scan_over_rest_on_a_turret_scope_downloads_the_image_its_run_named(served, microscope):
     """On a turret scope a run's image names carry the objective; the twin takes the name from the run's listing, not by hand."""
@@ -420,6 +424,7 @@ def test_z_stack_saved_writes_a_slice_per_step_of_its_range_and_their_maximum_pr
     assert projection.is_file()
 
 
+@pytest.mark.slow
 def test_z_stack_saved_over_rest_writes_the_same_slices_and_projection(served, prepared_settings):
     client, _ = served('z_stack_saved')
     [job] = _jobs_of(client, 'start_zstack')
@@ -448,6 +453,7 @@ def test_stop_a_run_ends_it_aborted_after_its_first_scan_with_its_images_written
     assert (files.status, files.written) == (FilesOutcome.WRITTEN, 3)
 
 
+@pytest.mark.slow
 def test_stop_a_run_over_rest_ends_it_aborted_after_its_first_scan_with_its_images_written(
     served,
 ):
@@ -474,6 +480,7 @@ def test_motion_moves_each_axis_within_its_travel_stops_a_move_and_turns_the_tur
     assert (turret.state, turret.slot) == ('idle', 2), turret
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('microscope', ['LS850T'])
 def test_motion_over_rest_moves_stops_and_turns_the_turret(served, microscope):
     """The twin exits 0: every move's job completed, the stopped one ended stopped or arrived, the turret on slot 2."""
@@ -534,6 +541,7 @@ def test_listen_hears_the_clamp_the_stage_and_every_event_of_its_scan():
     assert set(steps_seen) <= {0, 1} and steps_seen == sorted(steps_seen)
 
 
+@pytest.mark.slow
 def test_listen_over_rest_hears_the_clamp_the_stage_and_its_runs_events_on_the_stream(served):
     """The stream sends the clamp as an outcome, the stage's moves, and the run's events but its frames."""
     client, folder = served('listen')
@@ -791,6 +799,7 @@ def _drive_the_window(mode, tmp_path):
     return json.loads(line.removeprefix('LEFT '))
 
 
+@pytest.mark.slow
 def test_the_window_saves_a_still_scans_and_closes_with_nothing_on_its_thread(tmp_path):
     """Bring-up ends, a still is saved and named, a two-well scan ends and the close ends with nothing left.
 
@@ -817,6 +826,7 @@ def test_the_window_saves_a_still_scans_and_closes_with_nothing_on_its_thread(tm
     assert left['threads_left'] == []
 
 
+@pytest.mark.slow
 def test_the_windows_stop_pressed_while_scans_request_runs_ends_the_scan_before_it_captures(
     tmp_path,
 ):
@@ -833,6 +843,7 @@ def test_the_windows_stop_pressed_while_scans_request_runs_ends_the_scan_before_
     assert left['closed'] == ['CLOSED', []]
 
 
+@pytest.mark.slow
 def test_the_window_closed_as_bring_up_ends_closes_the_session(tmp_path):
     """A close between bring-up settling and the window taking the session still shuts the session down."""
     left = _drive_the_window('close_as_bring_up_ends', tmp_path)
@@ -843,6 +854,7 @@ def test_the_window_closed_as_bring_up_ends_closes_the_session(tmp_path):
     assert left['threads_left'] == []
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('microscope', ['LS850T'])
 def test_the_window_asks_the_objective_again_when_the_turret_moves_to_an_unassigned_slot(
     microscope, tmp_path
@@ -859,6 +871,7 @@ def test_the_window_asks_the_objective_again_when_the_turret_moves_to_an_unassig
     assert left['closed'] == ['CLOSED', []], left
 
 
+@pytest.mark.slow
 def test_the_window_closes_its_objective_box_when_the_question_is_answered_elsewhere(tmp_path):
     """A None told closes the box open: an answer sent from it then would be refused or stale."""
     left = _drive_the_window('answered_elsewhere', tmp_path)
@@ -884,6 +897,7 @@ def test_the_window_says_which_axes_have_no_position_after_a_failed_home(simulat
     assert left['closed'] == ['CLOSED', []], left
 
 
+@pytest.mark.slow
 def test_the_window_closed_during_bring_up_stops_it_and_ends(tmp_path):
     """A close asked while the scope comes up stops bring-up at its next step and ends the window."""
     left = _drive_the_window('close_during_bring_up', tmp_path)

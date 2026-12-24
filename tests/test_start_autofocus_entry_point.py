@@ -101,6 +101,7 @@ class TestTheRunIsAnAutofocusOfItsOwn:
 
 
 # parametrize-justified: each case is its own rule of the argument, on a session of its own
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ('engineering_mode', 'asked', 'saves'),
     [

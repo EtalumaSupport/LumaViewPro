@@ -28,6 +28,7 @@ def _board(model, axes):
     return board
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ('model', 'axes', 'home', 'says'),
     [

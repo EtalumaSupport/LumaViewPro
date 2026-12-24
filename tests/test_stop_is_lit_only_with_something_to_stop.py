@@ -106,6 +106,7 @@ def test_a_lost_board_with_nothing_running_has_nothing_to_stop(session):
     assert session.something_to_stop is False
 
 
+@pytest.mark.slow
 def test_a_scope_with_no_motors_lights_stop_while_a_run_holds_it(tmp_path):
     """A manual scope runs protocols, so STOP is lit while one holds it, and a
     press ends it; at rest there is nothing to stop."""

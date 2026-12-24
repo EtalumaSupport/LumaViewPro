@@ -16,6 +16,7 @@ import logging
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from _lumascope.modules.protocol import Protocol
 from tests.test_a_late_write_records_its_frame import _step
@@ -83,6 +84,7 @@ def _run(tmp_path, monkeypatch, caplog, steps, scans, pixels_of):
     return outcome, [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
 
 
+@pytest.mark.slow
 def test_a_runs_blown_frames_are_told_once_per_step_and_counted(tmp_path, monkeypatch, caplog):
     steps = [_step('C1', 0, x=20.0, gain=1.0), _step('C2', 1, x=30.0, gain=1.0)]
 
@@ -101,6 +103,7 @@ def test_a_runs_blown_frames_are_told_once_per_step_and_counted(tmp_path, monkey
     assert ends == ['[PROTOCOL] The run kept frames that were 4 saturated (steps: C1, C2)'], told
 
 
+@pytest.mark.slow
 def test_a_runs_dark_frames_are_told_once_per_step_and_counted(tmp_path, monkeypatch, caplog):
     # The step's light is on, so a frame with no lit pixel is judged dark.
     steps = [_step('C1', 0, x=20.0, gain=1.0)]

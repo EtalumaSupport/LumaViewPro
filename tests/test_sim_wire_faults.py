@@ -235,6 +235,7 @@ def scope(request):
 @pytest.mark.firmware_tier
 class TestTheFirmwareMeetsTheFault:
     # parametrize-justified: each dialect boots its own firmware emulator
+    @pytest.mark.slow
     @pytest.mark.parametrize('scope', [(d, False) for d in DIALECTS], indirect=True)
     def test_a_z_switch_that_never_trips_is_the_firmwares_home_timeout(self, scope):
         # Homed through the driver's own home calls, with the deadlines they
@@ -250,6 +251,7 @@ class TestTheFirmwareMeetsTheFault:
         assert board.zhome() is None
 
     # parametrize-justified: each dialect boots its own firmware emulator
+    @pytest.mark.slow
     @pytest.mark.parametrize('scope', [(d, False) for d in DIALECTS], indirect=True)
     def test_a_stalled_x_is_the_firmwares_xy_home_timeout(self, scope):
         board, sim = scope
@@ -257,6 +259,7 @@ class TestTheFirmwareMeetsTheFault:
         with pytest.raises(HardwareError, match='firmware error: ERROR: XY home timeout'):
             board.home()
 
+    @pytest.mark.slow
     def test_a_fault_set_before_a_command_is_in_effect_from_its_first_transfer(self, scope):
         # DRVSTAT_Z is one register read; a fault picked up any later than
         # the command's first SPI transfer would miss it entirely.
@@ -267,12 +270,14 @@ class TestTheFirmwareMeetsTheFault:
             sim.clear('Z', tmc5072.ABSENT)
             assert 'OPEN_A' not in board.exchange_command('DRVSTAT_Z')
 
+    @pytest.mark.slow
     def test_an_absent_motor_is_not_detected_by_the_firmware(self, scope):
         board, sim = scope
         sim.inject('X', tmc5072.ABSENT)
         # X is the reply's first line.
         assert board.exchange_command('MOTORDETECT') == 'X: detected=False  configured=True'
 
+    @pytest.mark.slow
     def test_a_fault_outlives_a_soft_reset(self, scope):
         board, sim = scope
         sim.inject('Z', tmc5072.ABSENT)
@@ -290,6 +295,7 @@ class TestTheFirmwareMeetsTheFault:
 
 @pytest.mark.firmware_tier
 class TestTheOracle:
+    @pytest.mark.slow
     @pytest.mark.parametrize('scope', [('3.0', True)], indirect=True)
     def test_every_z_home_makes_the_same_writes_before_its_reply(self, scope):
         board, sim = scope
@@ -302,6 +308,7 @@ class TestTheOracle:
         # The firmware's own approach target: 30 mm toward the flag.
         assert RegisterWrite('ZT', 'Z', tmc5072.XTARGET, 0xFFB1E012) in seen[0]
 
+    @pytest.mark.slow
     def test_with_the_oracle_off_there_are_no_writes_to_take(self, scope):
         _board, sim = scope
         with pytest.raises(SerialException, match='oracle is off'):

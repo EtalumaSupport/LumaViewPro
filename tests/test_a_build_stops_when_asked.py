@@ -202,6 +202,7 @@ def _two_recordings():
     return steps
 
 
+@pytest.mark.slow
 def test_a_video_stopped_mid_frames_keeps_the_video_before_it(tmp_path):
     """Stopped among the second video's frames: its unfinished file is gone,
     and the first video is kept, named and in the completed record."""
@@ -251,6 +252,7 @@ def test_a_recordings_video_stopped_mid_frames_leaves_nothing(session, tmp_path)
     assert list(folder.glob('*.mp4')) == []
 
 
+@pytest.mark.slow
 def test_a_builds_rest_job_stopped_reads_stopped(session, run_folder):
     """``POST /api/v1/jobs/<id>/stop`` on a ``start_build`` job stops the
     build: the job reads ``stopped``, its error the stopped notice. The

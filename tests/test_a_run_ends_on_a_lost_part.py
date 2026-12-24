@@ -203,6 +203,7 @@ class TestTheCleanupSendsNothingToAPartTheEndingNamesGone:
     # The firmware tier: the fast LED board takes no unplug. A z-stack: its
     # end puts back the light it found, where a scan's fatal end leaves the
     # LEDs off and sends the board nothing.
+    @pytest.mark.slow
     @pytest.mark.firmware_tier
     def test_a_lost_led_controller_gets_no_led_restore(self, tmp_path):
         with (
@@ -271,6 +272,7 @@ def _the_return_held_after_scan_0(session):
 
 
 class TestABetweenScanMoveIsJudgedWhenItEnds:
+    @pytest.mark.slow
     def test_a_motor_board_lost_during_it_ends_the_run_as_the_move_fails(self, session, tmp_path):
         """Before: the run went on into its period wait and ended at the next
         scan's refusal or the 30 s connection check, about 30 s after the

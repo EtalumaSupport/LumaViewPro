@@ -98,6 +98,7 @@ def test_every_other_build_is_asked_for_in_the_live_folder(sim_session):
     assert asked == dict.fromkeys(others, live)
 
 
+@pytest.mark.slow
 def test_a_rest_client_is_answered_the_folder_a_python_caller_is(sim_session):
     """A stitch, which has a folder of its own, and the two builds that also take one image."""
     (_live(sim_session) / 'ProtocolData').mkdir(parents=True)

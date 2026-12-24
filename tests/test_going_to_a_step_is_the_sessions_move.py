@@ -241,6 +241,7 @@ class TestTheMove:
         targets = turret_session.scope.protocols.step_targets(protocol, 0)
         assert targets.turret_slot == slots[objective]
 
+    @pytest.mark.slow
     def test_a_scope_with_no_motor_goes_to_the_step_without_moving(
         self, no_motor_session, monkeypatch
     ):
@@ -505,6 +506,7 @@ class TestTheStepIntoItsLayer:
         # A layer set to acquire stops stimulating: the one channel write's rule.
         assert layer['stim_enabled'] is False
 
+    @pytest.mark.slow
     def test_a_scope_with_no_motor_still_loads_the_step_into_its_layer(self, no_motor_session):
         step = _step(10.0, 10.0, 0.0, _objective_of(no_motor_session))
         step['Gain'] = 9.0
@@ -525,6 +527,7 @@ class TestTheStepIntoItsLayer:
 
         assert unhomed_session.settings['BF'] == before
 
+    @pytest.mark.slow
     def test_going_to_a_step_leaves_the_stimulation_settings_alone(self, no_motor_session):
         # A protocol carries no stimulation, so going to a step has none to
         # write: each layer keeps the stimulation its own controls hold.
@@ -788,6 +791,7 @@ STEP_TO_SETTINGS = {
 
 
 class TestEveryStepValueReachesTheLayer:
+    @pytest.mark.slow
     def test_every_column_lands_and_the_dicts_are_copies(self, no_motor_session):
         step = _step(10.0, 10.0, 0.0, _objective_of(no_motor_session))
         step.update(
@@ -818,6 +822,7 @@ class TestEveryStepValueReachesTheLayer:
         # The Video Config cell's length, under the protocol file's word.
         assert layer['video_duration_s'] == 30
 
+    @pytest.mark.slow
     def test_a_scope_with_no_motor_previews_the_step(self, no_motor_session):
         no_motor_session.set_setting('protocol_led_on', True)
         protocol = _protocol(

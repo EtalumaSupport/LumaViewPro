@@ -38,6 +38,7 @@ def session(tmp_path):
         s.scope.disconnect()
 
 
+@pytest.mark.slow
 def test_every_reader_sees_the_leg_as_the_move(session):
     motion = session.scope.motion
     driver = motion._driver
@@ -85,6 +86,7 @@ def test_every_reader_sees_the_leg_as_the_move(session):
     )
 
 
+@pytest.mark.slow
 def test_a_downward_start_returns_while_the_leg_is_still_travelling(session):
     """``start_move_z`` returns the started move, a move down's leg included.
 
@@ -136,6 +138,7 @@ def test_the_target_during_the_leg_is_the_moves_final_target(session):
     session.scope.simulation.clear()
 
 
+@pytest.mark.slow
 def test_a_relative_move_during_the_leg_adds_to_the_moves_target(session):
     """A relative move asked while another is in its leg takes Z from that
     move's target, not from the leg's point the board holds. Red at the

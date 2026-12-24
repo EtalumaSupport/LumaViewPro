@@ -71,6 +71,7 @@ def _reads_of(sent: list[str], command: str) -> int:
     return count
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_small_z_step_is_judged_on_the_first_round_after_its_write(tmp_path):
     """A Z step started with the monitor asleep is judged by its first read."""
@@ -87,6 +88,7 @@ def test_a_small_z_step_is_judged_on_the_first_round_after_its_write(tmp_path):
         session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_move_begun_while_the_monitor_runs_is_judged_on_its_first_read(tmp_path):
     """Z steps back to back, and both axes of an X+Y move: one read each."""
@@ -110,6 +112,7 @@ def test_a_move_begun_while_the_monitor_runs_is_judged_on_its_first_read(tmp_pat
         session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 @pytest.mark.parametrize('firmware', ['field', '5.0'])
 def test_an_arming_between_rounds_starts_the_next_round(tmp_path, monkeypatch, firmware):

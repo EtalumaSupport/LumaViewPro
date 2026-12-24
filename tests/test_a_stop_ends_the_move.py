@@ -210,6 +210,7 @@ def test_a_move_a_stop_ended_reads_stopped_not_superseded(session, monkeypatch):
     assert motion.get_current_position('X') == pytest.approx(driver.current_pos('X'), abs=0.1)
 
 
+@pytest.mark.slow
 def test_a_moves_stop_once_another_move_has_its_axis_leaves_that_move_driving(session):
     """A move's ``stop()`` stops the board only while its move still has
     the axis. The window: the superseded move is over, but its operation
@@ -275,6 +276,7 @@ def _turret_change_reason(motion):
     return 'arrived'
 
 
+@pytest.mark.slow
 def test_a_stop_during_the_turret_leg_leaves_z_parked_and_no_slot(turret_session):
     """A STOP while T turned: the move read 'stopped', and then the Z
     restore drove the objective back up, a move nobody asked for after the
@@ -300,6 +302,7 @@ def test_a_stop_during_the_turret_leg_leaves_z_parked_and_no_slot(turret_session
     assert motion.turret_status.slot is None
 
 
+@pytest.mark.slow
 def test_a_started_turret_changes_stop_ends_it_with_z_parked_and_no_slot(turret_session):
     """``start_move_turret``'s ``stop()`` is the change's: asked while T
     turns, the change ends 'stopped', Z is not restored, and no slot is
@@ -337,6 +340,7 @@ def test_a_started_turret_change_stopped_before_the_lane_reached_it_drives_nothi
     assert motion.turret_status.slot is None
 
 
+@pytest.mark.slow
 def test_a_stop_after_the_turret_arrived_leaves_z_parked_and_no_slot(turret_session, monkeypatch):
     """A STOP after T arrived and before the restore: the turn ended
     unremarked, the restore read a generation already past the STOP, and

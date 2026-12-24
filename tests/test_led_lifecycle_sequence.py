@@ -489,6 +489,7 @@ def test_s3_zstack_holds_across_slices_regardless_of_flag(scope, runner, tmp_pat
     assert sub.final_lit() == set(), sub.render()
 
 
+@pytest.mark.slow
 def test_s4_two_color_one_lit_at_a_time(scope, runner, tmp_path):
     """LED 1 then LED 2: exactly one channel lit at a time; LED 1 off + LED 2 on at
     the color boundary, no double illumination."""
@@ -612,6 +613,7 @@ def _assert_never_darkened_and_handed_back(scope, sub):
     assert lit == {'BF'}, sub.render()
 
 
+@pytest.mark.slow
 def test_s13_a_standalone_autofocus_never_darkens_the_light_its_run_end_relights(
     scope, af_run_runner_on, tmp_path
 ):
@@ -680,6 +682,7 @@ def _lit_as_each_autofocus_scan_step_starts(scope, runner, tmp_path, specs, **kw
     return lit_at
 
 
+@pytest.mark.slow
 def test_s14_an_autofocus_scan_holds_no_light_across_its_z_stack_slices(
     scope, af_run_runner_on, tmp_path
 ):
@@ -701,6 +704,7 @@ def test_s14_an_autofocus_scan_holds_no_light_across_its_z_stack_slices(
     assert lit_at[1] == set(), f'lit through the next slice: {lit_at}'
 
 
+@pytest.mark.slow
 def test_s14_an_autofocus_scan_holds_no_light_across_moves_whatever_the_keep_setting(
     scope, af_run_runner_on, tmp_path
 ):
@@ -1123,6 +1127,7 @@ def test_s11_wedged_writer_aborts_run_and_goes_dark(scope, runner, tmp_path, mon
     assert sub.final_lit() == set(), f'wedge abort left the sample lit\n{sub.render()}'
 
 
+@pytest.mark.slow
 def test_s12_a_step_tried_again_after_a_refused_grab_relights_nothing(
     scope, runner, tmp_path, monkeypatch
 ):

@@ -66,6 +66,7 @@ def test_a_settled_move_reports_the_position_axis_positions_answers(scope):
     assert last_x.position_um == pytest.approx(1500.0, abs=1.0)
 
 
+@pytest.mark.slow
 def test_a_poll_tells_its_listeners_once_every_moving_axis_is_read(scope):
     """The stage draws from ``axis_positions``, so a poll that told X before reading Y drew a staircase.
 

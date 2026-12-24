@@ -80,6 +80,7 @@ def test_the_hold_taken_is_logged_once_in_the_host_s_words(tmp_path, heard, capl
     assert len(logged) == 1, logged
 
 
+@pytest.mark.slow
 def test_a_run_a_recording_and_a_control_session_end_without_releasing_it(session, tmp_path):
     session.startup_motion()
     session.set_channel_settings('BF', acquire='image')

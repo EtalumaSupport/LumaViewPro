@@ -183,6 +183,7 @@ def test_a_board_that_does_not_answer_is_not_timed(session):
     assert latency == {'error': 'All 3 calls failed', 'errors': 3}
 
 
+@pytest.mark.slow
 def test_a_lost_motor_board_is_written_in_the_refusals_words_and_the_report_goes_on(tmp_path):
     # Each motor read is refused once the loss is found; the report writes
     # the refusal where the reading would have gone, never a stand-in. The

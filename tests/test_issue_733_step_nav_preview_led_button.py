@@ -132,6 +132,7 @@ class TestStepNavPreviewRespectsLedEnable:
         vertical.update_gui.assert_called_once()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('sim_session', [{'microscope': 'LS560'}], indirect=True)
 def test_a_step_click_on_a_scope_with_no_motor_board_warns_nothing(stepnav_env, caplog):
     """A manual scope (no motor board) is a shipped model, not a fault: its

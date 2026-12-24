@@ -192,6 +192,7 @@ def _clamp_notices(centre_posts):
 _SUM_HELD = str(ValueClampedNotice([('camera', 'frames_summed', 101.0, 100.0)]))
 
 
+@pytest.mark.slow
 def test_a_still_asked_for_more_than_100_frames_sums_100_and_is_told(sim_camera, centre_posts):
     """A sum holds 1 to 100 frames, as a stored sum does; a caller's count
     above it is summed at 100, the record says so, and the still tells it once."""
@@ -203,6 +204,7 @@ def test_a_still_asked_for_more_than_100_frames_sums_100_and_is_told(sim_camera,
     assert _clamp_notices(centre_posts) == [_SUM_HELD]
 
 
+@pytest.mark.slow
 def test_an_image_asked_for_more_than_100_frames_sums_100_and_is_told(sim_camera, centre_posts):
     image = sim_camera('Mono8').imaging.capture_image(frames_summed=101, force_to_8bit=False)
     assert int(image.max()) == 100 * WHITE['Mono8']
@@ -266,6 +268,7 @@ def ls620_session():
     session.shutdown()
 
 
+@pytest.mark.slow
 def test_an_ls620_sum_is_16bit_and_tagged_by_its_reach(ls620_session):
     # Under a channel that sums: the session comes up showing brightfield.
     ls620_session.show_channel(LED0)

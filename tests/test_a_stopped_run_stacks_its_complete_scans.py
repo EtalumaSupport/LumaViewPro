@@ -271,6 +271,7 @@ def test_a_custom_step_cut_short_in_its_only_scan_is_named_by_its_label(scope, t
     assert f'Step {first["Label"]} has no complete scan' in str(raised.value)
 
 
+@pytest.mark.slow
 def test_a_tile_cut_partway_through_its_z_stack_leaves_out_only_that_tile(session, tmp_path):
     protocol = _four_channel_protocol(session, tiling='2x2', use_zstacking=True)
     (well,) = _wells(protocol, count=1)

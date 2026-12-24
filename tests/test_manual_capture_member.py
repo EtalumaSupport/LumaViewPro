@@ -472,6 +472,7 @@ class TestRefusalsAndFailures:
         assert first.result(timeout=RESULT_TIMEOUT_S)[0].file.is_file()
         assert not session.manual_capture.in_flight
 
+    @pytest.mark.slow
     def test_the_guard_holds_until_the_lane_body_ends_not_the_callers_wait(self, tmp_path):
         """A slow still -- summed frames, each a 400 ms exposure --
         is still running on the lane when its caller stops waiting; a second
@@ -943,6 +944,7 @@ def _pearson(a, b) -> float:
 
 
 class TestTheObjectiveAStillStates:
+    @pytest.mark.slow
     def test_a_turret_change_during_the_still_is_the_objective_its_file_states(self, tmp_path):
         """A still's file states the objective its frame came through.
 

@@ -79,6 +79,7 @@ def _stop_count(motion):
     return sent
 
 
+@pytest.mark.slow
 def test_a_held_axis_is_given_up_stalled_and_halted(session, centre_posts):
     motion = session.scope.motion
     halts = _stop_count(motion)
@@ -124,6 +125,7 @@ def test_an_arriving_move_is_never_given_up(session, monkeypatch, centre_posts):
     assert _faults(centre_posts) == []
 
 
+@pytest.mark.slow
 def test_an_axis_unread_from_its_first_poll_is_given_up_unread(session, centre_posts):
     """The window starts when the move is armed, not at the first good read."""
     motion = session.scope.motion
@@ -139,6 +141,7 @@ def test_an_axis_unread_from_its_first_poll_is_given_up_unread(session, centre_p
     assert motion.get_axis_state('X') == AxisState.UNKNOWN
 
 
+@pytest.mark.slow
 def test_a_turret_home_whose_z_park_stalls_ends_in_the_parks_fault(session, centre_posts):
     """The park's stall is the park's own outcome, not the turret's home: the
     home ends in the move's fault, and a turret it never drove keeps its state

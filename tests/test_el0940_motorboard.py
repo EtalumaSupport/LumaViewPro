@@ -138,6 +138,7 @@ def test_a_5_0_board_that_is_not_a_motor_board_is_closed_and_named_as_another_dr
     backend.open(port=MOTOR_DEVICE).close()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_auto_hands_a_5_0_motor_board_from_the_field_driver_to_this_one(caplog):
     """The field driver meets every motor board first. A 5.0 board answers
@@ -156,6 +157,7 @@ def test_auto_hands_a_5_0_motor_board_from_the_field_driver_to_this_one(caplog):
     assert [record.getMessage() for record in caplog.records] == []
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_motor_board_asked_for_by_the_field_drivers_name_is_refused_as_another_drivers():
     backend = SimWireBackend(MotorBoardSpec('LS850T', frozenset('XYZT'), dialect='5.0'))
@@ -169,6 +171,7 @@ def test_a_5_0_motor_board_asked_for_by_the_field_drivers_name_is_refused_as_ano
     backend.open(port=MOTOR_DEVICE).close()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_board_no_driver_takes_is_the_fallbacks_detail():
     """A working board on the motor port that is no motor board: each driver
@@ -440,6 +443,7 @@ def test_a_shift_the_driver_cannot_read_is_raised_never_left_out():
     assert raised.value.in_the_language
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_move_arrives_at_the_position_asked_and_one_into_a_switch_stops_short():
     board, _backend = motor_5_0_on_the_wire()
@@ -471,6 +475,7 @@ def test_the_board_refuses_a_move_of_an_axis_the_unit_lacks():
     assert refused.value.code == 'NOT_PRESENT'
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_register_read_is_the_word_the_chip_holds():
     """``REG`` reads the chip itself: X's XACTUAL is the count ``POS`` states."""

@@ -11,6 +11,8 @@ word is now the driver's register read's, unsigned on every board.
 
 import re
 
+import pytest
+
 from _lumascope.drivers.sim_wire.mp import tmc5072
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.tech_support_report import TMC5072_DIAG_REGISTERS, TechSupportReport
@@ -30,6 +32,7 @@ def test_the_report_reads_no_write_only_register():
     assert write_only == {}
 
 
+@pytest.mark.slow
 def test_every_register_is_written_as_its_unsigned_word_in_hex(tmp_path):
     # The firmware tier runs the field firmware over a modelled TMC5072, the
     # one simulator whose register reads come back signed as the bench's do.

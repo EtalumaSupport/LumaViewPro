@@ -180,6 +180,7 @@ def test_a_forgotten_run_job_is_held_again_when_the_last_run_names_it(session):
     assert read.json()['result']['status'] == outcome.status
 
 
+@pytest.mark.slow
 def test_a_run_job_the_bounds_let_go_is_held_again_as_it_was(session, monkeypatch):
     """A run job the count bound let go is, named again, the same job as it was, and its address reads.
 

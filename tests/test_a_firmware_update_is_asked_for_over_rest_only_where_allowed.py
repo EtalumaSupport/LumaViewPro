@@ -51,6 +51,7 @@ def shipped():
     firmware.take_update_at_start()
 
 
+@pytest.mark.slow
 def test_the_shipped_server_refuses_a_request_naming_the_key_and_records_nothing(shipped):
     with TestClient(build_app(shipped)) as client:
         answer = client.post(f'{PREFIX}/request_firmware_update', json=_REQUEST)
@@ -61,6 +62,7 @@ def test_the_shipped_server_refuses_a_request_naming_the_key_and_records_nothing
     assert shipped.firmware_offer(Board.LED).waiting is None
 
 
+@pytest.mark.slow
 def test_the_shipped_server_refuses_a_withdrawal_and_the_request_still_waits(shipped):
     waiting = shipped.request_firmware_update(Board.LED, confirmed_needs_lvp=NEEDS_LVP)
 
@@ -72,6 +74,7 @@ def test_the_shipped_server_refuses_a_withdrawal_and_the_request_still_waits(shi
     assert shipped.firmware_offer(Board.LED).waiting == waiting
 
 
+@pytest.mark.slow
 def test_where_the_installation_allows_it_a_request_is_recorded():
     session = _session(True)
     try:
@@ -85,6 +88,7 @@ def test_where_the_installation_allows_it_a_request_is_recorded():
         firmware.take_update_at_start()
 
 
+@pytest.mark.slow
 def test_a_member_marked_with_a_key_the_server_does_not_read_refuses_the_build(
     shipped, monkeypatch
 ):

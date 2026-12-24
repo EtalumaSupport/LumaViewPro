@@ -37,6 +37,7 @@ REFUSAL = (
 ENTRIES = pytest.mark.parametrize('entry_name', ['lumaviewpro.py', 'lumaviewpro_qt.py'])
 
 
+@pytest.mark.slow
 @ENTRIES
 def test_a_second_copy_is_shown_the_one_refusal_before_its_gui_starts_and_exits_1(entry_name):
     installation = make_installation(prefix='lvp_second_copy_')

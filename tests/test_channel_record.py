@@ -690,6 +690,7 @@ class TestTheBoardsChannelBlock:
         )
         assert [n.reason for n in REPORTED] == ['channel_block_superseded']
 
+    @pytest.mark.slow
     def test_a_scope_whose_board_has_the_old_block_tells_its_outcome_listener(self, tmp_path):
         from _lumascope.modules.lumascope_api.simulation import SimulatedScope
         from _lumascope.modules.scope_session import ScopeSession

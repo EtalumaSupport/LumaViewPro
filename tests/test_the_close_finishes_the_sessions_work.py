@@ -77,6 +77,7 @@ def test_a_live_recording_is_stopped_and_its_file_finished(sim_session, tmp_path
     assert (videos[0].parent / f'{videos[0].stem}_manifest.json').exists(), 'no manifest'
 
 
+@pytest.mark.slow
 def test_a_live_runs_captured_images_are_written_not_called_incomplete(sim_session, tmp_path):
     protocol = sim_session.create_empty_protocol()
     sim_session.set_channel_settings('BF', acquire='image')
@@ -176,6 +177,7 @@ def test_a_runs_post_run_build_ends_before_the_close_returns(sim_session, tmp_pa
     assert built.is_set(), 'the close returned while the post-run build still ran'
 
 
+@pytest.mark.slow
 def test_a_running_and_a_queued_build_both_finish(sim_session, tmp_path):
     post = sim_session.post_processing
     results = {}
@@ -239,6 +241,7 @@ def test_a_scripts_logs_zip_is_waited_for(sim_session, monkeypatch, tmp_path):
     script.join(SETTLE_S)
 
 
+@pytest.mark.slow
 def test_discard_ends_the_wait_on_a_recordings_frames(sim_session, tmp_path):
     recording = sim_session.manual_recording
     write = recording._write_mp4_frame

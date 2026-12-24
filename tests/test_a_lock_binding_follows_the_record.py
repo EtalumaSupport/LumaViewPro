@@ -81,6 +81,7 @@ def _the_apps_lock_declaration() -> str:
     )
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_a_control_bound_to_the_lock_follows_each_record(tmp_path):
     binding = 'disabled: app.lock.controls_locked'

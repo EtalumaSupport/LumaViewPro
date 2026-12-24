@@ -23,6 +23,8 @@ observe the public flag from inside and after the run.
 
 from __future__ import annotations
 
+import pytest
+
 import _lumascope.modules.autofocus_functions as autofocus_functions
 from _lumascope.modules.lumascope_api.illumination import LedState
 from _lumascope.modules.lumascope_api.imaging import ImagingAPI
@@ -33,6 +35,7 @@ def _lit(scope):
     return [r.channel for r in scope.illumination.led_states if r.state is LedState.LIT]
 
 
+@pytest.mark.slow
 def test_is_focusing_true_while_af_runs(sim_scope, monkeypatch):
     """During the scan loop, the public flag reads True."""
     seen = []
@@ -51,6 +54,7 @@ def test_is_focusing_true_while_af_runs(sim_scope, monkeypatch):
     )
 
 
+@pytest.mark.slow
 def test_is_focusing_false_after_run_completes(sim_scope):
     """After run() returns, the public flag reads False."""
     runner = af_runner_on(sim_scope)
@@ -60,6 +64,7 @@ def test_is_focusing_false_after_run_completes(sim_scope):
     )
 
 
+@pytest.mark.slow
 def test_false_flip_waits_for_the_restore(sim_scope, monkeypatch):
     """The False write lands only after the runner's in-progress probe has
     cleared -- i.e. after camera/LED/Z restoration finished -- so callers

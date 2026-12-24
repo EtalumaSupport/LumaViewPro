@@ -91,6 +91,7 @@ class TestTheMotorInfoNamesTheCommandSet:
         assert session.scope.diagnostics.motor_info.command_set is None
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_boards_report_carries_every_section_its_firmware_answers(tmp_path, monkeypatch):
     session = _session(
@@ -148,6 +149,7 @@ def test_a_5_0_boards_report_carries_every_section_its_firmware_answers(tmp_path
     assert NO_MOTOR_TEXT in latency.split('--- Motor Controller')[1]
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_report_with_one_fan_does_not_say_the_tachometer_line_is_shared(tmp_path):
     """With one fan fitted the count is the line's alone, so the report's
@@ -172,6 +174,7 @@ def test_a_5_0_report_with_one_fan_does_not_say_the_tachometer_line_is_shared(tm
     assert '\n  PWM fan: not fitted\n  Tachometer: 0 rpm\n' in status, status
 
 
+@pytest.mark.slow
 def test_an_ls720s_report_states_each_read_its_controller_lacks(tmp_path, monkeypatch):
     # The production TMCM-6110 driver, behind the simulated controller's wire.
     session = _session(tmp_path, microscope='LS720')

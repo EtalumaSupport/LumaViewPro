@@ -54,6 +54,7 @@ class TestAStallIsRefusedWhereItCannotHappen:
 
 
 class TestTheLaneIsHeld:
+    @pytest.mark.slow
     def test_after_the_delay_for_the_stall_and_then_freed(self, tmp_path):
         session = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path)),

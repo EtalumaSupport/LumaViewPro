@@ -56,6 +56,7 @@ def _firmware_outcomes(heard):
     return [n for n in heard if n.category == 'Firmware']
 
 
+@pytest.mark.slow
 def test_a_simulated_request_is_taken_once_reported_once_and_held_and_the_scope_comes_up(heard):
     root = installation_of_its_own()
     first = build_scope(**_FIVE_O, installation_path=root)
@@ -87,6 +88,7 @@ def test_a_simulated_request_is_taken_once_reported_once_and_held_and_the_scope_
     assert UPDATING_LED_FIRMWARE not in steps
 
 
+@pytest.mark.slow
 def test_a_request_whose_build_is_not_the_one_carried_is_refused_package_changed(heard):
     root = installation_of_its_own()
     first = build_scope(**_FIVE_O, installation_path=root)

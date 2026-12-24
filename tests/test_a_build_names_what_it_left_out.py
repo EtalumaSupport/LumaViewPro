@@ -252,6 +252,7 @@ def recorded(_recorded_runs, tmp_path):
     }
 
 
+@pytest.mark.slow
 def test_a_recordings_frames_are_not_left_out_of_a_composite(session, recorded):
     """Only Video takes a recording's frames, and nobody looks for them in a
     composite: the composite beside them names nothing left out."""
@@ -261,6 +262,7 @@ def test_a_recordings_frames_are_not_left_out_of_a_composite(session, recorded):
     assert result.excluded_inputs == ()
 
 
+@pytest.mark.slow
 def test_a_folder_holding_only_a_recording_says_video_builds_it(session, recorded):
     with pytest.raises(PostProcessingRefusedError) as refused:
         session.post_processing.composite(recorded['recording_alone'])
@@ -270,6 +272,7 @@ def test_a_folder_holding_only_a_recording_says_video_builds_it(session, recorde
     assert 'log' not in str(refused.value)
 
 
+@pytest.mark.slow
 def test_stills_beside_a_recording_are_not_called_a_recording_or_derived(session, recorded):
     """Two single stills and a recording: nothing to project, and the answer
     says so of the stills, not of the recording or of derived outputs."""
@@ -283,6 +286,7 @@ def test_stills_beside_a_recording_are_not_called_a_recording_or_derived(session
     assert 'Every scan position in the folder holds one image.' in str(refused.value)
 
 
+@pytest.mark.slow
 def test_a_deleted_recording_is_not_offered_to_video(session, recorded):
     """A recording deleted since its run is one Video cannot build: the
     answer does not send the person there."""

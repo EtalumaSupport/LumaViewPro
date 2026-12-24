@@ -40,6 +40,7 @@ def test_an_override_is_the_channels_colour_and_null_gives_the_release_back(sess
     assert session.channel_colors == release
 
 
+@pytest.mark.slow
 def test_a_unit_colour_its_board_gives_is_the_channels_unless_overridden(tmp_path):
     # The board's own Channels block colours LED 0's channel cyan; a layer the block
     # leaves out keeps the release's colour, and the override wins over both.

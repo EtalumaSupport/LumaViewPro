@@ -40,6 +40,7 @@ def fx2_session():
     session.shutdown()
 
 
+@pytest.mark.slow
 def test_the_fx2_is_usb2_at_the_speed_it_negotiated(fx2_session):
     assert fx2_session.scope.diagnostics.read_camera_link() == CameraLink(
         transport='USB2',
@@ -51,6 +52,7 @@ def test_the_fx2_is_usb2_at_the_speed_it_negotiated(fx2_session):
     )
 
 
+@pytest.mark.slow
 def test_an_fx2_whose_speed_libusb_does_not_know_reports_no_speed_and_no_unit(
     fx2_session, monkeypatch
 ):
@@ -64,6 +66,7 @@ def test_an_fx2_whose_speed_libusb_does_not_know_reports_no_speed_and_no_unit(
     assert (info.link_speed, info.link_speed_unit) == (None, None)
 
 
+@pytest.mark.slow
 def test_a_defect_in_the_fx2_link_read_is_lumaviewpros_not_the_cameras(fx2_session, monkeypatch):
     # A stand-in by design: the simulated FX2's speed read cannot fail, so
     # the driver's own defect is put where the USB library's read stands.

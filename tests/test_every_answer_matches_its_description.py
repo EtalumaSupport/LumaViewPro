@@ -153,6 +153,7 @@ def _check_every_answer(session, model: str, mismatched: list[str]) -> int:
     return checked
 
 
+@pytest.mark.slow
 def test_every_event_of_a_home_and_a_run_matches_its_component(session):
     from _lumascope.rest import events as event_stream
 

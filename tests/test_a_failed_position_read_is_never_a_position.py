@@ -107,6 +107,7 @@ def test_an_arrival_whose_position_was_not_read_is_not_written(scope):
     assert motion.get_current_position('X') == pytest.approx(target, abs=0.1)
 
 
+@pytest.mark.slow
 def test_an_arrival_never_read_is_given_up_as_that(scope, monkeypatch):
     motion = scope.motion
     monkeypatch.setattr(motion, '_MOVE_STALL_WINDOW_S', 1.0)

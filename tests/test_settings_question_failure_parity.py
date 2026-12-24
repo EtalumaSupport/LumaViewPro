@@ -434,6 +434,7 @@ class TestTheQuestionIsAskable:
         assert 'in use by another program' not in centre_posts[0].detail
         assert stand.re_asked == 1, 'the unresolved question must be put back to the user'
 
+    @pytest.mark.slow
     def test_a_failed_retire_raises_its_own_fault_and_keeps_the_settings_provisional(
         self, monkeypatch, provisional_session
     ):
@@ -461,6 +462,7 @@ class TestTheQuestionIsAskable:
 
 
 class TestTheProvisionalStateIsTheSessions:
+    @pytest.mark.slow
     def test_session_exposes_the_provisional_query_and_remedy(
         self, provisional_session, monkeypatch, tmp_path
     ):

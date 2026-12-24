@@ -565,6 +565,7 @@ class TestTheHoldersWorkRunsOnTheLane:
 
 
 class TestTheRunsOwnWorkRunsUnderItsClaim:
+    @pytest.mark.slow
     def test_a_protocol_with_autofocus_video_and_grease_completes(self, tmp_path, monkeypatch):
         from _lumascope.modules.protocol_step_runner import ProtocolStepRunner
         from _lumascope.modules.scope_session import ScopeSession

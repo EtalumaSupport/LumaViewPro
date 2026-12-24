@@ -99,6 +99,7 @@ def test_restore_re_arms_on_every_exit_of_the_bracket(sim_scope):
     )
 
 
+@pytest.mark.slow
 def test_lock_and_resume_pair_on_the_api():
     """One lock before N captures and one resume after: no capture inside
     the bracket locks on its own, and the live-view arm is back at the end."""

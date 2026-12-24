@@ -67,6 +67,7 @@ def on_5_0(root):
     session.shutdown()
 
 
+@pytest.mark.slow
 def test_the_offer_names_the_build_the_board_states_and_the_one_it_would_install(on_5_0):
     stated = on_5_0.scope.illumination.board_identity()
 
@@ -79,6 +80,7 @@ def test_the_offer_names_the_build_the_board_states_and_the_one_it_would_install
     assert offer.update_at_start is None
 
 
+@pytest.mark.slow
 def test_the_offer_names_a_field_boards_firmware_by_its_date(root):
     """The field firmware states no version; the person tells it apart by
     its date, not by the API's name for it, ``original``."""
@@ -89,6 +91,7 @@ def test_the_offer_names_a_field_boards_firmware_by_its_date(root):
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_the_offer_states_not_released_outside_engineering_mode_and_nothing_in_it(on_5_0):
     outside = on_5_0.firmware_offer(Board.LED).refusal
     on_5_0.set_engineering_mode(True)
@@ -97,6 +100,7 @@ def test_the_offer_states_not_released_outside_engineering_mode_and_nothing_in_i
     assert on_5_0.firmware_offer(Board.LED).refusal is None
 
 
+@pytest.mark.slow
 def test_an_unreadable_carried_firmware_fails_the_offer_naming_the_file_in_the_systems_words(
     on_5_0, tmp_path, monkeypatch
 ):
@@ -125,6 +129,7 @@ def test_a_scope_whose_led_is_on_no_serial_board_is_offered_nothing_and_refused_
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_a_led_board_pulled_once_the_scope_is_up_is_offered_nothing_and_refused_board_absent(
     on_5_0,
 ):
@@ -167,6 +172,7 @@ def test_a_led_board_no_firmware_runs_on_is_offered_its_update_and_its_port_reco
     )
 
 
+@pytest.mark.slow
 def test_a_request_records_the_boards_port_uid_and_the_build_carried(on_5_0):
     on_5_0.set_engineering_mode(True)
     stated = on_5_0.scope.illumination.board_identity()
@@ -179,6 +185,7 @@ def test_a_request_records_the_boards_port_uid_and_the_build_carried(on_5_0):
     assert on_5_0.firmware_offer(Board.LED).waiting == request
 
 
+@pytest.mark.slow
 def test_a_withdrawn_request_leaves_none_waiting(on_5_0):
     on_5_0.set_engineering_mode(True)
     on_5_0.request_firmware_update(Board.LED, confirmed_needs_lvp=NEEDS_LVP)
@@ -188,6 +195,7 @@ def test_a_withdrawn_request_leaves_none_waiting(on_5_0):
     assert on_5_0.firmware_offer(Board.LED).waiting is None
 
 
+@pytest.mark.slow
 def test_a_record_that_is_no_request_fails_the_offer_until_it_is_withdrawn(root, on_5_0):
     (root / 'firmware_update_request_simulated.json').write_text('{not json')
 
@@ -199,6 +207,7 @@ def test_a_record_that_is_no_request_fails_the_offer_until_it_is_withdrawn(root,
     assert on_5_0.firmware_offer(Board.LED).waiting is None
 
 
+@pytest.mark.slow
 def test_a_request_that_cannot_be_written_fails_naming_its_record(root, on_5_0):
     """A folder where the record goes: the operating system refuses the write."""
     on_5_0.set_engineering_mode(True)
@@ -211,6 +220,7 @@ def test_a_request_that_cannot_be_written_fails_naming_its_record(root, on_5_0):
     assert failed.value.file_path == record
 
 
+@pytest.mark.slow
 def test_a_withdrawal_that_cannot_remove_the_record_fails_naming_it(root, on_5_0):
     record = root / 'firmware_update_request_simulated.json'
     record.mkdir()
@@ -221,6 +231,7 @@ def test_a_withdrawal_that_cannot_remove_the_record_fails_naming_it(root, on_5_0
     assert failed.value.file_path == record
 
 
+@pytest.mark.slow
 def test_a_request_without_the_version_confirmed_is_refused_and_records_nothing(on_5_0):
     on_5_0.set_engineering_mode(True)
 
@@ -231,6 +242,7 @@ def test_a_request_without_the_version_confirmed_is_refused_and_records_nothing(
     assert on_5_0.firmware_offer(Board.LED).waiting is None
 
 
+@pytest.mark.slow
 def test_a_request_outside_engineering_mode_is_refused_not_released(on_5_0):
     with pytest.raises(FirmwareUpdateRefusedError) as refused:
         on_5_0.request_firmware_update(Board.LED, confirmed_needs_lvp=NEEDS_LVP)
@@ -239,6 +251,7 @@ def test_a_request_outside_engineering_mode_is_refused_not_released(on_5_0):
     assert on_5_0.firmware_offer(Board.LED).waiting is None
 
 
+@pytest.mark.slow
 def test_a_request_while_the_scope_is_held_is_refused_scope_held(on_5_0):
     on_5_0.set_engineering_mode(True)
 
@@ -249,6 +262,7 @@ def test_a_request_while_the_scope_is_held_is_refused_scope_held(on_5_0):
     assert on_5_0.firmware_offer(Board.LED).waiting is None
 
 
+@pytest.mark.slow
 def test_a_request_while_another_holds_control_is_refused_control_session_held(on_5_0):
     on_5_0.set_engineering_mode(True)
     on_5_0.take_control('another client')
@@ -259,6 +273,7 @@ def test_a_request_while_another_holds_control_is_refused_control_session_held(o
     assert refused.value.reason == 'control_session_held'
 
 
+@pytest.mark.slow
 def test_the_next_session_carries_what_the_install_at_its_start_ended_in(root):
     first = _session(root, **_FIVE_O)
     first.set_engineering_mode(True)

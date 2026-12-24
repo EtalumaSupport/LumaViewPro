@@ -8,6 +8,8 @@ check admitted without the reserve went on to capture, then was failed by the
 video step's own check partway through the scan.
 """
 
+import pytest
+
 import _lumascope.modules.common_utils as common_utils
 from tests.disk_fakes import the_start_finds_room
 from tests.test_a_run_reports_what_it_captured import _run, _video
@@ -20,6 +22,7 @@ from tests.test_composite_run_e2e import headless_settings, open_composite_sessi
 FREE_MB = common_utils.MIN_REQUIRED_DISK_MB
 
 
+@pytest.mark.slow
 def test_a_scan_with_a_video_step_is_refused_before_its_first_capture(tmp_path, monkeypatch):
     with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
         # The start finds room; the disk then holds FREE_MB, as when another

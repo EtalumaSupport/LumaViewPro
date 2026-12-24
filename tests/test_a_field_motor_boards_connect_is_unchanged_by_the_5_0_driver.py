@@ -19,6 +19,7 @@ from tests.wire_boards import motor_by_auto_on_the_wire
 _CONNECT_WRITES = [b'\n', b'INFO\n', b'FULLINFO\n', b'CONFIG\n']
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 @pytest.mark.parametrize('dialect', ['field', '3.0'])
 def test_a_shipped_firmwares_board_is_the_field_drivers_and_is_sent_what_it_always_was(dialect):

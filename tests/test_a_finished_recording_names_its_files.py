@@ -19,6 +19,7 @@ def _recording_in(recording_format):
 
 # parametrize-justified: each format is its own finish path (one MP4; frames
 # and a manifest; frames, a manifest and a hyperstack), each its own session.
+@pytest.mark.slow
 @pytest.mark.parametrize(
     'sim_session',
     [_recording_in(f) for f in RecordingFormat],

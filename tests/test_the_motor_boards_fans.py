@@ -64,6 +64,7 @@ def _motor_part(session):
     return motor
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_each_fan_is_set_stored_and_read_back_and_answers_during_a_home(tmp_path, closing):
     session = _session(tmp_path)
@@ -88,6 +89,7 @@ def test_each_fan_is_set_stored_and_read_back_and_answers_during_a_home(tmp_path
     assert (during.on_off_fan, during.pwm_fan_pct) == (FanSpeed.LOW, 40)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_capabilities_say_the_tachometer_is_shared_only_when_both_fans_are_fitted(
     tmp_path, closing
@@ -115,6 +117,7 @@ def test_the_capabilities_say_the_tachometer_is_shared_only_when_both_fans_are_f
     }
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_choice_that_is_no_speed_or_a_percent_past_100_is_refused_and_nothing_is_stored(
     tmp_path, closing
@@ -136,6 +139,7 @@ def test_a_choice_that_is_no_speed_or_a_percent_past_100_is_refused_and_nothing_
     assert (motion.on_off_fan, motion.pwm_fan_pct) == (None, None)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_fan_write_while_another_holds_the_scope_is_refused_and_the_fan_is_unchanged(
     tmp_path, closing
@@ -157,6 +161,7 @@ def test_a_fan_write_while_another_holds_the_scope_is_refused_and_the_fan_is_unc
     assert (now.on_off_fan, motion.on_off_fan) == (FanSpeed.HIGH, None)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_stored_choice_is_set_at_bring_up_and_one_for_a_fan_the_unit_lacks_is_cleared(
     tmp_path, closing, centre_posts
@@ -183,6 +188,7 @@ def test_a_stored_choice_is_set_at_bring_up_and_one_for_a_fan_the_unit_lacks_is_
     assert (refused.value.reason, refused.value.missing.part) == ('not_on_this_scope', Part.PWM_FAN)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_board_that_would_not_state_its_fans_is_up_and_refuses_every_fan_command(
     tmp_path, closing
@@ -276,6 +282,7 @@ def _ticked(session) -> _TickedScheduler:
     return scheduler
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_fan_watch_hands_each_read_to_its_listener_until_it_is_stopped(tmp_path, closing):
     """The watch reads the board at once and on each tick, handing each
@@ -300,6 +307,7 @@ def test_a_fan_watch_hands_each_read_to_its_listener_until_it_is_stopped(tmp_pat
     assert watch.result(timeout=0) is None
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_fan_watch_whose_read_fails_reports_it_once_unasked_and_ends_with_it(
     tmp_path, closing, centre_posts
@@ -345,6 +353,7 @@ def test_a_fan_watch_on_a_scope_with_no_fan_is_refused_as_the_read_is_and_starts
     assert (heard, scheduler.callbacks) == ([], [])
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_sessions_shutdown_ends_a_running_fan_watch(tmp_path):
     session = _session(tmp_path)

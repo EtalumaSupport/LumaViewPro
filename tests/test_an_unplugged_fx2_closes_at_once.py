@@ -196,6 +196,7 @@ def _stop(mode: str) -> dict:
     return seen
 
 
+@pytest.mark.slow
 def test_a_transfer_that_never_comes_back_is_abandoned_and_the_process_exits():
     seen = _stop('never')
     assert seen['seconds'] < 3.0, seen

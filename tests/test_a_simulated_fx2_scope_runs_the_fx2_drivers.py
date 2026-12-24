@@ -59,6 +59,7 @@ def _device(session) -> SimulatedFX2Device:
     return session.scope._led_driver._fx2._transport.device
 
 
+@pytest.mark.slow
 def test_the_scope_runs_the_fx2_drivers_on_the_device_it_uploaded(session):
     scope = session.scope
     assert isinstance(scope._camera_driver, FX2Camera)
@@ -69,6 +70,7 @@ def test_the_scope_runs_the_fx2_drivers_on_the_device_it_uploaded(session):
     assert device.pid == fx2driver.PID_APP
 
 
+@pytest.mark.slow
 def test_the_camera_is_the_fx2s_mt9p031(session):
     caps = session.scope.capabilities
     camera = session.scope._camera_driver
@@ -80,6 +82,7 @@ def test_the_camera_is_the_fx2s_mt9p031(session):
     assert caps.camera_supports_auto_gain is False
 
 
+@pytest.mark.slow
 def test_a_frame_is_black_with_nothing_lit_and_shows_the_field_with_bf_lit(session):
     scope = session.scope
     # The capture a caller makes after an LED change: frame validity drains
@@ -103,6 +106,7 @@ def test_a_frame_is_black_with_nothing_lit_and_shows_the_field_with_bf_lit(sessi
     assert lit.mean() > 20
 
 
+@pytest.mark.slow
 def test_a_delivered_frame_carries_the_specimen_row_0_at_the_top(session, monkeypatch):
     # Through the production driver and parser: each specimen row carries its
     # index. The specimen is drawn with row 0 at the bottom of the picture
@@ -130,6 +134,7 @@ def test_a_delivered_frame_carries_the_specimen_row_0_at_the_top(session, monkey
     assert (steps == 250).all(), steps[:8]
 
 
+@pytest.mark.slow
 def test_a_stored_frame_counts_the_bytes_it_took_on_the_link(session):
     # The link carries the whole layout -- the rows the parser skips included --
     # and the delimiter before it; the stored array is only the window.
@@ -146,6 +151,7 @@ def test_a_stored_frame_counts_the_bytes_it_took_on_the_link(session):
     assert (bytes_1 - bytes_0) == (frames_1 - frames_0) * wire
 
 
+@pytest.mark.slow
 def test_a_stop_of_the_grab_is_recorded_for_the_slow_stop_judge(session):
     # A Classic's stop counts toward longest_stop_s as every other driver's
     # does, so the session's slow-stop notice can state it; the stop and the
@@ -160,6 +166,7 @@ def test_a_stop_of_the_grab_is_recorded_for_the_slow_stop_judge(session):
     assert imaging.read_streaming()
 
 
+@pytest.mark.slow
 def test_840_ma_reaches_the_peripheral_as_0xfe(session):
     session.scope._led_driver.led_on(3, 840)
     try:
@@ -168,6 +175,7 @@ def test_840_ma_reaches_the_peripheral_as_0xfe(session):
         session.scope._led_driver.leds_off()
 
 
+@pytest.mark.slow
 def test_blue_reaches_the_peripheral_as_c(session):
     session.scope._led_driver.led_on(0, 100)
     try:
@@ -348,6 +356,7 @@ def _device_at(shutter_rows) -> SimulatedFX2Device:
     return device
 
 
+@pytest.mark.slow
 def test_an_exposure_shows_two_frames_after_the_one_it_is_written_in_and_a_gain_one():
     # The data sheet's shutter width (DS_F p29), and the LS720's record: a
     # median of two frames for the exposure, one for the gain. Frame 0 began
@@ -368,6 +377,7 @@ def test_an_exposure_shows_two_frames_after_the_one_it_is_written_in_and_a_gain_
     assert gained[2] == gained[3] == pytest.approx(2 * gained[1], rel=0.1)
 
 
+@pytest.mark.slow
 def test_a_frame_shows_the_light_that_was_lit_when_its_exposure_began():
     # A row collects light before it is read out, so an LED changed once the
     # next frame's exposure has begun is that frame's stale light: the LS720's
@@ -431,6 +441,7 @@ def test_an_image_that_is_not_the_shipped_firmware_is_refused():
     assert device.pid == fx2driver.PID_BOOT
 
 
+@pytest.mark.slow
 def test_the_fx2_led_controller_reports_no_firmware_version(session):
     # It has no firmware of its own; the scope's model names it an FX2 scope.
     info = session.scope.diagnostics.led_info
@@ -438,6 +449,7 @@ def test_the_fx2_led_controller_reports_no_firmware_version(session):
     assert info.firmware_date is None
 
 
+@pytest.mark.slow
 def test_the_support_report_says_the_led_diagnostics_are_not_supported(session):
     from _lumascope.modules.tech_support_report import FirmwareDiagnostics
 

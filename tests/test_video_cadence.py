@@ -64,6 +64,7 @@ class TestFrameBudget:
         with pytest.raises(ValueError):
             frame_budget(5, -1)
 
+    @pytest.mark.slow
     @given(
         fps=st.integers(min_value=1, max_value=120),
         duration_s=st.integers(min_value=1, max_value=3600),

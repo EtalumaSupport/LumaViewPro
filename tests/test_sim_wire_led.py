@@ -596,6 +596,7 @@ class TestTheSenseInputs:
 
 @pytest.mark.firmware_tier
 class TestTheFirmwareBoots:
+    @pytest.mark.slow
     def test_the_production_led_board_connects_to_the_shipped_firmware(self):
         board = LEDBoard(backend=SimWireBackend(None, led=LED))
         try:
@@ -606,6 +607,7 @@ class TestTheFirmwareBoots:
         finally:
             board.disconnect()
 
+    @pytest.mark.slow
     def test_the_motor_and_led_boards_each_reach_their_own_chip_at_gp1(self):
         # GP1 is the XY TMC5072's chip select on the motor board and the
         # DAC's on the LED board; each board's firmware must meet its own.
@@ -649,6 +651,7 @@ def lit():
         board.disconnect()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_command_after_an_all_off_gets_its_own_reply():
     # The all-off's reply is several lines. One left unread is taken by the
@@ -661,6 +664,7 @@ def test_the_command_after_an_all_off_gets_its_own_reply():
         board.disconnect()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_multiline_exchange_ends_when_the_reply_ends():
     # The support report reads INFO up to its CALIBRATION line, and FACTORY
@@ -742,12 +746,14 @@ class TestEngineeringModeEntry:
 class TestWhatTheDacDrives:
     OFF = (True, True, 0, 1)
 
+    @pytest.mark.slow
     def test_after_connect_every_channel_is_enabled_powered_and_dark(self, lit):
         _, sim = lit
         # The field firmware powers 6 and 7 down and never writes them, so
         # they keep the reset's midscale; powered down, they drive nothing.
         assert sim.state('DAC') == (self.OFF,) * 6 + ((False, False, 0x8000, 1),) * 2
 
+    @pytest.mark.slow
     def test_led_on_drives_the_channels_code_for_its_current(self, lit):
         board, sim = lit
         board.led_on(3, 100)
@@ -756,12 +762,14 @@ class TestWhatTheDacDrives:
         board.led_off(3)
         assert sim.state('DAC')[3] == self.OFF
 
+    @pytest.mark.slow
     def test_the_write_behind_led_on_is_in_the_register_writes(self, lit):
         board, sim = lit
         sim.take_writes()
         board.led_on(3, 100)
         assert sim.take_writes() == [RegisterWrite('DAC', None, 0x0B, 6983)]
 
+    @pytest.mark.slow
     def test_disabling_the_leds_opens_every_enable_switch_and_leaves_the_codes(self, lit):
         board, sim = lit
         board.led_on(1, 50)
@@ -772,6 +780,7 @@ class TestWhatTheDacDrives:
         board.leds_enable()
         assert [enabled for enabled, *_ in sim.state('DAC')[:6]] == [True] * 6
 
+    @pytest.mark.slow
     def test_one_channels_enable_command_opens_that_channels_switch_alone(self, lit):
         board, sim = lit
         board.exchange_command('LED1_ENF')
@@ -835,6 +844,7 @@ class TestTheConsole:
     only; a newline is not a line end and is dropped; a printable byte is
     echoed as it is typed."""
 
+    @pytest.mark.slow
     def test_a_newline_does_not_answer_the_factory_prompt_and_a_return_does(self):
         _backend, port = _booted_led_port()
         try:
@@ -850,6 +860,7 @@ class TestTheConsole:
         finally:
             port.close()
 
+    @pytest.mark.slow
     def test_the_driver_enters_and_leaves_factory_without_a_recovery(self, monkeypatch):
         # SN 12075's tech support run sent Y ended by a newline: factory()
         # never saw a line end, every command after it went unanswered, and
@@ -871,6 +882,7 @@ class TestTheConsole:
         finally:
             board.disconnect()
 
+    @pytest.mark.slow
     def test_the_factory_exchange_answers_as_sn_12075_did(self, monkeypatch):
         # The support report's entry and exit on SN 12075 once Y was sent
         # with a return (its serial.log, 2026-09-28 16:09): each reply the

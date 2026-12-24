@@ -37,6 +37,7 @@ def _um_per_pixel_at_20x(model: str) -> float | None:
         session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     'model, um_per_pixel',
     [

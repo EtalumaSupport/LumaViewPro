@@ -46,6 +46,7 @@ print(json.dumps({'sdk': True, 'info': driver.get_sdk_info(),
 """
 
 
+@pytest.mark.slow
 def test_the_sdk_version_a_basler_camera_publishes_is_dotted():
     repo = pathlib.Path(__file__).resolve().parents[1]
     done = subprocess.run(

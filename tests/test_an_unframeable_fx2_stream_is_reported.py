@@ -68,6 +68,7 @@ def _unframeable(log):
     ]
 
 
+@pytest.mark.slow
 def test_a_misaligned_stream_warns_once_and_stays_connected(session, log):
     _transport(session).misalign()
 
@@ -81,6 +82,7 @@ def test_a_misaligned_stream_warns_once_and_stays_connected(session, log):
     assert session.scope.camera_connected is True
 
 
+@pytest.mark.slow
 def test_a_stored_frame_ends_the_episode(session, log):
     camera = session.scope._camera_driver
     transport = _transport(session)
@@ -95,6 +97,7 @@ def test_a_stored_frame_ends_the_episode(session, log):
     assert _wait_until(lambda: len(_unframeable(log)) == 2, 3.0)
 
 
+@pytest.mark.slow
 def test_the_stop_line_carries_the_shifted_count(session, log):
     camera = session.scope._camera_driver
     _transport(session).misalign()

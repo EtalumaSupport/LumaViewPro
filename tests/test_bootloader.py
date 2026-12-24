@@ -223,6 +223,7 @@ def test_a_board_no_session_enters_is_put_there_by_hand_with_no_backup(
     assert not (tmp_path / 'b').exists()
 
 
+@pytest.mark.slow
 def test_with_no_board_listed_the_hand_route_waits_and_then_fails(mounts, tmp_path):
     said = []
 
@@ -330,6 +331,7 @@ def test_a_drive_leaving_is_its_mount_leaving_with_no_file_on_it_read(mounts, tm
     assert len(polls) >= 2, 'the wait never saw the drive listed after the copy'
 
 
+@pytest.mark.slow
 def test_an_image_the_drive_stays_after_is_not_taken(mounts, tmp_path):
     drive = bootloader_drive(tmp_path / 'A')
     mounts.append(drive)
@@ -340,6 +342,7 @@ def test_an_image_the_drive_stays_after_is_not_taken(mounts, tmp_path):
     assert told.value.reason == 'uf2_not_taken'
 
 
+@pytest.mark.slow
 def test_an_erase_image_whose_drive_never_returns_fails_as_such(mounts, tmp_path):
     drive = bootloader_drive(tmp_path / 'A')
     uf2 = _image(tmp_path)

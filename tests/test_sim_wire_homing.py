@@ -58,6 +58,7 @@ def homing_boards():
         driver.disconnect()
 
 
+@pytest.mark.slow
 def test_a_home_on_a_full_board_returns_and_the_board_is_homed():
     driver, _sim = _firmware_board('LS850T', 'XYZT')  # 'XYZ home complete'
     try:
@@ -68,6 +69,7 @@ def test_a_home_on_a_full_board_returns_and_the_board_is_homed():
         driver.disconnect()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('dialect', ['3.0', 'field'])
 def test_a_home_on_a_board_with_no_xy_homes_z_and_reports_no_firmware_error(dialect, caplog):
     """A board with no XY stage is asked to home only the axes it has: its
@@ -83,6 +85,7 @@ def test_a_home_on_a_board_with_no_xy_homes_z_and_reports_no_firmware_error(dial
         driver.disconnect()
 
 
+@pytest.mark.slow
 def test_a_home_on_a_board_with_x_and_no_y_raises():
     """The firmware answers 'ERROR: Y not present' before it homes X, so the
     home left X with no reference."""
@@ -95,6 +98,7 @@ def test_a_home_on_a_board_with_x_and_no_y_raises():
         driver.disconnect()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ('method', 'board_key'),
     [
@@ -108,12 +112,14 @@ def test_a_z_or_turret_home_done_or_with_no_turret_returns(homing_boards, method
     assert getattr(driver, method)() is None
 
 
+@pytest.mark.slow
 def test_a_turret_home_marks_the_turret_homed(homing_boards):
     driver, _sim = homing_boards['full']
     driver.thome()
     assert 'T' in _board_homed(driver)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('method', ['zhome', 'home', 'thome'])
 def test_a_home_on_a_pulled_cable_raises_the_port_failure(method):
     """The cable is pulled before the command is sent."""
@@ -126,6 +132,7 @@ def test_a_home_on_a_pulled_cable_raises_the_port_failure(method):
         driver.disconnect()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ('method', 'axis', 'fault'),
     [

@@ -167,6 +167,7 @@ def test_the_snapshot_reads_on_the_lane_so_a_frame_write_waits_for_it(sim_sessio
     assert camera.frame_size == camera.read_frame_size()
 
 
+@pytest.mark.slow
 def test_a_snapshot_past_its_bound_ends_the_run_start_camera_lane_stalled(tmp_path, monkeypatch):
     with open_composite_session(headless_settings(tmp_path)) as (session, runner):
         driver = session.scope._camera_driver

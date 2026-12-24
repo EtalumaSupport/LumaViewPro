@@ -53,6 +53,7 @@ print(json.dumps({'sdk': True, 'before': before, 'library': sdk, 'info': driver.
 """
 
 
+@pytest.mark.slow
 def test_the_sdk_version_an_ids_camera_publishes_is_dotted():
     repo = pathlib.Path(__file__).resolve().parents[1]
     done = subprocess.run(

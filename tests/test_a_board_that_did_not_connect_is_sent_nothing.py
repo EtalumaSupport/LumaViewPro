@@ -83,6 +83,7 @@ def test_a_held_port_logs_its_connect_failure_once(kind, driver_log):
     assert loud[0].startswith('ERROR') and 'connect() failed' in loud[0], loud
 
 
+@pytest.mark.slow
 def test_a_present_led_board_connects_and_logs_nothing(driver_log):
     board = LEDBoard(backend=_present())
     try:
@@ -92,6 +93,7 @@ def test_a_present_led_board_connects_and_logs_nothing(driver_log):
         board.disconnect()
 
 
+@pytest.mark.slow
 def test_a_present_motor_board_connects_and_reads_its_config(driver_log):
     board = MotorBoard(backend=_present(), motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
     try:

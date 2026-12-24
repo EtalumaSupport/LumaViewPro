@@ -66,6 +66,7 @@ def test_a_z_move_asked_mid_change_runs_after_the_restore(sim_turreted_session):
     assert motion.get_current_position('Z') == pytest.approx(_ASKED_Z_UM, abs=0.1)
 
 
+@pytest.mark.slow
 def test_a_turret_change_asked_during_a_z_moves_leg_restores_that_moves_target(
     sim_turreted_session,
 ):

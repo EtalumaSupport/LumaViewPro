@@ -11,6 +11,8 @@ Driven end to end on the simulated scope.
 import csv
 import pathlib
 
+import pytest
+
 from tests.test_a_failed_save_is_counted_not_written import _fail_saves
 from tests.test_a_late_write_records_its_frame import _protocol, _step
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
@@ -33,6 +35,7 @@ def _file_rows(run_parent: pathlib.Path) -> tuple[pathlib.Path, list[str]]:
     return record.parent, [row[0] for row in rows if int(row[5]) > 0]
 
 
+@pytest.mark.slow
 def test_with_a_folder_per_channel_every_file_row_names_where_its_file_is(tmp_path):
     settings = headless_settings(tmp_path)
     settings['separate_folder_per_channel'] = True
@@ -51,6 +54,7 @@ def test_with_a_folder_per_channel_every_file_row_names_where_its_file_is(tmp_pa
     assert [name for name in names if not (run_dir / name).exists()] == []
 
 
+@pytest.mark.slow
 def test_every_row_names_its_step_by_the_steps_name(tmp_path, monkeypatch):
     """The Step Name column holds the protocol step's Name, never the file's.
 

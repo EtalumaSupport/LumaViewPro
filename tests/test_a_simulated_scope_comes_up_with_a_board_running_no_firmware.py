@@ -81,6 +81,7 @@ def test_a_motor_board_running_no_firmware_brings_the_scope_up_with_no_stage():
     assert refused.value.reason == 'fault_unknown'
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_an_emulator_that_does_not_come_up_raises_for_a_board_running_no_firmware(monkeypatch):
     """A dead emulator is never read as a board found with no firmware, nor

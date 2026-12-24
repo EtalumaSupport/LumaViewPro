@@ -181,6 +181,7 @@ class TestTheLinkAtThePort:
 
 
 class TestTheLinkThroughTheDriver:
+    @pytest.mark.slow
     def test_the_driver_does_not_reopen_its_port_after_a_cable_pull(self, backend):
         """Nothing reconnects a board in a session: once the driver closes a
         pulled port, a replugged board is not reopened by the next command."""
@@ -197,6 +198,7 @@ class TestTheLinkThroughTheDriver:
         finally:
             board.disconnect()
 
+    @pytest.mark.slow
     def test_a_dropped_reply_is_no_answer_to_the_driver(self, backend):
         board = MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
         try:
@@ -223,6 +225,7 @@ class TestABoardOffTheBus:
         finally:
             board.disconnect()
 
+    @pytest.mark.slow
     def test_a_connected_board_has_its_firmwares_model(self):
         board = MotorBoard(
             motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS,

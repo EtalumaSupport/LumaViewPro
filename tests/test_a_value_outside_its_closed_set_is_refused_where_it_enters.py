@@ -209,6 +209,7 @@ def test_readings_a_caller_built_with_plain_strings_restore_their_lit_address(se
     assert channel_reading(illumination, LED2) == LedReading(2, LED2, LedState.LIT, 10.0)
 
 
+@pytest.mark.slow
 def test_over_rest_a_plain_string_is_taken_and_a_non_member_is_a_422_not_offered(client, session):
     route = '/api/v1/scope/camera/auto_exposure'
     assert client.put(route, json={'mode': 'continuous'}).status_code == 200

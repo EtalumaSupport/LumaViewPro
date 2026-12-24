@@ -116,6 +116,7 @@ def _home_and_fail(scope):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_failed_home_marks_every_axis_unknown(scope, centre_posts):
     _home_and_fail(scope)
@@ -133,6 +134,7 @@ def test_failed_home_marks_every_axis_unknown(scope, centre_posts):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_absolute_move_refuses_on_unknown_axis(scope):
     _home_and_fail(scope)
@@ -142,6 +144,7 @@ def test_absolute_move_refuses_on_unknown_axis(scope):
     assert set(exc.value.axes_without_position) == set(scope.capabilities.axes)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_relative_move_refuses_on_unknown_axis(scope):
     """The relative path does not route through the absolute one, so it
@@ -153,6 +156,7 @@ def test_relative_move_refuses_on_unknown_axis(scope):
     assert set(exc.value.axes_without_position) == set(scope.capabilities.axes)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_turret_move_refuses_before_lowering_z(scope):
     """The turret move must refuse BEFORE the safety Z-retract.
@@ -173,6 +177,7 @@ def test_turret_move_refuses_before_lowering_z(scope):
     )
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_absolute_move_still_works_on_a_known_axis(scope):
     """The gate must refuse UNKNOWN only. A homed axis moves as before."""
@@ -221,6 +226,7 @@ def _board_targets(scope):
     return {axis: scope._motion_driver.target_pos(axis) for axis in ('Y', 'Z', 'T')}
 
 
+@pytest.mark.slow
 def test_one_lost_axis_refuses_every_move_on_every_axis(stage_scope):
     """With only X lost, a Z move, a Z jog, a turret change and a turret home
     are each refused naming X, and nothing is driven."""
@@ -243,6 +249,7 @@ def test_one_lost_axis_refuses_every_move_on_every_axis(stage_scope):
     assert _board_targets(stage_scope) == before, 'a refused gesture must drive nothing'
 
 
+@pytest.mark.slow
 def test_a_z_home_runs_while_an_axis_is_lost_and_motion_stays_refused(stage_scope):
     _lose_x(stage_scope)
 
@@ -254,6 +261,7 @@ def test_a_z_home_runs_while_an_axis_is_lost_and_motion_stays_refused(stage_scop
     assert list(refused.value.axes_without_position) == ['X']
 
 
+@pytest.mark.slow
 def test_a_z_home_that_puts_back_still_recovers_z_while_an_axis_is_lost(stage_scope):
     """Asked to put back, the Z home recovers Z and leaves it at its home: the
     restore would be refused for X, and the home itself succeeded."""
@@ -268,6 +276,7 @@ def test_a_z_home_that_puts_back_still_recovers_z_while_an_axis_is_lost(stage_sc
     assert _board_targets(stage_scope)['Z'] != z_before, 'Z stays where the home left it'
 
 
+@pytest.mark.slow
 def test_a_move_gesture_is_refused_for_an_axis_it_does_not_name(stage_scope):
     """The consult seam answers as the gate does, so a gesture's pre-check
     cannot pass a move the gate then refuses; a save still asks only about
@@ -305,6 +314,7 @@ def test_a_turret_home_after_a_failed_home_is_refused_and_home_all_recovers(scop
     scope.motion.move_z(z_um=1000.0)
 
 
+@pytest.mark.slow
 def test_a_turret_change_that_loses_the_turret_leaves_z_parked(stage_scope):
     """The Z restore is a move, and with the turret lost nothing moves: Z
     stays parked, and the turret's own failure is what the change raises,
@@ -327,6 +337,7 @@ def test_a_turret_change_that_loses_the_turret_leaves_z_parked(stage_scope):
     assert stage_scope._motion_driver.target_pos('Z') == 0, 'Z must stay parked'
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_turret_home_that_fails_leaves_z_parked(scope):
     scope.motion._home_impl()
@@ -348,6 +359,7 @@ def test_a_turret_home_that_fails_leaves_z_parked(scope):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_turret_fault_revokes_homed_state(scope):
     """A fault that makes T UNKNOWN must revoke the turret's known position.
@@ -371,6 +383,7 @@ def test_turret_fault_revokes_homed_state(scope):
         scope.motion._move_turret_impl(slot=2, member='move_turret')
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_stage_fault_revokes_homed_state(scope):
     """Same defect on the stage half: axes_without_position must follow the state."""
@@ -394,6 +407,7 @@ def _pull_the_cable(scope):
     scope.simulation.unplug('motor')
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_driver_move_raises_when_target_write_is_unanswered(scope):
     """``move()`` warned and returned None -- a jog invisible to every
@@ -405,6 +419,7 @@ def test_driver_move_raises_when_target_write_is_unanswered(scope):
         scope._motion_driver.move('Z', 1000)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_api_marks_axis_unknown_when_the_driver_move_raises(scope, centre_posts):
     """The API half: on a driver raise the axis must land in UNKNOWN.
@@ -437,6 +452,7 @@ def test_api_marks_axis_unknown_when_the_driver_move_raises(scope, centre_posts)
     assert _errors_posted(centre_posts) == []
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_defect_in_the_drive_leaves_as_itself_with_the_axis_unknown(
     scope, monkeypatch, centre_posts
@@ -459,6 +475,7 @@ def test_a_defect_in_the_drive_leaves_as_itself_with_the_axis_unknown(
     assert _errors_posted(centre_posts) == []
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_failed_move_then_refuses_the_next_one(scope):
     """The two halves compose: a dead-board move poisons the axis, and the

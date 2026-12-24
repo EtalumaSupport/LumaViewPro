@@ -21,6 +21,7 @@ pytestmark = pytest.mark.firmware_tier
 _INFO_ENDS = ['CALIBRATION']
 
 
+@pytest.mark.slow
 def test_success_log_includes_response_content(caplog):
     board, _sim = led_on_the_wire()
     with caplog.at_level(logging.INFO, logger='LVP.serial'):
@@ -42,6 +43,7 @@ def test_success_log_includes_response_content(caplog):
     )
 
 
+@pytest.mark.slow
 def test_the_port_timeout_is_not_changed_while_the_reply_arrives():
     backend = WatchedBackend(None, led=LedBoardSpec('LS850T'))
     board = LEDBoard(backend=backend)

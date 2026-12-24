@@ -127,6 +127,7 @@ def test_a_field_board_ends_holding_the_build_and_its_own_files_with_everything_
     assert manifest['micropython'] == '1.29.0'
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_board_on_the_build_is_installed_again_over_itself(board, tmp_path):
     """Reinstalling is how a damaged install is repaired: a 5.0 board
@@ -258,6 +259,7 @@ def test_a_port_that_cannot_be_opened_fails_the_backup(file_ports, tmp_path):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_write_the_board_receives_otherwise_fails_the_install_naming_the_backup(board, tmp_path):
     """The board's old main.py is gone before the first module is written,
@@ -276,6 +278,7 @@ def test_a_write_the_board_receives_otherwise_fails_the_install_naming_the_backu
     assert 'main.py' not in _files(board.folder)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_build_that_raises_as_it_starts_fails_as_not_started(board, tmp_path):
     _field_board(board.folder)
@@ -289,6 +292,7 @@ def test_a_build_that_raises_as_it_starts_fails_as_not_started(board, tmp_path):
     assert told.value.backup == tmp_path / 'b'
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_build_that_never_answers_fails_as_not_answering(board, tmp_path, monkeypatch):
     monkeypatch.setattr(board_files, 'FIRMWARE_ANSWER_S', 1.0)
@@ -303,6 +307,7 @@ def test_a_build_that_never_answers_fails_as_not_answering(board, tmp_path, monk
     assert told.value.reason == 'firmware_did_not_answer'
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_firmware_stating_another_build_fails_as_not_the_build_installed(board, tmp_path):
     _field_board(board.folder)
@@ -313,6 +318,7 @@ def test_a_firmware_stating_another_build_fails_as_not_the_build_installed(board
     assert told.value.reason == 'not_the_build_installed'
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_calibration_the_new_firmware_does_not_take_fails_the_install(board, tmp_path):
     _field_board(board.folder)
@@ -380,6 +386,7 @@ def test_a_bare_motor_board_ends_holding_the_build_and_the_unit_file_alone(board
     assert _files(board.folder) == {**package.files, MOTOR_UNIT_FILE: UNIT_FILE}
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_motor_board_that_runs_the_build_and_cannot_be_used_fails_the_install(board, tmp_path):
     """The build is on the board and answering, and the board drives
@@ -456,6 +463,7 @@ def _rewrite_manifest(backup, **changed):
     (backup / 'MANIFEST.json').write_text(json.dumps(manifest))
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_board_restored_from_its_updates_backup_holds_exactly_the_field_files(
     board, tmp_path
@@ -508,6 +516,7 @@ def test_a_folder_holding_a_folder_is_refused_before_any_port_is_opened(file_por
     assert not (tmp_path / 'b').exists()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_backup_taken_on_another_micropython_is_refused_with_the_board_untouched(board, tmp_path):
     held = _field_board(board.folder)
@@ -523,6 +532,7 @@ def test_a_backup_taken_on_another_micropython_is_refused_with_the_board_untouch
     assert _files(board.folder) == held
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_restored_5_0_board_stating_another_build_fails_as_not_the_firmware_restored(
     board, tmp_path
@@ -541,6 +551,7 @@ def test_a_restored_5_0_board_stating_another_build_fails_as_not_the_firmware_re
     assert told.value.backup == tmp_path / 'before_restore'
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_backup_that_recorded_no_answer_is_restored_and_says_nothing_was_compared(
     board, tmp_path
@@ -557,6 +568,7 @@ def test_a_backup_that_recorded_no_answer_is_restored_and_says_nothing_was_compa
     assert 'Firmware: 2024-02-01' in restored.answered
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_plain_folder_replaces_the_code_and_markers_and_keeps_every_data_file(board, tmp_path):
     """The field LED main.py alone, onto a board on the 5.0 build: the

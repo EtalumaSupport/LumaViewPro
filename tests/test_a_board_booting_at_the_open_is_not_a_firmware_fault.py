@@ -27,6 +27,7 @@ def _warnings(caplog):
     return [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_field_motor_board_answering_the_wake_late_is_identified_without_a_fault(caplog):
     with caplog.at_level(logging.INFO):

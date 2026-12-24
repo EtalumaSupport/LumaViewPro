@@ -68,6 +68,7 @@ def _session_over_the_focus_target():
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_the_sweep_finds_the_focus_with_a_frame_in_flight_at_every_move():
     with _session_over_the_focus_target() as session:
         focus = _autofocus(session)
@@ -75,6 +76,7 @@ def test_the_sweep_finds_the_focus_with_a_frame_in_flight_at_every_move():
     assert focus == pytest.approx(FOCAL_Z_UM, abs=50.0)
 
 
+@pytest.mark.slow
 def test_every_scored_frame_counts_for_its_step_s_z_move(monkeypatch):
     """Every autofocus capture waits out every pending write, its own Z step
     included: each frame a score is taken on counts for the step's Z move
@@ -108,6 +110,7 @@ def test_every_scored_frame_counts_for_its_step_s_z_move(monkeypatch):
     assert not uncounted, f'frames scored before their Z move was met: {uncounted[:3]}'
 
 
+@pytest.mark.slow
 def test_every_scored_point_states_its_frame_s_saturated_and_masked_shares(caplog):
     """Each point of a sweep logs the saturated share of the frame it
     scored, the capture's own measurement (``FrameRecord.saturated_fraction``),

@@ -51,6 +51,7 @@ def _what_came_up(session):
     )
 
 
+@pytest.mark.slow
 def test_every_model_hears_its_four_steps_in_order_on_the_calling_thread():
     for model in MODELS:
         heard = []
@@ -70,6 +71,7 @@ def _came_up(model, heard, result):
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_a_bring_up_off_the_main_thread_brings_up_the_same_scope():
     for model in MODELS:
         on_main = {}

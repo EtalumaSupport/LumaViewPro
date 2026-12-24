@@ -323,6 +323,7 @@ class TestKeyErrorRaceRegression:
             thread.stop(timeout=2.0)
 
 
+@pytest.mark.slow
 def test_the_future_resolves_with_the_camera_at_the_committed_targets(sim_scope):
     """An autofocus's Future resolves with the camera already at the settings it leaves (#610).
 

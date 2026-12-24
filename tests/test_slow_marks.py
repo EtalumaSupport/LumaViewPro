@@ -35,6 +35,7 @@ def test_last_tears_it_down(): pass
 """
 
 
+@pytest.mark.slow
 def test_a_fixture_is_charged_to_every_test_that_needs_it_and_to_none_that_builds_it(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:

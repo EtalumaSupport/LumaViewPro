@@ -149,6 +149,7 @@ _RESTART_STARTING_NO_FIRMWARE = {
 _TAKES_A_PORT = ('rp2040', 'el0940')
 
 
+@pytest.mark.slow
 def test_an_led_board_no_firmware_runs_on_is_not_taken_and_falls_back_no_firmware_with_its_port(
     no_reset_waits, caplog
 ):
@@ -173,6 +174,7 @@ def test_an_led_board_no_firmware_runs_on_is_not_taken_and_falls_back_no_firmwar
     assert not [r for r in caplog.records if 'Connected' in r.getMessage()]
 
 
+@pytest.mark.slow
 def test_an_led_board_whose_bytes_carry_no_mark_of_micropython_falls_back_not_responding(
     no_reset_waits,
 ):

@@ -104,6 +104,7 @@ def test_a_summit_at_the_pass_edge_is_said_in_the_log(caplog):
     assert 'FINAL FIT' in interior and 'point' not in interior, interior
 
 
+@pytest.mark.slow
 def test_a_curve_on_a_floor_focuses_at_its_summit(sim_scope, monkeypatch):
     # A peak on a bright floor (60% of the peak's height), off the step
     # grid: the fit over every pass landed 1.9 um below it at 4x.

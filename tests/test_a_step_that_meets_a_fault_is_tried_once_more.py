@@ -24,6 +24,8 @@ import collections
 import contextlib
 import pathlib
 
+import pytest
+
 from _lumascope.drivers.exceptions import BoardPortFailedError
 from _lumascope.modules.notification_center import cause_in_words
 from _lumascope.modules.run_events import RunEvents
@@ -89,6 +91,7 @@ def _one_file_and_one_row_per_step(run_parent):
 
 
 class TestOneFaultInAStep:
+    @pytest.mark.slow
     def test_a_light_refused_once_is_tried_again_and_the_step_is_taken_once(self, tmp_path):
         run_parent = tmp_path / 'runs'
         with _ls720(tmp_path) as (session, runner):
@@ -101,6 +104,7 @@ class TestOneFaultInAStep:
         files, rows = _one_file_and_one_row_per_step(run_parent)
         assert (len(files), len(rows)) == (STEPS, STEPS), (files, rows)
 
+    @pytest.mark.slow
     def test_a_light_refused_twice_is_that_step_s_failed_capture_and_the_scan_goes_on(
         self, tmp_path
     ):
@@ -122,6 +126,7 @@ class TestOneFaultInAStep:
 
 
 class TestTheStepLimit:
+    @pytest.mark.slow
     def test_three_steps_failing_in_a_row_end_the_run_naming_them_and_the_last_cause(
         self, tmp_path
     ):
@@ -141,6 +146,7 @@ class TestTheStepLimit:
 
 
 class TestAFaultAfterTheStepWasTaken:
+    @pytest.mark.slow
     def test_a_boundary_light_refused_after_the_frame_is_told_and_the_step_stands(
         self, tmp_path, centre_posts
     ):

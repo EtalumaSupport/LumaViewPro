@@ -38,6 +38,7 @@ def test_the_template_ships_the_field_firmware():
     assert template['simulator_firmware'] == 'field'
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_scope_on_the_5_0_firmware_starts_up_homes_and_runs_a_z_stack(tmp_path):
     """The whole path on the 5.0 driver: the startup motion, which homes
@@ -98,6 +99,7 @@ def test_the_fast_tier_runs_no_firmware_whatever_the_setting_names(tmp_path):
         session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_unit_moved_to_the_5_0_firmware_comes_up_as_itself(tmp_path):
     """The board holds the unit file made from the unit's field one: the
@@ -137,6 +139,7 @@ def test_a_unit_config_no_unit_file_can_be_made_from_is_refused(tmp_path):
     assert '12345' in refused.value.takes
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_unit_file_the_board_cannot_use_is_told_once_with_the_boards_words(
     tmp_path, monkeypatch, centre_posts

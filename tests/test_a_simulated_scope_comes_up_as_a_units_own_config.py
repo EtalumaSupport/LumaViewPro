@@ -71,6 +71,7 @@ def unit_session():
 
 @pytest.mark.firmware_tier
 class TestTheScopeIsTheUnit:
+    @pytest.mark.slow
     def test_an_oem_unit_comes_up_under_its_name_on_its_axes_with_the_stock_channels(
         self, unit_session
     ):
@@ -90,6 +91,7 @@ class TestTheScopeIsTheUnit:
         assert scope.capabilities.lens_focal_length_mm == 61.5
         assert scope.motion.axis_limits('Z').max_um == 11500.0
 
+    @pytest.mark.slow
     def test_a_units_channel_block_is_its_channels(self, unit_session):
         block = {'BF': {'led_channel': 3, 'display_name': 'Brightfield'}}
         scope = unit_session(unit_config('XYZ', Channels=block, Filterset='Custom')).scope

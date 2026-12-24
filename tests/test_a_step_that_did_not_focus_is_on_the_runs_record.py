@@ -73,6 +73,7 @@ def test_a_capture_protocol_captures_the_step_at_its_fallback_and_names_it(
     ]
 
 
+@pytest.mark.slow
 def test_a_step_that_did_not_focus_in_every_scan_is_one_step(tmp_path, every_score_zero):
     import datetime
 
@@ -133,6 +134,7 @@ def test_a_file_taken_at_its_fallback_focus_says_so(tmp_path, every_score_zero):
     assert 'fallback_focus' not in _saved('C1')
 
 
+@pytest.mark.slow
 def test_a_recorded_frame_taken_at_its_fallback_focus_says_so(tmp_path, every_score_zero):
     """A video step's frames go through the still's writer, so each frame's
     file of a step recorded at its fallback focus states why autofocus did
@@ -187,6 +189,7 @@ def _the_failure_lines(caplog) -> list[str]:
     ]
 
 
+@pytest.mark.slow
 def test_the_failure_line_says_what_each_kind_of_run_does_next(tmp_path, every_score_zero, caplog):
     """The log line of a step whose autofocus did not focus says what the
     run does: a run that captures captures at the Z it holds for the step,

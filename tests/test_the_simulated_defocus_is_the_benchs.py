@@ -136,6 +136,7 @@ def _the_scope_at_focus():
 _MEASURE_FLOOR_PX = 0.7
 
 
+@pytest.mark.slow
 def test_a_brightfield_frame_off_focus_blurs_by_the_law_in_its_own_pixels():
     """At 10x 300 um and 40x 100 um off, at binning 1 and 2, a BF frame is its in-focus frame blurred by the law's sigma over the frame's pixel size, within the measure's floor."""
     # Binning 2 sums four pixels, so it takes a quarter of the light to stay unclipped.

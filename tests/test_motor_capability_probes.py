@@ -38,6 +38,7 @@ def _firmware_errors(caplog):
     ]
 
 
+@pytest.mark.slow
 def test_an_acceleration_limit_the_firmware_lacks_is_its_default_and_no_fault(caplog):
     """The field firmware answers AMAXX with its not-found error: the board
     has no limit to report, so the default (30000) is its answer, half of it

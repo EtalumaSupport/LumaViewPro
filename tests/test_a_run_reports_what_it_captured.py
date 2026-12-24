@@ -425,6 +425,7 @@ def _video(name, index):
 
 
 class TestAVideoStepIsOneCapture:
+    @pytest.mark.slow
     def test_a_video_that_recorded_is_captured(self, tmp_path):
         # A video step is counted captured on its own path, apart from a
         # still's; missed, a run with a perfect video ends 'incomplete'.
@@ -433,6 +434,7 @@ class TestAVideoStepIsOneCapture:
         assert outcome.status == 'completed', outcome
         assert (outcome.captures.asked, outcome.captures.captured) == (1, 1), outcome.captures
 
+    @pytest.mark.slow
     def test_a_video_that_finished_is_one_file_written(self, tmp_path):
         # A video step's file is written on its own lane, outside the run's
         # batch; uncounted, a run that saved a still and a video told its
@@ -446,6 +448,7 @@ class TestAVideoStepIsOneCapture:
             files = pending.files.result(timeout=WAIT_S)
         assert (files.status, files.written, files.not_written) == ('written', 2, 0), files
 
+    @pytest.mark.slow
     def test_a_video_whose_file_did_not_finish_is_a_file_not_written(self, tmp_path, monkeypatch):
         # The step recorded, so it is a capture; its file never finished, so
         # it is also the run's one image not on disk.
@@ -490,6 +493,7 @@ class TestALostDetailsFileIsToldAtTheRunsEnd:
     of it.
     """
 
+    @pytest.mark.slow
     def test_an_unattended_run_tells_a_lost_details_file_at_its_end(
         self, tmp_path, monkeypatch, centre_posts
     ):
@@ -511,6 +515,7 @@ class TestALostDetailsFileIsToldAtTheRunsEnd:
         assert 'disk said no to the details file' in told[0], told
         assert 'V1' in told[0], told
 
+    @pytest.mark.slow
     def test_two_lost_details_files_are_one_report(self, tmp_path, monkeypatch, centre_posts):
         from tests.test_the_recording_engine_leaves_its_faults_to_its_caller import (
             _fail_manifest_writes,
@@ -556,6 +561,7 @@ RECORD_INCOMPLETE = 'Protocol Record Incomplete'
 class TestALostRecordRowIsTold:
     """A row the run's record lost is told, unless the loss was already told."""
 
+    @pytest.mark.slow
     def test_a_lost_record_row_is_told_beside_a_video_that_saved_nothing(
         self, tmp_path, monkeypatch, centre_posts
     ):

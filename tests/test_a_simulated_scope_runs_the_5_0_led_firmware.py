@@ -73,6 +73,7 @@ def test_the_fast_tier_runs_no_firmware_whatever_the_setting_names(tmp_path):
         session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_each_board_runs_the_firmware_its_own_setting_names(tmp_path):
     """One board on each firmware: the state of a unit between the two
@@ -90,6 +91,7 @@ def test_each_board_runs_the_firmware_its_own_setting_names(tmp_path):
         session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_scope_on_the_5_0_led_board_measures_its_currents_and_states_its_facts(on_5_0):
     """With no engineering mode entered; the board has no calibration file,
@@ -107,6 +109,7 @@ def test_a_scope_on_the_5_0_led_board_measures_its_currents_and_states_its_facts
     assert info.build and info.uid
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_scope_on_the_5_0_led_board_reads_what_the_board_counts_as_lit(on_5_0):
     scope = on_5_0.scope
@@ -117,6 +120,7 @@ def test_a_scope_on_the_5_0_led_board_reads_what_the_board_counts_as_lit(on_5_0)
     assert (state.wrong_adc_id, state.misread_channels) == (None, ())
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_scope_on_the_5_0_led_board_with_nothing_on_its_i2c_bus_scans_no_address(on_5_0):
     assert on_5_0.scope.diagnostics.scan_led_i2c() == ()
@@ -142,6 +146,7 @@ def test_an_led_board_without_the_state_or_the_scan_is_refused_each_naming_the_p
     }
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_scope_on_the_5_0_led_board_publishes_the_limits_the_board_states(on_5_0):
     scope = on_5_0.scope
@@ -149,6 +154,7 @@ def test_a_scope_on_the_5_0_led_board_publishes_the_limits_the_board_states(on_5
     assert (scope.capabilities.max_led_ma, scope.capabilities.max_led_total_ma) == (1000, 3000)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_light_is_lit_on_the_boards_step_darkened_and_all_darkened(on_5_0):
     """``led_on``, ``led_off`` and ``leds_off`` through the API: a request
@@ -169,6 +175,7 @@ def test_a_light_is_lit_on_the_boards_step_darkened_and_all_darkened(on_5_0):
     assert _lit(on_5_0.scope) == {}
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_light_past_the_boards_total_is_refused_by_the_api_through_python_and_rest(on_5_0):
     """Three channels at the channel's limit are the board's total. A
@@ -199,6 +206,7 @@ def test_a_light_past_the_boards_total_is_refused_by_the_api_through_python_and_
     assert illumination.led_on('BF', 1000) == pytest.approx(1000)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_scope_on_the_5_0_led_board_shows_a_channel_takes_a_still_and_runs_a_protocol(tmp_path):
     """The whole path on the 5.0 LED driver: a channel shown and lit, a

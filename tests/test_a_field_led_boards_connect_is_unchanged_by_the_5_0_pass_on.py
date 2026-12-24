@@ -19,6 +19,7 @@ from tests.wire_boards import led_by_auto_on_the_wire
 _CONNECT_WRITES = [b'\n', b'INFO\n']
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_field_led_board_is_the_field_drivers_and_is_sent_what_it_always_was():
     board, fallback, backend = led_by_auto_on_the_wire(LedBoardSpec('LS850T'))

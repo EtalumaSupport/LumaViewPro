@@ -54,6 +54,7 @@ def _on_the_field_firmware():
         )
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_after_a_selftest_an_led_lights_again(monkeypatch):
     session = _on_the_field_firmware()
@@ -78,6 +79,7 @@ def test_after_a_selftest_an_led_lights_again(monkeypatch):
         session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_firmware_without_a_selftest_is_refused_it_and_sent_nothing():
     session = _on_the_field_firmware()

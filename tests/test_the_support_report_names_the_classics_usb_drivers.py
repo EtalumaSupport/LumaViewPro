@@ -36,6 +36,7 @@ def fx2_session():
     session.shutdown()
 
 
+@pytest.mark.slow
 def test_a_classic_on_libusbk_is_written_not_ours_naming_its_driver(fx2_session, tmp_path):
     fx2_session.scope.simulation.bind_camera_usb_driver(FX2_FIRMWARE, 'libusbK', problem_code=None)
 
@@ -55,6 +56,7 @@ def test_a_classic_on_libusbk_is_written_not_ours_naming_its_driver(fx2_session,
     ]
 
 
+@pytest.mark.slow
 def test_our_driver_windows_did_not_start_is_written_with_its_problem_code(fx2_session, tmp_path):
     fx2_session.scope.simulation.bind_camera_usb_driver(FX2_FIRMWARE, 'WinUSB', problem_code=31)
 
@@ -173,6 +175,7 @@ def test_a_release_platform_cannot_tell_is_stated_unreadable(monkeypatch):
     assert facts['Windows'].startswith('Windows release unreadable (')
 
 
+@pytest.mark.slow
 def test_off_windows_the_report_says_the_windows_facts_were_not_read(fx2_session, tmp_path):
     TechSupportReport(session=fx2_session)._step_windows_drivers(tmp_path)
 

@@ -238,6 +238,7 @@ def _empty_protocol(session):
     return session.create_empty_protocol()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     'place',
     [{}, {'after_step_index': -1}],

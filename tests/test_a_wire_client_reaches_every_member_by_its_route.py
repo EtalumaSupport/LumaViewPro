@@ -111,6 +111,7 @@ def _wire_routes(session) -> set[tuple[str, str]]:
     return found
 
 
+@pytest.mark.slow
 def test_the_routes_are_exactly_the_wire_members(client, session):
     paths = client.get('/api/v1/openapi.json').json()['paths']
     served = {
@@ -152,6 +153,7 @@ def test_a_display_hint_and_a_host_path_have_no_route(client):
     assert {'/api/v1/channel_sliders', '/api/v1/installation_path'} & set(paths) == set()
 
 
+@pytest.mark.slow
 def test_every_engineering_member_is_in_process_and_served_nowhere(client, session):
     """A bench tool is the engineering plugin's, called in-process; a wire
     client reaches none (C6).
@@ -197,6 +199,7 @@ def test_every_engineering_member_is_in_process_and_served_nowhere(client, sessi
     assert served & {n.split('.')[-1] for n in engineering} == set()
 
 
+@pytest.mark.slow
 def test_a_wire_client_reads_settings_by_path_and_not_by_document(client, session):
     """The Session's slices of the settings store are not served, nor is the
     whole-store snapshot, which is a worker's in-process copy: a wire client
@@ -343,6 +346,7 @@ def _black_level_waiting(session, count: int) -> None:
     session.scope.camera.set_black_level(4.0)
 
 
+@pytest.mark.slow
 def test_a_wire_client_is_told_a_change_is_not_in_force_while_its_frames_are_owed(client, session):
     """``changes_in_force`` on the wire is the capture's own answer: a
     change is in force once its count of frames has come, so a REST client
@@ -563,6 +567,7 @@ def test_a_number_that_is_not_finite_put_to_a_setting_is_422_and_writes_nothing(
     assert session.scope.camera.gain_db == before
 
 
+@pytest.mark.slow
 def test_a_member_route_takes_no_query_string(client):
     assert client.get('/api/v1/status?verbose=1').status_code == 422
 

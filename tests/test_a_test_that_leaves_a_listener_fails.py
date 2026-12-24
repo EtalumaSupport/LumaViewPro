@@ -11,6 +11,8 @@ import pathlib
 import subprocess
 import sys
 
+import pytest
+
 _LVP_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 _TESTS = (
@@ -28,6 +30,7 @@ _TESTS = (
 )
 
 
+@pytest.mark.slow
 def test_the_test_that_leaves_a_listener_fails_and_the_one_that_takes_it_off_passes(tmp_path):
     (tmp_path / 'pytest.ini').write_text('[pytest]\n', encoding='utf-8')
     (tmp_path / 'conftest.py').write_text(

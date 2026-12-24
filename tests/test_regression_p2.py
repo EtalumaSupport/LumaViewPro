@@ -38,6 +38,7 @@ class TestAFRaceCondition:
     the stage reports motion (``src/_lumascope/modules/protocol_step_runner.py``).
     """
 
+    @pytest.mark.slow
     def test_final_moves_are_issued_before_run_returns(self, sim_scope, monkeypatch):
         """The fine pass must issue both final moves (approach-from-below,
         then best) inline, so they are already on the motion API when run()

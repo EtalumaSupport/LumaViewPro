@@ -129,6 +129,7 @@ def fx2_session():
     session.shutdown()
 
 
+@pytest.mark.slow
 def test_the_fx2_reports_its_row_black_target_and_offers_no_setting(fx2_session):
     scope = fx2_session.scope
     assert scope.capabilities.camera_supports_black_level is False

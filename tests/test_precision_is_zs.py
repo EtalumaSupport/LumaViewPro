@@ -29,6 +29,7 @@ def session(tmp_path):
     s.shutdown()
 
 
+@pytest.mark.slow
 def test_precision_writes_zs_stop_threshold_and_nothing_else(session, monkeypatch):
     sent = _spy_wire(monkeypatch, session.scope)
 
@@ -39,6 +40,7 @@ def test_precision_writes_zs_stop_threshold_and_nothing_else(session, monkeypatc
     assert sent == ['SPIZ0xcb1000', 'SPIZ0xcb100']
 
 
+@pytest.mark.slow
 def test_a_wire_client_naming_an_axis_is_refused(session):
     with TestClient(build_app(session)) as client:
         named = client.post(

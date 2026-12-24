@@ -142,6 +142,7 @@ class TestTheLidOnAClassic:
         yield scope
         scope.disconnect()
 
+    @pytest.mark.slow
     def test_a_lid_open_before_the_request_drives_nothing(self, classic):
         before = {axis: classic._motion_driver.current_pos(axis) for axis in ('X', 'Y')}
         classic.simulation.interlock(lid_open=True)
@@ -154,6 +155,7 @@ class TestTheLidOnAClassic:
         assert classic.motion.get_axis_state('X') == AxisState.IDLE
         assert classic.motion.get_axis_state('Y') == AxisState.IDLE
 
+    @pytest.mark.slow
     def test_a_lid_opened_after_x_is_commanded_stops_x_and_drives_no_y(self, classic, monkeypatch):
         driver = classic._motion_driver
         y_before = driver.current_pos('Y')

@@ -71,6 +71,7 @@ def test_a_scans_lines_are_kept_from_its_start_until_its_outcome_settles(tmp_pat
     assert 'after the run' not in run_start_log.messages
 
 
+@pytest.mark.slow
 def test_an_autofocus_run_opens_no_run_start_window(tmp_path, run_start_log):
     with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
         # The simulated focus curve is flat, so the run fails; ran is enough.

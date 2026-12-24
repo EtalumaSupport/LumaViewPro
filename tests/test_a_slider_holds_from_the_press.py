@@ -262,6 +262,7 @@ def results(tmp_path_factory):
     return ast.literal_eval(line.removeprefix('RESULTS '))
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_a_redraw_during_a_press_is_skipped_and_drawn_after_the_release(results):
     pressed, during, after = results['press']
@@ -270,6 +271,7 @@ def test_a_redraw_during_a_press_is_skipped_and_drawn_after_the_release(results)
     assert after == 10
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_a_write_refused_during_a_press_shows_the_stored_setting_at_the_release(results):
     held, released, text = results['refused']
@@ -277,6 +279,7 @@ def test_a_write_refused_during_a_press_shows_the_stored_setting_at_the_release(
     assert (released, text) == (10.0, '10.0')
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_a_drag_released_in_flight_draws_no_older_stored_value(results):
     released, drawn, rest, text = results['in_flight']
@@ -285,11 +288,13 @@ def test_a_drag_released_in_flight_draws_no_older_stored_value(results):
     assert (rest, text) == (60, '60')
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_every_wheel_tick_counts_while_an_earlier_one_is_on_the_lane(results):
     assert results['wheel'] == (25.0, 25.0)
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_a_typed_value_and_a_slider_write_draw_only_the_later_of_the_two(results):
     typed_last, slider_last = results['typed']

@@ -86,6 +86,7 @@ def _windows_lists(monkeypatch, listed: dict[str, list[DeviceBinding]]) -> None:
     )
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('sim_session', [{'microscope': 'LS620'}], indirect=True)
 def test_a_simulated_classic_loads_no_usb_library(undecided_gate, sim_session):
     # The scope came up on the FX2 drivers, as a Classic does.

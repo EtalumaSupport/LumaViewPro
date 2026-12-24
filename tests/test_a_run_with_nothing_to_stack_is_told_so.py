@@ -63,6 +63,7 @@ def test_a_one_scan_run_of_single_stills_is_told_nothing_to_stack(session, tmp_p
     assert f'{len(protocol.steps())} single-image group(s) skipped.' in words
 
 
+@pytest.mark.slow
 def test_a_one_scan_tiled_run_of_single_stills_is_told_nothing_to_stack(session, tmp_path):
     # Each tile is its own stack, so one still a tile has nothing to combine.
     protocol = _bf_protocol(session, tiling='2x2')

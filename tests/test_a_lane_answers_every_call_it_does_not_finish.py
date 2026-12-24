@@ -314,6 +314,7 @@ class TestAnOverrun:
         [line] = [r.getMessage() for r in caplog.records if 'overran' in r.getMessage()]
         assert '2 queued, 0 on the run queue, running hold' in line
 
+    @pytest.mark.slow
     def test_a_call_behind_work_within_its_declared_cost_waits_its_turn(self, lane):
         """The bound is the call's own: healthy work ahead, slow by its own
         declaration, is never charged to it."""

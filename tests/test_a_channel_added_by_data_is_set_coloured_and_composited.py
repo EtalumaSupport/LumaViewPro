@@ -124,6 +124,7 @@ def _sum(frames: dict[str, np.ndarray], colors: dict) -> np.ndarray:
 
 
 # parametrize-justified: each unit is its own session and composite run.
+@pytest.mark.slow
 @pytest.mark.parametrize('model', ['LS850-F2', 'LS850-F5'])
 def test_a_composite_takes_every_channel_in_its_colour(installation, model):
     settings = _prepared(installation, model)

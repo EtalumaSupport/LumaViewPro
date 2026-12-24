@@ -86,6 +86,7 @@ def test_a_context_at_the_version_needed_names_the_gpu(monkeypatch):
     assert gpu.vendor and gpu.renderer
 
 
+@pytest.mark.slow
 def test_the_launch_on_a_pc_with_no_opengl_shows_why_releases_the_lock_and_exits_1():
     installation = make_installation(prefix='lvp_qt_no_opengl_test_')
     try:

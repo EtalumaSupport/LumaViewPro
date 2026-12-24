@@ -33,6 +33,7 @@ def board(request):
 
 
 class TestHomingInInstantMode:
+    @pytest.mark.slow
     def test_a_full_board_homes_every_axis_and_lands_at_the_firmwares_home(self, board):
         started = time.monotonic()
         assert board.home() is None
@@ -47,6 +48,7 @@ class TestHomingInInstantMode:
         )
         assert board.current_pos('T') == 1
 
+    @pytest.mark.slow
     @pytest.mark.parametrize('board', [('LS820', 'Z', 'instant')], indirect=True)
     def test_a_z_only_board_homes_z_and_reports_the_missing_stage(self, board):
         assert board.detect_present_axes() == ['Z']
@@ -57,12 +59,14 @@ class TestHomingInInstantMode:
 
 
 class TestMovesInInstantMode:
+    @pytest.mark.slow
     def test_a_move_reaches_its_target(self, board):
         assert board.home() is None
         board.move_abs_pos('X', 20000.0)
         assert board._wait_for_position('X', timeout=2.0)
         assert board.current_pos('X') == pytest.approx(20000.0, abs=0.1)
 
+    @pytest.mark.slow
     def test_a_move_into_the_reference_switch_never_reaches_its_target(self, board):
         assert board.home() is None
         board.move('X', -400_000)  # microsteps, far past the flag
@@ -85,6 +89,7 @@ class TestMovesInInstantMode:
             port.disarm_reply()
 
 
+@pytest.mark.slow
 def test_a_garbled_status_reply_is_unreadable_for_the_switch_and_arrival_reads(board):
     """A reply that is not a number is the board's unreadable-reply fault, for
     both reads, which share the one STATUS_R read."""

@@ -60,6 +60,7 @@ def _members(cls) -> set[tuple[str, str]]:
     return found
 
 
+@pytest.mark.slow
 def test_the_live_objects_a_client_can_be_handed_each_have_their_members(client):
     paths = client.get('/api/v1/openapi.json').json()['paths']
     served = {

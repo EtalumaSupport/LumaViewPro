@@ -129,6 +129,7 @@ def test_two_runs_that_could_not_start_both_say_so(session, tmp_path, centre_pos
     assert len(_shown(centre_posts, reason='run_dir_init_failed')) == 2
 
 
+@pytest.mark.slow
 def test_two_autofocus_runs_that_did_not_focus_both_say_so(session, centre_posts, monkeypatch):
     # Every frame scores zero: the sweep chooses no focus.
     monkeypatch.setattr(autofocus_functions, 'autofocus_score', lambda **kwargs: 0.0)
@@ -158,6 +159,7 @@ def test_two_composites_missing_a_channel_both_say_so(tmp_path, centre_posts):
     assert len(_shown(centre_posts, title='Run Incomplete')) == 2
 
 
+@pytest.mark.slow
 def test_two_composites_whose_merge_raised_both_say_so(tmp_path, centre_posts, monkeypatch):
     """A raise from outside the root, told under the merge's "Composite Failed"."""
     from _lumascope.modules.composite_generation import CompositeGeneration

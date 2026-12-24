@@ -681,6 +681,7 @@ class TestExecuteSingleStep:
         completed, _ = _run_and_wait(executor, proto, tmp_path)
         assert completed, 'Fluorescence image protocol did not complete'
 
+    @pytest.mark.slow
     def test_video_capture(self, executor, scope, tmp_path):
         vc = {'duration': 0.5}
         steps = [_make_step(acquire='video', video_config=vc)]
@@ -750,6 +751,7 @@ class TestExecuteMultiStep:
         completed, _ = _run_and_wait(executor, proto, tmp_path)
         assert completed, 'Z-stack protocol did not complete'
 
+    @pytest.mark.slow
     def test_mixed_image_and_video(self, executor, scope, tmp_path):
         steps = [
             _make_step(name='A1_BF', color='BF', acquire='image'),
@@ -774,6 +776,7 @@ class TestExecuteSaveLoadRun:
         completed, _ = _run_and_wait(executor, reloaded, tmp_path)
         assert completed, 'Reloaded BF protocol did not complete'
 
+    @pytest.mark.slow
     def test_video_save_load_run(self, executor, scope, tmp_path):
         """Save an image and a video step, reload, run."""
         vc = {'duration': 0.5}
@@ -1074,12 +1077,14 @@ class TestRoundTripCombinations:
 class TestExecuteMultiScan:
     """Multi-scan (time-lapse) execution."""
 
+    @pytest.mark.slow
     def test_two_scan_timelapse(self, executor, scope, tmp_path):
         steps = [_make_step(color='BF')]
         proto = _build_protocol(steps, period_min=1 / 60, duration_hrs=0.01)
         completed, _ = _run_and_wait(executor, proto, tmp_path, max_scans=2)
         assert completed, '2-scan time-lapse did not complete'
 
+    @pytest.mark.slow
     def test_three_scan_multichannel(self, executor, scope, tmp_path):
         steps = [
             _make_step(name='A1_BF', color='BF'),
@@ -1104,6 +1109,7 @@ class TestExecuteDisabledSaving:
         )
         assert completed, 'Protocol with saving disabled did not complete'
 
+    @pytest.mark.slow
     def test_no_saving_video(self, executor, scope, tmp_path):
         steps = [_make_step(acquire='video', video_config={'duration': 0.3})]
         proto = _build_protocol(steps)
@@ -1247,6 +1253,7 @@ class TestExecuteFileOutput:
         tsv_files = list(run_dir.glob('*.tsv'))
         assert len(tsv_files) >= 1, f'No protocol TSV file found in {run_dir}'
 
+    @pytest.mark.slow
     def test_execution_record_created(self, executor, scope, tmp_path):
         """Execution record JSON is written after protocol completes."""
         import time
@@ -1391,6 +1398,7 @@ class TestRealPathExecution:
         completed, _ = _run_and_wait(real_executor, reloaded, tmp_path)
         assert completed, 'Save->load->run with real motion did not complete'
 
+    @pytest.mark.slow
     def test_video_real_motion(self, real_executor, scope, tmp_path):
         """Video capture with real motion path."""
         steps = [

@@ -18,6 +18,8 @@ import logging
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from _lumascope.drivers import fx2driver
 from _lumascope.modules.scope_session import ScopeSession
 from tests.camera_fakes import fx2_stream
@@ -114,6 +116,7 @@ def test_each_failure_is_counted_under_its_cause_and_each_cause_is_logged_once(c
     ]
 
 
+@pytest.mark.slow
 def test_the_stop_line_counts_each_cause(caplog):
     caplog.set_level(logging.INFO, logger='LVP')
     settings = complete_settings()
@@ -139,6 +142,7 @@ def test_the_stop_line_counts_each_cause(caplog):
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_the_stop_line_counts_the_failures_of_an_unplug(caplog):
     caplog.set_level(logging.INFO, logger='LVP')
     settings = complete_settings()

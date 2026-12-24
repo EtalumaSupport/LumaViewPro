@@ -138,6 +138,7 @@ def test_a_refused_binning_is_recorded():
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_a_camera_that_left_outranks_a_stream_that_did_not_start(monkeypatch):
     # a stand-in by design: the simulator arms no fault at the start of a
     # hold, so the departure is made there by wrapping the hold; the

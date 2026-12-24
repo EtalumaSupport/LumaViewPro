@@ -26,6 +26,7 @@ def test_the_file_sessions_logger_is_under_the_lvp_tree():
     )
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_stim_probe_logs_to_serial_log(caplog):
     """The bespoke STIM capability probe must record its send + reply in

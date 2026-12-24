@@ -53,6 +53,7 @@ def _all_text(out):
     return '\n'.join(p.read_text() for p in out.rglob('*.txt'))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('model', ['LS620', 'LS560'])
 def test_a_manual_scope_says_it_has_no_motor_board(tmp_path, model):
     out = _report(tmp_path, model)

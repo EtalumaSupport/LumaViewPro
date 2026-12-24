@@ -134,6 +134,7 @@ def test_a_stop_while_the_board_homes_ends_it_only_where_the_board_can_take_one(
         assert homed.motion.axes_without_position == {}
 
 
+@pytest.mark.slow
 def test_the_el0940_driver_refuses_a_stop_while_it_homes(monkeypatch):
     """The real ``MotorBoard`` driver, on the simulated EL-0940 firmware."""
     scope = build_scope(

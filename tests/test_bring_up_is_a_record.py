@@ -364,6 +364,7 @@ class TestASimulatedScopeReportsNothing:
 
 
 class TestASimulatedManualScope:
+    @pytest.mark.slow
     def test_its_motor_board_is_not_detected_and_not_missing(self, tmp_path, centre_posts):
         # As on the bench (``test_a_manual_scope_is_not_missing_the_motor_board_it_never_had``).
         s = ScopeSession.create(
@@ -378,6 +379,7 @@ class TestASimulatedManualScope:
         finally:
             s.shutdown()
 
+    @pytest.mark.slow
     def test_under_a_motorised_model_s_settings_it_runs_as_that_model_told_its_motor_missing(
         self, tmp_path, centre_posts
     ):
@@ -445,6 +447,7 @@ class TestAClassicRefusedItsDriver:
         finally:
             s.shutdown()
 
+    @pytest.mark.slow
     def test_the_record_keeps_the_repair_its_notice_offered(
         self, monkeypatch, tmp_path, centre_posts
     ):

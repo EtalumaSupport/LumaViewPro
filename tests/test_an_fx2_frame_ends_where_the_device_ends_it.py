@@ -311,6 +311,7 @@ def session():
     session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('fault', ['lose_delimiters', 'garble_delimiters'])
 def test_a_simulated_ls620_stores_every_frame_whatever_its_delimiters(session, fault):
     camera = session.scope._camera_driver
@@ -331,6 +332,7 @@ def test_a_simulated_ls620_stores_every_frame_whatever_its_delimiters(session, f
     assert after[key] > before[key]
 
 
+@pytest.mark.slow
 def test_the_stream_and_stop_lines_say_how_often_the_delimiter_failed(session, caplog):
     caplog.set_level(logging.INFO, logger='LVP')
     camera = session.scope._camera_driver

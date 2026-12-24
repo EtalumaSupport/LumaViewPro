@@ -345,6 +345,7 @@ def test_a_held_axis_says_when_it_halted_and_clear_releases_it(scope):
     assert scope.motion.read_actual_position('X') == pytest.approx(20_000.0, abs=0.1)
 
 
+@pytest.mark.slow
 def test_a_hold_its_move_never_reached_ends_saying_what_ended_it(scope):
     """A hold that ends before its move halts at it ends its operation in
     ``HoldEndedError`` naming what ended it -- a STOP, a home of its axis,
@@ -401,6 +402,7 @@ def test_every_member_refuses_on_a_real_scope(no_hardware_scope):
 # --- the firmware tier -------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_a_firmware_home_fault_raises_from_the_firmwares_reply(firmware_scope):
     firmware_scope.simulation.fail_home('X', 'absent')
     with pytest.raises(HomingFailedError) as failed:
@@ -409,6 +411,7 @@ def test_a_firmware_home_fault_raises_from_the_firmwares_reply(firmware_scope):
     assert isinstance(failed.value.__cause__, HardwareError)
 
 
+@pytest.mark.slow
 def test_a_firmware_board_takes_no_command_to_drop_and_holds_no_axis(firmware_scope):
     refused = _refused(firmware_scope.simulation.drop_replies, 'motor', command='STOP')
     assert (refused.reason, refused.argument) == ('argument_not_on_board', 'command')
@@ -418,11 +421,13 @@ def test_a_firmware_board_takes_no_command_to_drop_and_holds_no_axis(firmware_sc
     assert refused.reason == 'not_injectable_on_board'
 
 
+@pytest.mark.slow
 def test_a_firmware_board_answers_with_the_model_it_was_built_as(firmware_scope):
     refused = _refused(firmware_scope.simulation.answer_model, 'LS999')
     assert (refused.reason, refused.argument) == ('not_injectable_on_board', 'answer_model')
 
 
+@pytest.mark.slow
 def test_a_rebooting_board_fails_a_read_as_a_dead_port(firmware_scope):
     firmware_scope.simulation.reboot('motor', booting_for_s=2.0)
     with pytest.raises(HardwareError):
@@ -432,6 +437,7 @@ def test_a_rebooting_board_fails_a_read_as_a_dead_port(firmware_scope):
 # --- the Classic boards -------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_the_ls720s_open_lid_refuses_an_x_move_until_cleared(ls720):
     ls720.simulation.interlock(lid_open=True)
     with pytest.raises(HardwareCommandRefusedError) as refused:
@@ -441,6 +447,7 @@ def test_the_ls720s_open_lid_refuses_an_x_move_until_cleared(ls720):
     ls720.motion.move_xy(x_um=1_000)
 
 
+@pytest.mark.slow
 def test_the_ls720_fails_a_home_by_its_switch_only(ls720):
     refused = _refused(ls720.simulation.fail_home, 'X', 'stall')
     # The board and what it takes are two fields, so a client reads either.
@@ -467,6 +474,7 @@ def test_the_ls720s_broken_home_switch_fails_the_home_until_cleared(ls720, monke
     assert not (ls720.motion.axes_without_position.keys() - {'T'})
 
 
+@pytest.mark.slow
 def test_a_silenced_ls720_board_answers_nothing_until_unsilenced(ls720):
     ls720.simulation.silence('motor')
     with pytest.raises(HardwareError):

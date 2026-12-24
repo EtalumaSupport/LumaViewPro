@@ -22,6 +22,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parent.parent
 
 # The probe prints its answers and the parent asserts them, so a failure
@@ -74,6 +76,7 @@ def _folder() -> str:
     return 'libusb_windows' if sys.platform == 'win32' else 'libusb_package'
 
 
+@pytest.mark.slow
 def test_importing_the_package_loads_no_usb_library():
     answers = _answers(_IMPORT_PROBE)
     assert (answers['pyusb'], answers['usb1']) == ('None', 'None'), answers

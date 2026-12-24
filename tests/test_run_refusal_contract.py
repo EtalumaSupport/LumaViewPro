@@ -950,6 +950,7 @@ class TestTheRefusalFunnel:
             ('stage_unpowered_before_motion', stage_unpowered),
         ]
 
+    @pytest.mark.slow
     def test_each_refusal_reason_is_raised_with_its_reason_and_posts_nothing(
         self, executor, scope, tmp_path, monkeypatch, centre_posts
     ):

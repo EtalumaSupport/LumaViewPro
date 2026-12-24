@@ -274,6 +274,7 @@ def test_a_still_its_operation_refuses_is_heard_once_under_the_requests_label(
     assert heard == [(True, 'objective_not_confirmed', True)]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('sim_session', [{'microscope': 'LS720'}], indirect=True)
 def test_a_move_the_lid_stops_is_shown_once_under_the_requests_label(sim_session, centre_posts):
     """The LS720's lid read on the move's arrival poll ends it; the window that asked is told."""

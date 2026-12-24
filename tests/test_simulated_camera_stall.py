@@ -88,6 +88,7 @@ class TestAStallIsRefusedWhereItCannotHappen:
 
 
 class TestTheStreamStopsAndResumes:
+    @pytest.mark.slow
     def test_frames_stop_for_the_stall_and_resume_after_it(self):
         cam = SimulatedCamera(width=48, height=24)
         cam.exposure_t(1.0)  # the delivery ceiling: frames well inside every window below

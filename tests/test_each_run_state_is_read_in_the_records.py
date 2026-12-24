@@ -196,6 +196,7 @@ def test_each_state_is_read_in_the_records(sim_session, monkeypatch):
     assert not wrong, '\n'.join(wrong)
 
 
+@pytest.mark.slow
 def test_no_retired_read_is_reached_on_the_wire(sim_session):
     from fastapi.testclient import TestClient
 

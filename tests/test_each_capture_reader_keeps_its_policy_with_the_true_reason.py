@@ -71,6 +71,7 @@ class TestAnAutofocus:
 
         assert failed.value.reason == 'no_frame'
 
+    @pytest.mark.slow
     def test_a_dark_frame_whose_retry_gets_none_is_kept_and_the_sweep_focuses(self):
         # The sweep's first capture, at z_min, far from the focus.
         dark_at = 1

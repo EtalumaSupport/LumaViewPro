@@ -87,6 +87,7 @@ class TestTheGuiNoLongerKeepsItsOwnCopy:
             'the GUI is holding its own version of the admissibility rule again'
         )
 
+    @pytest.mark.slow
     def test_nothing_reads_or_writes_the_dead_protocol_field(self):
         """app_context.protocol had two writers and no readers at all.
 

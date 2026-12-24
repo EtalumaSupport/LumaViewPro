@@ -294,6 +294,7 @@ def _lid_gated_starts(sent):
     ]
 
 
+@pytest.mark.slow
 def test_the_lid_is_read_before_every_command_of_a_home_that_starts_x_or_y(
     homing_board, homing_sim
 ):
@@ -361,6 +362,7 @@ def test_an_open_lid_refuses_x_and_stops_all_three(board, sim):
     assert board.current_pos('X') == x_before
 
 
+@pytest.mark.slow
 def test_a_lid_refusal_whose_stop_did_not_settle_still_says_a_stop_was_sent(caplog):
     """An axis that ignores MST leaves the stop unsettled: the refusal is
     still the lid's, saying the stop was sent, the axis left moving for the
@@ -448,6 +450,7 @@ def test_a_stop_works_with_the_lid_open(board, sim):
     assert board.target_status('X')
 
 
+@pytest.mark.slow
 def test_an_axis_that_keeps_moving_past_the_bound_makes_the_stop_raise():
     sim = SimulatedTmcm6110(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
     board = Tmcm6110Board(
@@ -589,6 +592,7 @@ def test_a_refused_command_raises_naming_it_and_its_status(sim):
     assert board.is_connected()
 
 
+@pytest.mark.slow
 def test_a_silent_board_raises_naming_the_command_and_keeps_the_port(board, sim):
     """A board that stays plugged and silent is not a lost board: each
     command fails on its own and the port stays, so the monitor faults a
@@ -835,6 +839,7 @@ def _index_search(motor, approach_first):
 END_SEARCHES = [(RFS, 1, 0, 0), (RFS, 1, 1, 0), (RFS, 1, 2, 0)]
 
 
+@pytest.mark.slow
 def test_a_home_sends_classics_sequence(homing_board, homing_sim):
     """Power and lid first, then fan, polarities, Z to its switch, X to its
     switch, Y then X to the index pulse, every target 0, every search ended."""
@@ -875,6 +880,7 @@ def test_a_home_sends_classics_sequence(homing_board, homing_sim):
     ]
 
 
+@pytest.mark.slow
 def test_after_a_home_every_axis_is_at_its_index_position_and_arrived(homing_board, homing_sim):
     homing_board.move_abs_pos('X', 20_000)
     homing_board.move_abs_pos('Z', 2_000)
@@ -889,6 +895,7 @@ def test_after_a_home_every_axis_is_at_its_index_position_and_arrived(homing_boa
     assert homing_sim.axes['Z'].p == pytest.approx(-3643)
 
 
+@pytest.mark.slow
 def test_after_a_home_z_reaches_0_clear_of_its_switch(homing_board, homing_sim):
     """The bench LS720 (2026-10-06): with 0 at Z's switch, a move to 0 met
     the switch at 9.39 um and stalled. Z's 0 is 200 um above the switch, so
@@ -903,6 +910,7 @@ def test_after_a_home_z_reaches_0_clear_of_its_switch(homing_board, homing_sim):
     assert homing_board.motorconfig.zero_above_reference_um('Z') == pytest.approx(200, abs=0.1)
 
 
+@pytest.mark.slow
 def test_a_home_reads_no_homing_value_the_config_does_not_check():
     """The config's homing schema and the driver's homing reads are two
     places that know the same keys: a section cut down to exactly the keys
@@ -933,6 +941,7 @@ def test_a_home_reads_no_homing_value_the_config_does_not_check():
         board.disconnect()
 
 
+@pytest.mark.slow
 def test_the_driver_keeps_no_record_of_a_home(homing_board):
     """The board has none, so the driver answers none before and after: the
     API's axis state is the one record, and a Z-only home cannot be read

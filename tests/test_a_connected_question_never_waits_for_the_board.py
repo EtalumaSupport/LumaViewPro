@@ -54,6 +54,7 @@ def test_a_serial_board_answers_while_an_exchange_holds_its_lock(connected):
     assert _answer_while_the_lock_is_held(board._lock, board.is_connected) is connected
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 @pytest.mark.parametrize(
     ('driver', 'question'),

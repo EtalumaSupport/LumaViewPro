@@ -352,6 +352,7 @@ def test_a_close_before_the_server_runs_closes_nothing_and_it_never_serves(sessi
     assert (shut, server.serving, server.started) == ([], False, False)
 
 
+@pytest.mark.slow
 def test_a_close_while_the_server_starts_stops_it_and_leaves_the_session_to_its_host(
     session, monkeypatch
 ):

@@ -275,6 +275,7 @@ class TestAHomeTheInterlockRefuses:
 
 
 class TestALidOpenedDuringAMove:
+    @pytest.mark.slow
     def test_stops_the_ls720s_stage_and_ends_the_move_naming_the_lid(self):
         """The production TMCM-6110 driver over its simulated board: the lid is
         read on every arrival poll of an X or Y move, not only at its start, and

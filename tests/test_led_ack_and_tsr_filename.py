@@ -73,6 +73,7 @@ class TestLedOnBlockAckShape:
         led.led_on(channel=3, mA=2, block=True, timeout_s=5.0)
         assert led.exchange_command.call_count == 1
 
+    @pytest.mark.slow
     @pytest.mark.firmware_tier
     def test_substring_match_response_breaks_polling_loop(self, caplog):
         """Firmware shape B, the field firmware's: the response includes
@@ -83,6 +84,7 @@ class TestLedOnBlockAckShape:
         [asked] = _asked(caplog, 'LED3_2')
         assert 'LED 3 set to 2 mA.' in asked.getMessage()
 
+    @pytest.mark.slow
     @pytest.mark.firmware_tier
     def test_no_reply_keeps_polling(self, caplog):
         """No serial bytes back at all: the loop keeps asking until its

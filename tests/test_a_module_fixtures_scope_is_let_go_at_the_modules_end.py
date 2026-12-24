@@ -14,6 +14,8 @@ one module can observe, so it runs a pytest of two modules of its own.
 import subprocess
 import sys
 
+import pytest
+
 from tests.ast_seams import REPO_ROOT
 
 _BUILDS = """
@@ -53,6 +55,7 @@ def test_nothing_the_earlier_module_built_is_still_held():
 """
 
 
+@pytest.mark.slow
 def test_a_later_module_finds_nothing_an_earlier_module_fixture_built(tmp_path):
     (tmp_path / 'test_a_module_builds_a_scope.py').write_text(_BUILDS)
     (tmp_path / 'test_b_a_later_module.py').write_text(_LATER)

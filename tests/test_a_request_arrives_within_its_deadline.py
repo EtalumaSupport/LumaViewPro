@@ -147,6 +147,7 @@ def _upload_head(name: str, length: int = _UPLOAD_LENGTH, extra: str = '') -> by
     ).encode()
 
 
+@pytest.mark.slow
 def test_the_description_states_the_body_deadline_so_a_client_knows_it_before_it_sends(live):
     session = ScopeSession.create(complete_settings(live_folder=str(live)), simulate=True)
     try:
@@ -160,6 +161,7 @@ def test_the_description_states_the_body_deadline_so_a_client_knows_it_before_it
     ) in words
 
 
+@pytest.mark.slow
 def test_a_connection_that_sends_nothing_is_closed_at_the_header_deadline(port):
     assert _until_closed(_connected(port)) == b''
 
@@ -187,6 +189,7 @@ def test_a_body_its_answer_did_not_read_is_closed_at_the_header_deadline(port, h
     assert _head(_until_closed(connection))[0] == status
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     'head',
     [
@@ -205,6 +208,7 @@ def test_a_body_that_falls_silent_is_refused_408_and_its_connection_closed(port,
     assert not (live / 'stalled.bin').exists()
 
 
+@pytest.mark.slow
 def test_four_silent_uploads_give_their_places_back_at_their_deadlines(port, live):
     """The case the deadline is for: four clients gone silent mid-upload, every upload refused until they end."""
     stalled = [_connected(port, _upload_head(f's{i}.bin') + b'z' * 10) for i in range(4)]
@@ -224,6 +228,7 @@ def test_four_silent_uploads_give_their_places_back_at_their_deadlines(port, liv
     assert (live / 'fifth.bin').read_bytes() == b'z' * _UPLOAD_LENGTH
 
 
+@pytest.mark.slow
 def test_a_body_s_deadline_is_its_own_length_s_not_its_route_s_ceiling(port):
     """At the ceiling's length, an upload's deadline would be far past the wait."""
     started = time.monotonic()
@@ -233,6 +238,7 @@ def test_a_body_s_deadline_is_its_own_length_s_not_its_route_s_ceiling(port):
     assert time.monotonic() - started < _BODY_FLOOR_S + _UPLOAD_LENGTH / _BYTES_PER_S + 1
 
 
+@pytest.mark.slow
 def test_an_event_stream_open_past_both_deadlines_is_kept(port):
     connection = _connected(port, b'GET /api/v1/events HTTP/1.1\r\nHost: SERVED\r\n\r\n')
 
@@ -241,6 +247,7 @@ def test_an_event_stream_open_past_both_deadlines_is_kept(port):
     connection.close()
 
 
+@pytest.mark.slow
 def test_an_event_stream_pipelined_after_an_answer_is_kept(port):
     """``on_response_complete`` starts the pipelined request itself: no timer may be left armed over it."""
     connection = _connected(
@@ -252,6 +259,7 @@ def test_an_event_stream_pipelined_after_an_answer_is_kept(port):
     connection.close()
 
 
+@pytest.mark.slow
 def test_an_upload_longer_than_the_header_deadline_within_its_own_is_written(port, live):
     connection = _connected(port, _upload_head('slow.bin'))
     # Paced by design: the body arrives over three header deadlines.
@@ -264,6 +272,7 @@ def test_an_upload_longer_than_the_header_deadline_within_its_own_is_written(por
     assert (live / 'slow.bin').stat().st_size == _UPLOAD_LENGTH
 
 
+@pytest.mark.slow
 def test_a_body_sent_after_100_continue_within_its_deadline_is_written(port, live):
     connection = _connected(port, _upload_head('later.bin', extra='Expect: 100-continue\r\n'))
     assert _head(connection.recv(65536))[0] == 100

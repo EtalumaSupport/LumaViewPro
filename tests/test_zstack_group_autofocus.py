@@ -146,6 +146,7 @@ def _off_the_ladder(z: list[float], offsets: list[float]) -> str | None:
     return None
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     # parametrize-justified: each reference is a scan of its own.
     ('reference', 'range_um', 'offsets'),
@@ -167,6 +168,7 @@ def test_a_scan_places_the_found_focus_on_the_reference_slice(
     assert _off_the_ladder(z, offsets) is None
 
 
+@pytest.mark.slow
 def test_autofocus_all_steps_writes_the_ladder_into_the_callers_protocol(focusing_session):
     """The field case: the scan turns every slice's autofocus on in its own copy."""
     focusing_session.set_channel_settings('BF', autofocus=False)
@@ -200,6 +202,7 @@ def _the_top_moved_by_hand(session, protocol):
     assert protocol.step_row(step_index=2)['Z'] == pytest.approx(top['Z'] + 7.0, abs=0.01)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     # parametrize-justified: each edit is a scan of its own.
     'edit',
@@ -211,6 +214,7 @@ def test_the_ladder_survives_each_writer_of_the_stacks_steps(focusing_session, t
     assert _off_the_ladder(_captured_z(focusing_session, protocol, tmp_path), CENTRE) is None
 
 
+@pytest.mark.slow
 def test_a_stack_whose_reference_slice_was_deleted_is_placed_from_where_it_was(
     focusing_session, tmp_path
 ):

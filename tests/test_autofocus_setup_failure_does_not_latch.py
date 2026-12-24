@@ -190,6 +190,7 @@ class TestSetupFailureReleasesTheRunner:
             f'a raise from the {label} must leave the public probe clear'
         )
 
+    @pytest.mark.slow
     def test_a_later_run_can_still_start(
         self, scope, runner, label, breaker, raised_type, reason, params_exist
     ):
@@ -342,6 +343,7 @@ def _af_end_light_refused(monkeypatch):
     monkeypatch.setattr(LedLease, 'apply', apply)
 
 
+@pytest.mark.slow
 def test_a_failure_during_the_unwind_does_not_latch_the_runner(scope, runner, monkeypatch):
     """D12 + D15: a cleanup failure costs the run neither its claim nor its
     answer.
@@ -397,6 +399,7 @@ class TestEveryUnwindFailureStillReleasesTheClaim:
     liveness probe is the very flag that stayed set.
     """
 
+    @pytest.mark.slow
     def test_the_run_succeeded_and_the_runner_is_left_free(self, scope, runner, monkeypatch, seam):
         restores = _break_unwind(scope, seam, monkeypatch)
         run_lease = scope.illumination.acquire_led_lease('protocol', claim=held_run_claim())
@@ -423,6 +426,7 @@ class TestEveryUnwindFailureStillReleasesTheClaim:
         )
         run_lease.release()
 
+    @pytest.mark.slow
     def test_a_later_run_can_still_start(self, scope, runner, monkeypatch, seam):
         _break_unwind(scope, seam, monkeypatch)
         sweep(runner, scope)
@@ -530,6 +534,7 @@ class TestTheRunsOwnOutcomeSurvivesACleanupFailure:
         run_lease.release()
 
 
+@pytest.mark.slow
 def test_an_led_failure_still_re_arms_the_live_view(scope, runner, monkeypatch):
     """D17: the harm that made this change worth building.
 
@@ -549,6 +554,7 @@ def test_an_led_failure_still_re_arms_the_live_view(scope, runner, monkeypatch):
     )
 
 
+@pytest.mark.slow
 def test_a_clean_exit_still_runs_every_restore_step(scope, runner, monkeypatch):
     """D18: the preservation lock.
 

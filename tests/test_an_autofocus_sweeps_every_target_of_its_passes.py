@@ -177,6 +177,7 @@ def test_the_time_estimator_counts_the_frames_a_sweep_takes(swept):
     assert not offenders, f'(AF_range, AF_max, AF_min): (estimated, swept) {offenders}'
 
 
+@pytest.mark.slow
 def test_a_first_pass_that_is_no_whole_number_of_steps_stays_in_its_window(sim_scope, monkeypatch):
     # 2x's first window, +-1000 at 350, is 5.7 steps: its 6 targets end at
     # 750 above the start's window bottom. Started 1000 below the top of

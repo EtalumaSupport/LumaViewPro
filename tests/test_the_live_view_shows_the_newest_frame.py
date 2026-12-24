@@ -137,6 +137,7 @@ def test_a_frames_time_states_its_offset(session):
     assert arrived.utcoffset() is not None, shot.headers['x-frame-timestamp']
 
 
+@pytest.mark.slow
 def test_a_snapshot_with_no_frame_is_refused_until_one_comes(session):
     session.scope.imaging.disable_streaming()
     with _serving(session) as (app, _server, client):

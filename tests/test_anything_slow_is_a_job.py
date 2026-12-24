@@ -489,6 +489,7 @@ def test_a_start_is_answered_on_return_whatever_the_clients_wait(client, session
     client.get(started.headers['Location'], headers={'Prefer': 'wait=30'})
 
 
+@pytest.mark.slow
 def test_an_adopted_call_is_not_stoppable_and_is_forgotten_only_once_ended(client, held):
     accepted = client.post('/api/v1/scope/illumination/leds_off', headers={'Prefer': 'wait=0'})
     location = accepted.headers['Location']
@@ -529,6 +530,7 @@ def test_a_stop_after_the_run_ended_answers_the_job_with_its_result_kept(client,
     assert client.get(location).json()['result'] == ended['result']
 
 
+@pytest.mark.slow
 def test_a_running_job_is_not_forgotten(client, session, monkeypatch):
     """``DELETE`` forgets only an ended job: a running run is refused and runs on."""
     home_sim_scope(session.scope)
@@ -577,6 +579,7 @@ def _scans_held_at_their_first_step(session, monkeypatch):
     return reached, release
 
 
+@pytest.mark.slow
 def test_a_run_job_stopped_while_it_runs_reads_stopped_its_outcome_kept(
     client, session, monkeypatch
 ):
@@ -742,6 +745,7 @@ def test_a_still_job_stopped_while_it_runs_is_accepted_and_ends_as_it_would_have
     assert len(ended['result']) == 1
 
 
+@pytest.mark.slow
 def test_a_stop_the_scope_refuses_is_the_stops_answer(tmp_path, monkeypatch):
     """A home on the EL-0940, whose board takes no stop while it homes.
 
@@ -783,6 +787,7 @@ def test_a_stop_the_scope_refuses_is_the_stops_answer(tmp_path, monkeypatch):
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_a_call_past_the_live_limit_is_refused_before_it_runs(client, held, monkeypatch):
     monkeypatch.setattr(_lumascope.rest.jobs, 'LIVE_LIMIT', 0)
 
@@ -836,6 +841,7 @@ def test_a_finished_job_past_the_count_bound_is_let_go(client, held, monkeypatch
     assert client.get(newer.headers['Location']).status_code == 200
 
 
+@pytest.mark.slow
 def test_a_job_the_bounds_let_go_keeps_nothing_of_its_operation(client, session, monkeypatch):
     """A finished job let go keeps no operation alive, so a server's memory is the bounds' (rest.md, Limits).
 
@@ -976,6 +982,7 @@ def test_a_job_reads_stopped_only_when_a_stop_or_a_later_command_ended_it():
     }
 
 
+@pytest.mark.slow
 def test_a_composite_whose_merge_made_no_file_is_a_completed_job_whose_run_failed(tmp_path):
     """The job's status is the call's and the run's is in its result: a
     composite that captured every channel and made no composite is a

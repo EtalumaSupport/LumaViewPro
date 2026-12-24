@@ -111,6 +111,7 @@ def test_a_protocol_of_one_scan_refused_at_its_start_is_not_told_it_scans_once(
     assert [post.title for post in centre_posts if post.title == 'Single Scan'] == []
 
 
+@pytest.mark.slow
 def test_a_protocol_of_two_scans_carries_its_period(tmp_path, centre_posts):
     assert _periods_seen(tmp_path, 'start_protocol', _PERIOD * 2) == [(1.0, 1.0, 1.0)] * 2
     assert _single_scans_told(centre_posts) == []

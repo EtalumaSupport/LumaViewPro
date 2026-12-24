@@ -153,6 +153,7 @@ def test_an_old_protocol_loads_in_the_units_keys_and_lights_its_leds(
     assert lit == [0, 1, 2]
 
 
+@pytest.mark.slow
 def test_on_a_unit_without_the_led_an_old_name_is_its_stock_key(tmp_path, monkeypatch):
     """On an LS560, which has LED 1 alone, an old ``Green`` step loads as its
     ``Ex488`` and goes to its step on LED 1; an old

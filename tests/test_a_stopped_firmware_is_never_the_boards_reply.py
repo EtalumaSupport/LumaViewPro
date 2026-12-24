@@ -53,6 +53,7 @@ def _stop_the_firmware(board) -> None:
     board.driver.write(b'\x03')
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_an_led_board_whose_firmware_stopped_fails_leds_off_and_is_held_unknown():
     """``leds_off`` on a board whose firmware a ``0x03`` ended raises the
@@ -80,6 +81,7 @@ def test_an_led_board_whose_firmware_stopped_fails_leds_off_and_is_held_unknown(
 
 
 # parametrize-justified: each dialect is its own firmware image on the wire
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 @pytest.mark.parametrize('dialect', ['field', '3.0'])
 def test_a_motor_board_whose_firmware_stopped_takes_no_move_and_reports_no_position(dialect):
@@ -112,6 +114,7 @@ def test_a_multiline_read_and_the_stim_probe_raise_the_stop():
             board.supports_firmware_stim()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_blocking_led_on_does_not_ask_a_stopped_firmware_again():
     """``led_on(block=True)`` asks again only on a dropped reply: against a

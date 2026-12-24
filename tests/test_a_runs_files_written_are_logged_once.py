@@ -8,6 +8,8 @@ lands, one INFO line names the run's folder, the outcome, how many images
 were written and how many were not, and why.
 """
 
+import pytest
+
 from _lumascope.modules.run_events import RunEvents
 import logging
 import time
@@ -76,6 +78,7 @@ def test_a_run_with_a_failed_save_says_which_and_why(tmp_path, monkeypatch, capl
     assert '1 written, 1 not written (write_batch_save_failed)' in message, message
 
 
+@pytest.mark.slow
 def test_a_run_that_saves_no_images_says_it_has_no_folder(tmp_path, caplog):
     """An autofocus-only run saves no images, so it never makes a run folder;
     the line says so rather than naming a folder called None."""

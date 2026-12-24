@@ -56,6 +56,7 @@ def test_it_is_the_held_exposure_with_no_auto_gain_armed(session):
     assert session.scope.camera.longest_exposure_ms == 40.0
 
 
+@pytest.mark.slow
 def test_it_is_the_replaced_exposure_until_a_frame_begun_under_it_has_ended(session):
     camera = session.scope.camera
     camera.set_exposure_ms(1000.0)

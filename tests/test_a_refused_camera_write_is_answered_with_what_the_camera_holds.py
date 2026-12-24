@@ -238,6 +238,7 @@ with tempfile.TemporaryDirectory() as folder:
 """
 
 
+@pytest.mark.slow
 def test_a_frame_size_half_landed_on_the_emulator_is_held_as_the_camera_reads_it(tmp_path):
     """Basler's emulator (``PYLON_CAMEMU``), in a child process: the width
     lands, the height is refused, and the API holds, and the refusal says,

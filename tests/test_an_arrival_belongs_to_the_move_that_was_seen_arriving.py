@@ -91,6 +91,7 @@ def test_the_position_after_a_waited_move_is_where_the_axis_stopped(session, mon
     assert abs(motion.get_current_position('Z') - driver.current_pos('Z')) <= _MICROSTEP_UM
 
 
+@pytest.mark.slow
 def test_a_move_landing_inside_the_arrival_read_is_not_stamped_by_it(session, monkeypatch):
     """Move B starts inside the monitor's status read that saw move A
     arrive -- after the read, before the write. A is superseded; B's wait
@@ -127,6 +128,7 @@ def test_a_move_landing_inside_the_arrival_read_is_not_stamped_by_it(session, mo
     assert a_out == 'superseded'
 
 
+@pytest.mark.slow
 def test_the_previous_targets_bit_is_never_read_during_the_send(session, monkeypatch):
     """Move B is held inside its driver call, MOVING and not yet armed,
     while the monitor polls a held Y move. No round listed after B went
@@ -194,6 +196,7 @@ def test_the_previous_targets_bit_is_never_read_during_the_send(session, monkeyp
     assert a_out == 'superseded'
 
 
+@pytest.mark.slow
 def test_the_overshoot_legs_arrival_is_nobodys(session, monkeypatch):
     """Move 1 (Z up) is in flight when move 2 (Z down, with overshoot)
     starts. The monitor reads reached at the overshoot point, the leg's
@@ -238,6 +241,7 @@ def test_the_overshoot_legs_arrival_is_nobodys(session, monkeypatch):
     assert m1_out == 'superseded'
 
 
+@pytest.mark.slow
 def test_a_retargeted_move_is_timed_by_its_own_clock(session, monkeypatch):
     """The board never reports X reached. Move 1 runs 0.5 s of the 2 s
     stall bound before move 2 takes the axis; the monitor faults move 2
@@ -275,6 +279,7 @@ class _SlowClearEvent(threading.Event):
         return super().clear()
 
 
+@pytest.mark.slow
 def test_a_verdict_cannot_land_between_the_moving_write_and_its_event(session, monkeypatch):
     """Y moves so the monitor is awake. X is sent to where it stands, so
     the board reports reached on the first read; X's event clear is
@@ -315,6 +320,7 @@ def test_a_driver_raise_leaves_the_axis_unknown_never_moving(session, monkeypatc
     assert motion.get_axis_state('Z') == AxisState.UNKNOWN
 
 
+@pytest.mark.slow
 def test_a_leg_whose_board_is_lost_ends_the_move_at_the_lost_board_bound(session, monkeypatch):
     """The simulated board dies the instant the overshoot leg's target is
     written, so the leg never arrives. The start has already returned; the
@@ -353,6 +359,7 @@ def test_a_leg_whose_board_is_lost_ends_the_move_at_the_lost_board_bound(session
     assert abs(driver.current_pos('Z') - 3000.0) <= _MICROSTEP_UM
 
 
+@pytest.mark.slow
 def test_a_leg_that_stops_progressing_is_given_up_stalled(session, monkeypatch):
     """The board stays connected but reports the leg never reached while
     Z's reading holds still: the monitor's stall clock, which watches the

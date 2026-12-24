@@ -76,6 +76,7 @@ def test_with_no_led_board_every_illumination_maximum_is_none(make_session, monk
     assert session.channel_sliders('BF').exposure_ms.max == 50.0
 
 
+@pytest.mark.slow
 def test_a_channel_with_no_led_on_this_scope_has_no_illumination_maximum(make_session):
     # The LS560's unit carries no Ex405 LED; its board is present.
     session = make_session('LS560')

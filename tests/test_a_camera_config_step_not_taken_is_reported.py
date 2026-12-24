@@ -18,6 +18,7 @@ test is the only one that fails.
 from unittest.mock import MagicMock
 
 from ids_peak import ids_peak
+import pytest
 
 from _lumascope.drivers.exceptions import CameraNoAnswerError, CameraWriteFailedError
 from _lumascope.drivers.simulated_camera import SimulatedCamera
@@ -144,6 +145,7 @@ def test_a_defect_in_a_step_leaves_as_itself():
         cam.init_camera_config()
 
 
+@pytest.mark.slow
 def test_an_fx2_step_not_taken_is_named_and_the_scope_comes_up(monkeypatch, centre_posts):
     """A start-up gain write the FX2 camera did not take used to raise out of
     connect(), so the LS620 came up with no camera; now the exposure step

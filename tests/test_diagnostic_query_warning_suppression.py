@@ -63,6 +63,7 @@ def _exchanged(caplog, command):
 
 
 class TestDiagnosticQueryCapabilityProbe:
+    @pytest.mark.slow
     def test_an_unsupported_drvstat_is_no_reading_and_no_warning(self, field_board, caplog):
         with caplog.at_level(VERBOSE, logger='LVP.serial'):
             result = field_board.read_drv_status('Z')
@@ -73,6 +74,7 @@ class TestDiagnosticQueryCapabilityProbe:
         assert _exchanged(caplog, 'DRVSTAT_Z'), 'the probe never reached the board'
         assert _firmware_errors(caplog, 'DRVSTAT_Z') == []
 
+    @pytest.mark.slow
     def test_diagnostic_query_returns_response_when_supported(self):
         """When firmware supports the command, the response passes
         through unchanged (no None substitution): the 3.0 firmware's
@@ -81,6 +83,7 @@ class TestDiagnosticQueryCapabilityProbe:
         result = board._diagnostic_query('VOLTAGE')
         assert result.startswith('24V=')
 
+    @pytest.mark.slow
     def test_diagnostic_query_returns_none_on_error_response(self, field_board):
         """When firmware rejects with ERROR prefix, the response is
         swallowed and None is returned (caller treats as inconclusive).

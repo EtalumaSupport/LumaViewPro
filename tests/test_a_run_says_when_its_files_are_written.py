@@ -95,6 +95,7 @@ def test_a_files_status_is_one_of_the_set_wherever_it_is_built(tmp_path):
     assert (refused.value.reason, refused.value.argument) == ('not_offered', 'FilesWritten.status')
 
 
+@pytest.mark.slow
 def test_a_runs_files_name_the_folder_its_files_written_names(tmp_path):
     """``RunFiles.run_dir`` is the folder ``files_written`` names, so a caller
     holding only the files job (``last_run``'s, a reconnect's) finds the

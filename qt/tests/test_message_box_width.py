@@ -23,6 +23,8 @@ import pathlib
 import subprocess
 import sys
 
+import pytest
+
 from qt.testing import drive_report
 
 CHECKOUT = pathlib.Path(__file__).resolve().parents[2]
@@ -72,6 +74,7 @@ def _report(screen_width: int, tmp_path) -> dict:
     return drive_report(done, REPORT_MARK)
 
 
+@pytest.mark.slow
 def test_a_message_box_is_a_share_of_its_window(tmp_path):
     offenders = []
     for screen_width in SCREENS:

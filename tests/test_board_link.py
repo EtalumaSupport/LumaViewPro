@@ -260,6 +260,7 @@ def test_key_values_reads_each_word_by_key_and_a_word_with_no_mark_is_unreadable
         board_link.key_values('board=led fw5.0.0')
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_link_writes_no_timeout_to_its_port_after_the_open():
     """On Windows a timeout written to the port reconfigures it, and bytes

@@ -38,6 +38,7 @@ def board_on_3_0():
         board.disconnect()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_status_is_the_chips_word_as_the_firmware_sends_it(board_on_3_0):
     board, sim = board_on_3_0

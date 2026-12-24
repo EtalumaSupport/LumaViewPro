@@ -62,6 +62,7 @@ def runner_holding_a_stale_result(sim_scope):
 
 
 class TestRunStartScopesTheResultToTheRun:
+    @pytest.mark.slow
     def test_start_clears_a_prior_runs_result(self, runner_holding_a_stale_result):
         """with a value left from run N, best_focus_position() is
         None at the start of run N+1."""
@@ -75,6 +76,7 @@ class TestRunStartScopesTheResultToTheRun:
             f'will produce one; got {af_runner.best_focus_position()}'
         )
 
+    @pytest.mark.slow
     def test_a_run_that_fails_at_start_reports_with_no_result(
         self, runner_holding_a_stale_result, monkeypatch
     ):
@@ -115,6 +117,7 @@ class TestRunStartScopesTheResultToTheRun:
 
 
 class TestClearResultIsUnconditional:
+    @pytest.mark.slow
     def test_clear_result_does_not_skip_while_an_autofocus_is_in_flight(
         self, sim_scope, monkeypatch
     ):
@@ -151,6 +154,7 @@ class TestClearResultIsUnconditional:
             'skip it on the one path where the stale value gets read'
         )
 
+    @pytest.mark.slow
     def test_clear_result_leaves_the_scan_params_alone(self, sim_scope, monkeypatch):
         """The narrow clear is not AFE.reset(): the scan parameters stay,
         because run() reads them on the AF thread -- a sweep cleared
@@ -208,6 +212,7 @@ def _session_over_a_focus_target(tmp_path, *, in_focus=True):
 
 
 class TestStartAutofocusSavesTheFocusItChose:
+    @pytest.mark.slow
     def test_the_chosen_z_is_the_channels_focus_when_the_run_returns(self, tmp_path):
         """REST, the SDK and the button get one behaviour: the run saves the Z
         it chose as the focus of the channel it focused, before its result
@@ -263,6 +268,7 @@ class TestStartAutofocusSavesTheFocusItChose:
             assert session.settings['BF']['focus_z_um'] == expected
             assert outcome.focus_written is (outcome.autofocus_z_um is not None), outcome
 
+    @pytest.mark.slow
     def test_a_refused_save_is_reported_once_and_the_scope_is_released(self, tmp_path, monkeypatch):
         """A save the session refuses is told once, in its own words; the
         outcome says the focus was not saved, and the run still lets go of
@@ -290,6 +296,7 @@ class TestStartAutofocusSavesTheFocusItChose:
             assert session.settings['BF']['focus_z_um'] == stored
             assert runner.start_autofocus(channel='BF').result(timeout=60) is not None
 
+    @pytest.mark.slow
     def test_a_run_under_a_diagnostics_claim_saves_nothing(self, tmp_path):
         """A run lent a diagnostic's claim acts inside that diagnostic, and
         what it keeps is the diagnostic's call: the channel's focus stays as

@@ -114,6 +114,7 @@ _LIGHTS = {
 }
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('led', _LIGHTS)
 def test_an_led_the_model_lacks_is_refused_by_name_and_lights_nothing(
     make_session, monkeypatch, led
@@ -129,6 +130,7 @@ def test_an_led_the_model_lacks_is_refused_by_name_and_lights_nothing(
     assert led_reading(scope, 2) == LedReading(2, None, LedState.DARK, None)
 
 
+@pytest.mark.slow
 def test_a_restore_of_an_address_the_model_lacks_is_refused_naming_the_restore(
     make_session, monkeypatch
 ):
@@ -167,6 +169,7 @@ def test_an_off_of_an_led_the_model_lacks_is_silent(make_session, monkeypatch, c
     assert _led_lines(caplog) == []
 
 
+@pytest.mark.slow
 def test_a_name_that_is_no_layer_and_an_address_off_the_board_are_the_requests(make_session):
     """Neither is absent hardware: no scope has a Purple layer, and an FX2 board has no address 5."""
     illumination = make_session('LS620').scope.illumination
@@ -259,6 +262,7 @@ def test_a_shutdown_after_disconnect_logs_nothing_for_the_led(make_session, capl
     assert _led_lines(caplog) == []
 
 
+@pytest.mark.slow
 def test_a_scope_that_came_up_without_its_board_has_no_led_cap_or_channels(make_session):
     from _lumascope.modules.scope_capabilities import ScopeCapabilities
 

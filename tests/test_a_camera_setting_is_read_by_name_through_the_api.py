@@ -75,6 +75,7 @@ def named(monkeypatch):
     session.shutdown()
 
 
+@pytest.mark.slow
 def test_a_camera_with_no_named_settings_is_refused_before_anything_reaches_it():
     for model in ('LS850', 'LS620'):  # the simulated camera; a Classic's simulated FX2
         session = _session(model)

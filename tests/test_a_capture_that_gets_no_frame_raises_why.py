@@ -132,6 +132,7 @@ class TestAGiveUpStatesItsWait:
 
         assert _give_up_lines(caplog) == []
 
+    @pytest.mark.slow
     def test_a_feed_quiet_for_two_seconds_is_waited_for_not_judged_stopped(self, sim_scope, caplog):
         # A camera whose next frame is only slow -- a busy host, a first frame
         # -- is waited for up to the grab's 5 s floor; a 1 s floor refused it.

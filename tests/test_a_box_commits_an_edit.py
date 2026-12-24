@@ -138,31 +138,37 @@ def cases(tmp_path_factory):
     return json.loads(line[len('CASES ') :])
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_a_click_in_and_out_commits_nothing(cases):
     assert cases['click_in_and_out'] == {'commits': [], 'text': '3'}
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_an_edit_left_commits_once(cases):
     assert cases['edit_then_click_away']['commits'] == ['37']
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_enter_commits_once_whatever_the_box_holds(cases):
     assert cases['enter_unchanged'] == {'commits': ['3'], 'focus': False}
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_an_edit_undone_is_no_edit(cases):
     assert cases['edit_undone']['commits'] == []
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_a_committed_box_clicked_in_and_out_again_commits_nothing_more(cases):
     assert cases['click_in_and_out_after_a_commit']['commits'] == ['37']
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_a_write_while_focused_waits_and_shows_once_the_box_is_left_unedited(cases):
     assert cases['written_while_focused_left_unedited'] == {
@@ -172,6 +178,7 @@ def test_a_write_while_focused_waits_and_shows_once_the_box_is_left_unedited(cas
     }
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_a_write_between_select_all_and_a_key_cannot_mix_into_the_entry(cases):
     # Written into the focused box, Kivy would keep the old selection over the

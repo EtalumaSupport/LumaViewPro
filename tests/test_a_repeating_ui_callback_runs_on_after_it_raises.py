@@ -97,16 +97,19 @@ def cases(tmp_path_factory):
     return json.loads(line[len('CASES ') :])
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_a_tick_that_raises_is_reported_once_and_the_schedule_runs_on(cases):
     assert cases['raises'] == {'runs': 6, 'scheduled': True, 'posts': 1}
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_a_callback_that_answers_false_ends_its_own_schedule(cases):
     assert cases['answers_false'] == {'runs': 3, 'scheduled': False, 'posts': 0}
 
 
+@pytest.mark.slow
 @pytest.mark.needs_display
 def test_cancelling_the_handle_ends_the_schedule(cases):
     assert cases['cancelled'] == {'runs': 2, 'scheduled': False, 'posts': 0}

@@ -308,6 +308,7 @@ class TestALostPositionEndsTheRunOnce:
         )
 
 
+@pytest.mark.slow
 def test_a_scan_that_captured_is_not_a_strike(session_factory, tmp_path, monkeypatch):
     # Every between-scan return faults with every position known: each scan
     # itself captures, so the run completes rather than tripping the strike

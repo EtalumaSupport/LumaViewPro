@@ -208,6 +208,7 @@ def test_a_move_another_request_stopped_answers_409_as_a_notice(client, session)
     )
 
 
+@pytest.mark.slow
 def test_a_quiet_outcome_answers_by_its_cause_and_says_it_is_quiet(client, session, monkeypatch):
     def expired():
         raise OperationWaitExpiredError(None, 5.0)
@@ -340,6 +341,7 @@ def test_a_reads_argument_its_member_refuses_is_422_and_names_it(client):
     assert (answer['reason'], answer['argument']) == ('not_a_setting', 'path')
 
 
+@pytest.mark.slow
 def test_a_setting_only_the_host_moves_is_refused_as_host_only_not_sent_to_a_missing_route(
     client, session
 ):

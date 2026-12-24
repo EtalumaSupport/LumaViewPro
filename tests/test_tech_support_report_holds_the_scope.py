@@ -212,6 +212,7 @@ def test_what_holds_the_scope_does_not_change_whether_a_report_moves_the_stage(s
     assert said == dict.fromkeys(('recording', 'diagnostic', 'control'), True)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('sim_session', [{'microscope': 'LS620'}], indirect=True)
 def test_a_scope_with_no_motor_board_is_told_its_stage_stays(sim_session):
     """An LS620 has no stage to home: the report's homing writes that it does not apply."""

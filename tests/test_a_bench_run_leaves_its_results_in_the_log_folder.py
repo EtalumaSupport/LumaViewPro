@@ -63,6 +63,7 @@ def test_a_hardware_flagged_pytest_run_leaves_its_results_file_in_the_log_folder
     assert (log_folder / 'lumaviewpro.log').is_file()
 
 
+@pytest.mark.slow
 def test_a_simulator_run_leaves_nothing_in_the_log_folder(folder):
     done = _pytest(folder)
 

@@ -30,6 +30,7 @@ def ls620():
     session.shutdown()
 
 
+@pytest.mark.slow
 def test_a_refused_led_write_raises_the_led_board_fault(ls620):
     ls620.scope.simulation.refuse_led_write()
 
@@ -39,6 +40,7 @@ def test_a_refused_led_write_raises_the_led_board_fault(ls620):
     assert caught.value.reason == 'board_port_failed'
 
 
+@pytest.mark.slow
 def test_the_led_stays_connected_and_takes_the_next_command(ls620):
     ls620.scope.simulation.refuse_led_write()
     with pytest.raises(BoardPortFailedError):
@@ -48,6 +50,7 @@ def test_the_led_stays_connected_and_takes_the_next_command(ls620):
     assert ls620.scope.illumination.led_on(LED0, 10.0) > 0
 
 
+@pytest.mark.slow
 def test_a_refused_force_off_answers_false_and_its_lit_led_is_still_believed_lit(ls620):
     ls620.scope.illumination.led_on(LED0, 10.0)
     ls620.scope.simulation.refuse_led_write()

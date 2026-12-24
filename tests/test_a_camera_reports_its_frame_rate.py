@@ -33,6 +33,7 @@ def fx2_session():
     session.shutdown()
 
 
+@pytest.mark.slow
 def test_the_fx2_reports_none(fx2_session):
     assert fx2_session.scope.camera.read_frame_rate_fps() is None
 

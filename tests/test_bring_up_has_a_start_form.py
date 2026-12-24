@@ -277,6 +277,7 @@ class TestAWindowThatLeftItsSettingsOut:
             session.shutdown()
         assert (installation / 'data' / 'current.json').read_bytes() == stored
 
+    @pytest.mark.slow
     def test_a_file_that_cannot_be_read_is_set_aside_untouched_and_the_defaults_come_up(
         self, tmp_path
     ):
@@ -293,6 +294,7 @@ class TestAWindowThatLeftItsSettingsOut:
             session.shutdown()
         assert current.read_text(encoding='utf-8') == '{ not json'
 
+    @pytest.mark.slow
     def test_a_stored_model_the_scope_cannot_be_built_as_is_heard_then_the_defaults_come_up(
         self, tmp_path
     ):
@@ -507,6 +509,7 @@ def _unknown_model(tmp_path):
 
 
 class TestTheWindowOnTheStartForm:
+    @pytest.mark.slow
     def test_an_unknown_model_comes_up_on_the_defaults_and_a_close_begun_meanwhile_takes_it(
         self, kivy, tmp_path, monkeypatch
     ):
@@ -576,6 +579,7 @@ class TestTheWindowOnTheStartForm:
         assert window.closed == []
         assert _bring_up_thread_ended(gate)
 
+    @pytest.mark.slow
     def test_a_quit_during_the_defaults_bring_up_stops_it(self, kivy, tmp_path, monkeypatch):
         gate = _Gate()
         window = _window(

@@ -18,6 +18,8 @@ import json
 import subprocess
 import sys
 
+import pytest
+
 from tests.bench_results import launched_from, linked_checkout
 
 # Packages a window's launch with REST off does not use.
@@ -42,6 +44,7 @@ print(json.dumps({'import': at_import, 'up': up}))
 """
 
 
+@pytest.mark.slow
 def test_a_window_launch_with_rest_off_loads_neither_the_server_nor_scipy(tmp_path):
     # Loaded on any launch: the user of scipy and the window's REST holder,
     # so an empty answer for the rest is the instrument's, not a failed run's.

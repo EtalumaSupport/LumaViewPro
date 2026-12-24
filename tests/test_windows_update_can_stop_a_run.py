@@ -338,6 +338,7 @@ def _run(runner, tmp_path, start_name='start_protocol'):
     return outcome
 
 
+@pytest.mark.slow
 def test_a_full_protocol_run_is_told_at_its_start_as_an_answer_to_it(
     tmp_path, monkeypatch, centre_posts
 ):

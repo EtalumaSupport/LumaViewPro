@@ -64,6 +64,7 @@ def _finish_one_run(runner, run_parent, name, events=None):
 
 
 class TestRecoveringAStuckWriter:
+    @pytest.mark.slow
     def test_it_gives_up_on_the_stuck_runs_images_and_the_next_run_writes_all_of_its(
         self, tmp_path, monkeypatch
     ):
@@ -186,6 +187,7 @@ class TestShuttingDownWithImagesStillWriting:
 
 
 class TestALateAutofocusSave:
+    @pytest.mark.slow
     def test_it_is_refused_reported_and_never_blocks_the_restore(
         self, sim_scope, tmp_path, monkeypatch
     ):

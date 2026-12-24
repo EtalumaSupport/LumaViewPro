@@ -20,6 +20,8 @@ import json
 import subprocess
 import sys
 
+import pytest
+
 from tests.bench_results import launched_from, linked_checkout
 
 _CHILD = """
@@ -47,6 +49,7 @@ print(json.dumps({
 """
 
 
+@pytest.mark.slow
 def test_a_sessions_first_call_attaches_api_log_and_autofocus_log(tmp_path):
     folder = linked_checkout(tmp_path)
     result = subprocess.run(

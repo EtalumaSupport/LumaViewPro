@@ -19,6 +19,7 @@ _RATCHET = (
 )
 
 
+@pytest.mark.slow
 def test_a_ratchet_observed_on_a_worker_is_in_the_controllers_summary():
     """An xdist run's log carries the table.
 

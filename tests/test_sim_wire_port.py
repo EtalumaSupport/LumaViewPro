@@ -78,6 +78,7 @@ def _firmware_pid(port) -> int:
 
 
 # parametrize-justified: each dialect boots its own firmware emulator
+@pytest.mark.slow
 @pytest.mark.parametrize('dialect', sim_backend.DIALECTS)
 def test_the_production_driver_connects_through_the_emulator(dialect):
     spec = MotorBoardSpec('LS850T', ALL_AXES, dialect=dialect)
@@ -94,6 +95,7 @@ def test_the_production_driver_connects_through_the_emulator(dialect):
         board.disconnect()
 
 
+@pytest.mark.slow
 def test_a_board_whose_firmware_is_not_named_runs_the_firmware_that_ships():
     # Every shipped motor board runs the 2024-09-10 field build; a simulated
     # scope that ran anything else would hide what the field firmware does.
@@ -107,6 +109,7 @@ def test_a_board_whose_firmware_is_not_named_runs_the_firmware_that_ships():
         board.disconnect()
 
 
+@pytest.mark.slow
 def test_the_axes_the_board_reports_are_the_axes_it_was_given():
     board = MotorBoard(
         motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS,
@@ -357,6 +360,7 @@ def test_a_reopened_port_meets_the_same_running_homed_firmware():
         port.close()
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(not os.path.exists('/bin/dash'), reason='needs /bin/dash')
 def test_the_board_boots_and_takes_faults_under_dash_with_a_high_fault_fd(monkeypatch):
     # Linux's sh is dash, which refuses a redirection naming an fd above 9;
@@ -451,6 +455,7 @@ def test_a_board_that_goes_away_raises_as_a_pulled_cable_does():
         port.close()
 
 
+@pytest.mark.slow
 def test_a_counted_drop_takes_that_many_replies_and_the_next_comes():
     port = _open()
     try:
@@ -571,6 +576,7 @@ def test_two_opens_during_the_power_on_boot_connect_one_port():
             port.close()
 
 
+@pytest.mark.slow
 def test_a_realistic_reboot_boots_on_the_real_clock():
     # Only the power-on is in the past; a reboot happens while the host waits.
     backend = SimWireBackend(MotorBoardSpec('LS850T', ALL_AXES, timing='realistic'))

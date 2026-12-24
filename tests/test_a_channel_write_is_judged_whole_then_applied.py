@@ -462,6 +462,7 @@ def ls620():
     built.shutdown()
 
 
+@pytest.mark.slow
 def test_a_light_the_led_refuses_after_the_camera_took_the_write_stores_nothing_and_puts_the_camera_back(
     ls620,
 ):

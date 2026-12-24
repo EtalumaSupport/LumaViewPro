@@ -33,6 +33,7 @@ def live_scope():
     scope.disconnect()
 
 
+@pytest.mark.slow
 def test_a_camera_without_chunks_logs_the_applied_values_marked_applied(live_scope):
     applied_exp = live_scope.camera.set_exposure_ms(50.0)
     applied_gain = live_scope.camera.set_gain_db(6.0)

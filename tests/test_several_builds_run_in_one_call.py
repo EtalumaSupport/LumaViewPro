@@ -260,6 +260,7 @@ def _a_recorded_run(tmp_path):
         yield session, record.parent
 
 
+@pytest.mark.slow
 def test_a_recordings_frames_pass_the_stills_builds_to_the_video(tmp_path):
     """A run's recording, saved as frames beside two stills, built composite
     then video in one call: the composite leaves none of the recording's
@@ -274,6 +275,7 @@ def test_a_recordings_frames_pass_the_stills_builds_to_the_video(tmp_path):
     assert video.startswith(f'Video/P1_{LED0}_10xOly_Z0_0000_video'), video
 
 
+@pytest.mark.slow
 def test_a_video_shows_each_frames_time_unless_the_caller_says_not_to(tmp_path):
     """A video built with the default ``Video()`` is recorded as built with
     each frame's time shown, as every GUI builds it; one that declines the

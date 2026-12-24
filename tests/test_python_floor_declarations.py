@@ -98,6 +98,7 @@ def _git_grep(pattern):
     return [line for line in result.stdout.splitlines() if line.strip()]
 
 
+@pytest.mark.slow
 def test_no_file_declares_a_superseded_python_floor():
     offenders = []
     for pattern in _PATTERNS:

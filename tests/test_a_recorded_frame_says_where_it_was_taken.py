@@ -475,6 +475,7 @@ class TestARecordingOnTheSimulator:
     the instrument did not report; its hyperstack states the frame's plate
     position as the frame's file does."""
 
+    @pytest.mark.slow
     def test_each_frame_states_its_record_and_the_hyperstack_its_rounded_position(self, tmp_path):
         from _lumascope.modules.recording_frames import MANUAL_HYPERSTACK_FILENAME
         from _lumascope.modules.scope_session import ScopeSession
@@ -566,6 +567,7 @@ class TestARecordingStatesEachFramesStart:
             session.shutdown()
         return tmp_path / 'Manual', started, before
 
+    @pytest.mark.slow
     def test_a_frames_recordings_first_frame_states_its_start(self, tmp_path):
         manual, started, before = self._record(tmp_path, recording_format=RecordingFormat.FRAMES)
 
@@ -576,6 +578,7 @@ class TestARecordingStatesEachFramesStart:
         assert abs(stated - started[first['frame_id']]) <= self._WITHIN
         assert stated >= before, 'a frame started before the recording was kept'
 
+    @pytest.mark.slow
     def test_an_mp4_recordings_manifest_states_its_first_frames_start(self, tmp_path):
         manual, started, before = self._record(tmp_path, recording_format=RecordingFormat.MP4)
 
@@ -652,6 +655,7 @@ class TestARecordingTakesItsCapturesContainer:
     container, an 8-bit one plain). The frame states what it states in
     either container."""
 
+    @pytest.mark.slow
     def test_an_ome_tiff_runs_frames_are_ome_and_state_what_an_imagej_frame_states(
         self, tmp_path, monkeypatch
     ):
@@ -683,6 +687,7 @@ class TestARecordingTakesItsCapturesContainer:
         assert read_file_record(frames[0]) == read_file_record(twin)
         np.testing.assert_array_equal(tifffile.imread(frames[0]), tifffile.imread(twin))
 
+    @pytest.mark.slow
     def test_a_jpg_runs_frames_are_twelve_bit_imagej_tiffs(self, tmp_path):
         import _lumascope.modules.image_utils as image_utils
         import tifffile
@@ -697,6 +702,7 @@ class TestARecordingTakesItsCapturesContainer:
         assert image_utils.read_tiff_significant_bits(frames[0]) == 12
         assert tifffile.imread(frames[0]).dtype == np.uint16
 
+    @pytest.mark.slow
     @pytest.mark.parametrize(
         ('live_format', 'sequenced_format', 'suffixes', 'container'),
         [

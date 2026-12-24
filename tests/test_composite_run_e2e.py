@@ -222,6 +222,7 @@ class TestCompositeRunEndToEnd:
             f'the merge outcome was not resolved-merged at return: {settled}'
         )
 
+    @pytest.mark.slow
     def test_the_merge_waits_for_the_writes_it_will_read(self, composite_session, monkeypatch):
         # THE reason this file exists. The merge reads its inputs off disk,
         # so it must not start until this run's stills have landed -- and
@@ -257,6 +258,7 @@ class TestCompositeRunEndToEnd:
             'the merge produced no artifact from frames that were still being written'
         )
 
+    @pytest.mark.slow
     def test_a_second_composite_runs_after_the_first(self, composite_session):
         # The per-run write counter and the outcome object are both
         # per-run: a first run that left either armed would refuse or hang
@@ -320,6 +322,7 @@ class TestStartComposite:
         )
         assert settled.artifact_path is not None, settled
 
+    @pytest.mark.slow
     def test_each_run_gets_the_outcome_it_started(self, composite_session):
         # The outcome used to be read back off the executor after start
         # returned. A run that fails at start releases its activity claim

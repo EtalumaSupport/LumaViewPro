@@ -274,6 +274,7 @@ def test_an_unpublished_setting_has_no_row_and_is_still_stored(session):
     assert (on_the_table, unstored) == (set(), set())
 
 
+@pytest.mark.slow
 def test_a_wire_get_setting_of_an_owned_setting_names_its_read(session):
     with TestClient(build_app(session)) as client:
         refused = client.get('/api/v1/setting', params={'path': 'scale_bar.enabled'})

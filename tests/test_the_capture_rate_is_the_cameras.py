@@ -83,6 +83,7 @@ def _camera_and_api_rates(imaging, camera, span_s=1.0):
 
 
 class TestTheRateIsTheCameras:
+    @pytest.mark.slow
     def test_the_delivered_rate_is_the_cameras_with_no_display(self, session):
         imaging, camera, _camera_fps = _streaming_fast(session)
         assert _wait_for(lambda: imaging.delivered_rate.frame_rate_fps > 0, 5.0), (
@@ -101,6 +102,7 @@ class TestTheRateIsTheCameras:
         acquired_bytes = camera._width * camera._height
         assert rate.bytes_per_s / rate.frame_rate_fps == pytest.approx(acquired_bytes, rel=1e-6)
 
+    @pytest.mark.slow
     def test_a_rate_whose_check_stopped_reads_zero(self, session):
         imaging, _camera, _camera_fps = _streaming_fast(session)
         assert _wait_for(lambda: imaging.delivered_rate.frame_rate_fps > 0, 5.0)

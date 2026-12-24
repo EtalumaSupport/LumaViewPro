@@ -421,6 +421,7 @@ def test_a_seeding_cut_short_leaves_no_part_of_a_file_and_the_next_launch_comple
 # parametrize-justified: with and without current.json are two paths through
 # the settings preparation (the user's file merged from the template, and the
 # template alone), each needing a data folder of its own.
+@pytest.mark.slow
 @pytest.mark.parametrize('saved_by_the_earlier_build', [False, True])
 def test_a_later_build_of_the_version_reads_its_own_template_and_catalogues_and_the_users_plates(
     installed, saved_by_the_earlier_build

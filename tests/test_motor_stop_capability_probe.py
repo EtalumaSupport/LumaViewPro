@@ -70,6 +70,7 @@ def _stop_exchanges(caplog):
 
 
 class TestMotorStopCapabilityProbe:
+    @pytest.mark.slow
     @pytest.mark.parametrize('board', ['field'], indirect=True)
     def test_the_probe_on_firmware_without_stop_logs_no_firmware_error(self, board, caplog):
         """The probe must opt into FIRMWARE ERROR suppression so the
@@ -83,18 +84,21 @@ class TestMotorStopCapabilityProbe:
             'the unsupported case is logged at INFO instead.'
         )
 
+    @pytest.mark.slow
     @pytest.mark.parametrize('board', ['field'], indirect=True)
     def test_motor_stop_caches_unsupported_on_error_response(self, board):
         """ERROR response -> cache unsupported -> halt each axis -> return True."""
         assert board.motor_stop() is True
         assert board._supports_stop_cached is False
 
+    @pytest.mark.slow
     @pytest.mark.parametrize('board', ['3.0'], indirect=True)
     def test_motor_stop_caches_supported_on_clean_response(self, board):
         """Non-ERROR response -> cache supported -> return True."""
         assert board.motor_stop() is True
         assert board._supports_stop_cached is True
 
+    @pytest.mark.slow
     @pytest.mark.parametrize('board', ['field'], indirect=True)
     def test_motor_stop_skips_wire_when_cached_unsupported(self, board, caplog):
         """Cached unsupported: the STOP is not sent again; each stop halts axis by axis."""
@@ -113,6 +117,7 @@ class TestExchangeCommandExpectUnsupportedSuppresses:
     and the warning must still fire for default callers. Driven through
     the real exchange_command against the field firmware's own reply."""
 
+    @pytest.mark.slow
     @pytest.mark.parametrize('board', ['field'], indirect=True)
     def test_warning_fires_by_default_on_error_response(self, board, caplog):
         """Sanity: default exchange_command (no flag) DOES fire the
@@ -131,6 +136,7 @@ class TestExchangeCommandExpectUnsupportedSuppresses:
             'identifies which board emitted the error'
         )
 
+    @pytest.mark.slow
     @pytest.mark.parametrize('board', ['field'], indirect=True)
     def test_expect_unsupported_suppresses_warning(self, board, caplog):
         """The capability-probe shape: same ERROR reply, flag on -- no

@@ -82,6 +82,7 @@ def test_a_layer_this_scope_does_not_have_is_refused(session):
     assert refused.value.missing == MissingPart(Part.CHANNEL, channel='Lumi')
 
 
+@pytest.mark.slow
 def test_a_scope_with_no_z_refuses_a_focus(tmp_path):
     s = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), microscope='LS620'), simulate=True

@@ -23,6 +23,8 @@ import pathlib
 import subprocess
 import sys
 
+import pytest
+
 from tests.bench_results import launched_from, linked_checkout
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -71,6 +73,7 @@ def _run(code, folder):
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
+@pytest.mark.slow
 def test_importing_the_api_writes_no_record_and_leaves_the_root_logger_alone(tmp_path):
     for case, importing in enumerate(
         ('import lumascope', 'from _lumascope.modules.image_mode import ImageMode')
@@ -124,6 +127,7 @@ print(json.dumps({{
 """
 
 
+@pytest.mark.slow
 def test_a_scripts_first_session_call_starts_the_bundle_on_lumascopes_own_loggers(tmp_path):
     folder = _installation(tmp_path)
 
@@ -147,6 +151,7 @@ def test_a_scripts_first_session_call_starts_the_bundle_on_lumascopes_own_logger
     assert log.count('a support report line') == 1
 
 
+@pytest.mark.slow
 def test_a_script_that_declines_the_files_opens_none_and_still_hears_lumascope(tmp_path):
     folder = _installation(tmp_path)
 
@@ -210,6 +215,7 @@ def test_a_program_takes_root_with_the_files_the_gui_opens_and_a_second_start_ad
     ]
 
 
+@pytest.mark.slow
 def test_a_start_asking_for_another_logging_than_the_process_has_is_refused_and_changes_nothing(
     tmp_path,
 ):

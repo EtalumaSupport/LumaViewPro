@@ -20,6 +20,7 @@ import threading
 import time
 
 import numpy as np
+import pytest
 
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.simulated_camera import SimulatedCamera
@@ -66,6 +67,7 @@ class _Stored:
         return self.frames
 
 
+@pytest.mark.slow
 def test_a_drawing_slower_than_the_frame_period_never_delays_the_number():
     """Each frame is handed over its own period after it starts, however long the host takes to draw it.
 
@@ -121,6 +123,7 @@ def test_a_pattern_written_during_a_drawing_leaves_that_frame_as_it_was_numbered
     )
 
 
+@pytest.mark.slow
 def test_a_stream_restarted_from_a_frame_callback_leaves_one_stream_storing():
     """A listener that changes the pixel format from its callback stops and restarts the stream on
     the delivery thread; the old stream ends, and frames keep coming at one stream's rate.

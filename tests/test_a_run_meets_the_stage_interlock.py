@@ -80,6 +80,7 @@ class TestARunIsRefusedWhileTheLidIsOpen:
         assert reads, 'the run was admitted without reading the lid'
 
 
+@pytest.mark.slow
 def test_a_run_on_an_unpowered_stage_is_refused_naming_its_power(tmp_path):
     """On the simulated LS720, its production TMCM-6110 driver: a homed stage
     whose power is then lost refuses the run before anything moves, in the
@@ -134,6 +135,7 @@ class TestARunThatMeetsTheLidEndsAtOnce:
         assert [title for title, _ in shown if title == outcome.title] == [outcome.title]
         assert not any('USB' in message for _, message in shown), 'an open lid is not a cable fault'
 
+    @pytest.mark.slow
     def test_a_lid_opened_mid_move_ends_it_failed_naming_the_lid_with_nothing_captured(
         self, tmp_path
     ):

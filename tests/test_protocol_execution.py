@@ -655,6 +655,7 @@ class TestSingleScanVideo:
     real artifacts -- the recording, its measured-truth manifest, and an
     execution-record row."""
 
+    @pytest.mark.slow
     def test_completes_with_video(self, executor, scope, tmp_path):
         protocol = _make_single_step_protocol(
             color='BF',
@@ -673,6 +674,7 @@ class TestSingleScanVideo:
         mp4s = list(tmp_path.rglob('*.mp4'))
         assert mp4s and mp4s[0].stat().st_size > 0, 'the MP4 must land beside its manifest'
 
+    @pytest.mark.slow
     def test_a_video_step_recorded_as_frames(self, executor, scope, tmp_path):
         protocol = _make_single_step_protocol(
             color='BF',
@@ -690,6 +692,7 @@ class TestSingleScanVideo:
         manifest = json.loads(manifests[0].read_text())
         assert manifest['frames_written'] == len(frames)
 
+    @pytest.mark.slow
     def test_frames_state_the_plate_the_run_moved_on_not_the_selected_one(
         self, executor, scope, tmp_path
     ):
@@ -726,6 +729,7 @@ class TestARunsSlowVideoSaveIsToldAtItsEnd:
     writes are held until the run's end has waited past it.
     """
 
+    @pytest.mark.slow
     def test_a_wait_past_the_bound_is_told_once_and_rides_the_outcome(
         self, executor, scope, tmp_path, monkeypatch, centre_posts
     ):
@@ -781,6 +785,7 @@ class TestARunsLostVideoFramesAreToldOnceAtItsEnd:
     report while it runs.
     """
 
+    @pytest.mark.slow
     def test_two_steps_writes_that_failed_are_told_once_in_the_runs_words(
         self, executor, scope, tmp_path, monkeypatch, centre_posts
     ):
@@ -1134,12 +1139,14 @@ class TestTilingAsymmetric3x1:
 class TestTilingAsymmetric3x5:
     """3x5 tile grid -- 15 total tiles."""
 
+    @pytest.mark.slow
     def test_completes(self, executor, scope, tmp_path):
         steps = _make_tile_grid_steps(rows=3, cols=5)
         protocol = _make_multi_step_protocol(steps)
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 
+    @pytest.mark.slow
     def test_correct_step_count(self, executor, scope, tmp_path):
         steps = _make_tile_grid_steps(rows=3, cols=5)
         protocol = _make_multi_step_protocol(steps)
@@ -1151,6 +1158,7 @@ class TestTilingAsymmetric3x5:
 class TestTilingMultiChannel:
     """Tiling with multiple color channels per tile position."""
 
+    @pytest.mark.slow
     def test_2x2_bf_and_red(self, executor, scope, tmp_path):
         bf_tiles = _make_tile_grid_steps(rows=2, cols=2, color='BF')
         red_tiles = _make_tile_grid_steps(rows=2, cols=2, color=LED2)
@@ -1175,6 +1183,7 @@ class TestZStack:
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 
+    @pytest.mark.slow
     def test_10_slice_zstack(self, executor, scope, tmp_path):
         steps = _make_zstack_steps(num_slices=10)
         protocol = _make_multi_step_protocol(steps)
@@ -1218,6 +1227,7 @@ class TestZStackWithAutoFocus:
 class TestTilingWithZStack:
     """Tile grid where each tile position has a z-stack."""
 
+    @pytest.mark.slow
     def test_2x2_tiles_3_zslices(self, executor, scope, tmp_path):
         steps = []
         base_x, base_y = 10.0, 20.0
@@ -1262,6 +1272,7 @@ class TestMultiWell:
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 
+    @pytest.mark.slow
     def test_six_wells_multi_channel(self, executor, scope, tmp_path):
         wells = [
             ('A1', 10, 20),
@@ -1280,6 +1291,7 @@ class TestMultiWell:
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 
+    @pytest.mark.slow
     def test_multi_well_with_tiling(self, executor, scope, tmp_path):
         steps = []
         for well, wx, wy in [('A1', 10.0, 20.0), ('A2', 30.0, 20.0)]:
@@ -1449,6 +1461,7 @@ class TestFalseColorWithTiling:
 class TestSumWithZStack:
     """Sum averaging combined with z-stack."""
 
+    @pytest.mark.slow
     def test_3_slices_sum_4(self, executor, scope, tmp_path):
         steps = _make_zstack_steps(
             num_slices=3, color=LED0, sum_count=4, illumination_ma=200.0, exposure_ms=50.0
@@ -1461,6 +1474,7 @@ class TestSumWithZStack:
 class TestHighExposure:
     """High exposure value to exercise timing paths."""
 
+    @pytest.mark.slow
     def test_500ms_exposure(self, executor, scope, tmp_path):
         protocol = _make_single_step_protocol(color='BF', exposure=500.0)
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
@@ -1489,6 +1503,7 @@ class TestOmeTiffHyperstackFormat:
 class TestCancellationMidRun:
     """Verify that reset() stops execution cleanly."""
 
+    @pytest.mark.slow
     def test_reset_during_multi_scan(self, executor, scope, tmp_path):
         """Start a long protocol and cancel it -- should not hang."""
         protocol = _make_single_step_protocol(color='BF')
@@ -1712,6 +1727,7 @@ class TestLargeProtocol:
 class TestAllFeaturesEnabled:
     """Protocol exercising many features simultaneously."""
 
+    @pytest.mark.slow
     def test_tiling_zstack_autogain_falsecolor_sum(self, executor, scope, tmp_path):
         """2x2 tiles, 3 z-slices, auto-gain, false color, sum=2."""
         steps = []
@@ -1740,6 +1756,7 @@ class TestAllFeaturesEnabled:
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 
+    @pytest.mark.slow
     def test_multi_well_multi_channel_tiling_separate_folders(self, executor, scope, tmp_path):
         """2 wells, BF+LED2 channels, 1x3 tiles, separate folders."""
         steps = []
@@ -1851,6 +1868,7 @@ class TestMinimalEvents:
 class TestVideoEdgeCases:
     """Edge cases for video capture."""
 
+    @pytest.mark.slow
     def test_very_short_video(self, executor, scope, tmp_path):
         protocol = _make_single_step_protocol(
             color='BF',
@@ -1860,6 +1878,7 @@ class TestVideoEdgeCases:
         completed, _ = _run_and_wait(executor, protocol, tmp_path)
         assert completed
 
+    @pytest.mark.slow
     def test_video_low_fps(self, executor, scope, tmp_path):
         protocol = _make_single_step_protocol(
             color='BF',
@@ -1979,6 +1998,7 @@ class TestDiskSpaceCheck:
         assert completed
         assert ended['outcome'].status == 'completed', ended['outcome']
 
+    @pytest.mark.slow
     def test_a_video_step_short_of_disk_ends_the_run_before_it_records(
         self, executor, scope, tmp_path, monkeypatch
     ):
@@ -1998,6 +2018,7 @@ class TestDiskSpaceCheck:
         assert (outcome.status, outcome.reason) == ('failed', 'disk_space_critical'), outcome
         assert 'is too full for the video step' in outcome.message, outcome.message
 
+    @pytest.mark.slow
     def test_a_video_step_short_of_the_room_its_frames_keep_records_nothing(
         self, executor, scope, tmp_path, monkeypatch
     ):
@@ -2058,6 +2079,7 @@ class TestCameraStateRestoration:
 
         assert scope.camera.read_gain_db() == pytest.approx(original_gain, abs=0.1)
 
+    @pytest.mark.slow
     def test_gain_restored_after_multi_step(self, executor, scope, tmp_path):
         """Multi-step protocol with varying gains restores to original."""
         scope.camera.set_gain_db(2.0)
@@ -2162,6 +2184,7 @@ class TestCleanupCorrectness:
         not_dark = [r for r in scope.illumination.led_states if r.state is not LedState.DARK]
         assert not_dark == [], f'LEDs not dark after abort: {not_dark}'
 
+    @pytest.mark.slow
     def test_back_to_back_runs_no_state_bleed(self, executor, scope, tmp_path):
         """Gain/exposure from run A don't leak into run B's restored values."""
         # Run A: set gain to 8

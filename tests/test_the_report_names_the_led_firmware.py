@@ -57,6 +57,7 @@ def on_5_0(tmp_path):
     session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_boards_led_sections_are_what_the_board_answered(on_5_0, tmp_path):
     """Its record, each channel's measured current, its I2C bus and what it
@@ -81,6 +82,7 @@ def test_a_5_0_boards_led_sections_are_what_the_board_answered(on_5_0, tmp_path)
     assert 'Not supported' not in led_file + peripherals
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_board_whose_adc_cannot_be_trusted_is_said_so_with_what_it_cannot_measure(
     on_5_0, tmp_path, monkeypatch

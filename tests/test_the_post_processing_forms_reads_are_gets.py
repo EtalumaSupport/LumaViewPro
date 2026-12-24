@@ -29,6 +29,7 @@ def openapi(tmp_path):
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_the_forms_reads_are_gets_and_the_record_taker_a_post(openapi):
     served = {
         name: sorted(openapi[f'/api/v1/post_processing/{name}'])

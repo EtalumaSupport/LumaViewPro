@@ -89,6 +89,7 @@ _LS820_CURVE = {
 _LS820_CENTRE_UM = 4000.0
 
 
+@pytest.mark.slow
 def test_a_peak_on_a_high_floor_is_focused_where_the_final_pass_puts_it(sim_scope, monkeypatch):
     runner = af_runner_on(sim_scope)
     park_z(sim_scope, _LS820_CENTRE_UM)
@@ -101,6 +102,7 @@ def test_a_peak_on_a_high_floor_is_focused_where_the_final_pass_puts_it(sim_scop
     assert settled_z(sim_scope) == pytest.approx(focus, abs=0.01)
 
 
+@pytest.mark.slow
 def test_a_field_with_nothing_to_focus_on_focuses_and_succeeds(sim_scope, monkeypatch):
     """The stated cost: the LS720's sweep with no sample (2026-10-14), every
     score within about 1% of the others in no order, is focused where its
@@ -117,6 +119,7 @@ def test_a_field_with_nothing_to_focus_on_focuses_and_succeeds(sim_scope, monkey
 # --- No usable score in the final pass -------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     # parametrize-justified: a zero and a NaN leave the final pass by
     # different paths (a floor point the fit could take, a frame it drops).
@@ -143,6 +146,7 @@ def test_a_final_pass_with_no_usable_score_fails_whatever_the_coarse_passes_scor
     assert asked[-1] == PARKED_Z_UM, f'the stage went somewhere after the failure: {asked}'
 
 
+@pytest.mark.slow
 def test_nan_frames_around_a_mid_window_peak_neither_extend_the_pass_nor_move_the_focus(
     sim_scope, monkeypatch
 ):
@@ -173,6 +177,7 @@ def test_nan_frames_around_a_mid_window_peak_neither_extend_the_pass_nor_move_th
 # --- What aims the next pass ------------------------------------------------
 
 
+@pytest.mark.slow
 def test_the_next_window_centres_on_the_earliest_of_tied_highest_scores(sim_scope, monkeypatch):
     """The first pass's targets 2925, 2961, 2997, 3033, 3069 um: the second
     and fourth score the same, the highest, and the second pass centres on
@@ -221,6 +226,7 @@ def ronchi_scope():
     scope.disconnect()
 
 
+@pytest.mark.slow
 def test_a_sweep_with_dark_frames_and_a_lit_final_pass_focuses_on_that_pass(ronchi_scope):
     """The Ronchi under the 40x at brightfield's shipped light (5 mA, 2 ms,
     1 dB) is near black, as on the bench: frames below 1 DN that round to a
@@ -242,6 +248,7 @@ def test_a_sweep_with_dark_frames_and_a_lit_final_pass_focuses_on_that_pass(ronc
     assert settled_z(ronchi_scope) == pytest.approx(focus, abs=0.01)
 
 
+@pytest.mark.slow
 def test_a_dark_frame_is_scored_as_it_is_with_one_capture_per_point(ronchi_scope, monkeypatch):
     """A capture waits out the light's change itself (``frame_validity``), so
     a dark frame is the sample's, not one taken before the light came up:
@@ -283,6 +290,7 @@ def _autofocus_lines(caplog):
     return [r for r in caplog.records if r.name == 'LVP.autofocus']
 
 
+@pytest.mark.slow
 def test_a_dark_sweep_says_dark_on_each_points_line_and_warns_of_none(ronchi_scope, caplog):
     """autofocus.log is what a person reads after a failed focus: it held a
     warning beside every point of a dim sweep."""
@@ -305,6 +313,7 @@ def test_a_dark_sweep_says_dark_on_each_points_line_and_warns_of_none(ronchi_sco
     assert not_dark == [], not_dark
 
 
+@pytest.mark.slow
 def test_a_point_whose_frame_took_more_than_one_try_says_so_on_its_line(
     ronchi_scope, monkeypatch, caplog
 ):
@@ -337,6 +346,7 @@ def test_a_point_whose_frame_took_more_than_one_try_says_so_on_its_line(
     assert not any('on try' in m for m in points[1:]), points
 
 
+@pytest.mark.slow
 def test_the_same_ruling_lit_focuses_on_it(ronchi_scope):
     """Lit at the 40x Ronchi's start band (25 mA, 25 ms, 0 dB), the same sweep
     finds the ruling's focus."""

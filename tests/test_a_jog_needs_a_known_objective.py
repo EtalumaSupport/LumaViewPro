@@ -94,6 +94,7 @@ def test_a_jog_moves_its_steps_of_the_objective_s_step(turret_session):
     )
 
 
+@pytest.mark.slow
 def test_a_jog_after_a_failed_home_is_refused_by_the_motion_gate_not_the_objective(
     failed_home_session,
 ):

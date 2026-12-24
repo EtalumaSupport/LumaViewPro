@@ -32,6 +32,7 @@ def scope(tmp_path):
     session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_home_with_a_failed_xy_chip_names_it_and_keeps_z_and_the_turret_homed(scope):
     scope.simulation.fail_motor_driver('X', 'uv_cp')
@@ -55,6 +56,7 @@ def test_a_home_with_a_failed_xy_chip_names_it_and_keeps_z_and_the_turret_homed(
     assert scope.diagnostics.motor_info.drivers == checked
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_move_on_a_driver_that_failed_ends_naming_it_and_a_healthy_check_drives_again(scope):
     scope.motion.home(restore=False)

@@ -547,6 +547,7 @@ def _send(client, method: str, route: str, arguments: dict):
     return client.request(method, f'/api/v1/{route}', json=arguments)
 
 
+@pytest.mark.slow
 def test_each_renamed_name_answers_and_its_old_name_is_refused(client):
     wrong = {}
     for method, old_route, old, new_route, new in RENAMED:

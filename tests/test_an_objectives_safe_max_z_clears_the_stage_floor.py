@@ -57,6 +57,7 @@ def make_session(tmp_path):
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_each_objectives_safe_max_z_on_each_board(make_session):
     motion = {model: make_session(model).scope.motion for model in ('LS850T', 'LS720')}
 
@@ -68,6 +69,7 @@ def test_each_objectives_safe_max_z_on_each_board(make_session):
     assert answered == pytest.approx(SAFE_MAX_Z_UM, abs=0.01)
 
 
+@pytest.mark.slow
 def test_the_floor_focus_is_the_units_own_on_each_board(make_session):
     floors = {
         model: make_session(model).scope.motion.floor_focus_z_um for model in ('LS850T', 'LS720')
@@ -91,6 +93,7 @@ def test_an_objective_the_catalogue_lacks_is_refused(make_session):
     assert refused.value.reason == 'objective_not_in_catalog'
 
 
+@pytest.mark.slow
 def test_the_el0940_driver_on_its_firmware_and_the_null_board_answer_the_floor():
     """The simulated scope above runs the simulated EL-0940 board; the
     production driver answers the same floor over the shipped firmware, and
@@ -102,6 +105,7 @@ def test_the_el0940_driver_on_its_firmware_and_the_null_board_answer_the_floor()
         NullMotionBoard().floor_focus_z_um()
 
 
+@pytest.mark.slow
 def test_a_scope_with_no_z_has_no_safe_max_z_and_no_floor(make_session):
     motion = make_session('LS620').scope.motion
 

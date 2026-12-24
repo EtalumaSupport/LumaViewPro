@@ -239,6 +239,7 @@ class _AfRig:
 
 
 class TestOutcomeReportsDeliveredAutofocusData:
+    @pytest.mark.slow
     def test_requested_data_is_reported_with_the_file_that_was_written(self, tmp_path):
         """The outcome names the CSV, and the CSV is readable."""
         rig = _AfRig()
@@ -261,6 +262,7 @@ class TestOutcomeReportsDeliveredAutofocusData:
         assert written.read_text().strip(), 'the reported characterization file is empty'
         assert char_dir in written.parents
 
+    @pytest.mark.slow
     def test_a_later_run_that_saves_nothing_reports_nothing(self, tmp_path):
         """A populated folder from an earlier run is not this run's answer.
 
@@ -433,6 +435,7 @@ class TestARunUnderALentClaim:
     starts must neither be refused by it nor release it when the run ends.
     """
 
+    @pytest.mark.slow
     def test_it_runs_to_completion_and_leaves_the_diagnostic_holding(self, tmp_path):
         rig = _AfRig()
         claim = rig.runner._activity_claim
@@ -450,6 +453,7 @@ class TestARunUnderALentClaim:
             diagnostic.release()
             rig.close()
 
+    @pytest.mark.slow
     def test_a_second_run_during_it_is_refused_naming_the_diagnostic(self, tmp_path):
         from _lumascope.modules.exceptions import ProtocolRunRefusedError
 
@@ -469,6 +473,7 @@ class TestARunUnderALentClaim:
             diagnostic.release()
             rig.close()
 
+    @pytest.mark.slow
     def test_a_plan_prepared_before_the_diagnostic_is_refused_naming_it(self, tmp_path):
         """start() reads the holder before already-running too: a plan that
         passed prepare() before the diagnostic took the scope, started while
@@ -540,6 +545,7 @@ class TestTheOutcomeSaysWhetherAutofocusFoundFocus:
     landing at its own starting Z.
     """
 
+    @pytest.mark.slow
     def test_a_focused_sweep_reports_the_z_it_left_the_stage_at(self, tmp_path):
         rig = _AfRig()
         try:
@@ -658,6 +664,7 @@ class TestEverySettlePathCarriesTheRecordedFocus:
         assert pending.wait(timeout_s=1.0).autofocus_z_um is None
 
 
+@pytest.mark.slow
 def test_the_reported_focus_is_a_plain_float(tmp_path):
     """A caller serializes the outcome; a numpy scalar does not round-trip."""
     import json
@@ -671,6 +678,7 @@ def test_the_reported_focus_is_a_plain_float(tmp_path):
     assert json.loads(json.dumps(outcome.autofocus_z_um)) == outcome.autofocus_z_um
 
 
+@pytest.mark.slow
 def test_the_autofocus_data_is_not_counted_an_image(tmp_path):
     """The run's file count is its images; a run that saved only its
     autofocus data wrote none, so it cannot read as one written."""

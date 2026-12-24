@@ -149,6 +149,7 @@ def test_the_fast_tier_keeps_the_python_led_stand_in():
         scope.disconnect()
 
 
+@pytest.mark.slow
 def test_an_led_emulator_that_does_not_come_up_raises_naming_the_driver(monkeypatch):
     open_board = SimWireBackend.open
 
@@ -176,6 +177,7 @@ class TestTheSessionReadsTheTier:
         assert (refused.value.reason, refused.value.path) == ('not_offered', 'simulator_tier')
         assert "one of fast, firmware, realistic, not 'turbo'" in str(refused.value)
 
+    @pytest.mark.slow
     def test_the_firmware_tier_builds_the_production_driver(self):
         session = ScopeSession.create(
             complete_settings(simulator_tier='firmware', microscope='LS850T'), simulate=True
@@ -234,6 +236,7 @@ class TestTheSessionReadsTheTier:
             ScopeSession._simulator_tier(complete_settings(simulator_tier='firmware')) == 'firmware'
         )
 
+    @pytest.mark.slow
     def test_the_firmware_tier_lights_an_led_through_the_api(self):
         session = ScopeSession.create(
             complete_settings(simulator_tier='firmware', microscope='LS850T'), simulate=True
@@ -265,6 +268,7 @@ class TestTheRealisticTierTakesTheStagesTime:
         finally:
             session.shutdown()
 
+    @pytest.mark.slow
     def test_the_firmware_tier_homes_at_once(self):
         assert self._home_s('firmware') < 1.0
 

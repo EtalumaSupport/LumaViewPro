@@ -56,6 +56,7 @@ def stalls():
     notifications.remove_listener(listener)
 
 
+@pytest.mark.slow
 def test_a_refused_start_raises_its_fault_and_is_not_reported_again_as_a_stall(fx2_session, stalls):
     imaging = fx2_session.scope.imaging
 
@@ -72,6 +73,7 @@ def test_a_refused_start_raises_its_fault_and_is_not_reported_again_as_a_stall(f
     assert stalls == []
 
 
+@pytest.mark.slow
 def test_the_start_after_a_refused_one_streams(fx2_session):
     imaging = fx2_session.scope.imaging
     with pytest.raises(CameraStreamStartFailedError):
@@ -82,6 +84,7 @@ def test_the_start_after_a_refused_one_streams(fx2_session):
     assert imaging.read_streaming()
 
 
+@pytest.mark.slow
 def test_a_rest_caller_is_answered_with_the_refused_start(fx2_session):
     with TestClient(build_app(fx2_session)) as client:
         answered = client.post('/api/v1/scope/imaging/enable_streaming')
@@ -113,6 +116,7 @@ def told():
     notifications.remove_listener(listener)
 
 
+@pytest.mark.slow
 def test_a_refused_restart_after_a_frame_write_is_told_once_as_the_start_and_the_write_stands(
     basler_session, told
 ):

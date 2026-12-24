@@ -55,6 +55,7 @@ def _paced_write(file_lane):
     return batch.submit(lambda: None, {}, what='paced frame', pace_until=lambda: False)
 
 
+@pytest.mark.slow
 def test_a_long_task_sharing_the_file_lane_wedges_a_runs_paced_write(fast_pacing):
     file_lane = SequentialIOExecutor(closed_answer=session_lane_closed, name='FILE_SHARED')
     file_lane.start()

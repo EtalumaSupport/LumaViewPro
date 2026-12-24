@@ -123,6 +123,7 @@ def reported(monkeypatch):
     return outcomes
 
 
+@pytest.mark.slow
 def test_a_final_approach_past_the_travel_minimum_is_refused(sim_scope, monkeypatch):
     # A curve peaking 2 um above the floor, swept from 135 um above it:
     # the first window's samples (step 36) start at floor + 60, its nearest

@@ -272,6 +272,7 @@ class TestAWireClientAppliesAFilesLayerSettings:
         _set_layer(session, LED1, acquire='image')
         return row
 
+    @pytest.mark.slow
     def test_each_named_channel_takes_its_row_and_the_others_stop_acquiring(self, session, client):
         row = self._saved(session)
         handle = self._loaded(client, 'kept.tsv')

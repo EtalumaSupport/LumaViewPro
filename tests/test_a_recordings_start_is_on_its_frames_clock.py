@@ -20,6 +20,8 @@ stepped clock instead leaves out the first 500 ms of frames.
 import threading
 import time
 
+import pytest
+
 from tests.disk_fakes import PLENTY_MB, free_space_is
 from tests.protocol_drives import a_claim_its_scope_asks
 from _lumascope.modules.image_utils import read_file_record, stated_frame_time
@@ -48,6 +50,7 @@ def _first_kept_frame_time(folder):
     return min(times).timestamp()
 
 
+@pytest.mark.slow
 def test_a_video_steps_first_frame_is_not_moved_by_a_step_of_the_wall_clock(sim_scope, tmp_path):
     began = []
 
@@ -72,6 +75,7 @@ def test_a_video_steps_first_frame_is_not_moved_by_a_step_of_the_wall_clock(sim_
     )
 
 
+@pytest.mark.slow
 def test_a_manual_recordings_first_frame_is_not_moved_by_a_step_of_the_wall_clock(
     sim_scope, tmp_path, monkeypatch, post_processing
 ):

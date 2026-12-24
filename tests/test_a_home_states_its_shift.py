@@ -37,6 +37,7 @@ def scope_on(tmp_path):
         session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_second_home_states_the_steps_z_lost_in_microns_and_microsteps(scope_on):
     """No axis has a shift after its first home. Z's motor then stalls over a
@@ -58,6 +59,7 @@ def test_a_second_home_states_the_steps_z_lost_in_microns_and_microsteps(scope_o
     assert shifts['Z'].shift_usteps == pytest.approx(17067, abs=8)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_field_firmware_is_refused_the_read_naming_the_part(scope_on):
     with pytest.raises(HardwareCommandRefusedError) as refused:

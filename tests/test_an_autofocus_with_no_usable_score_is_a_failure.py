@@ -143,6 +143,7 @@ class TestNoUsableScoreReportsFailure:
 
 
 class TestTheSuccessPathIsUnchanged:
+    @pytest.mark.slow
     def test_success_still_reports_and_leaves_the_stage_at_the_result(self, sim_scope, monkeypatch):
         """D6: the fix must not touch the path that works.
 

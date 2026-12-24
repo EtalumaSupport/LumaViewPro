@@ -33,6 +33,7 @@ def _identity(tmp_path, **settings) -> LedBoardIdentity | None:
         session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_led_board_is_named_by_its_port_its_build_and_its_chip(tmp_path):
     manifest = firmware_packages.BUILDS / firmware_packages.FIELD_LED_BUILD / 'MANIFEST.json'
@@ -43,6 +44,7 @@ def test_a_5_0_led_board_is_named_by_its_port_its_build_and_its_chip(tmp_path):
     ) == LedBoardIdentity(port=LED_DEVICE, build=build, uid=_SIMULATED_UID)
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_field_led_board_is_named_by_its_port_alone(tmp_path):
     """The field firmware states no build and no chip."""

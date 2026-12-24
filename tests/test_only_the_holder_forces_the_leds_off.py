@@ -90,6 +90,7 @@ def _run_a_video_step(session, tmp_path, monkeypatch, frame_write_disk):
     return run.result(timeout=COMPLETION_TIMEOUT)
 
 
+@pytest.mark.slow
 def test_a_video_steps_disk_floor_ends_the_run_dark_and_told(
     session, tmp_path, monkeypatch, centre_posts
 ):
@@ -108,6 +109,7 @@ class _LaneKiller(BaseException):
     """Not an Exception, so the writer thread treats it as its own death."""
 
 
+@pytest.mark.slow
 def test_a_video_writers_death_ends_the_run_dark_and_told(
     session, tmp_path, monkeypatch, centre_posts
 ):

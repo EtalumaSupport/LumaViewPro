@@ -152,6 +152,7 @@ def test_a_runs_start_walks_no_step_as_a_pandas_row(executor, scope, tmp_path, m
     _prepare(executor, protocol, tmp_path)
 
 
+@pytest.mark.slow
 def test_a_step_with_no_z_on_a_scope_with_no_z_is_inside_the_travel():
     # The step holds NaN for the position it does not have; read as None,
     # the Z it is not judged on would fail to read as a number.

@@ -90,6 +90,7 @@ def scope(sim_turreted_session):
     return scope
 
 
+@pytest.mark.slow
 def test_a_turret_change_returns_no_frame_from_between_its_moves(scope, monkeypatch):
     _load_the_host(monkeypatch, scope.motion)
 
@@ -99,6 +100,7 @@ def test_a_turret_change_returns_no_frame_from_between_its_moves(scope, monkeypa
     assert between == []
 
 
+@pytest.mark.slow
 def test_going_to_a_step_on_another_objective_returns_no_frame_from_between_its_moves(
     sim_turreted_session, scope, monkeypatch
 ):
@@ -234,6 +236,7 @@ def test_a_turret_change_is_in_force_only_once_the_turret_answers_its_slot(
     assert answered == slot
 
 
+@pytest.mark.slow
 def test_a_capture_asked_before_a_commands_first_move_waits_with_the_command(scope):
     """While a command is open every move reads as moving, so a capture
     asked before its first move waits with the command, as one asked

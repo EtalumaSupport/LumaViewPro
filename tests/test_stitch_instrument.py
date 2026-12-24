@@ -7,6 +7,8 @@ score, and the label proposers never propose an offset the content does
 not ask for.
 """
 
+import pytest
+
 from tests.capability import stitch_instrument as si
 
 
@@ -40,6 +42,7 @@ def test_the_scorer_counts_every_outcome_and_names_every_seam_it_cannot_score():
     assert score.border == 0, 'an unknown seam is counted nowhere, its border included'
 
 
+@pytest.mark.slow
 def test_the_proposers_never_label_an_offset_the_content_does_not_ask_for():
     """On every synthetic scene, each tile with its own noise: a proposed label is the construction's, within 1 px.
 

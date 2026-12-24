@@ -48,6 +48,7 @@ def refused_at_bring_up(heard):
     session.shutdown()
 
 
+@pytest.mark.slow
 def test_the_scope_comes_up_and_the_refused_start_is_told_once(refused_at_bring_up, heard):
     told = [n for n in heard if n.reason == CameraStreamStartFailedError.reason]
     (notice,) = told
@@ -61,6 +62,7 @@ def test_the_scope_comes_up_and_the_refused_start_is_told_once(refused_at_bring_
     assert [n for n in heard if n.title == CameraStreamStalledError.title] == []
 
 
+@pytest.mark.slow
 def test_the_bring_up_record_names_the_stream_that_did_not_start(refused_at_bring_up):
     (camera,) = [p for p in refused_at_bring_up.bring_up_record.parts if p.board == 'camera']
 
@@ -70,6 +72,7 @@ def test_the_bring_up_record_names_the_stream_that_did_not_start(refused_at_brin
     assert not camera.missing
 
 
+@pytest.mark.slow
 def test_the_camera_streams_when_started_again(refused_at_bring_up):
     imaging = refused_at_bring_up.scope.imaging
 

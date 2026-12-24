@@ -27,10 +27,12 @@ def ls560(tmp_path):
     s.scope.disconnect()
 
 
+@pytest.mark.slow
 def test_the_ls560_lens_is_32_3_mm(ls560):
     assert ls560.scope.capabilities.lens_focal_length_mm == 32.3
 
 
+@pytest.mark.slow
 def test_an_ls560_image_records_the_pixel_size_its_lens_gives(ls560):
     # 2.2 um pixels behind the 32.3 mm lens with a 9 mm (20x) objective.
     um_per_pixel = common_utils.get_pixel_size(

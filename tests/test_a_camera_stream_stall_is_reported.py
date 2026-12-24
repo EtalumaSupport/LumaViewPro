@@ -85,6 +85,7 @@ def _wait_for(predicate, timeout_s):
 
 
 class TestAStallIsReported:
+    @pytest.mark.slow
     def test_a_stall_is_shown_once_as_an_unsolicited_camera_fault(self, session, shown, caplog):
         with caplog.at_level(logging.INFO):
             session.scope.simulation.stall_stream(0.2, 1.5)
@@ -113,6 +114,7 @@ class TestAStallIsReported:
         session.scope.simulation.delay_delivery(1_000_000)
         assert _wait_for(lambda: shown, 3.0), 'frames handed over and never stored were not a stall'
 
+    @pytest.mark.slow
     def test_the_check_rearms_when_frames_resume(self, session, caplog):
         with caplog.at_level(logging.INFO):
             session.scope.simulation.stall_stream(0.1, 1.0)
@@ -131,6 +133,7 @@ class TestAStallIsReported:
 
 
 class TestAGrabThatStoppedUnaskedIsReported:
+    @pytest.mark.slow
     def test_a_grab_the_camera_stopped_itself_is_reported_once(self, session, shown, caplog):
         """A grab that stopped when nobody asked -- Pylon's SDK after
         OnGrabError, an FX2 grab thread that died -- left the camera
@@ -150,6 +153,7 @@ class TestAGrabThatStoppedUnaskedIsReported:
 
 
 class TestWhatIsNotAStall:
+    @pytest.mark.slow
     def test_a_long_exposure_is_not_a_stall(self, session, shown, caplog):
         # 800 ms between frames is past the 0.5 s floor; ten of them is the bound.
         scope = session.scope
@@ -191,6 +195,7 @@ class TestWhatIsNotAStall:
         assert shown == []
         assert _stall_lines(caplog) == []
 
+    @pytest.mark.slow
     def test_the_frames_exposed_before_a_drop_to_a_short_exposure_are_not_a_stall(
         self, session, shown, caplog
     ):
@@ -220,6 +225,7 @@ class TestWhatIsNotAStall:
             session.scope.simulation.stall_stream(0.3, 1.5)
             assert _wait_for(lambda: shown, 3.0), 'the short bound never came back'
 
+    @pytest.mark.slow
     def test_a_camera_that_is_not_streaming_is_not_stalled(self, session, shown, caplog):
         session.scope.imaging.disable_streaming()
         with caplog.at_level(logging.INFO):
@@ -227,6 +233,7 @@ class TestWhatIsNotAStall:
         assert shown == []
         assert _stall_lines(caplog) == []
 
+    @pytest.mark.slow
     def test_a_stop_asked_for_is_not_a_stall_when_the_drivers_half_of_it_fails(
         self, session, shown, caplog
     ):
@@ -254,6 +261,7 @@ class TestWhatIsNotAStall:
 
 
 class TestWhereItIsNotShown:
+    @pytest.mark.slow
     def test_an_unattended_run_logs_the_stall_and_shows_nothing(self, session, shown, caplog):
         notifications.open_run_scope(attended=False)
         try:

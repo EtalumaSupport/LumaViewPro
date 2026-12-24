@@ -7010,6 +7010,7 @@ class TestHeadlessSettingsResolutionMatchesGui:
     resolution. Fix: the fallback resolves via _resolve_settings_path.
     """
 
+    @pytest.mark.slow
     def test_headless_fallback_uses_resolver(self, monkeypatch, tmp_path):
         """With no settings loaded, load_user_settings must resolve the same
         file the GUI reads -- current.json first -- so headless state
@@ -7834,6 +7835,7 @@ class TestEmergencyShutdownBoundedLeds_F6:
             release.set()
             holder.join(timeout=5.0)
 
+    @pytest.mark.slow
     def test_emergency_shutdown_completes_with_led_lock_held(self, sim_scope):
         """_emergency_shutdown must route LED teardown through the
         bounded variant: with _led_lock held by an in-flight command, it

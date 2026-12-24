@@ -41,6 +41,7 @@ def _gain_everywhere(session) -> tuple[float, float]:
     return session.settings[LED0]['gain_db'], session.scope.camera.read_gain_db()
 
 
+@pytest.mark.slow
 def test_a_gain_set_during_a_long_still_lands_in_the_store_and_the_camera(session):
     still = session.manual_capture.start_save_still(bullseye=False, crosshairs=False)
 
@@ -52,6 +53,7 @@ def test_a_gain_set_during_a_long_still_lands_in_the_store_and_the_camera(sessio
     assert saved.record.gain_db == pytest.approx(1.0)
 
 
+@pytest.mark.slow
 def test_a_gain_set_behind_a_slow_frame_size_change_lands(session, monkeypatch):
     # a stand-in by design: a grab restart of seconds, which the simulated
     # camera has no slow mode for; the driver's own write still runs.

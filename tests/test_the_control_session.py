@@ -1053,6 +1053,7 @@ class TestTheRestDoor:
         with TestClient(build_app(sim_session)) as client:
             yield client
 
+    @pytest.mark.slow
     def test_a_request_naming_the_session_writes_and_one_without_it_is_refused(
         self, sim_session, client
     ):

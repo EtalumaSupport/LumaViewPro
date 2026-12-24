@@ -306,6 +306,7 @@ def test_a_runs_recording_step_says_how_long_it_has_recorded_of_its_length(
     assert (item.elapsed_s, item.total_s) == (3.0, 10.0)
 
 
+@pytest.mark.slow
 def test_a_runs_video_step_is_read_while_it_records(tmp_path):
     """A real run's video step, read from inside its recording: the run's item
     carries the step's seconds so far and its length."""
@@ -576,6 +577,7 @@ def test_a_still_of_one_frame_is_named_with_no_count(tmp_path):
         assert [(item.name, item.left) for item in shown] == [('Capturing or saving a still', None)]
 
 
+@pytest.mark.slow
 def test_a_change_mid_sum_starts_the_count_again_and_never_runs_past_the_sum(tmp_path):
     from _lumascope.modules.frame_validity import FrameValiditySource
 
@@ -670,6 +672,7 @@ def test_a_skipped_startup_motions_count_is_gone_from_the_live_work_when_its_res
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_a_panels_run_with_its_diagnostic_and_autofocus_is_one_line(sim_session):
     from _lumascope.modules.exceptions import PanelRunStoppedError
     from _lumascope.modules.plugins.panel import PanelRunResult
@@ -755,6 +758,7 @@ def test_a_recording_still_saving_after_its_stop_is_one_line(sim_session, monkey
     assert [item.kind for item in read.listed] == [live_work.WorkKind.RECORDING_FINISH]
 
 
+@pytest.mark.slow
 def test_a_runs_video_step_is_one_line_the_runs(sim_session, tmp_path, monkeypatch):
     from _lumascope.modules.protocol_recording import ProtocolVideoStep
     from tests.test_what_a_run_keeps_is_bounded_by_its_protocol import _protocol, _videos

@@ -92,6 +92,7 @@ def test_a_unit_with_z_alone_boots_with_z_alone(booted):
     }
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_every_axis_homes_on_its_flag_and_is_left_at_its_zero(booted):
     """The stage the drivers' model moves is the one the board's parts are

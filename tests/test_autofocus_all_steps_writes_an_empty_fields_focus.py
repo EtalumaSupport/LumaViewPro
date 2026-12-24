@@ -11,6 +11,8 @@ faint sample waits on a measure from labelled bench data.
 
 from __future__ import annotations
 
+import pytest
+
 from tests.test_zstack_group_autofocus import (
     LAYER_FOCUS_UM,
     WAIT_S,
@@ -21,6 +23,7 @@ from tests.test_zstack_group_autofocus import (
 _RANGE_UM = 75.0
 
 
+@pytest.mark.slow
 def test_autofocus_all_steps_on_a_field_with_nothing_in_it_writes_that_focus(
     focusing_session, monkeypatch
 ):

@@ -264,6 +264,7 @@ def test_a_fault_that_ended_the_run_first_keeps_its_ending(session, tmp_path):
     assert (outcome.status, outcome.reason) == ('failed', 'steps_failed')
 
 
+@pytest.mark.slow
 def test_a_stop_the_board_fails_still_ends_the_run(session, tmp_path, monkeypatch):
     """The presser hears the failed STOP; the run ends all the same, in words
     that say only that STOP was pressed, which is true either way."""

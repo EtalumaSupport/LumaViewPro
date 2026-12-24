@@ -165,6 +165,7 @@ class TestAMoveWaits:
 
 
 class TestTheWaitIsOffTheLane:
+    @pytest.mark.slow
     def test_the_lane_takes_other_work_while_a_waited_move_travels(self, session):
         motion = session.scope.motion
         motion._driver.set_timing_mode('realistic')
@@ -358,6 +359,7 @@ class TestGoingToAStepWaitsOffTheLane:
 
         assert exc.value.reason == 'board_lost'
 
+    @pytest.mark.slow
     def test_an_led_toggled_while_the_stage_travels_is_not_held_by_it(self, session):
         motion = session.scope.motion
         motion._driver.set_timing_mode('realistic')

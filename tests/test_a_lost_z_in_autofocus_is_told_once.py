@@ -96,6 +96,7 @@ def _assert_told_by_the_stall_and_the_ending(reported, outcome):
     assert 'Please home the scope' in str(ending)
 
 
+@pytest.mark.slow
 def test_a_single_autofocus_that_loses_z_is_told_by_the_stall_and_the_ending(
     af_session, monkeypatch
 ):
@@ -109,6 +110,7 @@ def test_a_single_autofocus_that_loses_z_is_told_by_the_stall_and_the_ending(
     _assert_told_by_the_stall_and_the_ending(reported, outcome)
 
 
+@pytest.mark.slow
 def test_a_protocol_step_whose_autofocus_loses_z_is_told_by_the_stall_and_the_ending(
     af_session, monkeypatch, tmp_path
 ):

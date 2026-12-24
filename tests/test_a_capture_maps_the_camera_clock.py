@@ -141,6 +141,7 @@ def test_a_captured_frame_mapped_through_its_record_began_before_it_arrived(sim_
     assert f' clock=+-{mapping.uncertainty_ns / 1000:.0f}us' in line, line
 
 
+@pytest.mark.slow
 def test_a_camera_without_a_latch_records_no_mapping(caplog):
     caplog.set_level(VERBOSE, logger='LVP.api')
     scope = build_scope(simulate=True, sim_model='LS620', register_atexit=False)

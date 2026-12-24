@@ -148,6 +148,7 @@ def test_a_log_holding_launches_in_both_layouts_reads_whole(tmp_path):
     assert [(when, banner['pid']) for when, banner in found] == [(older, '11'), (newer, '22')]
 
 
+@pytest.mark.slow
 def test_a_profile_names_the_build_its_process_launched_with(tmp_path, monkeypatch):
     folder = linked_checkout(tmp_path)
     monkeypatch.setattr(
@@ -328,6 +329,7 @@ def test_austin_ending_its_window_or_its_target_is_a_recording_and_only_its_eper
     assert _refused_attach(PY_SPY, 1, 'This program requires root on OSX.')
 
 
+@pytest.mark.slow
 def test_a_process_that_exits_inside_the_window_keeps_its_recording_and_says_so(
     tmp_path, monkeypatch, capsys
 ):

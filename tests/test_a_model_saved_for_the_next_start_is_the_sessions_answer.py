@@ -39,10 +39,12 @@ def ls620_session(tmp_path):
     session.shutdown()
 
 
+@pytest.mark.slow
 def test_nothing_waits_while_the_saved_model_is_the_one_running(ls620_session):
     assert ls620_session.model_at_next_start is None
 
 
+@pytest.mark.slow
 def test_a_different_model_waits_for_the_next_start_until_the_running_one_is_chosen_again(
     ls620_session,
 ):
@@ -54,6 +56,7 @@ def test_a_different_model_waits_for_the_next_start_until_the_running_one_is_cho
     assert ls620_session.model_at_next_start is None
 
 
+@pytest.mark.slow
 def test_the_model_saved_is_answered_as_the_read_gives_it(ls620_session):
     # A selection answers its read, as the plate's and the objective's do.
     assert ls620_session.select_model('LS560') == ls620_session.selected_model == 'LS560'
@@ -67,6 +70,7 @@ def heard(ls620_session):
     return notes
 
 
+@pytest.mark.slow
 def test_another_model_is_reported_once_as_waiting_for_the_next_start(ls620_session, heard):
     ls620_session.select_model('LS560')
 
@@ -78,12 +82,14 @@ def test_another_model_is_reported_once_as_waiting_for_the_next_start(ls620_sess
     assert 'LS560' in deferred[0].detail and 'next time' in deferred[0].detail
 
 
+@pytest.mark.slow
 def test_the_running_model_is_reported_as_nothing(ls620_session, heard):
     ls620_session.select_model('LS620')
 
     assert [n for n in heard if n.title == 'Scope Model Applies at Next Start'] == []
 
 
+@pytest.mark.slow
 def test_an_unknown_model_is_refused_and_reported_as_nothing(ls620_session, heard):
     from _lumascope.modules.exceptions import CatalogNameRefusedError
 
@@ -137,6 +143,7 @@ def test_a_wire_client_choosing_a_model_on_a_scope_that_names_its_own_is_refused
     assert session.selected_model == 'LS620'
 
 
+@pytest.mark.slow
 def test_the_selection_survives_a_start_on_a_scope_that_names_its_own(started):
     first = started(SimulatedScope(model='LS850'), microscope='LS560')
 
@@ -149,6 +156,7 @@ def test_the_selection_survives_a_start_on_a_scope_that_names_its_own(started):
     assert classic.scope.channel_identity.model == 'LS560'
 
 
+@pytest.mark.slow
 def test_an_oem_unit_names_no_model_for_its_next_start(started):
     session = started(
         SimulatedScope(unit_config=unit_config('XYZ')),
@@ -161,6 +169,7 @@ def test_an_oem_unit_names_no_model_for_its_next_start(started):
     assert session.settings['microscope'] == 'LS850'
 
 
+@pytest.mark.slow
 def test_whether_the_board_named_the_model_is_the_identitys_answer(started):
     cases = (
         # (the scope, its stored model, whether its board named the model)

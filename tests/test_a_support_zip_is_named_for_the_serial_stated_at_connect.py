@@ -126,6 +126,7 @@ def test_a_full_report_is_named_for_the_serial_stated_at_connect_not_a_reply_now
     assert name.startswith(f'SN{serial}-TSR-')
 
 
+@pytest.mark.slow
 def test_a_scope_whose_board_stated_no_serial_keeps_each_zips_unknown_name(ls620, tmp_path, caplog):
     assert ls620.scope.diagnostics.motor_info.serial_number is None
     report = TechSupportReport(session=ls620)

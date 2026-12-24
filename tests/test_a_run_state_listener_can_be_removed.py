@@ -44,6 +44,7 @@ def test_removing_a_listener_never_added_is_a_no_op(session):
     session.remove_status_listener(lambda: None)
 
 
+@pytest.mark.slow
 def test_three_app_lifespans_leave_no_run_state_listener_behind(session):
     # The store has no public read; its length is the leak under test.
     before = len(session._run_state_listeners)

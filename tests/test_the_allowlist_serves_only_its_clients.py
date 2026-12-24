@@ -79,6 +79,7 @@ def test_a_client_in_no_entry_is_refused_on_every_route(guarded):
     assert wrong == []
 
 
+@pytest.mark.slow
 def test_a_client_named_or_inside_a_named_network_is_served(guarded):
     for peer in (_ALLOWED, '10.20.4.7'):
         with TestClient(guarded, client=(peer, 50000)) as client:
@@ -191,6 +192,7 @@ def test_a_client_at_the_one_allowed_address_is_served_and_the_reach_says_so(tmp
     )
 
 
+@pytest.mark.slow
 def test_an_ipv6_address_is_served(tmp_path):
     port = _free_port('::1', socket.AF_INET6)
     session = _session(tmp_path, {'address': '::1', 'port': port, 'allowed_clients': []})

@@ -91,6 +91,7 @@ def _adds_take(record: ProtocolPostRecord, root: pathlib.Path, adds: int) -> flo
     return time.perf_counter() - start
 
 
+@pytest.mark.slow
 def test_recording_an_output_costs_the_same_however_many_rows_the_record_holds(tmp_path):
     """500 adds to a record already holding 20,000 rows take under 3 times as
     long as 500 adds to an empty one (a scan of every row per add took far

@@ -130,6 +130,7 @@ class TestAStillInFlightFinishesFirst:
         )
         assert seen['lane_busy'] is False, "the run's first step ran while the lane held work"
 
+    @pytest.mark.slow
     def test_a_still_longer_than_the_stall_limit_is_not_a_stuck_camera(self, lane_session):
         """A still states how long it may take, so a run started behind one
         longer than the lane's stall limit waits for it, where it failed
@@ -165,6 +166,7 @@ class TestAStillInFlightFinishesFirst:
 
 
 class TestAStillQueuedBehindCameraWork:
+    @pytest.mark.slow
     def test_a_run_that_takes_the_scope_refuses_it_and_lets_go_of_it(self, lane_session):
         """A still not yet running when a run takes the scope is refused, as
         ``ManualCaptureController.start_save_still`` documents: its Future says so and
@@ -252,6 +254,7 @@ class TestAStillBeingSaved:
     """The file lane is held, as a slow save drive holds it, ahead of the
     still's write; the still's frame is taken and its files wait."""
 
+    @pytest.mark.slow
     def test_the_run_waits_for_the_stills_files_and_starts_after_them(self, lane_session):
         session, runner, tmp_path = lane_session
         seen = {}
@@ -276,6 +279,7 @@ class TestAStillBeingSaved:
         assert result is not None and result.status == 'completed', result
         assert seen == {'files_lane_busy': False, 'still_in_flight': False}, seen
 
+    @pytest.mark.slow
     def test_a_stuck_save_ends_the_run_failed_at_start_in_words_naming_the_save(self, lane_session):
         session, runner, tmp_path = lane_session
         files = _LaneHold(session.file_io_executor)

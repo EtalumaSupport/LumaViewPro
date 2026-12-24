@@ -3067,6 +3067,7 @@ def _close_at_exit(mode, tmp_path):
     return result, crash.read_text(), log.read_text()
 
 
+@pytest.mark.slow
 def test_a_close_that_never_returns_ends_the_process_with_its_place_recorded(tmp_path):
     result, crash, log = _close_at_exit('hang', tmp_path)
     assert result.returncode == 1, (result.stdout, result.stderr)
@@ -3074,6 +3075,7 @@ def test_a_close_that_never_returns_ends_the_process_with_its_place_recorded(tmp
     assert 'Closing the IDS library' in log, log
 
 
+@pytest.mark.slow
 def test_a_close_that_fails_is_raised_to_the_exit_report(tmp_path):
     result, _crash, log = _close_at_exit('fail', tmp_path)
     assert result.returncode == 0, (result.stdout, result.stderr)

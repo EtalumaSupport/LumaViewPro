@@ -53,6 +53,7 @@ def summed(tmp_path):
             yield session, client, stills
 
 
+@pytest.mark.slow
 def test_a_summed_still_previews_as_bright_as_it_is_shown(summed):
     session, client, (still,) = summed
     pixels, bits, _ = image_utils.load_pixels(still.file)
@@ -99,6 +100,7 @@ def test_a_colour_file_previews_grey(tmp_path):
     assert shown.ndim == 2
 
 
+@pytest.mark.slow
 def test_a_name_that_is_no_file_or_no_image_is_refused(summed):
     session, client, _ = summed
     (pathlib.Path(session.setting('live_folder')) / 'notes.txt').write_bytes(b'not an image')
@@ -112,6 +114,7 @@ def test_a_name_that_is_no_file_or_no_image_is_refused(summed):
     assert outside.json()['reason'] == 'outside_live_folder', outside.json()
 
 
+@pytest.mark.slow
 def test_a_width_that_is_no_whole_number_of_pixels_is_refused_in_the_routes_words(summed):
     # A superscript two, U+00B2 (sent percent-encoded), is a digit to str.isdigit that int will not
     # read, and 5000 nines pass isdigit and are past int's digit cap: each
@@ -125,6 +128,7 @@ def test_a_width_that_is_no_whole_number_of_pixels_is_refused_in_the_routes_word
     assert all('max_width is a whole number of pixels above 0' in a.text for a in answers)
 
 
+@pytest.mark.slow
 def test_a_file_stating_a_depth_no_frame_has_is_refused_and_the_server_keeps_answering(summed):
     # Another program's file: a 16-bit container tagged 20 bits in LVP's private depth tag.
     session, client, (still,) = summed
@@ -141,6 +145,7 @@ def test_a_file_stating_a_depth_no_frame_has_is_refused_and_the_server_keeps_ans
     _jpeg(client.get(f'/api/v1/previews/{_name(session, still)}?max_width=100'))
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(
     sys.platform == 'win32' or os.geteuid() == 0,
     reason='a file mode binds neither on Windows nor for root',

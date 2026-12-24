@@ -151,6 +151,7 @@ def _run_with_every_write_held(tmp_path, monkeypatch, steps, on_capture=None, mi
 
 
 class TestALateWriteRecordsItsFrame:
+    @pytest.mark.slow
     def test_each_file_records_its_own_steps_capture(self, tmp_path, monkeypatch):
         """Two steps, their writes held until the run has moved past both:
         each file records its own gain, LED current, well and grab time."""
@@ -187,6 +188,7 @@ class TestALateWriteRecordsItsFrame:
                 '-- the timestamp is the write, not the grab'
             )
 
+    @pytest.mark.slow
     def test_the_runs_row_and_its_file_state_one_instant(self, tmp_path, monkeypatch):
         """A captured step's row in the run record states the instant its
         file states, the frame record's: one frame has one time, not the
@@ -201,6 +203,7 @@ class TestALateWriteRecordsItsFrame:
         metadata, _ = files['D1']
         assert row['Timestamp'] == datetime.datetime.fromisoformat(metadata['timestamp_iso'])
 
+    @pytest.mark.slow
     def test_a_summed_file_says_how_many_frames_it_sums(self, tmp_path, monkeypatch):
         """The exposure a summed file records is per frame; the file says how
         many frames were summed, so the integration can be recovered. On a
@@ -213,6 +216,7 @@ class TestALateWriteRecordsItsFrame:
         assert metadata.get('frames_summed') == 3, metadata.get('frames_summed')
         assert metadata.get('exposure_ms') == 2.5, metadata.get('exposure_ms')
 
+    @pytest.mark.slow
     def test_an_autofocused_file_records_the_z_it_was_taken_at(self, tmp_path, monkeypatch):
         """Autofocus leaves the stage at its best focus and the frame is taken
         there; the step row the capture was handed is the one read before the
@@ -261,6 +265,7 @@ class TestAFileNamesTheWellAtThePositionItRecords:
 
         assert fact.well_label(plate('6 well microplate')) == 'A2'
 
+    @pytest.mark.slow
     def test_a_run_on_a_scope_with_no_xy_stage_names_no_well(self, tmp_path, monkeypatch):
         """An LS820 has no X or Y, so it never reaches the well a step plans:
         its file states no position, and names no well either."""

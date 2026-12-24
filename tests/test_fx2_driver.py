@@ -1396,6 +1396,7 @@ class TestANewCaptureKeepsTheLastFrame:
     """A new capture waits for the next stored frame without emptying the
     store: a reader -- the preview, a give-up line -- still has the last frame."""
 
+    @pytest.mark.slow
     def test_a_reader_sees_the_last_frame_while_a_new_capture_waits(self):
         from tests.camera_fakes import bare_fx2_camera
 

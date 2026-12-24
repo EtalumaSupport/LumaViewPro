@@ -57,6 +57,7 @@ def test_a_board_that_does_not_answer_raises(scope_of):
         scope.diagnostics.send_diagnostic_command('motor', 'FULLINFO')
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     'send',
     [
@@ -76,6 +77,7 @@ def test_a_manual_scope_is_refused_a_motor_read_for_its_missing_motors(scope_of,
     )
 
 
+@pytest.mark.slow
 def test_a_board_without_text_commands_is_refused_text(scope_of):
     with pytest.raises(HardwareCommandRefusedError) as refused:
         scope_of('LS720').diagnostics.send_diagnostic_command('motor', 'INFO')
@@ -85,6 +87,7 @@ def test_a_board_without_text_commands_is_refused_text(scope_of):
     )
 
 
+@pytest.mark.slow
 def test_a_controller_without_driver_status_registers_or_positions_is_refused(
     scope_of,
 ):
@@ -114,6 +117,7 @@ def test_a_controller_without_driver_status_registers_or_positions_is_refused(
     }
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_board_answers_the_driver_status_its_firmware_reads(tmp_path):
     # Z at rest, its motor present: the standstill bit, no open load.

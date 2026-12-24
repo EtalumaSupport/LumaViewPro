@@ -243,6 +243,7 @@ def test_no_route_describes_an_argument_that_is_not_a_number(described):
     }
 
 
+@pytest.mark.slow
 def test_two_outcome_classes_of_one_name_fail_the_build():
     """A ``Raises:`` entry names its class by name, so a second class of that name is refused."""
 

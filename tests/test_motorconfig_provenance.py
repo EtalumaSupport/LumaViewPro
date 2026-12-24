@@ -56,12 +56,14 @@ class TestGetConfig:
     are answers no emulated firmware gives, so those two cases script the
     exchange."""
 
+    @pytest.mark.slow
     @pytest.mark.firmware_tier
     def test_valid_json_parses(self):
         board, _sim = motor_on_the_wire(dialect='3.0')
         assert board.exchange_command('CONFIG').startswith('{"')
         assert board._get_config()['Serial Number'] == 'SIM-0000'
 
+    @pytest.mark.slow
     @pytest.mark.firmware_tier
     def test_legacy_dict_repr_parses(self):
         """The field firmware, the one the shipped scopes run, answers CONFIG
@@ -83,6 +85,7 @@ class TestGetConfig:
         with pytest.raises(ConfigReadError, match='board did not answer CONFIG'):
             board._get_config()
 
+    @pytest.mark.slow
     @pytest.mark.firmware_tier
     def test_unparseable_payload_raises(self):
         board, sim = motor_on_the_wire()
@@ -108,6 +111,7 @@ class TestLoaderRecordsProvenance:
         monkeypatch.setattr(board, '_rebuild_cached_values', lambda: None, raising=False)
         return board
 
+    @pytest.mark.slow
     def test_failed_read_sets_the_flag_and_survives(self, tmp_path, monkeypatch, caplog):
         board = self._board_with_config(tmp_path, monkeypatch, 'garbage %%')
         board._load_board_config()
@@ -116,6 +120,7 @@ class TestLoaderRecordsProvenance:
             'unreadable' in r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
         )
 
+    @pytest.mark.slow
     def test_clean_read_leaves_the_flag_true(self, tmp_path, monkeypatch):
         board = self._board_with_config(
             tmp_path, monkeypatch, '{"Optics": {"LensFocalLength": 47.92}}'
@@ -124,11 +129,13 @@ class TestLoaderRecordsProvenance:
         assert board.motorconfig.board_config_read_ok is True
         assert board.motorconfig.lens_focal_length() == 47.92
 
+    @pytest.mark.slow
     def test_empty_config_is_not_a_failed_read(self, tmp_path, monkeypatch):
         board = self._board_with_config(tmp_path, monkeypatch, '{}')
         board._load_board_config()
         assert board.motorconfig.board_config_read_ok is True
 
+    @pytest.mark.slow
     def test_a_section_that_is_not_a_mapping_is_rejected_and_its_default_kept(
         self, tmp_path, monkeypatch
     ):
@@ -145,6 +152,7 @@ class TestLoaderRecordsProvenance:
         assert board.motorconfig.lens_focal_length() == 47.92, 'the rest of the config merges'
         assert board.motorconfig.board_config_read_ok is True, 'the board answered'
 
+    @pytest.mark.slow
     def test_a_defect_in_the_merge_leaves_as_itself(self, tmp_path, monkeypatch):
         board = self._board_with_config(tmp_path, monkeypatch, '{"Serial Number": "SN1"}')
 

@@ -68,6 +68,7 @@ def session(tmp_path, monkeypatch):
         s.shutdown()
 
 
+@pytest.mark.slow
 def test_a_manual_recording_is_made_at_the_frame_the_camera_delivers(session):
     finished = session.manual_recording.start().result(timeout=COMPLETION_TIMEOUT)
     assert finished.end_reason == 'duration_elapsed'

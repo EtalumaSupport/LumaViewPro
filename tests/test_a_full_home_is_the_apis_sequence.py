@@ -61,6 +61,7 @@ def _states(scope):
     return {axis: scope.motion.get_axis_state(axis) for axis in 'XYZT'}
 
 
+@pytest.mark.slow
 def test_z_homes_then_the_turret_then_x_and_y_and_each_goes_to_its_position_after_home(
     scope, homes
 ):
@@ -73,6 +74,7 @@ def test_z_homes_then_the_turret_then_x_and_y_and_each_goes_to_its_position_afte
     assert _states(scope) == dict.fromkeys('XYZT', AxisState.IDLE)
 
 
+@pytest.mark.slow
 def test_z_goes_no_higher_than_the_mounted_objectives_safe_height(scope, homes, monkeypatch):
     monkeypatch.setattr(scope.runtime_state, 'get_current_objective_id', lambda: 'short')
     monkeypatch.setattr(scope.motion, 'max_safe_z_um', lambda objective_id: 3200.0)
@@ -82,6 +84,7 @@ def test_z_goes_no_higher_than_the_mounted_objectives_safe_height(scope, homes, 
     assert scope.motion.get_current_positions()['Z'] == pytest.approx(3200.0, abs=0.1)
 
 
+@pytest.mark.slow
 def test_x_and_y_that_do_not_home_leave_z_and_the_turret_known_and_nothing_moves_on(scope, homes):
     homes.fail = {('X', 'Y'): {'X': 'timeout:approach', 'Y': 'timeout:approach'}}
 
@@ -107,6 +110,7 @@ def test_x_and_y_that_do_not_home_leave_z_and_the_turret_known_and_nothing_moves
     assert scope._motion_driver.current_pos('Z') == 0, 'a failed home parked Z'
 
 
+@pytest.mark.slow
 def test_one_axis_of_two_homed_together_that_ends_short_is_the_one_named(scope, homes):
     def end_y_short(axes):
         if axes == ('X', 'Y'):
@@ -119,6 +123,7 @@ def test_one_axis_of_two_homed_together_that_ends_short_is_the_one_named(scope, 
     assert (raised.value.axes, raised.value.homed) == (('Y',), ('Z', 'T', 'X'))
 
 
+@pytest.mark.slow
 def test_a_stop_between_two_homes_keeps_what_homed_and_runs_no_more(scope, homes):
     scope.motion.home('ALL', restore=False)
     homes.clear()
@@ -134,6 +139,7 @@ def test_a_stop_between_two_homes_keeps_what_homed_and_runs_no_more(scope, homes
     assert scope.motion.turret_status.slot == 1
 
 
+@pytest.mark.slow
 def test_a_stop_after_the_last_home_leaves_every_axis_at_its_zero(scope, homes):
     homes.after = lambda axes: scope.motion.stop_motion() if axes == ('X', 'Y') else None
 
@@ -146,6 +152,7 @@ def test_a_stop_after_the_last_home_leaves_every_axis_at_its_zero(scope, homes):
     )
 
 
+@pytest.mark.slow
 def test_a_move_after_the_home_that_the_board_does_not_take_is_the_homes_fault(
     scope, homes, monkeypatch
 ):
@@ -167,6 +174,7 @@ def test_a_move_after_the_home_that_the_board_does_not_take_is_the_homes_fault(
     assert set(raised.value.homed) == {'Y', 'Z', 'T'}
 
 
+@pytest.mark.slow
 def test_a_board_lost_between_two_homes_leaves_no_axis_named_as_homed(scope, homes):
     """With the board gone no axis has a known position, those already homed included."""
     homes.after = lambda axes: scope._motion_driver.disconnect() if axes == ('T',) else None

@@ -227,6 +227,7 @@ def test_a_still_after_auto_gain_is_turned_off_is_taken_at_the_loops_exposure():
     assert (record.exposure_ms, record.exposure_source) == (62.003, SettingSource.FRAME)
 
 
+@pytest.mark.slow
 def test_auto_gain_capture_reports_maxed_and_saves(caplog):
     """Auto-exposure pegged at the 200 ms class ceiling is AT_MAXIMUM: the frame
     is still returned and the lock line is logged at INFO."""
@@ -311,6 +312,7 @@ def test_a_live_view_lock_at_both_limits_names_both(centre_posts):
     assert '20 dB gain limit' in centre_posts[0].detail
 
 
+@pytest.mark.slow
 def test_auto_gain_capture_failed_readback_fails_the_capture(caplog):
     """No chunks and a failed hardware readback leave nothing to lock: the
     state is FAILED, no exposure/gain target is recorded, the lock line is
@@ -384,6 +386,7 @@ def test_live_view_lock_tells_the_user_and_a_protocol_lock_does_not(centre_posts
     assert centre_posts == []
 
 
+@pytest.mark.slow
 def test_failed_lock_under_a_live_view_arm_is_an_error_to_the_user(centre_posts):
     imaging, camera, cam = _build(ae_lands_on_ms=62.0)
     _arm(camera, AG_SETTINGS_TRANSMITTED, resume_after_capture=True)

@@ -58,6 +58,7 @@ class TestSupportsFirmwareStimProbe:
         led, _link = self._make_led(['STIM: mA must be > 0'])
         assert led.supports_firmware_stim() is True
 
+    @pytest.mark.slow
     @pytest.mark.firmware_tier
     def test_pre_v308_firmware_returns_false(self):
         """Legacy firmware reply (`Command not recognized`) -> probe False:
@@ -81,6 +82,7 @@ class TestSupportsFirmwareStimProbe:
         )
         assert led.supports_firmware_stim() is True
 
+    @pytest.mark.slow
     @pytest.mark.firmware_tier
     def test_no_reply_by_the_deadline_raises_and_the_next_call_asks_again(self, caplog):
         """The reply is held past the probe's 2.5 s deadline (a dropped reply
@@ -99,6 +101,7 @@ class TestSupportsFirmwareStimProbe:
             assert led.supports_firmware_stim() is False
         assert len(_stim_probes(caplog)) == 2, 'nothing was cached, so the firmware was asked again'
 
+    @pytest.mark.slow
     def test_lines_that_are_neither_answer_are_unreadable_and_not_cached(self):
         """A firmware that talks but never says STIM or not-recognized gave
         no answer. (MicroPython's prompt or traceback is the firmware's stop,
@@ -126,6 +129,7 @@ class TestSupportsFirmwareStimProbe:
             led.supports_firmware_stim()
         assert led.driver is None, 'a failed port is closed, as the wire closes it'
 
+    @pytest.mark.slow
     @pytest.mark.firmware_tier
     def test_result_is_cached_after_first_call(self, caplog):
         """Second call should return cached value without re-probing."""

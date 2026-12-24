@@ -78,6 +78,7 @@ def _reports_of(outcome_type):
 
 
 class TestTheScanWritesTheFocusIntoTheCallersProtocol:
+    @pytest.mark.slow
     def test_every_step_takes_the_focus_found_for_it(self, tmp_path):
         protocol = _two_steps()
         with _focusing_session(tmp_path) as (_session, runner):
@@ -92,6 +93,7 @@ class TestTheScanWritesTheFocusIntoTheCallersProtocol:
             assert z != STEP_Z_UM, 'a step kept the Z it had before the scan'
             assert SWEEP_LOW_UM <= z <= SWEEP_HIGH_UM, protocol.steps()['Z'].tolist()
 
+    @pytest.mark.slow
     def test_only_the_z_column_changes(self, tmp_path):
         protocol = _two_steps()
         before = protocol.steps().drop(columns=['Z']).copy()
@@ -102,6 +104,7 @@ class TestTheScanWritesTheFocusIntoTheCallersProtocol:
             "the scan turned every step's autofocus on in its own copy, not the caller's"
         )
 
+    @pytest.mark.slow
     def test_the_focus_is_written_before_run_ended_is_sent(self, tmp_path):
         protocol = _two_steps()
         seen_at_run_ended = []
@@ -120,6 +123,7 @@ class TestTheScanWritesTheFocusIntoTheCallersProtocol:
             'run_ended was sent before the focus was written'
         )
 
+    @pytest.mark.slow
     def test_the_outcome_names_no_single_focus(self, tmp_path):
         # A run that focuses at several steps has no one focus to report;
         # the per-step answer is the protocol's Z column.
@@ -130,6 +134,7 @@ class TestTheScanWritesTheFocusIntoTheCallersProtocol:
 
 
 class TestAProtocolThatChangedDuringTheScanIsLeftAlone:
+    @pytest.mark.slow
     def test_a_step_moved_during_the_scan_refuses_the_write_and_says_so_once(self, tmp_path):
         protocol = _two_steps()
 
@@ -208,6 +213,7 @@ class TestAStoppedScanKeepsWhatItFound:
     focus keeps it, a step not reached keeps its Z, and the person is told
     once how many steps were focused."""
 
+    @pytest.mark.slow
     def test_the_steps_focused_before_the_stop_keep_their_focus(self, tmp_path):
         protocol = _three_steps()
         with (
@@ -238,6 +244,7 @@ class TestAStoppedScanKeepsWhatItFound:
         assert [(notice.focused, notice.steps) for notice in told] == [(0, 3)]
         assert 'No step was focused' in str(told[0])
 
+    @pytest.mark.slow
     def test_a_placed_stack_keeps_every_slice_and_counts_them_all(self, tmp_path):
         protocol = _a_step_and_a_stack_and_a_step()
         with (
@@ -255,6 +262,7 @@ class TestAStoppedScanKeepsWhatItFound:
         assert z[4] == STEP_Z_UM, z
         assert [(notice.focused, notice.steps) for notice in told] == [(4, 5)]
 
+    @pytest.mark.slow
     def test_a_step_changed_under_a_stopped_scan_refuses_once_and_tells_nothing_else(
         self, tmp_path
     ):

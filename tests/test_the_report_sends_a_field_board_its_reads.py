@@ -45,6 +45,7 @@ def field_report(tmp_path):
     session.scope.disconnect()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_positions_are_asked_as_they_always_were(field_report):
     diag, sent = field_report
@@ -57,6 +58,7 @@ def test_the_positions_are_asked_as_they_always_were(field_report):
     assert set(positions) == set('XYZT')
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_register_dump_is_sent_in_the_drivers_one_spelling(field_report):
     diag, sent = field_report

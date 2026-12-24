@@ -216,6 +216,7 @@ class TestAFailedMergeTellsTheUserOnce:
         run_errors = [r for r in records_of(caplog, scr) if r.levelno >= logging.ERROR]
         assert run_errors == [], [r.getMessage() for r in run_errors]
 
+    @pytest.mark.slow
     def test_the_writes_never_drain(self, tmp_path, monkeypatch):
         import _lumascope.modules.protocol_image_writer as piw
         import _lumascope.modules.sequenced_capture_runner as scr

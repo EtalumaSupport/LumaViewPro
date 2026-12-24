@@ -102,6 +102,7 @@ def test_a_camera_refusal_after_the_moves_stops_them(open_session, member):
     assert motion.get_current_positions()['X'] < target_x
 
 
+@pytest.mark.slow
 def test_a_preview_refusal_after_the_moves_stops_them_and_the_step_is_not_gone_to(open_session):
     """G2 on an LS720, whose preview lights its LED; the re-click is a first visit, so it lights again."""
     session = open_session(microscope='LS720', protocol_led_on=True)

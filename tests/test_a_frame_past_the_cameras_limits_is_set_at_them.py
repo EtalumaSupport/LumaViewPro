@@ -129,6 +129,7 @@ class TestTheFrameWriter:
         assert _clamp_notices(centre_posts) == []
 
 
+@pytest.mark.slow
 def test_a_frame_under_the_hardware_window_minimum_is_set_as_asked(tmp_path, centre_posts):
     """The smallest frame published is the smallest delivered: the camera
     profile's alignment, since the camera acquires its smallest window and

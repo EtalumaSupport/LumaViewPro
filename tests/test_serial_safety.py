@@ -117,11 +117,13 @@ def _writes_to(sim, axis, reg):
 
 @pytest.mark.firmware_tier
 class TestTheLedExchange:
+    @pytest.mark.slow
     def test_an_exchange_returns_the_answer_not_the_echo(self, led):
         # The field firmware echoes 'RE: LED0_100' before it answers.
         board, _sim = led
         assert board.exchange_command('LED0_100') == 'LED 0 set to 100 mA.'
 
+    @pytest.mark.slow
     def test_concurrent_exchanges_each_get_their_own_answer(self, led):
         board, _sim = led
         answers = {}
@@ -140,12 +142,14 @@ class TestTheLedExchange:
 
 @pytest.mark.firmware_tier
 class TestTheMotorExchange:
+    @pytest.mark.slow
     def test_an_exchange_returns_the_firmwares_one_line_answer(self, motor):
         board, _sim = motor
         assert board.exchange_command('INFO') == (
             'EL-0940-01 Integrated Mainboard Firmware:     2024-09-10'
         )
 
+    @pytest.mark.slow
     def test_an_exchange_over_a_pulled_cable_raises_and_closes_the_port(self):
         """A lost link is not silence: the exchange raises the port's
         failure, and the port is closed."""
@@ -155,6 +159,7 @@ class TestTheMotorExchange:
             board.exchange_command('INFO')
         assert board.driver is None
 
+    @pytest.mark.slow
     def test_a_disconnect_waits_for_the_exchange_in_flight(self):
         board, sim = motor_on_the_wire()
         port = board.driver
@@ -174,6 +179,7 @@ class TestTheMotorExchange:
 
 @pytest.mark.firmware_tier
 class TestTheLedWrites:
+    @pytest.mark.slow
     def test_a_blocking_led_on_polls_past_an_answer_that_came_late(self, led):
         board, sim = led
         board.led_on(channel=3, mA=100)
@@ -183,6 +189,7 @@ class TestTheLedWrites:
         board.led_on(channel=3, mA=100, block=True)
         assert sim.state('DAC')[3] == lit
 
+    @pytest.mark.slow
     @pytest.mark.parametrize(
         'command,call',
         [
@@ -206,6 +213,7 @@ class TestTheLedWrites:
         ):
             call(board)
 
+    @pytest.mark.slow
     def test_concurrent_led_on_and_led_off_are_each_answered(self, led):
         board, _sim = led
         errors = []
@@ -234,6 +242,7 @@ class TestSerialDesyncRecovery:
     """A reply that lands after its command gave up sits in the port's buffer;
     read as the next command's answer, every answer after it is one behind."""
 
+    @pytest.mark.slow
     def test_after_each_late_reply_the_next_command_gets_its_own_answer(self, led):
         board, sim = led
         for _ in range(3):
@@ -241,6 +250,7 @@ class TestSerialDesyncRecovery:
                 board.led_on(channel=3, mA=20)
             assert board.exchange_command('LED2_OFF') == 'LED 2 has been turned off'
 
+    @pytest.mark.slow
     def test_rapid_led_on_off_every_write_confirms(self, led):
         """25 iterations of leds_off -> led_on -> leds_off, the characterization
         pattern that caused LED dropout. A write the board did not answer
@@ -254,6 +264,7 @@ class TestSerialDesyncRecovery:
 
 @pytest.mark.firmware_tier
 class TestTheMultilineRead:
+    @pytest.mark.slow
     def test_stop_on_empty_ends_a_one_line_info_at_its_first_empty_line(self, motor_3_0):
         """The motor firmware sends INFO as one line; reading the rest of six
         lines to their per-line timeouts cost 2.5 s on every connect."""
@@ -265,6 +276,7 @@ class TestTheMultilineRead:
         assert resp[1:] == [''] * 5
         assert elapsed < 1.5, f'the read waited out the empty lines: {elapsed:.2f}s'
 
+    @pytest.mark.slow
     def test_stop_on_empty_reads_every_line_of_a_multiline_info(self, led):
         board, _sim = led
         stopped = board.exchange_command('INFO', response_numlines=6, stop_on_empty=True)
@@ -280,18 +292,21 @@ class TestTheMultilineRead:
 
 @pytest.mark.firmware_tier
 class TestTheMotorWrites:
+    @pytest.mark.slow
     def test_a_move_writes_its_steps_as_the_target(self, motor):
         board, sim = motor
         sim.take_writes()
         board.move('Z', 1000)
         assert _writes_to(sim, 'Z', XTARGET) == [1000]
 
+    @pytest.mark.slow
     def test_a_negative_move_reaches_the_chip_in_twos_complement(self, motor):
         board, sim = motor
         sim.take_writes()
         board.move('Z', -100)
         assert _writes_to(sim, 'Z', XTARGET) == [-100 + 0x100000000]
 
+    @pytest.mark.slow
     def test_a_target_above_travel_is_driven_not_clamped(self, motor):
         """Travel is refused by the motion API before it reaches the driver; a
         driver that clamped made a refused move look like one that succeeded
@@ -301,17 +316,20 @@ class TestTheMotorWrites:
         board.move_abs_pos('Z', 99999)
         assert _writes_to(sim, 'Z', XTARGET) == [board.position_to_steps('Z', 99999)]
 
+    @pytest.mark.slow
     def test_a_target_below_travel_is_driven_not_clamped(self, motor):
         board, sim = motor
         sim.take_writes()
         board.move_abs_pos('Z', -100)
         assert _writes_to(sim, 'Z', XTARGET) == [board.position_to_steps('Z', -100) + 0x100000000]
 
+    @pytest.mark.slow
     def test_a_move_on_an_axis_the_board_lacks_is_refused(self, motor):
         board, _sim = motor
         with pytest.raises(_PartAbsentError, match=r'Unsupported axis \(Q\)'):
             board.move_abs_pos('Q', 100)
 
+    @pytest.mark.slow
     def test_a_register_read_is_the_chips_word_unsigned(self, motor):
         """The field firmware states the word signed; the read answers it as REG does."""
         board, _sim = motor
@@ -320,6 +338,7 @@ class TestTheMotorWrites:
         board.move('X', -5)
         assert board.read_register('XY', 0x20 + XACTUAL) == 2**32 - 5
 
+    @pytest.mark.slow
     def test_the_positions_now_are_every_axis_and_the_switch_it_is_on(self, motor):
         """X driven past its far switch stops short on it: the read states
         all four axes, as the field firmware answers for each, X's count
@@ -335,12 +354,14 @@ class TestTheMotorWrites:
         assert (x.left_switch, x.right_switch) == (False, True)
         assert x.count < x.target == board.position_to_steps('X', 125000.0)
 
+    @pytest.mark.slow
     def test_a_precision_write_lands_on_its_axiss_chip(self, motor):
         board, sim = motor
         sim.take_writes()
         board.set_precision_mode('Z', True)
         assert _writes_to(sim, 'Z', VSTOP) == [100]
 
+    @pytest.mark.slow
     def test_target_status_is_true_once_the_move_has_arrived(self, motor):
         board, _sim = motor
         board.move_abs_pos('Z', 1000)
@@ -356,9 +377,11 @@ class TestAMoveUnderWay:
         board.move_abs_pos('Z', 5000)
         return board
 
+    @pytest.mark.slow
     def test_target_status_is_false_before_the_move_arrives(self, moving):
         assert moving.target_status('Z') is False
 
+    @pytest.mark.slow
     def test_target_pos_reads_where_the_axis_is_going(self, moving):
         assert moving.target_pos('Z') == pytest.approx(5000, abs=0.01)
         assert moving.current_pos('Z') < 5000
@@ -366,19 +389,23 @@ class TestAMoveUnderWay:
 
 @pytest.mark.firmware_tier
 class TestTheMotorBoardsConfig:
+    @pytest.mark.slow
     def test_get_axis_limits(self, motor):
         board, _sim = motor
         assert board.axis_limits('Z') == {'min': 0.0, 'max': 14000.0}
 
+    @pytest.mark.slow
     def test_get_axis_limits_on_an_axis_the_board_lacks_is_refused(self, motor):
         board, _sim = motor
         with pytest.raises(_PartAbsentError, match=r'Unsupported axis \(Q\)'):
             board.axis_limits('Q')
 
+    @pytest.mark.slow
     def test_the_axes_config_has_all_four_axes_of_a_turret_scope(self, motor):
         board, _sim = motor
         assert set(board.axes_config) == {'X', 'Y', 'Z', 'T'}
 
+    @pytest.mark.slow
     def test_a_scope_with_no_turret_reads_as_one(self):
         board, _sim = motor_on_the_wire('LS850', 'XYZ')
         assert 'T' not in board.detect_present_axes()
@@ -389,12 +416,14 @@ class TestMotorBoardConversions:
     """The scale is the board's own CONFIG (170666 usteps/mm on Z, 20157 on
     XY, 80000 a turret position)."""
 
+    @pytest.mark.slow
     def test_z_roundtrip(self, motor):
         board, _sim = motor
         for um in (0, 100, 5000, 14000):
             um_back = board.steps_to_position('Z', board.position_to_steps('Z', um))
             assert abs(um - um_back) < 0.01, f'Z roundtrip failed for {um}: got {um_back}'
 
+    @pytest.mark.slow
     def test_xy_roundtrip(self, motor):
         board, _sim = motor
         for axis in ('X', 'Y'):
@@ -402,28 +431,33 @@ class TestMotorBoardConversions:
                 um_back = board.steps_to_position(axis, board.position_to_steps(axis, um))
                 assert abs(um - um_back) < 0.1, f'{axis} roundtrip failed for {um}: got {um_back}'
 
+    @pytest.mark.slow
     def test_turret_roundtrip(self, motor):
         board, _sim = motor
         for pos in (1, 2, 3, 4):
             pos_back = board.steps_to_position('T', board.position_to_steps('T', pos))
             assert pos == pos_back, f'Turret roundtrip failed for pos {pos}: got {pos_back}'
 
+    @pytest.mark.slow
     def test_z_known_values(self, motor):
         board, _sim = motor
         assert board.position_to_steps('Z', 1000) == 170666
         assert abs(board.steps_to_position('Z', 170666) - 1000) < 0.01
 
+    @pytest.mark.slow
     def test_xy_known_values(self, motor):
         board, _sim = motor
         assert board.position_to_steps('X', 1000) == 20157
         assert board.position_to_steps('Y', 1000) == 20157
 
+    @pytest.mark.slow
     def test_a_turret_slot_is_its_row_of_the_slot_table(self, motor):
         """Slot 1 at 0, slot 2 at 80000 microsteps: the config's TurretPosition."""
         board, _sim = motor
         assert board.position_to_steps('T', 1) == 0
         assert board.position_to_steps('T', 2) == 80000
 
+    @pytest.mark.slow
     def test_a_turret_slot_the_table_lacks_is_refused(self, motor):
         """A slot with no row is the part absent, never a slot computed
         from an assumed spacing."""
@@ -431,6 +465,7 @@ class TestMotorBoardConversions:
         with pytest.raises(_PartAbsentError, match='turret slot 5'):
             board.position_to_steps('T', 5)
 
+    @pytest.mark.slow
     def test_an_axis_no_board_has_converts_nothing(self, motor):
         """An axis letter outside X, Y, Z and T is refused both ways, never
         read as the turret."""
@@ -443,16 +478,19 @@ class TestMotorBoardConversions:
 
 @pytest.mark.firmware_tier
 class TestTheFirmwareVersion:
+    @pytest.mark.slow
     def test_the_field_motor_firmware_has_no_version(self, motor):
         board, _sim = motor
         assert board.firmware_version is None
         assert board.is_v2 is False
 
+    @pytest.mark.slow
     def test_the_3_0_motor_firmware_is_v2_or_later(self, motor_3_0):
         board, _sim = motor_3_0
         assert board.firmware_version == '3.0.9'
         assert board.is_v2 is True
 
+    @pytest.mark.slow
     def test_the_field_led_firmware_has_no_version(self, led):
         board, _sim = led
         assert board.firmware_version is None

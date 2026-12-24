@@ -55,6 +55,7 @@ def scope():
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_after_a_reboot_the_api_no_longer_claims_to_know_the_stage(scope):
     """Nothing reconnects a rebooted board during a session: the move that
     meets the reboot is refused for a restart, every axis then reads unknown,
@@ -83,6 +84,7 @@ _FIRST_AFTER_A_REBOOT = {
 
 
 # parametrize-justified: a reboot is permanent for its scope
+@pytest.mark.slow
 @pytest.mark.parametrize('path', list(_FIRST_AFTER_A_REBOOT))
 def test_the_first_command_after_a_reboot_says_the_board_is_lost_and_to_restart(scope, path):
     """The exchange that finds the board gone says so, whichever command
@@ -134,6 +136,7 @@ def test_a_cable_pulled_mid_move_faults_the_axis_within_the_deadline_and_says_so
         session.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('model', ('LS850T', 'LS720'))
 def test_a_board_lost_while_every_axis_is_idle_reads_as_lost(model):
     """Once an exchange finds the board gone, every read of the axes says so:
@@ -179,6 +182,7 @@ _LOSS = {
 }
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('board', ('led', 'motor'))
 def test_a_lost_board_stays_lost_through_a_replug_and_a_diagnostic(scope, board):
     """Nothing reconnects a board during a session, a diagnostic included: a
@@ -199,6 +203,7 @@ def test_a_lost_board_stays_lost_through_a_replug_and_a_diagnostic(scope, board)
     assert (refused.value.reason, refused.value.cause) == ('not_connected', RefusalCause.RESTART)
 
 
+@pytest.mark.slow
 def test_over_the_wire_a_lost_board_is_a_restart_refusal():
     session = ScopeSession.create(
         complete_settings(simulator_tier='firmware', microscope='LS850T'), simulate=True
@@ -234,6 +239,7 @@ def _pulled(scope) -> None:
 
 
 # parametrize-justified: a cable pull is permanent for its scope
+@pytest.mark.slow
 @pytest.mark.parametrize('home', list(_HOMES))
 def test_a_home_after_a_cable_pull_fails_at_once(scope, home):
     # #632: a disconnected motor must not hold the caller while the driver
@@ -257,6 +263,7 @@ _HOMING_FAULT = pytest.mark.xfail(
 
 # parametrize-justified: a cable pull is permanent for its scope. A turret
 # home meets the dead port in its Z park, whose outcome leaves as itself.
+@pytest.mark.slow
 @pytest.mark.parametrize(
     'home',
     [pytest.param('all', marks=_HOMING_FAULT), 'T', pytest.param('Z', marks=_HOMING_FAULT)],

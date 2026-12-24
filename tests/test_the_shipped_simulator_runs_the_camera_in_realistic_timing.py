@@ -10,6 +10,8 @@ did not appear in the app's simulator. The camera now follows the tier.
 
 from __future__ import annotations
 
+import pytest
+
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
@@ -24,6 +26,7 @@ def _camera_on(tier: str):
         session.shutdown()
 
 
+@pytest.mark.slow
 def test_the_realistic_tier_delivers_with_a_cameras_transfer_time():
     assert _camera_on('realistic') > 0
 

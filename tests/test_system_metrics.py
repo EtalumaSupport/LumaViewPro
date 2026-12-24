@@ -45,6 +45,7 @@ def a_field_sized_heap():
     sys.setswitchinterval(interval)
 
 
+@pytest.mark.slow
 def test_a_tuple_built_while_the_tick_runs_is_finished(a_field_sized_heap, sim_scope, tmp_path):
     settings = complete_settings(live_folder=str(tmp_path))
     executors = real_executor_bundle()

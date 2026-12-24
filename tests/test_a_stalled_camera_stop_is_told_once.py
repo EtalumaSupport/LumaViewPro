@@ -65,6 +65,7 @@ def told():
     notifications.remove_listener(listener)
 
 
+@pytest.mark.slow
 def test_a_stalled_stop_is_told_once_unsolicited_and_kept_on_the_status(session, told):
     scope = session.scope
     assert session.status.slow_camera_stop is None
@@ -94,6 +95,7 @@ def test_a_stalled_stop_is_told_once_unsolicited_and_kept_on_the_status(session,
     assert session.status.slow_camera_stop is kept
 
 
+@pytest.mark.slow
 def test_a_slow_stop_that_leaves_the_camera_stopped_is_told(session, told):
     scope = session.scope
     scope.simulation.slow_next_stop(_STALL_S)
@@ -104,6 +106,7 @@ def test_a_slow_stop_that_leaves_the_camera_stopped_is_told(session, told):
     assert not scope.imaging.read_streaming()
 
 
+@pytest.mark.slow
 def test_a_stop_under_the_margin_tells_nothing(session, told):
     scope = session.scope
     scope.simulation.slow_next_stop(_UNDER_THE_MARGIN_S)
@@ -115,6 +118,7 @@ def test_a_stop_under_the_margin_tells_nothing(session, told):
     assert session.status.slow_camera_stop is None
 
 
+@pytest.mark.slow
 def test_a_rest_client_reads_the_slow_stop_on_the_status(session, told):
     session.scope.simulation.slow_next_stop(_STALL_S)
     session.scope.camera.set_frame_size(1024, 1024)

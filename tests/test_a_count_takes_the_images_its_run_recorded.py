@@ -80,6 +80,7 @@ def test_a_folder_with_no_run_record_counts_all_but_a_quick_enhance_copy(
     ]
 
 
+@pytest.mark.slow
 def test_a_folder_of_stills_counts_all_but_an_overlay_copy_in_the_order_taken(session, tmp_path):
     """The overlay copy is its still over again with marks drawn on it: it is
     left out and named. It states no capture time, so counted it would also

@@ -81,6 +81,7 @@ def test_exposed_after_call_reaches_the_capture_and_its_record_says_so(client):
     assert 'caller' in _sources(exposed)
 
 
+@pytest.mark.slow
 def test_the_still_takes_every_argument_of_its_member_but_three(client):
     """A parameter added to ``capture_still`` reaches the wire or is named
     here as one it never takes: the 8-bit conversion (the route answers the
@@ -98,6 +99,7 @@ def test_the_still_takes_every_argument_of_its_member_but_three(client):
     assert set(schema['properties']) == set(inspect.signature(function).parameters) - never
 
 
+@pytest.mark.slow
 def test_a_summed_still_is_its_count_of_frames_at_the_depth_it_reaches(client, session):
     # Taken under the channel the camera holds, one that sums.
     session.show_channel(LED0)
@@ -163,6 +165,7 @@ def test_under_a_held_session_only_its_holder_takes_a_still(client):
     assert taken.status_code == 200, taken.text
 
 
+@pytest.mark.slow
 def test_a_still_is_answered_with_its_pixels_whatever_the_client_will_wait(client):
     """A member that outlives the client's wait is answered 202 and a job;
     the still is answered when it is taken, since a job carries no pixels."""

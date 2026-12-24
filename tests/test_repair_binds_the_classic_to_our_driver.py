@@ -215,6 +215,7 @@ def test_a_binding_already_ours_is_not_repaired(refused_session, on_installed_wi
     assert runs == []
 
 
+@pytest.mark.slow
 def test_a_camera_that_is_up_is_never_rebound(fx2_session, on_installed_windows, monkeypatch):
     # The camera is up, and a package has taken its identity since: the step
     # would reinstall the running camera's device, so Repair waits for a
@@ -256,6 +257,7 @@ def test_a_step_that_did_not_bind_is_a_fault_naming_its_log(
     assert str(launch_root() / 'logs') in str(failed.value)
 
 
+@pytest.mark.slow
 def test_off_windows_repair_is_refused_before_anything_runs(fx2_session):
     fx2_session.scope.simulation.bind_camera_usb_driver(FX2_FIRMWARE, 'libusbK', problem_code=None)
 

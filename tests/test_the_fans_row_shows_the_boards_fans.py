@@ -111,6 +111,7 @@ def session(tmp_path, monkeypatch):
     s.scope.disconnect()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_pick_and_a_release_set_each_fan_and_the_row_shows_the_boards_answer(
     session, monkeypatch

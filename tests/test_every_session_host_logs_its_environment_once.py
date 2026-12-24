@@ -21,6 +21,8 @@ import shutil
 import subprocess
 import sys
 
+import pytest
+
 from tests.bench_results import launched_from, linked_checkout
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -43,6 +45,7 @@ print(json.dumps({'lines': lines, 'sdk': camera_sdk_probe(), 'kivy': 'kivy' in s
 """
 
 
+@pytest.mark.slow
 def test_two_sessions_in_one_process_log_one_banner_from_the_script_root(tmp_path):
     # A data folder as an installed build keeps one: the installation's
     # data, and no version.txt beside it. Launched from a folder of links
@@ -114,6 +117,7 @@ def _is_driver_line(message):
     )
 
 
+@pytest.mark.slow
 def test_the_banner_states_what_the_driver_imports_found_and_the_import_writes_none(tmp_path):
     # The drivers decide their availability as they import, where nothing has
     # started logging, or, for the FX2's library, at the first reach for a

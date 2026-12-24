@@ -96,6 +96,7 @@ class TestSaveLandsOnEveryExitPath:
     success-branch-only save (the original bug) leaves the eager-made
     results dir empty whenever AF does not complete."""
 
+    @pytest.mark.slow
     def test_success_exit_saves(self, sim_scope, tmp_path, write_batch):
         runner = af_runner_on(sim_scope)
         sweep(
@@ -156,6 +157,7 @@ class TestSaveLandsOnEveryExitPath:
             'the mid-pass sample must be promoted before the save, or the CSV lands empty'
         )
 
+    @pytest.mark.slow
     def test_no_save_when_flag_off(self, sim_scope, tmp_path, write_batch):
         runner = af_runner_on(sim_scope)
         sweep(

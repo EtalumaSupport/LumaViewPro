@@ -76,6 +76,7 @@ def test_unknown_cmd_returns_fallback_without_error(caplog):
     assert any('not supported on this firmware' in m for m in rec(logging.INFO))
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_unparseable_response_still_logs_error(caplog):
     # A non-UNKNOWN_CMD garbage response is a genuine fault: keep the ERROR
@@ -88,6 +89,7 @@ def test_unparseable_response_still_logs_error(caplog):
     assert any('Failed to parse FULLINFO' in m for m in rec(logging.ERROR))
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_valid_response_parses_model_and_serial(caplog):
     board, _sim = motor_on_the_wire('LS850T', 'XYZT')
@@ -98,6 +100,7 @@ def test_valid_response_parses_model_and_serial(caplog):
     assert rec(logging.ERROR) == []
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_field_driver_asks_the_board_for_a_home_after_bring_up():
     """The answer is the board's now, not what it said at connect: an axis
@@ -111,6 +114,7 @@ def test_the_field_driver_asks_the_board_for_a_home_after_bring_up():
         board.disconnect()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_the_field_driver_refuses_to_read_an_unreadable_reply_as_nothing_homed():
     board, sim = motor_on_the_wire(dialect='field')

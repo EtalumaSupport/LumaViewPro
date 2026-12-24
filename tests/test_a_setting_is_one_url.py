@@ -116,6 +116,7 @@ def _read_of(answer) -> tuple[int, object]:
     return answer.status_code, body if answer.status_code == 200 else body.get('reason')
 
 
+@pytest.mark.slow
 def test_each_setting_is_written_by_put_and_answered_its_read(client):
     assert _put_paths(client) == set(_WRITES) | set(_REFUSED)
     wrong = {}
@@ -148,6 +149,7 @@ def test_a_channel_write_naming_stimulation_is_refused_and_stores_nothing(client
     assert (put.status_code, put.json().get('reason'), after) == (422, 'invalid_request', before)
 
 
+@pytest.mark.slow
 def test_a_setter_has_no_route_of_its_own(client):
     documented = client.get('/api/v1/openapi.json').json()['paths']
     # A member's PUT, named for its setter; the server's own (a file's

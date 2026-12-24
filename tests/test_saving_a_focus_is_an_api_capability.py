@@ -168,6 +168,7 @@ class TestAScopeWithNoZ:
         yield built
         _shutdown(built)
 
+    @pytest.mark.slow
     def test_save_channel_focus_is_refused_and_the_focus_is_kept(self, no_z):
         with pytest.raises(ProtocolRunRefusedError) as refused:
             no_z.save_channel_focus('BF')
@@ -175,6 +176,7 @@ class TestAScopeWithNoZ:
         assert refused.value.reason == 'positions_unreachable'
         assert no_z.channel_settings('BF').focus_z_um == LAYER_FOCUS
 
+    @pytest.mark.slow
     def test_apply_focus_is_refused_and_the_focus_is_kept(self, no_z):
         protocol = no_z.create_empty_protocol()
 

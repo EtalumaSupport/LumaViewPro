@@ -101,6 +101,7 @@ def test_after_a_home_new_takes_the_z_the_scope_read(make_session):
     assert list(protocol.steps()['Z']) == pytest.approx([z] * len(protocol.steps()), abs=0.01)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('model', ['LS620', 'LS560'])
 def test_a_scope_with_no_z_motor_builds_as_it_did(make_session, model):
     session = make_session(model, acquiring=('BF',), BF={'focus_z_um': None})

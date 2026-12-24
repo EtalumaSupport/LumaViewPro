@@ -55,10 +55,12 @@ def _run_one_red_test(tmp_path, tests=_ONE_RED_TEST, **env_overrides):
     return text
 
 
+@pytest.mark.slow
 def test_a_run_that_takes_only_the_report_hook_writes_the_failure_file(tmp_path):
     _run_one_red_test(tmp_path)
 
 
+@pytest.mark.slow
 def test_a_red_on_a_host_with_no_git_is_an_ordinary_failure_with_its_file(tmp_path):
     # PATH names only an empty folder, so the hook's git call finds no program,
     # as on a bench PC running a downloaded copy of the tree.
@@ -79,6 +81,7 @@ _A_LISTENER = (
 )
 
 
+@pytest.mark.slow
 def test_a_reds_file_names_the_listener_it_registered_and_where(tmp_path):
     text = _run_one_red_test(
         tmp_path,
@@ -94,6 +97,7 @@ def test_a_reds_file_names_the_listener_it_registered_and_where(tmp_path):
     assert 'notifications.add_listener(heard_by_a_test' in section
 
 
+@pytest.mark.slow
 def test_a_listener_left_by_an_earlier_test_is_named_with_that_test(tmp_path):
     text = _run_one_red_test(
         tmp_path,

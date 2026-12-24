@@ -99,6 +99,7 @@ def test_a_run_ended_by_its_moves_fault_halts_the_move(
     )
 
 
+@pytest.mark.slow
 def test_a_stop_halts_the_move_while_a_video_step_s_frames_still_drain(
     session, tmp_path, monkeypatch
 ):

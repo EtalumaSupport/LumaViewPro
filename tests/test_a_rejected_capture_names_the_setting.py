@@ -18,6 +18,7 @@ from _lumascope.modules.exceptions import CaptureFailedError
 from tests.test_auto_gain_lock import _build
 
 
+@pytest.mark.slow
 def test_rejected_capture_names_the_setting():
     """A stale exposure target with no auto-gain arm: the gate rejects every
     frame and the failure names the setting that never matched."""

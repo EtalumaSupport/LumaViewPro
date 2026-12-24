@@ -45,6 +45,7 @@ def test_a_camera_writes_change_is_earliest_at_the_writes_start(monkeypatch):
         scope.disconnect()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_an_led_writes_change_is_earliest_at_the_writes_start():
     # Answered inside the LED board's 0.3 s wait, so the write succeeds and

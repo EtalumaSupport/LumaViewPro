@@ -195,6 +195,7 @@ class _LastScanHeld(logging.Handler):
             lvp.removeHandler(self)
 
 
+@pytest.mark.slow
 def test_a_video_step_that_lost_a_frame_is_on_the_runs_end_after_it_finished(tmp_path, monkeypatch):
     """A step that lost a frame in the first scan has finished long before
     the run's end waits for the last scan's; the run's end still says not

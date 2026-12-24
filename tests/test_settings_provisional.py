@@ -124,6 +124,7 @@ class TestTheFileSurvives:
 
 
 class TestRetiring:
+    @pytest.mark.slow
     def test_retire_renames_and_preserves_the_bytes(self, appdata, tmp_path):
         current = _break(appdata, 'unparseable')
         original = current.read_bytes()
@@ -141,6 +142,7 @@ class TestRetiring:
         with open(retired, 'rb') as f:
             assert f.read() == original
 
+    @pytest.mark.slow
     def test_retire_is_a_no_op_when_nothing_was_rejected(self, appdata, tmp_path):
         loaded = settings_init.load_lvp_settings(__import__('logging').getLogger('t'), str(appdata))
         session = _session_on(loaded, tmp_path)
@@ -287,6 +289,7 @@ class TestALateRejectionGetsTheSamePolicy:
             'the fallback answered the rejected configuration'
         )
 
+    @pytest.mark.slow
     def test_it_marks_the_session_provisional(self, appdata, tmp_path):
         # Coming up on the template with saving still enabled is worse than
         # not recovering at all: the 300 s timer writes those defaults over

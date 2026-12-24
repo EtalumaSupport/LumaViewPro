@@ -40,6 +40,7 @@ def fx2(fx2_session):
     scope.illumination.leds_off()
 
 
+@pytest.mark.slow
 def test_an_fx2_request_below_one_step_lights_at_one_step(fx2, caplog):
     illumination, peripheral = fx2
     with caplog.at_level(VERBOSE, logger='LVP.api'):
@@ -50,6 +51,7 @@ def test_an_fx2_request_below_one_step_lights_at_one_step(fx2, caplog):
     assert channel_reading(illumination, 'BF').illumination_ma == pytest.approx(_FX2_STEP_MA)
 
 
+@pytest.mark.slow
 def test_an_fx2_request_repeated_is_written_once(fx2):
     illumination, peripheral = fx2
     illumination.led_on('BF', 5.0)
@@ -59,6 +61,7 @@ def test_an_fx2_request_repeated_is_written_once(fx2):
     assert peripheral.commands[-1] == ('D', 2)
 
 
+@pytest.mark.slow
 def test_an_fx2_frame_records_the_commanded_current(fx2_session, fx2):
     illumination, _peripheral = fx2
     illumination.led_on('BF', 5.0)
@@ -108,6 +111,7 @@ def _dac(board, channel: int) -> int:
     return code if enabled and powered else 0
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_serial_request_below_1_ma_lights_at_1_ma(serial):
     illumination, board = serial
@@ -118,6 +122,7 @@ def test_a_serial_request_below_1_ma_lights_at_1_ma(serial):
     assert commanded == 1.0
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_blocking_serial_request_off_the_step_is_confirmed_at_once(serial):
     illumination, board = serial
@@ -128,6 +133,7 @@ def test_a_blocking_serial_request_off_the_step_is_confirmed_at_once(serial):
     assert commanded == 2.0
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_serial_request_of_0_ma_is_dark_and_stays_on_at_0(serial):
     illumination, board = serial

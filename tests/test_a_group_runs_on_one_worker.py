@@ -17,6 +17,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 GROUPED = """
 import os
 import pathlib
@@ -32,6 +34,7 @@ def test_grouped(n):
 """
 
 
+@pytest.mark.slow
 def test_every_test_of_a_group_runs_on_one_worker(tmp_path):
     (tmp_path / 'pytest.ini').write_text('[pytest]\naddopts = --dist loadgroup\n')
     (tmp_path / 'test_grouped.py').write_text(GROUPED)

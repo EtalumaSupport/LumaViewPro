@@ -47,6 +47,7 @@ def led():
         board.disconnect()
 
 
+@pytest.mark.slow
 def test_a_motor_read_is_bounded(motor):
     """pyserial waits forever on a read with no timeout, so a board that
     never answers would hang its caller. Read off the driver: the emulated
@@ -55,6 +56,7 @@ def test_a_motor_read_is_bounded(motor):
     assert board.timeout is not None and board.timeout > 0
 
 
+@pytest.mark.slow
 def test_a_lost_reply_raises_no_reply(motor):
     board, sim = motor
     sim.drop_next_reply()
@@ -114,12 +116,14 @@ def test_an_acceleration_read_with_no_reply_raises_and_the_next_asks_again(motor
     assert board.set_acceleration_limit_pct('X', 'acceleration', 50) is None
 
 
+@pytest.mark.slow
 def test_leaving_engineering_mode_answers_whether_it_happened(led):
     board, _ = led
     assert board.enter_engineering_mode(timeout=5)
     assert board.exit_engineering_mode() is True
 
 
+@pytest.mark.slow
 def test_an_led_write_the_slowest_shipped_firmware_answers_is_confirmed(led):
     """The 2024-06-05 LED firmware answers a 1000 mA write in about 150 ms."""
     board, sim = led
@@ -127,6 +131,7 @@ def test_an_led_write_the_slowest_shipped_firmware_answers_is_confirmed(led):
     board.led_on(1, 1000)  # raises if unanswered
 
 
+@pytest.mark.slow
 def test_an_led_write_answered_past_the_wait_raises(led):
     board, sim = led
     sim.delay_next_reply(0.5)

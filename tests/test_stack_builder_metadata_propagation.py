@@ -230,6 +230,7 @@ class TestEachPlaneStatesWhereItsFrameWasTaken:
             "the record read back is the planes' Z, the one Z the file states"
         )
 
+    @pytest.mark.slow
     def test_an_autofocused_runs_hyperstack_states_the_focus_its_frame_was_taken_at(self, tmp_path):
         """End to end on the simulator: a run's two-slice z-stack autofocuses
         onto a sample 30 um above its planned Z, and the run's hyperstack

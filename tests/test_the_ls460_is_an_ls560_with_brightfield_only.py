@@ -29,6 +29,7 @@ def _capabilities(tmp_path, microscope):
     return s, s.scope.capabilities
 
 
+@pytest.mark.slow
 def test_a_declared_ls460_is_an_ls560_that_lights_brightfield_alone(tmp_path):
     ls560, ls560_caps = _capabilities(tmp_path / '560', 'LS560')
     ls560.shutdown()

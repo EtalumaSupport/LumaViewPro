@@ -122,6 +122,7 @@ def stalls():
     notifications.remove_listener(listener)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('microscope', ['LS850T', 'LS620'])
 def test_a_failed_stop_is_raised_once_and_never_told_again_as_a_stall(
     microscope, monkeypatch, stalls

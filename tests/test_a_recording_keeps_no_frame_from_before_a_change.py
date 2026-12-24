@@ -94,6 +94,7 @@ def _why_not(judged, source):
     return repr(judged[source])
 
 
+@pytest.mark.slow
 def test_a_video_steps_first_frame_counts_for_a_black_level_change_just_before_it(
     sim_scope, sim_camera, tmp_path
 ):
@@ -222,6 +223,7 @@ def test_a_manual_recordings_first_frame_counts_for_a_change_just_before_record(
     assert judged[source].counts, _why_not(judged, source)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('sim_session', [FRAMES_LEG], indirect=True)
 def test_a_manual_recording_whose_change_never_comes_into_force_is_refused(
     sim_session, monkeypatch
@@ -238,6 +240,7 @@ def test_a_manual_recording_whose_change_never_comes_into_force_is_refused(
     assert not sim_session.manual_recording.is_busy
 
 
+@pytest.mark.slow
 def test_a_video_steps_first_frame_counts_for_the_gain_and_exposure_its_auto_gain_arm_set(
     sim_scope, tmp_path
 ):

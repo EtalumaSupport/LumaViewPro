@@ -72,6 +72,7 @@ def _parameters(document: dict, operation: dict) -> list[dict]:
     ]
 
 
+@pytest.mark.slow
 def test_every_record_is_one_schema_and_every_title_its_own(built):
     _app, document = built
     schemas = document['components']['schemas']
@@ -102,6 +103,7 @@ def test_a_record_described_two_ways_fails_the_document_as_a_configuration_defec
     assert refused.value.reason == 'record_schemas_differ'
 
 
+@pytest.mark.slow
 def test_every_operation_is_named_by_the_server_once(built):
     app, document = built
     unnamed = sorted(
@@ -117,6 +119,7 @@ def test_every_operation_is_named_by_the_server_once(built):
     assert {'jobs.read', 'events.stream', 'still'} <= set(names)
 
 
+@pytest.mark.slow
 def test_every_problem_and_a_failed_job_s_error_is_the_one_problem(built):
     _app, document = built
     problem = {'$ref': '#/components/schemas/Problem'}
@@ -132,6 +135,7 @@ def test_every_problem_and_a_failed_job_s_error_is_the_one_problem(built):
     assert inline == []
 
 
+@pytest.mark.slow
 def test_a_body_of_defaults_is_its_record_not_it_or_null(built):
     _app, document = built
     or_null = sorted(
@@ -150,6 +154,7 @@ def test_a_body_of_defaults_is_its_record_not_it_or_null(built):
     assert '$ref' in still['content']['application/json']['schema']
 
 
+@pytest.mark.slow
 def test_what_a_route_reads_by_hand_is_declared(built):
     _app, document = built
     paths = document['paths']
@@ -226,6 +231,7 @@ def test_what_a_route_reads_by_hand_is_declared(built):
     assert jobs_without == []
 
 
+@pytest.mark.slow
 def test_the_words_are_markdown_and_the_document_says_first_what_routes_share(built):
     _app, document = built
     in_rst = sorted(

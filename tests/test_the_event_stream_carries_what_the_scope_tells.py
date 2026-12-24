@@ -313,6 +313,7 @@ def _run_one_step(client, session):
     )
 
 
+@pytest.mark.slow
 def test_a_status_events_work_carries_its_words_as_python_reads_them(client, session):
     """``WorkItem.text`` is a field of each ``live_work`` item on the wire,
     so a REST window shows the words the Python windows show."""
@@ -487,6 +488,7 @@ def ls620_session(tmp_path):
     s.shutdown()
 
 
+@pytest.mark.slow
 def test_a_model_set_for_the_next_start_is_sent_to_the_client_that_set_it(ls620_session):
     with _serving(ls620_session) as client, _reading(client) as stream:
         stream.until('status')
@@ -544,6 +546,7 @@ def test_an_outcomes_event_carries_a_notices_level_and_a_refusal_none(client):
     ]
 
 
+@pytest.mark.slow
 def test_an_outcomes_event_carries_the_heading_and_whether_it_interrupts(client):
     """``Notification.heading`` and ``interrupts`` are fields of the wire
     event, read as Python reads them: a warning notice headed and holding the
@@ -663,6 +666,7 @@ def test_a_stream_that_has_closed_hears_nothing_more(session):
     assert second['data']['state'] == 'dark'
 
 
+@pytest.mark.slow
 def test_closing_is_the_last_event_of_every_stream_and_of_one_begun_after(session):
     app = build_app(session)
     with _serving(session, app) as client:

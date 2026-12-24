@@ -36,6 +36,7 @@ def _unit_config(**sections):
     return config
 
 
+@pytest.mark.slow
 def test_each_axis_reaches_its_limit_with_its_far_switch_clear():
     board, _sim = motor_on_the_wire(dialect='3.0')
     board.home()
@@ -48,6 +49,7 @@ def test_each_axis_reaches_its_limit_with_its_far_switch_clear():
         assert board.limit_switch_status(axis) == (0, 0), axis
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize('axis', ['X', 'Y'])
 def test_past_the_limit_the_far_switch_stops_the_stage_short_of_the_stated_travel(axis):
     """Driven to the stated travel with no limit asked (the driver checks
@@ -62,6 +64,7 @@ def test_past_the_limit_the_far_switch_stops_the_stage_short_of_the_stated_trave
     assert LIMIT_UM[axis] < board.current_pos(axis) < STATED_TRAVEL_UM[axis]
 
 
+@pytest.mark.slow
 def test_a_boards_own_travel_and_margin_set_its_limit():
     """An OEM stage shorter than the stock one keeps its own travel, and a
     board that states its own margin is held to it."""
@@ -77,6 +80,7 @@ def test_a_boards_own_travel_and_margin_set_its_limit():
     assert board.axis_limits('Z')['max'] == LIMIT_UM['Z']
 
 
+@pytest.mark.slow
 def test_a_boards_figures_that_give_no_limit_are_dropped_for_the_defaults(caplog):
     """A board figure the limit cannot be computed from is dropped and the
     shipped figure kept, logged by name: alone (a negative travel, a word
@@ -108,6 +112,7 @@ def test_a_boards_figures_that_give_no_limit_are_dropped_for_the_defaults(caplog
     }
 
 
+@pytest.mark.slow
 def test_a_z_only_board_gets_its_z_limit():
     board, _sim = motor_on_the_wire('LS820', 'Z', dialect='3.0')
 

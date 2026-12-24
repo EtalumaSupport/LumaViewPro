@@ -11,6 +11,8 @@ from __future__ import annotations
 import threading
 import time
 
+import pytest
+
 import tests.protocol_drives as protocol_drives
 from tests.protocol_drives import StepHeartbeat, wait_for_run_end
 
@@ -22,6 +24,7 @@ def test_a_run_that_stops_starting_steps_fails(monkeypatch):
     assert time.monotonic() - started < 2.0
 
 
+@pytest.mark.slow
 def test_a_slow_run_that_keeps_starting_steps_ends(monkeypatch):
     # Steps 0.1 s apart for 1.2 s: four times the stall window in all, and
     # never a stall.

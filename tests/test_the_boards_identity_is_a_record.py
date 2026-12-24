@@ -81,6 +81,7 @@ def test_the_identity_is_served_from_what_the_board_reported_at_connect(session)
     assert asked == []
 
 
+@pytest.mark.slow
 def test_with_no_motor_board_every_field_is_unknown(tmp_path):
     # An LS620 runs the null motor board.
     s = ScopeSession.create(
@@ -92,6 +93,7 @@ def test_with_no_motor_board_every_field_is_unknown(tmp_path):
         s.shutdown()
 
 
+@pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_5_0_board_reports_what_its_info_stated_of_itself(tmp_path):
     s = ScopeSession.create(

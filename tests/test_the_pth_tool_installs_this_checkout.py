@@ -62,6 +62,7 @@ def _run(python, *args, cwd=None):
     )
 
 
+@pytest.mark.slow
 def test_a_user_folder_imports_the_api_and_keeps_its_own_packages(env, tmp_path):
     python, site = env
     (site / 'lumascope.pth').unlink(missing_ok=True)
@@ -93,6 +94,7 @@ def test_a_user_folder_imports_the_api_and_keeps_its_own_packages(env, tmp_path)
     )
 
 
+@pytest.mark.slow
 def test_a_pth_naming_another_checkout_is_replaced_and_both_are_named(env):
     python, site = env
     elsewhere = '/elsewhere/LumaViewPro/src'

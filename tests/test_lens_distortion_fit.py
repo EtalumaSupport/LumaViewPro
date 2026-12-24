@@ -30,6 +30,7 @@ def _centre_off(correction, lens=LENS):
     return float(np.hypot(*(correction.centre - lens.centre)))
 
 
+@pytest.mark.slow
 def test_tiles_through_a_known_lens_give_the_lens_and_the_scale_back(ten_percent):
     """At 50 %, and at 10 % to a looser tolerance: k, the centre 73 px off the middle, um per pixel."""
     for (tiles, _seams, measured), k_within, centre_within in (
@@ -43,6 +44,7 @@ def test_tiles_through_a_known_lens_give_the_lens_and_the_scale_back(ten_percent
         assert li.stage_scale(tiles, measured)['um_per_px'] == pytest.approx(UM_PER_PX, rel=2e-4)
 
 
+@pytest.mark.slow
 def test_a_tile_s_own_yaw_and_magnification_are_not_read_as_the_lens():
     """Each alone, past what the fit expects of it: the lens is as it was, and the tiles carry it."""
     for name, scene in (
@@ -59,6 +61,7 @@ def test_a_tile_s_own_yaw_and_magnification_are_not_read_as_the_lens():
         assert np.ptp(getattr(fit, name)) > 2e-4, name
 
 
+@pytest.mark.slow
 def test_false_matches_do_not_move_the_lens(ten_percent):
     """One patch in ten matched 10 px off, as a repeating pattern gives."""
     tiles, seams, _ = ten_percent
@@ -74,6 +77,7 @@ def test_false_matches_do_not_move_the_lens(ten_percent):
     assert li.bend_between(fit.correction, LENS, whole, tiles.frame) < 0.1
 
 
+@pytest.mark.slow
 def test_a_tilted_slide_moves_the_centre_and_the_tilt_term_puts_it_back():
     """The scale slopes 0.05 % per half width; the fit without the term is shown off by it."""
     tiles = li.synthetic_tiles(LENS, grid=2, overlap=0.5, tilt=(3e-4, -4e-4))
@@ -87,6 +91,7 @@ def test_a_tilted_slide_moves_the_centre_and_the_tilt_term_puts_it_back():
     assert tilted.tilt == pytest.approx([3e-4, -4e-4], rel=0.2)
 
 
+@pytest.mark.slow
 def test_no_bend_measures_none_and_pincushion_measures_negative(ten_percent):
     _, _, straight = _measured(lens=li.UNCORRECTED, grid=2)
 
@@ -94,6 +99,7 @@ def test_no_bend_measures_none_and_pincushion_measures_negative(ten_percent):
     assert ten_percent[2].fit.correction.k < -0.003
 
 
+@pytest.mark.slow
 def test_too_little_to_match_is_said_and_the_shipped_value_is_kept(ten_percent):
     """A field with nothing in it, and one seam with content at one end: no value from either."""
     tiles, seams, _ = ten_percent
@@ -111,6 +117,7 @@ def test_too_little_to_match_is_said_and_the_shipped_value_is_kept(ten_percent):
         assert li.choose(measured, shipped) == (shipped, 'shipped')
 
 
+@pytest.mark.slow
 def test_a_fit_known_too_poorly_may_not_judge_and_is_not_chosen(ten_percent):
     """Enough seams, but 25 patches among them: a value is given and not trusted."""
     tiles, seams, whole = ten_percent
@@ -131,6 +138,7 @@ def test_a_fit_known_too_poorly_may_not_judge_and_is_not_chosen(ten_percent):
     assert li.choose(whole, LENS) == (whole.fit.correction, 'measured')
 
 
+@pytest.mark.slow
 def test_the_judge_fails_a_wrong_k_and_passes_the_right_one_under_noise():
     """The noise alone leaves both past the mark, so the raw bend left would fail both."""
     tiles, seams, measured = _measured(overlap=0.1, grain_px=8, noise=14)
@@ -143,6 +151,7 @@ def test_the_judge_fails_a_wrong_k_and_passes_the_right_one_under_noise():
     assert li.judge(wrong, measured) > li.MARK_PX
 
 
+@pytest.mark.slow
 def test_one_lens_at_two_binnings_has_one_k_in_the_image_plane():
     k = []
     for binning in (1, 2):
@@ -157,6 +166,7 @@ def test_one_lens_at_two_binnings_has_one_k_in_the_image_plane():
     assert k[0] == pytest.approx(LENS.k / 1.9**2, rel=0.02)
 
 
+@pytest.mark.slow
 def test_a_ruling_in_x_and_y_gives_the_lens_and_the_scale_back():
     """Coarse and fine, each still turned its own way; every line's spacing is the scale."""
     for period in (13.4, 72.0):
@@ -176,6 +186,7 @@ def test_a_ruling_in_x_and_y_gives_the_lens_and_the_scale_back():
             assert fit.period_px == pytest.approx([period] * len(fit.period_px), rel=2e-4)
 
 
+@pytest.mark.slow
 def test_a_tilted_plate_is_told_from_the_lens_only_by_the_two_directions_together():
     stills = [
         li.ruling_edges(li.synthetic_ruling(LENS, lines_along_y=along_y, tilt=(4e-4, -4e-4)))
@@ -186,6 +197,7 @@ def test_a_tilted_plate_is_told_from_the_lens_only_by_the_two_directions_togethe
     assert _centre_off(li.fit_ruling(stills, with_tilt=True).correction) < 4
 
 
+@pytest.mark.slow
 def test_a_mark_on_the_plate_does_not_renumber_the_lines_after_it():
     """A mark midway across bars of the middle row: each row still counts as many lines as a clean one."""
     clean = li.synthetic_ruling(LENS, period=72.0)
