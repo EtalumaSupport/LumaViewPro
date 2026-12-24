@@ -181,6 +181,8 @@ def test_on_a_scope_without_a_turret_every_stage_control_moves_the_stage_and_sho
             'Find Focus',
             "Find focus from the stage floor up\nto the objective's safe height,\nthen autofocus there",
         ),
+        # What the name beside it is; a turret's slots name theirs, so that scope has no such label.
+        ('QLabel', 'Objective', ''),
         ('QPushButton', '20x Oly', ''),
         ('QLabel', 'Acquire Z Stack', 'Acquire and save Z-stack images'),
         ('QLabel', 'Step size (um)', ''),

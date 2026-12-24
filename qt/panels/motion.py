@@ -187,7 +187,7 @@ class MotionPanel(Panel):
     # -- building ---------------------------------------------------------
 
     def _build_objective(self, layout: QVBoxLayout, *, has_turret: bool) -> None:
-        """Turret Selection, a button per slot and Reset Turret Objective, with a turret; then Assign Objective."""
+        """Turret Selection, a button per slot and Reset Turret Objective, with a turret; then Assign Objective, labelled where it names the objective."""
         self._turret_buttons: dict[int, QPushButton] = {}
         # The rows the controls lock grays, as Kivy's turret_btn_box,
         # turret_objective_btn_box and assign_objective_box.
@@ -218,7 +218,13 @@ class MotionPanel(Panel):
             reset.clicked.connect(lambda _checked=False: self._reset_turret_objective())
             self._objective_rows.append(stacked(reset, self._assign_button))
         else:
-            self._objective_rows.append(centered(self._assign_button))
+            # The button names the objective, which does not say what the name is of.
+            labeled = QWidget()
+            row = QHBoxLayout(labeled)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.addWidget(QLabel('Objective'))
+            row.addWidget(self._assign_button)
+            self._objective_rows.append(centered(labeled))
         layout.addWidget(self._objective_rows[-1])
 
     def _build_xy(self) -> QWidget:
