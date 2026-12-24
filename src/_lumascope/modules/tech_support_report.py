@@ -1019,8 +1019,18 @@ def _write_led_state(f, state: object) -> None:
         return
     for channel, ma in state.commanded_ma.items():
         f.write(f'  CH{channel}: {ma:g} mA\n')
-    if state.wrong_adc_id is None:
+    if state.wrong_adc_id is None and not state.misread_channels:
         f.write('  ADC: ok\n')
+    elif len(state.misread_channels) == len(state.commanded_ma):
+        f.write(
+            '  ADC: bad, it gave no channel a dark reading with nothing lit; no current is measured\n'
+        )
+    elif state.misread_channels:
+        named = ', '.join(f'CH{channel}' for channel in state.misread_channels)
+        f.write(
+            f'  ADC: ok but for {named}: current while dark, or sense railed; '
+            'no current is measured there\n'
+        )
     else:
         f.write(
             f'  ADC: missing or wrong, it gave ID 0x{state.wrong_adc_id:04X}; '

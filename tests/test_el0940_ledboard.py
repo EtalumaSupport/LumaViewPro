@@ -125,15 +125,15 @@ def test_a_light_writes_the_dac_and_an_off_writes_code_0():
 
 @pytest.mark.firmware_tier
 def test_a_channels_current_is_read_as_a_number_or_as_past_what_the_board_measures():
-    """The simulated sense input is the firmware's own conversion turned
-    round, so this shows the read, never what a real board reads."""
+    """The simulated board reads what a real one did with an ammeter in
+    series: 99.8 at 100 mA, and past its measure at 750."""
     board, _backend = led_5_0_on_the_wire()
     board.led_on(3, 100)
     lit, dark = board.read_led_current(3), board.read_led_current(0)
-    assert lit.ma == pytest.approx(100, abs=0.1)
-    assert dark.ma == pytest.approx(0, abs=0.1)
-    assert lit.cathode_v == pytest.approx(2.0833, abs=0.001)
-    board.led_on(3, 700)
+    assert lit.ma == pytest.approx(99.8, abs=0.1)
+    assert dark.ma == pytest.approx(0.5, abs=0.1)
+    assert lit.cathode_v == pytest.approx(0.67, abs=0.001)
+    board.led_on(3, 750)
     assert board.read_led_current(3).ma is None
 
 
@@ -144,14 +144,29 @@ def test_the_board_states_the_current_it_counts_on_each_channel_and_whether_its_
     board, _backend = led_5_0_on_the_wire()
     board.led_on(3, 100.5)
     assert board.led_state_now() == LedStateNow(
-        commanded_ma=(0, 0, 0, 100.5, 0, 0, 0, 0), wrong_adc_id=None
+        commanded_ma=(0, 0, 0, 100.5, 0, 0, 0, 0), wrong_adc_id=None, misread_channels=()
     )
 
     without, _backend = led_5_0_on_the_wire(adc_id=0xFFFF)
     without.led_on(7, 1)
     assert without.led_state_now() == LedStateNow(
-        commanded_ma=(0, 0, 0, 0, 0, 0, 0, 1), wrong_adc_id=0xFFFF
+        commanded_ma=(0, 0, 0, 0, 0, 0, 0, 1), wrong_adc_id=0xFFFF, misread_channels=()
     )
+
+
+@pytest.mark.firmware_tier
+def test_a_board_names_the_channels_its_adc_misreads_and_refuses_to_read_them_alone():
+    """An ADC that misreads every channel is still the fitted chip: the board
+    states no wrong ID, and names all eight."""
+    some, _backend = led_5_0_on_the_wire(sense_offsets_ma={2: 187, 5: -218})
+    assert some.led_state_now() == LedStateNow((0,) * 8, None, (2, 5))
+    with pytest.raises(BoardReportedError) as refused:
+        some.read_led_current(2)
+    assert refused.value.code == 'HW_ERROR'
+    assert some.read_led_current(3).ma == pytest.approx(0.5, abs=0.1)
+
+    every, _backend = led_5_0_on_the_wire(sense_offsets_ma=dict.fromkeys(range(8), 200))
+    assert every.led_state_now() == LedStateNow((0,) * 8, None, tuple(range(8)))
 
 
 @pytest.mark.firmware_tier

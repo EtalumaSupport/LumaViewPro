@@ -358,10 +358,14 @@ class LedStateNow:
             0 first; 0 for a dark one.
         wrong_adc_id: The ID the board's ADC gave at its start when it is not
             the fitted chip's; None when it is.
+        misread_channels: The channels the ADC gave no trustworthy reading
+            of at the board's start, nothing being lit, so the board refuses
+            to read them; every channel when the ADC itself is bad.
     """
 
     commanded_ma: tuple[float, ...]
     wrong_adc_id: int | None
+    misread_channels: tuple[int, ...]
 
 
 @runtime_checkable

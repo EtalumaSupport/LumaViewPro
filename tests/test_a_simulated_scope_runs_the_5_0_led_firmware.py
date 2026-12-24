@@ -100,7 +100,7 @@ def test_a_scope_on_the_5_0_led_board_measures_its_currents_and_states_its_facts
     currents = scope.diagnostics.measure_led_currents_ma()
     assert set(currents) == set(range(8))
     assert {a for a, read in currents.items() if read.current_ma > 1} == {address}
-    assert currents[address].current_ma == pytest.approx(100, abs=0.1)
+    assert currents[address].current_ma == pytest.approx(99.8, abs=0.1)
 
     info = scope.diagnostics.led_info
     assert (info.command_set, info.reset_cause, info.calibrated) == (None, 'power', False)
@@ -114,7 +114,7 @@ def test_a_scope_on_the_5_0_led_board_reads_what_the_board_counts_as_lit(on_5_0)
     scope.illumination.led_on('BF', 100)
     state = scope.diagnostics.read_led_state()
     assert state.commanded_ma == {**dict.fromkeys(range(8), 0.0), address: 100.0}
-    assert state.wrong_adc_id is None
+    assert (state.wrong_adc_id, state.misread_channels) == (None, ())
 
 
 @pytest.mark.firmware_tier

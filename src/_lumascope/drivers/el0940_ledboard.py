@@ -41,8 +41,9 @@ _STIM_VERB = 'STIM'
 # ``READ``'s word for a current past what the board's sense amplifier reads.
 _PAST_THE_SENSE = 'over'
 
-# ``STATE``'s words for the ADC: the fitted chip's ID, or another ID.
-_ADC_OK = 'ok'
+# ``STATE``'s words for the ADC: the fitted chip, one that misread every
+# channel at the board's start, or another ID.
+_ADC_FITTED = ('ok', 'bad')
 _ADC_WRONG_ID = 'id:'
 
 # ``I2C SCAN``'s word for a bus on which no device answered.
@@ -197,8 +198,9 @@ class El0940LedBoard(LinkedBoard):
 
         Raises:
             BoardReportedError: ``NOT_PRESENT``, the board's ADC did not
-                identify itself; ``HW_ERROR``, it failed this read;
-                ``RANGE``, a channel the board does not have.
+                identify itself; ``HW_ERROR``, it failed this read, or it
+                misread this channel at the board's start; ``RANGE``, a
+                channel the board does not have.
             BoardReplyUnreadableError: the reply is not ``READ``'s shape.
             HardwareError: the board did not answer, or its port failed.
         """
@@ -228,7 +230,10 @@ class El0940LedBoard(LinkedBoard):
             adc = stated['adc']
             return LedStateNow(
                 commanded_ma=tuple(float(ma) for ma in stated['ma'].split(',')),
-                wrong_adc_id=None if adc == _ADC_OK else int(adc.removeprefix(_ADC_WRONG_ID)),
+                wrong_adc_id=None if adc in _ADC_FITTED else int(adc.removeprefix(_ADC_WRONG_ID)),
+                misread_channels=tuple(int(channel) for channel in stated['dark'].split(','))
+                if 'dark' in stated
+                else (),
             )
         except (KeyError, ValueError) as ex:
             raise BoardReplyUnreadableError(

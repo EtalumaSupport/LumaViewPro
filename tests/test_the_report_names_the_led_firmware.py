@@ -75,24 +75,38 @@ def test_a_5_0_boards_led_sections_are_what_the_board_answered(on_5_0, tmp_path)
     readings, state = peripherals.split('LED Board State')
     assert 'all off' not in readings
     assert readings.count(' mA, cathode ') == 8
-    assert f'  CH{address}: 100.0 mA, cathode ' in readings
+    assert f'  CH{address}: 99.8 mA, cathode ' in readings
     assert f'  CH{address}: 100 mA\n' in state and state.count(': 0 mA\n') == 7
     assert '  ADC: ok\n' in state
     assert 'Not supported' not in led_file + peripherals
 
 
 @pytest.mark.firmware_tier
-def test_a_5_0_board_whose_adc_is_not_the_fitted_chip_is_said_so_with_the_id_it_gave(
+def test_a_5_0_board_whose_adc_cannot_be_trusted_is_said_so_with_what_it_cannot_measure(
     on_5_0, tmp_path, monkeypatch
 ):
-    # a stand-in by design: no setting starts a simulated scope with a wrong
-    # ADC; the driver's read of one is pinned on the simulated board.
-    monkeypatch.setattr(
-        on_5_0.scope._led_driver, 'led_state_now', lambda: LedStateNow((0.0,) * 8, 0xFFFF)
-    )
-    _led_file(on_5_0, tmp_path)
-    peripherals = (tmp_path / 'firmware_info' / 'peripherals.txt').read_text(encoding='utf-8')
-    assert 'ADC: missing or wrong, it gave ID 0xFFFF; no current is measured\n' in peripherals
+    """The wrong chip by the ID it gave, a chip that misread every dark
+    channel, and one that misread some, each named."""
+    said = {
+        (0xFFFF, ()): 'ADC: missing or wrong, it gave ID 0xFFFF; no current is measured\n',
+        (None, tuple(range(8))): 'ADC: bad, it gave no channel a dark reading with nothing lit; '
+        'no current is measured\n',
+        (None, (2, 5)): 'ADC: ok but for CH2, CH5: current while dark, or sense railed; '
+        'no current is measured there\n',
+    }
+    unsaid = []
+    for case, ((wrong_id, misread), words) in enumerate(said.items()):
+        # a stand-in by design: no setting starts a simulated scope with a bad
+        # ADC; the driver's read of each is pinned on the simulated board.
+        state = LedStateNow((0.0,) * 8, wrong_id, misread)
+        monkeypatch.setattr(on_5_0.scope._led_driver, 'led_state_now', lambda state=state: state)
+        folder = tmp_path / str(case)
+        folder.mkdir()
+        _led_file(on_5_0, folder)
+        peripherals = (folder / 'firmware_info' / 'peripherals.txt').read_text(encoding='utf-8')
+        if words not in peripherals:
+            unsaid.append(words)
+    assert unsaid == []
 
 
 def test_a_board_that_states_no_count_gets_no_state_section(tmp_path):

@@ -461,7 +461,7 @@ class LedSenseReading:
     cathode_v: float | None
 
 
-@api_fields('commanded_ma', 'wrong_adc_id')
+@api_fields('commanded_ma', 'wrong_adc_id', 'misread_channels')
 @dataclass(frozen=True)
 class LedBoardState:
     """What the LED board counted as lit, and its ADC, when it was asked.
@@ -477,10 +477,15 @@ class LedBoardState:
         wrong_adc_id: The ID the board's current-measuring ADC gave at the
             board's start when it is not the fitted chip's, so the board
             measures no current; None when the ADC is the right one.
+        misread_channels: The channels the ADC gave no trustworthy reading
+            of at the board's start, nothing being lit, so their current is
+            not measured; every channel when the ADC itself is bad. Their
+            lights are driven as any other's.
     """
 
     commanded_ma: dict[int, float]
     wrong_adc_id: int | None
+    misread_channels: tuple[int, ...]
 
 
 @api_fields(
@@ -1693,7 +1698,7 @@ class DiagnosticsAPI:
             BoardReportedError: ``'board_reported_error'``, a 5.0 board could
                 not measure a channel, ``code`` its word: ``NOT_PRESENT``,
                 its ADC did not identify itself; ``HW_ERROR``, the ADC failed
-                the read.
+                the read, or misread the channel at the board's start.
             BoardNoReplyError: the board did not answer a channel's read.
             BoardPortFailedError: the board's port is closed, or failed
                 before a read was sent.
@@ -1742,7 +1747,9 @@ class DiagnosticsAPI:
             raise _lacking(Part.LED_STATE, 'read_led_state')
         now = drv.led_state_now()
         return LedBoardState(
-            commanded_ma=dict(enumerate(now.commanded_ma)), wrong_adc_id=now.wrong_adc_id
+            commanded_ma=dict(enumerate(now.commanded_ma)),
+            wrong_adc_id=now.wrong_adc_id,
+            misread_channels=now.misread_channels,
         )
 
     @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
