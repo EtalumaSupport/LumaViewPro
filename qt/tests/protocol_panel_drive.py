@@ -360,6 +360,17 @@ def main() -> None:
         panel.save_as_button.click()
         report['save_as_offered'] = offered
 
+        def outcome_of_run(trigger: str):
+            """How the run of ``trigger``'s button ended, once its operation is done.
+
+            The button goes idle when the run lets go of the scope, which is
+            before its ``run_ended`` is delivered and its operation settles
+            (``RunProgress.is_live``).
+            """
+            run = panel.runs.run(trigger)
+            assert pump_until(run.done, 30), f'the {trigger} run did not end in 30 s'
+            return run.result()
+
         # Run One Scan: the button follows the run, frames are held, the engine reports the end.
         outcomes_before = len(report['outcomes'])
         panel.runs.press('scan')
@@ -381,7 +392,7 @@ def main() -> None:
         report['scan_ended'] = pump_until(
             lambda: panel.runs._buttons['scan'].text() == 'Run One Scan', 120
         )
-        report['scan_status'] = str(panel.runs.run('scan').result().status)
+        report['scan_status'] = str(outcome_of_run('scan').status)
         report['scan_outcomes'] = report['outcomes'][outcomes_before:]
         report['scan_text_after'] = panel.runs._buttons['scan'].text()
         report['held_frames'] = live_view.held
@@ -395,7 +406,7 @@ def main() -> None:
         panel.runs.press('scan')
         pump_until(lambda: 'Abort' in panel.runs._buttons['scan'].text(), 30)
         pump_until(lambda: panel.runs._buttons['scan'].text() == 'Run One Scan', 120)
-        report['unsaved_scan_status'] = str(panel.runs.run('scan').result().status)
+        report['unsaved_scan_status'] = str(outcome_of_run('scan').status)
         report['files_after_unsaved_scan'] = len(list(INSTALLATION.live_folder.rglob('*.tif*')))
         panel.disable_saving.click()
 
@@ -461,7 +472,7 @@ def main() -> None:
         pump_until(lambda: autofocus_button.text() == 'Autofocus All Steps', 180)
         # The table is redrawn from the run's end, posted to the UI thread.
         pump_until(lambda: table_zs() != table_before, 10)
-        autofocused = panel.runs.run('autofocus_scan').result()
+        autofocused = outcome_of_run('autofocus_scan')
         report['autofocus_all'] = {
             'went_live': went_live,
             'status': str(autofocused.status),
@@ -515,7 +526,7 @@ def main() -> None:
         report['protocol_stopped'] = pump_until(
             lambda: panel.runs._buttons['protocol'].text() == 'Run Full Protocol', 120
         )
-        report['protocol_status'] = str(panel.runs.run('protocol').result().status)
+        report['protocol_status'] = str(outcome_of_run('protocol').status)
         report['protocol_status_after_stop'] = [status.text(), status.isVisibleTo(page)]
         report['protocol_outcomes'] = [o['title'] for o in report['outcomes'][outcomes_before:]]
 
