@@ -7,6 +7,8 @@ sequence, moves on all three axes, refuses X and Y with the lid open while
 Z still moves, and runs a protocol with tiling and a Z-stack.
 """
 
+import time
+
 import pytest
 
 from _lumascope.drivers.exceptions import BoardNoReplyError, HardwareError
@@ -140,6 +142,11 @@ def test_a_home_asked_as_the_lid_stops_a_move_is_refused_for_the_lid(homed, monk
     for. The stage's stop landed after the home was asked and before it drove,
     which on a loaded host it does about one time in five: the home read it
     as a Stop pressed just after Home and said it was stopped."""
+    # The stage runs at the bench's speed from here: X travels for about 4 s,
+    # not 0.08 s, so the lid opens and is read while X still moves.
+    board = _board(homed)
+    board_s, wall_s = board._clock(), time.monotonic()
+    monkeypatch.setattr(board, '_clock', lambda: board_s + time.monotonic() - wall_s)
     x = homed.motion.start_move_xy(x_um=100_000)
     homed.simulation.interlock(lid_open=True)
     x_ended = []
@@ -257,8 +264,6 @@ def test_bring_up_on_an_ls720_host_finds_the_6110():
 def test_a_simulated_ls720s_stage_runs_faster_than_the_bench(scope):
     """So a simulated home takes seconds, not the minute and a half the
     simulated board takes at real speed."""
-    import time
-
     from _lumascope.drivers.simulated_tmcm6110 import SCOPE_SPEEDUP
 
     clock = _board(scope)._clock
