@@ -1405,8 +1405,9 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         'markers',
-        'needs_display: opens a real Kivy window (skipped on a Linux host '
-        'with no display; CI runs it under a virtual display)',
+        'needs_display: opens a real Kivy or Tk window, so a plain run in a '
+        'development tree leaves it out (tests/push_set.py); skipped on a Linux '
+        'host with no display, but on CI, which has a virtual one, it fails',
     )
     config.addinivalue_line(
         'markers',
@@ -1659,7 +1660,7 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
 
 def pytest_collection_modifyitems(config, items):
     """Skip hardware-marked tests unless the matching opt-in flag is set,
-    window tests on a host with no display, and firmware-tier tests on a
+    window tests on a Linux host with no display, and firmware-tier tests on a
     platform the simulator's runtime is not built for."""
     gates = [
         ('ids_hardware', '--run-ids-hardware'),
@@ -1675,7 +1676,9 @@ def pytest_collection_modifyitems(config, items):
         for item in items:
             if marker in item.keywords:
                 item.add_marker(skip)
-    if sys.platform.startswith('linux') and not os.environ.get('DISPLAY'):
+    # On CI a missing display is a failure: no other host is sure to run these.
+    on_ci = bool(os.environ.get('CI'))
+    if sys.platform.startswith('linux') and not os.environ.get('DISPLAY') and not on_ci:
         skip = pytest.mark.skip(reason='needs a display, and this Linux host has none')
         for item in items:
             if 'needs_display' in item.keywords:

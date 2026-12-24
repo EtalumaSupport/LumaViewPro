@@ -8,10 +8,9 @@ in front; returns its own failure rather than writing it; and imports under
 the oldest Python the version refusal reaches, with nothing but the
 standard library and no tkinter until it shows.
 
-The built-window tests use a real Tk root, withdrawn and never mapped, so no
-window opens during the suite; where Tk cannot start (a host with no
-display) they are skipped, and the layout and launch tests carry the
-contract. CI runs them under a virtual display.
+The built-window tests use a real Tk root, withdrawn. It is still a window to
+the desktop: Tk puts an icon in the Dock and takes the keyboard as it starts,
+so they are marked ``needs_display``. CI runs them under a virtual display.
 """
 
 from __future__ import annotations
@@ -20,6 +19,7 @@ import pathlib
 import subprocess
 import sys
 from types import SimpleNamespace
+from unittest.mock import MagicMock, call
 
 import pytest
 
@@ -118,16 +118,14 @@ def _is_open(window):
 @pytest.fixture
 def root():
     tkinter = pytest.importorskip('tkinter')
-    try:
-        window = tkinter.Tk()
-    except tkinter.TclError as e:
-        pytest.skip(f'Tk cannot start here: {e}')
+    window = tkinter.Tk()
     window.withdraw()
     yield window
     if _is_open(window):
         window.destroy()
 
 
+@pytest.mark.needs_display
 def test_the_built_window_shows_every_word_unwrapped_with_the_buttons_given(root):
     built = build(root, 'Title', WORDS, install_script='/a/install.sh', pip_line='pip line')
 
@@ -142,15 +140,17 @@ def test_the_built_window_shows_every_word_unwrapped_with_the_buttons_given(root
     assert root.bind('<Return>') and root.bind('<Escape>')
 
 
+@pytest.mark.needs_display
 def test_a_window_with_nothing_to_act_on_offers_close_alone(root):
     assert list(build(root, 'Title', WORDS).buttons) == ['Close']
 
 
+@pytest.mark.needs_display
 def test_a_script_that_will_not_start_leaves_the_window_open_saying_why(root, monkeypatch):
+    # A stand-in by design: the platform's own starter opens a terminal, and
+    # Linux has none, where the window offers no button.
+    monkeypatch.setitem(startup_window._STARTERS, sys.platform, lambda _script: 'refused')
     built = build(root, 'Title', WORDS, install_script='/a/install.sh')
-    if 'Run the install script' not in built.buttons:
-        pytest.skip('no terminal to start a script in on this platform')
-    monkeypatch.setattr(startup_window, 'start_install_script', lambda *_: 'refused')
 
     built.buttons['Run the install script'].invoke()
 
@@ -158,17 +158,19 @@ def test_a_script_that_will_not_start_leaves_the_window_open_saying_why(root, mo
     assert built.status.cget('text') == 'The install script could not be started: refused'
 
 
+@pytest.mark.needs_display
 def test_a_script_that_starts_closes_the_window(root, monkeypatch):
+    # A stand-in by design: the platform's own starter opens a terminal, and
+    # Linux has none, where the window offers no button.
+    monkeypatch.setitem(startup_window._STARTERS, sys.platform, lambda _script: None)
     built = build(root, 'Title', WORDS, install_script='/a/install.sh')
-    if 'Run the install script' not in built.buttons:
-        pytest.skip('no terminal to start a script in on this platform')
-    monkeypatch.setattr(startup_window, 'start_install_script', lambda *_: None)
 
     built.buttons['Run the install script'].invoke()
 
     assert not _is_open(root)
 
 
+@pytest.mark.needs_display
 def test_copy_puts_the_pip_line_on_the_clipboard_and_says_to_paste_it(root):
     import tkinter
 
@@ -190,12 +192,11 @@ def test_copy_puts_the_pip_line_on_the_clipboard_and_says_to_paste_it(root):
             root.clipboard_append(before)
 
 
-def test_bring_to_front_sets_the_window_topmost(root):
-    if root.tk.call('tk', 'windowingsystem') == 'x11':
-        # X11 reads -topmost back from the window manager's report, and this
-        # withdrawn root is never mapped, so no manager reports it: the read
-        # is 0 whatever was asked. Windows and macOS read back the request.
-        pytest.skip("X11's -topmost is the window manager's report; a withdrawn window has none")
-    startup_window.bring_to_front(root)
+def test_bring_to_front_asks_for_the_top_and_then_the_keyboard():
+    # A stand-in by design: X11 reports -topmost only for a window its manager
+    # shows, so a withdrawn root there reads 0 whatever was asked.
+    window = MagicMock()
 
-    assert root.attributes('-topmost') == 1
+    startup_window.bring_to_front(window)
+
+    assert window.mock_calls == [call.attributes('-topmost', True), call.lift(), call.focus_force()]

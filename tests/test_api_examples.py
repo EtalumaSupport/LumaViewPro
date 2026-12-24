@@ -800,6 +800,7 @@ def _drive_the_window(mode, tmp_path):
 
 
 @pytest.mark.slow
+@pytest.mark.needs_display
 def test_the_window_saves_a_still_scans_and_closes_with_nothing_on_its_thread(tmp_path):
     """Bring-up ends, a still is saved and named, a two-well scan ends and the close ends with nothing left.
 
@@ -807,9 +808,7 @@ def test_the_window_saves_a_still_scans_and_closes_with_nothing_on_its_thread(tm
     would hold for seconds. The installation's ``current.json`` is as it
     was: a simulated session's confirmations are not the scope's, and
     saved there a scope with no turret brought up from the same folder is
-    never asked which objective is mounted. Not marked ``needs_display``: where there is
-    no display Tk's ``TclError`` fails it, so CI runs it under its virtual
-    display rather than passing over the one published window.
+    never asked which objective is mounted.
     """
     from _lumascope.modules.image_utils import read_file_record
 
@@ -827,6 +826,7 @@ def test_the_window_saves_a_still_scans_and_closes_with_nothing_on_its_thread(tm
 
 
 @pytest.mark.slow
+@pytest.mark.needs_display
 def test_the_windows_stop_pressed_while_scans_request_runs_ends_the_scan_before_it_captures(
     tmp_path,
 ):
@@ -844,6 +844,7 @@ def test_the_windows_stop_pressed_while_scans_request_runs_ends_the_scan_before_
 
 
 @pytest.mark.slow
+@pytest.mark.needs_display
 def test_the_window_closed_as_bring_up_ends_closes_the_session(tmp_path):
     """A close between bring-up settling and the window taking the session still shuts the session down."""
     left = _drive_the_window('close_as_bring_up_ends', tmp_path)
@@ -855,6 +856,7 @@ def test_the_window_closed_as_bring_up_ends_closes_the_session(tmp_path):
 
 
 @pytest.mark.slow
+@pytest.mark.needs_display
 @pytest.mark.parametrize('microscope', ['LS850T'])
 def test_the_window_asks_the_objective_again_when_the_turret_moves_to_an_unassigned_slot(
     microscope, tmp_path
@@ -872,6 +874,7 @@ def test_the_window_asks_the_objective_again_when_the_turret_moves_to_an_unassig
 
 
 @pytest.mark.slow
+@pytest.mark.needs_display
 def test_the_window_closes_its_objective_box_when_the_question_is_answered_elsewhere(tmp_path):
     """A None told closes the box open: an answer sent from it then would be refused or stale."""
     left = _drive_the_window('answered_elsewhere', tmp_path)
@@ -881,6 +884,7 @@ def test_the_window_closes_its_objective_box_when_the_question_is_answered_elsew
 
 
 @pytest.mark.slow
+@pytest.mark.needs_display
 @pytest.mark.parametrize('simulator_tier', ['firmware'])
 def test_the_window_says_which_axes_have_no_position_after_a_failed_home(simulator_tier, tmp_path):
     """A startup home that failed is never "Ready.": the status names each axis with no position.
@@ -898,6 +902,7 @@ def test_the_window_says_which_axes_have_no_position_after_a_failed_home(simulat
 
 
 @pytest.mark.slow
+@pytest.mark.needs_display
 def test_the_window_closed_during_bring_up_stops_it_and_ends(tmp_path):
     """A close asked while the scope comes up stops bring-up at its next step and ends the window."""
     left = _drive_the_window('close_during_bring_up', tmp_path)
