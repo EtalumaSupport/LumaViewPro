@@ -1,8 +1,9 @@
 """``tools/slow_marks.py`` judges a ``slow`` mark by what deselecting the test
-saves (the marker's text in ``pyproject.toml``): 5 s or more of its own, or a
-module or class fixture of 5 s or more it needs; ``apply`` writes a
-function's own mark and lists every other for a hand edit."""
+saves (the marker's text in ``pyproject.toml``): 1 s or more of its own, 5 s
+for a guard, or a module or class fixture that costs as much; ``apply`` writes
+a function's own mark and lists every other for a hand edit."""
 
+import json
 import pathlib
 
 import pytest
@@ -10,7 +11,7 @@ import pytest
 from tools import slow_marks
 
 # Each costly step sleeps this long; the line is set just under it, so the
-# rule is pinned without a 5 s test.
+# rule is pinned without a test as long as the real line.
 _STEP_S = 0.3
 
 _TIMED_FILE = f"""
@@ -60,6 +61,84 @@ def test_a_fixture_is_charged_to_every_test_that_needs_it_and_to_none_that_build
     assert first.fixture == 'test_timed.py::costly#0'
     assert first.fixture_s >= 2 * _STEP_S
     assert verdicts['test_timed.py::test_long'].fixture is None
+
+
+def test_a_test_is_slow_from_1_s_a_guard_from_5_and_a_marked_one_down_to_half_its_line() -> None:
+    def timed(seconds: float, *declared: str) -> slow_marks._Test:
+        phases = {
+            'setup': ('passed', 0.0),
+            'call': ('passed', seconds),
+            'teardown': ('passed', 0.0),
+        }
+        return slow_marks._Test(phases=phases, declared=list(declared))
+
+    verdicts = slow_marks.judge(
+        {
+            'tests/test_a.py::test_under': timed(0.9),
+            'tests/test_a.py::test_at': timed(1.0),
+            'tests/test_a.py::test_marked_over_half': timed(0.6, 'function'),
+            'tests/test_a.py::test_marked_under_half': timed(0.4, 'function'),
+            'tests/guards/test_g.py::test_under': timed(4.9),
+            'tests/guards/test_g.py::test_at': timed(5.0),
+            'tests/guards/test_g.py::test_marked_over_half': timed(2.6, 'function'),
+            'tests/guards/test_g.py::test_marked_under_half': timed(2.4, 'function'),
+        },
+        {},
+        timed='alone',
+    )
+
+    assert {node_id for node_id, v in verdicts.items() if v.slow} == {
+        'tests/test_a.py::test_at',
+        'tests/test_a.py::test_marked_over_half',
+        'tests/guards/test_g.py::test_at',
+        'tests/guards/test_g.py::test_marked_over_half',
+    }
+
+
+def test_only_a_file_whose_marks_disagree_with_the_loaded_run_is_timed_again_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loaded = {
+        'tests/test_agrees.py::test_long': (3.0, ['function']),
+        'tests/test_agrees.py::test_short': (0.1, []),
+        'tests/test_unmarked.py::test_long_under_load': (1.4, []),
+        'tests/test_stale.py::test_marked_short': (0.1, ['function']),
+    }
+    alone = {
+        'tests/test_unmarked.py::test_long_under_load': (0.7, []),
+        'tests/test_stale.py::test_marked_short': (0.1, ['function']),
+    }
+    timed_alone = []
+
+    # A stand-in by design: the inner pytest run, whose records the first test
+    # of this file pins; here the subject is which files get a second run.
+    def _run(args: list[str], folder: pathlib.Path) -> None:
+        records = loaded
+        if 'loadfile' not in args:
+            timed_alone.append(args[-1])
+            records = {n: r for n, r in alone.items() if n.startswith(args[-1])}
+        lines = []
+        for node_id, (seconds, declared) in records.items():
+            for phase in ('setup', 'call', 'teardown'):
+                spent = seconds if phase == 'call' else 0.0
+                lines.append(
+                    {'test': node_id, 'phase': phase, 'outcome': 'passed', 'seconds': spent}
+                )
+            lines.append(
+                {'test': node_id, 'needs': [], 'declared': declared, 'shared_seconds': 0.0}
+            )
+        (folder / 'records.jsonl').write_text('\n'.join(map(json.dumps, lines)))
+
+    monkeypatch.setattr(slow_marks, '_run_pytest', _run)
+    verdicts = slow_marks.measure([])
+
+    assert timed_alone == ['tests/test_stale.py', 'tests/test_unmarked.py']
+    assert {n: (v.slow, v.timed) for n, v in verdicts.items()} == {
+        'tests/test_agrees.py::test_long': (True, 'loaded'),
+        'tests/test_agrees.py::test_short': (False, 'loaded'),
+        'tests/test_unmarked.py::test_long_under_load': (False, 'alone'),
+        'tests/test_stale.py::test_marked_short': (False, 'alone'),
+    }
 
 
 def _verdict(slow: bool, declared: list[str]) -> slow_marks.Verdict:

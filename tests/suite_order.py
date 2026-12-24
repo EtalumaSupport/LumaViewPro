@@ -2,9 +2,9 @@
 
 xdist hands collected tests to its workers in collection order, so long
 work collected late runs alone while every other worker sits idle. The
-suite already says which tests are long (the ``slow`` mark: 5 s or more),
-and a file carrying an ``xdist_group`` mark runs whole on one worker, one
-chain of work however short its tests; so every file holding either is
+suite already says which tests are long (the ``slow`` mark), and a file
+carrying an ``xdist_group`` mark runs whole on one worker, one chain of
+work however short its tests; so every file holding either is
 collected before every file holding neither. Each file stays whole and in
 its own order, so a module fixture an ungrouped file's slow and fast tests
 share is still built once per worker that draws the file.

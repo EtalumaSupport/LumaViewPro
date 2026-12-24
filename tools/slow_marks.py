@@ -1,22 +1,25 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Judge every ``slow`` mark by what deselecting the test saves.
 
-A test is slow when it takes 5 s or more of its own, or needs a module or
-class fixture that takes 5 s or more to build and tear down (an autouse
+A test is slow when it takes 1 s or more of its own, or needs a module or
+class fixture that takes 1 s or more to build and tear down (an autouse
 fixture excepted: it is built beside the test whether the test runs or not).
-That is what CI's trunk-push fast check (``-m "not slow"``) saves by leaving
-the test out; a fixture's cost charged to whichever test happens to build it
-first is not.
+That is what a run saves by leaving the test out; a fixture's cost charged to
+whichever test happens to build it first is not. For a guard
+(``tests/guards/``) the line is 5 s: the guards find far more of the faults a
+push brings for the time they take. A marked test keeps its mark down to half
+its line, so a test near the line is not marked one night and unmarked the
+next.
 
-The judge is the nightly's runner, the machine whose fast check the marks
-select for; a timing from a development machine reads, it never decides.
+The judge is the nightly's runner; a timing from a development machine reads,
+it never decides.
 
 METHOD. One run of the whole suite with each file whole on one worker
 (``--dist loadfile``), every fixture of module, class, package or session
 scope timed by itself, so its cost is never charged to the test whose setup
-happened to build it. Load only makes a test slower, never faster, so a test
-under the line in that run is under it alone; a file holding a test at or
-over the line is run again alone, one file at a time, and that run decides.
+happened to build it. Load only makes a test slower, never faster, so that
+run settles every test whose mark agrees with it; a file holding a test whose
+mark does not is run again alone, one file at a time, and that run decides.
 A test that did not pass every phase is not judged.
 
 What ``--apply`` writes: a function's own ``@pytest.mark.slow``, added or
@@ -49,7 +52,8 @@ from dataclasses import dataclass, field
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-LINE_S = 5.0
+LINE_S = 1.0
+GUARD_LINE_S = 5.0
 # The inner runs' records; set by `measure`, and the plugin records nothing
 # without it.
 RECORDS_ENV = 'LVP_SLOW_MARKS_RECORDS'
@@ -242,8 +246,13 @@ def read_records(folder: pathlib.Path) -> tuple[dict[str, _Test], dict[str, floa
     return dict(tests), {key: max(seconds) for key, seconds in builds.items()}
 
 
+def _line_of(node_id: str, declared: list[str]) -> float:
+    line = GUARD_LINE_S if node_id.startswith('tests/guards/') else LINE_S
+    return line / 2 if declared else line
+
+
 def judge(tests: dict[str, _Test], fixtures: dict[str, float], timed: str) -> dict[str, Verdict]:
-    """Rule (a) over every test that passed each phase."""
+    """The verdict on every test that passed each phase."""
     verdicts = {}
     for node_id, test in tests.items():
         phases = test.phases
@@ -252,10 +261,11 @@ def judge(tests: dict[str, _Test], fixtures: dict[str, float], timed: str) -> di
         own = sum(seconds for _, seconds in phases.values()) - test.shared_s
         costliest = max(test.needs, key=lambda key: fixtures.get(key, 0.0), default=None)
         fixture_s = fixtures.get(costliest, 0.0) if costliest else 0.0
+        line = _line_of(node_id, test.declared)
         verdicts[node_id] = Verdict(
-            slow=own >= LINE_S or fixture_s >= LINE_S,
+            slow=own >= line or fixture_s >= line,
             own_s=round(own, 2),
-            fixture=costliest if fixture_s >= LINE_S else None,
+            fixture=costliest if fixture_s >= line else None,
             fixture_s=round(fixture_s, 2),
             declared=test.declared,
             timed=timed,
@@ -283,8 +293,8 @@ def measure(pytest_args: list[str]) -> dict[str, Verdict]:
         loaded.mkdir()
         _run_pytest(['--dist', 'loadfile', '-p', 'no:cacheprovider', *pytest_args], loaded)
         verdicts = judge(*read_records(loaded), timed='loaded')
-        again = sorted({_file_of(n) for n, v in verdicts.items() if v.slow})
-        print(f'{len(again)} files hold a test at or over {LINE_S:g} s: each run again alone')
+        again = sorted({_file_of(n) for n, v in verdicts.items() if v.slow != bool(v.declared)})
+        print(f'{len(again)} files hold a test its mark disagrees with: each run again alone')
         for index, path in enumerate(again):
             alone = pathlib.Path(scratch, f'alone{index}')
             alone.mkdir()
