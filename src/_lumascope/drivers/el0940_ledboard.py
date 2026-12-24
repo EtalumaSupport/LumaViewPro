@@ -25,13 +25,21 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from typing import ClassVar, NamedTuple
 
 from _lumascope.drivers.board_link import LinkedBoard, key_values
 from _lumascope.drivers.exceptions import BoardPortFailedError, BoardReplyUnreadableError
-from _lumascope.drivers.protocols import LedSenseNow, LedStateNow, SerialIdentity
+from _lumascope.drivers.protocols import (
+    LedSelftestChannelNow,
+    LedSelftestNow,
+    LedSenseNow,
+    LedStateNow,
+    SerialIdentity,
+)
 from _lumascope.drivers.registry import led_registry
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, PYSERIAL, SerialBackend
+from _lumascope.lib.led_selftest import LedSelftestFinding
 
 logger = logging.getLogger('LVP.drivers.el0940_ledboard')
 
@@ -45,6 +53,18 @@ _PAST_THE_SENSE = 'over'
 # channel at the board's start, or another ID.
 _ADC_FITTED = ('ok', 'bad')
 _ADC_WRONG_ID = 'id:'
+
+# ``STATE``'s word for no job running.
+_NO_JOB = 'none'
+
+# ``RESULT TEST``'s words for how a self test ended: at its end, by an
+# ``OFF``, and none run since the board's start.
+_SELFTEST_DONE = 'done'
+_SELFTEST_STOPPED = 'stopped'
+_SELFTEST_NONE_RUN = 'none'
+
+# How often the board is asked whether its self test still runs.
+SELFTEST_POLL_S = 0.05
 
 # ``I2C SCAN``'s word for a bus on which no device answered.
 _NO_ADDRESS = 'none'
@@ -61,6 +81,30 @@ def commanded_tenths(mA: float) -> int:
     if mA <= 0:
         return 0
     return max(1, math.floor(float(mA) * 10 + 0.5))
+
+
+def _measured_ma(ma: str) -> float | None:
+    """A current as the board states one it measured; None for one past what
+    it can measure."""
+    return None if ma == _PAST_THE_SENSE else float(ma)
+
+
+def _selftest_channel(stated: dict[str, str]) -> LedSelftestChannelNow:
+    """One data line of ``RESULT TEST``.
+
+    Raises:
+        KeyError, ValueError: the line is not that shape.
+    """
+    found = LedSelftestFinding(stated['led'])
+    if found is not LedSelftestFinding.FITTED or not stated['set']:
+        return LedSelftestChannelNow(found, ())
+    return LedSelftestChannelNow(
+        found,
+        tuple(
+            (float(asked), _measured_ma(read))
+            for asked, read in zip(stated['set'].split(','), stated['ma'].split(','), strict=True)
+        ),
+    )
 
 
 def current_text(tenths: int) -> str:
@@ -207,18 +251,15 @@ class El0940LedBoard(LinkedBoard):
         values = self._ask('READ', str(int(channel))).values
         try:
             stated = key_values(values)
-            ma = stated['ma']
-            return LedSenseNow(
-                ma=None if ma == _PAST_THE_SENSE else float(ma), cathode_v=float(stated['led_k'])
-            )
+            return LedSenseNow(ma=_measured_ma(stated['ma']), cathode_v=float(stated['led_k']))
         except (KeyError, ValueError) as ex:
             raise BoardReplyUnreadableError(
                 f'READ: the board answered {values!r}', in_the_language=True
             ) from ex
 
     def led_state_now(self) -> LedStateNow:
-        """The current the board counts on each channel, and its ADC, from
-        one ``STATE``.
+        """The current the board counts on each channel, its ADC and the job
+        it runs, from one ``STATE``.
 
         Raises:
             BoardReplyUnreadableError: the reply is not ``STATE``'s shape.
@@ -234,10 +275,75 @@ class El0940LedBoard(LinkedBoard):
                 misread_channels=tuple(int(channel) for channel in stated['dark'].split(','))
                 if 'dark' in stated
                 else (),
+                job=None if stated['job'] == _NO_JOB else stated['job'],
             )
         except (KeyError, ValueError) as ex:
             raise BoardReplyUnreadableError(
                 f'STATE: the board answered {values!r}', in_the_language=True
+            ) from ex
+
+    def run_selftest(self) -> LedSelftestNow:
+        """Have the board test its own channels; what it found, once it ended.
+
+        The board darkens every channel, then lights each in turn alone: one
+        with an LED at levels up to 500 mA, each read. It goes on answering
+        meanwhile, any ``OFF`` ends it, and every channel is dark after it.
+        One still running past the bound the board stated is ended.
+
+        Raises:
+            BoardReportedError: ``NOT_PRESENT``, the board's ADC did not
+                identify itself; ``HW_ERROR``, it misread every channel at
+                the board's start; ``BUSY``, a job is running. Nothing was
+                lit.
+            BoardReplyUnreadableError: a reply is not its verb's shape.
+            HardwareError: the board did not answer, or its port failed.
+        """
+        values = self._ask('TEST').values
+        try:
+            bound_s = int(key_values(values)['bound_ms']) / 1000
+        except (KeyError, ValueError) as ex:
+            raise BoardReplyUnreadableError(
+                f'TEST: the board answered {values!r}', in_the_language=True
+            ) from ex
+        deadline = time.monotonic() + bound_s
+        past_bound = False
+        while self.led_state_now().job is not None:
+            if time.monotonic() >= deadline:
+                self.leds_off()
+                past_bound = True
+                break
+            time.sleep(SELFTEST_POLL_S)
+        channels, ended = self._selftest_result()
+        if ended == _SELFTEST_DONE:
+            ended_short = None
+        elif ended == _SELFTEST_STOPPED and past_bound:
+            ended_short = (
+                f'still running {bound_s:g} s after it started, the bound the board stated'
+            )
+        elif ended == _SELFTEST_NONE_RUN:
+            # One was started, so the board has started again since.
+            ended_short = 'the board restarted'
+        else:
+            # The board joins its words with a colon.
+            ended_short = ended.replace(':', ' ')
+        logger.info(f'{self.LABEL} TEST: {ended_short or "ran to its end"}')
+        return LedSelftestNow(channels, ended_short)
+
+    def _selftest_result(self) -> tuple[tuple[LedSelftestChannelNow, ...], str]:
+        """What the last self test found of each channel, and the board's
+        word for how it ended."""
+        reply = self._ask('RESULT', 'TEST')
+        try:
+            stated = [key_values(line) for line in reply.data]
+            if [int(line['channel']) for line in stated] != list(self.available_channels()):
+                raise ValueError('not a line a channel')
+            return tuple(_selftest_channel(line) for line in stated), key_values(reply.values)[
+                'ended'
+            ]
+        except (KeyError, ValueError) as ex:
+            raise BoardReplyUnreadableError(
+                f'RESULT TEST: the board answered {reply.data!r}, {reply.values!r}',
+                in_the_language=True,
             ) from ex
 
     def scan_i2c(self) -> tuple[int, ...]:

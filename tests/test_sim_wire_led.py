@@ -777,7 +777,7 @@ class TestWhatTheDacDrives:
         state = sim.state('DAC')
         assert [enabled for enabled, *_ in state[:6]] == [False] * 6
         assert state[1][2] == 3936  # int(60.936 * 50 + 890)
-        board.leds_enable()
+        board.exchange_command('LEDS_ENT')
         assert [enabled for enabled, *_ in sim.state('DAC')[:6]] == [True] * 6
 
     @pytest.mark.slow

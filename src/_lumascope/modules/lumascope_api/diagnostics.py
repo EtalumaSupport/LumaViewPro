@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.drivers.camera import CameraNodeHasNoValue, CameraNodeValue
 from _lumascope.drivers.usb_driver_binding import UsbIdentityState
+from _lumascope.lib.led_selftest import LedSelftestFinding
 from _lumascope.lib.motor_drivers import MotorDriverFault
 from _lumascope.lvp_logger import log_dir, logger
 from _lumascope.modules.finite_number import refuse_outside, refuse_unless_wait_s
@@ -461,7 +462,7 @@ class LedSenseReading:
     cathode_v: float | None
 
 
-@api_fields('commanded_ma', 'wrong_adc_id', 'misread_channels')
+@api_fields('commanded_ma', 'wrong_adc_id', 'misread_channels', 'job')
 @dataclass(frozen=True)
 class LedBoardState:
     """What the LED board counted as lit, and its ADC, when it was asked.
@@ -481,11 +482,58 @@ class LedBoardState:
             of at the board's start, nothing being lit, so their current is
             not measured; every channel when the ADC itself is bad. Their
             lights are driven as any other's.
+        job: The job the board was running, by its own word (``test``, the
+            selftest); None when none was.
     """
 
     commanded_ma: dict[int, float]
     wrong_adc_id: int | None
     misread_channels: tuple[int, ...]
+    job: str | None
+
+
+@api_fields('commanded_ma', 'current_ma')
+@dataclass(frozen=True)
+class LedSelftestLevel:
+    """One level of an LED selftest: what a channel was told, and what the ADC read.
+
+    Attributes:
+        commanded_ma: The current the channel was driven at, in mA.
+        current_ma: As ``LedSenseReading.current_ma``.
+    """
+
+    commanded_ma: float
+    current_ma: float | None
+
+
+@api_fields('found', 'levels')
+@dataclass(frozen=True)
+class LedSelftestChannel:
+    """What an LED selftest found of one channel.
+
+    Attributes:
+        found: Whether it has an LED, or why that is not known.
+        levels: Each level a fitted channel was driven at, lowest first;
+            empty for any other. Readings, with no verdict on the light.
+    """
+
+    found: LedSelftestFinding
+    levels: tuple[LedSelftestLevel, ...]
+
+
+@api_fields('channels', 'ended_short')
+@dataclass(frozen=True)
+class LedSelftest:
+    """An LED board's selftest, once it has ended.
+
+    Attributes:
+        channels: Channel -> what was found of it.
+        ended_short: Why it ended before its end, in the board's words or
+            the driver's; None when it reached it.
+    """
+
+    channels: dict[int, LedSelftestChannel]
+    ended_short: str | None
 
 
 @api_fields(
@@ -608,6 +656,9 @@ class DiagnosticsAPI:
     # Wait bounds past the command's own serial timeout: queue time behind
     # the board's lane's other work, which is a liveness margin, not a budget.
     _BOARD_QUEUE_MARGIN_S = 30.0
+    # An LED selftest's own length, with room to spare: the 5.0 board states
+    # 3.2 s as the longest it can run, and the driver ends one past that.
+    _LED_SELFTEST_S = 10.0
     # A grab stop or start has been measured near 11 s on a Pylon body; a
     # wait past the work's own length that may queue behind one of each on
     # the camera lane is bounded by this, with room to spare.
@@ -1750,6 +1801,7 @@ class DiagnosticsAPI:
             commanded_ma=dict(enumerate(now.commanded_ma)),
             wrong_adc_id=now.wrong_adc_id,
             misread_channels=now.misread_channels,
+            job=now.job,
         )
 
     @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
@@ -1783,65 +1835,67 @@ class DiagnosticsAPI:
         )
 
     @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
-    def run_led_selftest(self, timeout_s: float = 90) -> str:
-        """Run the LED board's SELFTEST, leave every LED dark and able to light, and wait for it.
+    def run_led_selftest(self) -> LedSelftest:
+        """Run the LED board's selftest, leave every LED dark, and wait for it.
 
-        The v2 firmware's selftest ramps each channel up to 500 mA and
-        switches it off, a channel the API had lit included, and ends with
-        every channel's output disabled, which no later light enables. So
-        after it, in the same task on the LED board's lane, the board's outputs are enabled and
-        its all-off is written through the LED owner: the board and the
-        API's record agree that every LED is dark, and a frame taken under
-        the ramp does not count. Both are written even when the selftest
-        raised, since one cut short can leave a channel lit.
-
-        Args:
-            timeout_s: Max seconds to wait for the whole selftest.
+        The board lights one channel at a time, up to 500 mA on one with an
+        LED, and darkens every channel, one the API had lit included. So
+        after it, in the same task on the LED board's lane, its all-off is
+        written through the LED owner: the board and the API's record agree
+        that every LED is dark, and a frame taken under the selftest does
+        not count. It is written even when the selftest raised, since a
+        board that stopped answering can still be running it.
 
         Returns:
-            str: The board's selftest output, as it sent it.
+            LedSelftest: What was found of each channel. One that ended
+                short is returned too, ``ended_short`` saying why.
 
         Raises:
             HardwareCommandRefusedError: a run, a diagnostic or a home holds
                 the scope and this call is not made under its taking; or
                 ``'not_connected'`` (the LED controller); or
-                ``'not_on_this_scope'``, ``MissingPart(Part.TEXT_COMMANDS)``: a
-                board that takes no text commands; or ``'not_on_this_scope'``,
-                ``MissingPart(Part.LED_SELFTEST)``: firmware older than v2,
-                which has no selftest. Nothing was sent.
-            ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
-                ``timeout_s`` is not a wait from 0 to 30 days. Nothing was
-                sent.
-            BoardNoReplyError: the board did not answer the selftest, the
-                enable or the all-off; after an all-off it did not answer,
-                whether each LED is lit is unknown.
+                ``'not_on_this_scope'``, ``MissingPart(Part.LED_SELFTEST)``: a
+                controller that runs none (the field and 3.0 firmwares, the
+                Classic's). Nothing was sent.
+            BoardReportedError: ``'board_reported_error'``, the board refused
+                it, ``code`` its word: ``NOT_PRESENT``, its ADC did not
+                identify itself; ``HW_ERROR``, its ADC misread every channel
+                at the board's start. No LED was lit.
+            BoardNoReplyError: the board did not answer the selftest or the
+                all-off; after an all-off it did not answer, whether each
+                LED is lit is unknown.
             BoardPortFailedError: the port is closed, or failed during one
-                of the three.
+                of the two.
+            BoardReplyUnreadableError: the board answered without a selftest
+                result.
         """
-        refuse_unless_wait_s(timeout_s, 'timeout_s')
-        board = self._led_text_board('run_led_selftest')
-        if self.led_info.command_set != LedCommandSet.V2:
+        self._scope.illumination.refuse_controller_not_connected('run_led_selftest')
+        drv = self._scope._led_driver
+        if not hasattr(drv, 'run_selftest'):
             raise _lacking(Part.LED_SELFTEST, 'run_led_selftest')
         return self._scope._call_on_board(
             Board.LED,
             self._run_led_selftest_impl,
             'run_led_selftest',
-            args=(board, timeout_s),
-            timeout_s=timeout_s + self._BOARD_QUEUE_MARGIN_S,
-            slow_task_threshold_sec=timeout_s,
+            args=(drv,),
+            timeout_s=self._LED_SELFTEST_S + self._BOARD_QUEUE_MARGIN_S,
+            slow_task_threshold_sec=self._LED_SELFTEST_S,
         )
 
-    def _run_led_selftest_impl(self, drv, timeout_s: float) -> str:
+    def _run_led_selftest_impl(self, drv) -> LedSelftest:
         try:
-            # The selftest's own last line; a channel's ERROR row is not the end.
-            return drv.exchange_multiline(
-                'SELFTEST', timeout=timeout_s, end_markers=['Self-Test Complete']
-            )
+            now = drv.run_selftest()
         finally:
-            try:
-                drv.leds_enable()
-            finally:
-                self._scope.illumination._leds_off_impl()
+            self._scope.illumination._leds_off_impl()
+        return LedSelftest(
+            channels={
+                channel: LedSelftestChannel(
+                    found.found, tuple(LedSelftestLevel(*level) for level in found.levels)
+                )
+                for channel, found in enumerate(now.channels)
+            },
+            ended_short=now.ended_short,
+        )
 
     # --- Phase 5 helper forwarders (5b-introduced; bodies co-relocate 5c) ---
     # These four helpers are exclusive to diagnostic methods. 5b adds

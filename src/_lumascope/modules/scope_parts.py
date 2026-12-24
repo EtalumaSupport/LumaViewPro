@@ -187,11 +187,10 @@ _WORDS: dict[Part, _Words] = {
         'not_on_this_scope',
         "This microscope's LED controller has no engineering mode.",
     ),
-    # The selftest came with the LED firmware's v2 update; INFO predates it.
     Part.LED_SELFTEST: _Words(
         'LED selftest',
         'not_on_this_scope',
-        "This microscope's LED controller firmware has no selftest (it needs v2 or later).",
+        "This microscope's LED controller does not run a selftest.",
     ),
     Part.LED_STATE: _Words(
         'LED state',

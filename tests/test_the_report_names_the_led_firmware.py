@@ -10,7 +10,8 @@ Everything here is the simulator's; nothing has run on a board.
 
 import pytest
 
-from _lumascope.drivers.protocols import LedStateNow
+from _lumascope.drivers.protocols import LedSelftestChannelNow, LedSelftestNow, LedStateNow
+from _lumascope.lib.led_selftest import LedSelftestFinding
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.tech_support_report import TechSupportReport
 from tests.settings_fixtures import complete_settings
@@ -100,7 +101,7 @@ def test_a_5_0_board_whose_adc_cannot_be_trusted_is_said_so_with_what_it_cannot_
     for case, ((wrong_id, misread), words) in enumerate(said.items()):
         # a stand-in by design: no setting starts a simulated scope with a bad
         # ADC; the driver's read of each is pinned on the simulated board.
-        state = LedStateNow((0.0,) * 8, wrong_id, misread)
+        state = LedStateNow((0.0,) * 8, wrong_id, misread, job=None)
         monkeypatch.setattr(on_5_0.scope._led_driver, 'led_state_now', lambda state=state: state)
         folder = tmp_path / str(case)
         folder.mkdir()
@@ -119,3 +120,51 @@ def test_a_board_that_states_no_count_gets_no_state_section(tmp_path):
         session.shutdown()
     peripherals = (tmp_path / 'firmware_info' / 'peripherals.txt').read_text(encoding='utf-8')
     assert 'LED Board State' not in peripherals
+
+
+def _selftest_file(session, folder) -> str:
+    folder.mkdir()
+    TechSupportReport(session)._step_firmware_tests(folder)
+    return (folder / 'firmware_tests' / 'led_selftest.txt').read_text(encoding='utf-8')
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_boards_selftest_is_written_channel_by_channel(on_5_0, tmp_path):
+    text = _selftest_file(on_5_0, tmp_path / 'report')
+
+    assert text.count(': LED fitted\n') == 8
+    assert text.count('  at 100 mA: read 99.8 mA\n') == 8
+    assert text.endswith('\nEnded: every channel was reached\n')
+
+
+@pytest.mark.firmware_tier
+def test_a_selftest_that_ended_early_says_why_and_what_it_did_not_test(
+    on_5_0, tmp_path, monkeypatch
+):
+    # a stand-in by design: no setting starts a simulated scope with an empty
+    # or misread channel; the driver's read of each is pinned on the board.
+    found = (
+        LedSelftestChannelNow(LedSelftestFinding.FITTED, ((0.1, 0.5), (500.0, None))),
+        LedSelftestChannelNow(LedSelftestFinding.ABSENT, ()),
+        LedSelftestChannelNow(LedSelftestFinding.MISREAD, ()),
+        LedSelftestChannelNow(LedSelftestFinding.UNTESTED, ()),
+    )
+    monkeypatch.setattr(
+        on_5_0.scope._led_driver, 'run_selftest', lambda: LedSelftestNow(found, 'stopped')
+    )
+    assert _selftest_file(on_5_0, tmp_path / 'report') == (
+        'LED SELFTEST:\n\n'
+        'CH0: LED fitted\n'
+        '  at 0.1 mA: read 0.5 mA\n'
+        '  at 500 mA: read past what the board measures\n'
+        'CH1: no LED\n'
+        'CH2: not tested: current while dark, or sense railed\n'
+        'CH3: not tested: the selftest ended before it\n'
+        '\nEnded early: stopped\n'
+    )
+
+
+@pytest.mark.firmware_tier
+def test_a_selftest_the_board_did_not_answer_is_written_in_its_words(on_5_0, tmp_path):
+    on_5_0.scope.simulation.drop_replies('led')
+    assert 'not read: ' in _selftest_file(on_5_0, tmp_path / 'report')

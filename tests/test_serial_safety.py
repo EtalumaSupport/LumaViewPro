@@ -193,7 +193,7 @@ class TestTheLedWrites:
     @pytest.mark.parametrize(
         'command,call',
         [
-            ('LEDS_ENT', lambda b: b.leds_enable()),
+            ('LEDS_ENT', lambda b: b.exchange_command('LEDS_ENT')),
             ('LED3_5', lambda b: b.led_on(channel=3, mA=5)),
             ('LED3_OFF', lambda b: b.led_off(channel=3)),
             ('LEDS_OFF', lambda b: b.leds_off()),

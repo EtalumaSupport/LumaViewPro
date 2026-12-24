@@ -20,7 +20,11 @@ from _lumascope.drivers.board_link import build_request
 from _lumascope.drivers.el0940_ledboard import El0940LedBoard, commanded_tenths, current_text
 from _lumascope.drivers.exceptions import BoardReplyUnreadableError, BoardReportedError
 from _lumascope.drivers.firmware_packages import FIELD_LED_BUILD, LED_BUILDS
-from _lumascope.drivers.protocols import LedStateNow, SerialIdentity
+from _lumascope.drivers.protocols import (
+    LedSelftestChannelNow,
+    LedStateNow,
+    SerialIdentity,
+)
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.registry import DriverNotLiveError, led_registry
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID
@@ -29,7 +33,9 @@ from _lumascope.drivers.sim_wire.backend import (
     LedBoardSpec,
     SimWireBackend,
 )
+from _lumascope.drivers.sim_wire.mp import ad7173
 from _lumascope.drivers.sim_wire.port import REPL_PROMPT
+from _lumascope.lib.led_selftest import LedSelftestFinding
 from tests.language_lines import checked
 from tests.test_el0940_motorboard import _AnsweringPort
 from tests.wire_boards import WatchedBackend, led_5_0_on_the_wire, led_by_auto_on_the_wire
@@ -137,6 +143,149 @@ def test_a_channels_current_is_read_as_a_number_or_as_past_what_the_board_measur
     assert board.read_led_current(3).ma is None
 
 
+# The levels the board drives a fitted channel at, and what the bench's ammeter
+# record gives each; at 0.1 mA, on the line from dark to 1 mA.
+_SELFTEST_LEVELS_MA = (0.1, 1, 5, 10, 50, 100, 250, 500)
+_SELFTEST_READS_MA = (0.51, 0.90, 4.97, 10.0, 49.8, 99.8, 249.55, 499.35)
+
+
+@pytest.mark.firmware_tier
+def test_a_self_test_answers_what_the_board_found_on_each_channel_and_ends_dark():
+    """A fitted channel with each level and its reading, an empty one, and
+    one the ADC misread at the start, which the board never lights."""
+    board, backend = led_5_0_on_the_wire(
+        oracle=True, empty_channels=(1, 4, 5, 6, 7), sense_offsets_ma={2: 187}
+    )
+    board.led_on(7, 50)
+
+    result = board.run_selftest()
+
+    assert result.ended_short is None
+    empty = LedSelftestChannelNow(LedSelftestFinding.ABSENT, ())
+    assert [result.channels[channel] for channel in (1, 4, 5, 6, 7)] == [empty] * 5
+    assert result.channels[2] == LedSelftestChannelNow(LedSelftestFinding.MISREAD, ())
+    for channel in (0, 3):
+        fitted = result.channels[channel]
+        assert fitted.found is LedSelftestFinding.FITTED
+        assert tuple(asked for asked, _read in fitted.levels) == _SELFTEST_LEVELS_MA
+        assert [read for _asked, read in fitted.levels] == pytest.approx(
+            _SELFTEST_READS_MA, abs=0.1
+        )
+    assert _codes(backend) == [0] * 8
+
+
+@pytest.mark.firmware_tier
+def test_a_board_whose_adc_cannot_be_trusted_refuses_the_self_test_and_lights_nothing():
+    bad = dict.fromkeys(range(8), 187)
+    said = {}
+    for name, spec in {'wrong chip': {'adc_id': 0xFFFF}, 'bad': {'sense_offsets_ma': bad}}.items():
+        board, backend = led_5_0_on_the_wire(oracle=True, **spec)
+        with pytest.raises(BoardReportedError) as refused:
+            board.run_selftest()
+        said[name] = refused.value.code
+        assert _codes(backend) == [0] * 8
+    assert said == {'wrong chip': 'NOT_PRESENT', 'bad': 'HW_ERROR'}
+
+
+@pytest.mark.firmware_tier
+def test_an_adc_that_fails_during_a_self_test_ends_it_short_in_the_boards_words():
+    board, backend = led_5_0_on_the_wire(oracle=True)
+    backend.led_board.inject('ADC', ad7173.NEVER_READY)
+
+    result = board.run_selftest()
+
+    assert result.ended_short == 'HW_ERROR adc'
+    assert result.channels[7] == LedSelftestChannelNow(LedSelftestFinding.UNTESTED, ())
+    assert _codes(backend) == [0] * 8
+
+
+# a stand-in by design: the simulated board never runs past its own bound and
+# no fault restarts it part-way, so a port answers for one that does.
+_TWO_CHANNELS = 'OK board=led fw=5.0.0 proto=2 channels=2 max=1000 total=3000 cal=0 adc=ok'
+
+
+def _led_answering(**answers) -> tuple[El0940LedBoard, _AnsweringPort]:
+    port = _AnsweringPort({'INFO': [_TWO_CHANNELS], **answers})
+    return El0940LedBoard(backend=_OneLedPortBackend(port)), port
+
+
+def test_a_self_test_past_the_bound_the_board_stated_is_stopped_and_said_so():
+    board, port = _led_answering(
+        TEST=['OK bound_ms=100'],
+        STATE=['OK ma=0.0,10.0 job=test elapsed_ms=90 adc=ok'],
+        OFF=['OK'],
+        RESULT=['+ channel=0 led=absent', '+ channel=1 led=untested', 'OK ended=stopped'],
+    )
+
+    result = board.run_selftest()
+
+    assert port.asked[-2:] == ['OFF', 'RESULT']
+    assert result.ended_short == 'still running 0.1 s after it started, the bound the board stated'
+    assert result.channels[0].found is LedSelftestFinding.ABSENT
+
+
+def test_a_self_test_ended_by_an_off_and_one_the_board_restarted_in_are_told_apart():
+    """The board's word for no self test since its start is ``none``: after
+    one was started, that is a board that restarted."""
+    said = {}
+    for ended in ('stopped', 'none'):
+        board, _port = _led_answering(
+            TEST=['OK bound_ms=100'],
+            STATE=['OK ma=0.0,0.0 job=none adc=ok'],
+            RESULT=['+ channel=0 led=untested', '+ channel=1 led=untested', f'OK ended={ended}'],
+        )
+        said[ended] = board.run_selftest().ended_short
+    assert said == {'stopped': 'stopped', 'none': 'the board restarted'}
+
+
+def test_a_self_test_reading_past_what_the_board_measures_is_no_number():
+    board, _port = _led_answering(
+        TEST=['OK bound_ms=100'],
+        STATE=['OK ma=0.0,0.0 job=none adc=ok'],
+        RESULT=[
+            '+ channel=0 led=fitted set=0.1,500.0 ma=-0.2,over',
+            '+ channel=1 led=absent',
+            'OK ended=done',
+        ],
+    )
+    assert board.run_selftest().channels[0].levels == ((0.1, -0.2), (500.0, None))
+
+
+def test_a_self_test_answer_the_driver_cannot_read_is_raised_as_the_boards():
+    """No bound, a finding it does not know, levels and readings that do not
+    pair, a channel left out."""
+    good = {
+        'TEST': ['OK bound_ms=100'],
+        'STATE': ['OK ma=0.0,0.0 job=none adc=ok'],
+        'RESULT': ['+ channel=0 led=absent', '+ channel=1 led=absent', 'OK ended=done'],
+    }
+    cases = {
+        'no bound': {'TEST': ['OK']},
+        'no such finding': {
+            'RESULT': ['+ channel=0 led=broken', '+ channel=1 led=absent', 'OK ended=done']
+        },
+        'a level unread': {
+            'RESULT': [
+                '+ channel=0 led=fitted set=0.1,1.0 ma=0.5',
+                '+ channel=1 led=absent',
+                'OK ended=done',
+            ]
+        },
+        'a channel short': {'RESULT': ['+ channel=0 led=absent', 'OK ended=done']},
+        'no ending': {'RESULT': ['+ channel=0 led=absent', '+ channel=1 led=absent', 'OK']},
+    }
+    read = []
+    for name, answers in cases.items():
+        board, _port = _led_answering(**{**good, **answers})
+        try:
+            board.run_selftest()
+        except BoardReplyUnreadableError as ex:
+            if ex.in_the_language:
+                continue
+        read.append(name)
+    assert read == []
+
+
 @pytest.mark.firmware_tier
 def test_the_board_states_the_current_it_counts_on_each_channel_and_whether_its_adc_is_there():
     """A board whose chip gave another ID states that ID, and still counts
@@ -144,13 +293,13 @@ def test_the_board_states_the_current_it_counts_on_each_channel_and_whether_its_
     board, _backend = led_5_0_on_the_wire()
     board.led_on(3, 100.5)
     assert board.led_state_now() == LedStateNow(
-        commanded_ma=(0, 0, 0, 100.5, 0, 0, 0, 0), wrong_adc_id=None, misread_channels=()
+        commanded_ma=(0, 0, 0, 100.5, 0, 0, 0, 0), wrong_adc_id=None, misread_channels=(), job=None
     )
 
     without, _backend = led_5_0_on_the_wire(adc_id=0xFFFF)
     without.led_on(7, 1)
     assert without.led_state_now() == LedStateNow(
-        commanded_ma=(0, 0, 0, 0, 0, 0, 0, 1), wrong_adc_id=0xFFFF, misread_channels=()
+        commanded_ma=(0, 0, 0, 0, 0, 0, 0, 1), wrong_adc_id=0xFFFF, misread_channels=(), job=None
     )
 
 
@@ -159,14 +308,14 @@ def test_a_board_names_the_channels_its_adc_misreads_and_refuses_to_read_them_al
     """An ADC that misreads every channel is still the fitted chip: the board
     states no wrong ID, and names all eight."""
     some, _backend = led_5_0_on_the_wire(sense_offsets_ma={2: 187, 5: -218})
-    assert some.led_state_now() == LedStateNow((0,) * 8, None, (2, 5))
+    assert some.led_state_now() == LedStateNow((0,) * 8, None, (2, 5), None)
     with pytest.raises(BoardReportedError) as refused:
         some.read_led_current(2)
     assert refused.value.code == 'HW_ERROR'
     assert some.read_led_current(3).ma == pytest.approx(0.5, abs=0.1)
 
     every, _backend = led_5_0_on_the_wire(sense_offsets_ma=dict.fromkeys(range(8), 200))
-    assert every.led_state_now() == LedStateNow((0,) * 8, None, tuple(range(8)))
+    assert every.led_state_now() == LedStateNow((0,) * 8, None, tuple(range(8)), None)
 
 
 @pytest.mark.firmware_tier

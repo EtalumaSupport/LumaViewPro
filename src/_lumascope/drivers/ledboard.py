@@ -96,16 +96,6 @@ class LEDBoard(SerialBoard):
     #                and MA is numerical representation of mA
     # LED off:      'LED' channel '_OFF' where channel is numbers 0 through 7, or S (plural/all)
 
-    def leds_enable(self) -> None:
-        """Enable all LED channels (master enable).
-
-        Sends ``LEDS_ENT``.
-
-        Raises:
-            HardwareError: the board did not answer, or its port failed.
-        """
-        self.exchange_command('LEDS_ENT')
-
     def serial_identity(self) -> SerialIdentity | None:
         """The port the board is on; None once disconnected. The field and
         3.0 firmwares state no build and no chip.

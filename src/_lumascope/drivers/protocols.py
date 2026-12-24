@@ -29,6 +29,7 @@ from typing import Protocol, runtime_checkable
 
 from _lumascope.drivers.exceptions import BoardReportedError, HardwareError
 from _lumascope.lib.fans import FanSpeed
+from _lumascope.lib.led_selftest import LedSelftestFinding
 from _lumascope.lib.motor_drivers import MotorDriverFault
 
 
@@ -361,11 +362,14 @@ class LedStateNow:
         misread_channels: The channels the ADC gave no trustworthy reading
             of at the board's start, nothing being lit, so the board refuses
             to read them; every channel when the ADC itself is bad.
+        job: The job the board is running, by its own word (``test``, the
+            self test); None when none is.
     """
 
     commanded_ma: tuple[float, ...]
     wrong_adc_id: int | None
     misread_channels: tuple[int, ...]
+    job: str | None
 
 
 @runtime_checkable
@@ -373,6 +377,42 @@ class StatesItsLeds(Protocol):
     """An LED driver whose board states what it counts as lit when asked."""
 
     def led_state_now(self) -> LedStateNow: ...
+
+
+@dataclass(frozen=True)
+class LedSelftestChannelNow:
+    """What an LED board's self test found of one channel.
+
+    Attributes:
+        found: What it found.
+        levels: A fitted channel's (current it was driven at, current read),
+            in mA, lowest first; the read is None when it is past what the
+            board can measure. Empty for any other channel.
+    """
+
+    found: LedSelftestFinding
+    levels: tuple[tuple[float, float | None], ...]
+
+
+@dataclass(frozen=True)
+class LedSelftestNow:
+    """An LED board's self test, once it has ended.
+
+    Attributes:
+        channels: What it found of each channel, channel 0 first.
+        ended_short: Why it ended before its end; None when it reached it.
+    """
+
+    channels: tuple[LedSelftestChannelNow, ...]
+    ended_short: str | None
+
+
+@runtime_checkable
+class RunsItsSelftest(Protocol):
+    """An LED driver whose board tests its own channels when asked."""
+
+    # Run it to its end; every channel is dark then, however it ended.
+    def run_selftest(self) -> LedSelftestNow: ...
 
 
 @runtime_checkable
@@ -468,6 +508,3 @@ class TakesLedTextCommands(Protocol):
 
     # Whether the firmware speaks the v2 command set.
     is_v2: bool
-
-    # Every output enabled again: the self test's clean-up.
-    def leds_enable(self) -> None: ...

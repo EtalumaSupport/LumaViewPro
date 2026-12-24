@@ -70,8 +70,10 @@ from _lumascope.modules.lumascope_api.bring_up import REASON_PHRASES
 from _lumascope.modules.lumascope_api.diagnostics import (
     LedBoardInfo,
     LedCommandSet,
+    LedSelftest,
     LedSenseReading,
 )
+from _lumascope.lib.led_selftest import LedSelftestFinding
 from _lumascope.modules.path_utils import (
     CaptureLocationError,
     folder_to_make,
@@ -1002,10 +1004,42 @@ def _currents_text(currents: dict[int, LedSenseReading]) -> str:
     """Each LED channel's measured current and cathode, a channel to a line."""
     lines = []
     for channel, read in sorted(currents.items()):
-        ma = read.current_ma
-        current = 'past what the board measures' if ma is None else f'{ma:.1f} mA'
+        current = _current_text(read.current_ma)
         lines.append(f'  CH{channel}: {current}, cathode {read.cathode_v:.3f} V')
     return '\n'.join(lines)
+
+
+# What the selftest found of a channel it did not read up the levels.
+_SELFTEST_FOUND = {
+    LedSelftestFinding.ABSENT: 'no LED',
+    LedSelftestFinding.MISREAD: 'not tested: current while dark, or sense railed',
+    LedSelftestFinding.UNTESTED: 'not tested: the selftest ended before it',
+}
+
+
+def _selftest_text(selftest: LedSelftest) -> str:
+    """An LED selftest as written: each channel, a fitted one with every
+    level it was driven at and what was read there, then how it ended."""
+    lines = []
+    for channel, tested in selftest.channels.items():
+        if tested.found is not LedSelftestFinding.FITTED:
+            lines.append(f'CH{channel}: {_SELFTEST_FOUND[tested.found]}')
+            continue
+        lines.append(f'CH{channel}: LED fitted')
+        lines += [
+            f'  at {level.commanded_ma:g} mA: read {_current_text(level.current_ma)}'
+            for level in tested.levels
+        ]
+    if selftest.ended_short is None:
+        lines.append('\nEnded: every channel was reached')
+    else:
+        lines.append(f'\nEnded early: {selftest.ended_short}')
+    return '\n'.join(lines)
+
+
+def _current_text(current_ma: float | None) -> str:
+    """A current the LED board's ADC measured, as written."""
+    return 'past what the board measures' if current_ma is None else f'{current_ma:.1f} mA'
 
 
 def _write_led_state(f, state: object) -> None:
@@ -1036,6 +1070,7 @@ def _write_led_state(f, state: object) -> None:
             f'  ADC: missing or wrong, it gave ID 0x{state.wrong_adc_id:04X}; '
             'no current is measured\n'
         )
+    f.write(f'  Job running: {state.job or "none"}\n')
 
 
 def _write_axis_section(f, heading: str, entries: dict, show=str) -> None:
@@ -1331,7 +1366,7 @@ class FirmwareDiagnostics:
         )
 
     def _read_multiline(self, target, command, timeout_s=60, end_markers=None):
-        """Send command and read multi-line response (for SELFTEST etc.), or ``_NotRead``."""
+        """Send command and read multi-line response (for LEDREADS etc.), or ``_NotRead``."""
         target_str = self._target_str(target)
         return _hardware_reading(
             lambda: self._scope.diagnostics.send_diagnostic_command_multiline(
@@ -1394,20 +1429,16 @@ class FirmwareDiagnostics:
             return no_text
         return self._cmd(self.motor_board, 'FULLINFO')
 
-    def run_led_selftest(self) -> str | list[str]:
-        """Run SELFTEST on LED board (v2.0+). Returns full output."""
+    def run_led_selftest(self) -> object:
+        """The LED board's selftest: a ``LedSelftest``, ``_NotRead``, or the
+        statement of why this board runs none."""
         unread = self._unread_led(needs_v2=True)
-        if unread is not None:
+        if unread is not None and 'not_applicable' not in unread:
             return _unread_text(unread)
-        try:
-            failed = self._enter_engineering()
-            if failed is not None:
-                return (
-                    f'The LED board did not enter engineering mode; SELFTEST was not run: {failed}'
-                )
-            return _hardware_reading(lambda: self._scope.diagnostics.run_led_selftest(timeout_s=90))
-        finally:
-            self._exit_engineering()
+        selftest = _capability_reading(self._scope.diagnostics.run_led_selftest)
+        if isinstance(selftest, _NotOnThisBoard):
+            return selftest.sentence if unread is None else _unread_text(unread)
+        return selftest
 
     def get_led_readings(self) -> object:
         """Every channel's measured current: a v2 board's own text, a
@@ -2065,7 +2096,8 @@ class TechSupportReport:
 
         selftest = self.diag.run_led_selftest()
         with open(d / 'led_selftest.txt', 'w', encoding='utf-8') as f:
-            f.write(f'LED SELFTEST:\n\n{selftest}\n')
+            shown = _selftest_text(selftest) if isinstance(selftest, LedSelftest) else selftest
+            f.write(f'LED SELFTEST:\n\n{shown}\n')
 
     def _step_led_checks(self, tmp):
         """Check LED leakage with all LEDs off."""

@@ -392,6 +392,9 @@ class LedBoardSpec:
     # What each channel named reads over its light's current, in mA: none, as
     # on a good board. An old mainboard's sense reads hundreds with nothing lit.
     sense_offsets_ma: Mapping[int, float] = field(default_factory=dict)
+    # The channels with no LED: none. The board drives one as any other, and
+    # its ADC reads nothing of it.
+    empty_channels: tuple[int, ...] = ()
     # The addresses of the devices on its I2C bus, connector J30: none, as on
     # a shipped scope.
     i2c_addresses: tuple[int, ...] = ()
@@ -421,6 +424,7 @@ class LedBoardSpec:
             **led_board_settings(self.timing, self.oracle),
             'adc_id': self.adc_id,
             'sense_offsets_ma': {str(channel): ma for channel, ma in self.sense_offsets_ma.items()},
+            'empty_channels': list(self.empty_channels),
             'i2c_devices': {str(address): [] for address in self.i2c_addresses},
         }
         files['sim_board.json'] = json.dumps(settings).encode()

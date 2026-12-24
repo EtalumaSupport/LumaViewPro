@@ -271,10 +271,6 @@ class SimulatedLEDBoard:
     # ------------------------------------------------------------------
     # LED control
     # ------------------------------------------------------------------
-    def leds_enable(self) -> None:
-        """Enable all LED channels (master enable). Sends ``LEDS_ENT``."""
-        self.exchange_command('LEDS_ENT')
-
     def supports_firmware_stim(self) -> bool:
         """Return the configured firmware-STIM-support flag.
 

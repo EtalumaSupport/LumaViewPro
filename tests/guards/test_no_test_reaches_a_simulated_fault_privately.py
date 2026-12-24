@@ -89,6 +89,7 @@ _OWN_DOORS: dict[str, str] = {
     'tests/test_el0940_motorboard.py': (
         "the 5.0 motor driver over the motor build's own image, no scope"
     ),
+    'tests/test_el0940_ledboard.py': "the 5.0 LED driver over the LED build's own image, no scope",
     'tests/test_sim_wire_link.py': "the motor board's USB link over the emulated port, no scope",
     'tests/test_sim_wire_led.py': 'the LED firmware behind its own emulated port, no scope',
     'tests/test_sim_wire_faults.py': "the firmware simulator's hardware faults and write oracle",

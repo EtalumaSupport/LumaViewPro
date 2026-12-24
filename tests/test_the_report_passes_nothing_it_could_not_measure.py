@@ -223,8 +223,6 @@ def test_a_board_that_does_not_enter_engineering_mode_is_not_measured(session, m
     leakage = diag.check_led_leakage()
     assert leakage['passed'] is False and 'engineering mode' in leakage['error']
     assert 'no Y/N prompt seen' in leakage['error'], "the board's own words are the step's"
-    selftest = diag.run_led_selftest()
-    assert 'SELFTEST was not run' in selftest and 'no Y/N prompt seen' in selftest
 
 
 def test_with_no_led_board_the_api_refuses_a_current_read_and_names_no_command_set(
@@ -286,6 +284,7 @@ def test_with_every_led_call_raising_the_steps_still_write(session, monkeypatch,
     fault = BoardNoReplyError('the board did not answer')
     for member in ('enter_led_engineering_mode', 'exit_led_engineering_mode'):
         monkeypatch.setattr(session.scope.diagnostics, member, _raising(fault))
+    monkeypatch.setattr(session.scope.diagnostics, 'run_led_selftest', _raising(fault))
     report = TechSupportReport(session)
 
     report._step_firmware_tests(tmp_path)
