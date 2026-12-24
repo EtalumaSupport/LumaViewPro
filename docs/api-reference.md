@@ -1822,14 +1822,16 @@ Raises nothing.
 
 Where a window opens its question for the protocol to load: the remembered protocol's folder, else the live folder.
 
-The folder of `protocol.filepath`, the protocol the next start
-opens, so a person loads from where they last opened or saved one.
+A window's Save As opens there too, with the name of the protocol's
+file, when it has one, filled in. The folder of
+`protocol.filepath`, the protocol the next start opens, so a person
+loads from where they last opened or saved one.
 The `live_folder` setting when none is remembered (after a
 person's New), when the one remembered is the shipped
 template's own default protocol (a fresh install, where no folder
 was chosen), or when its folder is gone: a file picker handed a
 missing folder opens somewhere else without a word. Either made
-absolute.
+absolute, a link in its path kept as the person chose it.
 
 <a id="ScopeSession.folder_to_open"></a>
 ### `ScopeSession.folder_to_open`

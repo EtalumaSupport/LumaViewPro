@@ -132,9 +132,8 @@ Built since that count:
 Most used first:
 
 1. **Display max FPS**, which is stored but changes nothing.
-2. **The common convention's last two:** Save As opening on the protocol's
-   own folder and name; the plate map in its true proportions, not
-   stretched.
+2. **The common convention's last:** the plate map in its true
+   proportions, not stretched.
 3. **Microscope and Advanced Settings:** the Labware row comes out (Kivy
    has none); the binning hint takes Kivy's words; the crosshairs hint says
    a capture also saves a marked copy; Advanced Settings takes Kivy's
@@ -163,8 +162,6 @@ Most used first:
 - **The plate map's TARGET_WELL record:** no published well-label read.
 - **A post-processing build's real Stop:** Close takes the popup down and
   the build runs on, as in Kivy, until the builds have a cancel point.
-- **Where Load opens:** both windows open the live folder; the Session has
-  no read of the last folder a protocol came from.
 
 ### Waits on a decision
 

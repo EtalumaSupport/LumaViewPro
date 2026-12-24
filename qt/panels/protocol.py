@@ -697,15 +697,13 @@ class ProtocolPanel(Panel):
     def _choose_save_path(self, protocol: Protocol) -> str | None:
         """The file the person chose to save ``protocol`` as; None when they cancelled.
 
-        The dialog opens on the protocol's own file, its folder and its name
-        filled in, as a desktop app's Save As; a protocol with no file opens on
-        the live folder.
+        The dialog opens where Load does (``folder_to_load_protocol_from``),
+        the name of the protocol's file filled in when it has one, as a
+        desktop app's Save As.
         """
-        start = (
-            protocol.file_path
-            if protocol.file_path is not None
-            else self.session.setting('live_folder')
-        )
+        start = self.session.folder_to_load_protocol_from
+        if protocol.file_path is not None:
+            start /= protocol.file_path.name
         dialog = QFileDialog(self, 'Save Protocol As', str(start), 'Protocol (*.tsv)')
         dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
         dialog.setDefaultSuffix('tsv')

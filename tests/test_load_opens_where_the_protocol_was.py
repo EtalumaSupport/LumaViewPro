@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""``ScopeSession.folder_to_load_protocol_from``: where a window's Load opens.
+"""``ScopeSession.folder_to_load_protocol_from``: where a window's Load and Save As open.
 
 The folder of the protocol the next start opens (``protocol.filepath``), so
 a person loads from where they last opened or saved one; the live folder
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import pathlib
 import shutil
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
@@ -81,3 +82,14 @@ def test_when_the_remembered_folder_is_gone_load_opens_the_live_folder(session, 
     shutil.rmtree(gone)
 
     assert session.folder_to_load_protocol_from == live.resolve()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='making a link needs a privilege on Windows')
+def test_a_folder_reached_through_a_link_is_answered_as_the_link(session, tmp_path):
+    """The path the person chose, as the setting stores it, never the folder the link leads to."""
+    (tmp_path / 'target').mkdir()
+    link = tmp_path / 'link'
+    link.symlink_to(tmp_path / 'target', target_is_directory=True)
+    session.open_protocol(_protocol_file(link, FILE_PLATE))
+
+    assert session.folder_to_load_protocol_from == link

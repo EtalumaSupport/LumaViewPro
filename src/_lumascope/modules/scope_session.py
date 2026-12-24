@@ -6023,14 +6023,16 @@ class ScopeSession:
     def folder_to_load_protocol_from(self) -> pathlib.Path:
         """Where a window opens its question for the protocol to load: the remembered protocol's folder, else the live folder.
 
-        The folder of ``protocol.filepath``, the protocol the next start
-        opens, so a person loads from where they last opened or saved one.
+        A window's Save As opens there too, with the name of the protocol's
+        file, when it has one, filled in. The folder of
+        ``protocol.filepath``, the protocol the next start opens, so a person
+        loads from where they last opened or saved one.
         The ``live_folder`` setting when none is remembered (after a
         person's New), when the one remembered is the shipped
         template's own default protocol (a fresh install, where no folder
         was chosen), or when its folder is gone: a file picker handed a
         missing folder opens somewhere else without a word. Either made
-        absolute.
+        absolute, a link in its path kept as the person chose it.
 
         Raises:
             Nothing.
@@ -6043,8 +6045,8 @@ class ScopeSession:
         if remembered and remembered != shipped:
             folder = pathlib.Path(remembered).parent
             if path_utils.what_is_at(folder) is path_utils.At.FOLDER:
-                return folder.resolve()
-        return pathlib.Path(self.setting('live_folder')).resolve()
+                return folder.absolute()
+        return pathlib.Path(self.setting('live_folder')).absolute()
 
     def _saved(self, folder: pathlib.Path) -> None:
         """Record *folder* as where the last save landed: the producers' one writer of it."""
