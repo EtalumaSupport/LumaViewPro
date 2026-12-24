@@ -216,6 +216,17 @@ def test_auto_gain_capture_locks_and_passes_the_gate():
     assert cam._auto_gain_enabled is False
 
 
+def test_a_still_after_auto_gain_is_turned_off_is_taken_at_the_loops_exposure():
+    """Auto-gain turned off through the API, with no lock: the camera stays at
+    the exposure its loop reached, not the 100 ms asked before the arm, and a
+    still taken then is kept and records that exposure."""
+    imaging, camera, _cam = _build(ae_lands_on_ms=62.003)
+    _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=True)
+    camera.set_auto_gain('off')
+    record = imaging._capture_still_impl(member='capture_still', timeout_s=1.0).record
+    assert (record.exposure_ms, record.exposure_source) == (62.003, SettingSource.FRAME)
+
+
 def test_auto_gain_capture_reports_maxed_and_saves(caplog):
     """Auto-exposure pegged at the 200 ms class ceiling is AT_MAXIMUM: the frame
     is still returned and the lock line is logged at INFO."""

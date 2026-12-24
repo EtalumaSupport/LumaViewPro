@@ -2369,6 +2369,10 @@ class CameraAPI:
         # against the lit scene, so invalidate 'auto_gain' to hold capture for
         # the settle count. The mode flip leaves the gain value node
         # unchanged, so these are forced, not gated on a value delta.
+        # Turning it off leaves the exposure where the camera's loop put it as
+        # well, so the exposure asked for before the arm is no longer the
+        # camera's: its target is cleared too, or every later capture would be
+        # held to it and refused.
         arm_settle = state
         if arm_settle:
             self._clamp_exposure_into_bounds_before_arm(floor_ms, ceiling_ms)
@@ -2383,8 +2387,10 @@ class CameraAPI:
                 refusal=refused,
                 force_invalidate=(FrameValiditySource.GAIN, FrameValiditySource.AUTO_GAIN)
                 if arm_settle
-                else (FrameValiditySource.GAIN,),
-                force_clear=(FrameValiditySource.GAIN,),
+                else (FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
+                force_clear=(FrameValiditySource.GAIN,)
+                if arm_settle
+                else (FrameValiditySource.GAIN, FrameValiditySource.EXPOSURE),
                 # Continuous auto-gain runs the camera's exposure loop with it.
                 cache_update={'auto_gain': mode, 'auto_exposure': mode},
             )
@@ -2396,7 +2402,8 @@ class CameraAPI:
             raise
         if not state:
             # The loop is off, so its arm's settle has nothing left to wait
-            # for; the off's own GAIN change is what a frame waits on now.
+            # for; the off's own GAIN and EXPOSURE changes are what a frame
+            # waits on now.
             self._frame_validity.end(FrameValiditySource.AUTO_GAIN)
         with self._state_lock:
             self._auto_gain_arm = (
@@ -2522,15 +2529,9 @@ class CameraAPI:
             exp_ms = self.exposure_ms
             gain = self.gain_db
         if not (common_utils.is_valid_exposure_ms(exp_ms) and common_utils.is_valid_gain_db(gain)):
-            # No usable achieved value: drop the stale exposure target too
-            # (the disarm dropped the gain target) so the capture proceeds
-            # without an exposure/gain gate rather than rejecting forever.
-            self._camera_write(
-                lambda: None,
-                member='lock_auto_gain',
-                refusal=None,
-                force_clear=(FrameValiditySource.EXPOSURE,),
-            )
+            # No usable achieved value: the disarm dropped the exposure and
+            # gain targets, so the capture proceeds without an exposure/gain
+            # gate rather than rejecting forever.
             logger.warning(
                 '[AG CONVERGE] locked: state=FAILED -- the camera reported no '
                 f'usable achieved exposure/gain (exposure={exp_ms} gain={gain}); '
