@@ -69,17 +69,21 @@ def ask_folder(
 
 
 def ask_image(
-    parent: QWidget, session: ScopeSession, title: str, context: str
+    parent: QWidget,
+    session: ScopeSession,
+    title: str,
+    context: str,
+    operation: PostProcessingOperation,
 ) -> pathlib.Path | None:
-    """Ask the person for one image, as Kivy's image button asks.
+    """Ask the person for the one image ``operation`` is to build from, as Kivy's image button asks.
 
-    The question opens in the live folder, as Kivy's file dialogs do, and is
-    logged under Kivy's ``context`` for the button. Answers the image chosen,
-    or None when the person cancels.
+    The question opens where that build's folder question does
+    (``folder_to_choose_from``), and is logged under Kivy's ``context`` for
+    the button. Answers the image chosen, or None when the person cancels.
     """
     gui_logger.button('FILE_CHOOSE_OPEN', f'context={context}')
     chosen, _filter = QFileDialog.getOpenFileName(
-        parent, title, str(session.setting('live_folder')), _IMAGES
+        parent, title, str(session.post_processing.folder_to_choose_from(operation)), _IMAGES
     )
     if not chosen:
         gui_logger.select('FILE_CHOOSE', f'context={context} canceled')

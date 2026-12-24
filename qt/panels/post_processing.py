@@ -422,7 +422,11 @@ class PostProcessingPanel(Panel):
 
     def _enhance_image(self) -> None:
         chosen = ask_image(
-            self, self.session, 'Select an image to enhance', 'load_quick_enhance_input_image'
+            self,
+            self.session,
+            'Select an image to enhance',
+            'load_quick_enhance_input_image',
+            PostProcessingOperation.QUICK_ENHANCE,
         )
         if chosen is not None:
             self.enhance(chosen)

@@ -356,6 +356,7 @@ class CellCountPanel(Panel):
             self.session,
             'Select example image to configure analysis settings',
             'load_cell_count_input_image',
+            PostProcessingOperation.CELL_COUNT,
         )
         if chosen is not None:
             self.load_image(chosen)

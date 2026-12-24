@@ -16,8 +16,10 @@ import pathlib
 import sys
 
 import pytest
+from fastapi.testclient import TestClient
 
 from _lumascope.modules.exceptions import PostProcessingOperation
+from _lumascope.rest.app import build_app
 
 _FROM_PROTOCOL_DATA = (
     PostProcessingOperation.STITCH,
@@ -94,3 +96,26 @@ def test_every_other_build_is_asked_for_in_the_live_folder(sim_session):
     asked = {op: sim_session.post_processing.folder_to_choose_from(op) for op in others}
 
     assert asked == dict.fromkeys(others, live)
+
+
+def test_a_rest_client_is_answered_the_folder_a_python_caller_is(sim_session):
+    """A stitch, which has a folder of its own, and the two builds that also take one image."""
+    (_live(sim_session) / 'ProtocolData').mkdir(parents=True)
+    asked = (
+        PostProcessingOperation.STITCH,
+        PostProcessingOperation.QUICK_ENHANCE,
+        PostProcessingOperation.CELL_COUNT,
+    )
+
+    with TestClient(build_app(sim_session)) as client:
+        answers = {
+            op: client.get(
+                '/api/v1/post_processing/folder_to_choose_from', params={'operation': op}
+            )
+            for op in asked
+        }
+
+    assert {op: answer.status_code for op, answer in answers.items()} == dict.fromkeys(asked, 200)
+    assert {op: pathlib.Path(answer.json()['host_path']) for op, answer in answers.items()} == {
+        op: sim_session.post_processing.folder_to_choose_from(op) for op in asked
+    }

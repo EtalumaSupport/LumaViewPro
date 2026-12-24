@@ -842,9 +842,9 @@ class PostProcessingAPI:
         """
         return tuple(ZProjectMethod)
 
-    @api(in_process=True, reads=True)
+    @api(reads=True)
     def folder_to_choose_from(self, operation: PostProcessingOperation) -> pathlib.Path:
-        """Where a window opens its question for the folder ``operation`` is to build from.
+        """Where a window opens its question for the folder, or the one image, ``operation`` is to build from.
 
         Where that build's captures land: a stitch, a composite or a video
         at the live folder's ``ProtocolData``, where a protocol writes its
@@ -854,7 +854,7 @@ class PostProcessingAPI:
         Every other build, and a folder not there yet, at the live folder.
 
         Args:
-            operation: The build the folder is asked for.
+            operation: The build the folder or image is asked for.
 
         Raises:
             Nothing.

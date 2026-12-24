@@ -5258,7 +5258,7 @@ The post-processing builds, each run on the post-processing lane.
 | [`draw_graph`](#PostProcessingAPI.draw_graph) | The figure `graph` saves for the same arguments, for a GUI in this process to show. |
 | [`enhance`](#PostProcessingAPI.enhance) | Quick Enhance `target` -- one image, or every image in a folder -- each to its own derived file beside its source. |
 | [`start_enhance`](#PostProcessingAPI.start_enhance) | Start `enhance`; returns its `Operation` without waiting for it to end, and `result()` waits. |
-| [`folder_to_choose_from`](#PostProcessingAPI.folder_to_choose_from) | Where a window opens its question for the folder `operation` is to build from. |
+| [`folder_to_choose_from`](#PostProcessingAPI.folder_to_choose_from) | Where a window opens its question for the folder, or the one image, `operation` is to build from. |
 | [`graph`](#PostProcessingAPI.graph) | Save the graph of column `y` against column `x` of the cell-count `results` file to `file_path` as a PNG. |
 | [`graph_options`](#PostProcessingAPI.graph_options) | The columns of the cell-count `results` file a graph can take, and the trendlines the axes given so far take. |
 | [`load_cell_count_method`](#PostProcessingAPI.load_cell_count_method) | The cell-count method saved in the file at `file_path`. |
@@ -5759,10 +5759,11 @@ The route answers the operation's job, `202` while it runs and `200` once it has
 def folder_to_choose_from(self, operation: PostProcessingOperation) -> pathlib.Path
 ```
 
-Marks: in-process; reads (changes nothing).  
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/post_processing/folder_to_choose_from`.  
 Raises nothing.
 
-Where a window opens its question for the folder `operation` is to build from.
+Where a window opens its question for the folder, or the one image, `operation` is to build from.
 
 Where that build's captures land: a stitch, a composite or a video
 at the live folder's `ProtocolData`, where a protocol writes its
@@ -5773,7 +5774,7 @@ Every other build, and a folder not there yet, at the live folder.
 
 **Args**
 
-- `operation`: The build the folder is asked for.
+- `operation`: The build the folder or image is asked for.
 
 <a id="PostProcessingAPI.graph"></a>
 ### `PostProcessingAPI.graph`
@@ -20267,6 +20268,7 @@ Each member's route. The server also answers routes of its own, which no member 
 | `GET` | `/api/v1/post_processing/cell_count_limits` | [`PostProcessingAPI.cell_count_limits`](#PostProcessingAPI.cell_count_limits) |
 | `POST` | `/api/v1/post_processing/cell_count_size_scale` | [`PostProcessingAPI.cell_count_size_scale`](#PostProcessingAPI.cell_count_size_scale) |
 | `GET` | `/api/v1/post_processing/default_cell_count_method` | [`PostProcessingAPI.default_cell_count_method`](#PostProcessingAPI.default_cell_count_method) |
+| `GET` | `/api/v1/post_processing/folder_to_choose_from` | [`PostProcessingAPI.folder_to_choose_from`](#PostProcessingAPI.folder_to_choose_from) |
 | `POST` | `/api/v1/post_processing/graph` | [`PostProcessingAPI.graph`](#PostProcessingAPI.graph) |
 | `GET` | `/api/v1/post_processing/graph_options` | [`PostProcessingAPI.graph_options`](#PostProcessingAPI.graph_options) |
 | `GET` | `/api/v1/post_processing/load_cell_count_method` | [`PostProcessingAPI.load_cell_count_method`](#PostProcessingAPI.load_cell_count_method) |
