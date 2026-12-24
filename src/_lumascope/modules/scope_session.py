@@ -1083,10 +1083,11 @@ class ScopeSession:
         )
         # Run-state listeners: zero-argument callables notified on every
         # run-state transition edge (claim grant/release, a run's return
-        # to IDLE after its cleanup, file-drain exit). They fire on the TRANSITIONING thread,
-        # possibly under engine locks, so a listener must only schedule
-        # or re-read the level-derivation properties below -- never
-        # acquire engine locks or trust edge context.
+        # to IDLE after its cleanup, file-drain exit). They fire on the TRANSITIONING thread
+        # with none of its locks held (``ActivityClaim.telling_after``), so a
+        # listener may read the session or stop what it hears begin. It
+        # re-reads the level-derivation properties below, and never trusts
+        # edge context.
         self._run_state_listeners: list = []
         # The channel the scope shows, the one store of it: show_channel,
         # go_to_step and a run's steps write it. Whether it is lit is the
@@ -2244,9 +2245,17 @@ class ScopeSession:
         changes with no edge (an axis, a part, the camera) is as of that
         edge.
 
+        The listener may read anything the session answers, and may stop
+        the run or the recording it hears begin: the start still returns
+        its operation, which ends as stopped. It is called on the thread
+        that made the change, before the call that made it returns. Two
+        threads may call it at once; it is then called once more after
+        both, so a program that keeps what it read keeps the newer.
+
         Args:
             listener: Called with no arguments at each run-state transition,
-                and once now; it re-reads whatever state it shows.
+                and once now; it re-reads whatever state it shows. Changes
+                made in one step are one call.
 
         Raises:
             Nothing.
@@ -2315,12 +2324,16 @@ class ScopeSession:
         return watch.operation
 
     def _run_went_idle(self) -> None:
-        """The engine's run has ended: release any claim waiting on it, then tell the listeners."""
+        """The engine's run has ended: release any claim waiting on it, then tell the listeners.
+
+        Told through the claim, as every edge is: its tells are what keep
+        two made at once from leaving a listener with the older state.
+        """
         with self._release_at_run_idle_lock:
             waiting, self._release_at_run_idle = self._release_at_run_idle, []
         for held in waiting:
             held.release()
-        self.notify_run_state()
+        self._activity_claim.announce()
 
     def notify_run_state(self) -> None:
         """Notify every run-state listener (level semantics: listeners

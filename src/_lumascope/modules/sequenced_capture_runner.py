@@ -2082,8 +2082,10 @@ class SequencedCaptureRunner:
         # Gate and commit under ONE lock hold: releasing between the
         # already-running check and the event set would let two
         # concurrently-prepared plans both pass the gate and interleave
-        # their field writes onto the same runner.
-        with self._run_lock:
+        # their field writes onto the same runner. The claim's taking is
+        # told once the lock is let go: a listener may ask about this run,
+        # or stop it, and both take the lock.
+        with claim.telling_after(), self._run_lock:
             foreign = self._foreign_holder(claim)
             if foreign is not None:
                 raise foreign

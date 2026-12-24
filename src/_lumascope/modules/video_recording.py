@@ -48,13 +48,14 @@ failure must also end.
   ``RecordingRefusedError`` directly to the refused caller.
 """
 
+import contextlib
 import ctypes
 import enum
 import pathlib
 import queue
 import sys
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -612,6 +613,12 @@ class _Take:
     # A start that failed partway: its own unwind waits out the lanes it
     # started and releases the claim, so their exit finalizes nothing.
     start_failed: bool = False
+    # True from the claim's taking until the recording is live or its start
+    # has failed. A stop asked before the start's second hold finds nothing
+    # to close yet: its reason is kept here, and the start ends it as it
+    # goes live.
+    starting: bool = True
+    stop_asked: RecordingEndReason | None = None
     discarding: bool = False
     pending: int = 0
     frames_selected: int = 0
@@ -708,10 +715,20 @@ class VideoRecordingEngine:
         # on the camera ingest thread, stop()/start() on callers' threads,
         # and the writer lanes decrement the pending count -- all under
         # this lock, held only for cheap bookkeeping (never across a
-        # write or a queue wait).
+        # write or a queue wait), and taken only through ``_holding``.
         self._lock = threading.Lock()
         # The latest start's recording; None before the first.
         self._take: _Take | None = None
+
+    @contextlib.contextmanager
+    def _holding(self) -> Iterator[None]:
+        """Hold the engine's lock; what the hold announces is told once it is let go.
+
+        A listener may stop the recording it is told of, on this thread or
+        by waiting for another that is stopping it, and a stop takes this lock.
+        """
+        with self._claim.telling_after(), self._lock:
+            yield
 
     @property
     def is_recording(self) -> bool:
@@ -779,8 +796,9 @@ class VideoRecordingEngine:
             Anything ``make_config`` raises, with the claim released.
         """
         start_failure: BaseException | None = None
-        with self._lock:
-            if self.is_recording or self.is_draining:
+        with self._holding():
+            starting = self._take is not None and self._take.starting
+            if starting or self.is_recording or self.is_draining:
                 raise RecordingRefusedError(
                     reason='recording_active',
                     message='A recording is already in progress. Please stop it, then record '
@@ -816,6 +834,9 @@ class VideoRecordingEngine:
             take.selection_closed.set()
             take.drained.set()
             self._take = take
+        # Let go and taken again, so the taking is told, and STOP lit, before
+        # make_config, which may wait out two exposures.
+        with self._holding():
             started: list[threading.Thread] = []
             try:
                 config, mapping = make_config()
@@ -858,6 +879,9 @@ class VideoRecordingEngine:
                 # The claim's grant was heard before the recording was live;
                 # this is the edge at which it is.
                 take.held_claim.claim.announce()
+                if take.stop_asked is not None:
+                    self._close_selection_locked(take, take.stop_asked)
+            take.starting = False
         if start_failure is not None:
             for lane in started:
                 lane.join()
@@ -865,7 +889,7 @@ class VideoRecordingEngine:
             # half-started engine that still reads as recording or draining
             # refuses its own next start, so the failure would outlive the
             # call that caused it.
-            with self._lock:
+            with self._holding():
                 self._release_claim_locked(take)
                 take.drained.set()
             raise start_failure
@@ -913,7 +937,7 @@ class VideoRecordingEngine:
                 'ts_ms,duration_ms,selected,pending',
                 lambda: [take.frames_selected, take.pending],
             ),
-            self._lock,
+            self._holding(),
         ):
             if take.selection_closed.is_set():
                 return
@@ -978,7 +1002,7 @@ class VideoRecordingEngine:
         take = self._take
         if take is None:
             return
-        with self._lock:
+        with self._holding():
             if not take.selection_closed.is_set():
                 take.frames_unstamped += 1
                 self._count_camera_frame_locked(
@@ -1038,8 +1062,9 @@ class VideoRecordingEngine:
                 must not stop a recording begun after it.
 
         Returns:
-            Whether this stop closed selection. False when it found
-            selection already closed, or no recording started, or when
+            Whether this stop closed selection, or will as the recording it
+            found starting goes live. False when it found selection already
+            closed or a stop already asked, or no recording started, or when
             ``taken_for`` names a session this recording was not taken
             for; then nothing changed.
 
@@ -1049,12 +1074,19 @@ class VideoRecordingEngine:
         """
         reason = RecordingEndReason(reason)
         take = self._take
-        with self._lock:
+        with self._holding():
             if taken_for is not None:
                 held = None if take is None else take.held_claim
                 if held is None or held.control is not taken_for:
                     return False
-            if take is None or take.selection_closed.is_set():
+            if take is None:
+                return False
+            if take.starting:
+                first = take.stop_asked is None
+                if first:
+                    take.stop_asked = reason
+                return first
+            if take.selection_closed.is_set():
                 return False
             self._close_selection_locked(take, reason)
             return True
@@ -1077,7 +1109,12 @@ class VideoRecordingEngine:
         take = self._take
         if take is None:
             return
-        with self._lock:
+        with self._holding():
+            if take.starting:
+                # No frame is queued and no lane runs yet: a stop is the whole
+                # of it, and its lanes finalize it.
+                take.stop_asked = take.stop_asked or RecordingEndReason.DISCARDED
+                return
             self._close_selection_locked(take, RecordingEndReason.DISCARDED)
             take.discarding = True
             discarded = self._drop_backlog_locked(take)
@@ -1159,7 +1196,7 @@ class VideoRecordingEngine:
         is not ended again.
         The refusal that ends it is recorded here; the caller ends it.
         """
-        with self._lock:
+        with self._holding():
             take.failed_writes.append((frame_number, cause_in_words(refusal)))
             take.refusals_in_a_row += 1
             ends = (
@@ -1182,7 +1219,7 @@ class VideoRecordingEngine:
         try:
             self._on_write_refused(refusal)
         finally:
-            with self._lock:
+            with self._holding():
                 self._end_from_lane_locked(take, RecordingEndReason.WRITE_FAILED)
 
     def _drain_under(self, take: _Take) -> None:
@@ -1229,12 +1266,12 @@ class VideoRecordingEngine:
                     self._abort_from_lane_death(take, ex)
                     return
                 else:
-                    with self._lock:
+                    with self._holding():
                         take.frames_written += 1
                         take.written.setdefault(written, frame_number)
                         take.refusals_in_a_row = 0
                 finally:
-                    with self._lock:
+                    with self._holding():
                         take.pending -= 1
                 if take.discarding:
                     return
@@ -1245,7 +1282,7 @@ class VideoRecordingEngine:
             # the app log. The other lanes are told to exit, since this one
             # will not drain its share.
             logger.critical('[VideoEngine] writer lane exited abnormally', exc_info=True)
-            with self._lock:
+            with self._holding():
                 self._close_selection_locked(take, RecordingEndReason.LANE_EXITED)
                 for _ in range(take.writers):
                     take.lane_queue.put(_END_OF_RECORDING)
@@ -1255,7 +1292,7 @@ class VideoRecordingEngine:
 
     def _abort_from_lane_death(self, take: _Take, ex: BaseException) -> None:
         """Record a lane's death and end the recording's other lanes."""
-        with self._lock:
+        with self._holding():
             if take.writer_failure is None:
                 take.writer_failure = ex
             self._end_from_lane_locked(take, RecordingEndReason.WRITE_RAISED)
@@ -1276,7 +1313,7 @@ class VideoRecordingEngine:
 
     def _lane_exited(self, take: _Take) -> None:
         """Count one lane out; the last to exit finalizes the recording."""
-        with self._lock:
+        with self._holding():
             take.lanes_live -= 1
             last = take.lanes_live == 0
         if last and not take.start_failed:
@@ -1291,24 +1328,30 @@ class VideoRecordingEngine:
         because a held claim outlives this engine and blocks every later
         recording and protocol run.
         """
-        with self._lock:
-            if take.held_claim is None:
-                return
-            # Every ordinary end path has already closed selection to post
-            # the markers that end the lanes; this names the end only when
-            # none did.
-            self._close_selection_locked(
-                take,
-                RecordingEndReason.WRITE_RAISED
-                if take.writer_failure is not None
-                else RecordingEndReason.LANE_EXITED,
-            )
-            try:
-                self._finalize_locked(take)
-            finally:
-                # Release BEFORE signalling drained: a caller woken by
-                # wait_for_drain must observe the claim already free.
-                self._release_claim_locked(take)
+        releases = False
+        try:
+            with self._holding():
+                if take.held_claim is None:
+                    return
+                releases = True
+                # Every ordinary end path has already closed selection to post
+                # the markers that end the lanes; this names the end only when
+                # none did.
+                self._close_selection_locked(
+                    take,
+                    RecordingEndReason.WRITE_RAISED
+                    if take.writer_failure is not None
+                    else RecordingEndReason.LANE_EXITED,
+                )
+                try:
+                    self._finalize_locked(take)
+                finally:
+                    self._release_claim_locked(take)
+        finally:
+            # Release BEFORE signalling drained: a caller woken by
+            # wait_for_drain must observe the claim already free, and its
+            # release told, which waits for the hold's end.
+            if releases:
                 take.drained.set()
 
     def _finalize_locked(self, take: _Take) -> None:

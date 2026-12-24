@@ -735,9 +735,16 @@ edge but the camera's, which is asked just after; a field that
 changes with no edge (an axis, a part, the camera) is as of that
 edge.
 
+The listener may read anything the session answers, and may stop
+the run or the recording it hears begin: the start still returns
+its operation, which ends as stopped. It is called on the thread
+that made the change, before the call that made it returns. Two
+threads may call it at once; it is then called once more after
+both, so a program that keeps what it read keeps the newer.
+
 **Args**
 
-- `listener`: Called with no arguments at each run-state transition, and once now; it re-reads whatever state it shows.
+- `listener`: Called with no arguments at each run-state transition, and once now; it re-reads whatever state it shows. Changes made in one step are one call.
 
 <a id="ScopeSession.add_step"></a>
 ### `ScopeSession.add_step`

@@ -1895,12 +1895,14 @@ class SequentialIOExecutor:
         whole run and then run on top of its restore. Each is answered with
         the refusal now instead -- waiter, callback, notice -- and the
         tasks the claim admits keep their places. Runs on the worker, where
-        a task's epilogue always runs.
+        a task's epilogue always runs. Judging a task can end a silent
+        control session, whose listeners are told once the queue's mutex is
+        let go: one may put work on this lane.
         """
         refused = []
         q = self.queue
         inner = q._q if isinstance(q, _PriorityFifoQueue) else q
-        with inner.mutex:
+        with self._claim.telling_after(), inner.mutex:
             kept = []
             for item in inner.queue:
                 task = item[2] if isinstance(q, _PriorityFifoQueue) else item

@@ -375,7 +375,10 @@ lane and holds every move meanwhile: if the lane's own work is waiting for a
 move, the call fails when its wait runs out, and so may that work. Nor can
 `concurrent.futures.wait` be refused, which is Python's own: called there on
 a move still under way, it never returns. Do not close the session or disconnect the scope from a
-listener. A listener that
+listener. A status listener may stop the run or the recording it hears begin.
+If your program holds a lock of its own while it calls the API, and takes the
+same lock in its listener, make it a `threading.RLock`: the listener can be
+called on the thread that already holds it. A listener that
 starts more work hands it to a thread of your own (an event, a queue). To do
 the next thing when a move ends, no listener is needed: chain it from the
 move's done-callback, which runs on a thread that may wait.

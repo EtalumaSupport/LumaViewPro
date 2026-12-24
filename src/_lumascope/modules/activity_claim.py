@@ -459,6 +459,10 @@ class BorrowedClaim:
         """
         self._lender.claim.announce()
 
+    def telling_after(self) -> contextlib.AbstractContextManager[None]:
+        """Put this thread's tells off until the block ends, as ActivityClaim.telling_after."""
+        return self._lender.claim.telling_after()
+
 
 # What a taker holds: its own taking, or a borrowing of someone else's.
 # Both answer ``holds``, ``release`` and ``lend`` the same way, so the work
@@ -609,6 +613,13 @@ def _root(taking: 'Taking | ControllerTaking | None') -> 'HeldClaim | Controller
     return taking
 
 
+class _TellsPutOff(threading.local):
+    """One thread's place in ``ActivityClaim.telling_after``: whether it is in a block, and owes a tell."""
+
+    in_block = False
+    owed = False
+
+
 class ActivityClaim:
     """Arbitrates the session's one exclusive activity.
 
@@ -629,11 +640,11 @@ class ActivityClaim:
         """Args:
         on_transition: Optional zero-argument callable invoked after
             every successful claim or release, and on every
-            ``announce`` by the activity holding it. It fires OUTSIDE this
-            claim's lock but ON the transitioning thread, which may
-            hold engine locks of its own -- so it must only schedule
-            or notify (level-read listeners re-read state when they
-            run); it must not acquire engine locks or block.
+            ``announce`` by the activity holding it. It fires on the
+            transitioning thread with no lock held, this claim's or the
+            caller's (``telling_after``), so it may call back into
+            whatever made the change. It re-reads state: two threads may
+            be told at once, and changes made in one hold are told once.
         on_control_ended: Optional callable given the control session
             ``end_control`` or ``end_live_control`` just ended, which stops
             the run or recording taken for it. It runs outside this claim's
@@ -648,6 +659,11 @@ class ActivityClaim:
         self._held: HeldClaim | None = None
         self._on_transition = on_transition
         self._on_control_ended = on_control_ended
+        self._put_off = _TellsPutOff()
+        # The tells being made now, and whether two have been made at once
+        # since one was last made alone (``announce``); under this lock.
+        self._telling = 0
+        self._told_at_once = False
         # A run acting under a lent claim -- a run inside a diagnostic -- and
         # the borrowing it holds. The holder stays the lender, which is what
         # a refusal names; this is what says a run is in progress, and which.
@@ -1202,9 +1218,50 @@ class ActivityClaim:
         releaser, it would skip what the releaser does next -- a run's return
         to IDLE, a recording's drained signal. So it is reported here, where
         it happened, and the transition completes.
+
+        Two threads may tell at once, and the one that read the state first
+        may store it last, which would leave a listener that keeps what it
+        read wrong for good. So when tells have overlapped, the last to end
+        tells once more, alone.
         """
         if self._on_transition is None:
             return
+        if self._put_off.in_block:
+            self._put_off.owed = True
+            return
         from _lumascope.modules.notification_center import notifications
 
-        notifications.reported(self._on_transition, category='Run State')
+        again = True
+        while again:
+            with self._lock:
+                self._told_at_once = self._told_at_once or self._telling > 0
+                self._telling += 1
+            try:
+                notifications.reported(self._on_transition, category='Run State')
+            finally:
+                with self._lock:
+                    self._telling -= 1
+                    again = self._told_at_once and self._telling == 0
+                    if again:
+                        self._told_at_once = False
+
+    @contextlib.contextmanager
+    def telling_after(self) -> Iterator[None]:
+        """Put this thread's tells off until the block ends, then tell once, with the state it left.
+
+        For whoever changes the claim, or announces, while holding a lock of
+        its own: a listener may call back in and take that lock, so it is
+        told once the lock is let go. Written ahead of the lock,
+        ``with claim.telling_after(), self._lock:``, so the lock goes first.
+        A block inside another leaves the tell to the outer one.
+        """
+        if self._put_off.in_block:
+            yield
+            return
+        self._put_off.in_block, self._put_off.owed = True, False
+        try:
+            yield
+        finally:
+            self._put_off.in_block = False
+            if self._put_off.owed:
+                self.announce()
