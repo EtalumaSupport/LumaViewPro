@@ -15,6 +15,7 @@ import math
 
 import numpy as np
 
+from _lumascope.modules.image_mode import ImageMode
 from _lumascope.modules.lumascope_api.imaging import ImagingAPI
 from tests.camera_fakes import frames_carrying
 from tests.stock_channels import LED0
@@ -84,6 +85,51 @@ def test_a_sum_is_judged_dark_as_summed(sim_scope, monkeypatch):
 
     assert still.record.dark is False, 'three frames at the floor sum past it'
     assert len(drawn) == 3, f'a sum takes its frames as they come; drew {len(drawn)}'
+
+
+def test_a_sum_that_clips_its_container_is_saturated_where_it_clips(sim_scope, monkeypatch):
+    """No frame is near its own full scale, and half of each is bright enough
+    for the total to pass the 16 bits a sum is stored in: those pixels lost
+    their counts, so the record says half the image is saturated."""
+    scope = sim_scope
+    scope.camera.set_image_mode(ImageMode.SCIENTIFIC)
+    bits = _settled_under(scope, LED0)
+    bright = math.floor(((1 << bits) - 1) * 0.9)
+    frame = np.full((8, 8), 10, dtype=np.uint16)
+    frame[:, :4] = bright
+    _drawn_from(monkeypatch, scope, [frame])
+    clipping = math.ceil(65536 / bright)
+
+    taken = {
+        count: scope.imaging.capture_still(
+            LED0,
+            frames_summed=count,
+            measure_saturation=True,
+            force_to_8bit=False,
+            timeout_s=5.0,
+        )
+        for count in (3, clipping)
+    }
+
+    assert int(taken[clipping].image.max()) == 65535, 'the total reached the container'
+    assert {n: still.record.saturated_fraction for n, still in taken.items()} == {
+        3: 0.0,
+        clipping: 0.5,
+    }
+
+
+def test_one_blown_frame_of_a_sum_is_saturated(sim_scope, monkeypatch):
+    """The pixels a blown frame lost stay lost in a total well under its
+    ceiling, so the sum is as saturated as its most saturated frame."""
+    scope = sim_scope
+    _settled_under(scope, LED0)
+    _drawn_from(monkeypatch, scope, [_CLEAN, _BLOWN, _CLEAN])
+
+    record = scope.imaging.capture_still(
+        LED0, frames_summed=3, measure_saturation=True, force_to_8bit=False, timeout_s=5.0
+    ).record
+
+    assert (record.saturated_fraction, record.blown) == (1.0, True)
 
 
 def test_a_single_frame_at_the_floor_is_dark(sim_scope, monkeypatch):

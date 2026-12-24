@@ -255,7 +255,9 @@ class FrameRecord:
         saturated_fraction: The fraction of the frame's pixels at or near
             full scale, measured when the
             capture asked for the check (``measure_saturation``); for a summed
-            capture, its most saturated frame. None when it did not ask.
+            capture, its most saturated frame's, or the sum's own where that
+            is more: a sum too bright for its 16 bits loses counts though no
+            frame of it did. None when it did not ask.
         dark: True when the image kept has essentially no pixel above the
             dark floor while illumination was commanded on; a summed
             capture is judged as summed, against one frame's white.

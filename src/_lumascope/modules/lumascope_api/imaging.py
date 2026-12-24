@@ -1735,7 +1735,11 @@ class ImagingAPI:
         image_utils.refuse_unusable_depth(significant_bits)
         if arr is None or arr.size == 0:
             return 0.0
-        full_scale = (1 << significant_bits) - 1
+        return ImagingAPI._fraction_near(arr, (1 << significant_bits) - 1)
+
+    @staticmethod
+    def _fraction_near(arr: np.ndarray, full_scale: int) -> float:
+        """The fraction of ``arr``'s pixels at or near ``full_scale``."""
         # The smallest whole count at or above the fraction: the same pixels
         # as the fractional threshold, compared as integers. Against a float
         # numpy converts the whole frame first, several times the cost.
@@ -1801,8 +1805,8 @@ class ImagingAPI:
         Args:
             force_to_8bit: Convert 12-bit images to 8-bit output.
             timeout_s: Max seconds to wait for a valid frame.
-            measure_saturation: Measure each kept frame's saturation, the
-                most saturated of a sum recorded
+            measure_saturation: Measure each kept frame's saturation, and a
+                sum's total, the most saturated recorded
                 (``_Grabbed.saturated_fraction``); a blown frame is kept
                 like any other.
             dark_floor_check: Judge whether the kept image -- the frame, or
@@ -1866,8 +1870,9 @@ class ImagingAPI:
         first: Frame | None = None
         last: Frame | None = None
         combined: np.ndarray | None = None
-        # The most saturated of the kept frames, for the capture's record;
-        # None where the check was not asked. Darkness is judged once, on the
+        # The most saturated of the kept frames, and of a sum's total once it
+        # is whole, for the capture's record; None where the check was not
+        # asked. Darkness is judged once, on the
         # image kept, after the loop.
         kept_saturation = 0.0 if measure_saturation else None
         # Arrival ordinal of the frame most recently taken into the sum; None
@@ -2034,6 +2039,16 @@ class ImagingAPI:
             # container is where they saturate.
             container_max = np.iinfo(np.uint16).max
             image = np.minimum(combined, container_max).astype(np.uint16)
+            if measure_saturation:
+                # Frames none of which is near its own full scale can still
+                # total past the container, and those pixels lost counts as a
+                # blown frame's did.
+                kept_saturation = max(
+                    kept_saturation,
+                    self._fraction_near(
+                        image, image_utils.summed_full_scale(sum_count, frame_bits)
+                    ),
+                )
 
         # The caller declared illumination ON: whether the image kept carries
         # any signal is a fact for its record, judged before the scale bar's

@@ -12755,7 +12755,7 @@ recorded frame's are built the same way.
 - <a id="FrameRecord.illumination_by_address_ma"></a>`illumination_by_address_ma`: `Mapping[int, float]` -- Drive current of each LED address lit for the frame, by address. An address that was off is absent.
 - <a id="FrameRecord.illumination_timing"></a>`illumination_timing`: `LightTiming` -- When those currents were read (`LightTiming`).
 - <a id="FrameRecord.judgments"></a>`judgments`: `tuple[Judgment, ...] | None` -- The frame judged against each source's last change, as `ImagingAPI.judge_frame` judges one: for a summed capture, the first frame summed. Empty when no change has been recorded; None for a recorded frame, which is never judged.
-- <a id="FrameRecord.saturated_fraction"></a>`saturated_fraction`: `float | None` -- The fraction of the frame's pixels at or near full scale, measured when the capture asked for the check (`measure_saturation`); for a summed capture, its most saturated frame. None when it did not ask.
+- <a id="FrameRecord.saturated_fraction"></a>`saturated_fraction`: `float | None` -- The fraction of the frame's pixels at or near full scale, measured when the capture asked for the check (`measure_saturation`); for a summed capture, its most saturated frame's, or the sum's own where that is more: a sum too bright for its 16 bits loses counts though no frame of it did. None when it did not ask.
 
 <a id="FrameRule"></a>
 ## `lumascope.FrameRule`

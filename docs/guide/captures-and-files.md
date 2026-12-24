@@ -113,7 +113,9 @@ once, its `record.dark` True; a sum is judged as summed, so a dim sample summed
 for its signal is not dark once its total clears the floor. With nothing lit, a
 dark frame is expected and is not judged (`dark` None). With
 `measure_saturation=True` the frame's `saturated_fraction` is measured, and a
-frame 98% saturated or more is returned like any other. Read the record to
+frame 98% saturated or more is returned like any other; a sum's is its most
+saturated frame's, or its own total's against the most the sum can hold
+(at most 16 bits), whichever is more. Read the record to
 tell; never re-measure the pixels.
 
 **A saved still.** On a new install answer the objective question first
