@@ -168,14 +168,16 @@ class TestAutoSetterSequences:
         assert fv.target('gain') is None
 
     def test_set_auto_gain_disable_sequence(self, camera_plain):
-        """Disarming invalidates 'gain' and arms no 'auto_gain' window; the
-        gain target stays cleared until a manual gain is written."""
+        """Disarming invalidates 'gain' and 'exposure', which the camera's
+        loop moved, and arms no 'auto_gain' window; both targets stay cleared
+        until a manual value is written."""
         fv = camera_plain._frame_validity
         camera_plain.set_gain_db(5.0)
+        camera_plain.set_exposure_ms(2.5)
         before = fv.invalidation_counts
         camera_plain.set_auto_gain(CameraAutoMode.OFF)
-        assert fv.invalidation_counts == _grown_by_one(before, 'gain')
-        assert fv.target('gain') is None
+        assert fv.invalidation_counts == _grown_by_one(before, 'gain', 'exposure')
+        assert (fv.target('gain'), fv.target('exposure')) == (None, None)
 
     def test_set_auto_exposure_enable_sequence(self, camera_plain):
         """Toggling auto-exposure holds readiness for 'exposure' and clears
