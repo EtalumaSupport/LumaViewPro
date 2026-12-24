@@ -32,7 +32,7 @@ log_level = "DEBUG"
 markers = [
     "requires_led_v2: requires LED firmware v2.0+",
     "requires_motor_v2: requires motor firmware v2.0+",
-    "slow: leaving the test out saves 1 s or more, 5 s for a guard (tests/guards): its own time, or a module or class fixture it needs (autouse ones excepted); judged on the CI runner by tools/slow_marks.py each night, a marked test keeping its mark down to half its line; the push suite runs every test, and CI's trunk-push fast check leaves these out (tests.yml); every file holding one is handed out first (tests/suite_order.py)",
+    "slow: leaving the test out saves 1 s or more, 5 s for a guard (tests/guards): its own time, or a module or class fixture it needs (autouse ones excepted); judged on the CI runner by tools/slow_marks.py each night, a marked test keeping its mark down to half its line; a plain run in a development tree leaves these out but for those that belong to its change (tests/push_set.py), and CI runs them; every file holding one is handed out first (tests/suite_order.py)",
 ]
 
 [tool.coverage.run]

@@ -70,8 +70,9 @@ from tests.scope_fakes import build_scope, construct_scope
 from _lumascope.drivers.sim_wire.backend import runtime_platform
 
 # pytester for the tests of the suite's own plugins; suite_order hands the
-# files holding a slow test out first (its docstring).
-pytest_plugins = ('pytester', 'tests.suite_order')
+# files holding a slow test out first, push_set says what a plain run in a
+# development tree leaves out (their docstrings).
+pytest_plugins = ('pytester', 'tests.suite_order', 'tests.push_set')
 
 
 # ---------------------------------------------------------------------------

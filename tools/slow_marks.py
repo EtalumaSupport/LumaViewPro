@@ -291,7 +291,9 @@ def measure(pytest_args: list[str]) -> dict[str, Verdict]:
     with tempfile.TemporaryDirectory() as scratch:
         loaded = pathlib.Path(scratch, 'loaded')
         loaded.mkdir()
-        _run_pytest(['--dist', 'loadfile', '-p', 'no:cacheprovider', *pytest_args], loaded)
+        _run_pytest(
+            ['--every-test', '--dist', 'loadfile', '-p', 'no:cacheprovider', *pytest_args], loaded
+        )
         verdicts = judge(*read_records(loaded), timed='loaded')
         again = sorted({_file_of(n) for n, v in verdicts.items() if v.slow != bool(v.declared)})
         print(f'{len(again)} files hold a test its mark disagrees with: each run again alone')
