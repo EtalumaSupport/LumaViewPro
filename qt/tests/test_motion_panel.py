@@ -232,7 +232,9 @@ def test_on_a_turret_scope_a_slot_press_turns_it_and_asks_for_its_objective():
     after = report['after_turret']
     assert after['checked'] == [2]
     assert after['assigned']['2'] == report['question_proposed']
-    assert after['texts'][1] == report['question_proposed']
+    # On two lines, as Kivy wraps it: four names side by side are wider than the panel.
+    assert report['question_proposed'] == '20x w/collar'
+    assert after['texts'][1].split('\n') == ['20x', 'w/collar']
     # The start's slot was answered too, so slot 2's name is read from the record's slot list.
     assert after['objective'].startswith(f'{report["question_proposed"]} slot=2 turret=[')
     assert f' 2={report["question_proposed"]} ' in after['objective']

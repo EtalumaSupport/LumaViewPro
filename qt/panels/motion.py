@@ -106,6 +106,15 @@ def _typed_number(text: str) -> float | None:
         return None
 
 
+def _on_two_lines(name: str) -> str:
+    """``name`` broken at the space that leaves its longer line shortest, as Kivy's slot buttons wrap a name; one with no space as it is."""
+    breaks = [index for index, letter in enumerate(name) if letter == ' ']
+    if not breaks:
+        return name
+    at = min(breaks, key=lambda index: max(index, len(name) - index - 1))
+    return f'{name[:at]}\n{name[at + 1 :]}'
+
+
 def _button(text: str, tooltip: str, pressed: Callable[[], None]) -> QPushButton:
     button = QPushButton(text)
     button.setToolTip(tooltip)
@@ -195,7 +204,8 @@ class MotionPanel(Panel):
         if has_turret:
             layout.addWidget(heading('Turret Selection'))
             slots = QWidget()
-            slots.setFixedHeight(44)
+            # Two lines of a name and a button's padding.
+            slots.setFixedHeight(46)
             row = QHBoxLayout(slots)
             row.setContentsMargins(0, 0, 0, 0)
             for slot in self.session.turret_objectives:
@@ -444,7 +454,8 @@ class MotionPanel(Panel):
         for position, button in self._turret_buttons.items():
             assigned = config.get(position)
             button.setChecked(position == slot)
-            button.setText(f'< {position} >' if assigned is None else assigned)
+            # Four names side by side on one line each are wider than the panel.
+            button.setText(f'< {position} >' if assigned is None else _on_two_lines(assigned))
         # The objective, or the refusal that says why it is unknown.
         objective = scope.runtime_state.optics_status.objective
         objective_id = objective if isinstance(objective, str) else None
@@ -456,7 +467,8 @@ class MotionPanel(Panel):
         shown = objective_id or f'Unknown ({objective.reason})'
         if self._turret_buttons:
             slots = ' '.join(
-                f'{position}={button.text()}' for position, button in self._turret_buttons.items()
+                f'{position}={config.get(position) or f"< {position} >"}'
+                for position in self._turret_buttons
             )
             shown += f' slot={slot} turret=[{slots}]'
         gui_logger.display('OBJECTIVE', shown)

@@ -7,7 +7,8 @@ PYTHONPATH:
     python -m qt.tests.side_panel_width_drive
 
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
-the start has finished, opens each left section in turn and each channel's
+the start has finished, gives a turret's slots the longest names the
+catalogue holds, opens each left section in turn and each channel's
 drawer on the right, and reads every scroll area shown: the width its
 content needs against the width its viewport gives it, the part of a
 vertical scroll bar the style stands beside the page rather than over it
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import pathlib
 import sys
 from collections.abc import Callable
 
@@ -42,6 +44,7 @@ _report: dict = {
     'faces': {},
     'looks': {},
     'stacks': [],
+    'slots': [],
 }
 
 # How far out of its place a lone button may be: the halves' rounding.
@@ -235,6 +238,16 @@ def _misfits(root, page: str, *, dialog: bool) -> None:
     def wrong(words: str, what: str) -> None:
         _report['misfits'].append(f'{page}: {words!r}: {what}')
 
+    for slot in root.findChildren(QPushButton):
+        if slot.isVisible() and slot.toolTip().startswith('Select turret position'):
+            _report['slots'].append(slot.text().split())
+            needs = slot.sizeHint()
+            if slot.width() < needs.width() or slot.height() < needs.height():
+                wrong(
+                    slot.text(),
+                    f'slot {slot.width()} x {slot.height()} px'
+                    f' for {needs.width()} x {needs.height()}',
+                )
     # Not those wide on purpose: the bars a person opens, and the turret's equal slots.
     buttons = [
         button
@@ -370,6 +383,12 @@ def _drive(host, arguments) -> None:
             for question in shown_dialogs():
                 _misfits(question, 'Objective question', dialog=True)
                 question.reject()
+            if session.scope.capabilities.has_turret:
+                catalogue = json.loads(pathlib.Path('data/objectives.json').read_text('utf-8'))
+                longest = sorted(catalogue, key=len, reverse=True)
+                with calling(Caller.GUI):
+                    for slot, name in zip(session.turret_objectives, longest, strict=False):
+                        session.assign_turret_objective(slot, name)
             steps.later(next_page)
 
         def next_dialog() -> None:

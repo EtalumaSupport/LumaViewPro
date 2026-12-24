@@ -86,6 +86,8 @@ def test_every_button_box_and_drop_down_is_as_wide_as_what_it_holds(report):
     # Every page and dialog was opened and read, each but Session, which only states facts, with a control on it.
     for name in report['sections'] + report['dialogs']:
         assert report['controls'][name] > 0 or name == 'Session', (name, report['controls'])
+    # A turret's slots were read holding the catalogue's longest names.
+    assert not report['slots'] or ['100x', 'M', 'Plan', 'Oly'] in report['slots'], report['slots']
     # The stacks are found as they stand on the screen; one known to be there was.
     assert ['Quality Stitch', 'Fast Preview Stitch'] in report['stacks'], report['stacks']
     misfits = '\n'.join(report['misfits'])
