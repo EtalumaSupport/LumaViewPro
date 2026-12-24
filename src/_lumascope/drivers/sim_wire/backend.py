@@ -21,7 +21,7 @@ import pathlib
 import platform
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import NoReturn
 
 from serial.serialutil import SerialException
@@ -389,6 +389,9 @@ class LedBoardSpec:
     # The ID its ADC gives: the AD7173-8's, or another for a board whose chip
     # is missing or wrong. The field firmware never asks.
     adc_id: int = ad7173.DEVICE_ID
+    # What each channel named reads over its light's current, in mA: none, as
+    # on a good board. An old mainboard's sense reads hundreds with nothing lit.
+    sense_offsets_ma: Mapping[int, float] = field(default_factory=dict)
     # The addresses of the devices on its I2C bus, connector J30: none, as on
     # a shipped scope.
     i2c_addresses: tuple[int, ...] = ()
@@ -417,6 +420,7 @@ class LedBoardSpec:
         settings = {
             **led_board_settings(self.timing, self.oracle),
             'adc_id': self.adc_id,
+            'sense_offsets_ma': {str(channel): ma for channel, ma in self.sense_offsets_ma.items()},
             'i2c_devices': {str(address): [] for address in self.i2c_addresses},
         }
         files['sim_board.json'] = json.dumps(settings).encode()

@@ -481,14 +481,18 @@ class TestTheAdc:
 _DARK = tuple(_code(channel, 0) for channel in range(8))
 
 
-def _board(high=LED_ENABLE_PINS, boot=(SOFT_RESET, bytes((0x03, 0x00, 0x00)), GAIN_1X, *_DARK)):
+def _board(
+    high=LED_ENABLE_PINS,
+    boot=(SOFT_RESET, bytes((0x03, 0x00, 0x00)), GAIN_1X, *_DARK),
+    **settings,
+):
     """A board whose DAC took `boot`'s frames, each at the field firmware's
     pace: by default the 5.0 boot's, every channel powered, at gain 1 and
     dark. Its clock is the ADC's and the bus's both: nothing here moves it
     between conversions."""
     clock = _Clock()
     board = led_board.Board(
-        {'enable_pins': LED_ENABLE_PINS, 'timing': 'instant'},
+        {'enable_pins': LED_ENABLE_PINS, 'timing': 'instant', **settings},
         clock.ticks_us,
         clock.ticks_diff,
         _pins(high=set(high)),
@@ -500,45 +504,86 @@ def _board(high=LED_ENABLE_PINS, boot=(SOFT_RESET, bytes((0x03, 0x00, 0x00)), GA
     return board
 
 
-def _sense_code(board, channel):
-    _one_channel(board.adc, led_board.SENSE_INPUTS[channel])
-    return _read(board.adc, ad7173.DATA)
+def _lit(board, channel, asked_ma):
+    """Ask a channel for a current, by the code the drive's nominal gives."""
+    board.datagram('DAC', _code(channel, int(890 + 60.936 * asked_ma)))
 
 
-def _bipolar(volts):
-    return round((volts - led_board.AIN16_V) / 5.0 * 0x800000 + 0x800000)
+def _volts(board, ain):
+    """One input's conversion as volts to ground."""
+    _one_channel(board.adc, ain)
+    return (_read(board.adc, ad7173.DATA) / 0x800000 - 1) * 5.0 + led_board.AIN16_V
+
+
+def _sense_ma(board, channel):
+    """A sense input in the milliamps the bench's readings are stated in."""
+    return (_volts(board, led_board.SENSE_INPUTS[channel]) + 0.085) / 0.00684
+
+
+def _cathode_v(board, channel):
+    return _volts(board, led_board.CATHODE_INPUTS[channel])
 
 
 class TestTheSenseInputs:
-    def test_a_lit_channels_sense_input_reads_its_drive_by_the_nominal_and_3_0_7s_conversion(self):
-        """Channel 3 at the nominal's code for 100 mA reads 100 mA's sense
-        voltage; channel 2, dark, reads the conversion's baseline."""
+    def test_a_channel_reads_what_the_bench_read_at_each_current_asked_for(self):
+        """7162-19's channel 0 with an ammeter in series, 2026-12-23: the
+        lowest and highest sense reading at each current, and its cathode to
+        0.05 V. Past the amplifier's rail the reading stays where it was,
+        with 744 mA flowing."""
+        measured = {
+            0: (0.1, 0.7, 1.22),
+            1: (0.8, 1.1, 1.08),
+            5: (4.8, 5.2, 1.02),
+            10: (9.6, 10.2, 0.96),
+            50: (49.7, 49.9, 0.82),
+            100: (99.7, 100.1, 0.67),
+            250: (249.4, 249.7, 0.63),
+            500: (499.3, 499.4, 0.40),
+            750: (631.4, 631.7, 0.25),
+        }
         board = _board()
-        board.datagram('DAC', _code(3, 890 + 6094))
-        ma = 6094 / 60.936
-        assert (_sense_code(board, 3), _sense_code(board, 2)) == (
-            _bipolar(ma * 0.00684 - 0.085),
-            _bipolar(-0.085),
-        )
+        outside = {}
+        for asked, (low, high, cathode) in measured.items():
+            if asked:
+                _lit(board, 3, asked)
+            read = (_sense_ma(board, 3), _cathode_v(board, 3))
+            if not (low <= read[0] <= high and abs(read[1] - cathode) < 0.05):
+                outside[asked] = read
+        assert outside == {}
+        assert _sense_ma(board, 2) == pytest.approx(0.47, abs=0.01)
+        _lit(board, 3, 1000)
+        assert _sense_ma(board, 3) == pytest.approx(631.6, abs=0.1)
+
+    def test_a_channel_with_no_led_reads_dark_whatever_it_is_asked_for(self):
+        board = _board(empty_channels=[3])
+        _lit(board, 3, 100)
+        _lit(board, 2, 100)
+        assert _sense_ma(board, 3) == pytest.approx(0.47, abs=0.01)
+        assert _cathode_v(board, 3) == pytest.approx(-0.086, abs=0.001)
+        assert _sense_ma(board, 2) == pytest.approx(99.8, abs=0.1)
+
+    def test_a_channel_whose_sense_reads_over_its_light_does_so_dark_and_lit_up_to_the_rail(self):
+        """Its settings name it as JSON does, by text."""
+        board = _board(sense_offsets_ma={'3': 200})
+        read = [_sense_ma(board, 3)]
+        for asked in (50, 500):
+            _lit(board, 3, asked)
+            read.append(_sense_ma(board, 3))
+        assert read == pytest.approx([200.47, 249.8, 631.6], abs=0.1)
+        assert _sense_ma(board, 2) == pytest.approx(0.47, abs=0.01)
 
     def test_a_channel_at_gain_2_drives_as_a_code_twice_its_own(self):
         """A board whose GAIN frame never landed: channel 3 at 1 mA's code by
-        the nominal drives (2 * 951 - 890) / 60.936, about 16.6 mA, the
+        the nominal drives as (2 * 951 - 890) / 60.936, about 16.6 mA, the
         16.5 mA 7162-19's boot gave (bench record 2026-12-14)."""
         board = _board(boot=(SOFT_RESET, bytes((0x03, 0x00, 0x00)), *_DARK))
         board.datagram('DAC', _code(3, 951))
-        assert _sense_code(board, 3) == _bipolar((2 * 951 - 890) / 60.936 * 0.00684 - 0.085)
+        assert _sense_ma(board, 3) == pytest.approx(16.6, abs=0.1)
 
     def test_a_channel_with_its_enable_pin_low_drives_nothing_whatever_its_code(self):
         board = _board(high=())
-        board.datagram('DAC', _code(3, 890 + 6094))
-        assert _sense_code(board, 3) == _bipolar(-0.085)
-
-    def test_a_cathode_reads_ain16_so_its_code_is_the_bipolar_zero(self):
-        board = _board()
-        board.datagram('DAC', _code(3, 890 + 6094))
-        _one_channel(board.adc, led_board.CATHODE_INPUTS[3])
-        assert _read(board.adc, ad7173.DATA) == 0x800000
+        _lit(board, 3, 100)
+        assert _sense_ma(board, 3) == pytest.approx(0.47, abs=0.01)
 
     def test_a_fault_is_the_adcs_and_no_other_chips(self):
         board = _board()

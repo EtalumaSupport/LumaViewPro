@@ -6,13 +6,11 @@
 # there. Runs INSIDE the MicroPython child behind the `machine` stub, and
 # imports under CPython too, so it is unit-tested in the suite.
 #
-# What the ADC reads is the conversions LED Controller 3.0.7 states, turned
-# round: a channel's current from its DAC code by the drive's nominal, and
-# the sense input's voltage from that current by the sense's conversion.
-# Neither has been measured below 50 mA or past the amplifier's rail, so the
-# readings show that a firmware's code paths run, never what a board reads;
-# the bench's record replaces them. Every cathode reads AIN16's voltage, the
-# figure 3.0.7 states for an LED that is off, for the same reason.
+# What the ADC reads is what channel 0 of one good board read on the bench,
+# from dark to 750 mA, with an ammeter in series: means of its readings at
+# each current asked for, and a straight line between two of them. Every
+# channel reads as that one did; a reading's scatter, 0.3 mA either side, is
+# not modeled.
 
 try:
     from collections.abc import Callable
@@ -43,9 +41,54 @@ AIN16_V = AVDD1_V * 1000 / (1400 + 1000)
 NOMINAL_OFFSET = 890
 NOMINAL_RATIO = 60.936
 
-# The sense input's voltage to ground: V = mA * slope + baseline.
+# The sense input's voltage to ground, V = mA * slope + baseline: the line the
+# bench's readings were stated in milliamps by.
 SENSE_SLOPE_V = 0.00684
 SENSE_BASELINE_V = -0.085
+
+# The current asked for and the sense input's reading, both in mA. The last
+# is the amplifier's rail, which no larger current moves: read with 750 mA
+# asked for, and put where the line from 500 mA meets it, the readings
+# between the two being unmeasured.
+SENSE_READS_MA = (
+    (0, 0.47),
+    (1, 0.90),
+    (5, 4.97),
+    (10, 10.0),
+    (50, 49.8),
+    (100, 99.8),
+    (250, 249.55),
+    (500, 499.35),
+    (632.25, 631.6),
+)
+
+# The current asked for, in mA, and the cathode's volts to ground.
+CATHODE_READS_V = (
+    (0, 1.22),
+    (1, 1.08),
+    (5, 1.02),
+    (10, 0.96),
+    (50, 0.82),
+    (100, 0.67),
+    (250, 0.63),
+    (500, 0.40),
+    (750, 0.25),
+)
+
+# A channel with no LED fitted: its cathode, and its sense input the dark
+# reading, whatever is asked of it.
+EMPTY_CATHODE_V = -0.086
+
+
+def _between(reads: tuple, asked_ma: float) -> float:
+    """A reading at a current, on the line between the two measured beside
+    it; past the last, the last."""
+    low_ma, low = reads[0]
+    for high_ma, high in reads[1:]:
+        if asked_ma < high_ma:
+            return low + (high - low) * (asked_ma - low_ma) / (high_ma - low_ma)
+        low_ma, low = high_ma, high
+    return low
 
 
 # What the rp2 port raises for a byte no device acknowledged.
@@ -88,7 +131,15 @@ class I2cBus:
 
 
 class Board:
-    """The DAC, the enable pins, the ADC and the I2C bus of one LED board."""
+    """The DAC, the enable pins, the ADC and the I2C bus of one LED board.
+
+    Args:
+        sim: The board's settings. `empty_channels` are the channels with no
+            LED fitted, none by default. `sense_offsets_ma` is {channel: mA
+            its sense input reads over the light's}, the channel as text
+            where the settings are JSON: an old mainboard drives its LEDs as
+            a good one does and reads 187 to 453 mA with nothing lit.
+    """
 
     def __init__(
         self,
@@ -101,6 +152,10 @@ class Board:
         self.dac = dac80508.Dac(tuple(sim['enable_pins']), bus_us)
         self.state_pins = self.dac.state_pins
         self.pin_value = pin_value
+        self.empty_channels = tuple(sim.get('empty_channels', ()))
+        self.sense_offsets_ma = {
+            int(channel): ma for channel, ma in sim.get('sense_offsets_ma', {}).items()
+        }
         self.i2c = I2cBus(sim.get('i2c_devices', {}))
         self.adc = ad7173.Chip(
             sim.get('adc_id', ad7173.DEVICE_ID),
@@ -111,11 +166,11 @@ class Board:
             ticks_diff,
         )
 
-    def current_ma(self, channel: int) -> float:
-        """What a channel drives: none with its enable pin low, the channel
+    def asked_ma(self, channel: int) -> float:
+        """The current a channel is asked for: none with its enable pin low, the channel
         powered down or its code 0; else its code by the nominal. The nominal
         is the drive at gain 1; gain 2 doubles the DAC's output, so the
-        channel drives as a code twice its own."""
+        channel is asked for the current of a code twice its own."""
         enabled, powered, code, gain = self.dac.state(self.pin_value)['DAC'][channel]
         if not (enabled and powered and code):
             return 0.0
@@ -125,8 +180,18 @@ class Board:
         if ain == AIN16:
             return AIN16_V
         if ain in SENSE_INPUTS:
-            return self.current_ma(SENSE_INPUTS.index(ain)) * SENSE_SLOPE_V + SENSE_BASELINE_V
-        return AIN16_V
+            channel = SENSE_INPUTS.index(ain)
+            read_ma = _between(SENSE_READS_MA, self._lit_ma(channel))
+            read_ma = min(read_ma + self.sense_offsets_ma.get(channel, 0), SENSE_READS_MA[-1][1])
+            return read_ma * SENSE_SLOPE_V + SENSE_BASELINE_V
+        channel = CATHODE_INPUTS.index(ain)
+        if channel in self.empty_channels:
+            return EMPTY_CATHODE_V
+        return _between(CATHODE_READS_V, self._lit_ma(channel))
+
+    def _lit_ma(self, channel: int) -> float:
+        """The current asked for that an LED is there to carry."""
+        return 0.0 if channel in self.empty_channels else self.asked_ma(channel)
 
     def set_fault(self, target: str, name: str, on: bool) -> None:
         if target != ADC:
