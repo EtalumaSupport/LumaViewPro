@@ -52,8 +52,9 @@ def scope_delivering(monkeypatch):
         camera = scope._camera_driver
         camera.set_timing_mode('fast')
         scope.camera.set_image_mode(image_mode.ImageMode.SCIENTIFIC)
-        # a stand-in by design: no simulated camera delivers a frame deeper
-        # than its white, so what the camera hands its store is replaced.
+        # a stand-in by design: the simulator has no pattern that is dim on one
+        # half and past its white on the other, so what the camera hands its
+        # store is replaced.
         handler = camera.cam_image_handler
         store = handler._store_frame
 

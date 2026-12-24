@@ -8978,7 +8978,9 @@ Route: `GET /api/v1/scope/imaging/significant_bits`.
 
 The depth of the frames the camera delivers now, in bits.
 
-12 for a 12-bit pixel format, 8 for an 8-bit one; it follows
+12 for a 12-bit pixel format, 8 for an 8-bit one; 14 for a 12-bit
+2x2 on a camera whose sensor averages the four pixels (an IDS
+U3-34L), delivered as their sum. It follows
 `CameraAPI.set_image_mode`, answered from the pixel format the camera last
 reported or took, with no camera read. A frame states its own
 (`Frame.significant_bits`), and so does a summed still

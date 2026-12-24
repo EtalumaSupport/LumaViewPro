@@ -183,7 +183,9 @@ def test_manual_capture_log_reports_captured_depth(monkeypatch, tmp_path, caplog
             frame = real_grab_new_capture(timeout_s)
             if frame is None:
                 return None
-            return dataclasses.replace(frame, significant_bits=_CAMERA_DEPTH)
+            return dataclasses.replace(
+                frame, significant_bits=_CAMERA_DEPTH, white_bits=_CAMERA_DEPTH
+            )
 
         monkeypatch.setattr(camera, 'grab_new_capture', a_frame_of_its_own_depth)
         _capture(session, bullseye=False, crosshairs=False)

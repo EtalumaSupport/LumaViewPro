@@ -27,6 +27,7 @@ from _lumascope.modules.exceptions import (
     a_type_named,
 )
 from _lumascope.lib.lumascope_error import system_words
+from _lumascope.lib.sum_depth import summed_significant_bits
 from _lumascope.modules.channel_record import GRAY, Color, stored_key
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_mode as image_mode
@@ -1240,28 +1241,6 @@ def resolve_output_white(inputs: Iterable[tuple[int, int | None]]) -> int | None
     if not whites:
         raise ValueError('resolve_output_white needs at least one input')
     return whites.pop() if len(whites) == 1 else None
-
-
-def summed_significant_bits(frames_summed: int, frame_bits: int) -> int:
-    """The depth a sum of frames is tagged with: the bits its largest value needs.
-
-    A sum of N frames of b bits reaches N x (2^b - 1), so that is the range its
-    file claims -- 10 bits for four 8-bit frames, 14 for four 12-bit ones --
-    up to the 16-bit container the sum is stored in, where it saturates. A
-    single frame is its own depth. Tagging a sum with the container width
-    instead would scale it against a range it never reaches and render it
-    near-black wherever the tag sets the scale.
-
-    Args:
-        frames_summed: How many frames the sum holds; 1 for a single frame.
-        frame_bits: The depth of each summed frame, as delivered.
-
-    Returns:
-        The significant bits the summed frame carries.
-    """
-    if frames_summed < 1:
-        raise ValueError(f'a frame holds at least one capture, not {frames_summed}')
-    return min(16, (frames_summed * ((1 << frame_bits) - 1)).bit_length())
 
 
 def summed_full_scale(frames_summed: int, frame_bits: int) -> int:

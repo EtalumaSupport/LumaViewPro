@@ -2116,7 +2116,7 @@ class TestPipelineLifecycle:
         ds = _FakeDataStream([b0])
         h = _ids_handler(ds)
         stored = []
-        h._unpack = lambda buf: (buf.tag, 12)
+        h._unpack = lambda buf: (buf.tag, 12, 12)
         h._store_frame = (
             lambda img, *, chunks, handed_over, significant_bits, white_bits, wire_bytes: (
                 stored.append((img, significant_bits, wire_bytes))
@@ -2139,7 +2139,7 @@ class TestPipelineLifecycle:
         ds = _FakeDataStream([bad])
         h = _ids_handler(ds)
         stored = []
-        h._unpack = lambda buf: (buf.tag, 12)
+        h._unpack = lambda buf: (buf.tag, 12, 12)
         h._store_frame = lambda *a, **k: stored.append(a)
         h.start()
         self._wait_until(lambda: bad in ds.requeued)
@@ -2187,7 +2187,7 @@ class TestPipelineLifecycle:
         """An IDS that loses packets steadily wrote a WARNING for every incomplete frame."""
         buffers = [_FakeBuffer(f'b{i}', complete=bool(i % 2)) for i in range(200)]
         with caplog.at_level(logging.WARNING):
-            self._stream(buffers, lambda buf: (buf.tag, 12))
+            self._stream(buffers, lambda buf: (buf.tag, 12, 12))
         lines = _cam_lines(caplog, logging.WARNING)
         assert len(lines) == 2, lines
         assert 'delivered=3 expected=4' in lines[0]
@@ -2200,7 +2200,7 @@ class TestPipelineLifecycle:
 
         buffers = [(_FakeBuffer if i % 2 else _Unreadable)(f'b{i}') for i in range(200)]
         with caplog.at_level(logging.WARNING):
-            self._stream(buffers, lambda buf: (buf.tag, 12))
+            self._stream(buffers, lambda buf: (buf.tag, 12, 12))
         lines = _cam_lines(caplog, logging.WARNING)
         assert len(lines) == 2, lines
         assert '(InternalErrorException x100)' in lines[1], lines[1]
@@ -2232,7 +2232,7 @@ class TestPipelineLifecycle:
 
         def slow_unpack(buf):
             release.wait(timeout=5)  # hold the worker so a backlog forms
-            return buf.tag, 12
+            return buf.tag, 12, 12
 
         h._unpack = slow_unpack
         h._store_frame = (
@@ -2276,7 +2276,7 @@ class TestPipelineLifecycle:
         def slow_unpack(buf):
             first_held.set()
             assert last_in_slot.wait(timeout=5)
-            return np.zeros((2, 2), dtype=np.uint8), 8
+            return np.zeros((2, 2), dtype=np.uint8), 8, 8
 
         h._unpack = slow_unpack
         h.frame_window = None
@@ -2305,7 +2305,7 @@ class TestPipelineLifecycle:
         def flaky_unpack(buf):
             if buf.tag == 'boom':
                 raise ValueError('synthetic unpack failure')
-            return buf.tag, 12
+            return buf.tag, 12, 12
 
         h._unpack = flaky_unpack
         h._store_frame = (
@@ -2334,7 +2334,7 @@ class TestPipelineLifecycle:
 
         def held_unpack(buf):
             release.wait(timeout=5)
-            return np.zeros((2, 2), dtype=np.uint16), 12
+            return np.zeros((2, 2), dtype=np.uint16), 12, 12
 
         h._unpack = held_unpack
         h.start()
@@ -2357,7 +2357,7 @@ class TestPipelineLifecycle:
     def test_stop_is_idempotent_and_joins(self):
         ds = _FakeDataStream([])
         h = _ids_handler(ds)
-        h._unpack = lambda buf: (buf.tag, 12)
+        h._unpack = lambda buf: (buf.tag, 12, 12)
         h.start()
         time.sleep(0.05)
         h.stop()
@@ -2377,7 +2377,7 @@ class TestANewCaptureWaitsForAStoredFrame:
         from _lumascope.drivers.camera import FrameWindow
 
         h = _ids_handler(_FakeDataStream([]))
-        h._unpack = lambda buf: (buf.tag, 12)
+        h._unpack = lambda buf: (buf.tag, 12, 12)
         h.frame_window = FrameWindow(acquired_width=8, acquired_height=8, crop=None)
         cam = bare_ids_camera()
         cam.cam_image_handler = h

@@ -409,10 +409,10 @@ def test_an_unpacked_frame_is_cropped_to_the_window_where_it_is_stored(monkeypat
     fake_img.get_numpy.return_value = full
     monkeypatch.setattr(idscamera.ids_peak_ipl_extension, 'BufferToImage', lambda buffer: fake_img)
 
-    array, significant_bits = handler._unpack(object())
+    array, significant_bits, white_bits = handler._unpack(object())
 
     assert array.shape == (1900, 1920)
-    assert significant_bits == 12
+    assert (significant_bits, white_bits) == (12, 12)
     # A contiguous copy, not a view of the SDK image.
     assert array.flags['C_CONTIGUOUS']
     assert array.base is None
@@ -423,7 +423,7 @@ def test_an_unpacked_frame_is_cropped_to_the_window_where_it_is_stored(monkeypat
         array,
         handed_over=store.hand_over(),
         significant_bits=significant_bits,
-        white_bits=significant_bits,
+        white_bits=white_bits,
         wire_bytes=0,
     )
     # Exactly the centered 1900-wide window of the 1920 frame.
@@ -445,5 +445,5 @@ def test_unpack_passes_the_whole_frame_through(monkeypatch):
     fake_img.get_numpy.return_value = full
     monkeypatch.setattr(idscamera.ids_peak_ipl_extension, 'BufferToImage', lambda buffer: fake_img)
 
-    array, _ = handler._unpack(object())
+    array, *_ = handler._unpack(object())
     assert array.shape == (1900, 1920)

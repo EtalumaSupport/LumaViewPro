@@ -32,6 +32,7 @@ from _lumascope.drivers.camera import (
     copy_oriented,
     link_info,
     orientation_owed,
+    sum_of_averaged,
 )
 from _lumascope.drivers.camera_profiles import simulated_profile
 from _lumascope.drivers.exceptions import (
@@ -197,6 +198,9 @@ class _DrawingRegisters:
         binning: The binning it is drawn at.
         binning_mode: How the sensor combines a binned block's pixels:
             ``'Sum'`` or ``'Average'``, the first mode its profile lists.
+        averaged_pixels: How many sensor pixels each drawn pixel averages,
+            which the driver's copy multiplies back
+            (``Camera.averaged_pixels``).
         test_pattern: What it shows (``set_test_pattern``).
         focal_z_um: Where the sample is in focus (``set_focal_z``).
         reverse_rows: The sensor reverses its rows at readout (``ReverseY``).
@@ -209,6 +213,7 @@ class _DrawingRegisters:
     pixel_format: str
     binning: int
     binning_mode: str
+    averaged_pixels: int
     test_pattern: str
     focal_z_um: float
     reverse_rows: bool
@@ -219,6 +224,15 @@ class _DrawingRegisters:
         """How many sensor pixels' signal one binned pixel carries: the whole
         block's when the sensor sums it, one pixel's when it averages it."""
         return {'Sum': self.binning * self.binning, 'Average': 1}[self.binning_mode]
+
+    @property
+    def sensor_bits(self) -> int:
+        """The depth the frame leaves the sensor at. One averaged and delivered
+        in 8 bits leaves it at 10, as an IDS U3-34L's does, so the average
+        keeps the steps its multiply brings back."""
+        if self.pixel_format == 'Mono12':
+            return 12
+        return 10 if self.pixel_format == 'Mono10' or self.averaged_pixels > 1 else 8
 
 
 @dataclass(frozen=True)
@@ -1296,14 +1310,15 @@ class SimulatedCamera(Camera):
                 # The depth is the format the frame was made under, as a real
                 # camera's comes from its grab result; never a read of the
                 # camera's node, which an injected read fault replaces.
-                bits = self.significant_bits_for_format(registers.pixel_format)
+                bits = self.delivered_significant_bits(registers.pixel_format)
+                white = self.significant_bits_for_format(registers.pixel_format)
                 chunks = {
                     'FrameID': exposure.frame_id,
                     'Timestamp': exposure.started_ticks,
                     'ExposureTime': self._exposure_us,
                     'Gain': self._gain,
                 }
-            stream.put((handler, handed_over, exposure, registers, bits, chunks))
+            stream.put((handler, handed_over, exposure, registers, bits, white, chunks))
 
     def _delivering(self, stream: _Stream) -> bool:
         """Whether ``stream`` may still number and store frames: it is not
@@ -1327,7 +1342,7 @@ class SimulatedCamera(Camera):
         # (delay_delivery).
         on_the_way: collections.deque = collections.deque()
         while (numbered := stream.take()) is not None:
-            handler, handed_over, exposure, registers, bits, chunks = numbered
+            handler, handed_over, exposure, registers, bits, white, chunks = numbered
             image = self._read_out(self._generate_image(exposure, registers), registers)
             # The transfer from a real camera to the host takes time after the
             # frame is exposed; the realistic preset charges it here, between
@@ -1346,7 +1361,7 @@ class SimulatedCamera(Camera):
             # The host has the frame here: it is stored once the backlog
             # behind it is handed over; with none it goes at once, and a
             # backlog taken back releases every frame it held.
-            on_the_way.append((handed_over, image, bits, chunks, exposure))
+            on_the_way.append((handed_over, image, bits, white, chunks, exposure))
             while len(on_the_way) > self._backlog_frames:
                 if not self._delivering(stream):
                     return
@@ -1361,6 +1376,7 @@ class SimulatedCamera(Camera):
         handed_over: HandOver,
         image: np.ndarray,
         bits: int,
+        white: int,
         chunks: dict[str, int | float],
         exposure: SensorExposure,
     ) -> None:
@@ -1389,7 +1405,7 @@ class SimulatedCamera(Camera):
             chunks,
             handed_over=handed_over,
             significant_bits=bits,
-            white_bits=bits,
+            white_bits=white,
             wire_bytes=image.nbytes,
         )
 
@@ -1600,6 +1616,11 @@ class SimulatedCamera(Camera):
             self._width = min(self._width, self._native_width // size)
             self._height = min(self._height, self._native_height // size)
             _cam_log.info(f'sim set_binning_size({size})')
+
+    @property
+    def averaged_pixels(self) -> int:
+        """The binned block's pixels when its profile averages them, as an IDS U3-34L does."""
+        return self._binning**2 if self.profile.binning_modes[0] == 'Average' else 1
 
     def get_binning_size(self) -> int:
         """Return the simulator's current binning factor.
@@ -2034,6 +2055,7 @@ class SimulatedCamera(Camera):
             pixel_format=self._pixel_format,
             binning=self._binning,
             binning_mode=self.profile.binning_modes[0],
+            averaged_pixels=self.averaged_pixels,
             test_pattern=self._test_pattern,
             focal_z_um=self._focal_z,
             reverse_rows=self._reverse.get('ReverseY', False),
@@ -2046,13 +2068,22 @@ class SimulatedCamera(Camera):
         The sensor reads its columns out reversed from the drawn frame
         unless ``ReverseX`` restores them, and its rows in the drawn order
         unless ``ReverseY`` reverses them, as the frame's registers stood.
-        The copy turns what the sensor owes (``copy_oriented``), as a real
+        The copy turns what the sensor owes (``copy_oriented``) and makes a
+        binned block's average its sum (``sum_of_averaged``), as a real
         driver's does.
         """
         sensor = drawn[::-1] if registers.reverse_rows else drawn
         if not registers.reverse_columns:
             sensor = sensor[:, ::-1]
-        return copy_oriented(sensor, self.owed_reverse)
+        frame = copy_oriented(sensor, self.owed_reverse)
+        if registers.averaged_pixels == 1:
+            return frame
+        return sum_of_averaged(
+            frame,
+            registers.averaged_pixels,
+            average_bits=registers.sensor_bits,
+            delivered_bits=self.significant_bits_for_format(registers.pixel_format),
+        )
 
     def _generate_image(self, exposure: SensorExposure, registers: _DrawingRegisters) -> np.ndarray:
         """Generate a synthetic image as ``exposure`` made it, at ``registers``' geometry and pattern.
@@ -2064,12 +2095,8 @@ class SimulatedCamera(Camera):
         w = registers.width
         pattern = registers.test_pattern
 
-        if registers.pixel_format in ('Mono10', 'Mono12'):
-            dtype = np.uint16
-            max_val = 4095 if registers.pixel_format == 'Mono12' else 1023
-        else:
-            dtype = np.uint8
-            max_val = 255
+        max_val = (1 << registers.sensor_bits) - 1
+        dtype = np.uint8 if registers.sensor_bits == 8 else np.uint16
 
         brightness = self._brightness(exposure, registers)
         if pattern == 'black':

@@ -90,6 +90,8 @@ class ScriptedCameraDriver:
     native_bit_depth = 16
     format_significant_bits = staticmethod(Camera.format_significant_bits)
     significant_bits_for_format = Camera.significant_bits_for_format
+    delivered_significant_bits = Camera.delivered_significant_bits
+    averaged_pixels = Camera.averaged_pixels
     # Reuses the real rule: the ordinal comes from the attached handler, and
     # is 0 when there is none -- nothing has been delivered.
     frames_delivered = Camera.frames_delivered

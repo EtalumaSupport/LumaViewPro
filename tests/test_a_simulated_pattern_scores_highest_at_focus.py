@@ -101,12 +101,12 @@ def test_the_cells_in_brightfield_score_highest_at_the_focal_z_by_a_margin(objec
     assert not too_close, (objective, at_focus, off_focus)
 
 
-@pytest.mark.parametrize(('mode', 'block'), [('Sum', 4), ('Average', 1)])
+@pytest.mark.parametrize(('mode', 'block'), [('Sum', 4), ('Average', 4)])
 def test_a_binned_focus_target_is_the_unbinned_one_binned_in_the_profiles_mode(mode, block):
     """At binning 2 the target is the binning-1 frame binned, its features and blur in
     sensor pixels: summed, each pixel carries its 2 x 2 block's signal, four times the
-    block's mean, as the cameras' sum does; averaged, the mean. The mode is the first
-    the camera's profile lists."""
+    block's mean, as the cameras' sum does; averaged, the same, the driver's copy
+    multiplying the mean to the sum. The mode is the first the camera's profile lists."""
     cam = SimulatedCamera(width=256, height=192)
     cam.set_test_pattern(enabled=True, pattern='focus_target')
     cam.exposure_t(2.0)

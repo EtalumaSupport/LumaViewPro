@@ -239,7 +239,9 @@ _U3_34L0XCP_M = CameraProfile(
     pixel_formats=['Mono10g40IDS', 'Mono12g24IDS'],
     exposure_max_us=2_000_000,
     binning_sizes=[1, 2],  # Sensor 2x2 only, H+V joint
-    binning_modes=['Sum'],
+    # The sensor averages and refuses a write of Sum; the driver multiplies
+    # the average to the block's sum (``sum_of_averaged``).
+    binning_modes=['Average'],
     gain=GainInfo(
         analog_max_db=None,  # 31.6x max -- query dB from SDK
         has_digital=False,

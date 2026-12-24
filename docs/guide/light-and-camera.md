@@ -242,7 +242,13 @@ for, without applying it. `set_image_mode(mode)` chooses the
 `ImageMode`: 8-bit, or full depth, scientific, scaled or false-color. How many
 bits a frame keeps in a full-depth mode is
 `scope.capabilities.camera_full_depth_bits`: 12 on a camera whose full-depth
-modes take a 12-bit format, 8 on a Classic. A camera that
+modes take a 12-bit format, 8 on a Classic. A 2x2 image is about four times
+as bright as a 1x1 at the same light, exposure and gain, on every camera that
+bins. Where the camera adds the four pixels itself (a Basler), the sum clips at
+the depth's full scale; where its sensor averages them (an IDS U3-34L),
+LumaViewPro multiplies the average to the sum, and a full-depth frame keeps
+values past one pixel's full scale: 14 bits, shown white at 12
+(`Frame.significant_bits`, `Frame.white_bits`). A camera that
 lacks a binning factor or a feature refuses it `CameraSettingUnsupportedError`.
 `session.set_scale_bar_enabled(True)` draws the scale bar on captured images,
 and `session.scale_bar_enabled` reads it. A window that shows the bar on its

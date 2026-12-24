@@ -2397,7 +2397,9 @@ class ImagingAPI:
     def significant_bits(self) -> int:
         """The depth of the frames the camera delivers now, in bits.
 
-        12 for a 12-bit pixel format, 8 for an 8-bit one; it follows
+        12 for a 12-bit pixel format, 8 for an 8-bit one; 14 for a 12-bit
+        2x2 on a camera whose sensor averages the four pixels (an IDS
+        U3-34L), delivered as their sum. It follows
         ``CameraAPI.set_image_mode``, answered from the pixel format the camera last
         reported or took, with no camera read. A frame states its own
         (``Frame.significant_bits``), and so does a summed still
@@ -2416,7 +2418,7 @@ class ImagingAPI:
         # report 16 here, so a blown frame passed the saturation check at 0%
         # and files were stamped at the wrong depth. The driver's rule keeps
         # a constant-depth camera (the FX2) its own answer.
-        return driver.significant_bits_for_format(self._camera.pixel_format)
+        return driver.delivered_significant_bits(self._camera.pixel_format)
 
     # --- Streaming control ---
     @api(admitted_by=(Admission.LANE_CALL,))

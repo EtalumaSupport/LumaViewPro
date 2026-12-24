@@ -43,6 +43,7 @@ from _lumascope.drivers.camera import (
     no_hardware_auto_mode,
     node_snapshot_value,
     orientation_owed,
+    sum_of_averaged,
 )
 from _lumascope.drivers.exceptions import (
     CameraNoAnswerError,
@@ -293,7 +294,7 @@ def _ids_delivery_significant_bits(wire_format_name: str) -> int:
     return 8
 
 
-def _unpack_buffer(buffer, wire_format_name: str, owed: OwedReverse):
+def _unpack_buffer(buffer, wire_format_name: str, owed: OwedReverse, averaged_pixels: int):
     """Unpack one finished IDS buffer to its delivered array.
 
     BufferToImage + ConvertTo to the delivery target (native uint16 for the
@@ -301,15 +302,33 @@ def _unpack_buffer(buffer, wire_format_name: str, owed: OwedReverse):
     _ids_delivery_target), then copy to a contiguous array that outlives the
     SDK image and the re-queued buffer, turning in that copy the reverses
     the sensor did not take (``owed``).
+
+    A frame whose every pixel averages ``averaged_pixels`` of the sensor's is
+    converted at the wire's own depth and multiplied to their sum
+    (``sum_of_averaged``): the Mono10 wire reduced to 8 bits first would lose
+    the two bits the multiply needs.
     """
-    target = _ids_delivery_target(wire_format_name)
+    averaged = averaged_pixels > 1
+    twelve_bit = wire_format_name.startswith('Mono12')
+    if averaged and not twelve_bit:
+        target = ids_peak_ipl.PixelFormatName_Mono10
+    else:
+        target = _ids_delivery_target(wire_format_name)
     img = ids_peak_ipl_extension.BufferToImage(buffer)
     if img.PixelFormat() != target:
         # Bound to a name before get_numpy(): the view it returns does not keep
         # the IPL image alive, so a chained ConvertTo(...).get_numpy() frees the
         # converted buffer before the copy reads it (an access violation).
         img = img.ConvertTo(target)
-    return copy_oriented(img.get_numpy(), owed)
+    frame = copy_oriented(img.get_numpy(), owed)
+    if not averaged:
+        return frame
+    return sum_of_averaged(
+        frame,
+        averaged_pixels,
+        average_bits=12 if twelve_bit else 10,
+        delivered_bits=_ids_delivery_significant_bits(wire_format_name),
+    )
 
 
 # GenTL SFNC-standard DataStream statistics counters read by the diagnostic
@@ -1998,6 +2017,12 @@ class IDSCamera(Camera):
             # Before the lock, so none of its writes meets a locked node.
             self._configure_free_run()
 
+            # Held for this stream: the binning changes only while it is
+            # stopped, so every frame of it was averaged over this many. A
+            # read the camera does not answer fails the start, since a
+            # guessed factor would store every frame too dark or too bright.
+            self.averaged_pixels = self._read_averaged_pixels()
+
             # Lock the transport-layer params before the buffers are sized and
             # announced, as IDS's USB3 Vision firmware 4.0 requires: from 4.0
             # AcquisitionStart is refused without the lock, and the pool is
@@ -2044,6 +2069,33 @@ class IDSCamera(Camera):
             _cam_log.warning(f'[CAM Class ] start_grabbing failed, rolling back: {e}')
             self._rollback_failed_start()
             raise
+
+    def _read_averaged_pixels(self) -> int:
+        """How many sensor pixels the camera averages into each pixel it sends.
+
+        Each axis's own binning, over the axes whose mode node states
+        ``Average``: a refused binning write can leave one axis binned, and a
+        camera can come up binned. An axis that sums, or states no mode, is
+        taken as sent.
+
+        Raises:
+            CameraReadFailedError: The camera did not answer a read of an
+                axis's binning, or of its mode.
+        """
+        pixels = 1
+        for axis, factor in zip(('Vertical', 'Horizontal'), self._binning_axes(), strict=True):
+            if factor == 1:
+                continue
+            mode = self.read_node(f'Binning{axis}Mode', 'device')
+            averages = isinstance(mode, CameraNodeValue) and mode.value == 'Average'
+            if averages:
+                pixels *= factor
+            stated = mode.value if isinstance(mode, CameraNodeValue) else 'no mode'
+            _cam_log.info(
+                f'[CAM Class ] {axis} binning {factor} states {stated}: '
+                + ('multiplied to the sum' if averages else 'delivered as sent')
+            )
+        return pixels
 
     def _rollback_failed_start(self):
         """Return to a clean stopped state after start_grabbing raised partway.
@@ -2208,7 +2260,7 @@ class IDSCamera(Camera):
         # uint8 or uint16 -- the gap that made a host-side-depth question need a
         # bench round-trip to answer.
         wire = self.get_pixel_format()
-        delivered_bits = _ids_delivery_significant_bits(wire)
+        delivered_bits = self.delivered_significant_bits(wire)
         logger.info(
             f'[CAM Class ] Free-run state: frame={frame.get("width")}x{frame.get("height")} '
             f'pixel_format={wire} delivers={delivered_bits}-bit '
@@ -3836,7 +3888,7 @@ class ImageHandler(ImageHandlerBase):
                 continue
             buffer, handed_over = held
             try:
-                array, significant_bits = self._unpack(buffer)
+                array, significant_bits, white_bits = self._unpack(buffer)
                 # Stamp the frame with the depth it was captured under so depth
                 # and pixels stay paired across a later format switch.
                 # The camera's own frame number goes with it: a buffer replaced
@@ -3847,7 +3899,7 @@ class ImageHandler(ImageHandlerBase):
                     chunks={'FrameID': buffer.FrameID()},
                     handed_over=handed_over,
                     significant_bits=significant_bits,
-                    white_bits=significant_bits,
+                    white_bits=white_bits,
                     wire_bytes=buffer.DeliveredDataSize(),
                 )
                 self._not_unpacked.good()
@@ -3864,15 +3916,18 @@ class ImageHandler(ImageHandlerBase):
                 self._requeue(buffer)
 
     def _unpack(self, buffer):
-        """Unpack one finished buffer to its delivered array + that array's depth.
+        """Unpack one finished buffer to its delivered array, that array's depth and its white.
 
         Delegates to _unpack_buffer: BufferToImage + ConvertTo to the delivery
         target, copy out turned as the sensor owes; the camera base crops it to
         the window when it is stored. The depth is _ids_delivery_significant_bits
         (paired with the delivery target): 12 for the 12-bit modes' native
         uint16, 8 for the 8-bit-mode Mono10 wire delivered directly as uint8.
+        A binned average multiplied to its sum is deeper than that, which
+        stays its white (``Camera.delivered_significant_bits``).
         Worker-only.
         """
-        wire = self._parent.get_pixel_format()
-        array = _unpack_buffer(buffer, wire, self._parent.owed_reverse)
-        return array, _ids_delivery_significant_bits(wire)
+        parent = self._parent
+        wire = parent.get_pixel_format()
+        array = _unpack_buffer(buffer, wire, parent.owed_reverse, parent.averaged_pixels)
+        return array, parent.delivered_significant_bits(wire), _ids_delivery_significant_bits(wire)

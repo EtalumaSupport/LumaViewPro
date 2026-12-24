@@ -10,12 +10,14 @@ import time
 from types import MappingProxyType
 from typing import Any, ClassVar
 
+import cv2
 import numpy as np
 
 from _lumascope.lib import profile_trace
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
 from _lumascope.lib.log_helpers import logger
 from _lumascope.lib.log_helpers import VERBOSE
+from _lumascope.lib.sum_depth import summed_significant_bits
 
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.aoi_geometry import AoiPlan, center_crop, plan_aoi
@@ -285,6 +287,29 @@ def copy_oriented(array: np.ndarray, owed: OwedReverse) -> np.ndarray:
     if owed.columns:
         array = array[:, ::-1]
     return np.array(array, order='C', copy=True)
+
+
+def sum_of_averaged(
+    average: np.ndarray, pixels: int, *, average_bits: int, delivered_bits: int
+) -> np.ndarray:
+    """A frame whose every pixel is the average of ``pixels`` sensor pixels, as their sum.
+
+    For a sensor that averages a binned block where a summing one adds it, so
+    binning brightens the image on both. A sum delivered in 8 bits clips at
+    255; a deeper one keeps every value, up to its 16-bit container
+    (``Camera.delivered_significant_bits`` is its depth).
+
+    Args:
+        average: The averaged frame, at the depth the sensor gave it.
+        pixels: How many sensor pixels each average was taken over.
+        average_bits: The depth of ``average``. A frame delivered in 8 bits
+            is multiplied before it is reduced, so the steps the average
+            holds below 8 bits are kept.
+        delivered_bits: The depth one unbinned pixel is delivered at.
+    """
+    if delivered_bits <= 8:
+        return cv2.convertScaleAbs(average, alpha=pixels / (1 << (average_bits - delivered_bits)))
+    return cv2.multiply(average, pixels)
 
 
 def orientation_owed(
@@ -747,6 +772,10 @@ class Camera(ABC):
     # copy of each frame applies (``orientation_owed``, ``copy_oriented``).
     # Read by the copy alone.
     owed_reverse: OwedReverse = NOTHING_OWED
+    # How many sensor pixels each delivered pixel is the average of, which
+    # the driver multiplies back to their sum (``sum_of_averaged``); 1 for a
+    # camera that is not binned, or that sums its binned pixels itself.
+    averaged_pixels: int = 1
 
     def __init__(self):
         self._state_lock = threading.Lock()
@@ -1551,6 +1580,17 @@ class Camera(ABC):
         answer -- honors the driver's word.
         """
         return self.format_significant_bits(pixel_format, self.native_bit_depth)
+
+    def delivered_significant_bits(self, pixel_format: str | None) -> int:
+        """The depth of the frames delivered now in ``pixel_format``.
+
+        ``significant_bits_for_format``, one pixel's, but for a frame made
+        the sum of the pixels its sensor averaged: its values pass one
+        pixel's full scale, which stays its white. An 8-bit frame is 8 bits
+        either way, the sum clipped.
+        """
+        bits = self.significant_bits_for_format(pixel_format)
+        return bits if bits <= 8 else summed_significant_bits(self.averaged_pixels, bits)
 
     @abstractmethod
     def exposure_t(self, exposure_ms: float) -> float | None:
