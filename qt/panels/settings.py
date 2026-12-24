@@ -61,7 +61,13 @@ from qt.panels.settings_controls import (
     show_row,
     slider_ends,
 )
-from qt.panels.rows import DEPTH_TRUNCATION_HINT, advisory, centered, section_box, wrap_long_rows
+from qt.panels.rows import (
+    DEPTH_TRUNCATION_HINT,
+    advisory,
+    section_box,
+    stacked,
+    wrap_long_rows,
+)
 from qt.panels.settings_support import SupportActions
 from qt.widths import TextBox
 
@@ -360,8 +366,7 @@ class MicroscopeSettingsPanel(Panel):
         self._report_button.clicked.connect(self._support.generate_support_report)
         zip_logs = QPushButton('Zip Logs Only')
         zip_logs.clicked.connect(self._support.zip_logs_only)
-        for button in (self._advanced_button, self._report_button, zip_logs):
-            column.addWidget(centered(button))
+        column.addWidget(stacked(self._advanced_button, self._report_button, zip_logs))
         return actions
 
     # ---- events from the API ----

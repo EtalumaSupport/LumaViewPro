@@ -325,7 +325,7 @@ class ProtocolPanel(Panel):
         # ---- the runs: the section's footer, in view whatever the scroll ----
         self.runs = ProtocolRuns(self)
         if not capabilities.has_focus:
-            self.runs.hide_button('autofocus_scan')
+            self.runs.hide_autofocus()
 
         self._editing_widgets: tuple[QWidget, ...] = (
             self.new_button,

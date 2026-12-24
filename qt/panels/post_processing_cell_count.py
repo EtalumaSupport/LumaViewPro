@@ -52,7 +52,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from qt.armed_slider import ArmedSlider
 from qt.commit_box import CommitBox
 from qt.fitted_image import FittedImage, qimage_of
-from qt.panels.rows import centered
+from qt.panels.rows import centered, stacked
 from qt.range_slider import RangeSlider
 from qt.panels import Panel, PanelContext
 from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
@@ -251,25 +251,19 @@ class CellCountPanel(Panel):
         self._take_size_scale()
 
         column.addWidget(
-            centered(
+            stacked(
                 button(
                     'Apply Method to Preview',
                     'Re-analyze image with new settings',
                     self.apply_method_to_preview,
-                )
-            )
-        )
-        column.addWidget(
-            centered(
+                ),
                 button(
                     'Save Method As...',
                     'Store analysis settings in a Method file',
                     self._save_method,
-                )
+                ),
+                button('Load Method', 'Retrieve a saved analysis Method', self._load_method),
             )
-        )
-        column.addWidget(
-            centered(button('Load Method', 'Retrieve a saved analysis Method', self._load_method))
         )
         self._channel = QComboBox()
         self._channel.setToolTip('Count the images of every channel, or of one')

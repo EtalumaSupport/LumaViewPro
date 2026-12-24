@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The panels' shared row shapes: a section heading, a framed section under it, a fold, a form whose long rows wrap, a centered row, an advisory, and text that wraps anywhere."""
+"""The panels' shared row shapes: a section heading, a framed section under it, a fold, a form whose long rows wrap, a centered row, a stack of buttons, an advisory, and text that wraps anywhere."""
 
 from __future__ import annotations
 
@@ -119,6 +119,19 @@ def centered(widget: QWidget) -> QWidget:
     layout.addWidget(widget)
     layout.addStretch(1)
     return row
+
+
+def stacked(*buttons: QPushButton) -> QWidget:
+    """``buttons`` one under another in the middle of the row, each as wide as the widest."""
+    column = QWidget()
+    layout = QVBoxLayout(column)
+    layout.setContentsMargins(0, 0, 0, 0)
+    for button in buttons:
+        # Filling the column, whose width is its widest button's: the window's
+        # style keeps a button that states no policy to its own words.
+        button.setSizePolicy(QSizePolicy.Policy.Preferred, button.sizePolicy().verticalPolicy())
+        layout.addWidget(button)
+    return centered(column)
 
 
 def advisory(text: str) -> QLabel:

@@ -68,7 +68,7 @@ from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.motion_autofocus import FOCUS_KINDS, FocusButton
 from qt.panels.motion_zstack import ZStack
-from qt.panels.rows import centered, heading
+from qt.panels.rows import centered, heading, stacked
 from qt.style import crowded
 
 if TYPE_CHECKING:
@@ -208,15 +208,17 @@ class MotionPanel(Panel):
                 row.addWidget(button)
             crowded(*self._turret_buttons.values())
             layout.addWidget(slots)
-            reset = QPushButton('Reset Turret Objective')
-            reset.clicked.connect(lambda _checked=False: self._reset_turret_objective())
-            self._objective_rows += [slots, centered(reset)]
-            layout.addWidget(self._objective_rows[-1])
+            self._objective_rows.append(slots)
         # Every model: a person asks which objective is in the light path,
         # as Kivy's assign_objective_box.
         self._assign_button = QPushButton('Assign Objective')
         self._assign_button.clicked.connect(lambda _checked=False: self._assign_objective())
-        self._objective_rows.append(centered(self._assign_button))
+        if has_turret:
+            reset = QPushButton('Reset Turret Objective')
+            reset.clicked.connect(lambda _checked=False: self._reset_turret_objective())
+            self._objective_rows.append(stacked(reset, self._assign_button))
+        else:
+            self._objective_rows.append(centered(self._assign_button))
         layout.addWidget(self._objective_rows[-1])
 
     def _build_xy(self) -> QWidget:
@@ -272,22 +274,18 @@ class MotionPanel(Panel):
             column.addWidget(label, 0, Qt.AlignmentFlag.AlignHCenter)
             column.addWidget(box, 0, Qt.AlignmentFlag.AlignHCenter)
             column.addWidget(
-                _button(
-                    f'Set {axis}',
-                    f'Save current {axis} position',
-                    lambda a=axis: self._set_bookmark((a,)),
-                ),
-                0,
-                Qt.AlignmentFlag.AlignHCenter,
-            )
-            column.addWidget(
-                _button(
-                    f'Go to {axis}',
-                    f'Return to saved {axis} position',
-                    lambda a=axis: self._go_to_bookmark((a,)),
-                ),
-                0,
-                Qt.AlignmentFlag.AlignHCenter,
+                stacked(
+                    _button(
+                        f'Set {axis}',
+                        f'Save current {axis} position',
+                        lambda a=axis: self._set_bookmark((a,)),
+                    ),
+                    _button(
+                        f'Go to {axis}',
+                        f'Return to saved {axis} position',
+                        lambda a=axis: self._go_to_bookmark((a,)),
+                    ),
+                )
             )
             pad = QHBoxLayout()
             pad.addStretch(1)

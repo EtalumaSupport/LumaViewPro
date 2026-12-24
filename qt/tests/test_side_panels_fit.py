@@ -79,13 +79,15 @@ def test_every_side_panel_page_fits_the_panels_width(report):
 
 
 def test_every_button_box_and_drop_down_is_as_wide_as_what_it_holds(report):
-    """A button and a drop-down as wide as their words, none cut, a lone button centred (a dialog's
-    Close at its right), a text box as wide as the number or name it says it
+    """A button and a drop-down as wide as their words, none cut, buttons stacked one under another all
+    as wide as the widest, a lone button centred (a dialog's Close at its right), a text box as wide as the number or name it says it
     holds, in every section, drawer and dialog."""
     assert 'Wide Words' in report['sections']
     # Every page and dialog was opened and read, each but Session, which only states facts, with a control on it.
     for name in report['sections'] + report['dialogs']:
         assert report['controls'][name] > 0 or name == 'Session', (name, report['controls'])
+    # The stacks are found as they stand on the screen; one known to be there was.
+    assert ['Quality Stitch', 'Fast Preview Stitch'] in report['stacks'], report['stacks']
     misfits = '\n'.join(report['misfits'])
     assert not report['misfits'], f'controls not as wide as what they hold:\n{misfits}'
 

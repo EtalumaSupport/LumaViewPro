@@ -36,7 +36,7 @@ from _lumascope.modules import gui_logger, wall_time
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.timedelta_formatter import strfdelta
 from qt.panels.held_frames import hold_brief
-from qt.panels.rows import centered, heading
+from qt.panels.rows import centered, heading, stacked
 from qt.panels.run_button import Press, RunButton
 from qt.style import kivy_padded
 from qt.widths import WordsButton
@@ -153,8 +153,6 @@ class ProtocolRuns(QWidget):
         self._buttons: dict[str, QPushButton] = {}
         self._runs: dict[str, RunButton] = {}
         for look in _BUTTONS:
-            if look.trigger == 'scan':
-                column.addWidget(heading('Execute Protocol'))
             button = WordsButton(
                 look.idle_text,
                 look.running_text,
@@ -179,7 +177,10 @@ class ProtocolRuns(QWidget):
                 display=f'RUN_BUTTON_{look.trigger.upper()}',
                 redraw=self.redraw,
             )
-            column.addWidget(centered(button))
+        self._autofocus_row = centered(self._buttons['autofocus_scan'])
+        column.addWidget(self._autofocus_row)
+        column.addWidget(heading('Execute Protocol'))
+        column.addWidget(stacked(self._buttons['scan'], self._buttons['protocol']))
         # Under Run Full Protocol, shown only while it says something.
         self.protocol_status = QLabel()
         self.protocol_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -206,9 +207,9 @@ class ProtocolRuns(QWidget):
         """Press the button of ``trigger`` (``'scan'``, ``'protocol'``, ``'autofocus_scan'``), as a click does."""
         self._buttons[trigger].click()
 
-    def hide_button(self, trigger: str) -> None:
-        """Take the button of ``trigger`` off the panel: a run the scope's hardware cannot offer."""
-        self._buttons[trigger].parentWidget().hide()
+    def hide_autofocus(self) -> None:
+        """Take Autofocus All Steps off the panel: a scope with no focus motor cannot run it."""
+        self._autofocus_row.hide()
 
     def run(self, trigger: str) -> Operation | None:
         """The run the button of ``trigger`` last started; None before one."""

@@ -38,7 +38,8 @@ run's Stop, where a panel's Stop is the strip's.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import itertools
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
@@ -74,7 +75,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from qt import questions
 from qt.commit_box import CommitBox
 from qt.panels import Section
-from qt.panels.rows import WrappedText, fold, section_box, wrap_long_rows
+from qt.panels.rows import WrappedText, fold, section_box, stacked, wrap_long_rows
 from qt.style import kivy_padded
 
 if TYPE_CHECKING:
@@ -220,24 +221,36 @@ class _PluginPanel(QWidget):
         page = section_box(tab.title)
         column = QVBoxLayout(page)
         readers: dict[str, Callable[[], object]] = {}
-        form: QFormLayout | None = None
         forms: list[QFormLayout] = []
-        for control in tab.controls:
-            if isinstance(control, Folded):
-                inner = QWidget()
-                inner_form = _form(inner)
-                for folded in control.controls:
-                    self._add(tab, folded, inner_form, readers)
-                forms.append(inner_form)
-                column.addWidget(fold(control.title, inner, f'{self.plugin}.{control.title}'))
-                form = None
-                continue
-            if form is None:
-                holder = QWidget()
-                form = _form(holder)
-                forms.append(form)
-                column.addWidget(holder)
-            self._add(tab, control, form, readers)
+
+        def formed(controls: Iterable[Control]) -> QWidget:
+            holder = QWidget()
+            form = _form(holder)
+            forms.append(form)
+            for are_runs, group in itertools.groupby(
+                controls, lambda control: isinstance(control, RunButton)
+            ):
+                if are_runs:
+                    form.addRow(stacked(*(self._run_button(tab, run) for run in group)))
+                else:
+                    for control in group:
+                        self._add(control, form, readers)
+            return holder
+
+        for are_folds, group in itertools.groupby(
+            tab.controls, lambda control: isinstance(control, Folded)
+        ):
+            if are_folds:
+                for folded in group:
+                    column.addWidget(
+                        fold(
+                            folded.title,
+                            formed(folded.controls),
+                            f'{self.plugin}.{folded.title}',
+                        )
+                    )
+            else:
+                column.addWidget(formed(group))
         # The labels' column is at least as wide as the longest word in any of
         # them, which may leave a field less than its words need.
         for each in forms:
@@ -248,12 +261,11 @@ class _PluginPanel(QWidget):
 
     def _add(
         self,
-        tab: Tab,
         control: Control,
         form: QFormLayout,
         readers: dict[str, Callable[[], object]],
     ) -> None:
-        """One control drawn by its kind's routine, its value's reader kept for its tab's runs."""
+        """One control but a run, drawn by its kind's routine, its value's reader kept for its tab's runs."""
         if isinstance(control, Choice):
             name = f'{self.plugin}.{control.key}'
             box = QComboBox()
@@ -287,13 +299,13 @@ class _PluginPanel(QWidget):
             lines = WrappedText()
             self._facts.append((control, lines))
             form.addRow(lines)
-        elif isinstance(control, RunButton):
-            button = QPushButton(control.label)
-            button.clicked.connect(lambda _checked=False: self._press(tab, control))
-            self._run_buttons.append(button)
-            button.setFixedHeight(_ROW_PX)
-            form.addRow(button)
-            form.setAlignment(button, Qt.AlignmentFlag.AlignHCenter)
+
+    def _run_button(self, tab: Tab, run: RunButton) -> QPushButton:
+        button = QPushButton(run.label)
+        button.clicked.connect(lambda _checked=False: self._press(tab, run))
+        self._run_buttons.append(button)
+        button.setFixedHeight(_ROW_PX)
+        return button
 
     def _strip(self) -> QWidget:
         strip = QWidget()

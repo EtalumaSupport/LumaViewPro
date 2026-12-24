@@ -14,7 +14,8 @@ vertical scroll bar the style stands beside the page rather than over it
 counted as there. The window is at its least size, so the pages scroll, and
 every fold is open. On each page, and in the three dialogs the panels open,
 it reads every push button, text box and drop-down shown and records each
-that is not the width of what it holds, is a lone button out of its place
+that is not the width of what it holds (buttons stacked one under another
+are all the width of the widest), is a lone button out of its place
 (a dialog's Close at the right, any other at its row's centre), or is a
 drop-down that cuts its longest choice (``_misfits``), and the room each push
 button is drawn with around its words. Then it closes. It prints, on one line
@@ -33,10 +34,20 @@ from qt.testing import start_host_here
 
 REPORT_MARK = 'SIDE_PANEL_WIDTH_REPORT '
 
-_report: dict = {'pages': [], 'over': [], 'controls': {}, 'misfits': [], 'faces': {}, 'looks': {}}
+_report: dict = {
+    'pages': [],
+    'over': [],
+    'controls': {},
+    'misfits': [],
+    'faces': {},
+    'looks': {},
+    'stacks': [],
+}
 
 # How far out of its place a lone button may be: the halves' rounding.
 _PLACE_PX = 2
+# Two lone buttons this near, one under the other, are a stack: the rows' spacing and some.
+_STACK_GAP_PX = 10
 
 
 @dataclasses.dataclass
@@ -113,29 +124,71 @@ def _layout_of(widget):
     return within(widget.parentWidget().layout())
 
 
-def _out_of_place(button) -> int:
-    """How far a button alone on its row is from its place; 0 for one that shares its row.
-
-    The place is the row's right end for a dialog's own Close, else its middle.
-    """
+def _alone_on_its_row(widget) -> bool:
     from PySide6.QtWidgets import QDialogButtonBox, QFormLayout, QHBoxLayout
 
-    box = button.parentWidget()
+    box = widget.parentWidget()
     if isinstance(box, QDialogButtonBox):
-        if len([b for b in box.buttons() if b.isVisible()]) > 1:
-            return 0
-        return button.geometry().right() - box.contentsRect().right()
-    layout = _layout_of(button)
+        return len([b for b in box.buttons() if b.isVisible()]) == 1
+    layout = _layout_of(widget)
     if isinstance(layout, QHBoxLayout):
         widgets = [layout.itemAt(i).widget() for i in range(layout.count())]
-        if [w for w in widgets if w is not None and w.isVisible()] != [button]:
-            return 0
-    elif isinstance(layout, QFormLayout):
-        _row, role = layout.getWidgetPosition(button)
-        if role != QFormLayout.ItemRole.SpanningRole:
-            return 0
+        return [w for w in widgets if w is not None and w.isVisible()] == [widget]
+    if isinstance(layout, QFormLayout):
+        _row, role = layout.getWidgetPosition(widget)
+        return role == QFormLayout.ItemRole.SpanningRole
+    return True
+
+
+def _out_of_place(widget) -> int:
+    """How far a button alone on its row is from its place; 0 for one that shares its row.
+
+    The place is the row's right end for a dialog's own Close, else its
+    middle. A stacked button fills the column that holds the stack, so its
+    place is the column's.
+    """
+    from PySide6.QtWidgets import QDialogButtonBox, QVBoxLayout
+
+    if not _alone_on_its_row(widget):
+        return 0
+    parent = widget.parentWidget()
+    if isinstance(parent, QDialogButtonBox):
+        return widget.geometry().right() - parent.contentsRect().right()
+    layout = _layout_of(widget)
     room = layout.contentsRect()
-    return button.geometry().center().x() - room.center().x()
+    if (
+        isinstance(layout, QVBoxLayout)
+        and widget.width() == parent.width()
+        and parent.parentWidget() is not None
+        and _layout_of(parent) is not None
+    ):
+        return _out_of_place(parent)
+    return widget.geometry().center().x() - room.center().x()
+
+
+def _stacks(buttons: list) -> list[list]:
+    """The runs of ``buttons`` that stand one right under another, each alone on its row, as they show on the screen."""
+    from PySide6.QtCore import QPoint, QRect
+
+    def shown_at(button) -> QRect:
+        return QRect(button.mapToGlobal(QPoint(0, 0)), button.size())
+
+    lone = sorted(
+        ((shown_at(b), b) for b in buttons if _alone_on_its_row(b)), key=lambda at: at[0].top()
+    )
+    runs: list[list] = []
+    for at, button in lone:
+        for run in runs:
+            above = shown_at(run[-1])
+            if (
+                0 <= at.top() - above.bottom() <= _STACK_GAP_PX
+                and abs(at.center().x() - above.center().x()) <= _PLACE_PX
+            ):
+                run.append(button)
+                break
+        else:
+            runs.append([button])
+    return [run for run in runs if len(run) > 1]
 
 
 def _hint_is_cut(box) -> bool:
@@ -182,20 +235,24 @@ def _misfits(root, page: str, *, dialog: bool) -> None:
     def wrong(words: str, what: str) -> None:
         _report['misfits'].append(f'{page}: {words!r}: {what}')
 
-    counted = 0
-    for button in root.findChildren(QPushButton):
-        # Wide on purpose: the bars a person opens, and the turret's equal slots.
-        if (
-            not button.isVisible()
-            or button.objectName() in (CHANNEL_BAR_NAME, FOLD_HEADER_NAME)
-            or button.toolTip().startswith('Select turret position')
-        ):
-            continue
-        counted += 1
+    # Not those wide on purpose: the bars a person opens, and the turret's equal slots.
+    buttons = [
+        button
+        for button in root.findChildren(QPushButton)
+        if button.isVisible()
+        and button.objectName() not in (CHANNEL_BAR_NAME, FOLD_HEADER_NAME)
+        and not button.toolTip().startswith('Select turret position')
+    ]
+    widths = {button: button.sizeHint().width() for button in buttons}
+    for stack in _stacks(buttons):
+        _report['stacks'].append([button.text() for button in stack])
+        widths.update(dict.fromkeys(stack, max(widths[button] for button in stack)))
+    counted = len(buttons)
+    for button in buttons:
         look = _report['looks'].setdefault(_room_around_words(button), [])
         look.append([page, button.text()])
-        if button.width() != button.sizeHint().width():
-            wrong(button.text(), f'button {button.width()} px for {button.sizeHint().width()}')
+        if button.width() != widths[button]:
+            wrong(button.text(), f'button {button.width()} px for {widths[button]}')
         off = _out_of_place(button)
         if abs(off) > _PLACE_PX:
             wrong(button.text(), f'button alone on its row, {off} px out of its place')

@@ -63,7 +63,7 @@ from qt.panels import Panel, PanelContext, close_row, held_frames, show_kept_dia
 from qt.panels.post_processing_cell_count import CellCountPanel
 from qt.panels.post_processing_graphing import GraphingPanel
 from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
-from qt.panels.rows import centered, section_box
+from qt.panels.rows import centered, section_box, stacked
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged
@@ -186,15 +186,15 @@ class PostProcessingPanel(Panel):
 
         stitch_page = _page(
             'Stitch',
-            *(
-                centered(
+            stacked(
+                *(
                     button(
                         _STITCH_WORDS.get(mode, str(mode)),
                         _STITCH_TIPS.get(mode, ''),
                         lambda m=mode: self._stitch(m),
                     )
+                    for mode in post.stitch_modes()
                 )
-                for mode in post.stitch_modes()
             ),
         )
 
@@ -248,8 +248,10 @@ class PostProcessingPanel(Panel):
             switch_rows.append(_switch_row(words, switch, tip))
         enhance_page = _page(
             'Quick Enhance',
-            centered(button('Enhance image...', '', self._enhance_image)),
-            centered(button('Enhance folder...', '', self._enhance_folder)),
+            stacked(
+                button('Enhance image...', '', self._enhance_image),
+                button('Enhance folder...', '', self._enhance_folder),
+            ),
             centered(_column(*switch_rows)),
         )
         self._enhance_page = enhance_page
@@ -264,10 +266,10 @@ class PostProcessingPanel(Panel):
         self._popups: dict[str, QDialog] = {}
         analysis_page = _page(
             'Object Analysis',
-            centered(
-                button('Analyze', 'Count and measure objects in images', self.open_cell_count)
+            stacked(
+                button('Analyze', 'Count and measure objects in images', self.open_cell_count),
+                button('Plot', '', self.open_graphing),
             ),
-            centered(button('Plot', '', self.open_graphing)),
         )
         # Each tool's box by its title, in Kivy's order.
         self.boxes: dict[str, QGroupBox] = {
