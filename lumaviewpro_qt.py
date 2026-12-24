@@ -233,7 +233,7 @@ def main(argv: list[str]) -> int:
     from _lumascope.lib.build_files import build_file
     from qt.live_view import request_gl_format
     from qt.style import (
-        OPTION_LIST_SHEET,
+        APPLICATION_SHEET,
         WINDOW_FONT_PX,
         KivyLayoutStyle,
         kivy_font,
@@ -258,7 +258,7 @@ def main(argv: list[str]) -> int:
     # The window is dark whatever the system's appearance, so the system's
     # own parts (title bars, the file dialogs) are asked for dark too.
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
-    app.setStyleSheet(OPTION_LIST_SHEET)
+    app.setStyleSheet(APPLICATION_SHEET)
     # The application's font, not a panel's: macOS's theme gives labels, buttons
     # and check boxes fonts of their own, which Qt puts before a panel's. After
     # the sheet: setting one puts the theme's back.

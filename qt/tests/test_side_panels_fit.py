@@ -90,6 +90,18 @@ def test_every_button_box_and_drop_down_is_as_wide_as_what_it_holds(report):
     assert not report['misfits'], f'controls not as wide as what they hold:\n{misfits}'
 
 
+def test_every_button_in_the_window_has_one_look(report):
+    """10 px beside a button's words and 7 above and below, in the panels and the dialogs alike; 6 beside
+    them in the two rows with no room for more."""
+    crowded = {'Home', 'Set Z', 'Set All Z', 'Save Focus', 'Go to Focus', 'To All Steps'}
+    looks = {room: {words for _page, words in drawn} for room, drawn in report['looks'].items()}
+    in_a_crowded_row = looks.pop('12x14', set())
+    assert set(looks) == {'20x14'}, report['looks']
+    # A scope with no focus motor has neither row.
+    assert in_a_crowded_row <= crowded, in_a_crowded_row
+    assert not looks['20x14'] & crowded, looks['20x14'] & crowded
+
+
 def test_the_side_panels_words_are_in_the_faces_the_window_ships(report):
     """Headers in Inter Medium and every other word in Roboto, never the platform's own font."""
     drawn = {where: sorted(faces) for where, faces in report['faces'].items()}

@@ -54,11 +54,7 @@ from qt.panels import Panel, PanelContext, Place, Section
 from qt.panels.motion_stage_map import StageMap
 from qt.panels.registry import PANELS
 from qt.plugin_panels import PluginPanels
-from qt.style import (
-    KIVY_LAYOUT_PX,
-    ROUNDED_BUTTON_SHEET,
-    kivy_padded,
-)
+from qt.style import KIVY_LAYOUT_PX, kivy_padded
 from qt.tooltips import TooltipGate
 from qt.window_records import WindowRecords
 
@@ -194,7 +190,6 @@ class SidePanel(QWidget):
     def __init__(self, side: Place, body: QWidget, log_name: str, parent: QWidget) -> None:
         super().__init__(parent)
         self.side = side
-        self.setStyleSheet(ROUNDED_BUTTON_SHEET)
         self._log_name = log_name
         self.is_open = True
         # Kivy's arrows: the one pointing the way a press moves the panel.

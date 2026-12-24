@@ -57,11 +57,11 @@ def box_window(window=None):
 @contextlib.contextmanager
 def the_windows_style(app) -> Iterator[None]:
     """The application drawn in the window's own style and sheet, as the launch sets them; put back after."""
-    from qt.style import OPTION_LIST_SHEET, KivyLayoutStyle
+    from qt.style import APPLICATION_SHEET, KivyLayoutStyle
 
     style_before, sheet_before = app.style().name(), app.styleSheet()
     app.setStyle(KivyLayoutStyle())
-    app.setStyleSheet(OPTION_LIST_SHEET)
+    app.setStyleSheet(APPLICATION_SHEET)
     try:
         yield
     finally:

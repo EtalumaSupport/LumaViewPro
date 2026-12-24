@@ -74,7 +74,7 @@ from qt.panels import Panel, PanelContext, Place
 from qt.panels.illumination_histogram import Histogram
 from qt.panels.illumination_rows import Gesture, ValueRow, signals_blocked
 from qt.panels.rows import DEPTH_TRUNCATION_HINT, advisory
-from qt.style import CHANNEL_BAR_NAME, SECTION_HEADERS
+from qt.style import CHANNEL_BAR_NAME, SECTION_HEADERS, crowded
 
 if TYPE_CHECKING:
     from lumascope import LedReading, SettingsChanged, ShownChannel
@@ -419,6 +419,7 @@ class IlluminationPanel(Panel):
             'Set every protocol step in this channel to the current focus'
         )
         self._to_all_steps.clicked.connect(self._to_all_steps_pressed)
+        crowded(self._save_focus, self._go_to_focus, self._to_all_steps)
         focus_row = QHBoxLayout()
         focus_row.addWidget(self._save_focus)
         focus_row.addWidget(self._go_to_focus)

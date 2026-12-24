@@ -16,8 +16,9 @@ every fold is open. On each page, and in the three dialogs the panels open,
 it reads every push button, text box and drop-down shown and records each
 that is not the width of what it holds, is a lone button out of its place
 (a dialog's Close at the right, any other at its row's centre), or is a
-drop-down that cuts its longest choice (``_misfits``). Then it closes. It
-prints, on one line after the mark, what it read.
+drop-down that cuts its longest choice (``_misfits``), and the room each push
+button is drawn with around its words. Then it closes. It prints, on one line
+after the mark, what it read.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from qt.testing import start_host_here
 
 REPORT_MARK = 'SIDE_PANEL_WIDTH_REPORT '
 
-_report: dict = {'pages': [], 'over': [], 'controls': {}, 'misfits': [], 'faces': {}}
+_report: dict = {'pages': [], 'over': [], 'controls': {}, 'misfits': [], 'faces': {}, 'looks': {}}
 
 # How far out of its place a lone button may be: the halves' rounding.
 _PLACE_PX = 2
@@ -150,6 +151,21 @@ def _hint_is_cut(box) -> bool:
     return box.fontMetrics().elidedText(hint, Qt.TextElideMode.ElideRight, room - 4) != hint
 
 
+def _room_around_words(button) -> str:
+    """The px the window's style adds to a button's words, across and down: ``'20x14'``."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtWidgets import QStyle, QStyleOptionButton
+
+    option = QStyleOptionButton()
+    button.initStyleOption(option)
+    # Wider than any least width a style gives a short word.
+    words = QSize(200, button.fontMetrics().height())
+    drawn = button.style().sizeFromContents(
+        QStyle.ContentsType.CT_PushButton, option, words, button
+    )
+    return f'{drawn.width() - words.width()}x{drawn.height() - words.height()}'
+
+
 def _misfits(root, page: str, *, dialog: bool) -> None:
     """Record each control shown in ``root`` that is not as wide as what it holds, named by its page and its words."""
     from PySide6.QtWidgets import (
@@ -176,6 +192,8 @@ def _misfits(root, page: str, *, dialog: bool) -> None:
         ):
             continue
         counted += 1
+        look = _report['looks'].setdefault(_room_around_words(button), [])
+        look.append([page, button.text()])
         if button.width() != button.sizeHint().width():
             wrong(button.text(), f'button {button.width()} px for {button.sizeHint().width()}')
         off = _out_of_place(button)

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMessageBox, QWid
 from _lumascope.modules import gui_logger
 from qt import modality, questions
 from qt.dialog_records import DialogRecords
+from qt.tests.in_process import the_windows_style
 
 
 def _pump_until(app, done) -> None:
@@ -185,6 +186,27 @@ def test_a_box_shows_its_heading_and_words_as_written_never_as_markup(window):
         assert formats == {title: Qt.TextFormat.PlainText, body: Qt.TextFormat.PlainText}
     finally:
         box.deleteLater()
+
+
+def test_the_button_return_presses_is_outlined_and_no_wider_for_it(window):
+    """In the window's own style, one button of a question has an edge of another colour: its default, the one Return presses."""
+    app = QApplication.instance()
+    with the_windows_style(app):
+        box = questions.ask(window, 'T', 'Go on?', 'Same', 'Same', on_confirm=lambda: None)
+        app.processEvents()
+        try:
+            edges = {
+                button.isDefault(): button.grab()
+                .toImage()
+                .pixelColor(button.width() // 2, 0)
+                .getRgb()
+                for button in box.buttons()
+            }
+            assert set(edges) == {True, False}
+            assert edges[True] != edges[False], edges
+            assert len({button.sizeHint().width() for button in box.buttons()}) == 1
+        finally:
+            box.close()
 
 
 def test_a_choice_offers_not_now_and_records_the_choice_in_kivys_words(monkeypatch, window):

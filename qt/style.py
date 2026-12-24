@@ -1,6 +1,6 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The window's one style: Qt's Fusion, with Kivy's 5 dp between and around what a layout holds,
-Kivy's colours, and Kivy's flat rounded button on the side panels.
+Kivy's colours, and Kivy's flat rounded button everywhere.
 
 Kivy's panels space their rows by 5 dp (``ui/lumaviewpro.kv``), and pad a
 box only where it says so: a box's padding is 0 unless stated. The platform
@@ -11,13 +11,15 @@ pads what it holds, whether the dialog is a window or drawn inside one
 (``qt.box_layer``); any other window's is padded 5 dp; a layout inside a
 window is padded only where it states its margins, as Kivy's.
 
-The platform's push button is framed and padded wider than its words; Kivy's
-side panels draw every text button as its ``RoundedButton`` (and the toggle
-as ``RoundedToggleButton``): a flat 6 dp rounded rectangle, its words 6 dp in
-from each edge, in Kivy's colors for normal, hovered, pressed and on.
+Every push button, in a panel, a dialog, a notice or a question, is drawn as
+Kivy's ``RoundedButton`` (and the toggle as ``RoundedToggleButton``): a flat
+6 dp rounded rectangle in Kivy's colors for normal, hovered, pressed and on.
+Its words are 10 px in from each side, more than Kivy's 6 dp, so that a short
+word is still easy to press; a row with no room for that keeps the 6
+(``crowded``).
 
 Kivy draws its words in Roboto, the face it ships; the window draws its own
-in the same face (``kivy_font``), so a row of words is as wide as Kivy's. A
+in the same face (``kivy_font``), one size larger. A
 section's header is in Inter Medium (``SECTION_HEADERS``).
 
 The window's colours are Kivy's on every platform and in every OS theme
@@ -28,8 +30,8 @@ Fusion on every platform because the macOS and Windows styles draw some
 controls natively, ignoring the palette: under them a drop-down's words, a
 check box and a radio button were dark on Kivy's dark panel. Fusion draws
 every control from the palette, the same on every platform. A drop-down's
-open list is Kivy's option grey through one application stylesheet rule
-(``OPTION_LIST_SHEET``).
+open list is Kivy's option grey. That and the button's look are the
+application's one stylesheet (``APPLICATION_SHEET``).
 """
 
 from __future__ import annotations
@@ -83,8 +85,8 @@ SCROLL_BAR_PX = 6
 # platform's faces are about a tenth wider at one size, which is what made
 # a side panel's text buttons wider than Kivy's.
 _KIVY_FONT_FILE = 'data/fonts/Roboto-Regular.ttf'
-# The window's text: Kivy's ``font_size: '12sp'`` on its labels and buttons.
-WINDOW_FONT_PX = 12
+# The window's text: one size over Kivy's 12 sp, which reads small.
+WINDOW_FONT_PX = 13
 # The section headers' face: heavier than the rows under them, lighter than bold.
 _HEADER_FONT_FILE = 'data/fonts/Inter-Medium.ttf'
 
@@ -211,15 +213,14 @@ _KIVY_ROLES = {
     QPalette.ColorRole.ToolTipText: (0, 0, 0),
     QPalette.ColorRole.Link: (51, 181, 229),
 }
-# A drop-down's open list, for the application to set once beside the
-# palette: Kivy's ``SpinnerOption`` is its default button, mid-grey with white
+# A drop-down's open list: Kivy's ``SpinnerOption`` is its default button, mid-grey with white
 # words, lighter than the panel and the closed box, so the list stands apart
 # from what it opens over. Under the palette alone Fusion draws the list in
 # the panel's colour with a text box's black words, which cannot be read on
 # the dark panel. A rule, not a palette set on the list: under a stylesheet
 # (the window's, a framed section's) Qt's stylesheet style owns a widget's
 # palette and puts back its own over one set on the list.
-OPTION_LIST_SHEET = 'QComboBox QAbstractItemView { color: white; background: rgb(88, 88, 88); }'
+_OPTION_LIST_SHEET = 'QComboBox QAbstractItemView { color: white; background: rgb(88, 88, 88); }'
 # A disabled control's words, as Kivy greys them.
 _KIVY_DISABLED_WORDS = (128, 128, 128)
 
@@ -288,7 +289,7 @@ CHANNEL_BAR_NAME = 'channel_bar'
 #
 # The right panel's channel bars are section bars too, push buttons rather
 # than tabs, so the one sheet names both, and both are ``bar_px`` tall. A bar
-# states its square corner, since the side panel's button sheet rounds a
+# states its square corner, since the application's button rule rounds a
 # button that states none; its words dim when the panel is grayed, as a
 # button's do.
 SECTION_HEADERS = HeaderLevel(
@@ -301,7 +302,7 @@ QToolBox#sections::tab, QPushButton#{CHANNEL_BAR_NAME} {{
     border-bottom: 1px solid rgb(20, 20, 20);
     padding: 0px 4px;
     font-family: "Inter", "Inter Medium";
-    font-size: 17px;
+    font-size: 18px;
     font-weight: 500;
 }}
 QToolBox#sections::tab:selected, QPushButton#{CHANNEL_BAR_NAME}:checked {{
@@ -325,7 +326,7 @@ FOLD_HEADER_NAME = 'fold_header'
 # rather than a tab, since a tool box cannot close its only page. Unfilled,
 # its words lighter; the open one white and bold on a faint tint, marked by
 # a blue leading edge. It states its square corner and its words at its
-# leading edge, since the side panel's button sheet rounds and centres a
+# leading edge, since the application's button rule rounds and centres a
 # button that states none.
 TOOL_HEADERS = HeaderLevel(
     name='tools',
@@ -387,17 +388,33 @@ def triangle(is_open: bool, level: HeaderLevel, icon_px: int) -> QIcon:
     return QIcon(pixmap)
 
 
-# Kivy's RoundedButton and RoundedToggleButton (``ui/lumaviewpro.kv``), in 0-255.
-ROUNDED_BUTTON_SHEET = """
-QPushButton {
+# The property marking a button in a row with no room for the full side padding.
+_CROWDED = 'crowded'
+
+# Kivy's RoundedButton and RoundedToggleButton (``ui/lumaviewpro.kv``), in
+# 0-255. The button Return presses in a dialog has an outline, taken out of
+# its padding so that it is no larger for it.
+_BUTTON_SHEET = f"""
+QPushButton {{
     color: white;
     background: rgb(89, 97, 107);
     border: none;
     border-radius: 6px;
-    padding: 4px 6px;
-}
-QPushButton:hover { background: rgb(115, 122, 133); }
-QPushButton:pressed { background: rgb(64, 71, 82); }
-QPushButton:checked { background: rgb(51, 140, 209); }
-QPushButton:disabled { color: rgba(255, 255, 255, 77); }
+    padding: 7px 10px;
+}}
+QPushButton[{_CROWDED}="true"] {{ padding: 7px 6px; }}
+QPushButton:default {{ border: 1px solid rgb(50, 164, 206); padding: 6px 9px; }}
+QPushButton:hover {{ background: rgb(115, 122, 133); }}
+QPushButton:pressed {{ background: rgb(64, 71, 82); }}
+QPushButton:checked {{ background: rgb(51, 140, 209); }}
+QPushButton:disabled {{ color: rgba(255, 255, 255, 77); }}
 """
+
+# For the application to set once, beside the palette.
+APPLICATION_SHEET = _OPTION_LIST_SHEET + _BUTTON_SHEET
+
+
+def crowded(*buttons: QPushButton) -> None:
+    """Draw ``buttons``, a row with no room for a button's full side padding, with 6 px beside their words; called as the row is built."""
+    for button in buttons:
+        button.setProperty(_CROWDED, True)

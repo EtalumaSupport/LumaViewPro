@@ -24,8 +24,8 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import gui_logger
 from qt.style import FOLD_HEADER_NAME, KIVY_LAYOUT_PX, TOOL_HEADERS, triangle
 
-# Kivy's section headings (Adjust Focus, Turret Selection, Acquire Z Stack): 16 sp, in its cyan.
-_HEADING_STYLE = 'color: rgb(51, 181, 229); font-size: 16px;'
+# Kivy's section headings (Adjust Focus, Turret Selection, Acquire Z Stack): in its cyan, one size over its 16 sp.
+_HEADING_STYLE = 'color: rgb(51, 181, 229); font-size: 17px;'
 # A framed section: a light frame, the heading's words centred on its top
 # edge (the cyan heading everywhere, a box per section), its rows padded off
 # the frame as a section's are off the panel's edge.
@@ -35,8 +35,8 @@ _SECTION_BOX_STYLE = (
     f' QGroupBox::title {{ {_HEADING_STYLE} subcontrol-origin: margin;'
     ' subcontrol-position: top center; padding: 0 6px; }'
 )
-# Kivy's advisory rows (the 8-bit and JPG depth hints): 11 sp, in its orange.
-_ADVISORY_STYLE = 'color: rgb(255, 153, 0); font-size: 11px;'
+# Kivy's advisory rows (the 8-bit and JPG depth hints): in its orange, one size over its 11 sp.
+_ADVISORY_STYLE = 'color: rgb(255, 153, 0); font-size: 12px;'
 # What the binning and summing hints say, Kivy's words: one sentence for both,
 # as an 8-bit save drops the range either adds.
 DEPTH_TRUNCATION_HINT = (

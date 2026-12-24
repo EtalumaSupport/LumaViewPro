@@ -69,6 +69,7 @@ from qt.panels import Panel, PanelContext, Section
 from qt.panels.motion_autofocus import FOCUS_KINDS, FocusButton
 from qt.panels.motion_zstack import ZStack
 from qt.panels.rows import centered, heading
+from qt.style import crowded
 
 if TYPE_CHECKING:
     from lumascope import AxisPosition, PositionChanged, SettingsChanged, TurretChanged
@@ -205,6 +206,7 @@ class MotionPanel(Panel):
                 button.clicked.connect(lambda _checked=False, s=slot: self._turret_pressed(s))
                 self._turret_buttons[slot] = button
                 row.addWidget(button)
+            crowded(*self._turret_buttons.values())
             layout.addWidget(slots)
             reset = QPushButton('Reset Turret Objective')
             reset.clicked.connect(lambda _checked=False: self._reset_turret_objective())
@@ -375,17 +377,18 @@ class MotionPanel(Panel):
         self._z_box.committed.connect(self._z_typed)
         stored.addWidget(centered(self._z_box))
         buttons = QHBoxLayout()
-        buttons.addWidget(_button('Home', 'Lower focus completely', self._home_z))
-        buttons.addWidget(
+        z_buttons = (
+            _button('Home', 'Lower focus completely', self._home_z),
             _button(
                 'Set Z',
                 'Store this Z;\none stored Z is shared\nby every channel',
                 lambda: self._set_bookmark(('Z',)),
-            )
+            ),
+            _button('Set All Z', 'Store Z-value\nfor all channels', self._set_all_bookmarks),
         )
-        buttons.addWidget(
-            _button('Set All Z', 'Store Z-value\nfor all channels', self._set_all_bookmarks)
-        )
+        crowded(*z_buttons)
+        for button in z_buttons:
+            buttons.addWidget(button)
         stored.addLayout(buttons)
         stored.addWidget(
             _button('Go to Set Z', 'Go to stored Z-value', lambda: self._go_to_bookmark(('Z',))),
