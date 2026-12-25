@@ -170,8 +170,21 @@ def _out_of_place(widget) -> int:
     return widget.geometry().center().x() - room.center().x()
 
 
+def _scrolls_in(widget):
+    """The scroll area ``widget`` moves with; None for one that stays in view."""
+    from PySide6.QtWidgets import QScrollArea
+
+    while widget is not None and not isinstance(widget, QScrollArea):
+        widget = widget.parentWidget()
+    return widget
+
+
 def _stacks(buttons: list) -> list[list]:
-    """The runs of ``buttons`` that stand one right under another, each alone on its row, as they show on the screen."""
+    """The runs of ``buttons`` that stand one right under another, each alone on its row, as they show on the screen.
+
+    Two that do not scroll together are no stack, however near: one may be
+    scrolled out of sight behind the strip that holds the other.
+    """
     from PySide6.QtCore import QPoint, QRect
 
     def shown_at(button) -> QRect:
@@ -185,7 +198,8 @@ def _stacks(buttons: list) -> list[list]:
         for run in runs:
             above = shown_at(run[-1])
             if (
-                0 <= at.top() - above.bottom() <= _STACK_GAP_PX
+                _scrolls_in(button) == _scrolls_in(run[-1])
+                and 0 <= at.top() - above.bottom() <= _STACK_GAP_PX
                 and abs(at.center().x() - above.center().x()) <= _PLACE_PX
             ):
                 run.append(button)
