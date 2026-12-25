@@ -61,4 +61,8 @@ class SettingsSaver:
             # Cleared before the save: a write landing during it wakes the
             # next window instead of being taken for one already saved.
             self._woken.clear()
+            # Asked again after the clear, which takes a stop's wake with it
+            # when the stop lands as the window ends.
+            if self._stopped.is_set():
+                return
             self._save()

@@ -63,6 +63,40 @@ class TestTheSaver:
         # The Session's close makes the one save at stop; the saver leaves it.
         assert saves == []
 
+    def test_a_stop_as_the_window_ends_still_ends_the_thread(self):
+        """A stop landing after the window ran out and before the saver takes
+        its wake ends the thread, saving nothing; its wake was lost with the
+        one taken, and the close waited on the thread for ever."""
+        saves = []
+        saver = SettingsSaver(lambda: saves.append(1), window_s=0.01)
+        closer = threading.Thread(target=saver.stop, daemon=True)
+        stop_has_woken = threading.Event()
+
+        class _StopLandsBeforeTheClear(threading.Event):
+            def set(self):
+                super().set()
+                if threading.current_thread() is closer:
+                    stop_has_woken.set()
+
+            def clear(self):
+                closer.start()
+                assert stop_has_woken.wait(5.0)
+                super().clear()
+
+        # a stand-in by design: the stop is put in an instant no caller can
+        # time from outside.
+        saver._woken = _StopLandsBeforeTheClear()
+        saver.start()
+        saver.wake()
+        try:
+            assert stop_has_woken.wait(5.0)
+            closer.join(5.0)
+            assert not closer.is_alive(), 'the stop is still waiting for the saver to end'
+        finally:
+            saver.wake()  # lets a saver that missed the stop end
+
+        assert saves == []
+
 
 @pytest.fixture
 def heard():
