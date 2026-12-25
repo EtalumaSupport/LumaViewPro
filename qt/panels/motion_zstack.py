@@ -40,7 +40,7 @@ from qt.commit_box import CommitBox
 from qt.panels.held_frames import hold_brief
 from qt.panels.rows import centered, heading
 from qt.panels.run_button import RunButton
-from qt.style import kivy_padded
+from qt.style import BUTTON_PX, kivy_padded
 from qt.widths import TextBox, WordsButton
 
 if TYPE_CHECKING:
@@ -86,19 +86,18 @@ class ZStack(QWidget):
         self.slices.setEnabled(False)
         for place, box in enumerate((self.step_size, self.range, self.slices)):
             box.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            box.setFixedHeight(30)
+            box.setFixedHeight(BUTTON_PX)
             grid.addWidget(box, 1, place, Qt.AlignmentFlag.AlignHCenter)
         column.addLayout(grid)
         self.reference = QComboBox()
         for reference, words in _REFERENCE_WORDS.items():
             self.reference.addItem(words, reference.value)
         self.reference.setToolTip('Position to start Z-Stack')
-        self.reference.setFixedHeight(30)
+        self.reference.setFixedHeight(BUTTON_PX)
         self.reference.activated.connect(self._reference_chosen)
         column.addWidget(centered(self.reference))
         self.acquire = WordsButton('Acquire', 'Stopping...', 'Z 999/999')
         self.acquire.setToolTip('Acquire Z-stack')
-        self.acquire.setFixedHeight(30)
         self._run = RunButton(
             self.acquire,
             self.session,

@@ -11,6 +11,7 @@ what it reports.
 
 import pytest
 
+from qt.style import BUTTON_PX
 from qt.testing import drive_report, install_plugin, make_installation
 
 pytestmark = [pytest.mark.slow, pytest.mark.native_windows]
@@ -95,15 +96,16 @@ def test_every_button_box_and_drop_down_is_as_wide_as_what_it_holds(report):
 
 
 def test_every_button_in_the_window_has_one_look(report):
-    """10 px beside a button's words and 7 above and below, in the panels and the dialogs alike; 6 beside
-    them in the two rows with no room for more."""
+    """10 px beside a button's words and 5 above and below, in the panels and the dialogs alike; 6 beside
+    them in the two rows with no room for more; and every one as tall as the boxes made to match it."""
     crowded = {'Home', 'Set Z', 'Set All Z', 'Save Focus', 'Go to Focus', 'To All Steps'}
     looks = {room: {words for _page, words in drawn} for room, drawn in report['looks'].items()}
-    in_a_crowded_row = looks.pop('12x14', set())
-    assert set(looks) == {'20x14'}, report['looks']
+    in_a_crowded_row = looks.pop('12x10', set())
+    assert set(looks) == {'20x10'}, report['looks']
     # A scope with no focus motor has neither row.
     assert in_a_crowded_row <= crowded, in_a_crowded_row
-    assert not looks['20x14'] & crowded, looks['20x14'] & crowded
+    assert not looks['20x10'] & crowded, looks['20x10'] & crowded
+    assert list(report['heights']) == [str(BUTTON_PX)], report['heights']
 
 
 def test_the_side_panels_words_are_in_the_faces_the_window_ships(report):

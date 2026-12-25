@@ -114,7 +114,7 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         ]
 
         # One height for every run button, and Execute Protocol in the section's heading style.
-        assert report['run_button_heights'] == [30]
+        assert len(report['run_button_heights']) == 1, report['run_button_heights']
         assert report['execute_heading_as_time_settings'] is True
 
         assert report['file_after_start'] == 'new_default_protocol.tsv'

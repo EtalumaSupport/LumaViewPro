@@ -56,17 +56,19 @@ def box_window(window=None):
 
 @contextlib.contextmanager
 def the_windows_style(app) -> Iterator[None]:
-    """The application drawn in the window's own style and sheet, as the launch sets them; put back after."""
-    from qt.style import APPLICATION_SHEET, KivyLayoutStyle
+    """The application drawn in the window's own style, sheet and font, as the launch sets them; put back after."""
+    from qt.style import APPLICATION_SHEET, WINDOW_FONT_PX, KivyLayoutStyle, kivy_font
 
-    style_before, sheet_before = app.style().name(), app.styleSheet()
+    style_before, sheet_before, font_before = app.style().name(), app.styleSheet(), app.font()
     app.setStyle(KivyLayoutStyle())
     app.setStyleSheet(APPLICATION_SHEET)
+    app.setFont(kivy_font(WINDOW_FONT_PX))
     try:
         yield
     finally:
         app.setStyleSheet(sheet_before)
         app.setStyle(style_before)
+        app.setFont(font_before)
 
 
 def inside_by(box) -> int:

@@ -144,7 +144,6 @@ class MotionPanel(Panel):
             focus_row = QHBoxLayout()
             for kind in FOCUS_KINDS:
                 button = FocusButton(context, kind)
-                button.setFixedHeight(30)
                 focus_row.addWidget(button)
                 self._focus_buttons.append(button)
             layout.addLayout(focus_row)
@@ -204,7 +203,7 @@ class MotionPanel(Panel):
         if has_turret:
             layout.addWidget(heading('Turret Selection'))
             slots = QWidget()
-            # Two lines of a name and a button's padding.
+            # Two lines of a name, 7 px above and below them.
             slots.setFixedHeight(46)
             row = QHBoxLayout(slots)
             row.setContentsMargins(0, 0, 0, 0)

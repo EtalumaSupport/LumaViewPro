@@ -43,6 +43,7 @@ _report: dict = {
     'misfits': [],
     'faces': {},
     'looks': {},
+    'heights': {},
     'stacks': [],
     'slots': [],
 }
@@ -208,7 +209,7 @@ def _hint_is_cut(box) -> bool:
 
 
 def _room_around_words(button) -> str:
-    """The px the window's style adds to a button's words, across and down: ``'20x14'``."""
+    """The px the window's style adds to a button's words, across and down: ``'20x10'``."""
     from PySide6.QtCore import QSize
     from PySide6.QtWidgets import QStyle, QStyleOptionButton
 
@@ -264,6 +265,7 @@ def _misfits(root, page: str, *, dialog: bool) -> None:
     for button in buttons:
         look = _report['looks'].setdefault(_room_around_words(button), [])
         look.append([page, button.text()])
+        _report['heights'].setdefault(button.height(), []).append([page, button.text()])
         if button.width() != widths[button]:
             wrong(button.text(), f'button {button.width()} px for {widths[button]}')
         off = _out_of_place(button)

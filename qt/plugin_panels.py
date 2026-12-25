@@ -76,15 +76,13 @@ from qt import questions
 from qt.commit_box import CommitBox
 from qt.panels import Section
 from qt.panels.rows import WrappedText, fold, section_box, stacked, wrap_long_rows
-from qt.style import kivy_padded
+from qt.style import BUTTON_PX, kivy_padded
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.runtime_state import OpticsChanged
 
 # What the strip says once a run has ended, by how it ended.
 _ENDED = {PanelRunEnd.DONE: 'Done', PanelRunEnd.STOPPED: 'Stopped', PanelRunEnd.FAILED: 'Failed'}
-# A typed box's, a drop-down's and a button's height, as the built-in panels' are.
-_ROW_PX = 30
 
 
 def _label(text: str) -> QLabel:
@@ -269,7 +267,7 @@ class _PluginPanel(QWidget):
         if isinstance(control, Choice):
             name = f'{self.plugin}.{control.key}'
             box = QComboBox()
-            box.setFixedHeight(_ROW_PX)
+            box.setFixedHeight(BUTTON_PX)
             box.addItems(list(control.options))
             box.setCurrentText(control.default)
             box.activated.connect(lambda _i: gui_logger.select(name, box.currentText()))
@@ -283,7 +281,7 @@ class _PluginPanel(QWidget):
                 field.holds_number('99999.99')
             else:
                 field.holds_name()
-            field.setFixedHeight(_ROW_PX)
+            field.setFixedHeight(BUTTON_PX)
             field.committed.connect(lambda text: gui_logger.text_input(name, text))
             readers[control.key] = field.text
             form.addRow(_label(control.label), field)
@@ -304,7 +302,6 @@ class _PluginPanel(QWidget):
         button = QPushButton(run.label)
         button.clicked.connect(lambda _checked=False: self._press(tab, run))
         self._run_buttons.append(button)
-        button.setFixedHeight(_ROW_PX)
         return button
 
     def _strip(self) -> QWidget:
@@ -313,7 +310,6 @@ class _PluginPanel(QWidget):
         # The run, its percent and its phase in words, as Protocol's footer states its progress.
         self._status = WrappedText(alignment=Qt.AlignmentFlag.AlignHCenter)
         self._stop = QPushButton('Stop')
-        self._stop.setFixedHeight(_ROW_PX)
         self._stop.clicked.connect(self._press_stop)
         self._result = WrappedText(selectable=True)
         column.addWidget(self._status)

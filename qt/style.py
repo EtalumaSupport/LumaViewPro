@@ -391,6 +391,10 @@ def triangle(is_open: bool, level: HeaderLevel, icon_px: int) -> QIcon:
 # The property marking a button in a row with no room for the full side padding.
 _CROWDED = 'crowded'
 
+# A button's height: a line of its words and the sheet's padding. For a box or
+# a drop-down that stands with buttons and is made as tall.
+BUTTON_PX = 26
+
 # Kivy's RoundedButton and RoundedToggleButton (``ui/lumaviewpro.kv``), in
 # 0-255. The button Return presses in a dialog has an outline, taken out of
 # its padding so that it is no larger for it.
@@ -400,10 +404,10 @@ QPushButton {{
     background: rgb(89, 97, 107);
     border: none;
     border-radius: 6px;
-    padding: 7px 10px;
+    padding: 5px 10px;
 }}
-QPushButton[{_CROWDED}="true"] {{ padding: 7px 6px; }}
-QPushButton:default {{ border: 1px solid rgb(50, 164, 206); padding: 6px 9px; }}
+QPushButton[{_CROWDED}="true"] {{ padding: 5px 6px; }}
+QPushButton:default {{ border: 1px solid rgb(50, 164, 206); padding: 4px 9px; }}
 QPushButton:hover {{ background: rgb(115, 122, 133); }}
 QPushButton:pressed {{ background: rgb(64, 71, 82); }}
 QPushButton:checked {{ background: rgb(51, 140, 209); }}

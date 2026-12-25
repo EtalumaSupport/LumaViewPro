@@ -161,7 +161,6 @@ class ProtocolRuns(QWidget):
                 'File writer stalled',
             )
             button.setToolTip(look.tooltip)
-            button.setFixedHeight(30)
             if look.abort_background:
                 # Checked is running: Kivy's red abort texture behind the words.
                 button.setStyleSheet(

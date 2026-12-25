@@ -402,6 +402,7 @@ def test_every_control_kind_is_drawn_from_its_description(drawn):
 def test_the_panel_is_drawn_as_the_windows_own_sections_are(drawn):
     """No stock tab pane, accordion, fold button or progress bar: each control is drawn as the built-in panels draw theirs."""
     from qt.commit_box import CommitBox
+    from qt.style import BUTTON_PX
 
     _app, _session, _window, panels = drawn
     panel = _drawn_panel(panels)
@@ -409,9 +410,9 @@ def test_the_panel_is_drawn_as_the_windows_own_sections_are(drawn):
         assert panel.findChildren(stock) == [] and panel.strip.findChildren(stock) == [], stock
     main = _main(panel)
     fields = main.findChildren(QLineEdit)
-    assert fields and all(isinstance(f, CommitBox) and f.height() == 30 for f in fields)
+    assert fields and all(isinstance(f, CommitBox) and f.height() == BUTTON_PX for f in fields)
     choice = main.findChild(QComboBox)
-    assert choice.height() == 30
+    assert choice.height() == BUTTON_PX
     assert choice.sizeAdjustPolicy() == QComboBox.SizeAdjustPolicy.AdjustToContents
     # A check is a bare box beside its own label, which wraps.
     (check,) = main.findChildren(QCheckBox)
@@ -419,7 +420,7 @@ def test_the_panel_is_drawn_as_the_windows_own_sections_are(drawn):
     (label,) = [w for w in main.findChildren(QLabel) if w.text() == _LONG_CHECK_LABEL]
     assert label.wordWrap()
     for button in (_button(main, 'Go'), panel._stop):
-        assert button.height() == 30, button.text()
+        assert button.height() == BUTTON_PX, button.text()
 
 
 def test_nothing_in_the_section_scrolls_sideways_at_the_side_panels_width(drawn):
