@@ -120,7 +120,8 @@ class TestARunThatMeetsTheLidEndsAtOnce:
         def lid_opened(axis, pos, **kwargs):
             if axis in ('X', 'Y'):
                 refused.append(axis)
-                raise MotionInterlockError('lid_open', moved=False, stopped=True)
+                session.scope.motion._record_interlock_stop('lid_open')
+                raise MotionInterlockError('lid_open', moved=False)
             return drive(axis, pos, **kwargs)
 
         monkeypatch.setattr(board, 'move_abs_pos', lid_opened)

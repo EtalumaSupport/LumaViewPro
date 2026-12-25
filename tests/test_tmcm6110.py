@@ -329,16 +329,14 @@ def test_a_lid_opened_between_two_phases_of_a_home_is_refused_at_the_next_start(
     board = Tmcm6110Board(
         motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=SimulatedTmcm6110Backend(sim)
     )
+    told = []
+    board.tell_interlock_stops(told.append)
     try:
         with pytest.raises(MotionInterlockError) as refused:
             board.home()
     finally:
         board.disconnect()
-    assert (refused.value.reason, refused.value.moved, refused.value.stopped) == (
-        'lid_open',
-        True,
-        True,
-    )
+    assert (refused.value.reason, refused.value.moved, told) == ('lid_open', True, ['lid_open'])
     assert not any((c.command, c.type, c.motor) == (RFS, RFS_START, 0) for c in sim.commands)
     # Z homed: backed off 3643 microsteps above its switch.
     assert sim.axes['Z'].p == -3643
@@ -347,13 +345,15 @@ def test_a_lid_opened_between_two_phases_of_a_home_is_refused_at_the_next_start(
 def test_an_open_lid_refuses_x_and_stops_all_three(board, sim):
     board.move_abs_pos('Z', 5000)
     x_before = board.current_pos('X')
+    told = []
+    board.tell_interlock_stops(told.append)
     sim.lid_open = True
     _sent(sim)
     with pytest.raises(MotionInterlockError) as refused:
         board.move_abs_pos('X', 1000)
     assert refused.value.reason == 'lid_open'
     assert refused.value.moved is False
-    assert refused.value.stopped is True
+    assert told == ['lid_open']
     sent = _sent(sim)
     assert not any(c.command == MVP for c in sent)
     assert sorted(c.motor for c in sent if c.command == MST) == [0, 1, 2]
@@ -363,15 +363,17 @@ def test_an_open_lid_refuses_x_and_stops_all_three(board, sim):
 
 
 @pytest.mark.slow
-def test_a_lid_refusal_whose_stop_did_not_settle_still_says_a_stop_was_sent(caplog):
+def test_a_lid_refusal_whose_stop_did_not_settle_still_tells_of_the_stop(caplog):
     """An axis that ignores MST leaves the stop unsettled: the refusal is
-    still the lid's, saying the stop was sent, the axis left moving for the
+    still the lid's, the stop told, the axis left moving for the
     monitor to fault, and the unsettled stop logged."""
     sim = SimulatedTmcm6110(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
     board = Tmcm6110Board(
         motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=SimulatedTmcm6110Backend(sim)
     )
     try:
+        told = []
+        board.tell_interlock_stops(told.append)
         board.move_abs_pos('Z', 10_000)
         time.sleep(0.05)
         sim.ignore_stop('Z')
@@ -381,10 +383,10 @@ def test_a_lid_refusal_whose_stop_did_not_settle_still_says_a_stop_was_sent(capl
             pytest.raises(MotionInterlockError) as refused,
         ):
             board.move_abs_pos('X', 1_000)
-        assert (refused.value.reason, refused.value.moved, refused.value.stopped) == (
+        assert (refused.value.reason, refused.value.moved, told) == (
             'lid_open',
             False,
-            True,
+            ['lid_open'],
         )
         assert any('the stop did not complete' in r.getMessage() for r in caplog.records)
         assert not board.target_status('Z')
@@ -1006,13 +1008,15 @@ def _wait_for(sim, command, type_, motor, timeout=5.0):
 
 
 def test_a_lid_opened_during_a_home_stops_all_three_and_fails_it(homing_board, homing_sim):
+    told = []
+    homing_board.tell_interlock_stops(told.append)
     thread, outcome = _home_in_thread(homing_board)
     _wait_for(homing_sim, RFS, RFS_START, 0)  # the X switch search under way
     homing_sim.lid_open = True
     thread.join(10)
     error = outcome['error']
     assert isinstance(error, MotionInterlockError)
-    assert (error.reason, error.moved, error.stopped) == ('lid_open', True, True)
+    assert (error.reason, error.moved, told) == ('lid_open', True, ['lid_open'])
     sent = list(homing_sim.commands)
     assert sorted(c.motor for c in sent if c.command == MST) == [0, 1, 2]
     assert _writes(sent)[-3:] == END_SEARCHES

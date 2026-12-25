@@ -42,17 +42,13 @@ class MotionInterlockError(Fault, HardwareError):
     lid switch, the stage's power), read on the wire with the command they
     guard. The API turns it into its refusal or its failed home, so it
     carries what the API needs to say which one happened: whether any part
-    of the refused command had already moved, and whether the driver tried
-    to stop the motors in refusing it.
+    of the refused command had already moved.
 
     Attributes:
         reason: ``'stage_unpowered'`` -- the stage has no power. Or
             ``'lid_open'``, the stage's lid is open, or was opened while the
             command moved, as ``HomingFaultError`` explains it for a home.
         moved: Whether anything of the refused command had moved.
-        stopped: Whether the driver sent every motor a stop in refusing it,
-            settled or not; False when no stop was sent, as for a stage
-            without power. The API counts a sent stop as a Stop.
     """
 
     titles: ClassVar[Mapping[str, str]] = INTERLOCK_TITLES
@@ -66,11 +62,10 @@ class MotionInterlockError(Fault, HardwareError):
         "power. Please close the lid and check the stage's power, then try again."
     )
 
-    def __init__(self, reason: str, *, moved: bool, stopped: bool):
-        super().__init__(f'motion interlock open: {reason} (moved={moved}, stopped={stopped})')
+    def __init__(self, reason: str, *, moved: bool):
+        super().__init__(f'motion interlock open: {reason} (moved={moved})')
         self.reason = reason
         self.moved = moved
-        self.stopped = stopped
 
 
 class BoardNoReplyError(Fault, HardwareError):

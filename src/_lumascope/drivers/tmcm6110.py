@@ -35,7 +35,7 @@ import logging
 import struct
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import ClassVar, NamedTuple, NoReturn
 
 import serial
@@ -277,6 +277,9 @@ class Tmcm6110Board:
         # Set by motor_stop before it takes the lock, so a home in another
         # thread sends nothing more once a stop has begun.
         self._home_abort = threading.Event()
+        # Who is told of a stop made in refusing for an interlock; nobody
+        # until ``tell_interlock_stops``.
+        self._interlock_stop_told: Callable[[str], None] = lambda reason: None
         self._backend = backend
         self._serial: serial.SerialBase | None = None
         self.port: str | None = None
@@ -441,6 +444,15 @@ class Tmcm6110Board:
                 open_now.add('stage_unpowered')
             return frozenset(open_now)
 
+    def tell_interlock_stops(self, told: Callable[[str], None]) -> None:
+        """Call ``told`` with the interlock's reason at each stop made in refusing for it.
+
+        Called under the lock every read of the board takes, so no read
+        sees the stopped axes at their targets before ``told`` has returned.
+        ``told`` must not wait for anything a thread calling this driver holds.
+        """
+        self._interlock_stop_told = told
+
     def _stop(self, axes) -> None:
         """Stop ``axes`` and leave each target equal to where it stopped.
 
@@ -477,18 +489,19 @@ class Tmcm6110Board:
                 )
 
     def _refuse_for_lid(self, *, moved: bool) -> NoReturn:
-        """The lid is open: stop all three axes and refuse.
+        """The lid is open: stop all three axes, tell of the stop, and refuse.
 
-        The refusal says a stop was tried whether or not it settled, so a
-        move waiting on an axis the stop halted learns it was stopped. An
-        axis still moving at the settle bound is logged and left moving for
-        the monitor to fault, as after a Stop that did not settle.
+        Called with the lock held. The stop is told whether or not it
+        settled, so a move waiting on an axis the stop halted learns it was
+        stopped. An axis still moving at the settle bound is logged and left
+        moving for the monitor to fault, as after a Stop that did not settle.
         """
         try:
             self._stop(MOTORS)
         except HardwareError as e:
             logger.error(f'[TMCM-6110 ] Lid open: the stop did not complete: {e}')
-        raise MotionInterlockError('lid_open', moved=moved, stopped=True)
+        self._interlock_stop_told('lid_open')
+        raise MotionInterlockError('lid_open', moved=moved)
 
     def motor_stop(self) -> bool:
         """Stop all three axes, each target left where it stopped, and end
@@ -669,7 +682,7 @@ class Tmcm6110Board:
         self._home_abort.clear()
         with self._lock:
             if self._exchange(GIO, *POWER_INPUT) <= POWER_PRESENT_ABOVE:
-                raise MotionInterlockError('stage_unpowered', moved=False, stopped=False)
+                raise MotionInterlockError('stage_unpowered', moved=False)
             if self._lid_open():
                 self._refuse_for_lid(moved=False)
         try:
@@ -683,7 +696,7 @@ class Tmcm6110Board:
                     raise
                 # The exchange path refused a start inside the phases: an
                 # earlier phase had already moved an axis.
-                raise MotionInterlockError(e.reason, moved=True, stopped=e.stopped) from e
+                raise MotionInterlockError(e.reason, moved=True) from e
             for axis in axes:
                 self._home_send(SAP, AP_TARGET_POSITION, MOTORS[axis], 0)
         except BaseException:

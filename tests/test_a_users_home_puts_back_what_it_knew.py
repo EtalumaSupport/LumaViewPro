@@ -191,7 +191,7 @@ def _refused_member(scope, monkeypatch, home, refused_drive):
 
     def send(axis, position):
         if refused_drive(axis, homed):
-            raise MotionInterlockError('stage_unpowered', moved=False, stopped=False)
+            raise MotionInterlockError('stage_unpowered', moved=False)
         return real_send(axis, position)
 
     def homing(real, axes):

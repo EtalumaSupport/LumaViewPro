@@ -7,6 +7,7 @@ sequence, moves on all three axes, refuses X and Y with the lid open while
 Z still moves, and runs a protocol with tiling and a Z-stack.
 """
 
+import threading
 import time
 
 import pytest
@@ -180,6 +181,77 @@ def test_a_home_asked_as_the_lid_stops_a_move_is_refused_for_the_lid(homed, monk
     # X was on its way from its index position down to 100 mm and never got
     # there; a lid opened at once can stop it before its first step.
     assert 100_000 < _at(homed, 'X') <= 117_690
+
+
+def _the_lid_stopped_another_axis(homed, monkeypatch, *, halted, drive, held, refused):
+    """How the command ends, and how ``halted`` does, when ``refused`` finds
+    the lid open and its refusal waits at ``held`` until the monitor has
+    ended ``halted``: a host that pauses as the driver's refusal leaves it."""
+    homed.simulation.interlock(lid_open=False)
+    move = drive()
+    owner, name = held
+    answers = getattr(owner, name)
+    driver = homed._motion_driver
+    at_target = driver.target_status
+    stopped = threading.Event()
+
+    def _not_read_before_the_refusal(axis):
+        # The halted axis's own arrival read finds an open lid too; here the
+        # refused command must be what finds it.
+        return at_target(axis) if stopped.is_set() or axis != halted else False
+
+    def _paused(*args, **kwargs):
+        # A stand-in by design: only the pause is added, the member runs.
+        if owner is not driver:
+            stopped.set()
+            move.exception(10)
+            return answers(*args, **kwargs)
+        try:
+            return answers(*args, **kwargs)
+        finally:
+            stopped.set()
+            move.exception(10)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(driver, 'target_status', _not_read_before_the_refusal)
+        patched.setattr(owner, name, _paused)
+        homed.simulation.interlock(lid_open=True)
+        with pytest.raises(HardwareCommandRefusedError) as raised:
+            refused()
+    ended = move.exception(0)
+    return raised.value.reason, getattr(ended, 'reason', 'arrived')
+
+
+@pytest.mark.slow
+def test_a_move_the_lid_stopped_never_ends_as_arrived_however_late_the_refusal_is_heard(
+    homed, monkeypatch
+):
+    """The stage's stop leaves every axis reading at its target. The monitor
+    reads that while the refused command's error is still on its way up, and
+    the halted move ends by the lid all the same."""
+    _run_at_the_bench_speed(homed, monkeypatch)
+    motion = homed.motion
+    x_refused = _the_lid_stopped_another_axis(
+        homed,
+        monkeypatch,
+        halted='Z',
+        drive=lambda: motion.start_move_z(8_000),
+        held=(motion, '_refuse_for_interlock'),
+        refused=lambda: motion.move_xy(x_um=1_000),
+    )
+    z_home_refused = _the_lid_stopped_another_axis(
+        homed,
+        monkeypatch,
+        halted='X',
+        drive=lambda: motion.start_move_xy(x_um=100_000),
+        held=(homed._motion_driver, 'zhome'),
+        refused=lambda: motion.home('Z'),
+    )
+    by_the_lid = ('lid_open_before_motion', 'lid_open_mid_move')
+    assert {'X move': x_refused, 'Z home': z_home_refused} == {
+        'X move': by_the_lid,
+        'Z home': by_the_lid,
+    }
 
 
 @pytest.mark.slow

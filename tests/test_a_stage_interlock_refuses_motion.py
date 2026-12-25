@@ -54,9 +54,14 @@ def scope():
     scope.disconnect()
 
 
-def _refuse(reason, *, moved=False, stopped=True):
+def _refuse(reason, *, moved=False, stopping=None):
+    """A driver call the interlock refuses; ``stopping``, the scope whose
+    stage it stopped in refusing, told as the 6110's driver tells it."""
+
     def refused(*args, **kwargs):
-        raise MotionInterlockError(reason, moved=moved, stopped=stopped)
+        if stopping is not None:
+            stopping.motion._record_interlock_stop(reason)
+        raise MotionInterlockError(reason, moved=moved)
 
     return refused
 
@@ -98,7 +103,9 @@ class TestTheRefusalsWords:
 class TestAMoveTheLidRefuses:
     @pytest.mark.parametrize('member', ['move_xy', 'move_xy_by'])
     def test_is_refused_naming_the_lid_and_the_axis_stays_known(self, scope, monkeypatch, member):
-        monkeypatch.setattr(scope._motion_driver, 'move_abs_pos', _refuse('lid_open'))
+        monkeypatch.setattr(
+            scope._motion_driver, 'move_abs_pos', _refuse('lid_open', stopping=scope)
+        )
 
         with pytest.raises(HardwareCommandRefusedError) as raised:
             getattr(scope.motion, member)(1000.0)
@@ -119,11 +126,12 @@ class TestAMoveTheLidRefuses:
 
         def lid_open_stops_every_motor(*args, **kwargs):
             # What the 6110's driver does on an open lid: the one stop on
-            # every axis, then the refusal.
+            # every axis, told to the API, then the refusal.
             board._update_actual('Z')
             board.exchange_command('STOP')
             board._move_end_time['Z'] = 0.0
-            raise MotionInterlockError('lid_open', moved=False, stopped=True)
+            scope.motion._record_interlock_stop('lid_open')
+            raise MotionInterlockError('lid_open', moved=False)
 
         monkeypatch.setattr(board, 'move_abs_pos', lid_open_stops_every_motor)
         with pytest.raises(HardwareCommandRefusedError):
@@ -150,7 +158,8 @@ class TestAMoveTheLidRefuses:
             board._update_actual('Z')
             board.exchange_command('STOP')
             board._move_end_time['Z'] = 0.0
-            raise MotionInterlockError('lid_open', moved=False, stopped=True)
+            scope.motion._record_interlock_stop('lid_open')
+            raise MotionInterlockError('lid_open', moved=False)
 
         monkeypatch.setattr(board, 'move_abs_pos', lid_open_stops_every_motor)
         with pytest.raises(HardwareCommandRefusedError):
@@ -162,7 +171,9 @@ class TestAMoveTheLidRefuses:
         assert start_z <= stopped_at < start_z + 2000.0
 
     def test_a_refusal_after_the_command_moved_fails_the_drive(self, scope, monkeypatch):
-        monkeypatch.setattr(scope._motion_driver, 'move_abs_pos', _refuse('lid_open', moved=True))
+        monkeypatch.setattr(
+            scope._motion_driver, 'move_abs_pos', _refuse('lid_open', moved=True, stopping=scope)
+        )
 
         with pytest.raises(MoveNotCompletedError) as raised:
             scope.motion.move_xy(x_um=1000.0)
@@ -178,7 +189,7 @@ class TestAHomeTheInterlockRefuses:
     ):
         def check(reason):
             before = {axis: scope.motion.get_axis_state(axis) for axis in scope.capabilities.axes}
-            monkeypatch.setattr(scope._motion_driver, call, _refuse(reason, stopped=False))
+            monkeypatch.setattr(scope._motion_driver, call, _refuse(reason))
 
             with pytest.raises(HardwareCommandRefusedError) as raised:
                 scope.motion.home(route)
@@ -199,7 +210,7 @@ class TestAHomeTheInterlockRefuses:
         bind_settings_like_a_session(scope)
         try:
             assert scope.motion.turret_status.slot == 1
-            monkeypatch.setattr(scope._motion_driver, 'home', _refuse('lid_open', stopped=False))
+            monkeypatch.setattr(scope._motion_driver, 'home', _refuse('lid_open'))
 
             with pytest.raises(HardwareCommandRefusedError):
                 scope.motion.home('ALL')
@@ -215,9 +226,7 @@ class TestAHomeTheInterlockRefuses:
         bind_settings_like_a_session(scope)
         try:
             before = scope.motion.turret_status
-            monkeypatch.setattr(
-                scope._motion_driver, 'move_abs_pos', _refuse('lid_open', stopped=False)
-            )
+            monkeypatch.setattr(scope._motion_driver, 'move_abs_pos', _refuse('lid_open'))
 
             with pytest.raises(HardwareCommandRefusedError) as raised:
                 scope.motion.home('T')
@@ -231,7 +240,7 @@ class TestAHomeTheInterlockRefuses:
         scope = build_scope(simulate=True, sim_model='LS850', register_atexit=False)
         bind_settings_like_a_session(scope)
         try:
-            monkeypatch.setattr(scope._motion_driver, 'home', _refuse('lid_open', stopped=False))
+            monkeypatch.setattr(scope._motion_driver, 'home', _refuse('lid_open'))
 
             with pytest.raises(HardwareCommandRefusedError):
                 scope.motion.home('ALL')
@@ -244,7 +253,9 @@ class TestAHomeTheInterlockRefuses:
     def test_a_lid_opened_while_it_moved_fails_it_naming_the_lid(
         self, scope, monkeypatch, route, call
     ):
-        monkeypatch.setattr(scope._motion_driver, call, _refuse('lid_open', moved=True))
+        monkeypatch.setattr(
+            scope._motion_driver, call, _refuse('lid_open', moved=True, stopping=scope)
+        )
 
         with pytest.raises(HomingFailedError) as raised:
             scope.motion.home(route)

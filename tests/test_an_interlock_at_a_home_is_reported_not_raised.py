@@ -70,7 +70,7 @@ def test_the_report_records_it_against_the_axis(session, monkeypatch, reason):
     home_sim_scope(session.scope)
 
     def refused():
-        raise MotionInterlockError(reason, moved=False, stopped=False)
+        raise MotionInterlockError(reason, moved=False)
 
     monkeypatch.setattr(session.scope._motion_driver, 'zhome', refused)
 

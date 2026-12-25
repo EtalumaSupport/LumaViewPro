@@ -49,6 +49,7 @@ def _capability_protocols():
     return (
         protocols.HomesWhole,
         protocols.HomesAxes,
+        protocols.StopsForAnInterlock,
         protocols.TakesTextCommands,
         protocols.ReportsDriverStatus,
         protocols.ReadsMotorRegisters,

@@ -23,7 +23,7 @@ The drivers satisfy these by duck typing; none inherits from them.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
@@ -137,6 +137,16 @@ class HomesAxes(Protocol):
     # AxesNotHomedError naming those the board says did not home; any other
     # HardwareError says nothing of which did.
     def home_axes(self, axes: tuple[str, ...]) -> None: ...
+
+
+@runtime_checkable
+class StopsForAnInterlock(Protocol):
+    """A motor driver that stops every axis when it refuses a command for an open interlock."""
+
+    # Call ``told`` with the interlock's reason at each such stop, before any
+    # read of the board can see the stopped axes. ``told`` must not wait for
+    # anything a thread calling the driver holds.
+    def tell_interlock_stops(self, told: Callable[[str], None]) -> None: ...
 
 
 @runtime_checkable

@@ -44,7 +44,12 @@ from _lumascope.drivers.exceptions import (
     MotionInterlockError,
 )
 from _lumascope.drivers.null_motorboard import NullMotionBoard
-from _lumascope.drivers.protocols import DrivesFans, HomesWhole, SetsRunCurrent
+from _lumascope.drivers.protocols import (
+    DrivesFans,
+    HomesWhole,
+    SetsRunCurrent,
+    StopsForAnInterlock,
+)
 from _lumascope.lib.fans import Fan, FanSpeed
 from _lumascope.lib import profile_trace
 from _lumascope.lvp_logger import logger
@@ -488,13 +493,13 @@ class MotionAPI:
     }
 
     def __init__(self, scope: Lumascope, driver: MotorBoardProtocol) -> None:
-        # `driver` is in the signature for backcompat (Phase 1 Lumascope
-        # passes it explicitly). It is intentionally unused here: `_driver`
-        # is a dynamic property that re-resolves through `_scope` on every
-        # access. Lumascope reassigns `_motion_driver` during connect() /
-        # disconnect() (e.g. swaps to NullMotionBoard on disconnect);
-        # capturing the init-time handle would leave this surface talking
-        # to a stale driver after every reconnect.
+        # `driver` is asked only to tell this surface of its interlock stops,
+        # and is not kept: `_driver` is a dynamic property that re-resolves
+        # through `_scope` on every access. Lumascope reassigns
+        # `_motion_driver` during connect() / disconnect() (e.g. swaps to
+        # NullMotionBoard on disconnect); capturing the init-time handle
+        # would leave this surface talking to a stale driver after every
+        # reconnect.
         self._scope = scope
 
         # ------------------------------------------------------------------
@@ -623,6 +628,11 @@ class MotionAPI:
         # generation reads its reason. One entry per lid opening that halted
         # the stage, kept for the scope's life.
         self._interlock_stops: dict[int, str] = {}
+        # Held for a write of the generation and its reason, and nothing
+        # else: an interlock's stop is recorded under the driver's lock,
+        # which a holder of _stop_lock waits for, so _stop_lock cannot
+        # serialize the two writers. Taken last.
+        self._generation_lock = threading.Lock()
         # Bumped by the Stops someone asked for (stop_motion), not by the
         # scope's own halt (_stop: the teardown, a stall) or a stop the stage
         # made in refusing for an interlock:
@@ -642,6 +652,9 @@ class MotionAPI:
         # behind it. A count, as a scope built without a Session can run two
         # homes at once. Written and read under _stop_lock.
         self._unstoppable_homes_driving = 0
+
+        if isinstance(driver, StopsForAnInterlock):
+            driver.tell_interlock_stops(self._record_interlock_stop)
 
     def _init_axes(self, present_axes: list[str], homed_axes: list[str]) -> None:
         """Populate per-axis state dicts from the detected axes.
@@ -800,10 +813,10 @@ class MotionAPI:
 
         Refused before anything moved, no target of the move reached the
         board, so the axis gets back the state it had (``_give_back_states``),
-        its position known. A stop the driver made in refusing moves the
-        stop generation (``_note_interlock_stop``) first, so the refused move
-        settles with the interlock's reason and a move waiting on another
-        axis the stage halted raises it (``'lid_open_mid_move'``) instead of
+        its position known. A stop the driver made in refusing has already
+        moved the stop generation (``_record_interlock_stop``), so the
+        refused move settles with the interlock's reason and a move waiting
+        on another axis the stage halted raises it (``'lid_open_mid_move'``) instead of
         reading the halt as arrival. A refusal after something moved is not
         a refusal, and fails the drive as any driver error does.
 
@@ -814,7 +827,6 @@ class MotionAPI:
             MoveFaultError: ``'driver_failed'``, when the driver says
                 the refused command had moved.
         """
-        self._note_interlock_stop(cause)
         if cause.moved:
             self._fail_drive(axis, move, cause)
         self._give_back_states({axis: state_before})
@@ -840,23 +852,22 @@ class MotionAPI:
             else:
                 self._set_axis_state(axis, state, stop_generation=self._stop_generation)
 
-    def _note_interlock_stop(self, cause: MotionInterlockError) -> None:
-        """A stop the stage made in refusing moves the generation as
-        ``_send_stop`` moves it, recording the interlock as its reason, so
-        every move waiting on an axis the stage halted raises its reason
-        (``'lid_open_mid_move'``) instead of reading the halt as arrival, and
-        is not read as anyone's Stop.
+    def _record_interlock_stop(self, reason: str) -> None:
+        """The stage stopped every axis in refusing for the interlock ``reason``.
 
-        The bump lands once the driver has released its lock, not under
-        ``_stop_lock`` across the exchange as ``_send_stop``'s does, so a
-        waiter the monitor wakes in that gap reads the old generation, and
-        a move that arrived just before the refusal can read the new one:
-        the race ``stop_motion`` already has, not widened in kind.
+        Moves the generation as ``_send_stop`` moves it, recording the
+        interlock as its reason, so every move on an axis the stage halted
+        raises its reason (``'lid_open_mid_move'``) instead of reading the
+        halt as arrival, and is not read as anyone's Stop.
+
+        The driver calls it with its own lock held, before the board can be
+        read again, so no read sees the halt without its record. A move that
+        arrived just before the stop can still end by it, as one can by a
+        Stop.
         """
-        if cause.stopped:
-            with self._stop_lock:
-                self._interlock_stops[self._stop_generation + 1] = STOPPED_MID_MOVE[cause.reason]
-                self._stop_generation += 1
+        with self._generation_lock:
+            self._interlock_stops[self._stop_generation + 1] = STOPPED_MID_MOVE[reason]
+            self._stop_generation += 1
 
     def _stop_reason(self, stop_generation: int) -> str:
         """How a move begun under ``stop_generation`` and stopped short ends:
@@ -1446,7 +1457,8 @@ class MotionAPI:
             # On every exit: the exchange may have failed after the board
             # took the STOP, so a move in flight cannot be vouched for as
             # arrived.
-            self._stop_generation += 1
+            with self._generation_lock:
+                self._stop_generation += 1
             # A leg the STOP ended has no final target left to drive to:
             # the stage is where the STOP left it. Cleared after the bump,
             # so a drive publishing its leg after this hold sees the bump
@@ -1623,7 +1635,6 @@ class MotionAPI:
         except HomingStoppedError:
             raise
         except MotionInterlockError as e:
-            self._note_interlock_stop(e)
             if not e.moved:
                 give_back(undriven)
                 raise HardwareCommandRefusedError(REFUSED_BEFORE_MOTION[e.reason], 'home') from e
@@ -2208,7 +2219,6 @@ class MotionAPI:
         try:
             return self._driver.target_status(axis)
         except MotionInterlockError as e:
-            self._note_interlock_stop(e)
             _api_log.warning(f'{axis} moving with {e.reason}: the stage stopped every axis')
             return False
 
@@ -3140,7 +3150,6 @@ class MotionAPI:
             except HomingFailedError:
                 raise
             except MotionInterlockError as e:
-                self._note_interlock_stop(e)
                 if not e.moved:
                     self._give_back_states({'Z': state_before})
                     raise HardwareCommandRefusedError(
