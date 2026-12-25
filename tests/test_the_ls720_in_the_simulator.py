@@ -171,8 +171,9 @@ def test_a_home_asked_as_the_lid_stops_a_move_is_refused_for_the_lid(homed, monk
         homed.motion.home('Z')
     assert refused.value.reason == 'lid_open_before_motion'
     assert x_ended == ['lid_open_mid_move']
-    # X set out from its index position, down toward 100 mm.
-    assert 100_000 < _at(homed, 'X') < 117_690
+    # X was on its way from its index position down to 100 mm and never got
+    # there; a lid opened at once can stop it before its first step.
+    assert 100_000 < _at(homed, 'X') <= 117_690
 
 
 @pytest.mark.slow
