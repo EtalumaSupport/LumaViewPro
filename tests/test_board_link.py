@@ -39,7 +39,7 @@ from tests.wire_boards import WatchedBackend, led_5_0_on_the_wire, motor_5_0_on_
 _PATIENCE_S = 10.0
 
 # The verbs the tree's LED builds answer, as INFO lists them.
-_LED_VERBS = 'ADC DAC HEAP I2C INFO OFF ON READ STATE'
+_LED_VERBS = 'ADC DAC HEAP I2C INFO OFF ON READ RESULT STATE TEST'
 
 _HEAP_VALUES = re.compile(r'free=\d+ alloc=\d+')
 
