@@ -128,11 +128,21 @@ def _ended(handle):
     return raised.value.reason
 
 
+def _run_at_the_bench_speed(scope, monkeypatch):
+    """Run the stage at the bench's speed from here, not sped up: a long move
+    lasts seconds, not a fraction of one, so on a loaded host the lid still
+    opens, and is read, while the axis moves."""
+    board = _board(scope)
+    board_s, wall_s = board._clock(), time.monotonic()
+    monkeypatch.setattr(board, '_clock', lambda: board_s + time.monotonic() - wall_s)
+
+
 @pytest.mark.slow
-def test_a_lid_refusal_ends_a_waited_move_on_another_axis_naming_the_lid(homed):
+def test_a_lid_refusal_ends_a_waited_move_on_another_axis_naming_the_lid(homed, monkeypatch):
     """The stage stops all three axes in refusing an X move for the lid, so
     a Z move in flight learns the lid stopped it, instead of reading its halt
     as arrival or as a Stop someone pressed."""
+    _run_at_the_bench_speed(homed, monkeypatch)
     z = homed.motion.start_move_z(8_000)
     homed.simulation.interlock(lid_open=True)
     with pytest.raises(HardwareCommandRefusedError):
@@ -148,11 +158,7 @@ def test_a_home_asked_as_the_lid_stops_a_move_is_refused_for_the_lid(homed, monk
     for. The stage's stop landed after the home was asked and before it drove,
     which on a loaded host it does about one time in five: the home read it
     as a Stop pressed just after Home and said it was stopped."""
-    # The stage runs at the bench's speed from here: X travels for about 4 s,
-    # not 0.08 s, so the lid opens and is read while X still moves.
-    board = _board(homed)
-    board_s, wall_s = board._clock(), time.monotonic()
-    monkeypatch.setattr(board, '_clock', lambda: board_s + time.monotonic() - wall_s)
+    _run_at_the_bench_speed(homed, monkeypatch)
     x = homed.motion.start_move_xy(x_um=100_000)
     homed.simulation.interlock(lid_open=True)
     x_ended = []
