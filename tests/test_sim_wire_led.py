@@ -580,6 +580,17 @@ class TestTheSenseInputs:
         board.datagram('DAC', _code(3, 951))
         assert _sense_ma(board, 3) == pytest.approx(16.6, abs=0.1)
 
+    def test_a_channel_whose_drive_gain_is_off_nominal_drives_that_much_of_what_it_is_asked(self):
+        """Its settings name it as JSON does, by text. Its light changes, so
+        its cathode does too; dark is dark at any gain."""
+        board = _board(drive_gains={'3': 0.5})
+        assert _sense_ma(board, 3) == pytest.approx(0.47, abs=0.01)
+        _lit(board, 3, 100)
+        _lit(board, 2, 100)
+        assert _sense_ma(board, 3) == pytest.approx(49.8, abs=0.1)
+        assert _cathode_v(board, 3) == pytest.approx(0.82, abs=0.01)
+        assert _sense_ma(board, 2) == pytest.approx(99.8, abs=0.1)
+
     def test_a_channel_with_its_enable_pin_low_drives_nothing_whatever_its_code(self):
         board = _board(high=())
         _lit(board, 3, 100)

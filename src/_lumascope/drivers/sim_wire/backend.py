@@ -395,6 +395,9 @@ class LedBoardSpec:
     # The channels with no LED: none. The board drives one as any other, and
     # its ADC reads nothing of it.
     empty_channels: tuple[int, ...] = ()
+    # What each channel named drives for each milliamp the nominal drive does:
+    # 1, as on a good board, within about 1.5 %.
+    drive_gains: Mapping[int, float] = field(default_factory=dict)
     # The addresses of the devices on its I2C bus, connector J30: none, as on
     # a shipped scope.
     i2c_addresses: tuple[int, ...] = ()
@@ -425,6 +428,7 @@ class LedBoardSpec:
             'adc_id': self.adc_id,
             'sense_offsets_ma': {str(channel): ma for channel, ma in self.sense_offsets_ma.items()},
             'empty_channels': list(self.empty_channels),
+            'drive_gains': {str(channel): gain for channel, gain in self.drive_gains.items()},
             'i2c_devices': {str(address): [] for address in self.i2c_addresses},
         }
         files['sim_board.json'] = json.dumps(settings).encode()

@@ -139,6 +139,9 @@ class Board:
             its sense input reads over the light's}, the channel as text
             where the settings are JSON: an old mainboard drives its LEDs as
             a good one does and reads 187 to 453 mA with nothing lit.
+            `drive_gains` is {channel: the current its drive gives for each
+            milliamp the nominal does}, 1 by default, the channel as text
+            the same way.
     """
 
     def __init__(
@@ -155,6 +158,9 @@ class Board:
         self.empty_channels = tuple(sim.get('empty_channels', ()))
         self.sense_offsets_ma = {
             int(channel): ma for channel, ma in sim.get('sense_offsets_ma', {}).items()
+        }
+        self.drive_gains = {
+            int(channel): gain for channel, gain in sim.get('drive_gains', {}).items()
         }
         self.i2c = I2cBus(sim.get('i2c_devices', {}))
         self.adc = ad7173.Chip(
@@ -190,8 +196,11 @@ class Board:
         return _between(CATHODE_READS_V, self._lit_ma(channel))
 
     def _lit_ma(self, channel: int) -> float:
-        """The current asked for that an LED is there to carry."""
-        return 0.0 if channel in self.empty_channels else self.asked_ma(channel)
+        """The current an LED there carries, stated as the nominal drive's
+        current asked for: what its own drive gives of what it is asked."""
+        if channel in self.empty_channels:
+            return 0.0
+        return self.asked_ma(channel) * self.drive_gains.get(channel, 1)
 
     def set_fault(self, target: str, name: str, on: bool) -> None:
         if target != ADC:
