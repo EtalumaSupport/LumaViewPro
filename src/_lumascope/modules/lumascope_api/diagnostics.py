@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.drivers.camera import CameraNodeHasNoValue, CameraNodeValue
+from _lumascope.drivers.exceptions import BoardReportedError
 from _lumascope.drivers.usb_driver_binding import UsbIdentityState
 from _lumascope.lib.led_selftest import LedSelftestFinding
 from _lumascope.lib.motor_drivers import MotorDriverFault
@@ -462,7 +463,23 @@ class LedSenseReading:
     cathode_v: float | None
 
 
-@api_fields('commanded_ma', 'wrong_adc_id', 'misread_channels', 'job')
+@api_fields('board_words')
+@dataclass(frozen=True)
+class LedSenseRefusal:
+    """Why the LED board gave no reading of one channel when it was asked.
+
+    It stands in the channel's place among the others' readings.
+
+    Attributes:
+        board_words: The board's own words: ``current while dark, or sense
+            railed``, ``drive or sense gain off nominal``, or ``adc`` when
+            the ADC itself failed.
+    """
+
+    board_words: str
+
+
+@api_fields('commanded_ma', 'wrong_adc_id', 'misread_channels', 'off_nominal_channels', 'job')
 @dataclass(frozen=True)
 class LedBoardState:
     """What the LED board counted as lit, and its ADC, when it was asked.
@@ -482,6 +499,10 @@ class LedBoardState:
             of at the board's start, nothing being lit, so their current is
             not measured; every channel when the ADC itself is bad. Their
             lights are driven as any other's.
+        off_nominal_channels: The channels whose calibration the board
+            judges wrong, the drive or the sense of each being off, so
+            their current is not measured and their lights are driven by the
+            default figures.
         job: The job the board was running, by its own word (``test``, the
             selftest); None when none was.
     """
@@ -489,6 +510,7 @@ class LedBoardState:
     commanded_ma: dict[int, float]
     wrong_adc_id: int | None
     misread_channels: tuple[int, ...]
+    off_nominal_channels: tuple[int, ...]
     job: str | None
 
 
@@ -1732,7 +1754,7 @@ class DiagnosticsAPI:
         )
 
     @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
-    def measure_led_currents_ma(self) -> dict[int, LedSenseReading | None]:
+    def measure_led_currents_ma(self) -> dict[int, LedSenseReading | LedSenseRefusal | None]:
         """Read the measured current of every LED channel, in mA.
 
         One pass over the board's channels on the LED board's lane. The v2 firmware
@@ -1740,16 +1762,17 @@ class DiagnosticsAPI:
         The 5.0 firmware answers them at any time.
 
         Returns:
-            dict: Channel -> its ``LedSenseReading``, or None for every
+            dict: Channel -> its ``LedSenseReading``; its
+                ``LedSenseRefusal`` when a 5.0 board has no reading of it to
+                trust, the others being read all the same; or None for every
                 channel of a board that reads no current.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` (the LED
                 controller); nothing was read.
-            BoardReportedError: ``'board_reported_error'``, a 5.0 board could
-                not measure a channel, ``code`` its word: ``NOT_PRESENT``,
-                its ADC did not identify itself; ``HW_ERROR``, the ADC failed
-                the read, or misread the channel at the board's start.
+            BoardReportedError: ``'board_reported_error'``, a 5.0 board
+                measures no channel, ``code`` its word: ``NOT_PRESENT``, its
+                ADC did not identify itself; ``BUSY``, it is running a job.
             BoardNoReplyError: the board did not answer a channel's read.
             BoardPortFailedError: the board's port is closed, or failed
                 before a read was sent.
@@ -1766,12 +1789,19 @@ class DiagnosticsAPI:
         )
 
     @staticmethod
-    def _read_led_currents_impl(drv) -> dict[int, LedSenseReading | None]:
-        read = {ch: drv.read_led_current(ch) for ch in drv.available_channels()}
-        return {
-            ch: None if now is None else LedSenseReading(now.ma, now.cathode_v)
-            for ch, now in read.items()
-        }
+    def _read_led_currents_impl(drv) -> dict[int, LedSenseReading | LedSenseRefusal | None]:
+        def read(ch: int) -> LedSenseReading | LedSenseRefusal | None:
+            try:
+                now = drv.read_led_current(ch)
+            except BoardReportedError as ex:
+                # The one code a 5.0 board says of the channel asked for; any
+                # other is said of the board or of the request.
+                if ex.code != 'HW_ERROR':
+                    raise
+                return LedSenseRefusal(ex.said)
+            return None if now is None else LedSenseReading(now.ma, now.cathode_v)
+
+        return {ch: read(ch) for ch in drv.available_channels()}
 
     @api(in_process=True, reads=True, engineering=True)
     def read_led_state(self) -> LedBoardState:
@@ -1801,6 +1831,7 @@ class DiagnosticsAPI:
             commanded_ma=dict(enumerate(now.commanded_ma)),
             wrong_adc_id=now.wrong_adc_id,
             misread_channels=now.misread_channels,
+            off_nominal_channels=now.off_nominal_channels,
             job=now.job,
         )
 

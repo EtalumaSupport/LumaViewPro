@@ -69,9 +69,11 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.lumascope_api.bring_up import REASON_PHRASES
 from _lumascope.modules.lumascope_api.diagnostics import (
     LedBoardInfo,
+    LedBoardState,
     LedCommandSet,
     LedSelftest,
     LedSenseReading,
+    LedSenseRefusal,
 )
 from _lumascope.lib.led_selftest import LedSelftestFinding
 from _lumascope.modules.path_utils import (
@@ -1000,10 +1002,14 @@ def _scan_text(addresses: tuple[int, ...]) -> str:
     return ', '.join(f'0x{address:02X}' for address in addresses) or 'no device answered'
 
 
-def _currents_text(currents: dict[int, LedSenseReading]) -> str:
-    """Each LED channel's measured current and cathode, a channel to a line."""
+def _currents_text(currents: dict[int, LedSenseReading | LedSenseRefusal]) -> str:
+    """Each LED channel's measured current and cathode, or why the board
+    measured none, a channel to a line."""
     lines = []
     for channel, read in sorted(currents.items()):
+        if isinstance(read, LedSenseRefusal):
+            lines.append(f'  CH{channel}: not measured: {read.board_words}')
+            continue
         current = _current_text(read.current_ma)
         lines.append(f'  CH{channel}: {current}, cathode {read.cathode_v:.3f} V')
     return '\n'.join(lines)
@@ -1012,7 +1018,9 @@ def _currents_text(currents: dict[int, LedSenseReading]) -> str:
 # What the selftest found of a channel it did not read up the levels.
 _SELFTEST_FOUND = {
     LedSelftestFinding.ABSENT: 'no LED',
-    LedSelftestFinding.MISREAD: 'not tested: current while dark, or sense railed',
+    # One word of the board's for a channel misread while dark and for one
+    # whose calibration is off: the state section says which.
+    LedSelftestFinding.MISREAD: 'not tested: the board trusts no reading of it',
     LedSelftestFinding.UNTESTED: 'not tested: the selftest ended before it',
 }
 
@@ -1042,9 +1050,28 @@ def _current_text(current_ma: float | None) -> str:
     return 'past what the board measures' if current_ma is None else f'{current_ma:.1f} mA'
 
 
+# What the board says of a channel that read a current with nothing lit.
+_CURRENT_WHILE_DARK = 'current while dark, or sense railed'
+
+
+def _channels_text(channels: tuple[int, ...]) -> str:
+    return ', '.join(f'CH{channel}' for channel in channels)
+
+
+def _adc_fault(state: LedBoardState) -> str | None:
+    """Why the LED board's ADC measures no channel at all; None when it
+    measures some."""
+    if state.wrong_adc_id is not None:
+        return f'missing or wrong, it gave ID 0x{state.wrong_adc_id:04X}'
+    if len(state.misread_channels) == len(state.commanded_ma):
+        return 'bad, it gave no channel a dark reading with nothing lit'
+    return None
+
+
 def _write_led_state(f, state: object) -> None:
-    """Write what the LED board counts as lit and whether its ADC is there,
-    or that it was not read; nothing for a board that does not say."""
+    """Write what the LED board counts as lit, whether its ADC is there and
+    which channels' calibration it judges wrong, or that it was not read;
+    nothing for a board that does not say."""
     if state is None:
         return
     f.write('\nLED Board State (its own count, no measurement):\n')
@@ -1053,24 +1080,43 @@ def _write_led_state(f, state: object) -> None:
         return
     for channel, ma in state.commanded_ma.items():
         f.write(f'  CH{channel}: {ma:g} mA\n')
-    if state.wrong_adc_id is None and not state.misread_channels:
-        f.write('  ADC: ok\n')
-    elif len(state.misread_channels) == len(state.commanded_ma):
-        f.write(
-            '  ADC: bad, it gave no channel a dark reading with nothing lit; no current is measured\n'
-        )
+    fault = _adc_fault(state)
+    if fault is not None:
+        f.write(f'  ADC: {fault}; no current is measured\n')
     elif state.misread_channels:
-        named = ', '.join(f'CH{channel}' for channel in state.misread_channels)
         f.write(
-            f'  ADC: ok but for {named}: current while dark, or sense railed; '
+            f'  ADC: ok but for {_channels_text(state.misread_channels)}: {_CURRENT_WHILE_DARK}; '
             'no current is measured there\n'
         )
     else:
+        f.write('  ADC: ok\n')
+    if state.off_nominal_channels:
         f.write(
-            f'  ADC: missing or wrong, it gave ID 0x{state.wrong_adc_id:04X}; '
-            'no current is measured\n'
+            f'  Calibration: {_channels_text(state.off_nominal_channels)}: drive or sense gain '
+            'off nominal; driven by the default figures, and no current is measured there\n'
         )
     f.write(f'  Job running: {state.job or "none"}\n')
+
+
+def _write_dark_verdict(f, state: LedBoardState) -> None:
+    """Write the leakage check of a board that judges its own dark channels:
+    its verdict on each, with no line of the report's."""
+    fault = _adc_fault(state)
+    for channel in state.commanded_ma:
+        if fault is not None:
+            verdict = 'not measured  [NOT MEASURED]'
+        elif channel in state.misread_channels:
+            verdict = f'{_CURRENT_WHILE_DARK}  [WARN]'
+        else:
+            verdict = 'no current while dark  [PASS]'
+        f.write(f'  CH{channel}: {verdict}\n')
+    if fault is not None:
+        overall = f'INCOMPLETE -- the ADC is {fault}'
+    elif state.misread_channels:
+        overall = 'WARN -- a channel may leak'
+    else:
+        overall = 'PASS'
+    f.write(f'\nOverall: {overall}\n')
 
 
 def _write_axis_section(f, heading: str, entries: dict, show=str) -> None:
@@ -1442,8 +1488,8 @@ class FirmwareDiagnostics:
 
     def get_led_readings(self) -> object:
         """Every channel's measured current: a v2 board's own text, a
-        ``LedSenseReading`` by channel from a board the API measures, or the
-        statement of why there is neither."""
+        ``LedSenseReading`` or ``LedSenseRefusal`` by channel from a board
+        the API measures, or the statement of why there is neither."""
         unread = self._unread_led(needs_v2=True)
         if unread is not None:
             if 'not_applicable' not in unread:
@@ -1594,7 +1640,8 @@ class FirmwareDiagnostics:
         return results
 
     def check_led_leakage(self) -> dict:
-        """Read every LED channel's current with the LEDs off.
+        """Read every LED channel's current with the LEDs off, on a board that
+        does not judge its own (``get_led_state``).
 
         Passes only when every channel was read and is under the threshold:
         a read the board did not answer is the step's error, in the board's
@@ -2100,11 +2147,24 @@ class TechSupportReport:
             f.write(f'LED SELFTEST:\n\n{shown}\n')
 
     def _step_led_checks(self, tmp):
-        """Check LED leakage with all LEDs off."""
+        """Check LED leakage: the board's own verdict where it states one,
+        else each channel's current with all LEDs off."""
         d = tmp / 'hardware_checks'
         d.mkdir()
 
-        # LED leakage
+        state = self.diag.get_led_state()
+        if state is not None:
+            with open(d / 'led_leakage.txt', 'w', encoding='utf-8') as f:
+                f.write("LED Leakage Check (the board's own, at its start with nothing lit)\n")
+                f.write('=' * 40 + '\n\n')
+                if isinstance(state, _NotRead):
+                    f.write(
+                        f'Error: The LED board did not state its dark channels: {state.words}\n'
+                    )
+                else:
+                    _write_dark_verdict(f, state)
+            return
+
         leakage = self.diag.check_led_leakage()
         with open(d / 'led_leakage.txt', 'w', encoding='utf-8') as f:
             f.write('LED Leakage Check (all LEDs off)\n' + '=' * 40 + '\n\n')

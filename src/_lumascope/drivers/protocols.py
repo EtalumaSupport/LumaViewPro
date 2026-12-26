@@ -372,6 +372,9 @@ class LedStateNow:
         misread_channels: The channels the ADC gave no trustworthy reading
             of at the board's start, nothing being lit, so the board refuses
             to read them; every channel when the ADC itself is bad.
+        off_nominal_channels: The channels whose calibration the board judges
+            wrong, their drive or their sense being off: driven by the
+            default figures, and refused a read.
         job: The job the board is running, by its own word (``test``, the
             self test); None when none is.
     """
@@ -379,6 +382,7 @@ class LedStateNow:
     commanded_ma: tuple[float, ...]
     wrong_adc_id: int | None
     misread_channels: tuple[int, ...]
+    off_nominal_channels: tuple[int, ...]
     job: str | None
 
 

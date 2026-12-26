@@ -1164,6 +1164,7 @@ OPEN_STRINGS: dict[str, str] = {
     'DiagnosticsAPI.read_camera_node parameter name': _CAMERA,
     'DiagnosticsAPI.read_camera_node parameter node_map': _CAMERA,
     'LedBoardState.job field': _BOARD,
+    'LedSenseRefusal.board_words field': _BOARD,
     'LedSelftest.ended_short field': _BOARD,
     'EnhanceResult.message field': _PROSE,
     'FailedCapture.message field': _PROSE,

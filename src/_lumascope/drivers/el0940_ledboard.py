@@ -83,6 +83,15 @@ def commanded_tenths(mA: float) -> int:
     return max(1, math.floor(float(mA) * 10 + 0.5))
 
 
+def _channels_named(stated: dict[str, str], word: str) -> tuple[int, ...]:
+    """The channels ``STATE`` lists under *word*; none when it does not state it.
+
+    Raises:
+        ValueError: the list is not channel numbers.
+    """
+    return tuple(int(channel) for channel in stated[word].split(',')) if word in stated else ()
+
+
 def _measured_ma(ma: str) -> float | None:
     """A current as the board states one it measured; None for one past what
     it can measure."""
@@ -243,8 +252,9 @@ class El0940LedBoard(LinkedBoard):
         Raises:
             BoardReportedError: ``NOT_PRESENT``, the board's ADC did not
                 identify itself; ``HW_ERROR``, it failed this read, or it
-                misread this channel at the board's start; ``RANGE``, a
-                channel the board does not have.
+                misread this channel at the board's start, or the channel's
+                calibration is judged wrong; ``RANGE``, a channel the board
+                does not have.
             BoardReplyUnreadableError: the reply is not ``READ``'s shape.
             HardwareError: the board did not answer, or its port failed.
         """
@@ -272,9 +282,8 @@ class El0940LedBoard(LinkedBoard):
             return LedStateNow(
                 commanded_ma=tuple(float(ma) for ma in stated['ma'].split(',')),
                 wrong_adc_id=None if adc in _ADC_FITTED else int(adc.removeprefix(_ADC_WRONG_ID)),
-                misread_channels=tuple(int(channel) for channel in stated['dark'].split(','))
-                if 'dark' in stated
-                else (),
+                misread_channels=_channels_named(stated, 'dark'),
+                off_nominal_channels=_channels_named(stated, 'fit'),
                 job=None if stated['job'] == _NO_JOB else stated['job'],
             )
         except (KeyError, ValueError) as ex:

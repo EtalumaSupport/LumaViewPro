@@ -15,8 +15,9 @@ class LedSelftestFinding(enum.StrEnum):
 
     ``fitted``: it has an LED, and was read at each level. ``absent``: its
     current did not rise when it was lit, so it has none. ``misread``: the
-    ADC gave no trustworthy reading of it at the board's start, so it was
-    not lit. ``untested``: the self test ended before it.
+    ADC gave no trustworthy reading of it at the board's start, or its
+    calibration is judged wrong, so it was not lit. ``untested``: the self
+    test ended before it.
     """
 
     FITTED = 'fitted'

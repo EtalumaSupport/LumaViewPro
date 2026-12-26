@@ -8,9 +8,12 @@ channel, and its report said only that the section was not supported.
 Everything here is the simulator's; nothing has run on a board.
 """
 
+import functools
+
 import pytest
 
-from _lumascope.drivers.protocols import LedSelftestChannelNow, LedSelftestNow, LedStateNow
+import _lumascope.drivers.sim_wire.backend as sim_backend
+from _lumascope.drivers.protocols import LedSelftestChannelNow, LedSelftestNow
 from _lumascope.lib.led_selftest import LedSelftestFinding
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.tech_support_report import TechSupportReport
@@ -83,33 +86,119 @@ def test_a_5_0_boards_led_sections_are_what_the_board_answered(on_5_0, tmp_path)
     assert 'Not supported' not in led_file + peripherals
 
 
+# Channel 2 reads a current with nothing lit; channel 3's calibration is off nominal.
+_ONE_MISREAD_ONE_OFF_NOMINAL = {
+    'sense_offsets_ma': {2: 187},
+    'calibration': {'offsets': [890] * 8, 'ratios': [60.936] * 3 + [90.0] + [60.936] * 4},
+}
+
+
+def _on_a_5_0_board(tmp_path, **spec) -> ScopeSession:
+    """A session whose simulated 5.0 LED board starts as *spec* states."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(sim_backend, 'LedBoardSpec', functools.partial(sim_backend.LedBoardSpec, **spec))
+        return _session(tmp_path, simulator_tier='firmware', simulator_led_firmware='5.0')
+
+
 @pytest.mark.slow
 @pytest.mark.firmware_tier
-def test_a_5_0_board_whose_adc_cannot_be_trusted_is_said_so_with_what_it_cannot_measure(
-    on_5_0, tmp_path, monkeypatch
-):
+def test_a_5_0_board_whose_adc_cannot_be_trusted_is_said_so_with_what_it_cannot_measure(tmp_path):
     """The wrong chip by the ID it gave, a chip that misread every dark
     channel, and one that misread some, each named."""
     said = {
-        (0xFFFF, ()): 'ADC: missing or wrong, it gave ID 0xFFFF; no current is measured\n',
-        (None, tuple(range(8))): 'ADC: bad, it gave no channel a dark reading with nothing lit; '
-        'no current is measured\n',
-        (None, (2, 5)): 'ADC: ok but for CH2, CH5: current while dark, or sense railed; '
-        'no current is measured there\n',
+        'ADC: missing or wrong, it gave ID 0xFFFF; no current is measured\n': {'adc_id': 0xFFFF},
+        'ADC: bad, it gave no channel a dark reading with nothing lit; no current is measured\n': {
+            'sense_offsets_ma': dict.fromkeys(range(8), 200)
+        },
+        'ADC: ok but for CH2, CH5: current while dark, or sense railed; '
+        'no current is measured there\n': {'sense_offsets_ma': {2: 187, 5: -218}},
     }
     unsaid = []
-    for case, ((wrong_id, misread), words) in enumerate(said.items()):
-        # a stand-in by design: no setting starts a simulated scope with a bad
-        # ADC; the driver's read of each is pinned on the simulated board.
-        state = LedStateNow((0.0,) * 8, wrong_id, misread, job=None)
-        monkeypatch.setattr(on_5_0.scope._led_driver, 'led_state_now', lambda state=state: state)
+    for case, (words, spec) in enumerate(said.items()):
         folder = tmp_path / str(case)
         folder.mkdir()
-        _led_file(on_5_0, folder)
+        session = _on_a_5_0_board(folder, **spec)
+        try:
+            _led_file(session, folder)
+        finally:
+            session.shutdown()
         peripherals = (folder / 'firmware_info' / 'peripherals.txt').read_text(encoding='utf-8')
         if words not in peripherals:
             unsaid.append(words)
     assert unsaid == []
+
+
+@pytest.mark.firmware_tier
+def test_a_channel_the_board_will_not_measure_says_why_and_the_others_are_measured(tmp_path):
+    session = _on_a_5_0_board(tmp_path, **_ONE_MISREAD_ONE_OFF_NOMINAL)
+    try:
+        _led_file(session, tmp_path)
+    finally:
+        session.shutdown()
+    peripherals = (tmp_path / 'firmware_info' / 'peripherals.txt').read_text(encoding='utf-8')
+    readings, state = peripherals.split('LED Board State')
+
+    assert '  CH2: not measured: current while dark, or sense railed\n' in readings
+    assert '  CH3: not measured: drive or sense gain off nominal\n' in readings
+    assert readings.count(' mA, cathode ') == 6
+    assert (
+        '  ADC: ok but for CH2: current while dark, or sense railed; no current is measured there\n'
+    ) in state
+    assert (
+        '  Calibration: CH3: drive or sense gain off nominal; driven by the default figures, '
+        'and no current is measured there\n'
+    ) in state
+
+
+def _leakage_file(session, tmp_path) -> str:
+    TechSupportReport(session)._step_led_checks(tmp_path)
+    return (tmp_path / 'hardware_checks' / 'led_leakage.txt').read_text(encoding='utf-8')
+
+
+@pytest.mark.firmware_tier
+@pytest.mark.parametrize(
+    ('spec', 'channel_2', 'overall'),
+    [
+        ({}, 'no current while dark  [PASS]', 'PASS'),
+        (
+            # An off-nominal gain is no leak: channel 3 passes.
+            _ONE_MISREAD_ONE_OFF_NOMINAL,
+            'current while dark, or sense railed  [WARN]',
+            'WARN -- a channel may leak',
+        ),
+        (
+            {'sense_offsets_ma': dict.fromkeys(range(8), 200)},
+            'not measured  [NOT MEASURED]',
+            'INCOMPLETE -- the ADC is bad, it gave no channel a dark reading with nothing lit',
+        ),
+        (
+            {'adc_id': 0xFFFF},
+            'not measured  [NOT MEASURED]',
+            'INCOMPLETE -- the ADC is missing or wrong, it gave ID 0xFFFF',
+        ),
+    ],
+    ids=['good', 'one channel misread', 'every channel misread', 'no ADC'],
+)
+def test_a_5_0_boards_leakage_check_is_its_own_dark_verdict(tmp_path, spec, channel_2, overall):
+    """The board judges its dark channels at its start, so the report draws
+    no line of its own, and an ADC that cannot tell is never a pass."""
+    session = _on_a_5_0_board(tmp_path, **spec)
+    try:
+        text = _leakage_file(session, tmp_path)
+    finally:
+        session.shutdown()
+    assert f'  CH2: {channel_2}\n' in text
+    assert text.endswith(f'\nOverall: {overall}\n')
+    if channel_2.endswith('[WARN]'):
+        assert text.count('[PASS]') == 7
+
+
+@pytest.mark.firmware_tier
+def test_a_leakage_verdict_the_board_did_not_state_is_the_checks_error(on_5_0, tmp_path):
+    on_5_0.scope.simulation.drop_replies('led')
+    assert '\nError: The LED board did not state its dark channels: ' in _leakage_file(
+        on_5_0, tmp_path
+    )
 
 
 def test_a_board_that_states_no_count_gets_no_state_section(tmp_path):
@@ -141,8 +230,8 @@ def test_a_5_0_boards_selftest_is_written_channel_by_channel(on_5_0, tmp_path):
 def test_a_selftest_that_ended_early_says_why_and_what_it_did_not_test(
     on_5_0, tmp_path, monkeypatch
 ):
-    # a stand-in by design: no setting starts a simulated scope with an empty
-    # or misread channel; the driver's read of each is pinned on the board.
+    # a stand-in by design: no one simulated board ends a selftest early with
+    # a channel of each finding; the driver's read of each is pinned on the board.
     found = (
         LedSelftestChannelNow(LedSelftestFinding.FITTED, ((0.1, 0.5), (500.0, None))),
         LedSelftestChannelNow(LedSelftestFinding.ABSENT, ()),
@@ -158,7 +247,7 @@ def test_a_selftest_that_ended_early_says_why_and_what_it_did_not_test(
         '  at 0.1 mA: read 0.5 mA\n'
         '  at 500 mA: read past what the board measures\n'
         'CH1: no LED\n'
-        'CH2: not tested: current while dark, or sense railed\n'
+        'CH2: not tested: the board trusts no reading of it\n'
         'CH3: not tested: the selftest ended before it\n'
         '\nEnded early: stopped\n'
     )

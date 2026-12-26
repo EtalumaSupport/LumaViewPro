@@ -293,13 +293,21 @@ def test_the_board_states_the_current_it_counts_on_each_channel_and_whether_its_
     board, _backend = led_5_0_on_the_wire()
     board.led_on(3, 100.5)
     assert board.led_state_now() == LedStateNow(
-        commanded_ma=(0, 0, 0, 100.5, 0, 0, 0, 0), wrong_adc_id=None, misread_channels=(), job=None
+        commanded_ma=(0, 0, 0, 100.5, 0, 0, 0, 0),
+        wrong_adc_id=None,
+        misread_channels=(),
+        off_nominal_channels=(),
+        job=None,
     )
 
     without, _backend = led_5_0_on_the_wire(adc_id=0xFFFF)
     without.led_on(7, 1)
     assert without.led_state_now() == LedStateNow(
-        commanded_ma=(0, 0, 0, 0, 0, 0, 0, 1), wrong_adc_id=0xFFFF, misread_channels=(), job=None
+        commanded_ma=(0, 0, 0, 0, 0, 0, 0, 1),
+        wrong_adc_id=0xFFFF,
+        misread_channels=(),
+        off_nominal_channels=(),
+        job=None,
     )
 
 
@@ -308,14 +316,25 @@ def test_a_board_names_the_channels_its_adc_misreads_and_refuses_to_read_them_al
     """An ADC that misreads every channel is still the fitted chip: the board
     states no wrong ID, and names all eight."""
     some, _backend = led_5_0_on_the_wire(sense_offsets_ma={2: 187, 5: -218})
-    assert some.led_state_now() == LedStateNow((0,) * 8, None, (2, 5), None)
+    assert some.led_state_now() == LedStateNow((0,) * 8, None, (2, 5), (), None)
     with pytest.raises(BoardReportedError) as refused:
         some.read_led_current(2)
     assert refused.value.code == 'HW_ERROR'
     assert some.read_led_current(3).ma == pytest.approx(0.5, abs=0.1)
 
     every, _backend = led_5_0_on_the_wire(sense_offsets_ma=dict.fromkeys(range(8), 200))
-    assert every.led_state_now() == LedStateNow((0,) * 8, None, tuple(range(8)), None)
+    assert every.led_state_now() == LedStateNow((0,) * 8, None, tuple(range(8)), (), None)
+
+
+@pytest.mark.firmware_tier
+def test_a_board_names_the_channels_whose_calibration_is_off_nominal():
+    """Apart from the ones its ADC misreads: a channel can be either."""
+    ratios = [60.936] * 8
+    ratios[3] = 90.0
+    board, _backend = led_5_0_on_the_wire(
+        sense_offsets_ma={2: 187}, calibration={'offsets': [890] * 8, 'ratios': ratios}
+    )
+    assert board.led_state_now() == LedStateNow((0,) * 8, None, (2,), (3,), None)
 
 
 @pytest.mark.firmware_tier

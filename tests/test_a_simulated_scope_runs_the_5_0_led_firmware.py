@@ -118,6 +118,7 @@ def test_a_scope_on_the_5_0_led_board_reads_what_the_board_counts_as_lit(on_5_0)
     state = scope.diagnostics.read_led_state()
     assert state.commanded_ma == {**dict.fromkeys(range(8), 0.0), address: 100.0}
     assert (state.wrong_adc_id, state.misread_channels, state.job) == (None, (), None)
+    assert state.off_nominal_channels == ()
 
 
 @pytest.mark.slow
