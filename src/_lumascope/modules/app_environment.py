@@ -93,6 +93,23 @@ def set_kivy_environment() -> None:
     os.environ.update(KIVY_ENVIRONMENT)
 
 
+def close_launch_splash() -> None:
+    """Close the splash an installed build shows while it starts; nothing on a source run.
+
+    PyInstaller's bootloader shows it before Python runs, above every other
+    window, and only the program takes it down: each GUI's launcher calls
+    this before it shows a window or a box.
+    """
+    from _lumascope.lib.build_files import frozen
+
+    if not frozen():
+        return
+    # Provided by the bootloader, so it exists in a frozen build alone.
+    import pyi_splash  # type: ignore
+
+    pyi_splash.close()
+
+
 def take_sim_launch_value(argv: list[str], flag: str, *, simulate: bool) -> str | None:
     """The value of the simulator launch flag ``--<flag>=<value>``, or None
     when it is not given.

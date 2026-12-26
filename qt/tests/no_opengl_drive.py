@@ -10,8 +10,10 @@ A stand-in by design: the window's OpenGL context is one that cannot be
 created, as on a remote session or with no graphics driver, since the PC
 running the suite has OpenGL; and the critical box is recorded as it is
 headed and pressed OK by the drive, since nobody else can. It runs ``lumaviewpro_qt.main`` and
-prints, on one line after the mark, the exit code, the boxes shown, and
-whether the installation's instance lock was released.
+prints, on one line after the mark, the exit code, the boxes shown,
+whether the installation's instance lock was released, and the order in which
+the launch took the installer's logs, closed the launch splash (always on top,
+so it would cover the box) and showed the box.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ class _ContextThatCannotBeCreated:
 
 
 if __name__ == '__main__':
+    import _lumascope.modules.app_environment as app_environment
     import _lumascope.modules.lvp_lock as lvp_lock
     import qt.host
     import qt.questions
@@ -46,10 +49,24 @@ if __name__ == '__main__':
 
     qt.host.QOpenGLContext = _ContextThatCannotBeCreated
     boxes: list[dict] = []
+    order: list[str] = []
+
+    def in_order(name: str) -> None:
+        real = getattr(app_environment, name)
+
+        def called(*args):
+            order.append(name)
+            return real(*args)
+
+        setattr(app_environment, name, called)
+
+    in_order('capture_installer_logs')
+    in_order('close_launch_splash')
     real_headed = qt.questions.headed
 
     def headed(box, title, body):
         def read_and_press_ok() -> None:
+            order.append('box')
             boxes.append(
                 {
                     'window_title': box.windowTitle(),
@@ -81,5 +98,6 @@ if __name__ == '__main__':
 
     lvp_lock.take_instance_lock = take_instance_lock
     code = start_host_here(['--simulate', '--quit-after=0'], background=True)
-    print(REPORT_MARK + json.dumps({'exit': code, 'boxes': boxes, 'lock_released': released}))
+    report = {'exit': code, 'boxes': boxes, 'lock_released': released, 'order': order}
+    print(REPORT_MARK + json.dumps(report))
     sys.exit(0)

@@ -195,8 +195,15 @@ def main(argv: list[str]) -> int:
 
     start_program_logging()
 
-    from _lumascope.lvp_logger import logger
-    from _lumascope.modules.app_environment import init_environment
+    from _lumascope.lvp_logger import log_dir, logger
+    from _lumascope.modules.app_environment import (
+        capture_installer_logs,
+        close_launch_splash,
+        init_environment,
+    )
+
+    # An install's own logs, which Windows clears from TEMP in time.
+    capture_installer_logs(log_dir)
 
     environment = init_environment()
     installation_path = environment.installation_path
@@ -269,16 +276,21 @@ def main(argv: list[str]) -> int:
     from qt.host import HostOptions, OpenGlNotAvailableError, QtHost
 
     try:
-        host = QtHost(
-            HostOptions(
-                installation_path=installation_path,
-                title=f'LumaViewPro {title_version} (Qt)',
-                simulate=arguments.simulate,
-                simulated=simulated,
-                skip_motion=arguments.skip_startup_motion,
-                no_engineering=arguments.no_engineering,
+        try:
+            host = QtHost(
+                HostOptions(
+                    installation_path=installation_path,
+                    title=f'LumaViewPro {title_version} (Qt)',
+                    simulate=arguments.simulate,
+                    simulated=simulated,
+                    skip_motion=arguments.skip_startup_motion,
+                    no_engineering=arguments.no_engineering,
+                )
             )
-        )
+        finally:
+            # Above every window, so gone before the host's shows, or the
+            # box that says why there is none.
+            close_launch_splash()
     except OpenGlNotAvailableError as no_opengl:
         # Before the window exists: logged once, then told in a box of its own.
         notifications.report_outcome(no_opengl, solicited=False, category='Host')

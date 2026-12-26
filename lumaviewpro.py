@@ -103,7 +103,7 @@ if __name__ == '__main__':
     # The installer logs to the user TEMP folder, which no support bundle
     # collects and Windows eventually sweeps -- so an install that failed
     # to replace a file cannot be told apart from an application defect.
-    from _lumascope.modules.app_environment import capture_installer_logs
+    from _lumascope.modules.app_environment import capture_installer_logs, close_launch_splash
 
     capture_installer_logs(log_dir)
 
@@ -570,8 +570,7 @@ class LumaViewProApp(TooltipMixin, App):
 
         logger.info('[LVP Main  ] LumaViewProApp.on_start()')
 
-        if app_runtime().frozen:
-            pyi_splash.close()
+        close_launch_splash()
 
     def _bring_up_owes(self) -> list[str]:
         """What bring-up has not finished after the startup motion, for a walk waiting to start.
