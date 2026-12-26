@@ -4,6 +4,10 @@
 % Every request goes through lvp.m, beside this file.
 % The scope has already run the startup motion.
 %
+% It changes what the scope shows: it moves to well B2 where there is an XY
+% stage, shows and lights brightfield in place of the channel that was
+% showing, and ends with the light off.
+%
 % It prints the file and what its record says, and downloads the file,
 % still.tiff, beside this file:
 %

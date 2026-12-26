@@ -1,6 +1,6 @@
 % The live view in a MATLAB figure, over REST: the camera's newest frame,
-% shown again and again until the figure is closed, for framing and focusing
-% by eye. Against LumaViewPro's window, once its settings turn REST on
+% shown again and again for framing and focusing by eye. Close the figure to
+% stop it. Against LumaViewPro's window, once its settings turn REST on
 % (docs/guide/getting-started.md, "LumaViewPro's window"), or a simulated
 % server; how to start one and run this: README.md here.
 % Every request goes through lvp.m, beside this file.

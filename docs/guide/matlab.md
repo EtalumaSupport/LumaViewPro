@@ -35,10 +35,9 @@ The channels are named by LumaViewPro 4's names: LumaViewPro 3's `Blue`,
 
 ### Two ways, and which to choose
 
-- **Python in MATLAB**: not yet tried in MATLAB itself
-  ([Python in MATLAB](#python-in-matlab)); fewer lines and frames without
-  the HTTP between, for a program on the computer the scope is plugged into,
-  with LumaViewPro's window closed. It needs MATLAB R2024b or later for
+- **Python in MATLAB** ([Python in MATLAB](#python-in-matlab)): fewer lines,
+  and frames without the HTTP between, for a program on the computer the
+  scope is plugged into, with LumaViewPro's window closed. It needs MATLAB R2024b or later for
   LumaViewPro's Python 3.12, R2026a or later for 3.13
   ([MathWorks' table](https://www.mathworks.com/support/requirements/python-compatibility.html)). The program holds the scope while it runs, as LumaViewPro's
   window does. A real scope is opened by one program at a time: while
@@ -55,7 +54,10 @@ The channels are named by LumaViewPro 4's names: LumaViewPro 3's `Blue`,
 so a refusal's `reason` and `detail` never reach the program. A request sent
 with `matlab.net.http.RequestMessage` comes back whatever its status, with
 its body. [`lvp.m`](../api_examples/lvp.m) is a class of such helpers,
-and a program of your own uses it by keeping a copy in its folder:
+and a program of your own uses it by keeping a copy in its folder. It has no
+method per scope function: `lvp.call` reaches every route in
+[rest.md](rest.md), so moving, lighting and setting the camera are each an
+`lvp.call` with that route's path. Its methods:
 `lvp.request` sends one request and answers its status and its body decoded
 from JSON; `lvp.call` answers the body, waiting for a call that runs long
 ([Jobs](#jobs)), and ends the script, printing the
@@ -228,7 +230,7 @@ fast loop.
 Framing and focusing by eye read the live view instead: `GET /api/v1/live.jpg` answers the camera's
 newest frame as a JPEG, saved nowhere and changing nothing, and
 `lvp.live_frame` reads it as an image array. `live_view.m` shows it in a
-figure until the figure is closed:
+figure until the figure is closed, which is how it is stopped:
 
 ```matlab
 fig = figure('Name', 'Live view');
@@ -266,9 +268,11 @@ A JPEG is for the eye. A frame to measure, saved nowhere, is `lvp.still`.
 
 ### Python in MATLAB
 
-Not yet tried in MATLAB: the Python below runs on the simulator; how MATLAB
-carries it is MATLAB's own. It needs MATLAB R2024b or later for Python 3.12,
-R2026a or later for 3.13. As written it opens the real scope;
+Run in MATLAB R2026a on a Mac, with Python 3.13, on a real scope:
+`capture_still` in a loop kept 42 to 43 stills a second, 1900 x 1900 pixels at
+a 20 ms exposure, and 20 to 30 a second shown in a figure. It needs MATLAB
+R2024b or later for Python 3.12, R2026a or later for 3.13. As written it
+opens the real scope;
 `simulate=true` in `create`'s arguments opens the simulated one. MATLAB calls Python with `py.`
 ([MATLAB's Python interface](https://www.mathworks.com/help/matlab/call-python-libraries.html)),
 and LumaViewPro's API is the Python package `lumascope`
@@ -283,14 +287,18 @@ is gone; its calls are the scope's members below, and its channel names are
 folder = '/path/to/LumaViewPro';  % the folder holding lumaviewpro.py
 pyenv(Version=fullfile(folder, 'venv', 'bin', 'python'), ExecutionMode='OutOfProcess');
 
+fprintf('Starting LumaViewPro''s Python\n');
 lumascope = py.importlib.import_module('lumascope');
+fprintf('Connecting to the scope\n');
 session = lumascope.ScopeSession.create( ...
     lumascope.ScopeSession.load_user_settings(folder), installation_path=folder);
+fprintf('Homing\n');
 session.startup_motion();          % homes, as LumaViewPro does at its start
+fprintf('Ready\n');
 scope = session.scope;
 
-scope.illumination.led_on('BF', 50);   % a channel, at 50 mA
-scope.camera.set_exposure_ms(100);
+scope.illumination.led_on('BF', 5);    % a channel, at 5 mA
+scope.camera.set_exposure_ms(2);       % an all-white picture is too bright: lower either
 still = session.capture_still();       % the camera and the LEDs as they are
 imagesc(double(still.image)); axis image; colormap gray;
 scope.motion.move_z_by(10);            % focus up 10 um, back once it is there
@@ -301,8 +309,29 @@ session.shutdown();                    % before MATLAB lets go of the scope
 
 `session.capture_still()`, called again and again, is the live view here: a
 frame a call, saved nowhere, at the camera's own depth
-(`still.significant_bits`), with its record (`still.record`). What the scope
-was when it was taken, and the other members, are
+(`still.significant_bits`), with its record (`still.record`). Changing the
+picture's `CData` is faster than a new `imagesc` each frame. With the session
+above still open and the channel lit, until the figure is closed:
+
+```matlab
+fig = figure('Name', 'Live view');
+still = session.capture_still();
+shown = imagesc(double(still.image)); axis image off; colormap gray;
+while true
+    drawnow;
+    if ~isvalid(fig)
+        break
+    end
+    still = session.capture_still();
+    shown.CData = double(still.image);
+end
+```
+
+`uint8(still.image)` takes an eighth of the memory of `double`, and is right
+only while `still.significant_bits` is 8: a deeper frame's pixels above 255
+all become 255.
+
+What the scope was when a still was taken, and the other members, are
 [python.md](python.md)'s and [outside-engines.md](outside-engines.md)'s:
 `led_on`, `set_exposure_ms` and `capture_still` write and read the scope as
 the program sets it, never a channel's stored settings. A record becomes a
