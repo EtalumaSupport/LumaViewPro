@@ -158,10 +158,14 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
         # each press recorded as Kivy's, with whether it was frozen as pressed (W19).
         assert report['freeze'] == [[True, True], [False, False]]
         assert report['freeze_records'] == [['CAM_PLAY', False], ['CAM_PLAY', True]]
+        # A busy host can make the camera lose frames of the recording, and the
+        # recording says so: the report is the recording's, not the panel's fault
+        # (tests/test_a_recording_outcome_is_reported_once.py).
         errors = [
             line
             for line in installation.errors_log().splitlines()
-            if '[ERROR]' in line or '[CRITICAL]' in line
+            if ('[ERROR]' in line or '[CRITICAL]' in line)
+            and 'VideoFramesDroppedError (video_frames_dropped)' not in line
         ]
         assert errors == []
     finally:
