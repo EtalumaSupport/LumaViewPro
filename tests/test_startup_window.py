@@ -115,6 +115,12 @@ def _is_open(window):
         return False
 
 
+# Every window's Tcl interpreter, held for the life of the process: Python 3.12
+# aborts when one is freed on a thread other than the one that made it, and a
+# destroyed window is left to the garbage collector, which runs on any thread.
+_INTERPRETERS = []
+
+
 @pytest.fixture
 def root():
     tkinter = pytest.importorskip('tkinter')
@@ -122,6 +128,7 @@ def root():
         window = tkinter.Tk()
     except tkinter.TclError as e:
         pytest.skip(f'Tk cannot start here: {e}')
+    _INTERPRETERS.append(window.tk)
     window.withdraw()
     yield window
     if _is_open(window):
