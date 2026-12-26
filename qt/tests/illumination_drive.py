@@ -232,6 +232,8 @@ def main() -> None:
     acquire_before = stored('acquire')
     with calling(Caller.GUI):
         session.set_channel_settings(shown_channel, acquire=AcquireMode.IMAGE)
+    # Add is gray while the home holds the scope, and until the window has drawn its end.
+    assert pump_until(editor.add_button.isEnabled), f'Add stayed gray; told: {told}'
     # Add runs in the press: a step is there when the click returns, or the Session refused it and told why.
     told_before = len(told)
     editor.add_button.click()
