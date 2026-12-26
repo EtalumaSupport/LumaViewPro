@@ -413,12 +413,13 @@ class TestTheStillSendsItsSavedFrame:
 
 class TestASumIsTakenBackToBack:
     def test_a_summed_still_spans_its_own_frames(self, tmp_path):
-        """A still summing four frames takes four of the camera's frames:
-        the camera paces a sum, so nothing waits between its frames.
+        """A still summing four frames takes four of the camera's frames from
+        its first to its last: the camera paces a sum, so nothing waits
+        between its frames or after the last.
 
-        Counted in the camera's own frames, not wall time, so a slow host
-        stretches both sides alike. One frame of slack is the frame that may
-        be under way when the still starts."""
+        Counted in the camera's own frames from the first summed frame to
+        the capture's return, which leaves out the still's start and its
+        file's write; one frame of slack for the frame under way at the end."""
         sum_count = 4
         settings = _settings(tmp_path)
         with _open_session(settings) as session:
@@ -426,21 +427,31 @@ class TestASumIsTakenBackToBack:
             # The simulated camera's hand-over ordinal is the frame count
             # the claim is made in.
             camera = session.scope._camera_driver
-            # The first still after bring-up also waits out the session's
-            # own settle; the claim is about a sum, so it is made on the next.
-            session.manual_capture.start_save_still(bullseye=False, crosshairs=False).result(
-                timeout=RESULT_TIMEOUT_S
-            )
-            before = camera.grab().seq
-            still = session.manual_capture.start_save_still(
-                bullseye=False, crosshairs=False
-            ).result(timeout=RESULT_TIMEOUT_S)[0]
-            spanned = camera.grab().seq - before
+            imaging = session.scope.imaging
+            seq_at_each_frame = []
+            spans = []
+            real_capture = imaging.capture_holding_channel_on_lane
+
+            # The real capture, observed: the span runs from the sum's first
+            # frame, which the sum's own per-frame callback marks, to the return.
+            def observed(*args, sum_iteration_callback, **kwargs):
+                def marked(progress):
+                    seq_at_each_frame.append(camera.grab().seq)
+                    sum_iteration_callback(progress)
+
+                taken = real_capture(*args, sum_iteration_callback=marked, **kwargs)
+                spans.append(camera.grab().seq - seq_at_each_frame[0])
+                return taken
+
+            imaging.capture_holding_channel_on_lane = observed
+            still = _capture(session, bullseye=False, crosshairs=False)[0]
 
         assert still.record.frames_summed == sum_count
-        assert spanned <= sum_count + 1, (
-            f"a still summing {sum_count} frames spanned {spanned} of the camera's "
-            'frames: something waits between the frames of a sum'
+        assert len(spans) == 1, f'the still took {len(spans)} captures, not one'
+        assert spans[0] <= sum_count, (
+            f"a still summing {sum_count} frames spanned {spans[0]} of the camera's "
+            'frames past its first: something waits between the frames of a sum '
+            f'(the camera at each summed frame: {seq_at_each_frame})'
         )
 
 
