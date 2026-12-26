@@ -104,7 +104,6 @@ def test_the_tutorials_post_processor_passes_the_tutorials_tests(tmp_path):
     assert passed == [
         'test_loads_in_post_processing_namespace',
         'test_processor_writes_summary',
-        'test_register_refuses_a_level_below_the_one_it_needs',
         'test_unregister_does_not_raise',
     ]
 

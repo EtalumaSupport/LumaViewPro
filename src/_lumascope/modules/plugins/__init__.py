@@ -16,6 +16,7 @@ is added.
 Plugin authors implement:
     __version__ = "X.Y.Z"
     spec = PluginSpec(...)
+    PLUGIN_API_LEVEL_NEEDED = N                 # optional
     def register(ctx): ...
     def unregister(ctx): ...                    # optional
 
@@ -42,6 +43,7 @@ from packaging.version import InvalidVersion, Version
 
 from _lumascope.modules.closed_sets import refuse_unless_offered
 from _lumascope.lib.lumascope_error import LumascopeError
+from _lumascope.lib.real_numbers import is_integer_number
 from _lumascope.modules.exceptions import (
     AlreadyStartedError,
     ArgumentRefusedError,
@@ -97,11 +99,11 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # version: no version can say it, since version.txt names the promoted
 # release and many trunk commits share one beta number. A commit that
 # changes behaviour a plugin relies on raises it by one, in that commit,
-# with its row in docs/api-changelog.md. A plugin
-# reads it at its own entry through session.plugin_api_level and refuses
-# below what it needs; a host older than the level has no such member,
-# which the plugin reads as 0.
-PLUGIN_API_LEVEL = 402
+# with its row in docs/api-changelog.md. A plugin states the lowest level
+# it runs on as its module's PLUGIN_API_LEVEL_NEEDED, a constant and not a
+# PluginSpec field: a host that does not know a field fails the plugin's
+# import with a TypeError, before it can say which LumaViewPro it needs.
+PLUGIN_API_LEVEL = 403
 
 
 class UIMountPoint(enum.StrEnum):
@@ -1297,56 +1299,17 @@ class PluginRegistry:
 
     def _load_one(self, module: Any, found_as: str, host: Any, host_version: str) -> int:
         """Register one plugin module with *host*; 1 if it loaded, 0 if not."""
-        spec = _extract_spec(module)
-        if spec is None:
-            # Every version of a known plugin at or above its minimum declares
-            # a spec, so a known one without it is older than the minimum: the
-            # person is told to update it, not that it is no plugin at all.
-            minimum = MINIMUM_PLUGIN_VERSIONS.get(found_as)
-            if minimum is not None:
-                reason = f'it is older than the {minimum} this LumaViewPro needs'
-            else:
-                reason = 'it has no module-level PluginSpec, so it is not a LumaViewPro plugin'
-            self.record_load_failure(found_as, '', reason)
+        refused = why_not_taken(module, found_as, host_version)
+        if refused is not None:
+            spec = _extract_spec(module)
+            name, version = (found_as, '') if spec is None else (spec.name, spec.version)
+            self.record_load_failure(name, version, refused)
             return 0
-
-        minimum = MINIMUM_PLUGIN_VERSIONS.get(spec.name)
-        if minimum is not None:
-            try:
-                have = Version(spec.version)
-            except InvalidVersion:
-                self.record_load_failure(
-                    spec.name,
-                    spec.version,
-                    f"its version '{spec.version}' cannot be read, and this "
-                    f'LumaViewPro needs {minimum} or later',
-                )
-                return 0
-            if have < Version(minimum):
-                self.record_load_failure(
-                    spec.name,
-                    spec.version,
-                    f'version {spec.version} is older than the {minimum} this LumaViewPro needs',
-                )
-                return 0
-
-        if not is_version_compatible(spec.requires_lvp_version, host_version):
-            self.record_load_failure(
-                spec.name,
-                spec.version,
-                f'version {spec.version} needs LumaViewPro {spec.requires_lvp_version}, '
-                f'and this is {host_version}',
-            )
-            return 0
-
-        register_fn = getattr(module, 'register', None)
-        if not callable(register_fn):
-            self.record_load_failure(spec.name, spec.version, 'it has no register(ctx) function')
-            return 0
+        spec = module.spec
 
         held_before = [ns for ns in self._namespaces() if spec.name in ns._entries]
         try:
-            register_fn(host)
+            module.register(host)
         except Exception as e:
             self.record_load_failure(
                 spec.name, spec.version, f'its register() raised {type(e).__name__}: {e}', e
@@ -1562,6 +1525,61 @@ def is_version_compatible(requires: str, host: str) -> bool:
 # ---------------------------------------------------------------------------
 # Discovery + loading
 # ---------------------------------------------------------------------------
+
+
+def why_not_taken(module: Any, found_as: str, host_version: str) -> str | None:
+    """Why this LumaViewPro does not take a plugin; None when it does.
+
+    Judged from the imported module alone, with no session and nothing
+    registered, so an installer's build asks it of the plugin it is about to
+    carry and refuses in the words a person would read at startup.
+
+    Args:
+        module: The plugin's imported module.
+        found_as: The name it was found by, its entry point's.
+        host_version: This LumaViewPro's version, checked against the
+            plugin's requires_lvp_version.
+    """
+    spec = _extract_spec(module)
+    if spec is None:
+        # Every version of a known plugin at or above its minimum declares
+        # a spec, so a known one without it is older than the minimum: the
+        # person is told to update it, not that it is no plugin at all.
+        minimum = MINIMUM_PLUGIN_VERSIONS.get(found_as)
+        if minimum is not None:
+            return f'it is older than the {minimum} this LumaViewPro needs'
+        return 'it has no module-level PluginSpec, so it is not a LumaViewPro plugin'
+
+    minimum = MINIMUM_PLUGIN_VERSIONS.get(spec.name)
+    if minimum is not None:
+        try:
+            have = Version(spec.version)
+        except InvalidVersion:
+            return (
+                f"its version '{spec.version}' cannot be read, and this "
+                f'LumaViewPro needs {minimum} or later'
+            )
+        if have < Version(minimum):
+            return f'version {spec.version} is older than the {minimum} this LumaViewPro needs'
+
+    if not is_version_compatible(spec.requires_lvp_version, host_version):
+        return (
+            f'version {spec.version} needs LumaViewPro {spec.requires_lvp_version}, '
+            f'and this is {host_version}'
+        )
+
+    needed = getattr(module, 'PLUGIN_API_LEVEL_NEEDED', None)
+    if needed is not None:
+        if not is_integer_number(needed):
+            return f'its PLUGIN_API_LEVEL_NEEDED is {needed!r}, which is not a whole number'
+        if needed > PLUGIN_API_LEVEL:
+            return (
+                f'it needs plugin API level {needed}, and this LumaViewPro has {PLUGIN_API_LEVEL}'
+            )
+
+    if not callable(getattr(module, 'register', None)):
+        return 'it has no register(ctx) function'
+    return None
 
 
 def _extract_spec(module: Any) -> PluginSpec | None:

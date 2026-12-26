@@ -32,12 +32,14 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.notification_center import OutcomeKind, outcome_of
 from _lumascope.modules.plugins import (
+    PLUGIN_API_LEVEL,
     PluginRegistrationError,
     PluginRegistry,
     PluginSpec,
     ProcessorResult,
     UIMountPoint,
     is_version_compatible,
+    why_not_taken,
 )
 from _lumascope.modules.plugins import (
     LiveProcessingRegistry,
@@ -689,6 +691,89 @@ def test_load_plugins_loads_a_plugin_at_or_above_the_hosts_minimum(harness_ctx, 
         harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert len(mod._register_calls) == 1
     assert 'etaluma_engineering' in harness_ctx.plugins.post_processing.names()
+
+
+def test_a_plugin_that_needs_a_higher_api_level_is_refused_before_its_register(harness_ctx):
+    """The level is the module's ``PLUGIN_API_LEVEL_NEEDED``: one above the
+    host's is not registered, and the person is told both levels."""
+    mod = _make_plugin_module('too_new')
+    mod.PLUGIN_API_LEVEL_NEEDED = PLUGIN_API_LEVEL + 1
+    with patch('importlib.metadata.entry_points', return_value=[_FakeEntryPoint('too_new', mod)]):
+        harness_ctx.plugins.load(harness_ctx, '4.1.0', no_engineering=False)
+    assert mod._register_calls == []
+    assert [(f.name, f.version, f.message) for f in harness_ctx.plugins.not_loaded()] == [
+        (
+            'too_new',
+            '0.1.0',
+            f'it needs plugin API level {PLUGIN_API_LEVEL + 1}, '
+            f'and this LumaViewPro has {PLUGIN_API_LEVEL}',
+        )
+    ]
+
+
+def test_a_plugin_the_host_is_high_enough_for_loads(harness_ctx):
+    """At the host's own level, and with no level stated, a plugin loads."""
+    at_the_level = _make_plugin_module('at_the_level')
+    at_the_level.PLUGIN_API_LEVEL_NEEDED = PLUGIN_API_LEVEL
+    states_none = _make_plugin_module('states_none')
+    eps = [
+        _FakeEntryPoint('at_the_level', at_the_level),
+        _FakeEntryPoint('states_none', states_none),
+    ]
+    with patch('importlib.metadata.entry_points', return_value=eps):
+        harness_ctx.plugins.load(harness_ctx, '4.1.0', no_engineering=False)
+    assert harness_ctx.plugins.not_loaded() == ()
+    assert {'at_the_level', 'states_none'} <= set(harness_ctx.plugins.post_processing.names())
+
+
+def test_a_level_that_is_no_whole_number_is_that_plugins_refusal_alone(harness_ctx):
+    """A level written as text cannot be compared: its plugin is refused by
+    name and the next one still loads."""
+    mistyped = _make_plugin_module('mistyped')
+    mistyped.PLUGIN_API_LEVEL_NEEDED = '330'
+    good = _make_plugin_module('good')
+    eps = [_FakeEntryPoint('mistyped', mistyped), _FakeEntryPoint('good', good)]
+    with patch('importlib.metadata.entry_points', return_value=eps):
+        harness_ctx.plugins.load(harness_ctx, '4.1.0', no_engineering=False)
+    assert [(f.name, f.message) for f in harness_ctx.plugins.not_loaded()] == [
+        ('mistyped', "its PLUGIN_API_LEVEL_NEEDED is '330', which is not a whole number")
+    ]
+    assert 'good' in harness_ctx.plugins.post_processing.names()
+
+
+def test_a_build_is_told_what_a_person_would_read_at_startup(harness_ctx):
+    """``why_not_taken`` answers, with no session and nothing registered, the
+    words ``load`` records for the same module: too old, too new for the
+    version, too new for the level, no spec, no register; None for one it takes."""
+    too_old = _make_plugin_module('etaluma_engineering', version='1.0.5')
+    needs_a_release = _make_plugin_module('needs_a_release', requires='>=5.0.0')
+    needs_a_level = _make_plugin_module('needs_a_level')
+    needs_a_level.PLUGIN_API_LEVEL_NEEDED = PLUGIN_API_LEVEL + 1
+    no_spec = types.ModuleType('no_spec')
+    no_register = _make_plugin_module('no_register')
+    del no_register.register
+    taken = _make_plugin_module('taken')
+    found = {
+        'etaluma_engineering': too_old,
+        'needs_a_release': needs_a_release,
+        'needs_a_level': needs_a_level,
+        'no_spec': no_spec,
+        'no_register': no_register,
+        'taken': taken,
+    }
+    eps = [_FakeEntryPoint(name, mod) for name, mod in found.items()]
+    with (
+        patch.dict(
+            '_lumascope.modules.plugins.MINIMUM_PLUGIN_VERSIONS', {'etaluma_engineering': '1.0.6'}
+        ),
+        patch('importlib.metadata.entry_points', return_value=eps),
+    ):
+        asked = {name: why_not_taken(mod, name, '4.1.0') for name, mod in found.items()}
+        assert [mod for mod in found.values() if getattr(mod, '_register_calls', [])] == []
+        harness_ctx.plugins.load(harness_ctx, '4.1.0', no_engineering=False)
+    assert asked.pop('taken') is None
+    assert None not in asked.values()
+    assert asked == {f.name: f.message for f in harness_ctx.plugins.not_loaded()}
 
 
 def test_load_plugins_continues_past_register_failure(harness_ctx):

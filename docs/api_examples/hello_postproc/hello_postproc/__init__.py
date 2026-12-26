@@ -64,19 +64,13 @@ def _process(input_dir: str, manifest: dict, output_dir: str) -> ProcessorResult
     )
 
 
-#: The lowest plugin API level carrying everything this plugin calls.
+#: The lowest plugin API level carrying everything this plugin calls. LumaViewPro
+#: reads it before register, and does not load the plugin below it.
 PLUGIN_API_LEVEL_NEEDED = 330
 
 
 def register(ctx: Any) -> None:
     """Called once at app startup. Attach the processor to the registry."""
-    # A LumaViewPro older than plugin levels has no plugin_api_level: 0.
-    level = getattr(ctx, 'plugin_api_level', 0)
-    if level < PLUGIN_API_LEVEL_NEEDED:
-        raise RuntimeError(
-            f'hello_postproc needs plugin API level {PLUGIN_API_LEVEL_NEEDED}; '
-            f'this LumaViewPro has {level}'
-        )
     ctx.plugins.post_processing.register(spec, _process)
 
 

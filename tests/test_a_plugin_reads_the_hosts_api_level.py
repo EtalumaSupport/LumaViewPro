@@ -1,10 +1,11 @@
-"""A plugin reads what this LumaViewPro does through its plugin API level.
+"""What this LumaViewPro does that a plugin may rely on is its plugin API level.
 
 No version could say it: ``version.txt``'s line is the promoted release name,
 and hundreds of trunk commits share one beta number. The host carries one
 integer, raised by any commit that changes behaviour a plugin relies on; a
-plugin that needs a behaviour reads ``session.plugin_api_level`` at its own
-entry and refuses below it. The levels up to the freeze are one row of
+plugin that needs a behaviour states the level as its module's
+``PLUGIN_API_LEVEL_NEEDED``, and is not loaded below it
+(tests/test_plugin_platform.py). The levels up to the freeze are one row of
 plugin-api-levels.md, whose last level is the frozen API; every level after it
 is a row of api-changelog.md, so a plugin author can find which level to ask
 for.

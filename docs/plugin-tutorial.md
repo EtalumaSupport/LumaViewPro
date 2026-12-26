@@ -129,19 +129,13 @@ def _process(input_dir: str, manifest: dict, output_dir: str) -> ProcessorResult
     )
 
 
-#: The lowest plugin API level carrying everything this plugin calls.
+#: The lowest plugin API level carrying everything this plugin calls. LumaViewPro
+#: reads it before register, and does not load the plugin below it.
 PLUGIN_API_LEVEL_NEEDED = 330
 
 
 def register(ctx: Any) -> None:
     """Called once at app startup. Attach the processor to the registry."""
-    # A LumaViewPro older than plugin levels has no plugin_api_level: 0.
-    level = getattr(ctx, 'plugin_api_level', 0)
-    if level < PLUGIN_API_LEVEL_NEEDED:
-        raise RuntimeError(
-            f'hello_postproc needs plugin API level {PLUGIN_API_LEVEL_NEEDED}; '
-            f'this LumaViewPro has {level}'
-        )
     ctx.plugins.post_processing.register(spec, _process)
 
 
@@ -233,7 +227,8 @@ pins: a dependency of yours that moves one makes every start refuse
 
 Restart LumaViewPro. At startup its session iterates entry points,
 imports each one, reads its `spec`, checks `requires_lvp_version`
-against the running LumaViewPro version, then calls `register(ctx)`. If any
+against the running LumaViewPro version and `PLUGIN_API_LEVEL_NEEDED`
+against its plugin API level, then calls `register(ctx)`. If any
 step fails the plugin is skipped and the rest of the app keeps loading;
 when discovery ends, every plugin that did not load is reported
 together, once, each with its reason.
@@ -257,7 +252,8 @@ A single scan, an autofocus or a z-stack is handed to no processor
 
 A test loads your plugin as LumaViewPro does: a session on the simulated
 scope's `fast` tier, then `session.load_plugins()`, which finds your plugin by
-its entry point, reads its `spec`, checks `requires_lvp_version` and calls
+its entry point, reads its `spec`, checks `requires_lvp_version` and
+`PLUGIN_API_LEVEL_NEEDED`, and calls
 your `register` with the session. So install the plugin first
 (`pip install -e`, [Project layout and registration](#project-layout-and-registration)).
 `load_plugins` loads every other plugin installed in that Python too, and the
@@ -320,14 +316,6 @@ def test_processor_writes_summary(session, tmp_path):
     assert result.outputs == (str(output_dir / "summary.txt"),)
     summary = (output_dir / "summary.txt").read_text(encoding="utf-8")
     assert "tiff_count: 2" in summary
-
-
-def test_register_refuses_a_level_below_the_one_it_needs(session, monkeypatch):
-    monkeypatch.setattr(
-        hello_postproc, "PLUGIN_API_LEVEL_NEEDED", session.plugin_api_level + 1
-    )
-    with pytest.raises(RuntimeError, match="needs plugin API level"):
-        hello_postproc.register(session)
 
 
 def test_unregister_does_not_raise(session):
@@ -446,12 +434,6 @@ PLUGIN_API_LEVEL_NEEDED = 377
 
 def register(ctx: Any) -> None:
     """Called once at app startup. Registers the panel."""
-    level = getattr(ctx, 'plugin_api_level', 0)
-    if level < PLUGIN_API_LEVEL_NEEDED:
-        raise RuntimeError(
-            f'hello_panel needs plugin API level {PLUGIN_API_LEVEL_NEEDED}; '
-            f'this LumaViewPro has {level}'
-        )
     ctx.plugins.panels.register(spec, PANEL)
 ```
 
@@ -554,7 +536,8 @@ built-in:
 1. Import the module. Import failure -> not loaded.
 2. Read module-level `spec`. Missing or not a `PluginSpec` -> not loaded.
 3. Check the spec: a `requires_lvp_version` the running LumaViewPro version
-   does not meet -> not loaded.
+   does not meet, or a `PLUGIN_API_LEVEL_NEEDED` above its
+   [plugin API level](#the-plugin-api-level) -> not loaded.
 4. Call `register(ctx)` with the session. Exception -> remove whatever
    it registered before the exception (a widget, a processor, a frame
    listener), then call `unregister(ctx)`, if the plugin has one, for
@@ -696,14 +679,16 @@ starts from the session, `ctx`, as every caller does.
 `session.plugin_api_level` says what
 this LumaViewPro does that a plugin may rely on, within its major version.
 A version cannot say it: many builds share one beta number. A change to
-behavior a plugin relies on raises the level by one. A plugin checks it at
-its own entry, as `hello_postproc`'s `register` does, against the lowest level
-carrying everything it calls, and refuses below it, naming both levels; a host
-older than plugin levels has no `plugin_api_level`, which reads as 0
-(`getattr(ctx, 'plugin_api_level', 0)`). The person sees the refusal at
-startup, as a plugin whose `register()` raised ([Common errors](#common-errors)),
-and the rest of LumaViewPro loads. `PluginSpec.requires_lvp_version` still
-states the versions the plugin runs on.
+behavior a plugin relies on raises the level by one. A plugin states the lowest
+level carrying everything it calls as a constant at the top of its module,
+`PLUGIN_API_LEVEL_NEEDED = 330`, a whole number, as `hello_postproc` does.
+LumaViewPro reads it before `register`; below it the plugin is not loaded,
+the person is told both levels at startup ([Common errors](#common-errors)), and
+the rest of LumaViewPro loads. A module without the constant is not checked.
+
+LumaViewPro 4.0 does not read the constant, so
+`PluginSpec.requires_lvp_version` still states the versions the plugin runs on:
+a plugin that needs a level above 344, which is 4.0's, states `>=4.1.0` or later.
 
 What each level holds is in
 [`plugin-api-levels.md`](plugin-api-levels.md).
@@ -732,6 +717,12 @@ or ensure your `register(ctx)` runs exactly once. Names are unique
 Your `spec.requires_lvp_version` excludes the running LumaViewPro. Either
 loosen the requirement (`>=4.0.0`), update LumaViewPro, or accept
 that your plugin is gated to a future LumaViewPro.
+
+### Startup notification: `The "foo" plugin did not load: it needs plugin API level 410, and this LumaViewPro has 403`
+
+Your `PLUGIN_API_LEVEL_NEEDED` is above the running LumaViewPro's level
+([The plugin API level](#the-plugin-api-level)). Update LumaViewPro, or lower
+the constant if your plugin calls nothing a later level brought.
 
 ### Startup notification: `The "foo" plugin did not load: its register() raised <ExceptionType>: <message>`
 
