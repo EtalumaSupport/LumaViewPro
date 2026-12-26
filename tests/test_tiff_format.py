@@ -563,6 +563,40 @@ class TestOmeTiff:
         info = _read_tiff(path)
         assert not info['is_imagej'], 'OME-TIFF should not be ImageJ format'
 
+    def test_a_single_channel_file_states_the_color_it_is_shown_in(self, metadata, tmp_path):
+        """A mono image states its color at every depth, gray stated as gray:
+        Fiji shows a channel that states none in red. A false-color RGB
+        file states none, its color being in its pixels."""
+        green, stated_green = release_color(LED1), '16711935'  # 0x00FF00FF, RGBA
+        stated_gray = '-1'  # 0xFFFFFFFF, signed
+        mono_8, mono_12 = np.full((8, 8), 200, np.uint8), np.full((8, 8), 4000, np.uint16)
+        cases = {
+            '8-bit green': (mono_8, 8, '8bit', green, stated_green),
+            '8-bit gray': (mono_8, 8, '8bit', GRAY, stated_gray),
+            'scientific green': (mono_12, 12, 'right_aligned', green, stated_green),
+            'scientific gray': (mono_12, 12, 'right_aligned', GRAY, stated_gray),
+            'scaled green': (mono_12, 12, 'msb_aligned', green, stated_green),
+            'scaled gray': (mono_12, 12, 'msb_aligned', GRAY, stated_gray),
+            'false-color RGB': (mono_12, 12, 'rgb', green, None),
+        }
+        wrong = {}
+        for name, (data, bits, encoding, color, expected) in cases.items():
+            path = tmp_path / f'{name}.ome.tiff'
+            image_utils.write_tiff(
+                data=data,
+                file_loc=path,
+                metadata=metadata,
+                ome=True,
+                color=color,
+                significant_bits=bits,
+                save_encoding=encoding,
+                white_bits=bits,
+            )
+            (channel,) = valid_description(path).iter(q('Channel'))
+            if channel.get('Color') != expected:
+                wrong[name] = (channel.get('Color'), expected)
+        assert not wrong, f'(stated, expected) by file: {wrong}'
+
 
 # ---------------------------------------------------------------------------
 # RGB image tests (composite, bullseye)

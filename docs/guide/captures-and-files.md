@@ -221,10 +221,13 @@ which saves nothing, is not refused.
 `image_output_format.live` names (TIFF, shipped; OME-TIFF; JPG); a run's is
 `image_output_format.run`, which may also be OME-TIFF Hyperstack, an
 OME-TIFF hyperstack per well. A TIFF or OME-TIFF keeps mono pixels.
-With false color off they are gray and carry no color. With it on, the
+With false color off they are gray. With it on, the
 channel's color (gray for BF, PC and DF, so they stay gray) is carried beside
-them for display: an 8-bit file as a palette, a full-depth one as an ImageJ
-lookup table or OME `Channel.Color`. The exception is `FALSE_COLOR_RGB`, which
+them for display: an 8-bit file as a palette, a full-depth TIFF as an ImageJ
+lookup table. An OME-TIFF of mono pixels states its color in OME
+`Channel.Color` at every depth, gray stated as gray; to see a full-depth one in
+its color in Fiji, open it with `Plugins > Bio-Formats > Importer`, color mode
+Composite. The exception is `FALSE_COLOR_RGB`, which
 bakes it into three-channel pixels. A JPG is the image as it is shown: 8-bit,
 gray or its channel's color baked into its pixels, and no record in the file.
 A manual still's record is the `SavedStill` its capture answered.

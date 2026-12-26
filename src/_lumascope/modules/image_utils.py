@@ -2756,8 +2756,9 @@ def _ome_rgba(color: Color) -> int:
 
     OME-XML encodes Channel.Color as ``(R << 24) | (G << 16) | (B << 8) | A``
     with the unsigned 32-bit result reinterpreted as Python signed int32.
-    Consumed by Bio-Formats when the user opens the hyperstack with
-    Color mode Composite/Colorized; the default File>Open ignores it.
+    Consumed by Bio-Formats when the user opens a single-channel OME-TIFF
+    or the hyperstack with Color mode Composite/Colorized; the default
+    File>Open ignores it.
     """
     r, g, b = _color_bytes(color)
     unsigned = (r << 24) | (g << 16) | (b << 8) | 0xFF
@@ -3160,6 +3161,10 @@ def generate_tiff_data(
     if 'excitation_nm' in metadata:
         channel_block['ExcitationWavelength'] = [metadata['excitation_nm']]
         channel_block['ExcitationWavelengthUnit'] = ['nm']
+    # Grey is stated too: Bio-Formats picks red for a first channel that
+    # states no color. A color image's color is in its pixels.
+    if image_type == 'ome' and not is_color_image(data):
+        channel_block['Color'] = [_ome_rgba(color)]
 
     # Base metadata shared by all structured types
     tiff_metadata = {
