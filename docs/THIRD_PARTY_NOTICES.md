@@ -4,7 +4,7 @@ LumaViewPro is distributed under the MIT License (see `docs/LICENSE`). It bundle
 
 This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §4(d) and comparable attribution requirements from BSD, LGPL, GPL and the other licenses that apply to bundled components.
 
-**Last updated**: 2026-12-18 (for LumaViewPro 4.0.1). The package list is every package the Windows build installs from `requirements-build.txt`, except the build tools (PyInstaller, pyinstaller-hooks-contrib, altgraph, pefile, pywin32-ctypes, macholib). Versions are not listed: each installed package's exact version and its own license files are in its `<name>-<version>.dist-info` folder in the installation folder.
+**Last updated**: 2026-12-26 (for LumaViewPro 4.1.0). The package list is every package the Windows build installs from `requirements-build.txt`, except the build tools (PyInstaller, pyinstaller-hooks-contrib, altgraph, pefile, pywin32-ctypes, macholib). Versions are not listed: each installed package's exact version and its own license files are in its `<name>-<version>.dist-info` folder in the installation folder.
 **Regenerating**: For each package `requirements-build.txt` pins for Windows, read the license its Windows wheel declares (`pip download --no-deps --platform win_amd64 --only-binary=:all: <name>==<pin>`, then the wheel's `METADATA` and its license files).
 
 ---
@@ -35,6 +35,8 @@ This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §
 | uvicorn | BSD-3-Clause | https://github.com/Kludex/uvicorn |
 | pydantic | MIT | https://github.com/pydantic/pydantic |
 | Starlette | BSD-3-Clause | https://github.com/Kludex/starlette |
+| PySide6 (`pyside6-essentials`) | LGPL-3.0-only, chosen from its LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only (see Qt below) | https://code.qt.io/cgit/pyside/pyside-setup.git/ |
+| Shiboken6 | LGPL-3.0-only, chosen from the same three; the binding library PySide6 runs on | https://code.qt.io/cgit/pyside/pyside-setup.git/ |
 | pyusb | BSD-3-Clause | https://github.com/pyusb/pyusb |
 | libusb1 (python-libusb1) | LGPL-2.1-or-later | https://github.com/vpelletier/python-libusb1 |
 | annotated-doc | MIT | https://github.com/fastapi/annotated-doc |
@@ -127,6 +129,8 @@ These ship inside the application folder after PyInstaller builds the Windows in
 | x265 (`libx265`) | GPL-2.0-or-later | https://www.videolan.org/developers/x265.html | Bundled in PyAV's wheels and linked by FFmpeg; LumaViewPro does not encode with it. |
 | SDL2 + SDL2_image / SDL2_mixer / SDL2_ttf | zlib license | https://www.libsdl.org/ | Bundled via `kivy_deps.sdl2` and included in the PyInstaller `.spec` via `Tree(sdl2.dep_bins)`. See `docs/licenses/LICENSE.*.txt` for each sub-component. |
 | GLEW | Modified BSD / MIT | http://glew.sourceforge.net/ | Bundled via `kivy_deps.glew`. |
+| Qt 6 (`Qt6Core.dll`, `Qt6Gui.dll`, `Qt6Widgets.dll` and the others beside them, with Qt's plugins), Copyright (C) The Qt Company Ltd. and other contributors | LGPL-3.0-only | https://code.qt.io/cgit/qt/ (releases: https://download.qt.io/official_releases/qt/) | In the builds that install the Qt window. Shipped unmodified inside the PySide6 wheel and dynamically linked by it, as separate files in the installation's `PySide6/` folder; PySide6's and Shiboken6's compiled modules and their own Python files are separate files too, in `PySide6/` and `shiboken6/`, so each is user-replaceable per the LGPL. The third-party code inside Qt (FreeType, HarfBuzz, libpng, libjpeg-turbo, PCRE2, zlib and others) is listed by module, each with its license and copyright notice, at https://doc.qt.io/qt-6/licenses-used-in-qt.html. The license texts are `docs/licenses/LICENSE.LGPL-3.0.txt` and `LICENSE.GPL-3.0.txt`; the `LicenseRef-Qt-Commercial.txt` those `dist-info` folders hold is The Qt Company's alternative, which LumaViewPro does not use. |
+| Mesa llvmpipe (`opengl32sw.dll`), Copyright (C) 1999-2007 Brian Paul | MIT, with a part under the Boost Software License 1.0 | https://www.mesa3d.org/ | Qt's software OpenGL renderer, shipped inside the PySide6 wheel in the builds that install the Qt window; its notices: https://doc.qt.io/qt-6/qt-attribution-llvmpipe.html. |
 | OpenBLAS | BSD-3-Clause | https://www.openblas.net/ | Bundled inside NumPy/SciPy wheels. |
 | Basler pylon runtime (`PylonBase`, `PylonUtility`, the USB and GigE transport layers, the GenICam `GenApi` / `GCBase` libraries) | Proprietary, Basler's: the wheel's metadata declares Other/Proprietary and it carries no license text for them | https://www.baslerweb.com/pylon | Shipped inside the pypylon wheel and collected with it. |
 | IDS peak libraries (`ids_peak.dll`, `ids_peak_ipl.dll`, their GenICam libraries and TBB) | IDS license terms (proprietary); the open-source components' licenses as each wheel lists them | https://en.ids-imaging.com/ids-peak.html | Shipped inside the two ids-peak wheels, each collected whole. |
