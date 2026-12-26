@@ -72,7 +72,7 @@ elementpath==5.1.4
     # via xmlschema
 execnet==2.1.2
     # via pytest-xdist
-fastapi==0.168.4
+fastapi==0.168.5
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -94,15 +94,15 @@ h11==0.16.0
     #   uvicorn
 httpcore==1.0.9
     # via httpx
-httpcore2==2.18.1 ; sys_platform != 'emscripten'
+httpcore2==2.18.2 ; sys_platform != 'emscripten'
     # via httpx2
 httpx==0.29.0
     # via -r requirements-dev.in
-httpx2==2.18.1
+httpx2==2.18.2
     # via -r requirements-dev.in
 httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
     # via httpx2
-hypothesis==6.177.3
+hypothesis==6.179.0
     # via -r requirements-dev.in
 idna==3.22
     # via
@@ -379,7 +379,7 @@ rfc3339-validator==0.1.4
     # via -r requirements-dev.in
 rich==15.0.0
     # via pip-audit
-rpds-py==2026.9.1
+rpds-py==2026.12.2
     # via
     #   jsonschema
     #   referencing

@@ -22,7 +22,7 @@ cycler==0.12.1
     # via matplotlib
 docutils==0.23.2
     # via kivy
-fastapi==0.168.4
+fastapi==0.168.5
     # via -r requirements.in
 filetype==1.2.0
     # via kivy

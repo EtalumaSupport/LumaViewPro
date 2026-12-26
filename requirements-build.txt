@@ -45,7 +45,7 @@ docutils==0.23.2
     # via
     #   -c requirements.txt
     #   kivy
-fastapi==0.168.4
+fastapi==0.168.5
     # via
     #   -c requirements.txt
     #   -r requirements.in
