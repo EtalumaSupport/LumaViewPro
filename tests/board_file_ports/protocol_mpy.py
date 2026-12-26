@@ -22,6 +22,11 @@ desktop runtime does not:
   ``KeyboardInterrupt`` in it; down a pipe it is one more byte, so while a
   program runs, before the runtime's prompt shows, this port sends the
   runtime ``SIGINT`` for it instead.
+
+Closing the port leaves the runtime running, as a board runs on: code sent
+just before the close, as ``machine.bootloader()`` is, still runs. The
+board's next open starts it afresh, and `end_boards_left_running` ends the
+rest.
 """
 
 import os
@@ -42,6 +47,9 @@ _RUN_MAIN = "import os\ntry:\n os.stat('main.py')\nexcept OSError:\n pass\nelse:
 
 _PROMPT = b'>>> '
 _CTRL_C = 3
+
+# The runtime each closed port left running, by its board's folder.
+_left_running: dict[pathlib.Path, subprocess.Popen] = {}
 
 
 @dataclass
@@ -77,6 +85,9 @@ class Serial:
 
     def open(self) -> None:
         self._board = boards[self.port.partition('://')[2]]
+        left = _left_running.pop(self._board.folder, None)
+        if left is not None:
+            self._end(left)
         self._start(run_main=True)
 
     def _start(self, *, run_main: bool) -> None:
@@ -96,7 +107,7 @@ class Serial:
     def close(self) -> None:
         process, self._process = self._process, None
         if process is not None:
-            self._end(process)
+            _left_running[self._board.folder] = process
 
     @staticmethod
     def _end(process) -> None:
@@ -177,3 +188,9 @@ class Serial:
         taken = bytes(self._held[:size])
         del self._held[:size]
         return taken
+
+
+def end_boards_left_running() -> None:
+    """End every runtime a closed port left running, for a test's end."""
+    while _left_running:
+        Serial._end(_left_running.popitem()[1])

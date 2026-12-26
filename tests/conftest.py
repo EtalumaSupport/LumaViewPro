@@ -1927,6 +1927,7 @@ def file_ports(monkeypatch):
 
     from _lumascope.drivers import board_files
     from tests import board_file_ports
+    from tests.board_file_ports import protocol_mpy
 
     monkeypatch.setattr(
         serial,
@@ -1942,4 +1943,5 @@ def file_ports(monkeypatch):
     monkeypatch.setattr(board_files, 'INFO_WINDOW_S', 0.05)
     monkeypatch.setattr(board_files, 'OPENING_ASK_S', 0.1)
     yield board_file_ports.boards
+    protocol_mpy.end_boards_left_running()
     board_file_ports.boards.clear()
