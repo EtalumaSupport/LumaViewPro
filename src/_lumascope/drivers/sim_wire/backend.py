@@ -398,6 +398,10 @@ class LedBoardSpec:
     # What each channel named drives for each milliamp the nominal drive does:
     # 1, as on a good board, within about 1.5 %.
     drive_gains: Mapping[int, float] = field(default_factory=dict)
+    # The calibration file it starts with, as the 5.0 firmware saves one: none,
+    # as on a board never calibrated. A ratio far off the nominal is a channel
+    # the board judges wrong from its start.
+    calibration: Mapping[str, list[float]] | None = None
     # The addresses of the devices on its I2C bus, connector J30: none, as on
     # a shipped scope.
     i2c_addresses: tuple[int, ...] = ()
@@ -432,6 +436,8 @@ class LedBoardSpec:
             'i2c_devices': {str(address): [] for address in self.i2c_addresses},
         }
         files['sim_board.json'] = json.dumps(settings).encode()
+        if self.calibration is not None:
+            files['cal.json'] = json.dumps(self.calibration).encode()
         return BoardImage(
             runtime=runtime,
             files=files,
