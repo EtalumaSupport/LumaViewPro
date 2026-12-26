@@ -14,17 +14,13 @@ import os
 import pathlib
 import subprocess
 import sys
-import threading
 import time
-from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 import serial
 
-from _lumascope.drivers import ledboard as ledboard_module
 from _lumascope.drivers.board_link import BoardLink
-from _lumascope.drivers.exceptions import BoardNoReplyError, BoardReportedError, HardwareError
+from _lumascope.drivers.exceptions import BoardReportedError
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.firmware_packages import FACTORY_LED_BUILD, FIELD_LED_BUILD, LED_BUILDS
@@ -678,9 +674,9 @@ def test_the_command_after_an_all_off_gets_its_own_reply():
 @pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_multiline_exchange_ends_when_the_reply_ends():
-    # The support report reads INFO up to its CALIBRATION line, and FACTORY
-    # up to its Y/N prompt. Once the reply is over, waiting the call's
-    # per-line window for each trailing line took 25 s and 10 s.
+    # The support report reads INFO up to its CALIBRATION line. Once the
+    # reply is over, waiting the call's per-line window for each trailing
+    # line took 25 s.
     board = LEDBoard(backend=SimWireBackend(None, led=LED))
     try:
         t0 = time.monotonic()
@@ -691,67 +687,8 @@ def test_a_multiline_exchange_ends_when_the_reply_ends():
         )
         assert 'Calibration' in info
         assert time.monotonic() - t0 < 1.0
-        t0 = time.monotonic()
-        assert board.enter_engineering_mode(timeout=5)
-        assert time.monotonic() - t0 < 1.5
-        board.exit_engineering_mode()
     finally:
         board.disconnect()
-
-
-@pytest.mark.firmware_tier
-class TestEngineeringModeEntry:
-    """``enter_engineering_mode`` raises a reply it cannot confirm, never False.
-
-    The wire is a stand-in by design: the emulated firmware answers FACTORY
-    with several lines, so one dropped line never leaves it unanswered, and
-    it never answers without the Y/N prompt an old board omits.
-    """
-
-    @staticmethod
-    def _make_ledboard(multiline_reply):
-        """LEDBoard stub with exchange_multiline answering a fixed reply
-        (an exception is raised, as the wire raises a dropped reply)."""
-        # a stand-in by design: replies the emulated firmware never gives
-        board = LEDBoard.__new__(LEDBoard)
-        board._lock = threading.RLock()
-        board._label = '[LED Class ]'
-        board.driver = None
-        board.exchange_multiline = MagicMock(
-            side_effect=[multiline_reply] if isinstance(multiline_reply, Exception) else None,
-            return_value=multiline_reply,
-        )
-        return board
-
-    def test_no_reply_raises_the_wire_s_fault(self):
-        board = self._make_ledboard(BoardNoReplyError('FACTORY: no reply from the board'))
-        with pytest.raises(BoardNoReplyError, match=r'^FACTORY: no reply from the board'):
-            board.enter_engineering_mode(timeout=0.1)
-
-    def test_a_reply_without_the_y_n_prompt_raises(self):
-        """A reply with no Y/N confirmation prompt (firmware too old for
-        engineering mode) must raise, not silently return False."""
-        board = self._make_ledboard('Version: EL-0925 Gen3 LED Controller')
-        with pytest.raises(HardwareError, match='Y/N'):
-            board.enter_engineering_mode(timeout=0.1)
-
-    def test_a_prompt_is_confirmed_and_returns_true(self, monkeypatch):
-        """With a Y/N prompt presented, the method confirms with Y ended by
-        a carriage return (the firmware's input() ends a line on CR only),
-        sees the engineering-mode banner, and returns True."""
-        board = self._make_ledboard(None)
-        board.exchange_multiline.side_effect = [
-            'FACTORY mode? Y/N',
-            'Engineering Mode: Press q or Q to exit',
-        ]
-        monkeypatch.setattr(
-            ledboard_module, 'time', SimpleNamespace(sleep=lambda s: None, monotonic=time.monotonic)
-        )
-        assert board.enter_engineering_mode(timeout=0.1) is True
-        calls = board.exchange_multiline.call_args_list
-        sent = [c.args[0] for c in calls]
-        assert sent == ['FACTORY', 'Y'], f'must send FACTORY then confirm with Y; sent {sent}'
-        assert calls[1].kwargs['line_end'] == b'\r'
 
 
 class TestWhatTheDacDrives:
@@ -870,95 +807,6 @@ class TestTheConsole:
             assert b'Engineering Mode' in answer
         finally:
             port.close()
-
-    @pytest.mark.slow
-    def test_the_driver_enters_and_leaves_factory_without_a_recovery(self, monkeypatch):
-        # SN 12075's tech support run sent Y ended by a newline: factory()
-        # never saw a line end, every command after it went unanswered, and
-        # exit_engineering_mode had to soft-reset the board.
-        board = LEDBoard(backend=SimWireBackend(None, led=LED))
-        recovery = []
-        safe_write = board._safe_write
-
-        def _recorded(data, context):
-            recovery.append(data)
-            return safe_write(data, context=context)
-
-        monkeypatch.setattr(board, '_safe_write', _recorded)
-        try:
-            assert board.enter_engineering_mode(timeout=1.0)
-            assert 'Version' in board.exchange_command('INFO', timeout=1)
-            board.exit_engineering_mode()
-            assert recovery == []
-        finally:
-            board.disconnect()
-
-    @pytest.mark.slow
-    def test_the_factory_exchange_answers_as_sn_12075_did(self, monkeypatch):
-        # The support report's entry and exit on SN 12075 once Y was sent
-        # with a return (its serial.log, 2026-09-28 16:09): each reply the
-        # driver took, in order.
-        bench = [
-            (
-                'FACTORY',
-                '------------------------\n'
-                'ETALUMA FACTORY MODE\n'
-                '------------------------\n'
-                'Changing these values is not recommended and may void product warranty.\n'
-                'Do you accept these terms?  Y/N',
-            ),
-            (
-                'Y',
-                '-' * 90 + '\n'
-                'Engineering Mode: Press q or Q to exit\n' + '-' * 90 + '\n'
-                "board info: 'INFO' case insensitive\n"
-                "LED enable:   'LED' channel '_ENT' where channel is 0 through 5, "
-                'or S (plural/all)\n'
-                "LED disable:  'LED' channel '_ENF' where channel is 0 through 5, "
-                'or S (plural/all)\n'
-                "LED on:       'LED' channel '_MA' where channel is 0 through 5, "
-                'or S (plural/all)',
-            ),
-            ('Q', '------------------------'),
-            ('INFO', 'Version:      EL-0925 Gen3 LED Controller'),
-        ]
-        board = LEDBoard(backend=SimWireBackend(None, led=LED))
-        replies = []
-        for name in ('exchange_command', 'exchange_multiline'):
-            exchange = getattr(board, name)
-
-            def _recorded(command, *args, _exchange=exchange, **kwargs):
-                reply = _exchange(command, *args, **kwargs)
-                replies.append((command, reply))
-                return reply
-
-            monkeypatch.setattr(board, name, _recorded)
-        try:
-            assert board.enter_engineering_mode(timeout=5)
-            board.exit_engineering_mode()
-        finally:
-            board.disconnect()
-        assert replies == bench
-
-    @pytest.mark.slow
-    def test_a_y_the_board_does_not_take_is_refused_at_entry(self, monkeypatch):
-        # Answered with the main loop's newline, the prompt never returns and
-        # no banner comes: entry fails there, not later at exit, and leaves
-        # the board answering, because its caller will not call exit.
-        board = LEDBoard(backend=SimWireBackend(None, led=LED))
-        exchange = board.exchange_multiline
-
-        def _newline_framed(command, **kwargs):
-            kwargs['line_end'] = b'\n'
-            return exchange(command, **kwargs)
-
-        monkeypatch.setattr(board, 'exchange_multiline', _newline_framed)
-        try:
-            with pytest.raises(BoardNoReplyError, match=r'^Y: no reply from the board'):
-                board.enter_engineering_mode(timeout=1.0)
-            assert 'Version' in board.exchange_command('INFO', timeout=2)
-        finally:
-            board.disconnect()
 
 
 def _console(dialect, typed):

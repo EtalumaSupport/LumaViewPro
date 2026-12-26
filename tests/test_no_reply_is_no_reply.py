@@ -18,7 +18,6 @@ import pytest
 from _lumascope.drivers.exceptions import BoardNoReplyError, HardwareError
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.motorboard import MotorBoard
-from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 from _lumascope.drivers.sim_wire.backend import LedBoardSpec, MotorBoardSpec, SimWireBackend
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 
@@ -117,13 +116,6 @@ def test_an_acceleration_read_with_no_reply_raises_and_the_next_asks_again(motor
 
 
 @pytest.mark.slow
-def test_leaving_engineering_mode_answers_whether_it_happened(led):
-    board, _ = led
-    assert board.enter_engineering_mode(timeout=5)
-    assert board.exit_engineering_mode() is True
-
-
-@pytest.mark.slow
 def test_an_led_write_the_slowest_shipped_firmware_answers_is_confirmed(led):
     """The 2024-06-05 LED firmware answers a 1000 mA write in about 150 ms."""
     board, sim = led
@@ -137,7 +129,3 @@ def test_an_led_write_answered_past_the_wait_raises(led):
     sim.delay_next_reply(0.5)
     with pytest.raises(BoardNoReplyError, match=r'^LED1_1000: no reply from the board'):
         board.led_on(1, 1000)
-
-
-def test_the_simulated_board_answers_its_exit_as_the_real_one_does():
-    assert SimulatedLEDBoard().exit_engineering_mode() is True

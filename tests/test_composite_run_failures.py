@@ -393,9 +393,7 @@ class TestTheThreeStrikeFatalAbort:
             # PC is an LED layer this run does not acquire, so it can only
             # be lit at the end by the return-to-original restore.
             session.scope.illumination.led_on('PC', 30.0)
-            assert (
-                led_board.read_led_current(session.scope.illumination.led_address_of('PC')).ma > 0
-            ), (
+            assert led_board._channel_states[session.scope.illumination.led_address_of('PC')] > 0, (
                 'the pre-run channel never lit, so the restore this test '
                 'exists to override was never armed'
             )
@@ -407,11 +405,7 @@ class TestTheThreeStrikeFatalAbort:
             session.scope._camera_driver.grab_new_capture = lambda timeout_s: None
             runner.start_composite(parent_dir=str(tmp_path)).result(timeout=120)
 
-            lit = {
-                channel: led_board.read_led_current(channel).ma
-                for channel in led_board.available_channels()
-                if led_board.read_led_current(channel).ma
-            }
+            lit = {channel: ma for channel, ma in led_board._channel_states.items() if ma}
             assert not lit, f'a fatal abort left LED channels driven: {lit}'
 
 

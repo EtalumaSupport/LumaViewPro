@@ -14,7 +14,8 @@ from _lumascope.modules.exceptions import ArgumentRefusedError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
-# Each firmware's form of every command that changes what an LED emits.
+# Each firmware's form of every command that changes what an LED emits, and
+# one that only holds LED: the field firmware finds LED anywhere in a command.
 _CHANGERS = (
     'LED0_10',
     'led3_50',
@@ -34,8 +35,9 @@ _CHANGERS = (
     '{TON,1,H,50}00',
     '{TOF}00',
     'XLED1_50',
+    'LEDREAD0',
 )
-_READS = ('INFO', 'LEDREAD0', 'LEDREADS', 'LEDREAD', 'LEDREAD9', 'I2CSCAN', 'ADCREAD', 'NOSUCHCMD')
+_READS = ('INFO', 'I2CSCAN', 'ADCREAD', 'NOSUCHCMD')
 
 
 @pytest.fixture(scope='module')

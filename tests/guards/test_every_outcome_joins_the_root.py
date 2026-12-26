@@ -264,7 +264,7 @@ def test_no_kind_is_itself_an_exception():
 
 def test_a_fault_s_words_reach_the_person_only_when_its_type_says_so():
     """Whose words a fault's are is its class's, not a list kept beside the reporter."""
-    from _lumascope.drivers.exceptions import CameraReadFailedError, LedFirmwareWedgedError
+    from _lumascope.drivers.exceptions import CameraReadFailedError, ConfigReadError
     from _lumascope.modules.notification_center import outcome_of
 
     # Written for the person, and now shown as written: the file and what is
@@ -273,8 +273,8 @@ def test_a_fault_s_words_reach_the_person_only_when_its_type_says_so():
     assert installation.kind == 'fault'
     assert installation.for_person is True
 
-    wedged = LedFirmwareWedgedError('LED firmware wedged. Power-cycle the unit.')
-    assert outcome_of(wedged).for_person is True
+    unread = ConfigReadError('The motor board did not answer. Power-cycle the unit.')
+    assert outcome_of(unread).for_person is True
     # A driver fault carrying the SDK's text: the person reads its title.
     read = CameraReadFailedError('BlackLevel read failed: RuntimeException: node not readable')
     assert outcome_of(read).for_person is False

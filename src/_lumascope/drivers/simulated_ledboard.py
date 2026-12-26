@@ -25,7 +25,6 @@ from _lumascope.drivers.exceptions import (
     BoardPortFailedError,
 )
 from _lumascope.drivers.ledboard import FIRMWARE_LED_CH_MAX_MA, firmware_commanded_ma
-from _lumascope.drivers.protocols import LedSenseNow
 from _lumascope.drivers.registry import led_registry
 
 # SIM-SERIAL-LOG: emit the same serial.log line shape that the real
@@ -115,21 +114,6 @@ class SimulatedLEDBoard:
         preset = presets[mode]
         self._delay = preset['delay']
         self._timing_mode = mode
-
-    @property
-    def is_v2(self) -> bool:
-        """True if firmware is v2.0 or later.
-
-        Returns:
-            bool: True when the parsed major version is >= 2.
-        """
-        if self.firmware_version is None:
-            return False
-        try:
-            major = int(self.firmware_version.split('.')[0])
-            return major >= 2
-        except (ValueError, IndexError):
-            return False
 
     # ------------------------------------------------------------------
     # Connection
@@ -243,7 +227,6 @@ class SimulatedLEDBoard:
         command: str,
         timeout: float = 60,
         end_markers: list[str] | None = None,
-        line_end: bytes = b'\n',
     ) -> str:
         """Simulated multi-line response.
 
@@ -251,7 +234,6 @@ class SimulatedLEDBoard:
             command: Command string to dispatch.
             timeout: Accepted for API parity; ignored by the simulator.
             end_markers: Accepted for API parity; ignored by the simulator.
-            line_end: Accepted for API parity; ignored by the simulator.
 
         Returns:
             Response string from ``exchange_command()``.
@@ -321,49 +303,13 @@ class SimulatedLEDBoard:
             self._channel_states[ch] = 0
         self.exchange_command('LEDS_OFF')
 
-    # ------------------------------------------------------------------
-    # Engineering mode and diagnostics (match LEDBoard API)
-    # ------------------------------------------------------------------
-    def enter_engineering_mode(self, timeout: float = 5.0) -> bool:
-        """Simulated engineering mode entry -- always succeeds.
-
-        Returns:
-            bool: Always True; sim never reproduces the
-                no-response / no-Y/N-prompt failure modes that the
-                real LEDBoard.enter_engineering_mode raises HardwareError on.
-        """
-        logger.info('[LED Sim   ] enter_engineering_mode()')
-        return True
-
-    def exit_engineering_mode(self) -> bool:
-        """Simulated engineering mode exit. Mirrors
-        `LEDBoard.exit_engineering_mode`: the simulated board is always
-        back in safe mode.
-
-        Returns:
-            bool: Always True.
-        """
-        logger.info('[LED Sim   ] exit_engineering_mode()')
-        return True
-
-    def read_led_current(self, channel: int) -> LedSenseNow | None:
-        """Simulated ADC feedback -- returns the set current for the channel.
+    def read_led_current(self, channel: int) -> None:
+        """The simulated board measures no current, as ``LEDBoard`` does not.
 
         Args:
             channel: LED address (0-7).
 
         Returns:
-            LedSenseNow | None: The set current, 0.0 for unknown channels,
-                with no cathode voltage; None when firmware is too old (not
-                v2+).
-
-        Raises:
-            BoardNoReplyError: an injected failure (``fail_on``), as the
-                driver raises a missed reply.
+            None: Always.
         """
-        if not self.is_v2:
-            return None
-        ch = int(channel)
-        # Asked on the simulated wire so an injected failure answers as the board's.
-        self.exchange_command(f'LEDREAD{ch}')
-        return LedSenseNow(ma=float(self._channel_states.get(ch, 0.0)), cathode_v=None)
+        return None

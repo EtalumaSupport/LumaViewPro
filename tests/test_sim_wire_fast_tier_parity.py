@@ -24,7 +24,7 @@ from tests.sim_wire_bench import (
     BENCH,
     FRESH,
     LED_ON_RECORDED_BEFORE_ITS_RETURN,
-    LED_SET_PROBE_RECORDED_BEFORE_ITS_REFUSAL,
+    LED_COMMAND_RECORDED_BEFORE_ITS_REFUSAL,
     groups,
     marked,
     replay,
@@ -66,9 +66,12 @@ _GAPS = {
     'query STATUS_RT': _STATUS,
     'LED led_on': LED_ON_RECORDED_BEFORE_ITS_RETURN,
     'LED query INFO': _LED_ECHO,
-    **{f'LED query LEDREAD{channel}': _LED_ECHO for channel in range(6)},
+    **{
+        f'LED query LEDREAD{channel}': LED_COMMAND_RECORDED_BEFORE_ITS_REFUSAL
+        for channel in range(6)
+    },
     'LED error_probe NOSUCHCMD': _LED_ECHO,
-    'LED error_probe LED9_10': LED_SET_PROBE_RECORDED_BEFORE_ITS_REFUSAL,
+    'LED error_probe LED9_10': LED_COMMAND_RECORDED_BEFORE_ITS_REFUSAL,
 }
 
 

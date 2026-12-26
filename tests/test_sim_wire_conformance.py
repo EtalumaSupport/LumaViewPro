@@ -22,9 +22,9 @@ as long as on the board (about a minute of real waits, so the tests that
 need it are marked slow), and once in instant timing, which answers every
 reply the same except where the record stopped a move in flight. Instant
 timing takes the board's delays away, not the host's: a command the field
-firmware does not know (DRVSTAT, CURRENT, MOTORDETECT, the LEDREADs) is
-answered with an error and no end marker, and the host waits out its reply
-timeout, 5 s on a multi-line drain and 4 s on one line, as on the bench. So
+firmware does not know (DRVSTAT, CURRENT, MOTORDETECT) is answered with an
+error and no end marker, and the host waits out its reply timeout, 5 s on a
+multi-line drain, as on the bench. So
 the instant replay also takes about a minute, all of it in the first test
 on its worker, which fetches the shared replay. Durations and the stopped
 positions read the realistic replay; every other reply reads the instant one.
@@ -48,7 +48,7 @@ from tests.sim_wire_bench import (
     BENCH,
     FRESH,
     LED_ON_RECORDED_BEFORE_ITS_RETURN,
-    LED_SET_PROBE_RECORDED_BEFORE_ITS_REFUSAL,
+    LED_COMMAND_RECORDED_BEFORE_ITS_REFUSAL,
     RUNS,
     groups,
     marked,
@@ -183,7 +183,11 @@ _REPLY_GAPS = {
     # Not the model's: the recording is older than the return it compares.
     'LED led_on': LED_ON_RECORDED_BEFORE_ITS_RETURN,
     # Not the model's: the recording is older than the refusal.
-    'LED error_probe LED9_10': LED_SET_PROBE_RECORDED_BEFORE_ITS_REFUSAL,
+    'LED error_probe LED9_10': LED_COMMAND_RECORDED_BEFORE_ITS_REFUSAL,
+    **{
+        f'LED query LEDREAD{channel}': LED_COMMAND_RECORDED_BEFORE_ITS_REFUSAL
+        for channel in range(6)
+    },
 }
 # A gap whose outcome varies from run to run cannot be strict.
 _STOP_REST = (

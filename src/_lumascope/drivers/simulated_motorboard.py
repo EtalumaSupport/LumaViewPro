@@ -329,21 +329,6 @@ class SimulatedMotorBoard:
             self._move_start_time[axis] += shift
             self._move_end_time[axis] += shift
 
-    @property
-    def is_v2(self) -> bool:
-        """True if firmware is v2.0 or later.
-
-        Returns:
-            bool: True when the parsed major version is >= 2.
-        """
-        if self.firmware_version is None:
-            return False
-        try:
-            major = int(self.firmware_version.split('.')[0])
-            return major >= 2
-        except (ValueError, IndexError):
-            return False
-
     # ------------------------------------------------------------------
     # Connection
     # ------------------------------------------------------------------
@@ -536,7 +521,6 @@ class SimulatedMotorBoard:
         command: str,
         timeout: float = 60,
         end_markers: list[str] | None = None,
-        line_end: bytes = b'\n',
     ) -> str:
         """Simulated multi-line response.
 
@@ -544,7 +528,6 @@ class SimulatedMotorBoard:
             command: Command string to dispatch.
             timeout: Accepted for API parity; ignored by the simulator.
             end_markers: Accepted for API parity; ignored by the simulator.
-            line_end: Accepted for API parity; ignored by the simulator.
 
         Returns:
             Response string from ``exchange_command()``.

@@ -86,10 +86,8 @@ class TestSimulatedLEDBoard:
             t.join(timeout=10)
 
         assert not errors, f'Thread safety errors: {errors}'
-        # All LEDs should be off after all toggles complete, as the
-        # simulated board's own current read reports them.
-        lit = {ch: board.read_led_current(ch).ma for ch in board.available_channels()}
-        assert set(lit.values()) == {0.0}, f'not reset after concurrent toggle: {lit}'
+        # All LEDs should be off after all toggles complete.
+        assert set(board._channel_states.values()) == {0}, board._channel_states
 
 
 def test_a_simulated_exchange_logs_its_true_duration_on_a_coarse_clock(monkeypatch, caplog):

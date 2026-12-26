@@ -3,7 +3,6 @@
 
 import logging
 import math
-import re
 import time
 
 from _lumascope.lib.log_helpers import logger
@@ -12,11 +11,9 @@ from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
     BoardPortFailedError,
     BoardReplyUnreadableError,
-    BoardReportedError,
-    LedFirmwareWedgedError,
 )
 from _lumascope.drivers import host_clock
-from _lumascope.drivers.protocols import LedSenseNow, SerialIdentity
+from _lumascope.drivers.protocols import SerialIdentity
 from _lumascope.drivers.serialboard import SerialBoard, lines_in
 from _lumascope.drivers.serial_backend import (
     EL0940_LED_USB_ID,
@@ -268,9 +265,8 @@ class LEDBoard(SerialBoard):
         # Poll until the firmware echoes the command back, OR the response
         # contains 'LED' + channel + mA as substrings (the firmware response
         # shape: 'LED N set to X mA.'). No reply is NOT an ack: it is seen
-        # when the LED firmware is wedged (e.g. left mid-engineering-mode by
-        # a diagnostic flow that exited without draining), and in that state
-        # the LED is NOT actually energized. The substring check protects
+        # when the LED firmware is wedged, and in that state the LED is NOT
+        # actually energized. The substring check protects
         # callers from silently succeeding while the hardware is dark.
         deadline = time.monotonic() + timeout_s
         while True:
@@ -315,179 +311,13 @@ class LEDBoard(SerialBoard):
         """
         self.exchange_command('LEDS_OFF')
 
-    # ------------------------------------------------------------------
-    # Engineering mode and diagnostics
-    # ------------------------------------------------------------------
-    def enter_engineering_mode(self, timeout: float = 5.0) -> bool:
-        """Enter engineering mode (FACTORY command with Y/N confirmation).
-
-        Sends FACTORY, waits for Y/N prompt, sends Y, drains help text.
-
-        Returns:
-            bool: True on success.
-
-        Raises:
-            HardwareError: No response from the LED board (timeout or
-                disconnect), the firmware did not present a Y/N
-                prompt (likely too old to support engineering mode),
-                or it did not print its engineering-mode banner after Y.
-        """
-        resp = self.exchange_multiline(
-            'FACTORY', timeout=timeout, end_markers=['Y/N', 'y/n', 'FACTORY']
-        )
-        if 'Y/N' not in resp.upper():
-            raise BoardReportedError(
-                f'enter_engineering_mode(): no Y/N prompt seen -- '
-                f'firmware may be too old to support engineering mode. '
-                f'Response: {resp!r}'
-            )
-        # The firmware asks with input(), which on MicroPython 1.19 ends a
-        # line on a carriage return only: a Y ended by a newline leaves
-        # factory() waiting, and every command after it goes unanswered.
-        # A bare CR, not CRLF: once input() returns, a trailing newline
-        # would reach the main loop as an empty command.
-        # A caller told entry failed has no reason to call exit, so the
-        # board is brought back here: out of factory() if it is still
-        # waiting there, back to safe mode if it declined.
-        try:
-            confirm = self.exchange_multiline(
-                'Y',
-                timeout=timeout,
-                end_markers=['FACTORY', 'Engineering', 'RAW', 'ADC'],
-                line_end=b'\r',
-            )
-        except BoardNoReplyError:
-            self.exit_engineering_mode()
-            raise
-        if 'ENGINEERING MODE' not in confirm.upper():
-            self.exit_engineering_mode()
-            raise BoardReportedError(
-                f'enter_engineering_mode(): the LED board did not enter engineering '
-                f'mode after Y. Response: {confirm!r}'
-            )
-        # Drain any remaining help text
-        time.sleep(0.5)
-        with self._lock:
-            if self.driver is not None:
-                stale = self.driver.in_waiting
-                if stale > 0:
-                    self.driver.read(stale)
-        logger.info('[LED Class ] Entered engineering mode')
-        return True
-
-    def exit_engineering_mode(self) -> bool:
-        """Exit engineering mode back to safe mode (Q command).
-
-        The EL-0925 Gen3 firmware (2024-06-05ESWEA) has a `factory()`
-        function that does not reliably exit on Q -- if the eng-mode
-        body (e.g. LEDREADS) timed out before we get to send Q, the
-        firmware input loop is left waiting for an eng-mode response
-        and standard commands return ''. In that state, only a Ctrl-D
-        soft reset rescues the board. This method probes for the wedge
-        via a post-Q INFO and, if wedged, drives the Ctrl-C/B/D
-        recovery inline.
-
-        Returns:
-            bool: True once INFO confirms the board is back in safe
-                mode, with or without the recovery. The Q reply itself
-                is not the answer: a wedged board can echo Q and stay in
-                factory(), and a board that left it may not answer Q.
-
-        Raises:
-            HardwareError: Q failed AND the Ctrl-D soft reset did not
-                bring the firmware back. Power-cycle is needed.
-        """
-        try:
-            self.exchange_command('Q', timeout=3)
-        except BoardNoReplyError:
-            # A board that left factory() may not answer Q: INFO decides.
-            logger.info('[LED Class ] exit_engineering_mode: no reply to Q')
-        time.sleep(0.3)
-        # Drain any remaining output from Q (firmware may print help).
-        with self._lock:
-            if self.driver is not None:
-                stale = self.driver.in_waiting
-                if stale > 0:
-                    self.driver.read(stale)
-
-        # Verify firmware actually returned from factory(). INFO is the
-        # cheap responsiveness probe -- a wedged firmware gives no reply
-        # or garbage; a healthy firmware responds with the version
-        # banner whose first line begins with 'Version:' (followed by
-        # 'EL-0925 Gen3 LED Controller' or similar -- the exact
-        # controller string depends on hardware revision, so 'Version:'
-        # is the stable marker across revisions).
-        try:
-            info_resp = self.exchange_command('INFO', timeout=2)
-        except BoardNoReplyError:
-            info_resp = None
-        if info_resp and 'Version' in info_resp:
-            logger.info('[LED Class ] Exited engineering mode')
-            return True
-
-        # Wedged inside factory(). The connect's soft reset, without the
-        # boot-state detection that doesn't apply mid-session.
-        logger.warning(
-            f'[LED Class ] exit_engineering_mode: INFO returned '
-            f'{info_resp!r}; firmware appears wedged in factory() -- '
-            f'attempting Ctrl-D recovery'
-        )
-        self._soft_reset('eng-mode recovery')
-        # Drain boot output
-        with self._lock:
-            if self.driver is not None:
-                stale = self.driver.in_waiting
-                if stale > 0:
-                    self.driver.read(stale)
-
-        # Re-verify after recovery
-        try:
-            info_resp2 = self.exchange_command('INFO', timeout=3)
-        except BoardNoReplyError:
-            info_resp2 = None
-        if info_resp2 and 'Version' in info_resp2:
-            logger.info('[LED Class ] Exited engineering mode (after Ctrl-D recovery)')
-            return True
-
-        logger.error(
-            f'[LED Class ] exit_engineering_mode: INFO still returns '
-            f'{info_resp2!r} after Ctrl-D recovery; LED firmware '
-            f'unrecoverable from eng-mode wedge'
-        )
-        raise LedFirmwareWedgedError(
-            'LED firmware wedged in engineering mode and did not '
-            'recover after a Ctrl-D soft reset. Please power-cycle the unit.'
-        )
-
-    def read_led_current(self, channel: int) -> LedSenseNow | None:
-        """Read measured LED current (mA) from ADC feedback.
-
-        Requires v2.0+ firmware in engineering mode.
+    def read_led_current(self, channel: int) -> None:
+        """The field firmware measures no current.
 
         Args:
             channel: LED address (0-7).
 
         Returns:
-            LedSenseNow | None: The measured current, with no cathode
-                voltage; None when the firmware is too old to sense current
-                (not v2+).
-
-        Raises:
-            BoardNoReplyError: the board did not answer.
-            BoardPortFailedError: the port is closed, or failed before the
-                read was sent.
-            BoardReplyUnreadableError: the board answered with no current
-                in the reply.
+            None: Always; nothing is asked of the board.
         """
-        if not self.is_v2:
-            return None
-        command = f'LEDREAD{int(channel)}'
-        # Firmware sends: echo (handled by exchange_command), I_SENS line, LED_K line
-        lines = self.exchange_command(command, response_numlines=3)
-        # Parse I_SENS line: "LED0 I_SENS  (AIN14): 1.2800V  ->   200.1 mA"
-        for line in lines:
-            if 'I_SENS' in line and 'mA' in line:
-                m = re.search(r'(\d+(?:\.\d+)?)\s*mA', line)
-                if m:
-                    return LedSenseNow(ma=float(m.group(1)), cathode_v=None)
-        raise BoardReplyUnreadableError(f'{command}: no current in the reply {lines!r}')
+        return None

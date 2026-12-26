@@ -70,7 +70,6 @@ from _lumascope.modules.lumascope_api.bring_up import REASON_PHRASES
 from _lumascope.modules.lumascope_api.diagnostics import (
     LedBoardInfo,
     LedBoardState,
-    LedCommandSet,
     LedSelftest,
     LedSenseReading,
     LedSenseRefusal,
@@ -134,9 +133,6 @@ BANDWIDTH_TEST_TIMEOUT_S = 300  # 5 min -- generous for slow cameras
 # Disk speed test defaults
 DISK_SPEED_TEST_MB = 256  # Write this many MB
 DISK_SPEED_WARN_MBPS = 100  # Warn below this (video recording will lag)
-
-# LED leakage threshold (mA with all LEDs off)
-LED_LEAKAGE_WARN_MA = 0.5
 
 # Serial latency test
 SERIAL_LATENCY_ITERATIONS = 100
@@ -953,6 +949,11 @@ class MotorBoardPresence(enum.Enum):
 # What a motor text section says on a board that has no text channel.
 NO_MOTOR_TEXT = 'Not supported on this motor board (no text command channel)'
 
+# What an LED section says when no LED board answers, and what a section of
+# measured currents says of a board that measures none.
+NO_LED_BOARD = 'LED board not connected'
+NO_LED_CURRENT = 'Not supported on this LED board (it measures no current)'
+
 # What a typed motor read writes when the board's firmware does not offer it.
 NOT_OFFERED = 'not offered by this motor firmware'
 
@@ -1330,22 +1331,28 @@ class FirmwareDiagnostics:
             return unread['not_applicable']
         return None
 
-    def _unread_led(self, needs_v2: bool) -> dict | None:
-        """None when an LED board command can be sent; else the entry saying why not.
+    def _unread_led_text(self) -> dict | None:
+        """None when a text command can be sent to the LED board; else the entry saying why not.
 
-        An unconnected board is an ``error``. A board that cannot carry the
-        command -- no text command channel (an FX2 scope's LED peripheral),
-        or firmware older than the command -- is ``not_applicable``: the
-        check was not possible, which is neither a fault nor a pass.
+        An unconnected board is an ``error``. A board with no text command
+        channel (an FX2 scope's LED peripheral, a 5.0 board) is
+        ``not_applicable``: the check was not possible, which is neither a
+        fault nor a pass.
         """
         if not self._led_ok():
-            return {'error': 'LED board not connected'}
-        command_set = self._scope.diagnostics.led_info.command_set
-        if command_set is None:
+            return {'error': NO_LED_BOARD}
+        if self._scope.diagnostics.led_info.command_set is None:
             return {'not_applicable': 'Not supported on this LED board (no text command channel)'}
-        if needs_v2 and command_set != LedCommandSet.V2:
-            return {'not_applicable': 'Not supported by this LED firmware (needs v2 or later)'}
         return None
+
+    def _led_capability_reading(self, read: Callable[[], object]) -> object:
+        """What an LED read or test through the API answered, ``_NotRead``, or
+        the statement of why there is no answer: no board, or one that does
+        not offer it."""
+        if not self._led_ok():
+            return NO_LED_BOARD
+        answer = _capability_reading(read)
+        return answer.sentence if isinstance(answer, _NotOnThisBoard) else answer
 
     @staticmethod
     def _what_the_hardware_said(action: Callable[[], object]) -> str | None:
@@ -1367,33 +1374,6 @@ class FirmwareDiagnostics:
             return str(e)
         return None
 
-    def _enter_engineering(self) -> str | None:
-        """Enter LED engineering mode via the diagnostics sub-API.
-
-        Routes through ``scope.diagnostics.enter_led_engineering_mode``
-        so the driver-canonical FACTORY + Y handshake (with end-marker
-        detection + post-Y drain) is the single canonical implementation.
-
-        Returns:
-            None once the board is in engineering mode, else the words
-            saying why it is not.
-        """
-        return self._what_the_hardware_said(
-            lambda: self._scope.diagnostics.enter_led_engineering_mode(timeout_s=5)
-        )
-
-    def _exit_engineering(self) -> None:
-        """Exit LED engineering mode via the diagnostics sub-API.
-
-        Driver-canonical exit drains and sleeps after Q so the LED
-        firmware actually transitions out of eng mode. Called from a
-        step's ``finally``, so a failed exit never replaces the step's
-        result: it is logged at error, which the bundle's logs carry.
-        """
-        failed = self._what_the_hardware_said(self._scope.diagnostics.exit_led_engineering_mode)
-        if failed is not None:
-            logger.error(f'[TSR] LED engineering mode exit failed: {failed}')
-
     def _cmd(self, target, command, timeout_s=None):
         """Send command and return the board's reply, or ``_NotRead``.
 
@@ -1412,7 +1392,7 @@ class FirmwareDiagnostics:
         )
 
     def _read_multiline(self, target, command, timeout_s=60, end_markers=None):
-        """Send command and read multi-line response (for LEDREADS etc.), or ``_NotRead``."""
+        """Send command and read multi-line response, or ``_NotRead``."""
         target_str = self._target_str(target)
         return _hardware_reading(
             lambda: self._scope.diagnostics.send_diagnostic_command_multiline(
@@ -1446,7 +1426,7 @@ class FirmwareDiagnostics:
         """The LED board's INFO, asked now as text; for a board that takes no
         text and stated its facts at connect, that record, a ``LedBoardInfo``;
         else the statement of why there is neither."""
-        unread = self._unread_led(needs_v2=False)
+        unread = self._unread_led_text()
         if unread is not None:
             identity = self._scope.diagnostics.led_info
             return _unread_text(unread) if identity.build is None else identity
@@ -1478,33 +1458,17 @@ class FirmwareDiagnostics:
     def run_led_selftest(self) -> object:
         """The LED board's selftest: a ``LedSelftest``, ``_NotRead``, or the
         statement of why this board runs none."""
-        unread = self._unread_led(needs_v2=True)
-        if unread is not None and 'not_applicable' not in unread:
-            return _unread_text(unread)
-        selftest = _capability_reading(self._scope.diagnostics.run_led_selftest)
-        if isinstance(selftest, _NotOnThisBoard):
-            return selftest.sentence if unread is None else _unread_text(unread)
-        return selftest
+        return self._led_capability_reading(self._scope.diagnostics.run_led_selftest)
 
     def get_led_readings(self) -> object:
-        """Every channel's measured current: a v2 board's own text, a
-        ``LedSenseReading`` or ``LedSenseRefusal`` by channel from a board
-        the API measures, or the statement of why there is neither."""
-        unread = self._unread_led(needs_v2=True)
-        if unread is not None:
-            if 'not_applicable' not in unread:
-                return _unread_text(unread)
-            currents = _hardware_reading(self._scope.diagnostics.measure_led_currents_ma)
-            if isinstance(currents, _NotRead):
-                return currents
-            # A board that measures none answers None for every channel.
-            return _unread_text(unread) if None in currents.values() else currents
-        return self._read_multiline(
-            self.led_board,
-            'LEDREADS',
-            timeout_s=30,
-            end_markers=['LED7 LED_K', 'AIN1)', 'ERROR'],
-        )
+        """Every channel's measured current: a ``LedSenseReading`` or
+        ``LedSenseRefusal`` by channel, ``_NotRead``, or the statement of why
+        there is none."""
+        currents = self._led_capability_reading(self._scope.diagnostics.measure_led_currents_ma)
+        # A board that measures none answers None for every channel.
+        if isinstance(currents, dict) and None in currents.values():
+            return NO_LED_CURRENT
+        return currents
 
     def get_driver_check(self) -> object:
         """Every axis's motor driver, checked now: a ``MotorAxisDriver`` by axis,
@@ -1557,16 +1521,9 @@ class FirmwareDiagnostics:
         return {axis.value: position.to_dict() for axis, position in positions.items()}
 
     def get_i2c_scan(self) -> object:
-        """The LED board's I2C scan: a v2 board's own text, the addresses that
-        answered from a board the API scans, or the statement of why there is
-        neither."""
-        unread = self._unread_led(needs_v2=True)
-        if unread is not None:
-            if 'not_applicable' not in unread:
-                return _unread_text(unread)
-            scan = _capability_reading(self._scope.diagnostics.scan_led_i2c)
-            return _unread_text(unread) if isinstance(scan, _NotOnThisBoard) else scan
-        return self._cmd(self.led_board, 'I2CSCAN')
+        """The LED board's I2C scan: the addresses that answered, ``_NotRead``,
+        or the statement of why this board makes none."""
+        return self._led_capability_reading(self._scope.diagnostics.scan_led_i2c)
 
     def get_led_state(self) -> object | None:
         """What the LED board counts as lit now, a ``LedBoardState``, or
@@ -1638,56 +1595,6 @@ class FirmwareDiagnostics:
                 registers[reg_name] = word if isinstance(word, _NotRead) else f'0x{word:08X}'
             results[chip.value] = registers
         return results
-
-    def check_led_leakage(self) -> dict:
-        """Read every LED channel's current with the LEDs off, on a board that
-        does not judge its own (``get_led_state``).
-
-        Passes only when every channel was read and is under the threshold:
-        a read the board did not answer is the step's error, in the board's
-        words; a channel with no current sensing is NOT MEASURED; and a
-        board that could not carry the check is ``not_applicable``, never a
-        pass. Requires engineering mode (enters/exits automatically).
-        """
-        unread = self._unread_led(needs_v2=True)
-        if unread is not None:
-            return {**unread, 'passed': False}
-        try:
-            failed = self._enter_engineering()
-            if failed is not None:
-                return {
-                    'error': (
-                        f'The LED board did not enter engineering mode; no current was read: {failed}'
-                    ),
-                    'passed': False,
-                }
-            currents = {}
-            failed = self._what_the_hardware_said(
-                lambda: currents.update(self._scope.diagnostics.measure_led_currents_ma())
-            )
-            if failed is not None:
-                return {
-                    'error': f'The LED board did not report its currents: {failed}',
-                    'passed': False,
-                }
-        finally:
-            self._exit_engineering()
-        if not currents:
-            return {'error': 'The LED board reported no channels to read', 'passed': False}
-
-        by_address = {}
-        for address in sorted(currents):
-            sensed = currents[address]
-            reading = None if sensed is None else sensed.current_ma
-            if sensed is None:
-                status = 'NOT MEASURED'
-            elif reading is None or abs(reading) > LED_LEAKAGE_WARN_MA:
-                status = 'WARN'
-            else:
-                status = 'PASS'
-            by_address[f'CH{address}'] = {'i_sens_mA': reading, 'status': status}
-        passed = all(c['status'] == 'PASS' for c in by_address.values())
-        return {'channels': by_address, 'passed': passed}
 
     def run_homing_test(self) -> dict:
         """Home the axes this scope has and verify positions match expected.
@@ -2069,7 +1976,7 @@ class TechSupportReport:
 
         # A board that has no files to read says so, as the report's other
         # LED files do: an FX2 scope's LED peripheral has no filesystem.
-        unread_led = self.diag._unread_led(needs_v2=False)
+        unread_led = self.diag._unread_led_text()
         if unread_led is not None and 'not_applicable' in unread_led:
             (d / 'led_config.txt').write_text(f'{unread_led["not_applicable"]}.\n')
         else:
@@ -2147,49 +2054,23 @@ class TechSupportReport:
             f.write(f'LED SELFTEST:\n\n{shown}\n')
 
     def _step_led_checks(self, tmp):
-        """Check LED leakage: the board's own verdict where it states one,
-        else each channel's current with all LEDs off."""
+        """Write the LED leakage check: the board's own verdict on its dark
+        channels, or why there is none."""
         d = tmp / 'hardware_checks'
         d.mkdir()
 
         state = self.diag.get_led_state()
-        if state is not None:
-            with open(d / 'led_leakage.txt', 'w', encoding='utf-8') as f:
-                f.write("LED Leakage Check (the board's own, at its start with nothing lit)\n")
-                f.write('=' * 40 + '\n\n')
-                if isinstance(state, _NotRead):
-                    f.write(
-                        f'Error: The LED board did not state its dark channels: {state.words}\n'
-                    )
-                else:
-                    _write_dark_verdict(f, state)
-            return
-
-        leakage = self.diag.check_led_leakage()
         with open(d / 'led_leakage.txt', 'w', encoding='utf-8') as f:
-            f.write('LED Leakage Check (all LEDs off)\n' + '=' * 40 + '\n\n')
-            if 'not_applicable' in leakage:
-                f.write(f'{leakage["not_applicable"]}.\n')
-            elif 'error' in leakage:
-                f.write(f'Error: {leakage["error"]}\n')
+            f.write("LED Leakage Check (the board's own, at its start with nothing lit)\n")
+            f.write('=' * 40 + '\n\n')
+            if isinstance(state, _NotRead):
+                f.write(f'Error: The LED board did not state its dark channels: {state.words}\n')
+            elif state is not None:
+                _write_dark_verdict(f, state)
+            elif self.diag._led_ok():
+                f.write(f'{NO_LED_CURRENT}.\n')
             else:
-                statuses = set()
-                for ch, data in leakage['channels'].items():
-                    val = data['i_sens_mA']
-                    st = data['status']
-                    statuses.add(st)
-                    if val is not None:
-                        f.write(f'  {ch}: {val:7.3f} mA  [{st}]\n')
-                    else:
-                        f.write(f'  {ch}: not measured  [{st}]\n')
-                if leakage['passed']:
-                    overall = 'PASS'
-                elif 'WARN' in statuses:
-                    overall = 'WARN -- leakage detected'
-                else:
-                    overall = 'INCOMPLETE -- a channel could not be read'
-                f.write(f'\nOverall: {overall}\n')
-                f.write(f'(Threshold: {LED_LEAKAGE_WARN_MA} mA)\n')
+                f.write(f'Error: {NO_LED_BOARD}\n')
 
     def _step_motor_driver_registers(self, tmp):
         """Dump the motor driver chips' key diagnostic registers."""
@@ -2219,7 +2100,7 @@ class TechSupportReport:
 
         # Run latency test once per board, write both text and JSON from same data
         results = {
-            Board.LED: self.diag._unread_led(needs_v2=False)
+            Board.LED: self.diag._unread_led_text()
             or self.diag.measure_serial_latency('led', 'INFO')
         }
         results[Board.MOTOR] = self.diag._unread_motor_text() or self.diag.measure_serial_latency(

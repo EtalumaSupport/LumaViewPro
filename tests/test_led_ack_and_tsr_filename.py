@@ -7,8 +7,7 @@ same bench session:
 1. ``LEDBoard.led_on(block=True)`` polling shape. An ack is only
    trusted when the response echoes the command back OR contains
    ``'LED'`` + channel + mA as substrings. No reply is NOT an ack --
-   it is observed when the LED firmware is wedged (e.g. left mid-engineering-mode by a
-   diagnostic flow that exited without draining), and the LED is
+   it is observed when the LED firmware is wedged, and the LED is
    NOT actually energized in that state. The substring check
    protects callers from silently succeeding while the hardware is
    dark.
@@ -18,11 +17,8 @@ same bench session:
    user-dump bundle.
 """
 
-import threading
-import time
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -31,15 +27,6 @@ from _lumascope.drivers.exceptions import BoardNoReplyError, BoardReplyUnreadabl
 from tests.wire_boards import led_on_the_wire
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-
-
-def _no_boot_wait():
-    """The LED board module's own clock with no sleep; every other thread's is real."""
-    import _lumascope.drivers.ledboard as ledboard_mod
-
-    return patch.object(
-        ledboard_mod, 'time', SimpleNamespace(sleep=MagicMock(), monotonic=time.monotonic)
-    )
 
 
 def _asked(caplog, command):
@@ -152,76 +139,6 @@ class TestLedDriverRejectsNonAckResponses:
         assert led.exchange_command.call_count >= 3
 
 
-class TestTsrLedEngineeringRoutesThroughDriver:
-    """TSR LED engineering-mode entry / exit must route through the
-    diagnostics sub-API (which delegates to the canonical driver
-    methods with proper FACTORY / Y / Q handshake + end-marker
-    matching + post-Q drain). An open-coded FACTORY / Y / Q sequence
-    in the TSR was leaving the LED firmware wedged when LEDREADS or
-    SELFTEST timed out mid-eng-mode."""
-
-    def test_enter_engineering_calls_sub_api(self):
-        """_enter_engineering must invoke
-        scope.diagnostics.enter_led_engineering_mode, not open-coded
-        send_diagnostic_command('led', 'FACTORY', ...)."""
-        from _lumascope.modules.tech_support_report import FirmwareDiagnostics
-
-        diag = FirmwareDiagnostics.__new__(FirmwareDiagnostics)
-        fake_scope = MagicMock()
-        fake_scope.led_connected = True
-        fake_scope.diagnostics.enter_led_engineering_mode.return_value = None
-        diag._scope = fake_scope
-
-        result = diag._enter_engineering()
-
-        assert result is None, 'None: the board is in engineering mode'
-        fake_scope.diagnostics.enter_led_engineering_mode.assert_called_once()
-        # Must NOT use the open-coded send_diagnostic_command path with
-        # 'FACTORY' or 'Y' as the command.
-        for call in fake_scope.diagnostics.send_diagnostic_command.call_args_list:
-            args, _ = call
-            assert 'FACTORY' not in args and 'Y' not in args, (
-                f'Open-coded FACTORY/Y send_diagnostic_command call leaked: {call}'
-            )
-
-    def test_exit_engineering_calls_sub_api(self):
-        """_exit_engineering must invoke
-        scope.diagnostics.exit_led_engineering_mode, not _cmd('led', 'Q')."""
-        from _lumascope.modules.tech_support_report import FirmwareDiagnostics
-
-        diag = FirmwareDiagnostics.__new__(FirmwareDiagnostics)
-        fake_scope = MagicMock()
-        fake_scope.led_connected = True
-        diag._scope = fake_scope
-
-        diag._exit_engineering()
-
-        fake_scope.diagnostics.exit_led_engineering_mode.assert_called_once()
-        # Must NOT use the open-coded send_diagnostic_command path with
-        # 'Q' as the command.
-        for call in fake_scope.diagnostics.send_diagnostic_command.call_args_list:
-            args, _ = call
-            assert 'Q' not in args, f'Open-coded Q send_diagnostic_command call leaked: {call}'
-
-    def test_enter_engineering_answers_the_refusals_words_when_led_absent(self):
-        """No LED board connected: the member's own refusal is the answer, in its words."""
-        from _lumascope.modules.exceptions import HardwareCommandRefusedError, MissingPart
-        from _lumascope.modules.scope_parts import Part
-        from _lumascope.modules.tech_support_report import FirmwareDiagnostics
-
-        diag = FirmwareDiagnostics.__new__(FirmwareDiagnostics)
-        fake_scope = MagicMock()
-        part = MissingPart(Part.LED)
-        fake_scope.diagnostics.enter_led_engineering_mode.side_effect = HardwareCommandRefusedError(
-            part.reason, 'enter_led_engineering_mode', missing=part
-        )
-        diag._scope = fake_scope
-
-        result = diag._enter_engineering()
-
-        assert result == part.sentence
-
-
 class TestBundleFilenameByReportType:
     """The TSR bundle gets a '-TSR-' token; the logs-only user-dump
     bundle stays plain (no token). They're produced by the same
@@ -255,85 +172,6 @@ class TestBundleFilenameByReportType:
             f'bundles confuses support engineers who sort by filename.'
         )
         assert zip_path.name.startswith('SN12062-')
-
-
-class TestLedExitEngineeringRecoversFromWedge:
-    """The EL-0925 Gen3 firmware (2024-06-05ESWEA) `factory()` function
-    sometimes doesn't exit on Q when the eng-mode body (e.g. LEDREADS)
-    has already timed out. The firmware is left stuck inside factory()
-    and standard LED commands return ''. exit_engineering_mode must
-    detect this via a post-Q INFO probe and run Ctrl-C/B/D soft reset
-    to bring the firmware back.
-
-    The way out without a recovery is
-    `test_sim_wire_led.py`'s enter-and-leave test on the field firmware. A
-    wedged factory() is scripted here: a lost reply on the emulated board
-    takes an echo line and INFO still answers, so the wedge needs the
-    firmware itself left waiting inside factory()."""
-
-    def _make_led(self, info_responses, write_log):
-        """Build a real LEDBoard stub. info_responses is a list of
-        responses returned by exchange_command('INFO', ...). The Q
-        call is matched first and returns a sentinel."""
-        from _lumascope.drivers.ledboard import LEDBoard
-
-        led = LEDBoard.__new__(LEDBoard)
-        led._lock = threading.RLock()
-        led.driver = MagicMock()
-        led.driver.in_waiting = 0
-        led.driver.read = MagicMock(return_value=b'')
-
-        info_iter = iter(info_responses)
-
-        def fake_exchange(cmd, *args, **kwargs):
-            if cmd == 'Q':
-                return ''
-            if cmd == 'INFO':
-                try:
-                    return next(info_iter)
-                except StopIteration:
-                    return ''
-            return None
-
-        led.exchange_command = MagicMock(side_effect=fake_exchange)
-        led._safe_write = MagicMock(side_effect=lambda data, context='': write_log.append(data))
-        return led
-
-    @pytest.mark.slow
-    def test_wedged_firmware_triggers_ctrl_d_recovery_and_succeeds(self):
-        """Post-Q INFO returns '' (firmware wedged in factory).
-        Recovery sequence Ctrl-C/Ctrl-C/Ctrl-B/Ctrl-D fires; second
-        INFO returns healthy banner; method returns normally."""
-        write_log = []
-        led = self._make_led(
-            info_responses=[
-                '',  # first probe: wedged
-                'Version:      EL-0925 Gen3 LED Controller',  # post-recovery
-            ],
-            write_log=write_log,
-        )
-        # The board module's own clock skips the 5s firmware-boot wait.
-        with _no_boot_wait():
-            led.exit_engineering_mode()
-
-        # Ctrl-C x2, Ctrl-B, Ctrl-D all written in order.
-        assert write_log == [b'\x03', b'\x03', b'\x02', b'\x04']
-
-    @pytest.mark.slow
-    def test_wedged_firmware_unrecoverable_raises(self):
-        """Post-Q INFO returns '' and the post-recovery INFO still
-        returns '' -- firmware is genuinely unrecoverable. Method
-        raises HardwareError so the caller can surface the failure."""
-        from _lumascope.drivers.exceptions import HardwareError
-        import pytest as _pytest
-
-        write_log = []
-        led = self._make_led(
-            info_responses=['', ''],  # both probes wedged
-            write_log=write_log,
-        )
-        with _no_boot_wait(), _pytest.raises(HardwareError, match='wedged'):
-            led.exit_engineering_mode()
 
 
 class TestTechSupportReportPassesTimeoutS:
@@ -381,9 +219,9 @@ class TestTechSupportReportPassesTimeoutS:
             'led', 'INFO', timeout_s=7
         )
 
-        diag._read_multiline(illum, 'SELFTEST', timeout_s=12, end_markers=['DONE'])
+        diag._read_multiline(illum, 'INFO', timeout_s=12, end_markers=['DONE'])
         scope.diagnostics.send_diagnostic_command_multiline.assert_called_once_with(
-            'led', 'SELFTEST', timeout_s=12, end_markers=['DONE']
+            'led', 'INFO', timeout_s=12, end_markers=['DONE']
         )
 
     def test_no_caller_passes_bare_timeout_to_cmd_or_read_multiline(self):

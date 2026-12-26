@@ -1,15 +1,13 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The support report passes nothing it could not measure.
 
-The report's LED leakage check parsed a raw LEDREADS dump and marked a
-channel PASS when its line could not be parsed; its serial-latency step
-timed the channel's own "Board not connected" as a round trip; its LED
-selftest, I2C scan and readings asked every LED board for text commands an
-FX2 scope's LED peripheral cannot carry.
+The report's LED leakage check marked a channel PASS when its reading could
+not be parsed; its serial-latency step timed the channel's own "Board not
+connected" as a round trip; its LED sections asked an FX2 scope's LED
+peripheral for text commands it cannot carry.
 
-Now a check that was not possible says so, a channel that was not read is
-NOT MEASURED, only a board's reply is timed, and the LED board's command set
-(none, legacy INFO, v2) decides what is asked.
+Now a check that was not possible says so, only a board's reply is timed,
+and each LED section is what the API answered of the board.
 """
 
 import pytest
@@ -17,10 +15,7 @@ import pytest
 from _lumascope.drivers import fx2driver
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
-    BoardReportedError,
-    LedFirmwareWedgedError,
 )
-from _lumascope.drivers.protocols import LedSenseNow
 from _lumascope.drivers.simulated_fx2 import SimulatedFX2
 from _lumascope.modules.lumascope_api.diagnostics import LedCommandSet
 from _lumascope.modules.scope_session import ScopeSession
@@ -53,38 +48,47 @@ def fx2_led():
     return fx2driver.FX2LEDController(connection=SimulatedFX2().connect())
 
 
-def test_a_v2_board_carries_every_led_command(session):
-    assert session.scope.diagnostics.led_info.command_set == LedCommandSet.V2
-
-
-def test_a_pre_v2_board_keeps_its_info_and_says_what_it_cannot_do(session, monkeypatch):
-    monkeypatch.setattr(session.scope._led_driver, 'firmware_version', '1.4')
-    assert session.scope.diagnostics.led_info.command_set == LedCommandSet.LEGACY
-
+def _led_sections_say_they_are_not_offered(session, folder):
+    """The sections that measure or test through the board, on one that does neither."""
     diag = FirmwareDiagnostics(scope=session.scope)
-    info = diag.get_led_info()
+    assert diag.run_led_selftest() == MissingPart(Part.LED_SELFTEST).sentence
+    assert diag.get_i2c_scan() == MissingPart(Part.LED_I2C_SCAN).sentence
+    assert diag.get_led_readings() == tech_support_report.NO_LED_CURRENT
+    TechSupportReport(session)._step_led_checks(folder)
+    leakage = (folder / 'hardware_checks' / 'led_leakage.txt').read_text()
+    assert leakage.endswith(f'\n{tech_support_report.NO_LED_CURRENT}.\n'), leakage
+    assert 'PASS' not in leakage and 'Error' not in leakage, leakage
+
+
+def test_a_field_board_keeps_its_info_and_says_what_it_cannot_do(session, tmp_path):
+    assert session.scope.diagnostics.led_info.command_set == LedCommandSet.LEGACY
+    info = FirmwareDiagnostics(scope=session.scope).get_led_info()
     assert not str(info).startswith(('not read', 'Not supported')), info
-    for answer in (diag.run_led_selftest(), diag.get_i2c_scan(), diag.get_led_readings()):
-        assert 'needs v2' in answer, answer
-    leakage = diag.check_led_leakage()
-    assert leakage['passed'] is False and 'needs v2' in leakage['not_applicable']
+    _led_sections_say_they_are_not_offered(session, tmp_path)
+
+
+def test_with_no_led_board_each_led_section_says_so(session, monkeypatch, tmp_path):
+    monkeypatch.setattr(session.scope._led_driver, 'is_connected', lambda: False)
+    diag = FirmwareDiagnostics(scope=session.scope)
+    said = {
+        diag.get_led_info(),
+        diag.run_led_selftest(),
+        diag.get_i2c_scan(),
+        diag.get_led_readings(),
+    }
+    assert said == {tech_support_report.NO_LED_BOARD}
+    TechSupportReport(session)._step_led_checks(tmp_path)
+    leakage = (tmp_path / 'hardware_checks' / 'led_leakage.txt').read_text()
+    assert leakage.endswith(f'\nError: {tech_support_report.NO_LED_BOARD}\n'), leakage
 
 
 def test_an_fx2_led_board_is_not_asked_for_text_commands(session, monkeypatch, fx2_led, tmp_path):
     monkeypatch.setattr(session.scope, '_led_driver', fx2_led)
     try:
         assert session.scope.diagnostics.led_info.command_set is None
-        diag = FirmwareDiagnostics(scope=session.scope)
-        for answer in (
-            diag.get_led_info(),
-            diag.run_led_selftest(),
-            diag.get_i2c_scan(),
-            diag.get_led_readings(),
-        ):
-            assert answer.startswith(NOT_ON_THIS_BOARD), answer
-        leakage = diag.check_led_leakage()
-        assert leakage['passed'] is False
-        assert leakage['not_applicable'].startswith(NOT_ON_THIS_BOARD)
+        info = FirmwareDiagnostics(scope=session.scope).get_led_info()
+        assert info.startswith(NOT_ON_THIS_BOARD), info
+        _led_sections_say_they_are_not_offered(session, tmp_path)
 
         report = TechSupportReport(session)
         report._step_serial_latency(tmp_path)
@@ -120,58 +124,6 @@ def test_a_serial_boards_config_files_are_said_not_collected_not_blamed_on_the_b
     for name in ('led_config.txt', 'motor_config.txt'):
         text = (configs / name).read_text()
         assert 'This release of LumaViewPro does not collect' in text, (name, text)
-
-
-def test_every_channel_read_and_dark_is_a_pass(session, tmp_path):
-    TechSupportReport(session)._step_led_checks(tmp_path)
-    text = (tmp_path / 'hardware_checks' / 'led_leakage.txt').read_text()
-    assert 'Overall: PASS' in text, text
-
-
-def test_a_channel_that_was_not_read_is_not_a_pass(session, monkeypatch, tmp_path):
-    driver = session.scope._led_driver
-    real = driver.read_led_current
-    monkeypatch.setattr(driver, 'read_led_current', lambda ch: None if ch == 2 else real(ch))
-
-    leakage = FirmwareDiagnostics(scope=session.scope).check_led_leakage()
-
-    assert leakage['passed'] is False
-    assert leakage['channels']['CH2'] == {'i_sens_mA': None, 'status': 'NOT MEASURED'}
-    TechSupportReport(session)._step_led_checks(tmp_path)
-    text = (tmp_path / 'hardware_checks' / 'led_leakage.txt').read_text()
-    assert 'CH2: not measured' in text and 'Overall: INCOMPLETE' in text, text
-
-
-def test_a_channel_the_board_did_not_report_is_the_check_s_error_in_its_words(session, monkeypatch):
-    driver = session.scope._led_driver
-    real = driver.read_led_current
-
-    def read(ch):
-        # a stand-in by design: the fast simulated LED board has no link to
-        # drop a reply on (drop_replies refuses it 'not_injectable_on_board')
-        if ch == 2:
-            raise BoardNoReplyError('LEDREAD2: no reply from the board')
-        return real(ch)
-
-    monkeypatch.setattr(driver, 'read_led_current', read)
-
-    leakage = FirmwareDiagnostics(scope=session.scope).check_led_leakage()
-
-    assert leakage == {
-        'error': 'The LED board did not report its currents: LEDREAD2: no reply from the board',
-        'passed': False,
-    }
-
-
-def test_a_leaking_channel_warns(session, monkeypatch):
-    monkeypatch.setattr(
-        session.scope._led_driver,
-        'read_led_current',
-        lambda ch: LedSenseNow(5.0 if ch == 1 else 0.0, cathode_v=None),
-    )
-    leakage = FirmwareDiagnostics(scope=session.scope).check_led_leakage()
-    assert leakage['passed'] is False
-    assert leakage['channels']['CH1']['status'] == 'WARN'
 
 
 def test_a_board_that_does_not_answer_is_not_timed(session):
@@ -214,17 +166,6 @@ def test_a_lost_motor_board_is_written_in_the_refusals_words_and_the_report_goes
     assert status.startswith(f'Motor Positions:\n  not read: {words}\n'), status
 
 
-def test_a_board_that_does_not_enter_engineering_mode_is_not_measured(session, monkeypatch):
-    def no_prompt(timeout_s=5):
-        raise BoardReportedError('enter_engineering_mode(): no Y/N prompt seen')
-
-    monkeypatch.setattr(session.scope.diagnostics, 'enter_led_engineering_mode', no_prompt)
-    diag = FirmwareDiagnostics(scope=session.scope)
-    leakage = diag.check_led_leakage()
-    assert leakage['passed'] is False and 'engineering mode' in leakage['error']
-    assert 'no Y/N prompt seen' in leakage['error'], "the board's own words are the step's"
-
-
 def test_with_no_led_board_the_api_refuses_a_current_read_and_names_no_command_set(
     session, monkeypatch
 ):
@@ -243,28 +184,10 @@ def _raising(error):
     return call
 
 
-def test_an_exit_that_fails_after_a_good_read_keeps_the_read(session, monkeypatch, caplog):
-    monkeypatch.setattr(
-        session.scope.diagnostics,
-        'exit_led_engineering_mode',
-        _raising(
-            LedFirmwareWedgedError('Q failed and the soft reset did not bring the firmware back')
-        ),
-    )
-    diag = FirmwareDiagnostics(scope=session.scope)
-
-    with caplog.at_level('ERROR', logger=tech_support_report.logger.name):
-        leakage = diag.check_led_leakage()
-
-    assert 'channels' in leakage and 'error' not in leakage, leakage
-    assert 'LED engineering mode exit failed' in caplog.text
-    assert 'soft reset did not bring the firmware back' in caplog.text
-
-
 @pytest.mark.parametrize(
     'refusal',
     [
-        HardwareCommandRefusedError('scope_held', 'enter_led_engineering_mode'),
+        HardwareCommandRefusedError('scope_held', 'measure_led_currents_ma'),
         SessionClosingError('diagnostic'),
     ],
     ids=['held', 'closing'],
@@ -272,29 +195,17 @@ def test_an_exit_that_fails_after_a_good_read_keeps_the_read(session, monkeypatc
 def test_a_refusal_that_is_not_the_boards_is_the_reports_defect(session, monkeypatch, refusal):
     # A run, a claim or a closing session holding the scope is not the
     # board's state: it re-raises rather than reading as a board fault.
-    monkeypatch.setattr(session.scope.diagnostics, 'enter_led_engineering_mode', _raising(refusal))
-    monkeypatch.setattr(session.scope.diagnostics, 'exit_led_engineering_mode', lambda: None)
-    diag = FirmwareDiagnostics(scope=session.scope)
-
+    monkeypatch.setattr(session.scope.diagnostics, 'measure_led_currents_ma', _raising(refusal))
     with pytest.raises(type(refusal)):
-        diag.check_led_leakage()
+        FirmwareDiagnostics(scope=session.scope).get_led_readings()
 
 
-def test_with_every_led_call_raising_the_steps_still_write(session, monkeypatch, tmp_path):
+def test_a_selftest_that_raises_is_still_written(session, monkeypatch, tmp_path):
     fault = BoardNoReplyError('the board did not answer')
-    for member in ('enter_led_engineering_mode', 'exit_led_engineering_mode'):
-        monkeypatch.setattr(session.scope.diagnostics, member, _raising(fault))
     monkeypatch.setattr(session.scope.diagnostics, 'run_led_selftest', _raising(fault))
-    report = TechSupportReport(session)
-
-    report._step_firmware_tests(tmp_path)
-    report._step_led_checks(tmp_path)
-
-    for rel in (
-        'firmware_tests/led_selftest.txt',
-        'hardware_checks/led_leakage.txt',
-    ):
-        assert 'the board did not answer' in (tmp_path / rel).read_text(), rel
+    TechSupportReport(session)._step_firmware_tests(tmp_path)
+    text = (tmp_path / 'firmware_tests' / 'led_selftest.txt').read_text()
+    assert 'the board did not answer' in text, text
 
 
 def test_the_bandwidth_summary_states_only_what_the_test_measured(session, monkeypatch, tmp_path):

@@ -482,19 +482,16 @@ class TestTheFirmwareVersion:
     def test_the_field_motor_firmware_has_no_version(self, motor):
         board, _sim = motor
         assert board.firmware_version is None
-        assert board.is_v2 is False
 
     @pytest.mark.slow
-    def test_the_3_0_motor_firmware_is_v2_or_later(self, motor_3_0):
+    def test_the_3_0_motor_firmware_states_its_version(self, motor_3_0):
         board, _sim = motor_3_0
         assert board.firmware_version == '3.0.9'
-        assert board.is_v2 is True
 
     @pytest.mark.slow
     def test_the_field_led_firmware_has_no_version(self, led):
         board, _sim = led
         assert board.firmware_version is None
-        assert board.is_v2 is False
 
 
 # ---------------------------------------------------------------------------
@@ -730,50 +727,46 @@ class TestLEDFirmwareVersion:
     emulation carries only the field LED firmware, which reports none."""
 
     @pytest.mark.parametrize(
-        'info,version,is_v2',
+        'info,version',
         [
-            (['RE: INFO', 'Firmware:     2026-03-06 v2.0.1'], '2.0.1', True),
-            (['RE: INFO', 'Firmware:     2026-01-15 v2.0.0'], '2.0.0', True),
-            (['RE: INFO', 'Firmware: v1.5.0'], '1.5.0', False),
+            (['RE: INFO', 'Firmware:     2026-03-06 v2.0.1'], '2.0.1'),
+            (['RE: INFO', 'Firmware:     2026-01-15 v2.0.0'], '2.0.0'),
+            (['RE: INFO', 'Firmware: v1.5.0'], '1.5.0'),
             # A firmware that does not echo the command.
-            (['Firmware:     2027-01-01 v3.0.0'], '3.0.0', True),
+            (['Firmware:     2027-01-01 v3.0.0'], '3.0.0'),
         ],
     )
-    def test_the_version_the_info_answer_states(self, info, version, is_v2):
+    def test_the_version_the_info_answer_states(self, info, version):
         board = _connected(ScriptedLink({'INFO': info}), LEDBoard)
-        assert (board.firmware_version, board.is_v2) == (version, is_v2)
+        assert board.firmware_version == version
 
 
 class TestSimulatorFirmwareVersion:
-    """Test that simulators expose firmware_version and is_v2."""
+    """Test that simulators expose firmware_version."""
 
-    def test_led_simulator_default_v2(self):
+    def test_led_simulator_default_version(self):
         from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 
         board = SimulatedLEDBoard()
         assert board.firmware_version == '2.0.1'
-        assert board.is_v2 is True
 
     def test_led_simulator_legacy(self):
         from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 
         board = SimulatedLEDBoard(firmware_version=None)
         assert board.firmware_version is None
-        assert board.is_v2 is False
 
     def test_led_simulator_custom_version(self):
         from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 
         board = SimulatedLEDBoard(firmware_version='1.0.0')
         assert board.firmware_version == '1.0.0'
-        assert board.is_v2 is False
 
-    def test_motor_simulator_default_v2(self):
+    def test_motor_simulator_default_version(self):
         from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
 
         board = SimulatedMotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS)
         assert board.firmware_version == '2.0.1'
-        assert board.is_v2 is True
 
     def test_motor_simulator_legacy(self):
         from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
@@ -782,7 +775,6 @@ class TestSimulatorFirmwareVersion:
             motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, firmware_version=None
         )
         assert board.firmware_version is None
-        assert board.is_v2 is False
 
 
 class TestCameraStateLock:

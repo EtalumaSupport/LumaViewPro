@@ -1354,31 +1354,6 @@ class TestDisconnectRaisesAfterTheTeardown:
         assert sim_scope.disconnect() is None
 
 
-class TestEnterEngineeringModeRaises:
-    """Wave 4 / D2: LEDBoard.enter_engineering_mode must raise
-    HardwareError on the no-response and no-Y/N-prompt failure paths
-    instead of `return False` (Rule 29).
-    """
-
-    def test_ledboard_enter_engineering_mode_has_bool_return(self):
-        from tests.ast_seams import assert_def
-
-        assert_def(
-            'src/_lumascope/drivers/ledboard.py',
-            'enter_engineering_mode',
-            params=['self', 'timeout'],
-            returns='bool',
-            msg='LEDBoard.enter_engineering_mode must declare `-> bool` (Tier 1-A; Rule 37)',
-        )
-
-    def test_enter_engineering_mode_docstring_documents_raises(self):
-        from _lumascope.drivers.ledboard import LEDBoard
-
-        assert 'Raises:' in (LEDBoard.enter_engineering_mode.__doc__ or ''), (
-            'enter_engineering_mode docstring must document HardwareError (Rule 38)'
-        )
-
-
 class TestG4_MotorLogSuppression:
     """G4: Motor board should suppress only connect errors, not entire thread logging."""
 
@@ -6224,11 +6199,6 @@ class TestTimeoutParamNamesUseSecondSuffix:
         ('_lumascope.modules.lumascope_api.motion', 'MotionAPI', 'wait_until_finished_moving'),
         ('_lumascope.modules.lumascope_api.imaging', 'ImagingAPI', 'capture_still'),
         ('_lumascope.modules.lumascope_api.imaging', 'ImagingAPI', 'capture_image'),
-        (
-            '_lumascope.modules.lumascope_api.diagnostics',
-            'DiagnosticsAPI',
-            'enter_led_engineering_mode',
-        ),
     )
 
     def test_api_methods_use_timeout_s(self):
@@ -6937,42 +6907,6 @@ class TestImagingPylonSdkPerfSettersPrivatized:
                 f'_{name} -- the public name signaled L2-contract '
                 f'membership for a bench-tooling artifact.'
             )
-
-
-class TestLedEngineeringModeSymmetricReturnTypes:
-    """Per API audit F10: enter_led_engineering_mode and
-    exit_led_engineering_mode answer the same way, so an L2 / Matlab
-    consumer writes one shape for both: each returns nothing once done and
-    raises when it could not.
-    """
-
-    @pytest.mark.parametrize(
-        ('member', 'params'),
-        [
-            ('enter_led_engineering_mode', ['self', 'timeout_s']),
-            ('exit_led_engineering_mode', ['self']),
-        ],
-    )
-    def test_both_declare_no_return(self, member, params):
-        from tests.ast_seams import assert_def
-
-        assert_def(
-            'src/_lumascope/modules/lumascope_api/diagnostics.py',
-            member,
-            params=params,
-            returns='None',
-            msg=f'{member} must declare `-> None`: a failure raises',
-        )
-
-    @pytest.mark.parametrize('member', ['enter_led_engineering_mode', 'exit_led_engineering_mode'])
-    def test_both_refuse_with_no_led_controller(self, sim_scope, monkeypatch, member):
-        from _lumascope.drivers.null_ledboard import NullLEDBoard
-        from _lumascope.modules.exceptions import HardwareCommandRefusedError
-
-        monkeypatch.setattr(sim_scope, '_led_driver', NullLEDBoard())
-        with pytest.raises(HardwareCommandRefusedError) as caught:
-            getattr(sim_scope.diagnostics, member)()
-        assert caught.value.reason == 'not_connected'
 
 
 class TestScopeSessionBuildsFullExecutorBundle:

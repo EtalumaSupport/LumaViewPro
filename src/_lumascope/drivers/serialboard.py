@@ -868,17 +868,6 @@ class SerialBoard:
         self.firmware_responding = False
         self.speaks_5_0 = False
 
-    @property
-    def is_v2(self) -> bool:
-        """True if firmware is v2.0 or later."""
-        if self.firmware_version is None:
-            return False
-        try:
-            major = int(self.firmware_version.split('.')[0])
-            return major >= 2
-        except (ValueError, IndexError):
-            return False
-
     # ------------------------------------------------------------------
     # Serial communication
     # ------------------------------------------------------------------
@@ -1130,7 +1119,6 @@ class SerialBoard:
         command: str,
         timeout: float = 60,
         end_markers: list[str] | None = None,
-        line_end: bytes = b'\n',
     ) -> str:
         """Send command and read variable-length multi-line response.
 
@@ -1144,10 +1132,6 @@ class SerialBoard:
             end_markers: List of strings to check for in each line
                 (case-insensitive). When found, reads a few more drain
                 lines then stops.  Defaults to common completion markers.
-            line_end: Bytes that end the command. A firmware main loop
-                reads with readline() and takes a newline; an input()
-                prompt on MicroPython 1.19 ends a line on a carriage
-                return only.
 
         Returns:
             The reply lines joined, or the lines that arrived before a
@@ -1187,7 +1171,7 @@ class SerialBoard:
                     _serial_log.info(f'{self._label} FLUSH {stale}B')
                     self._judge_for_a_stopped_firmware(command, lines_in(discarded), sent=False)
 
-                self.driver.write(command.encode('utf-8') + line_end)
+                self.driver.write(command.encode('utf-8') + b'\n')
                 sent = True
                 start = time.monotonic()
                 while time.monotonic() - start < timeout:

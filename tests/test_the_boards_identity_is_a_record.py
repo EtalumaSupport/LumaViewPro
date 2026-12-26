@@ -55,7 +55,7 @@ def test_a_connected_board_reports_its_identity(session):
     assert led == LedBoardInfo(
         firmware_version='2.0.1',
         firmware_date=None,
-        command_set=LedCommandSet.V2,
+        command_set=LedCommandSet.LEGACY,
         build=None,
         uid=None,
         reset_cause=None,

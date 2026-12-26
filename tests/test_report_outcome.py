@@ -15,7 +15,7 @@ from concurrent.futures import CancelledError
 
 import pytest
 
-from _lumascope.drivers.exceptions import CameraReadFailedError, LedFirmwareWedgedError
+from _lumascope.drivers.exceptions import CameraReadFailedError, ConfigReadError
 from _lumascope.modules.exceptions import (
     INTERNAL_FAULT_SENTENCE,
     CaptureFailedError,
@@ -97,15 +97,15 @@ class TestAFault:
     def test_typed_is_shown_in_its_own_words_and_logged_with_its_traceback(self, centre, caplog):
         # A fault written for the person: shown under its own type's title,
         # whatever the catch names for an exception from outside the root.
-        words = 'LED firmware wedged in engineering mode. Power-cycle the unit.'
-        fault = _raised(LedFirmwareWedgedError(words))
+        words = 'The motor board did not answer. Power-cycle the unit.'
+        fault = _raised(ConfigReadError(words))
         with caplog.at_level(logging.DEBUG):
             centre.report_outcome(
                 fault, solicited=False, category='Task:grab', untyped_title='Grab failed'
             )
 
         assert [(n.severity, n.title, n.detail) for n in centre.shown] == [
-            (Severity.ERROR, 'LED Controller Stuck', words)
+            (Severity.ERROR, 'Board Config Not Read', words)
         ]
         # One line: the reporter's, naming the type, with its traceback; the
         # display post writes none of its own beside it.

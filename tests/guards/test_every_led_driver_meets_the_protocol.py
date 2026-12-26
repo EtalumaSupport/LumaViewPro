@@ -12,9 +12,9 @@ So every LED driver the registry holds is checked here, as the motor
 drivers are by ``test_every_motor_driver_meets_the_protocol``:
 
 * against ``LEDBoardProtocol``, every member with the protocol's parameters;
-* against ``TakesTextCommands`` and ``TakesLedTextCommands`` when its
-  ``takes_text_commands`` is true, and with no member of either when it is
-  false, since the API reads those only after that answer;
+* against ``TakesTextCommands`` when its ``takes_text_commands`` is true, and
+  with no member of it when it is false, since the API reads those only after
+  that answer;
 * that every public member of the LED drivers this track owns is a
   protocol's or is called outside its class, as the motor drivers' are.
 """
@@ -31,7 +31,7 @@ from tests.guards.test_every_motor_driver_meets_the_protocol import (
     named_but_called,
 )
 
-_TEXT_CAPABILITIES = (protocols.TakesTextCommands, protocols.TakesLedTextCommands)
+_TEXT_CAPABILITIES = (protocols.TakesTextCommands,)
 
 
 def _led_driver_classes():

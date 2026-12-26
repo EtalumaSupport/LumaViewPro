@@ -74,20 +74,6 @@ _GATED = [
         'io',
     ),
     (
-        'enter_led_engineering_mode',
-        lambda sc: sc.diagnostics.enter_led_engineering_mode(timeout_s=1),
-        '_led_driver',
-        'enter_engineering_mode',
-        'io',
-    ),
-    (
-        'exit_led_engineering_mode',
-        lambda sc: sc.diagnostics.exit_led_engineering_mode(),
-        '_led_driver',
-        'exit_engineering_mode',
-        'io',
-    ),
-    (
         'disable_streaming',
         lambda sc: sc.imaging.disable_streaming(),
         '_camera_driver',

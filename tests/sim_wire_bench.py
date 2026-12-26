@@ -219,10 +219,11 @@ LED_ON_RECORDED_BEFORE_ITS_RETURN = (
     'next bench'
 )
 # The bench probed a bad LED channel with LED9_10, a set command the
-# diagnostics channel now refuses; the board characterization probes with
-# LEDREAD9 since, so a re-recorded run has no such call.
-LED_SET_PROBE_RECORDED_BEFORE_ITS_REFUSAL = (
-    'the bench recording predates the diagnostics channel refusing an LED set command; '
+# diagnostics channel now refuses, and asked each channel's current with
+# LEDREAD, which holds LED and so is refused as a set command; the board
+# characterization sends neither now, so a re-recorded run has no such call.
+LED_COMMAND_RECORDED_BEFORE_ITS_REFUSAL = (
+    'the bench recording predates the diagnostics channel refusing every LED command; '
     're-record at the next bench'
 )
 

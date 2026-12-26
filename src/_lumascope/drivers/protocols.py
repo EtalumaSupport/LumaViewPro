@@ -13,8 +13,7 @@ exactly one of their protocols: ``HomesWhole`` or ``HomesAxes``.
 motor driver to it and every read above the drivers to its members, so a
 member the API calls and some driver lacks fails the suite.
 
-``LEDBoardProtocol`` is the same for an LED driver, with what the API reads
-only on a board that takes text commands on ``TakesLedTextCommands``.
+``LEDBoardProtocol`` is the same for an LED driver.
 ``tests/guards/test_every_led_driver_meets_the_protocol.py`` holds every
 LED driver the registry has to them.
 
@@ -161,7 +160,6 @@ class TakesTextCommands(Protocol):
         command: str,
         timeout: float = 60,
         end_markers: list[str] | None = None,
-        line_end: bytes = b'\n',
     ) -> str: ...
 
 
@@ -352,12 +350,11 @@ class LedSenseNow:
     Attributes:
         ma: The current measured, in mA; None when it is past what the board
             can measure.
-        cathode_v: The LED's cathode, in volts to ground; None from a
-            firmware that reads the current alone.
+        cathode_v: The LED's cathode, in volts to ground.
     """
 
     ma: float | None
-    cathode_v: float | None
+    cathode_v: float
 
 
 @dataclass(frozen=True)
@@ -506,19 +503,10 @@ class LEDBoardProtocol(Protocol):
 
     # --- Serial ---
     # Whether the board takes text commands; one that does is a
-    # ``TakesTextCommands`` and a ``TakesLedTextCommands``.
+    # ``TakesTextCommands``.
     takes_text_commands: bool
 
     # The serial board the driver connected to, read while it is connected;
     # None for a board on no serial port (the Classic's FX2 and the
     # simulator's stand-in). Read with no exchange.
     def serial_identity(self) -> SerialIdentity | None: ...
-
-
-@runtime_checkable
-class TakesLedTextCommands(Protocol):
-    """An LED board whose ``takes_text_commands`` is true: what the API reads
-    on it only after that answer."""
-
-    # Whether the firmware speaks the v2 command set.
-    is_v2: bool

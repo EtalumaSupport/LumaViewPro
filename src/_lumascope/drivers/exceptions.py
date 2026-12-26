@@ -229,18 +229,6 @@ class BoardPortFailedError(Fault, HardwareError):
     )
 
 
-class LedFirmwareWedgedError(Fault, HardwareError):
-    """The LED controller's firmware is stuck and did not recover on a soft reset.
-
-    Only a power cycle brings it back, and its words say so.
-    """
-
-    causes: ClassVar[dict[str, RefusalCause | None]] = {'led_firmware_wedged': None}
-    title = 'LED Controller Stuck'
-
-    words_for_person = True
-
-
 class CameraReadFailedError(Fault, HardwareError):
     """The camera did not answer a read of one of its values, or a probe of one.
 

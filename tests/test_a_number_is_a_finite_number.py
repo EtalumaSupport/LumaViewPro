@@ -110,9 +110,12 @@ def test_a_move_is_refused_and_z_stays_homed_even_past_the_limits(session, value
 
 
 @pytest.mark.parametrize('value', NOT_FINITE)
-def test_a_wait_and_a_handshake_refuse_a_timeout(session, value):
+def test_a_wait_and_a_board_command_refuse_a_timeout(session, value):
     _refused(lambda: session.scope.motion.wait_until_finished_moving(value), 'timeout_s')
-    _refused(lambda: session.scope.diagnostics.enter_led_engineering_mode(value), 'timeout_s')
+    _refused(
+        lambda: session.scope.diagnostics.send_diagnostic_command('led', 'INFO', timeout_s=value),
+        'timeout_s',
+    )
 
 
 @pytest.mark.parametrize('value', NOT_FINITE)

@@ -13108,7 +13108,7 @@ peripheral).
 
 - <a id="LedBoardInfo.build"></a>`build`: `str | None` -- As `MotorBoardInfo.build`.
 - <a id="LedBoardInfo.calibrated"></a>`calibrated`: `bool | None` -- Whether a 5.0 board took a calibration of its own at its start; False when it drives by the default figures. None on the field and 3.0 firmwares.
-- <a id="LedBoardInfo.command_set"></a>`command_set`: `LedCommandSet | None` -- `LedCommandSet.V2` (INFO, SELFTEST, I2CSCAN, LEDREAD), `LedCommandSet.LEGACY` (INFO only: firmware older than v2), or None: no text command channel, as on an FX2 scope or a 5.0 board, or no board.
+- <a id="LedBoardInfo.command_set"></a>`command_set`: `LedCommandSet | None` -- `LedCommandSet.LEGACY` for a board with a text command channel, or None: none, as on an FX2 scope or a 5.0 board, or no board.
 - <a id="LedBoardInfo.firmware_date"></a>`firmware_date`: `str | None` -- As `MotorBoardInfo.firmware_date`.
 - <a id="LedBoardInfo.firmware_version"></a>`firmware_version`: `str | None` -- As `MotorBoardInfo.firmware_version`.
 - <a id="LedBoardInfo.reset_cause"></a>`reset_cause`: `str | None` -- As `MotorBoardInfo.reset_cause`.
@@ -16752,12 +16752,11 @@ Held in: [`LedBoardInfo.command_set`](#LedBoardInfo.command_set).
 
 The LED board's text command set, as `led_info.command_set` names it.
 
-INFO predates the v2 firmware; SELFTEST, I2CSCAN and the LEDREAD
-current reads came with it. A board with no text command channel at
-all (the FX2's LED peripheral) answers None.
+The EL-0940's (INFO, and the commands that light an LED). A board with
+no text command channel (an FX2 scope's LED peripheral, a 5.0 board),
+or no board connected, answers None.
 
 - `legacy`
-- `v2`
 
 <a id="LedState"></a>
 ### `lumascope.LedState`
@@ -16988,9 +16987,9 @@ axis's motor (`AXIS`, its axis beside it), the turret, the XY stage;
 a channel and a channel's LED (their channel beside them); an LED board
 address (its address beside it); and the features a board may not
 have: the motor drivers' status, registers and check, the axes' positions
-read from the board, how far a home moved an axis's zero, a motor's run current set, each fan, LED engineering mode, the LED
-selftest, what the LED board counts as lit,
-a scan of its I2C bus, text commands. A refusal names the one it lacked as a
+read from the board, how far a home moved an axis's zero, a motor's run current
+set, each fan, the LED selftest, what the LED board counts as lit, a
+scan of its I2C bus, text commands. A refusal names the one it lacked as a
 `MissingPart`.
 
 - `motor`
@@ -17011,7 +17010,6 @@ a scan of its I2C bus, text commands. A refusal names the one it lacked as a
 - `motor_run_current`
 - `on_off_fan`
 - `pwm_fan`
-- `led_engineering_mode`
 - `led_selftest`
 - `led_state`
 - `led_i2c_scan`
@@ -19949,7 +19947,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-lane_closed"></a>`lane_closed` | fault | -- | REST 500 | Still Running | -- | [`LaneCallStillRunningError`](#LaneCallStillRunningError) | -- |
 | <a id="reason-led_address_unknown"></a>`led_address_unknown` | refusal | request | REST 422 | Not an LED Address | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) | -- |
 | <a id="reason-led_driver_unavailable"></a>`led_driver_unavailable` | fault | -- | reported, never an answer | Not Found on USB | -- | -- | No LED board was found, and an LED driver this scope could be using did not load on this installation. |
-| <a id="reason-led_firmware_wedged"></a>`led_firmware_wedged` | fault | -- | reported, never an answer | LED Controller Stuck | -- | -- | The LED controller's firmware is stuck and did not recover on a soft reset. |
 | <a id="reason-led_total_exceeded"></a>`led_total_exceeded` | refusal | state | REST 409 | LED Total Too High | -- | [`ArgumentRefusedError`](#ArgumentRefusedError) | -- |
 | <a id="reason-leds_held"></a>`leds_held` | refusal | state | reported, never an answer | LEDs in Use | -- | -- | The autofocus did not start: its run is live, but other work holds the LEDs. |
 | <a id="reason-lid_open"></a>`lid_open` | fault | -- | REST 500 | Lid Open | -- | [`HomingFaultError`](#HomingFaultError) | -- |

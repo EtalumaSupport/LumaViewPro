@@ -173,7 +173,7 @@ def _entries_with_a_site() -> set[str]:
 
 # Seeded at LVP dev/4.0.0 b17419cc (2026-10-09) with 237 entries. Only shrinks: a
 # commit that takes a stand-in to the simulator deletes its entry and lowers this.
-ALLOWED_ENTRIES = 72
+ALLOWED_ENTRIES = 68
 ALLOWED = frozenset(
     {
         'tests/camera_fakes.py::bare_ids_camera',
@@ -216,12 +216,8 @@ ALLOWED = frozenset(
         'tests/test_issue_653_skip_guard.py::handler_and_log',
         'tests/test_jpg_export.py::_scope_with_depth',
         'tests/test_led_ack_and_tsr_filename.py::TestLedDriverRejectsNonAckResponses._make_led',
-        'tests/test_led_ack_and_tsr_filename.py::TestLedExitEngineeringRecoversFromWedge._make_led',
         'tests/test_led_ack_and_tsr_filename.py::TestLedOnBlockAckShape._make_led',
         'tests/test_led_ack_and_tsr_filename.py::TestTechSupportReportPassesTimeoutS.test_cmd_and_read_multiline_pass_timeout_s_to_diagnostics',
-        'tests/test_led_ack_and_tsr_filename.py::TestTsrLedEngineeringRoutesThroughDriver.test_enter_engineering_answers_the_refusals_words_when_led_absent',
-        'tests/test_led_ack_and_tsr_filename.py::TestTsrLedEngineeringRoutesThroughDriver.test_enter_engineering_calls_sub_api',
-        'tests/test_led_ack_and_tsr_filename.py::TestTsrLedEngineeringRoutesThroughDriver.test_exit_engineering_calls_sub_api',
         'tests/test_manual_capture_overlay_save.py::capture_ctx',
         'tests/test_motorboard_fullinfo_legacy_firmware.py::_make_board',
         'tests/test_motorconfig_provenance.py::bare_board',

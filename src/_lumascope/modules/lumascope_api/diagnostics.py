@@ -74,10 +74,6 @@ _LED_VERBS_WHOLE = frozenset(
     {'SELFTEST', 'SELFTESTSLOW', 'CALIBRATE', 'CALSAVE', 'CALCLEAR', 'FWUPDATE'}
 )
 _LED_VERBS_ANYWHERE = ('LED', 'RAW', 'FIGHT', '{TON', '{TOF')
-# The one LED form carried: a channel read. Its R sits where both firmwares
-# read a set command's channel, and no channel is named R, so a firmware
-# that does not take it as a read refuses it without lighting anything.
-_LED_READ = re.compile(r'LEDREAD(\d*|S)')
 
 # What the camera diagnostics take: generous for any characterization, and
 # short of a lane wait the host cannot hold (a huge one overflowed it).
@@ -321,13 +317,12 @@ class MotorCommandSet(enum.StrEnum):
 class LedCommandSet(enum.StrEnum):
     """The LED board's text command set, as ``led_info.command_set`` names it.
 
-    INFO predates the v2 firmware; SELFTEST, I2CSCAN and the LEDREAD
-    current reads came with it. A board with no text command channel at
-    all (the FX2's LED peripheral) answers None.
+    The EL-0940's (INFO, and the commands that light an LED). A board with
+    no text command channel (an FX2 scope's LED peripheral, a 5.0 board),
+    or no board connected, answers None.
     """
 
     LEGACY = 'legacy'
-    V2 = 'v2'
 
 
 @api_fields('faults', 'chip_version')
@@ -455,12 +450,11 @@ class LedSenseReading:
         current_ma: The current measured, in mA, about zero for a dark
             channel and either side of it; None when it is past what the
             board can measure.
-        cathode_v: The LED's cathode, in volts to ground; None on a firmware
-            that reads the current alone.
+        cathode_v: The LED's cathode, in volts to ground.
     """
 
     current_ma: float | None
-    cathode_v: float | None
+    cathode_v: float
 
 
 @api_fields('board_words')
@@ -578,10 +572,9 @@ class LedBoardInfo:
     Attributes:
         firmware_version: As ``MotorBoardInfo.firmware_version``.
         firmware_date: As ``MotorBoardInfo.firmware_date``.
-        command_set: ``LedCommandSet.V2`` (INFO, SELFTEST, I2CSCAN, LEDREAD),
-            ``LedCommandSet.LEGACY`` (INFO only: firmware older than v2), or
-            None: no text command channel, as on an FX2 scope or a 5.0
-            board, or no board.
+        command_set: ``LedCommandSet.LEGACY`` for a board with a text command
+            channel, or None: none, as on an FX2 scope or a 5.0 board, or no
+            board.
         build: As ``MotorBoardInfo.build``.
         uid: As ``MotorBoardInfo.uid``.
         reset_cause: As ``MotorBoardInfo.reset_cause``.
@@ -659,9 +652,7 @@ def _refuse_motor_verb(command: str) -> None:
 def _refuse_led_verb(command: str) -> None:
     """Raise if ``command`` would change what an LED emits."""
     verb = command.strip().upper()
-    if verb in _LED_VERBS_WHOLE or (
-        any(v in verb for v in _LED_VERBS_ANYWHERE) and not _LED_READ.fullmatch(verb)
-    ):
+    if verb in _LED_VERBS_WHOLE or any(v in verb for v in _LED_VERBS_ANYWHERE):
         raise ArgumentRefusedError('command_changes_an_led', argument='command', value=command)
 
 
@@ -1298,7 +1289,7 @@ class DiagnosticsAPI:
 
         Args:
             target: 'led' or 'motor'.
-            command: Firmware command string (e.g. ``'INFO'``, ``'FACTORY'``).
+            command: Firmware command string (e.g. ``'INFO'``).
             response_numlines: Forwarded to driver; how many response lines
                 to read before returning (driver-specific default if None).
             timeout_s: Per-call serial timeout in seconds, or None for the
@@ -1367,7 +1358,7 @@ class DiagnosticsAPI:
     ) -> str | list[str]:
         """Send a firmware diagnostic command expected to return multiple lines.
 
-        For INFO with multi-line output, LEDREADS, etc. Wraps the driver's
+        For INFO with multi-line output, etc. Wraps the driver's
         ``exchange_multiline`` with API-layer logging.
 
         Args:
@@ -1584,96 +1575,6 @@ class DiagnosticsAPI:
             for axis, now in drv.home_shifts_now().items()
         }
 
-    # --- LED engineering mode (LEDREADS / SELFTEST handshake) ---
-    # Open-coded FACTORY / Y / Q sequences in callers were leaving the
-    # LED board wedged when LEDREADS or SELFTEST timed out mid-eng-mode
-    # -- Q was sent without the post-Q drain + end-marker check that the
-    # driver-canonical methods do, so the firmware was left in a state
-    # where every subsequent LED command returned ''. These sub-API
-    # entries keep the careful handshake as the single canonical
-    # implementation.
-
-    def _refuse_no_led_engineering_mode(self, member: str) -> None:
-        """Refuse when no LED controller is connected, or it has no engineering mode.
-
-        No LED capability names the handshake, so the driver's having the
-        method is the dispatch: the Classic FX2 LED controller has none.
-        """
-        self._scope.illumination.refuse_controller_not_connected(member)
-        if not hasattr(self._scope._led_driver, 'enter_engineering_mode'):
-            raise _lacking(Part.LED_ENGINEERING_MODE, member)
-
-    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
-    def enter_led_engineering_mode(self, timeout_s: float = 5.0) -> None:
-        """Enter LED engineering mode via the driver-canonical handshake, and wait for it.
-
-        Args:
-            timeout_s: Max seconds to wait for the engineering-mode
-                handshake to complete.
-
-        Raises:
-            HardwareCommandRefusedError: ``'not_connected'`` (the LED
-                controller) or ``'not_on_this_scope'``
-                (``MissingPart(Part.LED_ENGINEERING_MODE)``, a controller without
-                the handshake). Nothing was sent.
-            BoardNoReplyError: ``'board_no_reply'``, the board did not answer
-                FACTORY.
-            BoardFirmwareStoppedError: ``'firmware_stopped'``, the board's
-                firmware is not running: its MicroPython answered FACTORY.
-            BoardReportedError: ``'board_reported_error'``, the board did not
-                complete the handshake: no Y/N prompt; or no engineering-mode
-                banner after Y, when the driver has already brought it back
-                to safe mode.
-            LedFirmwareWedgedError: ``'led_firmware_wedged'``, the handshake
-                failed after Y and the board's soft reset did not bring its
-                firmware back; it needs a power cycle.
-            ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
-                ``timeout_s`` is not a wait from 0 to 30 days. Nothing was
-                sent.
-        """
-        self._refuse_no_led_engineering_mode('enter_led_engineering_mode')
-        refuse_unless_wait_s(timeout_s, 'timeout_s')
-        self._scope._call_on_board(
-            Board.LED,
-            self._enter_led_engineering_mode_impl,
-            'enter_led_engineering_mode',
-            args=(self._scope._led_driver, timeout_s),
-            timeout_s=timeout_s + self._BOARD_QUEUE_MARGIN_S,
-        )
-
-    @staticmethod
-    def _enter_led_engineering_mode_impl(drv, timeout_s: float) -> None:
-        drv.enter_engineering_mode(timeout=timeout_s)
-
-    @api(in_process=True, engineering=True, admitted_by=(Admission.LANE_CALL,))
-    def exit_led_engineering_mode(self) -> None:
-        """Exit LED engineering mode via the driver-canonical handshake, and wait for it.
-
-        Driver method drains and sleeps after Q so the LED firmware
-        actually transitions out of eng mode.
-
-        Raises:
-            HardwareCommandRefusedError: ``'not_connected'`` (the LED
-                controller) or ``'not_on_this_scope'`` (a controller without
-                the handshake), as ``enter_led_engineering_mode``. Nothing
-                was sent.
-            LedFirmwareWedgedError: ``'led_firmware_wedged'``, Q failed and
-                the board's soft reset did not bring its firmware back; it
-                needs a power cycle.
-        """
-        self._refuse_no_led_engineering_mode('exit_led_engineering_mode')
-        self._scope._call_on_board(
-            Board.LED,
-            self._exit_led_engineering_mode_impl,
-            'exit_led_engineering_mode',
-            args=(self._scope._led_driver,),
-            timeout_s=self._BOARD_QUEUE_MARGIN_S,
-        )
-
-    @staticmethod
-    def _exit_led_engineering_mode_impl(drv) -> None:
-        drv.exit_engineering_mode()
-
     # --- Board identity ---
 
     @api
@@ -1740,15 +1641,9 @@ class DiagnosticsAPI:
                 calibrated=None,
             )
 
-        if not drv.takes_text_commands:
-            command_set = None
-        elif drv.is_v2:
-            command_set = LedCommandSet.V2
-        else:
-            command_set = LedCommandSet.LEGACY
         return LedBoardInfo(
             **_firmware_identity(drv),
-            command_set=command_set,
+            command_set=LedCommandSet.LEGACY if drv.takes_text_commands else None,
             **_board_facts(drv),
             calibrated=drv.calibrated if hasattr(drv, 'calibrated') else None,
         )
@@ -1757,9 +1652,8 @@ class DiagnosticsAPI:
     def measure_led_currents_ma(self) -> dict[int, LedSenseReading | LedSenseRefusal | None]:
         """Read the measured current of every LED channel, in mA.
 
-        One pass over the board's channels on the LED board's lane. The v2 firmware
-        answers these reads only in engineering mode; the caller enters it.
-        The 5.0 firmware answers them at any time.
+        One pass over the board's channels on the LED board's lane. Only the
+        5.0 firmware measures them.
 
         Returns:
             dict: Channel -> its ``LedSenseReading``; its
