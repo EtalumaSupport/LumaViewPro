@@ -1517,7 +1517,7 @@ def _what_it_made(outputs: tuple[FilePath, ...]) -> str:
     if not outputs:
         return 'no files'
     folders = [os.path.dirname(str(output)) + os.sep for output in outputs]
-    shared = os.path.commonprefix(folders).rpartition(os.sep)[0]
+    shared = os.path.commonprefix(folders).rpartition(os.sep)[0]  # noqa: RUF071 -- commonpath raises on two drives
     return f'{len(outputs)} file(s) in {shared or "more than one folder"}'
 
 

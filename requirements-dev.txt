@@ -383,7 +383,7 @@ rpds-py==2026.12.2
     # via
     #   jsonschema
     #   referencing
-ruff==0.15.12
+ruff==0.17.8
     # via -r requirements-dev.in
 scikit-image==0.26.0
     # via

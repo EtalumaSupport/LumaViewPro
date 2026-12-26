@@ -221,6 +221,10 @@ ignore = [
 ]
 
 [tool.ruff.format]
+# ruff formats the Python blocks in Markdown too. The guides' examples are laid
+# out by hand for a reader, their comments in a column, and the pre-commit hook
+# formats only .py, so a block it would change would first fail in CI.
+exclude = ["*.md"]
 quote-style = "single"
 indent-style = "space"
 line-ending = "lf"

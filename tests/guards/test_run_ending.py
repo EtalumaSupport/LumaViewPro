@@ -139,7 +139,7 @@ def _recorded_reasons():
                 arg = node.args[0] if node.args else None
                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                     found.add(arg.value)
-            elif label == 'RunEnding':
+            elif label == 'RunEnding':  # noqa: SIM102 -- the call, then its argument, as above
                 if len(node.args) >= 2 and isinstance(node.args[1], ast.Constant):
                     found.add(node.args[1].value)
     return found
