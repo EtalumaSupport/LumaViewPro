@@ -249,7 +249,21 @@ def test_a_question_told_while_the_box_is_open_replaces_it(started, window, capl
     first = window.box
     there = _an_empty_slot(session)
 
-    _by_another_client(lambda: motion.move_turret(there))
+    # The turning turret is in no slot, so None is told before the new slot's
+    # question. The window handles nothing until both are told, and shows the
+    # newest: handled alone, the None would close the box and settle by itself.
+    landed = threading.Event()
+
+    def _told(changed) -> None:
+        if changed.question is not None and changed.question.turret_slot == there:
+            landed.set()
+
+    session.add_objective_question_listener(_told)
+    try:
+        _by_another_client(lambda: motion.move_turret(there))
+        assert landed.wait(10), 'the new slot was never asked about'
+    finally:
+        session.remove_objective_question_listener(_told)
     pump_until(app, lambda: window.box is not None and window.box is not first, 10)
     assert f'turret position {there}' in window.box._words
     # The box taken down settled nothing, and is recorded as no person's
