@@ -71,6 +71,10 @@ print(caps.axes, caps.has_xy_stage, caps.has_turret)
 print(caps.camera_model, caps.sensor_pitch_um, caps.max_led_ma)
 ```
 
+`caps.image_center` is how far the unit's optical axis lands from the middle
+of the sensor, as measured at the factory, or None for a unit nobody measured.
+It is stated only: a frame is centered on the middle of the sensor.
+
 Over REST it is `GET /api/v1/scope/capabilities`. `camera_model` names the
 sensor, not the scope: every FX2 model answers `MT9P031-LS620`.
 

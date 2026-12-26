@@ -434,6 +434,7 @@ from _lumascope.modules.scope_capabilities import (
     CameraShutter,
     FieldOfView,
     FrameSize,
+    ImageCenter,
     ScopeCapabilities,
     StageDistance,
 )
@@ -637,6 +638,7 @@ __all__ = [
     'HostReading',
     'IdentitySource',
     'IlluminationAPI',
+    'ImageCenter',
     'ImageMode',
     'ImageSaveError',
     'ImageStatistics',

@@ -200,6 +200,34 @@ def _resolve_lens_focal_length_mm(motorconfig, optics: dict) -> float | None:
     return None
 
 
+def _resolve_image_center(motorconfig) -> ImageCenter | None:
+    """The unit's measured image center, from its motor board's config alone.
+
+    No model or camera stands in for it: it is one unit's measurement.
+    """
+    if motorconfig is None:
+        return None
+    center = _probe('motorconfig.image_center', motorconfig.image_center, None, failed=None)
+    return None if center is None else ImageCenter(*center)
+
+
+@api_fields('x_px', 'y_px')
+@dataclass(frozen=True)
+class ImageCenter:
+    """How far a scope's optical axis lands from the middle of its camera's sensor.
+
+    The signs are the factory measurement's own; which way each points in a
+    delivered frame is not stated.
+
+    Attributes:
+        x_px: The distance along X, in unbinned sensor pixels.
+        y_px: The distance along Y, in unbinned sensor pixels.
+    """
+
+    x_px: int
+    y_px: int
+
+
 @api_fields('width', 'height')
 @dataclass(frozen=True)
 class FrameSize:
@@ -319,6 +347,7 @@ class CameraShutter(enum.StrEnum):
     'has_focus',
     'has_turret',
     'has_xy_stage',
+    'image_center',
     'led_addresses',
     'led_channels',
     'max_led_ma',
@@ -356,6 +385,11 @@ class ScopeCapabilities:
             model entry; with ``sensor_pitch_um`` and an objective's focal
             length it gives that objective's um per pixel. None when neither
             says; never a default.
+        image_center: The unit's image center as measured at the factory,
+            from its motor board; None when the board states none, or a
+            figure nobody measured. A board that states 0/0 is answered as
+            0/0. It is stated only: the frame is centered on the middle of
+            the sensor, whatever it says.
         led_addresses: The LED board addresses the installed board drives:
             0 to 7 on an EL-0940's board, 0 to 3 on a Classic's; None when
             the scope came up without its LED board.
@@ -482,6 +516,7 @@ class ScopeCapabilities:
     has_turret: bool
     sensor_pitch_um: float | None
     lens_focal_length_mm: float | None
+    image_center: ImageCenter | None
 
     # ---- LED ----
     led_addresses: tuple[int, ...] | None
@@ -602,6 +637,13 @@ class ScopeCapabilities:
         optics = _declared_optics(scope_models, model)
         sensor_pitch_um = _resolve_sensor_pitch_um(motorconfig, optics, camera)
         lens_focal_length_mm = _resolve_lens_focal_length_mm(motorconfig, optics)
+        image_center = _resolve_image_center(motorconfig)
+        if image_center is None:
+            logger.info('[CAPABILITIES] image center: none')
+        else:
+            logger.info(
+                f'[CAPABILITIES] image center: X {image_center.x_px} px, Y {image_center.y_px} px'
+            )
 
         # LED. A scope that came up without its board has no addresses and
         # no current cap, not the null board's stand-in table and 0 mA.
@@ -754,6 +796,7 @@ class ScopeCapabilities:
             fans=_fans_fitted(motion),
             sensor_pitch_um=sensor_pitch_um,
             lens_focal_length_mm=lens_focal_length_mm,
+            image_center=image_center,
             led_addresses=led_addresses,
             led_channels=led_channels,
             max_led_ma=max_led_ma,

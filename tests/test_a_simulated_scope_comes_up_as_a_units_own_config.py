@@ -100,6 +100,15 @@ class TestTheScopeIsTheUnit:
         assert (identity.source, identity.filterset) == (IdentitySource.MOTORCONFIG, 'Custom')
         assert [c.key_name for c in identity.channels] == ['BF']
 
+    def test_a_units_measured_image_center_is_its_capability_corrected(self, unit_session):
+        scope = unit_session(unit_config('Z', ImageCenter={'X': 1089, 'Y': 1069})).scope
+        center = scope.capabilities.image_center
+        assert (center.x_px, center.y_px) == (39, 19)
+
+    def test_a_unit_never_measured_has_no_image_center(self, unit_session):
+        scope = unit_session(unit_config('Z', ImageCenter={'X': 37, 'Y': -42})).scope
+        assert scope.capabilities.image_center is None
+
 
 def _refusal(tier: str, unit: object, microscope: str = 'LS850') -> ArgumentRefusedError:
     with pytest.raises(ArgumentRefusedError) as refused:

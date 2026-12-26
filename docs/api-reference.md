@@ -146,6 +146,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`GraphResult`](#GraphResult)
 - [`HoldingProcess`](#HoldingProcess)
 - [`HostReading`](#HostReading)
+- [`ImageCenter`](#ImageCenter)
 - [`ImageStatistics`](#ImageStatistics)
 - [`InjectedFault`](#InjectedFault)
 - [`Judgment`](#Judgment)
@@ -12923,6 +12924,22 @@ home.
 - <a id="HostReading.unread_processes"></a>`unread_processes`: `int` -- How many processes the OS would not let LumaViewPro read.
 - <a id="HostReading.window_s"></a>`window_s`: `float` -- The window's length, in seconds.
 
+<a id="ImageCenter"></a>
+## `lumascope.ImageCenter`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`ScopeCapabilities.image_center`](#ScopeCapabilities.image_center).
+
+How far a scope's optical axis lands from the middle of its camera's sensor.
+
+The signs are the factory measurement's own; which way each points in a
+delivered frame is not stated.
+
+**Fields**
+
+- <a id="ImageCenter.x_px"></a>`x_px`: `int` -- The distance along X, in unbinned sensor pixels.
+- <a id="ImageCenter.y_px"></a>`y_px`: `int` -- The distance along Y, in unbinned sensor pixels.
+
 <a id="ImageStatistics"></a>
 ## `lumascope.ImageStatistics`
 
@@ -15101,6 +15118,7 @@ tuple.
 - <a id="ScopeCapabilities.has_focus"></a>`has_focus`: `bool` -- True when `axes` holds Z.
 - <a id="ScopeCapabilities.has_turret"></a>`has_turret`: `bool` -- Whether this scope has a turret: T in `axes` when the motor board came up, else the declared model's. A turret scope whose board did not come up has a turret in an unknown slot.
 - <a id="ScopeCapabilities.has_xy_stage"></a>`has_xy_stage`: `bool` -- True when `axes` holds X and Y.
+- <a id="ScopeCapabilities.image_center"></a>`image_center`: `ImageCenter | None` -- The unit's image center as measured at the factory, from its motor board; None when the board states none, or a figure nobody measured. A board that states 0/0 is answered as 0/0. It is stated only: the frame is centered on the middle of the sensor, whatever it says.
 - <a id="ScopeCapabilities.led_addresses"></a>`led_addresses`: `tuple[int, ...] | None` -- The LED board addresses the installed board drives: 0 to 7 on an EL-0940's board, 0 to 3 on a Classic's; None when the scope came up without its LED board.
 - <a id="ScopeCapabilities.led_channels"></a>`led_channels`: `tuple[str, ...]` -- The channels of this model that light an LED, from its identity, so a scope that came up without its LED board still names its model's LEDs.
 - <a id="ScopeCapabilities.lens_focal_length_mm"></a>`lens_focal_length_mm`: `float | None` -- The tube lens focal length in mm, from the motor board's optics configuration, else the installation's model entry; with `sensor_pitch_um` and an objective's focal length it gives that objective's um per pixel. None when neither says; never a default.
