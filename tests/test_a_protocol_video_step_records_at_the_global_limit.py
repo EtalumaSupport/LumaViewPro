@@ -14,9 +14,9 @@ The recording is driven through the Session on the simulated scope, whose
 stream check measures the delivered rate as every host's does. The run is
 started straight after bring-up, before the check has measured a rate, so
 its start waits for the first one (``ImagingAPI.wait_for_delivered_rate``)
-rather than refusing a camera that is delivering. The 10 fps
-limit on a protocol step is
-``test_a_rate_limited_recording_keeps_its_whole_budget.py``'s; a v10 file's
+rather than refusing a camera that is delivering. The frame that arrives
+late at a recording's end is ``test_manual_recording_controller.py``'s and
+``test_video_camera_lost_outcome.py``'s, on a clock they hold; a v10 file's
 stored fps dropped at load is ``test_protocol_version_gate.py``'s; a run
 refused at its start while the camera delivers nothing is
 ``test_run_refusal_contract.py``'s (``camera_not_delivering``).
@@ -35,6 +35,7 @@ from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
 from tests.test_a_run_needs_every_axis_position import _settings
 from tests.test_run_refusal_contract import _build_real_protocol, _make_single_step_protocol
+from tests.video_step_drives import record_first_frame
 
 COMPLETION_TIMEOUT = 60.0
 
@@ -83,6 +84,22 @@ def test_a_video_step_with_no_limit_keeps_every_delivered_frame(session, tmp_pat
     assert frame_ids, 'the step recorded no frame'
     skipped = sorted(i for i in delivered if frame_ids[0] <= i <= frame_ids[-1]) != frame_ids
     assert not skipped, f'the step kept {frame_ids} of the delivered {sorted(delivered)}'
+
+
+def test_a_video_step_takes_the_limit_as_its_frame_budget(sim_scope, tmp_path, monkeypatch):
+    # 10 fps for 2 s is 20 frames. The step ends at its first, so how many a
+    # busy host's camera delivers in 2 s decides nothing here.
+    record_first_frame(
+        sim_scope,
+        tmp_path,
+        monkeypatch,
+        step={'Video Config': {'duration': 2}, 'Exposure': 2.0},
+        global_max_fps=10,
+    )
+
+    (path,) = pathlib.Path(tmp_path).rglob('*manifest.json')
+    manifest = json.loads(path.read_text())
+    assert (manifest['configured_fps'], manifest['frame_budget']) == (10, 20)
 
 
 def test_a_recording_is_sized_at_the_limit_else_the_delivered_rate():
