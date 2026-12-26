@@ -161,17 +161,15 @@ class TestWhatIsNotAStall:
         camera.set_exposure_ms(800.0)
         assert camera.exposure_ms == 800.0, 'precondition: the long exposure took'
         # The frames the camera had started come at the old, short exposure,
-        # counted from where the gate recorded the change, after the write:
-        # frames that arrive while a slow write is still in flight are short
-        # too, and a count taken before the write would spend the pipeline's
-        # frames on them.
-        at_change = scope.imaging.recorded_changes()['exposure'].at_seq
-        in_flight = SimulatedCamera.SENSOR_PIPELINE_FRAMES
-        assert _wait_for(lambda: scope._frames_delivered() > at_change + in_flight, 3.0)
+        # and one can reach a listener long after it was handed over: a frame
+        # is taken only when the API judges it exposed after the change.
         arrivals = []
         three = threading.Event()
 
         def arrived(frame):
+            judged = {j.change.source: j.counts for j in scope.imaging.judge_frame(frame)}
+            if not judged['exposure']:
+                return
             arrivals.append(time.monotonic())
             if len(arrivals) >= 3:
                 three.set()
