@@ -2061,8 +2061,10 @@ class LedBoardUnavailableError(Fault, BringUpError):
             or: ``'not_responding'`` -- the board's port opened and the board
             answered nothing. ``'no_firmware'`` -- the board's MicroPython
             answered and no firmware runs on it. ``'connect_failed'`` -- the
-            board's driver raised while connecting. ``'no_driver'`` -- no
-            driver for the real board is registered on this installation.
+            board's driver raised while connecting. ``'firmware_mismatch'``
+            -- the board works, and no driver in this LumaViewPro speaks its
+            firmware. ``'no_driver'`` -- no driver for the real board is
+            registered on this installation.
             ``'led_driver_unavailable'`` -- no LED board was found, and an
             LED driver this scope could be using did not load on this
             installation.
@@ -2093,6 +2095,11 @@ class LedBoardUnavailableError(Fault, BringUpError):
             'available this session. Please check the USB cable and 24V power, then restart '
             'LumaViewPro.'
         ),
+        'firmware_mismatch': (
+            "The LED controller's firmware and this version of LumaViewPro do not work "
+            'together, so illumination is not available this session. Please install the latest '
+            'LumaViewPro. If this message comes back, please contact Etaluma support.'
+        ),
         'no_driver': (
             'No LED control board driver is installed, so illumination is not available '
             'this session. Please reinstall LumaViewPro.'
@@ -2111,6 +2118,7 @@ class LedBoardUnavailableError(Fault, BringUpError):
         'not_responding': 'Not Responding',
         'no_firmware': 'Firmware Not Running',
         'connect_failed': 'Connection Failed',
+        'firmware_mismatch': 'Firmware Mismatch',
         'no_driver': 'Driver Not Installed',
         'led_driver_unavailable': CameraNotAvailableError.titles['camera_driver_unavailable'],
     }
@@ -2132,7 +2140,7 @@ class MotorBoardUnavailableError(Fault, BringUpError):
     first symptom is a stage that does not move and a home refused.
 
     Attributes:
-        reason: The hardware registry's cause, one of the six
+        reason: The hardware registry's cause, one of the seven
             ``DriverFallback.cause`` names, as ``LedBoardUnavailableError``
             explains them.
     """
@@ -2159,6 +2167,11 @@ class MotorBoardUnavailableError(Fault, BringUpError):
             'Could not connect to the motor controller, so the stage cannot move this '
             'session. Please check the USB cable and 24V power, then restart LumaViewPro.'
         ),
+        'firmware_mismatch': (
+            "The motor controller's firmware and this version of LumaViewPro do not work "
+            'together, so the stage cannot move this session. Please install the latest '
+            'LumaViewPro. If this message comes back, please contact Etaluma support.'
+        ),
         'no_driver': (
             'No motor controller driver is installed, so the stage cannot move this '
             'session. Please reinstall LumaViewPro.'
@@ -2168,8 +2181,8 @@ class MotorBoardUnavailableError(Fault, BringUpError):
     titles: ClassVar[dict[str, str]] = {
         reason: LedBoardUnavailableError.titles[reason] for reason in _ADVICE
     }
-    # The registry's six causes are one fact for every board; the LED board's
-    # notice carries all six, beside its own driver-unavailable cause.
+    # The registry's seven causes are one fact for every board; the LED board's
+    # notice carries all seven, beside its own driver-unavailable cause.
     same_fact_as = (LedBoardUnavailableError,)
 
     def __init__(self, reason: str):

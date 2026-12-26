@@ -191,9 +191,11 @@ class DriverFallback:
             ``'not_responding'`` (the port opened and the board answered
             nothing), ``'no_firmware'`` (the port opened and the board's
             MicroPython answered, no firmware: its firmware has to be
-            installed), ``'connect_failed'`` (a driver raised, or every driver
-            that met a working board passed it on as another driver's), or
-            ``'no_driver'`` (no real driver is registered for this kind).
+            installed), ``'connect_failed'`` (a driver raised),
+            ``'firmware_mismatch'`` (every driver that met a working board
+            passed it on as another driver's: no driver here speaks its
+            firmware), or ``'no_driver'`` (no real driver is registered for
+            this kind).
         tried: The driver classes that were tried, by name.
         detail: The last error's type and message when a driver raised;
             each driver and the board it passed on when none took it;
@@ -577,7 +579,10 @@ class DriverRegistry:
         elif passed_on:
             # A working board every driver that met it passed on: it is
             # there, so it outranks "none found", and no driver here took it.
-            cause = 'connect_failed'
+            # A driver that raised outranks it: a 5.0 board whose answer was
+            # damaged is passed on by the field driver and raises in its own,
+            # and that board's firmware may well match.
+            cause = 'firmware_mismatch'
             detail = f'a working board no driver here takes: {"; ".join(passed_on)}'
         elif found_false_names:
             cause = 'not_detected'
@@ -616,6 +621,12 @@ class DriverRegistry:
                 logger.warning(
                     f'[registry] {self._kind}: all real drivers failed, '
                     f'falling back to {entry.cls.__name__}.{last_error_note}'
+                )
+            elif cause == 'firmware_mismatch':
+                logger.warning(
+                    f'[registry] {self._kind}: a board answered whose firmware '
+                    f'and this LumaViewPro do not match, falling back to '
+                    f'{entry.cls.__name__}: {detail}.'
                 )
             elif cause == 'not_detected':
                 logger.log(

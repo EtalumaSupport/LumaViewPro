@@ -16,6 +16,7 @@ import time
 import pytest
 from serial.tools.list_ports_common import ListPortInfo
 
+from _lumascope.drivers import board_link
 from _lumascope.drivers.board_link import take_check
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard, read_drivers
 from _lumascope.drivers.exceptions import (
@@ -28,7 +29,12 @@ from _lumascope.drivers.exceptions import (
 from _lumascope.drivers.protocols import MotorDriverNow
 from _lumascope.drivers.registry import DriverNotLiveError, motor_registry
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID
-from _lumascope.drivers.firmware_packages import FACTORY_LED_BUILD, MOTOR_BUILD, read_package
+from _lumascope.drivers.firmware_packages import (
+    FACTORY_LED_BUILD,
+    FIELD_LED_BUILD,
+    MOTOR_BUILD,
+    read_package,
+)
 from _lumascope.drivers.sim_wire.backend import (
     MOTOR_DEVICE,
     LedBoardSpec,
@@ -49,7 +55,11 @@ from _lumascope.lib.motor_drivers import MotorDriverFault
 from tests.language_lines import checked
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 from tests.scope_fakes import _TEARDOWNS
-from tests.wire_boards import motor_5_0_on_the_wire, motor_by_auto_on_the_wire
+from tests.wire_boards import (
+    led_by_auto_on_the_wire,
+    motor_5_0_on_the_wire,
+    motor_by_auto_on_the_wire,
+)
 
 # How long a move or a home may take before a test fails: a bound on a
 # failure, never a wait a pass depends on.
@@ -183,12 +193,37 @@ def test_a_5_0_board_no_driver_takes_is_the_fallbacks_detail():
 
     _null, fallback, _backend = motor_by_auto_on_the_wire(led_build)
 
-    assert fallback.cause == 'connect_failed'
+    assert fallback.cause == 'firmware_mismatch'
     assert fallback.detail == (
         'a working board no driver here takes: '
         "MotorBoard met a motor board on the 5.0 firmware, which is another driver's; "
         "El0940MotorBoard met a 5.0 board stating board=led proto=2, which is another driver's"
     )
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_board_in_another_language_version_falls_back_as_a_firmware_mismatch(monkeypatch):
+    """A working 5.0 board of either kind whose language version LumaViewPro
+    does not speak: the fallback says the firmware does not match, never that
+    the connection failed, and its detail holds the version the board stated."""
+    # a stand-in by design: the simulator runs only the builds LumaViewPro
+    # carries, all in the version it speaks, so the version spoken is what
+    # moves here (a simulator gap: no board states another).
+    monkeypatch.setattr(board_link, 'PROTOCOL_VERSIONS', frozenset({'another'}))
+
+    _null, motor, _backend = motor_by_auto_on_the_wire(
+        MotorBoardSpec('LS850T', frozenset('XYZT'), dialect='5.0')
+    )
+    _null, led, _backend = led_by_auto_on_the_wire(
+        LedBoardSpec('LS850T', firmware='5.0', build=FIELD_LED_BUILD)
+    )
+
+    assert {'motor': motor.cause, 'led': led.cause} == {
+        'motor': 'firmware_mismatch',
+        'led': 'firmware_mismatch',
+    }
+    assert 'board=motor proto=2' in motor.detail
+    assert 'board=led proto=2' in led.detail
 
 
 def test_auto_tries_it_after_the_field_driver_and_before_the_tmcm_6110s():

@@ -17048,6 +17048,7 @@ Each carries its meaning, the phrase a list of parts names it by:
 - `not_responding` -- not responding.
 - `no_firmware` -- firmware not running.
 - `connect_failed` -- connect failed.
+- `firmware_mismatch` -- firmware does not match this LumaViewPro.
 - `no_driver` -- no driver.
 - `camera_driver_unavailable` -- not detected; a driver did not load.
 - `led_driver_unavailable` -- not detected; a driver did not load.
@@ -19911,6 +19912,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-files_writing_stalled"></a>`files_writing_stalled` | refusal | state | REST 409 | File Writer Stalled | -- | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) | -- |
 | <a id="reason-firmware_did_not_answer"></a>`firmware_did_not_answer` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
 | <a id="reason-firmware_did_not_start"></a>`firmware_did_not_start` | fault | -- | REST 500 | Board Firmware Not Updated | -- | [`FirmwareUpdateFailedError`](#FirmwareUpdateFailedError) | -- |
+| <a id="reason-firmware_mismatch"></a>`firmware_mismatch` | fault | -- | reported, never an answer | Firmware Mismatch | -- | -- | The board works, and no driver in this LumaViewPro speaks its firmware. |
 | <a id="reason-firmware_stopped"></a>`firmware_stopped` | fault | -- | REST 500 | Board Firmware Stopped | -- | [`BoardFirmwareStoppedError`](#BoardFirmwareStoppedError) | -- |
 | <a id="reason-firmware_update_record_unusable"></a>`firmware_update_record_unusable` | fault | -- | REST 500 | Firmware Update Not Recorded | -- | [`FirmwareUpdateRecordError`](#FirmwareUpdateRecordError) | -- |
 | <a id="reason-firmware_updated"></a>`firmware_updated` | notice | -- | reported, never an answer | Board Firmware Updated | none | [`FirmwareUpdatedNotice`](#FirmwareUpdatedNotice) | The LED board's firmware was updated, and the board answers as the build installed. |

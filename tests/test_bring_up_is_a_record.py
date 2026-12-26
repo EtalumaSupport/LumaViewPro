@@ -184,7 +184,7 @@ class TestEachPartNamesItsCause:
     def test_each_board_is_told_once_for_every_cause_with_that_cause_s_advice(
         self, monkeypatch, tmp_path, centre_posts
     ):
-        # One walk over the registry's six causes, the motor's table naming
+        # One walk over the registry's seven causes, the motor's table naming
         # exactly those, for both boards: an offender is a board and cause
         # told other than once, by its own type, in its own words. A board no
         # firmware runs on is reported with its port, as the registry does.

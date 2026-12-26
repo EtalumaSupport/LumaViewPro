@@ -203,7 +203,8 @@ def led_5_0_on_the_wire(build: str = FIELD_LED_BUILD, **spec):
 def led_by_auto_on_the_wire(board):
     """(the driver the registry's auto path chose, its fallback, the backend)
     for a host whose LED port holds *board*, a `LedBoardSpec` or an
-    `EmulatedBoard`.
+    `EmulatedBoard`. Only the drivers that take a serial port are tried: the
+    Classic's is a board on USB and takes no backend.
 
     The backend holds every port a driver opened (``opened``, oldest first),
     each with what was ``written`` to it.
@@ -213,7 +214,9 @@ def led_by_auto_on_the_wire(board):
     else:
         backend = WatchedBackend(None)
         backend.led_board = board
-    driver, fallback = led_registry.create_with_fallback('auto', backend=backend)
+    driver, fallback = led_registry.create_with_fallback(
+        'auto', among=('rp2040', 'el0940'), backend=backend
+    )
     _TEARDOWNS.append(driver.disconnect)
     return driver, fallback, backend
 
