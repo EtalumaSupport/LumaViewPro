@@ -84,18 +84,21 @@ def test_a_file_whose_rows_repeat_a_path_cannot_be_read(tmp_path):
         ProtocolPostRecord.from_file(record_loc)
 
 
-def _adds_take(record: ProtocolPostRecord, root: pathlib.Path, adds: int) -> float:
+def _adds_take(record: ProtocolPostRecord, root: pathlib.Path, adds: range) -> float:
     start = time.perf_counter()
-    for n in range(adds):
+    for n in adds:
         _record_output(record, root, f'new_{n:05d}')
     return time.perf_counter() - start
 
 
 @pytest.mark.slow
 def test_recording_an_output_costs_the_same_however_many_rows_the_record_holds(tmp_path):
-    """500 adds to a record already holding 20,000 rows take under 3 times as
-    long as 500 adds to an empty one (a scan of every row per add took far
-    longer)."""
+    """100 adds to a record already holding 20,000 rows take under 3 times as
+    long as 100 adds to an empty one (a scan of every row per add took far
+    longer).
+
+    Five rounds of each, taken in turn, and the quickest of each compared: a
+    busy host can only slow a round, so the quickest is nearest the cost."""
     (tmp_path / 'empty').mkdir()
     (tmp_path / 'full').mkdir()
     empty = ProtocolPostRecord(file_loc=tmp_path / 'empty' / ProtocolPostRecord.DEFAULT_FILENAME)
@@ -103,7 +106,12 @@ def test_recording_an_output_costs_the_same_however_many_rows_the_record_holds(t
         _record_file_of(tmp_path / 'full', [f'old_{n:05d}' for n in range(20_000)])
     )
 
-    ratio = _adds_take(full, tmp_path / 'full', 500) / _adds_take(empty, tmp_path / 'empty', 500)
+    beside_many, alone = [], []
+    for first in range(0, 500, 100):
+        adds = range(first, first + 100)
+        beside_many.append(_adds_take(full, tmp_path / 'full', adds))
+        alone.append(_adds_take(empty, tmp_path / 'empty', adds))
+    ratio = min(beside_many) / min(alone)
 
-    assert ratio < 3, f'500 adds took {ratio:.1f} times as long beside 20,000 rows'
+    assert ratio < 3, f'100 adds took {ratio:.1f} times as long beside 20,000 rows'
     assert len(full.records()) == 20_500
