@@ -445,7 +445,8 @@ them. Only a run started over REST sends them: a run started in the window or
 by Python in the same process shows on the stream as the scope's own events
 alone (`status`, `position`, `led` and the like). They come as
 `scan_started`, a `step_started` per step (and `video_progress` while a video
-step records), `scan_ended`, scan after scan; then `run_ended`,
+step records), `scan_ended`, scan after scan, one for every `scan_started` however
+the scan ended (finished, stopped or cut by a fault); then `run_ended`,
 `files_written` and the two jobs' `job_ended`, in no fixed order. No event
 marks a step's end: it has ended at the next `step_started` or `scan_ended`.
 Every job's end is a

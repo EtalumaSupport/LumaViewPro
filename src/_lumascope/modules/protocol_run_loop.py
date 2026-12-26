@@ -115,7 +115,9 @@ class ProtocolRunLoop:
         decides how the run ended and returns that; the one teardown is
         here, in the finally, so it runs on every way out of the body --
         a return, an exception, or anything that skips the except below. A
-        run that could not begin is unwound as one whose setup failed is.
+        run that could not begin is unwound as one whose setup failed is. A
+        scan still running is ended first, so its end is told before the
+        run's.
         """
         ending = None
         try:
@@ -135,18 +137,21 @@ class ProtocolRunLoop:
             # is shown, and a fault already shown stays the one shown.
             self._p.abort_run_fatal(ending)
         finally:
-            if ending is not None and ending.status == RunStatus.FAILED_AT_START:
-                self._p.end_run_not_begun(ending, run)
-            else:
-                self._p._cleanup(
-                    ending
-                    or RunEnding(
-                        RunStatus.FAILED,
-                        'run_loop_crashed',
-                        'The run loop stopped without saying how the run ended.',
-                    ),
-                    run,
-                )
+            try:
+                self._end_a_scan_still_running()
+            finally:
+                if ending is not None and ending.status == RunStatus.FAILED_AT_START:
+                    self._p.end_run_not_begun(ending, run)
+                else:
+                    self._p._cleanup(
+                        ending
+                        or RunEnding(
+                            RunStatus.FAILED,
+                            'run_loop_crashed',
+                            'The run loop stopped without saying how the run ended.',
+                        ),
+                        run,
+                    )
 
     def _inter_scan_wait_follows(self) -> bool:
         """Whether the run is about to enter an inter-scan period wait.
@@ -212,6 +217,17 @@ class ProtocolRunLoop:
 
         p._scan_in_progress.clear()
         p.end_scan()
+
+    def _end_a_scan_still_running(self) -> None:
+        """End the scan a fault or a Stop left running, if one is.
+
+        Asked of the runner's own record of the scan, which runs from the
+        scan's start, its first move included, until it is counted: so
+        every scan told started is told ended, and none twice.
+        """
+        scanning, _next_due = self._p._scan_schedule()
+        if scanning:
+            self._end_the_scan()
 
     def _move_to_the_first_step(self) -> bool:
         """Move to the scan's first step; whether the stage is on its way there.
@@ -445,8 +461,7 @@ class ProtocolRunLoop:
                 # the stage again. It is told.
                 logger.warning(f'[Protocol] A fault outside any step: {ex}', exc_info=True)
                 notifications.report_outcome(ex, solicited=False, category='Protocol')
-                if p._scan_in_progress.is_set():
-                    self._end_the_scan()
+                self._end_a_scan_still_running()
 
                 # The move may have been refused with a channel lit -- the
                 # other entry into the idle. Dark before the period wait.

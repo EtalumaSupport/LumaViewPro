@@ -14937,7 +14937,7 @@ elsewhere sends that record.
 - <a id="RunEvents.frame_captured"></a>`frame_captured`: `Callable[[FrameCaptured], object] | None = None` -- Handed a `FrameCaptured` for each captured frame whose write was handed to the run's writer, once it was. Delivered on the run's own thread, which waits for it, so it must not block; a GUI renders and shows it.
 - <a id="RunEvents.on_ui_thread"></a>`on_ui_thread`: `bool = False` -- Whether every handler but `frame_captured` runs on the UI dispatcher's thread. A GUI sets it for handlers that draw; the default runs each on the sending thread.
 - <a id="RunEvents.run_ended"></a>`run_ended`: `Callable[[RunEnded], object] | None = None` -- Handed a `RunEnded` once the run has let go of the scope and its outcome has settled: for every run at the release, for a composite once its merge settles, which may be before or after its `files_written`.
-- <a id="RunEvents.scan_ended"></a>`scan_ended`: `Callable[[ScanEnded], object] | None = None` -- Handed a `ScanEnded` as a scan ends, a stopped one included.
+- <a id="RunEvents.scan_ended"></a>`scan_ended`: `Callable[[ScanEnded], object] | None = None` -- Handed a `ScanEnded` as a scan ends, however it ended: one for every `scan_started`, before `run_ended`.
 - <a id="RunEvents.scan_started"></a>`scan_started`: `Callable[[ScanStarted], object] | None = None` -- Handed a `ScanStarted` as a scan begins.
 - <a id="RunEvents.step_started"></a>`step_started`: `Callable[[StepStarted], object] | None = None` -- Handed a `StepStarted` as each step begins, step 0 included.
 - <a id="RunEvents.video_progress"></a>`video_progress`: `Callable[[VideoProgress], object] | None = None` -- Handed a `VideoProgress` as a video step records and writes.
@@ -15051,7 +15051,7 @@ place a JPG's channel, position and frame are stated.
 A record ([`to_dict()`](#to_dict)).  
 Delivered by: [`RunEvents.scan_ended`](#RunEvents.scan_ended).
 
-A `scan_ended` event, sent as a scan ends, a stopped one included.
+A `scan_ended` event, sent as a scan ends, however it ended: finished, stopped or cut by a fault.
 
 **Fields**
 

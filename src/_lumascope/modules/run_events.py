@@ -84,7 +84,7 @@ class ScanStarted:
 @api_fields('scan_index', 'scans_remaining', 'period_s')
 @dataclasses.dataclass(frozen=True)
 class ScanEnded:
-    """A ``scan_ended`` event, sent as a scan ends, a stopped one included.
+    """A ``scan_ended`` event, sent as a scan ends, however it ended: finished, stopped or cut by a fault.
 
     Attributes:
         scan_index: The index of the scan that ended, from 0.
@@ -198,8 +198,8 @@ class RunEvents:
 
     Attributes:
         scan_started: Handed a ``ScanStarted`` as a scan begins.
-        scan_ended: Handed a ``ScanEnded`` as a scan ends, a stopped one
-            included.
+        scan_ended: Handed a ``ScanEnded`` as a scan ends, however it
+            ended: one for every ``scan_started``, before ``run_ended``.
         step_started: Handed a ``StepStarted`` as each step begins, step 0
             included.
         frame_captured: Handed a ``FrameCaptured`` for each captured frame
