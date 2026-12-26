@@ -86,26 +86,26 @@ _STOPS_A_HOME = {'LS720': True, 'LS850': False, 'LS850T': False}
 
 
 def _announce_the_board_homing(scope, monkeypatch, axis):
-    """An Event set once the board has begun the home, before it ends."""
+    """Two Events: one set once the board has begun the home, and one the home
+    waits for before it goes on, so it cannot end before the Stop is answered."""
     driver = scope._motion_driver
     homing = threading.Event()
+    stop_answered = threading.Event()
     if scope.channel_identity.model == 'LS720':
         # The first step of the TMCM-6110's home after it clears the abort
         # a stop sets: a stop before it would be forgotten by design.
         name = '_set_switch_polarities'
-    elif axis == 'T':
-        # The turret home's first drive is its Z park.
-        name = 'move_abs_pos'
     else:
-        name = {'ALL': 'home', 'Z': 'zhome'}[axis]
+        name = {'ALL': 'home', 'Z': 'zhome', 'T': 'thome'}[axis]
     real = getattr(driver, name)
 
     def announced(*args, **kwargs):
         homing.set()
+        stop_answered.wait(30)
         return real(*args, **kwargs)
 
     monkeypatch.setattr(driver, name, announced)
-    return homing
+    return homing, stop_answered
 
 
 @pytest.mark.parametrize('axis', ['ALL', 'Z', 'T'])
@@ -115,12 +115,13 @@ def test_a_stop_while_the_board_homes_ends_it_only_where_the_board_can_take_one(
     """Through the started home's ``stop()``, which is ``stop_motion``."""
     if axis != 'ALL' and axis not in homed.capabilities.axes:
         pytest.skip(f'this scope has no {axis}')
-    homing = _announce_the_board_homing(homed, monkeypatch, axis)
+    homing, stop_answered = _announce_the_board_homing(homed, monkeypatch, axis)
 
     home = homed.motion.start_home(axis)
     assert homing.wait(30)
     if _STOPS_A_HOME[homed.channel_identity.model]:
         home.stop()
+        stop_answered.set()
         with pytest.raises(HomingStoppedError) as ended:
             home.result(60)
         assert (ended.value.reason, ended.value.title) == ('stopped', 'Stopped')
@@ -129,6 +130,7 @@ def test_a_stop_while_the_board_homes_ends_it_only_where_the_board_can_take_one(
     else:
         with pytest.raises(HardwareCommandRefusedError) as refused:
             home.stop()
+        stop_answered.set()
         assert (refused.value.reason, refused.value.member) == ('home_not_stoppable', 'stop_motion')
         assert home.result(60) is None
         assert homed.motion.axes_without_position == {}
@@ -142,12 +144,13 @@ def test_the_el0940_driver_refuses_a_stop_while_it_homes(monkeypatch):
     )
     bind_settings_like_a_session(scope)
     try:
-        homing = _announce_the_board_homing(scope, monkeypatch, 'Z')
+        homing, stop_answered = _announce_the_board_homing(scope, monkeypatch, 'Z')
         with concurrent.futures.ThreadPoolExecutor(1) as pool:
             home = pool.submit(scope.motion.home, 'Z')
             assert homing.wait(30)
             with pytest.raises(HardwareCommandRefusedError) as refused:
                 scope.motion.stop_motion()
+            stop_answered.set()
             assert (refused.value.reason, refused.value.member) == (
                 'home_not_stoppable',
                 'stop_motion',
