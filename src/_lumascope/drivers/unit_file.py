@@ -12,7 +12,15 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from _lumascope.drivers.motorconfig import MICROSTEPS, MODEL, OPTICS, SERIAL_NUMBER, TURRET
+from _lumascope.drivers.motorconfig import (
+    IMAGE_CENTER,
+    MICROSTEPS,
+    MODEL,
+    OPTICS,
+    SERIAL_NUMBER,
+    TURRET,
+    measured_image_center,
+)
 from _lumascope.lib.real_numbers import is_integer_number
 
 # The Z module a field unit is built with, by the Z microsteps per mm its
@@ -22,13 +30,8 @@ Z_MODULE_BY_MICROSTEPS: Mapping[int, str] = {170666: 'EL-1210', 80630: 'EL-1225'
 
 _AXES = ('X', 'Y', 'Z', 'T')
 
-# Six units' image centers were written 1050 too high on both axes; no other
-# unit's reaches 130, so the two cannot be mistaken for one another.
-_CENTER_OFFSET = 1050
-
-# What the field files hold where nothing was measured: the templates' image
-# center and axis offsets, and the serial number of a file never filled in.
-_UNMEASURED_CENTER = (37, -42)
+# What the field files hold where nothing was measured: the templates' axis
+# offsets, and the serial number of a file never filled in.
 _UNMEASURED_OFFSETS = {'X': 10078, 'Y': 10078, 'T': -9000}
 _UNFILLED_SERIAL = 'ChangeMe'
 
@@ -113,22 +116,6 @@ def _fans(field: Mapping) -> dict[str, str | int]:
     return {'HiLo': 'none' if on_off == 0 else 'fitted', 'PWM': percent}
 
 
-def _image_center(field: Mapping, notes: list[str]) -> dict[str, int] | None:
-    """The measured image center, or None where none was measured."""
-    stated = _section(field, 'ImageCenter')
-    center = (stated.get('X'), stated.get('Y'))
-    if not all(is_integer_number(value) for value in center):
-        return None
-    if center == _UNMEASURED_CENTER or center == (_CENTER_OFFSET, _CENTER_OFFSET):
-        notes.append(f'ImageCenter {center[0]}/{center[1]} was never measured: left out')
-        return None
-    if min(center) >= _CENTER_OFFSET:
-        x, y = (value - _CENTER_OFFSET for value in center)
-        notes.append(f'ImageCenter {center[0]}/{center[1]} corrected to {x}/{y}')
-        return {'X': x, 'Y': y}
-    return {'X': center[0], 'Y': center[1]}
-
-
 def migrated(field: Mapping) -> MigratedUnit:
     """The unit's file made from ``field``, a field board's ``motorconfig.json``.
 
@@ -164,9 +151,12 @@ def migrated(field: Mapping) -> MigratedUnit:
         unit['Z Module'] = _z_module(field)
     unit['Fan'] = _fans(field)
 
-    center = _image_center(field, notes)
-    if center is not None:
-        unit['ImageCenter'] = center
+    if IMAGE_CENTER in field:
+        center, note = measured_image_center(field[IMAGE_CENTER])
+        if center is not None:
+            unit[IMAGE_CENTER] = center
+        if note is not None:
+            notes.append(note)
     if 'LensFocalLength' not in _section(field, OPTICS):
         notes.append("no LensFocalLength: the image scale is the nominal lens's")
     if present['T'] and TURRET not in field:

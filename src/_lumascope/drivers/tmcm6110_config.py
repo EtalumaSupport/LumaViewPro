@@ -326,6 +326,10 @@ class Tmcm6110Config:
         """None: the 6110 carries no optics; the model's catalog row does."""
         return None
 
+    def image_center(self) -> None:
+        """None: the 6110 carries no optics, and no Classic's center was measured."""
+        return None
+
     def lens_focal_length(self) -> None:
         """None: the 6110 carries no optics; the model's catalog row does."""
         return None

@@ -21,6 +21,8 @@ import pytest
 from _lumascope.drivers.exceptions import ConfigReadError
 from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.motorconfig import MotorConfig, figure_problem
+from _lumascope.drivers.sim_wire.backend import _MOTORCONFIG_BASE
+from _lumascope.drivers.unit_file import migrated
 from _lumascope.modules.motor_defaults import read_motor_defaults
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 from tests.stock_channels import LED2
@@ -194,6 +196,44 @@ class TestBoardOptics:
         with pytest.raises(ConfigReadError, match=r'Optics\.LensFocalLength'):
             config.lens_focal_length()
         assert config.antibacklash_um('Z') == 7, 'the rest of the config merges'
+
+
+# What a board's ``ImageCenter`` states against the centre the unit has. The
+# 1050 is an error six units' files carry on both axes; 37/-42 and 1050/1050
+# are what a file holds where nobody measured.
+STATED_CENTERS = [
+    ({'X': 46, 'Y': -31}, (46, -31)),
+    ({'X': 0, 'Y': 0}, (0, 0)),
+    ({'X': 1089, 'Y': 1069}, (39, 19)),
+    ({'X': 1050, 'Y': 1050}, None),
+    ({'X': 37, 'Y': -42}, None),
+    ({'X': 46}, None),
+    ({'X': '46', 'Y': -31}, None),
+    ({'X': float('nan'), 'Y': -31}, None),
+    ([46, -31], None),
+    (None, None),
+]
+
+
+def test_an_image_center_is_the_same_from_a_field_config_and_a_unit_file(tmp_path):
+    field = json.loads(_MOTORCONFIG_BASE.read_text())
+    wrong = []
+    for stated, center in STATED_CENTERS:
+        board = {**field, 'ImageCenter': stated}
+        from_config, from_unit_file = make_config(tmp_path), make_config(tmp_path)
+        from_config.update_from_board(board)
+        from_unit_file.update_from_unit_file(migrated(board).unit)
+        answers = (from_config.image_center(), from_unit_file.image_center())
+        if answers != (center, center):
+            wrong.append((stated, center, answers))
+    assert wrong == []
+
+
+def test_a_board_that_states_no_image_center_has_none(tmp_path):
+    config = make_config(tmp_path)
+    assert config.image_center() is None, 'the shipped defaults state none'
+    config.update_from_board({'Serial Number': 'SN1'})
+    assert config.image_center() is None
 
 
 def test_a_section_with_no_rule_is_never_judged_as_one():

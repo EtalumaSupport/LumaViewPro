@@ -15,7 +15,7 @@ from typing import ClassVar
 from _lumascope.drivers import motion_units
 from _lumascope.drivers.exceptions import ConfigReadError, _PartAbsentError
 from _lumascope.lib.log_helpers import logger
-from _lumascope.lib.real_numbers import is_count, is_finite_number
+from _lumascope.lib.real_numbers import is_count, is_finite_number, is_integer_number
 
 
 # The axes whose travel bounds a move. The turret's T is a slot number, not
@@ -33,6 +33,15 @@ OPTICS = 'Optics'
 FLOOR = 'Z Focus on Stage Floor'
 SERIAL_NUMBER = 'Serial Number'
 MODEL = 'Microscope'
+IMAGE_CENTER = 'ImageCenter'
+
+# Six units' image centers were written 1050 too high on both axes; no other
+# unit's reaches 130, so the two cannot be mistaken for one another.
+_CENTER_OFFSET = 1050
+
+# What a file holds where nobody measured: the templates' figure, and the
+# 1050 alone.
+_UNMEASURED_CENTERS = ((37, -42), (_CENTER_OFFSET, _CENTER_OFFSET))
 
 # Every key a 5.0 unit's file (`motorconfig2.json`) states: who the unit is,
 # what was measured on it and what it is built from. What a part decides
@@ -48,7 +57,7 @@ UNIT_FILE_KEYS = frozenset(
         'Axis Offset',
         TURRET,
         OPTICS,
-        'ImageCenter',
+        IMAGE_CENTER,
         'Axis Present',
         'Z Module',
         'Fan',
@@ -135,6 +144,35 @@ def _rule(section: str):
     if section not in _FIGURE_PROBLEM:
         raise LookupError(f'motor-config section {section!r} has no rule for its figures')
     return _FIGURE_PROBLEM[section]
+
+
+def measured_image_center(stated: object) -> tuple[dict[str, int] | None, str | None]:
+    """The image center a unit's ``ImageCenter`` gives, and what was done to it.
+
+    X and Y are judged together, so this is a rule beside the figure table
+    and not a row of it. A 0/0 is a center like any other: nothing in it
+    says whether it was measured.
+
+    Args:
+        stated: The ``ImageCenter`` a field board's config or a 5.0 unit's
+            file states.
+
+    Returns:
+        The center, X and Y in unbinned sensor pixels, or None where the
+        unit has none; and a line saying what was corrected or left out, or
+        None where it is taken as stated.
+    """
+    if not isinstance(stated, Mapping):
+        return None, f'{IMAGE_CENTER} {stated!r} is not a mapping: left out'
+    x, y = stated.get('X'), stated.get('Y')
+    if not (is_integer_number(x) and is_integer_number(y)):
+        return None, f'{IMAGE_CENTER} {x!r}/{y!r} is not two whole numbers: left out'
+    if (x, y) in _UNMEASURED_CENTERS:
+        return None, f'{IMAGE_CENTER} {x}/{y} was never measured: left out'
+    if min(x, y) >= _CENTER_OFFSET:
+        center = {'X': x - _CENTER_OFFSET, 'Y': y - _CENTER_OFFSET}
+        return center, f'{IMAGE_CENTER} {x}/{y} corrected to {center["X"]}/{center["Y"]}'
+    return {'X': x, 'Y': y}, None
 
 
 def unusable_travel(travel_mm: object, margin_mm: object) -> str | None:
@@ -243,7 +281,8 @@ class MotorConfig:
         rejected the same way, alone and then as the pair the merge would
         give (`_keep_a_usable_travel`).
         An optics figure the table refuses is removed, default and all
-        (`_merge_optics`).
+        (`_merge_optics`). The image center is held as its own rule gives it
+        (`_merge_image_center`).
 
         The wholesale keys (the LED/filterset block) are assigned whole,
         never deep-merged, whatever shape either side carries.
@@ -252,6 +291,8 @@ class MotorConfig:
         self._keep_a_usable_travel(validated)
         if OPTICS in validated:
             self._merge_optics(validated.pop(OPTICS))
+        if IMAGE_CENTER in validated:
+            self._merge_image_center(validated.pop(IMAGE_CENTER))
         for key in self._WHOLESALE_KEYS:
             if key in validated:
                 self._config[key] = validated.pop(key)
@@ -277,6 +318,16 @@ class MotorConfig:
                         f'[MotorConfig] Rejecting board value {section}.{axis}='
                         f'{validated[section].pop(axis)!r}: {problem}'
                     )
+
+    def _merge_image_center(self, stated: object) -> None:
+        """Hold the image center the board states, by `measured_image_center`."""
+        center, note = measured_image_center(stated)
+        if note is not None:
+            logger.warning(f'[MotorConfig] {note}')
+        if center is None:
+            self._config.pop(IMAGE_CENTER, None)
+        else:
+            self._config[IMAGE_CENTER] = center
 
     def _merge_optics(self, board_optics: object) -> None:
         """Merge the board's optics, removing each figure the table refuses.
@@ -455,6 +506,17 @@ class MotorConfig:
             raise _PartAbsentError(f'turret slot {position}: not in the motor config') from ex
 
     # --- Optics ---
+
+    def image_center(self) -> tuple[int, int] | None:
+        """The unit's image center, X and Y in unbinned sensor pixels, or None.
+
+        How far the optical axis lands from the middle of the sensor, as
+        measured at the factory. None for a unit whose board states none or
+        a figure nobody measured (`measured_image_center`), and for one whose
+        config was not read.
+        """
+        center = self._config.get(IMAGE_CENTER)
+        return None if center is None else (center['X'], center['Y'])
 
     def lens_focal_length(self) -> float:
         """Tube-lens focal length (mm) from the loaded Optics block.

@@ -139,6 +139,10 @@ def test_optics_and_led_block_come_from_the_models_row():
     assert _resolve_sensor_pitch_um(config, {'PixelSize': 2.2}, None) == 2.2
 
 
+def test_a_6110_states_no_image_center():
+    assert Tmcm6110Config(SHIPPED_MOTOR_DEFAULTS).image_center() is None
+
+
 def test_the_homing_phases_are_handed_over_as_the_section_holds_them():
     """Checked whole at load; the shipped file's Index Search Max
     Acceleration of 50 is a homing value, not the axis's full value, so the
