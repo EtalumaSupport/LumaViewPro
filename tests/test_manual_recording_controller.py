@@ -1012,7 +1012,7 @@ class TestARecordingIsAnOperation:
     ):
         # No result is produced, so the reason comes from the engine the
         # operation stopped, not from a latch only the controller's stop sets.
-        def _explode(_self):
+        def _explode(_self, _take):
             raise RuntimeError('scripted finalize failure')
 
         monkeypatch.setattr(
@@ -1038,7 +1038,7 @@ class TestFinishThreadResilience:
         recorder = NotifyRecorder(centre_posts)
         controller, scope, clock = make_controller(tmp_path, recording_format=RecordingFormat.MP4)
 
-        def _explode(_self):
+        def _explode(_self, _take):
             raise RuntimeError('scripted finalize failure')
 
         monkeypatch.setattr(
