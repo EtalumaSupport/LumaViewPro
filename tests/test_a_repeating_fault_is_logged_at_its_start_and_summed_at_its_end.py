@@ -72,6 +72,21 @@ def test_a_new_cause_is_said_in_full_the_first_time_it_appears(burst, lines):
     ]
 
 
+def test_a_repeats_detail_is_never_built(burst, lines):
+    """A traceback costs far more than a count, and a fault can repeat on every frame."""
+    built = []
+
+    def detail():
+        built.append('built')
+        return 'Traceback: the whole of it'
+
+    for _ in range(100):
+        burst.happened('ValueError', 'handling raised', detail=detail)
+
+    assert lines == ['handling raised; repeats are counted\nTraceback: the whole of it']
+    assert len(built) == 1
+
+
 def test_an_event_after_the_quiet_time_closes_the_burst_and_opens_another(burst, clock, lines):
     """No good event came between them: the stream was stalled, not failing."""
     burst.happened('0x1', 'grab failed: 0x1')

@@ -4464,7 +4464,7 @@ class _PylonImageGrabWorker:
                 self._raised.happened(
                     type(e).__name__,
                     f'worker handling raised: {e}',
-                    detail=traceback.format_exc().rstrip(),
+                    detail=lambda: traceback.format_exc().rstrip(),
                 )
             finally:
                 # Explicit release semantics. Per CGrabResultPtr docs:

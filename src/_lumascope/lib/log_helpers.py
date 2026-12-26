@@ -150,11 +150,21 @@ class FaultBurst:
         self._lock = threading.Lock()
         self._started = self._last = self._last_total = 0.0
 
-    def happened(self, cause: str, text: str, *, count: int = 1, detail: str = '') -> None:
+    def happened(
+        self,
+        cause: str,
+        text: str,
+        *,
+        count: int = 1,
+        detail: Callable[[], str] | None = None,
+    ) -> None:
         """The fault happened: ``text`` is written if ``cause`` is new to the burst.
 
         ``count`` is how many this one event stands for (frames skipped);
-        ``detail`` goes on the lines after ``text`` (a traceback).
+        ``detail`` returns what goes on the lines after ``text`` (a
+        traceback). It is called only when ``text`` is written, since building
+        it for every event of a fault that repeats on every frame would slow
+        the thread that must keep up with the frames.
         """
         with self._lock:
             now = self._clock()
@@ -166,7 +176,7 @@ class FaultBurst:
             self._events += 1
             self._last = now
             if is_new:
-                self._write(f'{text}; repeats are counted' + (f'\n{detail}' if detail else ''))
+                self._write(f'{text}; repeats are counted' + (f'\n{detail()}' if detail else ''))
             if now - self._last_total >= self.TOTAL_EVERY_S:
                 self._last_total = now
                 self._write(self._total('still going'))
