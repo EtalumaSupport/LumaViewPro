@@ -121,8 +121,8 @@ def session(tmp_path):
     s.shutdown()
 
 
-# Slow: it asks every route three times (4 to 6 s), so it runs in the
-# whole suite, which the trunk push gate requires every tenth commit.
+# Slow: it asks every route three times (4 to 6 s), so a push's own suite
+# leaves it out and GitHub runs it at the push (tests/push_set.py).
 @pytest.mark.slow
 def test_no_route_answers_a_bad_request_as_a_fault(session):
     wrong = []

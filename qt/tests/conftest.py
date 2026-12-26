@@ -3,8 +3,8 @@
 
 A test marked ``native_windows`` runs the window on the platform's own
 window system, where a person sitting at the machine sees it come and go.
-A plain run skips it, naming the flag; ``--native-windows`` runs it, as the
-run before each commit does. Every other Qt test draws offscreen: the run
+A plain run skips it, naming the flag; ``--native-windows`` runs it.
+Every other Qt test draws offscreen: the run
 sets ``QT_QPA_PLATFORM=offscreen`` for itself and every process it starts,
 so a drive that names no platform never opens a window on the screen. For a
 ``native_windows`` test, and every fixture it starts, it is removed here

@@ -4,8 +4,9 @@
 A test whose subject is the whole tree or a whole live surface -- a count
 ratchet, a surface-parity check, an architecture sweep -- is a guard, and
 no run near a changed file ever selects it. A guard is declared by living
-here: the push suite runs this directory, and the trunk push gate refuses a
-push without that suite green at the commit it pushes. Three shapes would let a
+here: a push's suite runs this directory's quick tests, the trunk push gate
+refuses a push without that suite green at the commit it pushes, and GitHub
+runs the slow ones with the rest at the push. Three shapes would let a
 guard be declared and still not gate, and this module refuses each:
 
 * a ratchet registered from a module outside the directory is announced at
@@ -20,7 +21,7 @@ guard be declared and still not gate, and this module refuses each:
 Membership is a ruling, not a derivation: no syntactic pattern separates a
 guard from a unit test that globs a fixture directory, so nothing here
 polices completeness. A guard written outside the directory is caught where
-such misses are caught today, by the full suite.
+such misses are caught today, by GitHub's run of every test.
 """
 
 import ast

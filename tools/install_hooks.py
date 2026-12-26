@@ -14,9 +14,10 @@ fast, the paid judge after the free gates, and version.txt isn't touched
 on a doomed commit.
 
 The tests under tests/guards/ are not run here. Every push to the trunk
-runs them in its suite, and the push gate (~/.claude
+runs the quick ones in its suite, and the push gate (~/.claude
 hooks/shipping_push_gate.sh) refuses a trunk push without that suite
-green at the commit it pushes; a per-commit copy cost about 100 s a commit.
+green at the commit it pushes; GitHub runs every one at the push. A
+per-commit copy cost about 100 s a commit.
 
 Modes:
 
