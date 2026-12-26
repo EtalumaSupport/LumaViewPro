@@ -42,6 +42,7 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.gui_request import run_unasked
 from _lumascope.modules.lumascope_api.bring_up import STEPS
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
+from _lumascope.modules.operation import join_callback_thread
 from _lumascope.modules.scope_session import ScopeSession
 from tests.ast_seams import find_def
 from tests.installation_fixtures import an_installation_holding
@@ -381,6 +382,10 @@ def kivy():
         ui_queue.UiDispatcher(schedule=kivy.schedule, thread=kivy.thread)
     )
     yield kivy
+    # The hand-over is posted from the callback thread, which may still have
+    # it to post once the bring-up is done: posted after the queue is cleared,
+    # it runs in the next test's window.
+    join_callback_thread()
     # What a loop that has ended kept is never run: the process's exit
     # discards it, and here the next test would otherwise run it (a
     # hand-over that starts a fallback, a fit).
