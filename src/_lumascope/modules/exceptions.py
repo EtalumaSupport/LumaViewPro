@@ -762,7 +762,7 @@ class SimulatorTierFallbackNotice(Notice, Exception):  # noqa: N818 -- a notice,
         super().__init__(
             f'The simulator runs the fast tier, not {declared}: this computer has no '
             f'MicroPython runtime for the firmware ({missing}). Moves and homes end at once, '
-            'except on a Classic scope, which is simulated the same on every tier.'
+            'except on a Classic scope.'
         )
         self.declared = declared
         self.missing = missing
@@ -7264,25 +7264,21 @@ class BlockingCallRefusedError(Refusal, RuntimeError):
     def __init__(self, reason: str, member: str, *, worker: str | None = None):
         self.reason = reason
         if reason == 'blocking_on_worker':
-            words = (
-                f'a blocking call from the {worker} worker, which its own work may queue '
-                'behind; use the non-blocking form'
-            )
+            words = f'a blocking call from the {worker} worker; use the non-blocking form'
         elif reason == 'wait_on_ui_thread':
             words = (
-                'a wait on the UI thread for an operation that has not ended, which would '
-                'hold the window until it does; add a done-callback instead'
+                'a wait on the UI thread for an operation that has not ended; add a '
+                'done-callback instead'
             )
         elif reason == 'wait_on_motion_monitor':
             words = (
-                "a wait on the motion monitor's thread, which calls the position and turret "
-                'listeners and ends every move, so no move could end while it waited; chain '
-                "it from an operation's done-callback, or hand it to a thread of your own"
+                "a wait inside a position or turret listener; chain it from an operation's "
+                'done-callback, or hand it to a thread of your own'
             )
         elif reason == 'swap_in_delivery':
             words = (
-                'a UI dispatcher swap from a callback it is delivering, which would wait '
-                'on that delivery; swap it from outside its deliveries'
+                'a UI dispatcher swap from a callback it is delivering; swap it from '
+                'outside its deliveries'
             )
         else:
             words = 'a blocking dispatch from the inline run_reported; use submit_reported'
