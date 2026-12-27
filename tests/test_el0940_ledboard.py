@@ -66,6 +66,17 @@ def test_a_5_0_led_board_is_found_with_the_limits_its_info_states():
 
 
 @pytest.mark.firmware_tier
+def test_a_board_that_lists_the_pulse_trains_verb_is_not_offered_for_stimulation():
+    """The driver starts no train, so the capability the stimulation controls
+    show on is no, whatever the board could do."""
+    board, _backend = led_5_0_on_the_wire()
+    # A stand-in by design: no carried build lists the verb yet.
+    board.verbs = board.verbs | {'STIM'}
+
+    assert board.supports_firmware_stim() is False
+
+
+@pytest.mark.firmware_tier
 def test_a_5_0_led_board_is_identified_by_its_port_build_and_chip_until_it_is_disconnected():
     """What INFO stated at connect, read with no exchange; once the board is
     disconnected nothing identifies it, though the driver keeps the port's

@@ -43,9 +43,6 @@ from _lumascope.lib.led_selftest import LedSelftestFinding
 
 logger = logging.getLogger('LVP.drivers.el0940_ledboard')
 
-# The verb a board that runs a pulse train itself lists in ``INFO``.
-_STIM_VERB = 'STIM'
-
 # ``READ``'s word for a current past what the board's sense amplifier reads.
 _PAST_THE_SENSE = 'over'
 
@@ -230,8 +227,10 @@ class El0940LedBoard(LinkedBoard):
         return commanded_tenths(mA) / 10
 
     def supports_firmware_stim(self) -> bool:
-        """Whether the board lists the pulse train's verb in ``INFO``."""
-        return _STIM_VERB in self.verbs
+        """Whether a pulse train can be started here: never, since this
+        driver starts none, whatever verbs the board lists. A yes would show
+        stimulation controls that send nothing."""
+        return False
 
     def serial_identity(self) -> SerialIdentity | None:
         """The port, and the build and chip ``INFO`` stated at connect;
