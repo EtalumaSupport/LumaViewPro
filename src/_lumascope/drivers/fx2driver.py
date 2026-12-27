@@ -3474,12 +3474,6 @@ class FX2LEDController:
     _BRIGHTNESS_MAX = 0xFE
 
     def __init__(self, *, connection: _FX2Connection | None = None):
-        # Attributes the Lumascope API / SerialBoard pattern expects to
-        # be able to read directly without method calls. ``driver`` is
-        # a truthy sentinel; ``found`` means an FX2 is attached;
-        # ``port`` is a human-readable tag for the settings UI.
-        self.driver = True
-        self.port = 'FX2-USB'
         # The FX2's LED peripheral has no firmware of its own and no INFO
         # command, so no version, no date and no answer. The scope's model
         # says it is an FX2 scope.
@@ -3616,10 +3610,7 @@ class FX2LEDController:
         if first is not None:
             raise first
 
-    # -- Connection no-ops (USB owned by _FX2Connection) ------------------
-
-    def connect(self):
-        pass
+    # -- Connection (USB owned by _FX2Connection) -------------------------
 
     def disconnect(self):
         pass
@@ -3638,12 +3629,6 @@ class FX2LEDController:
         return None
 
     # -- Diagnostics / protocol completeness ------------------------------
-
-    def get_status(self):
-        return 'FX2-Classic LED controller'
-
-    def wait_until_on(self, timeout: float = 5.0):
-        pass  # no serial handshake to wait for
 
     def read_led_current(self, channel: int):
         return None  # no ADC feedback on FX2 LED peripheral
