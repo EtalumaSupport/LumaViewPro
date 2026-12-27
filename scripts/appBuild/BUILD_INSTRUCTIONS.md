@@ -447,6 +447,37 @@ C:\LVP\appbuild\exe_artifacts\LumaViewPro-4.0.0-beta6_20261115_143012\
 Every earlier build's folder is kept in `exe_artifacts\`; no build writes into
 another's.
 
+## The Engineering Build
+
+A second installer for Etaluma's lab and its board assembly house: the Qt
+window with the engineering plugin inside, on a PC with no Python. It never
+goes to a customer.
+
+```powershell
+.\build.ps1 -Engineering 3.0-firmware
+```
+
+- The value is the Firmware branch, tag or full commit hash the plugin is
+  taken from. Firmware is private, so the build PC's git needs a GitHub login
+  that can read it; the script stops in its first seconds when it cannot.
+- Before PyInstaller runs, the branch's own LumaViewPro is asked whether it
+  takes that plugin. A pair that does not work together stops the build with
+  the reason.
+- The output folder and both installers are named
+  `LumaViewPro-Engineering-<version>`, and the build's closing summary names the
+  plugin's version and the Firmware commit.
+- A build without `-Engineering` is the customer build. The spec refuses to
+  finish one that has a plugin in it.
+
+It is the same product as the customer build, so on one PC each replaces the
+other, and both use the same `Documents\LumaViewPro <version>` data folder:
+
+- The next customer release installed on a lab PC replaces the engineering
+  build; install that release's engineering build again.
+- An engineering build of an older `X.Y.Z` is refused over a newer customer one.
+- Add/Remove Programs names both `LumaViewPro`; the window's title, which ends
+  in `(Qt)`, tells them apart.
+
 ## Release Checklist
 
 Before a customer build:

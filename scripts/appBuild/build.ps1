@@ -13,6 +13,12 @@
 #   .\build.ps1                          # interactive branch selection
 #   .\build.ps1 -Branch 4.0.0           # specific branch
 #   .\build.ps1 -Sign                    # a signed build (thumbprint.txt)
+#   .\build.ps1 -Engineering 3.0-firmware
+#                                        # the engineering build: the Qt window
+#                                        # with the engineering plugin inside,
+#                                        # from this Firmware branch, tag or
+#                                        # commit; needs read access to that
+#                                        # repository. Never for a customer
 #   .\build.ps1 -SignClassicDriver       # sign the Classic driver package in
 #                                        # the branch's fresh clone and leave
 #                                        # it in exe_artifacts; no build
@@ -28,6 +34,7 @@ param(
     [ValidateSet("Dev", "Release")]
     [string]$BuildType = "",
     [switch]$Sign,
+    [string]$Engineering = "",
     [switch]$SignClassicDriver,
     [switch]$SignCommittedBinaries
 )
@@ -161,9 +168,18 @@ $ErrorActionPreference = "Stop"
 # Bundle.wxs no longer default ProductName or the version, so a value the
 # build failed to pass fails the MSI. A v19 copy hands the spec no product
 # and the spec refuses it, so MIN_BUILD_SCRIPT_VERSION is 20.
-$script_version = 20
+#
+# v21: -Engineering <Firmware ref> builds the Qt window with the engineering
+# plugin inside. The script fetches Firmware at that ref, unpacks the plugin's
+# wheel in a folder outside the venv, asks the branch's LumaViewPro whether it
+# takes that plugin, and hands the spec both choices in window_build.json. A
+# v20 copy still builds this branch's customer installer correctly and refuses
+# -Engineering as a parameter it does not know, so MIN_BUILD_SCRIPT_VERSION is
+# unchanged.
+$script_version = 21
 
 $repo_url = "https://github.com/EtalumaSupport/LumaViewPro.git"
+$plugin_repo_url = "https://github.com/EtalumaSupport/Firmware.git"
 $script_dir = Split-Path -Parent $PSCommandPath
 $config_file = Join-Path $script_dir ".build_config"
 
@@ -261,6 +277,10 @@ if ($SignClassicDriver -and $SignCommittedBinaries) {
     Exit 1
 }
 $signing_mode = $SignClassicDriver -or $SignCommittedBinaries
+if ($Engineering -and $signing_mode) {
+    Write-Host "ERROR: -Engineering makes a build and the signing modes make none; give one."
+    Exit 1
+}
 $signing_file = Join-Path $script_dir "dependencies\signing\thumbprint.txt"
 $sign_build = [bool]$Sign
 if (-not $signing_mode) {
@@ -339,6 +359,7 @@ Write-Host "  Script path:  $PSCommandPath"
 Write-Host "  PowerShell:   $($PSVersionTable.PSVersion)"
 Write-Host "  Branch param: '$Branch'"
 Write-Host "  BuildType:    '$BuildType'"
+Write-Host "  Engineering:  '$Engineering'"
 Write-Host "  Build dir:    $build_dir"
 Write-Host "  Log file:     $build_log"
 Write-Host "================================================================"
@@ -728,6 +749,34 @@ if (Test-Path $min_file) {
     Write-Host "Build script: v$script_version (this branch declares no minimum)"
 }
 
+# The engineering plugin's source, from the private Firmware repository at the
+# ref asked for. Fetched here, seconds in, so a build PC that cannot read the
+# repository or a ref that is not there stops the run before the venv,
+# PyInstaller and WiX. A fetch, not clone --branch, which takes no commit.
+$plugin_source = Join-Path $tmp "firmware"
+$plugin_sha = ""
+if ($Engineering) {
+    Write-Host "`nFetching the engineering plugin from Firmware at $Engineering..."
+    $ErrorActionPreference = "Continue"
+    git init -q $plugin_source
+    git -C $plugin_source fetch --depth 1 $plugin_repo_url $Engineering
+    $fetch_exit = $LASTEXITCODE
+    if ($fetch_exit -eq 0) {
+        git -C $plugin_source -c advice.detachedHead=false checkout -q FETCH_HEAD
+        $fetch_exit = $LASTEXITCODE
+    }
+    $ErrorActionPreference = "Stop"
+    if ($fetch_exit -ne 0) {
+        Write-Host "ERROR: could not fetch '$Engineering' from $plugin_repo_url (git exit $fetch_exit)."
+        Write-Host "  The repository is private: this PC's git needs a GitHub login that can read it."
+        Write-Host "  If it can, the branch, tag or full commit hash '$Engineering' is not there."
+        Set-Location $build_dir
+        Exit 1
+    }
+    $plugin_sha = (& git -C $plugin_source rev-parse HEAD).Trim()
+    Write-Host "Firmware SHA: $plugin_sha"
+}
+
 Remove-Item "$clone\.git*" -Recurse -Force -ErrorAction SilentlyContinue
 
 # The installed banner names its commit through LVP's one reader, which reads
@@ -869,11 +918,12 @@ if ($stamped -cnotmatch '^[\x20-\x7E]+$') {
 Write-Host "Build ID: $build_id"
 
 $product_installed = "LumaViewPro"
-$product = "$product_installed-$version"
+$product = if ($Engineering) { "$product_installed-Engineering-$version" } else { "$product_installed-$version" }
 
 # Two names, because they answer different questions.
 #
-# $product identifies an ARTIFACT and carries the version: the output
+# $product identifies an ARTIFACT and carries the version, and says when it is
+# the engineering build, so neither is taken for the other: the output
 # folder (with the build's start time), the .msi and the -setup.exe. Two
 # builds must never overwrite each other on disk, and a returned installer has to be attributable to
 # the build that produced it.
@@ -1006,6 +1056,35 @@ $freeze | ForEach-Object { Write-Host $_ }
 # Written last, once the environment is complete and recorded, so an install
 # that failed part-way is never taken for a finished one by the next build.
 [System.IO.File]::WriteAllText($stamp_file, $stamp)
+
+# ---------------------------------------------------------------------------
+# The engineering plugin
+# ---------------------------------------------------------------------------
+# Unpacked into its own folder, never installed into the venv: that venv is
+# kept for the next build, which may be a customer's. The spec puts the
+# folder on its path only when window_build.json names it (window_build.py).
+$plugin_version = ""
+if ($Engineering) {
+    Write-Phase "Engineering plugin"
+    $plugin_wheels = Join-Path $tmp "plugin_wheel"
+    $plugin_folder = Join-Path $tmp "plugin"
+    & $venv_python -m pip wheel --no-deps --wheel-dir $plugin_wheels (Join-Path $plugin_source "etaluma-engineering")
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: the engineering plugin's wheel did not build"; Set-Location $build_dir; Exit 1 }
+    $plugin_wheel = (Get-ChildItem -Path $plugin_wheels -Filter "*.whl" | Select-Object -First 1).FullName
+    & $venv_python -m pip install --no-deps --target $plugin_folder $plugin_wheel
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: the engineering plugin's wheel did not unpack"; Set-Location $build_dir; Exit 1 }
+
+    $plugin_version = & $venv_python (Join-Path $src "scripts\appBuild\config\window_build.py") check-plugin $plugin_folder
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ERROR: this LumaViewPro branch does not take the plugin at Firmware '$Engineering' (the reason is above); build a pair that work together"
+        Set-Location $build_dir
+        Exit 1
+    }
+    Write-Host "Engineering plugin: $plugin_version, Firmware $Engineering ($plugin_sha)"
+
+    $window_build = [ordered]@{ entry = "lumaviewpro_qt.py"; plugin_folder = $plugin_folder }
+    [System.IO.File]::WriteAllText((Join-Path $src "window_build.json"), ($window_build | ConvertTo-Json))
+}
 
 # ---------------------------------------------------------------------------
 # Build EXE
@@ -1426,6 +1505,7 @@ Write-Host "  Output:   $output_dir"
 Write-Host "  Version:  $version"
 Write-Host "  Git SHA:  $git_sha_short  ($git_sha)"
 Write-Host "  Build ID: $build_id"
+Write-Host "  Window:   $(if ($Engineering) {"Qt, engineering plugin $plugin_version (Firmware $Engineering, $plugin_sha) - NOT for customers"} else {'Kivy, no plugin'})"
 # One consolidated receipt of what the installer actually carries. The
 # per-dependency "Found X" / "No X" lines are 600 lines earlier and read as
 # routine chatter; a driver that silently did not ship is the single most
