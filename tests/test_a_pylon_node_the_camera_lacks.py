@@ -11,7 +11,6 @@ Each site that asks then does what its contract says for a camera without the
 node, and a read or write that fails is a failure, not an absence:
 
 - the bench knobs (``set_device_link_throughput_limit``,
-  ``set_num_max_queued_urbs``,
   ``set_bandwidth_reserve_mode``,
   ``set_gev_packet_size``, ``set_gev_inter_packet_delay``) raise not
   offered, naming the node, which the bench sweep logs as that knob's record
@@ -105,7 +104,6 @@ _KNOBS = [
         'device',
         'DeviceLinkThroughputLimitMode',
     ),
-    ('queued_urbs', lambda c: c.set_num_max_queued_urbs(64), 'stream', 'NumMaxQueuedUrbs'),
     (
         'bw_reserve',
         lambda c: c.set_bandwidth_reserve_mode('Performance'),

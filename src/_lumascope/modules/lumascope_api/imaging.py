@@ -613,8 +613,7 @@ class ImagingAPI:
     #
     # Considered get_X companions for the cluster below
     # (set_bandwidth_reserve_mode, set_device_link_throughput_limit,
-    #  set_num_max_queued_urbs, set_gev_packet_size,
-    #  set_gev_inter_packet_delay).
+    #  set_gev_packet_size, set_gev_inter_packet_delay).
     # Rejected because: these are Pylon / GEV / USB SDK perf knobs
     # the customer typically configures once at startup; the SDK
     # exposes them as nodemap writes and readback either returns a
@@ -706,46 +705,6 @@ class ImagingAPI:
             HardwareError: As ``_write_bench_knob``.
         """
         self._write_bench_knob('set_device_link_throughput_limit', mode=mode, value_bps=value_bps)
-
-    def _set_num_max_queued_urbs(self, value: int) -> None:
-        """Set Pylon StreamGrabber NumMaxQueuedUrbs (USB3 only).
-
-        Number of USB Request Blocks the SDK keeps in flight to the
-        kernel. Per Basler `stream-grabber-parameters.html` this is
-        the named lever for "insufficient system memory"
-        (0xe2010130 / 0xe2100001) -- decreasing the value reduces
-        kernel URB allocation pressure on memory-constrained hosts.
-        The node is absent on GigE cameras.
-
-        Args:
-            value: New NumMaxQueuedUrbs (count).
-
-        Raises:
-            HardwareError: As ``_write_bench_knob``.
-        """
-        self._write_bench_knob('set_num_max_queued_urbs', value=value)
-
-    def _set_grab_strategy(self, name: str) -> None:
-        """Set the Pylon GrabStrategy used by the next start_grabbing().
-
-        Production default is LatestImageOnly (the contract for
-        frame_validity, capture_still, and the auto-discard
-        skip_frames floor). OneByOne delivers every frame for
-        apples-to-apples bench comparisons against Pylon Viewer.
-
-        Pure attribute write on the driver: takes effect on the NEXT
-        start_grabbing() call, not on the live grab loop. To switch
-        strategies on an active camera: call this lever, then
-        stop_grabbing(), then start_grabbing().
-
-        Args:
-            name: 'LatestImageOnly' or 'OneByOne'.
-
-        Raises:
-            HardwareError: As ``_write_bench_knob``.
-            ValueError: name is not a recognized strategy.
-        """
-        self._write_bench_knob('set_grab_strategy', name=name)
 
     def _set_gev_packet_size(self, size_bytes: int) -> None:
         """Set GevSCPSPacketSize (GigE-only Pylon node).

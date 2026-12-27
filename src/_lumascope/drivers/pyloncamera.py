@@ -293,13 +293,6 @@ _GRAB_WORKER_STOP_S = 1.0
 # socket driver.
 _ON_WINDOWS = sys.platform == 'win32'
 
-# Production grab strategy is LatestImageOnly -- frame_validity,
-# capture_still, and the auto-discard skip_frames floor all depend
-# on this strategy (see DAILY_LOG 2026-05-04). OneByOne delivers every
-# frame for apples-to-apples bench comparisons against Pylon Viewer.
-_DEFAULT_GRAB_STRATEGY = 'LatestImageOnly'
-
-
 # The AutoFunctionProfile entry each profile names, as Basler's daA3840,
 # a2A3536 and dmA3536 declare them.
 _PROFILE_NODE_VALUES = {
@@ -318,12 +311,6 @@ class PylonCamera(Camera):
             self._use_camera_emulation = True
         else:
             self._use_camera_emulation = False
-
-        # The grab strategy start_grabbing() uses, written by the imaging
-        # sub-API's lever. connect() writes MaxNumBuffer and MaxTransferSize
-        # from their constants; NumMaxQueuedUrbs stays at the SDK default
-        # (set only via its lever).
-        self._grab_strategy_name = _DEFAULT_GRAB_STRATEGY
 
         # Cache of the active PixelFormat. PixelFormat only changes through
         # set_pixel_format(), so the cache is refreshed there and cleared on
@@ -1106,11 +1093,9 @@ class PylonCamera(Camera):
         ``StartGrabbing`` itself each fail the start with the library's
         words; a defect of ours leaves as itself.
 
-        Grab strategy is read from ``self._grab_strategy_name`` (default
-        ``LatestImageOnly``; bench overrides via
-        ``imaging._set_grab_strategy``). connect() writes MaxNumBuffer and
-        MaxTransferSize; NumMaxQueuedUrbs goes through
-        ``imaging._set_num_max_queued_urbs`` (no env-var path).
+        The strategy is always ``LatestImageOnly``: frame_validity,
+        capture_still and the auto-discard skip_frames floor all depend on
+        it.
         """
         camera = self.active
         if camera is None:
@@ -1133,12 +1118,6 @@ class PylonCamera(Camera):
             # is read-only and reflects grabber lifecycle state
             # (Closed / Open / Grabbing / OutOfMemory / etc.).
             self._log_stream_grabber_status('pre-StartGrabbing')
-            _strategy_name = self._grab_strategy_name
-            _strategy_map = {
-                'LatestImageOnly': pylon.GrabStrategy_LatestImageOnly,
-                'OneByOne': pylon.GrabStrategy_OneByOne,
-            }
-            _strategy = _strategy_map.get(_strategy_name, pylon.GrabStrategy_LatestImageOnly)
             # The counts at the start, against the pre-stop line's, give how
             # long the camera ran before its next stop and what it delivered.
             try:
@@ -1148,11 +1127,13 @@ class PylonCamera(Camera):
             except _PYLON_ERRORS as e:
                 _total_buffers = f'<{type(e).__name__}: {e}>'
             _cam_log.info(
-                f'pylon StartGrabbing({_strategy_name}, ProvidedByInstantCamera): '
+                'pylon StartGrabbing(LatestImageOnly, ProvidedByInstantCamera): '
                 f'frames_delivered={self.frames_delivered} '
                 f'Statistic_Total_Buffer_Count={_total_buffers}'
             )
-            camera.StartGrabbing(_strategy, pylon.GrabLoop_ProvidedByInstantCamera)
+            camera.StartGrabbing(
+                pylon.GrabStrategy_LatestImageOnly, pylon.GrabLoop_ProvidedByInstantCamera
+            )
         except (HardwareError, *_PYLON_ERRORS) as e:
             _cam_log.warning(f'pylon StartGrabbing FAILED: {e}')
             raise CameraStreamStartFailedError(f'The camera stream did not start: {e}') from e
@@ -2289,43 +2270,6 @@ class PylonCamera(Camera):
             )
             return hi
         return value_bps
-
-    def set_num_max_queued_urbs(self, value: int) -> None:
-        """Set StreamGrabber NumMaxQueuedUrbs (USB3-only bench knob).
-
-        Per Basler `stream-grabber-parameters.html`: count of in-flight USB
-        Request Blocks. Doc's named lever for "insufficient system memory"
-        (status 0xe2010130 / 0xe2100001); decreasing reduces kernel URB
-        allocation pressure on memory-constrained hosts. SDK clamps to node
-        range.
-
-        Raises:
-            HardwareError: As ``write_node``; a GigE camera does not offer
-                the node.
-        """
-        _cam_log.info(f'pylon NumMaxQueuedUrbs.SetValue({int(value)})')
-        self.write_node('NumMaxQueuedUrbs', int(value), 'stream')
-
-    _GRAB_STRATEGY_NAMES = ('LatestImageOnly', 'OneByOne')
-
-    def set_grab_strategy(self, name: str) -> bool:
-        """Set the GrabStrategy used by the next start_grabbing() call.
-
-        Pure attribute write: takes effect on the next start_grabbing()
-        call, not on the active grab loop. To switch strategies on a
-        live camera: set_grab_strategy(new) -> stop_grabbing() ->
-        start_grabbing().
-
-        Returns True on accepted name. Raises ValueError on an unknown
-        strategy name.
-        """
-        if name not in self._GRAB_STRATEGY_NAMES:
-            raise ValueError(
-                f'set_grab_strategy: expected one of {self._GRAB_STRATEGY_NAMES}, got {name!r}'
-            )
-        self._grab_strategy_name = name
-        _cam_log.info(f'pylon grab strategy set to {name!r} (applies on next start_grabbing())')
-        return True
 
     _BANDWIDTH_RESERVE_MODES = ('Default', 'Performance')
 
