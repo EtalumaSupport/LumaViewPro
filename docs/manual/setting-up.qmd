@@ -2,7 +2,7 @@
 
 ## What's in the box {#sec-in-the-box}
 
-Each LS820, LS850, LS850T and Lumi ships with:
+Each LS820, LS850, LS850-0, LS850T, LS850T-0 and Lumi ships with:
 
 - the AuraPhase transmitted illumination accessory: the LED fixture with its
   cable, the fixture mounting knob and an optional ambient light guard

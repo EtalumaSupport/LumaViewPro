@@ -38,8 +38,9 @@ For a transmitted-light or fluorescence channel:
 4. Focus until the sample is sharp (@sec-focus-adjust). Once it's close,
    [Autofocus]{.guilabel} can finish the job (@sec-autofocus).
 5. Adjust [LED (mA)]{.guilabel}, [Gain (dB)]{.guilabel} and
-   [Exp (ms)]{.guilabel} until the image is bright but not saturated. Most
-   of the histogram (@sec-histogram) should sit away from both ends.
+   [Exp (ms)]{.guilabel} until the image is bright but not saturated. In
+   the histogram (@sec-histogram), nothing should pile up at the right-hand
+   (bright) end.
 6. If your Lumascope has a focus motor, click [Save Focus]{.guilabel} to
    keep this focus for the channel (@sec-channel-focus). To return to this
    spot later, click [Set Z]{.guilabel} in [Objective Control]{.guilabel},
@@ -76,7 +77,10 @@ focus in a transmitted-light channel first:
    turn on [Enable LED]{.guilabel}, focus on the sample, and click
    [Save Focus]{.guilabel}.
 2. Open the [Luminescence]{.channel} drawer. [Luminescence]{.channel} has no LED; the
-   camera images the light the sample gives off.
+   camera images the light the sample gives off. Click
+   [Save Focus]{.guilabel} in this drawer too, before you move the focus, so
+   protocols and composites image [Luminescence]{.channel} at the focus you
+   just found.
 3. Raise [Gain (dB)]{.guilabel} and [Exp (ms)]{.guilabel} toward the top
    of their ranges.
 4. If the live image still shows nothing, set [Sum]{.guilabel} to add
@@ -85,10 +89,6 @@ focus in a transmitted-light channel first:
    [Image Mode]{.guilabel}.
 5. Click Capture in the toolbar. The image you took shows for a few
    seconds; check that the luminescence shows.
-
-To image [Luminescence]{.channel} at the focus you found in transmitted light,
-click [Save Focus]{.guilabel} in the [Luminescence]{.channel} drawer too, before
-you move the focus.
 
 ## A composite image {#sec-image-composite}
 
