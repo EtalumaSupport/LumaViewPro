@@ -17,6 +17,10 @@ from __future__ import annotations
 import ast
 import pathlib
 import re
+import sys
+import types
+
+from _lumascope.modules import app_environment
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -68,3 +72,21 @@ def test_ids_driver_imports_ipl_package_first():
         'ipl package __init__ registers the DLL directory the core and the '
         'extension bridge resolve against'
     )
+
+
+def test_a_second_preload_adds_nothing_to_the_banner(monkeypatch):
+    # An installed Qt window preloads twice: in its runtime hook, before
+    # PyInstaller's loads Qt, and in its launcher, which a source run needs.
+    # a stand-in by design: the IDS wheels have no macOS or Linux build here,
+    # and the subject is the report, not the binding.
+    binding = types.ModuleType('ids_peak')
+    binding.ids_peak = binding.ids_peak_ipl_extension = types.ModuleType('ids_peak.part')
+    monkeypatch.setitem(sys.modules, 'ids_peak_ipl', types.ModuleType('ids_peak_ipl'))
+    monkeypatch.setitem(sys.modules, 'ids_peak', binding)
+    monkeypatch.setattr(app_environment, '_CAMERA_SDK_PRELOAD_REPORT', [])
+
+    app_environment.preload_camera_sdks()
+    app_environment.preload_camera_sdks()
+
+    told = [line for line in app_environment.camera_sdk_probe() if line.startswith('ids preload')]
+    assert told == ['ids preload: all stages imported in clean process state']
