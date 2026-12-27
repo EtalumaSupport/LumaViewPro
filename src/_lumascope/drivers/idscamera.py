@@ -428,9 +428,9 @@ def describe_device_descriptor(descriptor: Any) -> str:
 class IDSCamera(Camera):
     """IDS Peak driver for the U3-34L0XCP-M (Sony IMX676, packed Mono10/12).
 
-    Delivers each frame at the sensor's native depth in a right-aligned uint16
-    container (significant_bits derived from the active wire format), so the
-    container width is the base default 16 and the payload depth is per-frame.
+    Delivers a Mono12 frame at its native depth in a right-aligned uint16
+    container and a Mono10 frame, the 8-bit image mode's wire format, as
+    uint8; each frame carries its own depth.
     """
 
     # The camera free-runs at its full sensor/USB rate -- no software fps cap.
@@ -3296,9 +3296,8 @@ class _LatestBufferSlot:
     older one and re-queues it immediately (returns it to the pool unread), so
     the converter -- the host's throughput bottleneck -- only ever unpacks the
     freshest buffer, and no displaced buffer is stranded out of the pool. The
-    live display path is itself newest-wins (it polls the latest stored frame),
-    so dropping intermediate live frames changes nothing a consumer can observe;
-    protocol capture runs on the separate grab_new_capture() path.
+    live display, itself newest-wins, never misses a displaced frame; a
+    recording does, and counts it by the gap in the camera's frame numbers.
 
     Each buffer travels with its ``HandOver``, taken by the poll thread as it
     put the buffer here, so the frame is numbered where the driver first had

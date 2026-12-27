@@ -3509,15 +3509,9 @@ class FX2LEDController:
         leaves as the fault ``i2c_write`` raised, which ``i2c_write`` logs,
         for its caller to report.
 
-        NOTE: the 3x 10 ms delays (30 ms total per LED command) are
-        the known root cause of the slider-corruption effect, a frame
-        corrupted while an LED slider is dragged. During streaming, each
-        LED command holds the FX2 USB connection for 30 ms, during which ISO data keeps
-        arriving but cannot be drained. If the UI sends dozens of LED
-        writes per second (Kivy slider drags), the ISO buffer can
-        desync the frame parser. Stage 3.5 will verify and fix --
-        leading candidate is a debounce on the UI side (16 ms minimum
-        between writes).
+        A command takes 30 ms, and streaming goes on through it: the
+        connection's lock is held for each transfer, never across the
+        sleeps.
 
         Raises:
             _PartAbsentError: ``channel`` is not one of this board's LEDs;

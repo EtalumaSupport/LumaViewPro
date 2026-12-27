@@ -1058,8 +1058,7 @@ class PylonCamera(Camera):
         post-mortem analysis a concrete entry-state for
         STALL-1-class investigations.
 
-        No-op when ``_cam_log`` is unset (profile_trace_enabled false
-        in production builds) or when the camera is inactive. Older
+        No-op when the camera is inactive. Older
         firmware / non-Basler cameras that do not expose the node
         log a missing-node line and continue (no failure).
 
@@ -1093,9 +1092,10 @@ class PylonCamera(Camera):
         ``StartGrabbing`` itself each fail the start with the library's
         words; a defect of ours leaves as itself.
 
-        The strategy is always ``LatestImageOnly``: frame_validity,
-        capture_still and the auto-discard skip_frames floor all depend on
-        it.
+        The strategy is always ``LatestImageOnly``: a frame the callback has
+        not taken is replaced by the newer one. The callback only queues, so
+        the SDK rarely has one to replace; a host that falls behind loses
+        frames at the worker's queue, oldest first.
         """
         camera = self.active
         if camera is None:
@@ -1917,7 +1917,9 @@ class PylonCamera(Camera):
         can hang 11 s in the camera's own ``AcquisitionStop``, and once one
         has, nearly every later stop does until power-off. Under
         ``CompleteExposure`` the same body stopped 321 times without a
-        hang. A stop then waits at most the exposure in flight.
+        hang in one run, and has hung in others, streaming at its link
+        limit. A stop that does not hang waits at most the exposure in
+        flight.
 
         A camera without the node, or one that does not offer
         ``CompleteExposure`` or will not take a write of it, keeps its own
@@ -3927,11 +3929,8 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
         from this call will propagate through" -- same hazard as
         OnImageGrabbed, so wrap accordingly.
 
-        Logged at info so the skip distribution is visible in camera.log
-        post-R12 (correlate with worker-queue-full count if applicable).
-        Today (pre-R12) skips fire when the consumer reads
-        the handler's last stored frame slower than the SDK grabs; cause
-        distribution stays in the log without raising the noise floor.
+        Logged so camera.log tells the SDK's skips, a callback slower than
+        the grab, from the worker queue's drops, a worker slower than it.
         """
         try:
             # Once the device is gone, the SDK fires a burst of skip
@@ -4417,7 +4416,7 @@ class _PylonImageGrabWorker:
                 del grabResult
 
     def _process_frame(self, grabResult, handed_over: HandOver) -> None:
-        """Stage B success path: 16 MB memcpy + chunks + store + legacy queue.
+        """Stage B success path: the frame's copy, its chunks and the store.
 
         A failed read of the frame (its array, pixel type or payload size)
         is one failed grab, counted toward the
