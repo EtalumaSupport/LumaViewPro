@@ -46,9 +46,9 @@ considered.
 **Composite hardware -- FX2 / Lumaview Classic pattern:** The FX2 chip
 exposes both a camera and an LED controller over a single shared USB
 connection. `FX2Camera` (camera registry) and `FX2LEDController` (LED
-registry) register as two independent drivers -- conditionally, gated on
-the pyusb / libusb prerequisites being importable -- that internally share
-a module-level `_FX2Connection` singleton. From the registry's point of
+registry) register as two independent drivers that internally share a
+module-level `_FX2Connection` singleton. Each declines when it is tried
+(`DriverDeclinedError`) on an installation whose USB library cannot be used. From the registry's point of
 view they're separate entries; the shared connection is an implementation
 detail inside the fx2driver module. Note: this pattern applies to
 camera+LED only -- LS720 motion uses a standalone USB-to-serial motor
@@ -133,10 +133,10 @@ class _RegistryEntry:
 
 @dataclass(frozen=True)
 class DeclinedDriver:
-    """A driver this installation could not load: declined at import, or at its try.
+    """A driver this installation could not run, as it said when it was tried.
 
     Attributes:
-        name: Its registry name, the one it would have registered under.
+        name: Its registry name.
         reason: Why it did not load, for the log.
         person_words: Why it did not load and what to do, as a person reads it.
     """
@@ -154,10 +154,8 @@ class DriverDeclinedError(Fault, RuntimeError):
 
     Raised by the driver's constructor when what it runs on is decided at
     its first use, not at import (the FX2's bundled USB library, loaded at
-    the first reach for a Classic). The auto path records it as it records
-    a driver declined at import, and neither counts the driver as tried nor
-    its refusal as the last error, so a fallback reads the same whenever the
-    decline was found.
+    the first reach for a Classic). The auto path records it, and neither
+    counts the driver as tried nor its refusal as the last error.
 
     Attributes:
         declined: The driver, why it did not load, and the words for a person.
@@ -200,8 +198,8 @@ class DriverFallback:
         detail: The last error's type and message when a driver raised;
             each driver and the board it passed on when none took it;
             empty otherwise.
-        declined: Each driver that did not load on this installation, at
-            import or when it was tried.
+        declined: Each driver that did not load on this installation when
+            it was tried.
         port: The port of the board no firmware runs on, for
             ``'no_firmware'``; None for every other cause.
     """
@@ -265,16 +263,6 @@ class DriverRegistry:
             return cls
 
         return decorator
-
-    def decline(self, name: str, reason: str, *, person_words: str) -> Callable:
-        """Decorator. Leaves a driver this installation cannot load unregistered, with why.
-
-        The registry never tries it; a fallback or ``_NoLiveDriverError``
-        names it and the reason, so an absent part on a scope that needs
-        that driver is not read as an unplugged cable alone.
-        """
-        self._declined[name] = DeclinedDriver(name, reason, person_words)
-        return lambda cls: cls
 
     @staticmethod
     def _liveness_failure(instance: Any) -> tuple[str, str] | None:
@@ -521,8 +509,7 @@ class DriverRegistry:
                 logger.info(f'[registry] {self._kind}: using {entry.cls.__name__}')
                 return instance, None
             except DriverDeclinedError as e:
-                # Decided at the try, as a decline at import would have been:
-                # recorded with its words, never ranked as a driver that failed.
+                # Recorded with its words, never ranked as a driver that failed.
                 self._declined[e.declined.name] = e.declined
                 declined_here.append(entry.cls.__name__)
                 logger.debug(f'[registry] {self._kind}: {entry.cls.__name__} declined ({e})')
@@ -548,7 +535,7 @@ class DriverRegistry:
         # All real drivers exhausted -- fall back to null if one is registered.
         # The cause is the most specific verdict any driver reached, not the
         # last one to fail: a kind can hold drivers for boards this scope
-        # does not have (the FX2 LED driver is registered wherever pyusb is,
+        # does not have (the FX2 LED driver is registered on every scope,
         # and raises when an FX2 is attached and fails), and that raise must not hide
         # what the board this scope does have said about itself -- a port
         # held by another program, or a board that answers nothing. A board
@@ -668,9 +655,7 @@ class DriverRegistry:
             f'sim={entry.is_simulator})'
             for name, entry in sorted(self._entries.items())
         )
-        declined = ', '.join(
-            f'{name!r} ({reason})' for name, reason in sorted(self._declined.items())
-        )
+        declined = ', '.join(str(self._declined[name]) for name in sorted(self._declined))
         return (
             f'[registry] {self._kind}: registered {registered or "nothing"}; '
             f'declined {declined or "nothing"}'
