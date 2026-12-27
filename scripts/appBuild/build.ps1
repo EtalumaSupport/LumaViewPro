@@ -169,8 +169,8 @@ $ErrorActionPreference = "Stop"
 # build failed to pass fails the MSI. A v19 copy hands the spec no product
 # and the spec refuses it, so MIN_BUILD_SCRIPT_VERSION is 20.
 #
-# v21: -Engineering <Firmware ref> builds the Qt window with the engineering
-# plugin inside. The script fetches Firmware at that ref, unpacks the plugin's
+# v21: -Engineering <Firmware ref>, or the question an interactive run asks,
+# builds the Qt window with the engineering plugin inside. The script fetches Firmware at that ref, unpacks the plugin's
 # wheel in a folder outside the venv, asks the branch's LumaViewPro whether it
 # takes that plugin, and hands the spec both choices in window_build.json. A
 # v20 copy still builds this branch's customer installer correctly and refuses
@@ -297,6 +297,21 @@ if (-not $signing_mode) {
         }
     }
     Write-Host "Package type: $BuildType"
+
+    # Asked of an interactive run only, default the customer's: a run given
+    # its package type on the command line makes the engineering build only
+    # by -Engineering.
+    if (-not $Engineering -and -not $build_type_given) {
+        Write-Host "`nWhich build:"
+        Write-Host "  [1] Customer (Kivy window, no plugin)"
+        Write-Host "  [2] Engineering (Qt window with the engineering plugin; not for customers)"
+        $window_choice = Read-Host -Prompt "Select build [1/2] (default 1)"
+        if ($window_choice -eq "2") {
+            $Engineering = (Read-Host -Prompt "Firmware branch, tag or commit for the plugin (default 3.0-firmware)").Trim()
+            if (-not $Engineering) { $Engineering = "3.0-firmware" }
+        }
+    }
+    Write-Host "Build: $(if ($Engineering) {"Engineering, plugin from Firmware $Engineering"} else {'Customer'})"
 
     # Each signed build spends signatures from the certificate's monthly
     # allowance, so an interactive run asks, default no; a run given its

@@ -409,7 +409,8 @@ The script asks for:
      it when the branch's `requirements*.txt` differ from the ones it was
      built from (the log says why).
    - `Release` deletes and recreates `buildvenv` for a clean package.
-   Then, when a certificate is configured, whether to sign the build
+   Then which build: `Customer` (the default) or `Engineering` (see The
+   Engineering Build), and, when a certificate is configured, whether to sign the build
    (default no; see Code Signing).
 3. Branch to build. The picker reads the branch list from GitHub and
    offers the release lines first (every branch named like `4.0.0` or
@@ -456,6 +457,9 @@ goes to a customer.
 ```powershell
 .\build.ps1 -Engineering 3.0-firmware
 ```
+
+Or run `.\build.ps1` and answer `2` at "Which build"; it then asks for the
+Firmware branch, `3.0-firmware` when left empty.
 
 - The value is the Firmware branch, tag or full commit hash the plugin is
   taken from. Firmware is private, so the build PC's git needs a GitHub login
