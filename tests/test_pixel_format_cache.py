@@ -17,7 +17,7 @@ from unittest.mock import MagicMock
 import pytest
 from ids_peak import ids_peak
 
-from _lumascope.drivers.exceptions import CameraReadFailedError
+from _lumascope.drivers.exceptions import CameraReadFailedError, CameraWriteFailedError
 from tests.camera_fakes import bare_ids_camera, bare_pylon_camera
 
 
@@ -88,6 +88,16 @@ class TestIdsPixelFormatCache:
 
 
 class TestIdsSupportedPixelFormats:
+    def test_a_format_the_camera_does_not_offer_is_refused_and_not_substituted(self):
+        """A 12-bit request on a body with no 12-bit format is refused: a
+        10-bit format in its place is delivered as 8 bits, recorded as 12."""
+        cam = bare_ids_camera()
+        cam._pixel_format_cache = 'Mono8'
+        _offers_formats(cam, 'Mono8', 'Mono10g40IDS')
+        with pytest.raises(CameraWriteFailedError, match='does not offer the pixel format Mono12 '):
+            cam.set_pixel_format('Mono12')
+        assert cam.get_pixel_format() == 'Mono8'
+
     def test_empty_tuple_when_inactive(self):
         cam = bare_ids_camera()
         cam.active = None

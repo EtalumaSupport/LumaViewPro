@@ -442,7 +442,6 @@ class TestLatestBufferSlot:
         slot.put('new', HandOver(2, 0, 0))
         assert slot.get(timeout=0) == ('new', HandOver(2, 0, 0))
         assert rq == ['old']  # the stale buffer went back to the pool
-        assert slot.dropped == 1
         assert slot.get(timeout=0) is None
 
     def test_get_on_empty_returns_none_on_timeout(self):
@@ -2249,7 +2248,6 @@ class TestPipelineLifecycle:
         # so the worker stores b0 then the freshest (b2), never b1.
         assert 'b2' in stored
         assert 'b1' not in stored
-        assert h._slot.dropped >= 1
         # The invariant: every buffer returned to the pool exactly once, whether
         # unpacked (worker) or displaced (slot).
         for b in bufs:

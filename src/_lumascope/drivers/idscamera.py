@@ -1645,8 +1645,8 @@ class IDSCamera(Camera):
             # Log the camera's actual PixelFormat options once at init --
             # the supported list is camera-specific (IDS uses names like
             # Mono10g40IDS / Mono12g24IDS, and not all sensors expose
-            # Mono8). Operators need this in the log to diagnose any future
-            # logical-to-camera mismatch.
+            # Mono8). Operators need this in the log to diagnose a format
+            # the camera does not offer.
             # Couple to the live nodemap, not a model-keyed static profile:
             # any IDS body is driven by what its PixelFormat node actually
             # advertises, the same way gain / exposure / AOI are read live.
@@ -2468,7 +2468,7 @@ class IDSCamera(Camera):
         advertises no mono entry (a color-only body, or an empty/failed read).
 
         Pure-logic + staticmethod for unit-testability without an SDK
-        connection (same pattern as _resolve_logical_format_name).
+        connection.
         """
         mono = [f for f in supported if f.startswith('Mono')]
         if not mono:
@@ -2488,54 +2488,17 @@ class IDSCamera(Camera):
 
         return sorted(mono, key=_rank)[0]
 
-    @staticmethod
-    def _resolve_logical_format_name(logical: str, supported) -> str | None:
-        """Pure-logic resolver: map a logical PixelFormat name to a camera-native
-        SymbolicValue from the given supported list.
-
-        IDS Peak cameras don't expose a literal "Mono8" entry on every model:
-        they use sensor-specific suffixed names like "Mono10g40IDS" /
-        "Mono12g24IDS". Pylon accepts "Mono8" / "Mono12" as wire names
-        directly. To keep callers (UI, characterization tool) driver-agnostic
-        we accept the same logical names on both and map per-driver here.
-
-        Pure logic, for unit-testability without an SDK connection. Caller
-        passes the camera's actual supported tuple (from
-        get_supported_pixel_formats); this returns the chosen name or None.
-
-        Mapping rules:
-          'Mono8'  -> first entry whose SymbolicValue starts with 'Mono8'
-                      (catches Mono8, Mono8g, Mono8p).
-          'Mono12' -> first starting with 'Mono12', falling back to 'Mono10'
-                      (sensors that max out at 10-bit substitute for 12-bit).
-          Anything else: matches verbatim only.
-        """
-        if not supported:
-            return None
-        if logical in supported:
-            return logical
-        prefixes = {
-            'Mono8': ('Mono8',),
-            'Mono12': ('Mono12', 'Mono10'),
-        }
-        for prefix in prefixes.get(logical, ()):
-            for entry in supported:
-                if entry.startswith(prefix):
-                    return entry
-        return None
-
     def set_pixel_format(self, pixel_format: str) -> None:
         """Set the camera pixel format.
 
         Args:
-            pixel_format: Symbolic pixel format name (e.g. 'Mono8'). May be
-                a logical name; resolves to the camera-specific entry.
+            pixel_format: The name of an entry the camera offers, as
+                ``get_supported_pixel_formats`` answers it (e.g.
+                'Mono12g24IDS').
 
         Raises:
-            CameraWriteFailedError: The format cannot be resolved to one the
-                camera offers (e.g. an 8-bit image mode asks for Mono8 on the
-                IMX676, which exposes only Mono10/12), or the camera did not
-                take it. The camera is not marked disconnected: removal is
+            CameraWriteFailedError: The camera does not offer the format, or
+                did not take it. The camera is not marked disconnected: removal is
                 the DeviceLost callback's. Also the high conversion gain not
                 put back after the format landed (``_keeping_conversion_gain``).
             CameraReadFailedError: The read of the supported formats, the
@@ -2545,32 +2508,25 @@ class IDSCamera(Camera):
                 formats or the write.
         """
         supported = self._entries('PixelFormat')
-        resolved = self._resolve_logical_format_name(pixel_format, supported)
-        if resolved is None:
+        if pixel_format not in supported:
             raise CameraWriteFailedError(
                 f'The camera does not offer the pixel format {pixel_format} '
                 f'(it offers {list(supported)}); nothing was written'
             )
 
-        if resolved == self._pixel_format_cache:
+        if pixel_format == self._pixel_format_cache:
             # Already at this format: skip the grab-loop stop/realloc/start that
             # update_camera_config() would otherwise force for a no-op write.
             return
 
-        if resolved != pixel_format:
-            logger.info(
-                f'[CAM Class ] Pixel format {pixel_format} -> {resolved} '
-                f'(logical-to-camera mapping)'
-            )
-
         with self.update_camera_config(), self._keeping_conversion_gain():
-            self.write_node('PixelFormat', resolved)
+            self.write_node('PixelFormat', pixel_format)
             # Update the cache INSIDE the config guard, while the grab loop
             # is still paused. update_camera_config()'s __exit__ restarts
             # grabbing; caching after it would leave a window where frames
             # flow under the new format but get_pixel_format()/
             # get_camera_info() still report the old cached value.
-            self._pixel_format_cache = resolved
+            self._pixel_format_cache = pixel_format
 
     def significant_bits_for_format(self, pixel_format: str | None) -> int:
         """The depth this driver delivers for ``pixel_format``, by its unpack.
@@ -3363,14 +3319,11 @@ class _LatestBufferSlot:
         # The waiting buffer and its hand-over, or None.
         self._held: tuple[object, HandOver] | None = None
         self._stopped = False
-        self.dropped = 0
 
     def put(self, buffer: object, handed_over: HandOver) -> None:
         with self._cond:
             stale = self._held
             self._held = (buffer, handed_over)
-            if stale is not None:
-                self.dropped += 1
             self._cond.notify()
         # Re-queue the displaced buffer OUTSIDE the lock (QueueBuffer may block).
         if stale is not None:
