@@ -120,7 +120,8 @@ When LumaViewPro starts, it looks for the microscope's camera, its LED board
 and, on a Lumascope with motors, its motor controller. If none of them is
 found, a "No Microscope Connected" message appears. You can still design
 protocols and look through the controls, but you can't capture images. If just one part is missing, the message names it,
-for example "Camera not found. Check the camera's cable and power." While no camera is connected, the image
+for example "Camera not found. Please check the camera's cable and power, then
+restart LumaViewPro." While no camera is connected, the image
 area shows a picture of a camera and a USB cable.
 
 Check, then restart LumaViewPro:
