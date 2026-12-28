@@ -14,7 +14,6 @@ from __future__ import annotations
 import os
 import pathlib
 import sys
-import tracemalloc
 
 import cv2
 import numpy as np
@@ -25,6 +24,7 @@ from fastapi.testclient import TestClient
 import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules import image_utils
 from _lumascope.rest.app import build_app
+from tests.peak_memory import measured_alone
 from tests.test_manual_capture_member import _capture, _open_session, _settings, _show_summing
 from tests.stock_channels import LED0
 
@@ -167,28 +167,43 @@ def test_a_file_the_system_will_not_open_is_refused_as_unreadable_and_the_server
     _jpeg(client.get(f'/api/v1/previews/{_name(session, still)}?max_width=100'))
 
 
-def test_a_mosaic_previews_without_the_server_holding_the_whole_image(tmp_path):
-    # A 6000 x 6000 16-bit mosaic, 72 MB of pixels, stored in strips as LVP stores every TIFF.
-    rows = np.linspace(0, 4000, 6000, dtype=np.uint16)
-    mosaic = np.broadcast_to(rows[:, None], (6000, 6000))
-    with _open_session(_settings(tmp_path)) as session:
-        tf.imwrite(
-            pathlib.Path(session.setting('live_folder')) / 'mosaic.tif',
-            mosaic,
-            compression='adobe_deflate',
-        )
-        with TestClient(build_app(session)) as client:
-            tracemalloc.start()
-            try:
-                shown = _jpeg(client.get('/api/v1/previews/mosaic.tif?max_width=600'))
-                peak = tracemalloc.get_traced_memory()[1]
-            finally:
-                tracemalloc.stop()
+# Prints the shape of a mosaic's preview over the wire, the peak of the request
+# and the mosaic's size. A first request is answered before the measured one,
+# so what the route loads once is not counted.
+_MOSAIC_PREVIEW_PEAK = """
+import json, pathlib, sys
+import cv2
+import numpy as np
+import tifffile as tf
+from fastapi.testclient import TestClient
+from _lumascope.rest.app import build_app
+from tests.peak_memory import peak_of
+from tests.test_manual_capture_member import _open_session, _settings
 
-    assert shown.shape == (600, 600)
-    assert peak < mosaic.nbytes / 4, (
-        f'{peak / 2**20:.0f} MB held for a {mosaic.nbytes / 2**20:.0f} MB image'
+# A 6000 x 6000 16-bit mosaic, 72 MB of pixels, stored in strips as LVP stores every TIFF.
+rows = np.linspace(0, 4000, 6000, dtype=np.uint16)
+mosaic = np.broadcast_to(rows[:, None], (6000, 6000))
+with _open_session(_settings(pathlib.Path(sys.argv[1]))) as session:
+    tf.imwrite(
+        pathlib.Path(session.setting('live_folder')) / 'mosaic.tif',
+        mosaic,
+        compression='adobe_deflate',
     )
+    with TestClient(build_app(session)) as client:
+        answers = []
+        ask = lambda: answers.append(client.get('/api/v1/previews/mosaic.tif?max_width=600'))
+        ask()
+        peak = peak_of(ask)
+shown = cv2.imdecode(np.frombuffer(answers[-1].content, np.uint8), cv2.IMREAD_UNCHANGED)
+print(json.dumps([list(shown.shape), peak, mosaic.nbytes]))
+"""
+
+
+def test_a_mosaic_previews_without_the_server_holding_the_whole_image(tmp_path):
+    shape, peak, image = measured_alone(tmp_path, _MOSAIC_PREVIEW_PEAK, str(tmp_path))
+
+    assert shape == [600, 600]
+    assert peak < image / 4, f'{peak / 2**20:.0f} MB held for a {image / 2**20:.0f} MB image'
 
 
 def test_a_stack_previews_as_its_first_plane(tmp_path):

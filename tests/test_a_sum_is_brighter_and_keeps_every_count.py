@@ -24,7 +24,6 @@ from __future__ import annotations
 import concurrent.futures
 import datetime
 import pathlib
-import tracemalloc
 
 import numpy as np
 import pandas as pd
@@ -41,6 +40,7 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.stack_builder import StackBuilder
 from _lumascope.modules.zprojector import ZProjector
+from tests.peak_memory import measured_alone
 from tests.scope_fakes import bind_settings_like_a_session, build_scope, stock_unit
 from tests.settings_fixtures import complete_settings
 from _lumascope.modules.channel_record import release_color
@@ -51,23 +51,24 @@ from tests.stock_channels import LED0, LED1, LED2
 WHITE = {'Mono8': 255, 'Mono12': 4095}
 
 
+def white_scope(pixel_format):
+    """A simulated scope whose camera delivers uniform white frames in one format."""
+    scope = build_scope(simulate=True)
+    bind_settings_like_a_session(scope)
+    scope._camera_driver.profile.pixel_formats = [pixel_format]
+    cam = scope._camera_driver
+    cam.set_timing_mode('fast')
+    # The format is chosen through the image mode, as a caller chooses it.
+    scope.camera.set_image_mode({'Mono8': '8bit', 'Mono12': '12bit_scientific'}[pixel_format])
+    cam.set_test_pattern(True, 'White')
+    scope.imaging.enable_streaming()
+    return scope
+
+
 @pytest.fixture
 def sim_camera():
-    """A simulated scope whose camera delivers one uniform white frame format."""
-
-    def _make(pixel_format):
-        scope = build_scope(simulate=True)
-        bind_settings_like_a_session(scope)
-        scope._camera_driver.profile.pixel_formats = [pixel_format]
-        cam = scope._camera_driver
-        cam.set_timing_mode('fast')
-        # The format is chosen through the image mode, as a caller chooses it.
-        scope.camera.set_image_mode({'Mono8': '8bit', 'Mono12': '12bit_scientific'}[pixel_format])
-        cam.set_test_pattern(True, 'White')
-        scope.imaging.enable_streaming()
-        return scope
-
-    return _make
+    """``white_scope``, by its pixel format."""
+    return white_scope
 
 
 # --- the rule -----------------------------------------------------------------
@@ -141,18 +142,26 @@ def test_the_depth_of_a_sum_needs_no_count(sim_camera):
     assert int(still.image.max()) <= (1 << still.significant_bits) - 1
 
 
-def test_a_sum_holds_its_total_not_every_frame(sim_camera):
+# Prints the peak of a 30-frame sum and one frame's bytes.
+_SUM_PEAK = """
+import json
+from tests.peak_memory import peak_of
+from tests.test_a_sum_is_brighter_and_keeps_every_count import white_scope
+
+scope = white_scope('Mono12')
+imaging = scope.imaging
+frame_bytes = imaging.capture_image(force_to_8bit=False, frames_summed=1).nbytes
+peak = peak_of(lambda: imaging.capture_image(force_to_8bit=False, frames_summed=30))
+scope.disconnect()
+print(json.dumps([peak, frame_bytes]))
+"""
+
+
+def test_a_sum_holds_its_total_not_every_frame(tmp_path):
     """A sum adds each frame as it is kept, so the capture's memory does not
     grow with the count: a 30-frame sum peaks near one frame's total and two
     frames, not 30 frames held until the last."""
-    imaging = sim_camera('Mono12').imaging
-    frame_bytes = imaging.capture_image(force_to_8bit=False, frames_summed=1).nbytes
-    tracemalloc.start()
-    try:
-        imaging.capture_image(force_to_8bit=False, frames_summed=30)
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
+    peak, frame_bytes = measured_alone(tmp_path, _SUM_PEAK)
     # A uint32 total is two frames' bytes; with the first, the current and
     # the uint16 result, about five. Thirty frames held would be thirty.
     assert peak < 10 * frame_bytes, (peak, frame_bytes)
