@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The one window for a refusal before the GUI exists (``ui/startup_window.py``).
+"""The one window for a refusal before the GUI exists (``startup_window.py``).
 
 It shows the words unwrapped, as wide as the longest line or the screen's
 cap with a scroll bar past it; offers to start the install script where the
@@ -23,8 +23,8 @@ from unittest.mock import MagicMock, call
 
 import pytest
 
-from ui import startup_window
-from ui.startup_window import COPIED, TextLayout, build, layout, start_install_script
+import startup_window
+from startup_window import COPIED, TextLayout, build, layout, start_install_script
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 WORDS = 'LumaViewPro cannot start.\n\n    /a/long/path/to/scripts/install_mac.sh\n    /a/run.sh'
@@ -91,7 +91,7 @@ def test_the_module_imports_and_lays_out_under_the_oldest_python_without_tkinter
         pytest.skip('no system Python here')
     code = (
         'import sys\n'
-        'from ui.startup_window import layout\n'
+        'from startup_window import layout\n'
         "assert layout('ab\\nabcd', 3, 5) == (3, 2, True)\n"
         "assert not any(name.split('.')[0] in ('tkinter', '_lumascope', 'kivy') for name in sys.modules)\n"
     )

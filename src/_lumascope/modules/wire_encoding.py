@@ -169,6 +169,7 @@ PROJECT_PACKAGES = frozenset(
         'ui',
         'tools',
         'lumaviewpro',
+        'startup_window',
     }
 )
 

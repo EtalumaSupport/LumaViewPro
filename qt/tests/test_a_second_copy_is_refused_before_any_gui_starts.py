@@ -3,10 +3,10 @@
 
 The installation's lock is held, as by a first copy running; Kivy's entry
 (``lumaviewpro.py``) or Qt's (``lumaviewpro_qt.py``) then runs in a process
-of its own from the installation. The person is told only that another copy
+of its own from the installation, which holds no ``ui/``. The person is told only that another copy
 runs and this one closes (``lvp_lock.ALREADY_RUNNING``): what holds the port
 is the log's. A stand-in by design: the child replaces
-``ui.startup_window.show_refusal`` with one that prints what it was asked to
+``startup_window.show_refusal`` with one that prints what it was asked to
 show and whether Kivy is loaded or a Qt application exists, so no window
 opens on the host running the suite; the window it stands for is Tk's, and
 on macOS Tk aborts the process when the application object is Qt's.
@@ -49,13 +49,13 @@ def test_a_second_copy_is_shown_the_one_refusal_before_its_gui_starts_and_exits_
         entry = installation.root / entry_name
         code = (
             'import runpy, sys\n'
-            'import ui.startup_window\n'
+            'import startup_window\n'
             'def shown(title, words, **_fix):\n'
             "    qt = sys.modules.get('PySide6.QtWidgets')\n"
             '    running = qt is not None and qt.QApplication.instance() is not None\n'
             "    print('SHOWN', repr((title, words, 'kivy' in sys.modules, running)),"
             ' file=sys.stderr, flush=True)\n'
-            'ui.startup_window.show_refusal = shown\n'
+            'startup_window.show_refusal = shown\n'
             f"sys.argv = [{str(entry)!r}, '--simulate', '--background']\n"
             f'runpy.run_path({str(entry)!r}, run_name="__main__")\n'
         )

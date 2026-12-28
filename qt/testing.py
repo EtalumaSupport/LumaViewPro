@@ -58,7 +58,15 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 # What an installation links to the checkout, and what it copies: a copied
 # file is one the running program writes, or one whose own folder decides
 # where the program finds its data.
-_LINKED = ('src', 'qt', 'ui', 'version.txt', 'README.md', 'pyproject.toml', 'requirements.txt')
+_LINKED = (
+    'src',
+    'qt',
+    'startup_window.py',
+    'version.txt',
+    'README.md',
+    'pyproject.toml',
+    'requirements.txt',
+)
 _COPIED_FILES = ('lumaviewpro_qt.py',)
 
 
