@@ -5,8 +5,8 @@ The pure geometry (plan_aoi / center_crop / reorient_image_center) is covered by
 tests/test_aoi_geometry.py. These tests pin the IDS DRIVER wiring around it: that
 set_frame_size acquires the next legal AOI up, centers it, records the window, and
 that the public frame size is the delivered (cropped) target while the hardware
-AOI is reported separately; that a frame the worker unpacks is cropped where it is
-stored; and that the optical-center bias stays neutral until the bench collimator
+AOI is reported separately; that a frame the worker unpacks is cut to the window in
+its one copy; and that the optical-center bias stays neutral until the bench collimator
 calibration pins the sensor orientation.
 
 Built on tests/camera_fakes.py (real IDSCamera via __new__ + a fake SDK), plus a
@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 from ids_peak import ids_peak
 
-from _lumascope.drivers.camera import FrameWindow, ImageHandlerBase
+from _lumascope.drivers.camera import FrameWindow, ImageHandlerBase, OwedReverse
 from _lumascope.drivers.camera_profiles import CameraProfile
 from _lumascope.drivers.exceptions import CameraReadFailedError, CameraWriteFailedError
 from tests.camera_fakes import IDS_NODES_A_BARE_BODY_LACKS, bare_ids_camera
@@ -392,16 +392,19 @@ def test_set_frame_size_on_phased_height_grid_2x_binning():
     assert cam.get_frame_size()['height'] == 948  # exact request delivered
 
 
-def test_an_unpacked_frame_is_cropped_to_the_window_where_it_is_stored(monkeypatch):
-    """The unpack worker hands on the whole converted frame, a contiguous copy;
-    storing it crops it to the recorded window, so the frame that leaves the
-    driver is exactly the requested size."""
+def test_an_unpacked_frame_is_cut_to_the_window_in_its_one_copy(monkeypatch):
+    """The unpack worker hands on the converted frame cut to the recorded
+    window, a contiguous copy, and names the window it cut to; the store keeps
+    that frame as it is, so what leaves the driver is exactly the requested
+    size."""
     from _lumascope.drivers import idscamera
 
     handler = idscamera.ImageHandler.__new__(idscamera.ImageHandler)
     parent = bare_ids_camera()
     parent.get_pixel_format = lambda: 'Mono12g24IDS'
     handler._parent = parent
+    window = FrameWindow(1920, 1900, (10, 0, 1900, 1900))
+    handler.frame_window = window
 
     full = np.arange(1920 * 1900, dtype=np.uint16).reshape(1900, 1920)
     target_fmt = idscamera._ids_delivery_target('Mono12g24IDS')
@@ -410,18 +413,20 @@ def test_an_unpacked_frame_is_cropped_to_the_window_where_it_is_stored(monkeypat
     fake_img.get_numpy.return_value = full
     monkeypatch.setattr(idscamera.ids_peak_ipl_extension, 'BufferToImage', lambda buffer: fake_img)
 
-    array, significant_bits, white_bits = handler._unpack(object())
+    array, cut_to, significant_bits, white_bits = handler._unpack(object())
 
-    assert array.shape == (1900, 1920)
+    assert array.shape == (1900, 1900)
+    assert cut_to == window
     assert (significant_bits, white_bits) == (12, 12)
     # A contiguous copy, not a view of the SDK image.
     assert array.flags['C_CONTIGUOUS']
     assert array.base is None
 
     store = ImageHandlerBase()
-    store.frame_window = FrameWindow(1920, 1900, (10, 0, 1900, 1900))
+    store.frame_window = window
     store._store_frame(
         array,
+        cut_to=cut_to,
         handed_over=store.hand_over(),
         significant_bits=significant_bits,
         white_bits=white_bits,
@@ -431,14 +436,16 @@ def test_an_unpacked_frame_is_cropped_to_the_window_where_it_is_stored(monkeypat
     assert np.array_equal(store.get_last_image().image, full[0:1900, 10:1910])
 
 
-def test_unpack_passes_the_whole_frame_through(monkeypatch):
-    """The unpack worker returns the full converted frame; it never crops."""
+def test_unpack_passes_the_whole_frame_through_with_no_window_set(monkeypatch):
+    """With no window recorded there is nothing to cut to: the unpack worker
+    returns the full converted frame and says it cut none."""
     from _lumascope.drivers import idscamera
 
     handler = idscamera.ImageHandler.__new__(idscamera.ImageHandler)
     parent = bare_ids_camera()
     parent.get_pixel_format = lambda: 'Mono12g24IDS'
     handler._parent = parent
+    handler.frame_window = None
 
     full = np.zeros((1900, 1920), dtype=np.uint16)
     fake_img = MagicMock()
@@ -446,5 +453,71 @@ def test_unpack_passes_the_whole_frame_through(monkeypatch):
     fake_img.get_numpy.return_value = full
     monkeypatch.setattr(idscamera.ids_peak_ipl_extension, 'BufferToImage', lambda buffer: fake_img)
 
-    array, *_ = handler._unpack(object())
+    array, cut_to, *_ = handler._unpack(object())
     assert array.shape == (1900, 1920)
+    assert cut_to is None
+
+
+def _what_the_worker_stores(monkeypatch, full, window, *, columns_owed=False, meanwhile=None):
+    """The frame the IDS unpack worker stores of one buffer holding ``full``, or None.
+
+    ``meanwhile`` is called with the handler after the frame is copied out of
+    the SDK's image and before it is stored.
+    """
+    from _lumascope.drivers import idscamera
+
+    # Stand-ins by design: the simulator runs no IDS buffer or SDK image.
+    image = MagicMock()
+    image.PixelFormat.return_value = idscamera._ids_delivery_target('Mono12g24IDS')
+    image.get_numpy.return_value = full
+    monkeypatch.setattr(idscamera.ids_peak_ipl_extension, 'BufferToImage', lambda buffer: image)
+    parent = bare_ids_camera()
+    parent.get_pixel_format = lambda: 'Mono12g24IDS'
+    parent.owed_reverse = OwedReverse(columns=columns_owed)
+    handler = idscamera.ImageHandler(MagicMock(), parent)
+    handler.frame_window = window
+    buffer = MagicMock()
+
+    def frame_id():
+        if meanwhile is not None:
+            meanwhile(handler)
+        return 1
+
+    buffer.FrameID.side_effect = frame_id
+    buffer.DeliveredDataSize.return_value = full.nbytes
+    # The worker gives the buffer back last, which ends its loop here.
+    handler._requeue = lambda returned: handler._slot.stop()
+    handler._slot.put(buffer, handler.hand_over())
+    handler._worker_loop()
+    return handler.get_last_image()
+
+
+def test_a_default_ids_frame_is_stored_as_its_own_pixels_alone(monkeypatch):
+    """1900 is acquired at 1920 on an IDS, so every default frame is cropped:
+    it is stored turned and cut, its rows together, with nothing else held."""
+    full = np.arange(1920 * 1900, dtype=np.uint16).reshape(1900, 1920)
+    window = FrameWindow(1920, 1900, (10, 0, 1900, 1900))
+    stored = _what_the_worker_stores(monkeypatch, full, window, columns_owed=True)
+
+    assert np.array_equal(stored.image, full[:, ::-1][:, 10:1910])
+    assert stored.image.flags.c_contiguous, 'each reader copies the frame again'
+    assert stored.image.base is None, 'the stored frame keeps the acquired one in memory'
+
+
+def test_an_ids_frame_copied_before_the_window_changed_is_not_stored(monkeypatch):
+    """The window can change between the copy and the store. A frame of the old
+    window is dropped even where both windows deliver the same size."""
+    full = np.zeros((1900, 1920), dtype=np.uint16)
+
+    def change_the_window(handler):
+        handler.frame_window = FrameWindow(1900, 1900, None)
+
+    window = FrameWindow(1920, 1900, (10, 0, 1900, 1900))
+    assert _what_the_worker_stores(monkeypatch, full, window, meanwhile=change_the_window) is None
+    assert _what_the_worker_stores(monkeypatch, full, window) is not None
+
+
+def test_an_ids_frame_made_under_another_window_is_not_stored(monkeypatch):
+    full = np.zeros((1000, 1008), dtype=np.uint16)
+    window = FrameWindow(1920, 1900, (10, 0, 1900, 1900))
+    assert _what_the_worker_stores(monkeypatch, full, window) is None

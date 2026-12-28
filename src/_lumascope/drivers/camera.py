@@ -276,16 +276,21 @@ NOTHING_OWED = OwedReverse()
 _REVERSE_NODES = (('ReverseY', 'rows'), ('ReverseX', 'columns'))
 
 
-def copy_oriented(array: np.ndarray, owed: OwedReverse) -> np.ndarray:
+def copy_oriented(
+    array: np.ndarray, owed: OwedReverse, window: FrameWindow | None = None
+) -> np.ndarray:
     """A C-contiguous copy of a delivered frame, with the reverses its sensor owes applied.
 
     The one place a frame's rows or columns are turned: nothing above the
-    drivers turns a frame.
+    drivers turns a frame. ``window`` cuts the turned frame to its crop in
+    the same copy (``ImageHandlerBase.window_to_cut``).
     """
     if owed.rows:
         array = array[::-1]
     if owed.columns:
         array = array[:, ::-1]
+    if window is not None and window.crop is not None:
+        array = center_crop(array, *window.crop)
     return np.array(array, order='C', copy=True)
 
 
@@ -552,11 +557,26 @@ class ImageHandlerBase:
         with self._frame_lock, contextlib.suppress(ValueError):
             self._frame_callbacks.remove(cb)
 
+    def window_to_cut(self, shape: tuple[int, ...]) -> FrameWindow | None:
+        """The window a driver cuts a frame of ``shape`` to in the copy it makes, or None.
+
+        None when the frame is delivered whole, or was made under another
+        window, which ``_store_frame`` judges. A driver that cuts hands the
+        window on as ``cut_to``.
+        """
+        window = self.frame_window
+        if window is None or window.crop is None:
+            return None
+        if tuple(shape[:2]) != (window.acquired_height, window.acquired_width):
+            return None
+        return window
+
     def _store_frame(
         self,
         image,
         chunks: dict[str, int | float] | None = None,
         *,
+        cut_to: FrameWindow | None = None,
         handed_over: HandOver,
         significant_bits: int,
         white_bits: int,
@@ -569,6 +589,8 @@ class ImageHandlerBase:
             chunks: optional per-frame metadata dict, what the camera says
                 of this frame (``Frame.chunks``). None for a camera that says
                 nothing.
+            cut_to: The window the driver's copy already cut ``image`` to
+                (``window_to_cut``); None for a frame as acquired.
             handed_over: The frame's ``hand_over()``, taken where the driver
                 first had it -- REQUIRED, so no frame is stored without the
                 ordinal and steady time a change is set against, and none is
@@ -592,31 +614,37 @@ class ImageHandlerBase:
                 smaller on the link than in memory, and the link carries the
                 whole acquired window before any crop below.
 
-        The frame is cropped to the camera's window here, the one place every
-        driver's frames are stored; a frame of another size than the window
-        acquires was made under a window no longer set and is not stored.
+        A frame its driver did not cut is cropped to the camera's window
+        here, the one place every driver's frames are stored; a frame of
+        another size than the window acquires, or cut to another window, was
+        made under a window no longer set and is not stored. The crop is a
+        copy: a view would be copied again by each reader that needs its
+        rows together, and would keep the pixels outside it in memory.
 
         The stored frame is read-only: one array reaches every listener, the
         preview and a capture, so a write by any of them would change the
-        pixels the others hold. The mark is set on the delivered array before
-        the crop, so the crop, a view of it, is read-only too. numpy lets the
-        array that owns the data be made writeable again, so no production
-        code does (tests/guards/test_no_frame_is_made_writeable_again.py).
+        pixels the others hold. numpy lets the array that owns the data be
+        made writeable again, so no production code does
+        (tests/guards/test_no_frame_is_made_writeable_again.py).
 
         Returns:
             The stored ``Frame``, the record every reader is handed; None when
             the frame was made under another window and is not stored.
         """
         window = self.frame_window
-        if window is not None and image.shape[:2] != (
-            window.acquired_height,
-            window.acquired_width,
-        ):
-            self._skip_frame_of_another_window(image, window)
-            return None
+        if window is not None:
+            if cut_to is not None:
+                acquired = (cut_to.acquired_height, cut_to.acquired_width)
+                current = cut_to == window
+            else:
+                acquired = image.shape[:2]
+                current = acquired == (window.acquired_height, window.acquired_width)
+            if not current:
+                self._skip_frame_of_another_window(acquired, window)
+                return None
+            if cut_to is None and window.crop is not None:
+                image = np.array(center_crop(image, *window.crop), order='C', copy=True)
         image.flags.writeable = False
-        if window is not None and window.crop is not None:
-            image = center_crop(image, *window.crop)
         _tracing = profile_trace.ENABLE_PROFILE_TRACE
         if _tracing:
             _arrive_t = time.perf_counter()
@@ -666,13 +694,13 @@ class ImageHandlerBase:
             )
         return frame
 
-    def _skip_frame_of_another_window(self, image, window: FrameWindow) -> None:
+    def _skip_frame_of_another_window(self, acquired: tuple[int, int], window: FrameWindow) -> None:
         """Count a frame made under another window, said once per window."""
         self._frames_of_another_window += 1
         if self._reported_window is not window:
             self._reported_window = window
             _cam_log.info(
-                f'[CAM Class ] a {image.shape[1]}x{image.shape[0]} frame arrived for the '
+                f'[CAM Class ] a {acquired[1]}x{acquired[0]} frame arrived for the '
                 f'{window.acquired_width}x{window.acquired_height} window: made before the '
                 f'window changed, not stored ({self._frames_of_another_window} so far)'
             )

@@ -31,6 +31,7 @@ from _lumascope.drivers.camera import (
     CameraNodeHasNoValue,
     CameraNodeValue,
     FrameGrid,
+    FrameWindow,
     HandOver,
     ImageHandlerBase,
     NOTHING_OWED,
@@ -276,14 +277,21 @@ def _ids_delivery_significant_bits(wire_format_name: str) -> int:
     return 8
 
 
-def _unpack_buffer(buffer, wire_format_name: str, owed: OwedReverse, averaged_pixels: int):
-    """Unpack one finished IDS buffer to its delivered array.
+def _unpack_buffer(
+    buffer,
+    wire_format_name: str,
+    owed: OwedReverse,
+    averaged_pixels: int,
+    window_to_cut: Callable[[tuple[int, ...]], FrameWindow | None],
+):
+    """Unpack one finished IDS buffer to its delivered array and the window it was cut to.
 
     BufferToImage + ConvertTo to the delivery target (native uint16 for the
     12-bit modes; 8-bit uint8 directly for the 8-bit-mode Mono10 wire, see
     _ids_delivery_target), then copy to a contiguous array that outlives the
     SDK image and the re-queued buffer, turning in that copy the reverses
-    the sensor did not take (``owed``).
+    the sensor did not take (``owed``) and cutting it to the window
+    ``window_to_cut`` answers for its shape, None for a frame left whole.
 
     A frame whose every pixel averages ``averaged_pixels`` of the sensor's is
     converted at the wire's own depth and multiplied to their sum
@@ -302,15 +310,17 @@ def _unpack_buffer(buffer, wire_format_name: str, owed: OwedReverse, averaged_pi
         # the IPL image alive, so a chained ConvertTo(...).get_numpy() frees the
         # converted buffer before the copy reads it (an access violation).
         img = img.ConvertTo(target)
-    frame = copy_oriented(img.get_numpy(), owed)
-    if not averaged:
-        return frame
-    return sum_of_averaged(
-        frame,
-        averaged_pixels,
-        average_bits=12 if twelve_bit else 10,
-        delivered_bits=_ids_delivery_significant_bits(wire_format_name),
-    )
+    pixels = img.get_numpy()
+    window = window_to_cut(pixels.shape)
+    frame = copy_oriented(pixels, owed, window)
+    if averaged:
+        frame = sum_of_averaged(
+            frame,
+            averaged_pixels,
+            average_bits=12 if twelve_bit else 10,
+            delivered_bits=_ids_delivery_significant_bits(wire_format_name),
+        )
+    return frame, window
 
 
 # ids_peak NodeAccessStatus codes (the SDK returns the integer enum value).
@@ -3332,7 +3342,7 @@ class ImageHandler(ImageHandlerBase):
                 continue
             buffer, handed_over = held
             try:
-                array, significant_bits, white_bits = self._unpack(buffer)
+                array, cut_to, significant_bits, white_bits = self._unpack(buffer)
                 # Stamp the frame with the depth it was captured under so depth
                 # and pixels stay paired across a later format switch.
                 # The camera's own frame number goes with it: a buffer replaced
@@ -3341,6 +3351,7 @@ class ImageHandler(ImageHandlerBase):
                 self._store_frame(
                     array,
                     chunks={'FrameID': buffer.FrameID()},
+                    cut_to=cut_to,
                     handed_over=handed_over,
                     significant_bits=significant_bits,
                     white_bits=white_bits,
@@ -3360,11 +3371,12 @@ class ImageHandler(ImageHandlerBase):
                 self._requeue(buffer)
 
     def _unpack(self, buffer):
-        """Unpack one finished buffer to its delivered array, that array's depth and its white.
+        """Unpack one finished buffer: its delivered array, the window cut to, its depth, its white.
 
         Delegates to _unpack_buffer: BufferToImage + ConvertTo to the delivery
-        target, copy out turned as the sensor owes; the camera base crops it to
-        the window when it is stored. The depth is _ids_delivery_significant_bits
+        target, copy out turned as the sensor owes and cut to the camera's
+        window; a frame of another window is left whole for the store to
+        judge. The depth is _ids_delivery_significant_bits
         (paired with the delivery target): 12 for the 12-bit modes' native
         uint16, 8 for the 8-bit-mode Mono10 wire delivered directly as uint8.
         A binned average multiplied to its sum is deeper than that, which
@@ -3373,5 +3385,12 @@ class ImageHandler(ImageHandlerBase):
         """
         parent = self._parent
         wire = parent.get_pixel_format()
-        array = _unpack_buffer(buffer, wire, parent.owed_reverse, parent.averaged_pixels)
-        return array, parent.delivered_significant_bits(wire), _ids_delivery_significant_bits(wire)
+        array, cut_to = _unpack_buffer(
+            buffer, wire, parent.owed_reverse, parent.averaged_pixels, self.window_to_cut
+        )
+        return (
+            array,
+            cut_to,
+            parent.delivered_significant_bits(wire),
+            _ids_delivery_significant_bits(wire),
+        )

@@ -105,6 +105,18 @@ def test_a_frame_from_a_window_no_longer_set_is_not_stored():
     assert handler.delivered_counts[0] == 1
 
 
+def test_a_frame_off_the_grid_is_stored_as_its_own_pixels_alone():
+    """A cropped frame is stored with its rows together and nothing else held:
+    no reader copies it again to use it, and the pixels cut away are freed."""
+    cam = _pylon_camera()
+    cam.set_frame_size(1897, 1101)
+    _store(cam.cam_image_handler, 1900, 1102)
+    image = cam.cam_image_handler.get_last_image().image
+    assert image.flags.c_contiguous
+    assert image.base is None, 'the stored frame keeps the acquired one in memory'
+    assert not image.flags.writeable
+
+
 def test_a_binning_change_lets_the_new_frame_through_until_a_window_is_set(sim_camera):
     sim_camera.set_frame_size(1897, 1101)
     sim_camera.set_binning_size(2)
