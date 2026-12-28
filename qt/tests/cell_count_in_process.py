@@ -102,6 +102,8 @@ def test_a_press_returns_while_its_count_is_going(session, panel, image_file, mo
     assert outlined != plain
     buttons = _asking_buttons(panel)
     apply = buttons[1]
+    app.processEvents()
+    width = apply.width()
     real = cv2.findContours
 
     def press_and_look(press, shown_meanwhile) -> None:
@@ -113,6 +115,8 @@ def test_a_press_returns_while_its_count_is_going(session, panel, image_file, mo
             assert not held.ended.is_set(), 'the press held the window until its count ended'
             assert not any(b.isEnabled() for b in buttons)
             assert apply.text() == 'Counting...'
+            app.processEvents()
+            assert apply.width() == width
             assert panel.preview.image == shown_meanwhile
             # The way a run's Stop goes.
             sent = threading.Event()

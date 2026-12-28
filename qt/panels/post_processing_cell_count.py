@@ -63,6 +63,7 @@ from qt.panels.rows import centered, stacked
 from qt.range_slider import RangeSlider
 from qt.panels import Panel, PanelContext
 from qt.panels.post_processing_work import ask_folder, ask_image, button, run_build
+from qt.widths import WordsButton
 
 # The channel choice that counts every channel: no channel asked.
 ALL_CHANNELS = 'All channels'
@@ -258,9 +259,9 @@ class CellCountPanel(Panel):
                 slider.setRange(*self._positions_of(row, getattr(post.cell_count_limits, row.name)))
         self._take_size_scale()
 
-        self._apply_button = button(
-            _APPLY, 'Re-analyze image with new settings', self.apply_method_to_preview
-        )
+        self._apply_button = WordsButton(_APPLY, _COUNTING)
+        self._apply_button.setToolTip('Re-analyze image with new settings')
+        self._apply_button.clicked.connect(lambda checked=False: self.apply_method_to_preview())
         self._load_method_button = button(
             'Load Method', 'Retrieve a saved analysis Method', self._load_method
         )

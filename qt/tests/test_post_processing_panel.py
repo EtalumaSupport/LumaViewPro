@@ -150,7 +150,7 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         labels = [words for kind, words in rows if kind == 'QLabel' and words]
         assert labels[2] == 'Fluorescent Image'
         assert 'Threshold' in labels
-        buttons = [words for kind, words in rows if kind == 'QPushButton']
+        buttons = [words for kind, words in rows if kind in ('QPushButton', 'WordsButton')]
         assert buttons == [
             'Load Image',
             'Apply Method to Preview',
