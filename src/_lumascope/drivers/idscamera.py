@@ -25,7 +25,7 @@ from _lumascope.lib import log_helpers
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
 from _lumascope.lib.log_helpers import FRAME_FAULT_QUIET_S, FaultBurst, logger
 from _lumascope.lib.log_helpers import VERBOSE
-from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
+from _lumascope.lib.real_numbers import is_integer_number
 
 from _lumascope.drivers.camera import (
     CameraNodeHasNoValue,
@@ -313,21 +313,6 @@ def _unpack_buffer(buffer, wire_format_name: str, owed: OwedReverse, averaged_pi
     )
 
 
-# GenTL SFNC-standard DataStream statistics counters read by the diagnostic
-# snapshot. The names are GenTL-standard; the access path (DataStream nodemap)
-# is bench-confirmed separately -- the snapshot self-reports an access error so
-# a bench run shows whether the path resolved.
-_DIAG_STREAM_COUNTERS = (
-    'StreamDeliveredFrameCount',
-    'StreamLostFrameCount',
-    'StreamUnderrunCount',
-    'StreamIncompleteFrameCount',
-    'StreamDroppedFrameCount',
-    'StreamStartedFrameCount',
-    'StreamAnnouncedBufferCount',
-)
-
-
 # ids_peak NodeAccessStatus codes (the SDK returns the integer enum value).
 # Mapped to symbolic names so a log bundle reads 'ReadOnly' not '3'. 3/4 are
 # bench-confirmed on the U3-34L (the throughput component reads 3 = ReadOnly,
@@ -420,6 +405,30 @@ class IDSCamera(NamedNodeCamera):
     # converter only ever unpacks the newest frame, so a high acquisition rate
     # cannot exhaust the buffer pool (the crash an earlier soft cap papered
     # over). See _configure_free_run for the throttles that get removed.
+
+    # GenTL SFNC-standard DataStream statistics counters read by the diagnostic
+    # snapshot. The names are GenTL-standard; the access path (DataStream nodemap)
+    # is bench-confirmed separately -- the snapshot self-reports an access error so
+    # a bench run shows whether the path resolved.
+    _DIAG_STAT_COUNTERS = (
+        'StreamDeliveredFrameCount',
+        'StreamLostFrameCount',
+        'StreamUnderrunCount',
+        'StreamIncompleteFrameCount',
+        'StreamDroppedFrameCount',
+        'StreamStartedFrameCount',
+        'StreamAnnouncedBufferCount',
+    )
+    _DIAG_RATES = (
+        ('observed_fps', 'StreamDeliveredFrameCount'),
+        ('losses_per_second', 'StreamLostFrameCount'),
+    )
+    # A lost frame is not in the delivered count, so the whole is both.
+    _DIAG_LOSS_PCT = (
+        'loss_rate_pct',
+        'StreamLostFrameCount',
+        ('StreamDeliveredFrameCount', 'StreamLostFrameCount'),
+    )
 
     def __init__(self):
 
@@ -1250,7 +1259,7 @@ class IDSCamera(NamedNodeCamera):
             return {'_access_error': 'no DataStream nodemaps'}
         stream_nm = nodemaps[0]
         stats: dict = {}
-        for name in _DIAG_STREAM_COUNTERS:
+        for name in self._DIAG_STAT_COUNTERS:
             try:
                 node = self._node_in(stream_nm, name)
                 stats[name] = node.Value() if node is not None else '<missing>'
@@ -1358,54 +1367,19 @@ class IDSCamera(NamedNodeCamera):
         # snapshot settles whether a setter can rely on each one.
         result['feature_nodes'] = self._probe_feature_nodes()
 
-        # Statistics sampling window.
-        result['stats_pre'] = self._read_stream_stats()
-        t0 = time.monotonic()
-        if duration_s > 0:
-            time.sleep(duration_s)
-        dt = time.monotonic() - t0
-        result['duration_s_actual'] = dt
-        result['stats_post'] = self._read_stream_stats()
+        self._sample_stream_counters(result, duration_s, self._read_stream_stats)
 
-        # Deltas only where both pre and post returned numeric counters AND the
-        # counter did not go backwards: GenTL counters reset to 0 on
-        # StartAcquisition, so post < pre means a stop/start happened inside the
-        # window and the delta is meaningless (recorded None) rather than a
-        # negative rate.
-        for name in _DIAG_STREAM_COUNTERS:
-            pre = result['stats_pre'].get(name)
-            post = result['stats_post'].get(name)
-            if is_finite_number(pre) and is_finite_number(post) and post >= pre:
-                result['deltas'][name] = post - pre
-            else:
-                result['deltas'][name] = None
-
-        # Derived rates, only when a real sampling window was requested
-        # (duration_s > 0). Gating on dt alone (always > 0) would emit bogus
-        # rates over a ~microsecond span for a 0-duration snapshot, reading as a
-        # measured-and-clean stream that was never actually observed.
-        delivered_d = result['deltas'].get('StreamDeliveredFrameCount')
-        lost_d = result['deltas'].get('StreamLostFrameCount')
-        dropped_d = result['deltas'].get('StreamDroppedFrameCount')
-        if duration_s > 0 and dt > 0:
-            if is_finite_number(delivered_d):
-                result['derived']['observed_fps'] = delivered_d / dt
-                # A frame the host lost for want of a free buffer, or dropped,
-                # never reaches the delivered count: only a window with
-                # neither is the camera's own rate. None when either count was
-                # unread. (StreamUnderrunCount is not among them: the U3-34L
-                # has no such node.)
-                if is_finite_number(lost_d) and is_finite_number(dropped_d):
-                    result['derived']['observed_fps_is_camera_rate'] = (
-                        lost_d == 0 and dropped_d == 0
-                    )
-                else:
-                    result['derived']['observed_fps_is_camera_rate'] = None
-                total = delivered_d + lost_d if is_finite_number(lost_d) else None
-                if is_finite_number(total) and total > 0:
-                    result['derived']['loss_rate_pct'] = 100.0 * lost_d / total
-            if is_finite_number(lost_d):
-                result['derived']['losses_per_second'] = lost_d / dt
+        if 'observed_fps' in result['derived']:
+            # A frame the host lost for want of a free buffer, or dropped,
+            # never reaches the delivered count: only a window with neither
+            # is the camera's own rate. None when either count was unread.
+            # (StreamUnderrunCount is not among them: the U3-34L has no such
+            # node.)
+            lost = result['deltas']['StreamLostFrameCount']
+            dropped = result['deltas']['StreamDroppedFrameCount']
+            result['derived']['observed_fps_is_camera_rate'] = (
+                None if lost is None or dropped is None else lost == 0 and dropped == 0
+            )
 
         return result
 

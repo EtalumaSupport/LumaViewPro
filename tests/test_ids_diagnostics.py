@@ -317,7 +317,7 @@ class TestReadDiagnosticSnapshot:
     def test_derived_rates_over_real_window(self, monkeypatch):
         from types import SimpleNamespace
 
-        import _lumascope.drivers.idscamera as idscamera
+        import _lumascope.drivers.named_node_camera as named_node_camera
 
         cam = bare_ids_camera()
         cam.remote_nodemap = _snapshot_nodemap()
@@ -330,7 +330,9 @@ class TestReadDiagnosticSnapshot:
         # Deterministic 3.0s window: mock monotonic + no-op sleep.
         clock = iter([1000.0, 1003.0])
         monkeypatch.setattr(
-            idscamera, 'time', SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda s: None)
+            named_node_camera,
+            'time',
+            SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda s: None),
         )
         snap = cam.read_diagnostic_snapshot(duration_s=3.0)
         assert snap['derived']['observed_fps'] == pytest.approx(60 / 3.0)
@@ -427,7 +429,7 @@ class TestReadDiagnosticSnapshot:
         # sentinel and plays no part.
         from types import SimpleNamespace
 
-        import _lumascope.drivers.idscamera as idscamera
+        import _lumascope.drivers.named_node_camera as named_node_camera
 
         cam = bare_ids_camera()
         cam.remote_nodemap = _snapshot_nodemap()
@@ -449,7 +451,9 @@ class TestReadDiagnosticSnapshot:
         cam._read_stream_stats = lambda: polls.pop(0)
         clock = iter([1000.0, 1003.0])
         monkeypatch.setattr(
-            idscamera, 'time', SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda s: None)
+            named_node_camera,
+            'time',
+            SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda s: None),
         )
         snap = cam.read_diagnostic_snapshot(duration_s=3.0)
         assert snap['derived']['observed_fps'] == pytest.approx(31.0)
@@ -458,7 +462,7 @@ class TestReadDiagnosticSnapshot:
     def test_camera_rate_is_unknown_when_a_loss_counter_is_unread(self, monkeypatch):
         from types import SimpleNamespace
 
-        import _lumascope.drivers.idscamera as idscamera
+        import _lumascope.drivers.named_node_camera as named_node_camera
 
         cam = bare_ids_camera()
         cam.remote_nodemap = _snapshot_nodemap()
@@ -470,7 +474,9 @@ class TestReadDiagnosticSnapshot:
         cam._read_stream_stats = lambda: polls.pop(0)
         clock = iter([1000.0, 1003.0])
         monkeypatch.setattr(
-            idscamera, 'time', SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda s: None)
+            named_node_camera,
+            'time',
+            SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda s: None),
         )
         snap = cam.read_diagnostic_snapshot(duration_s=3.0)
         assert snap['derived']['observed_fps_is_camera_rate'] is None

@@ -2935,6 +2935,17 @@ class PylonCamera(NamedNodeCamera):
         'Statistic_Resend_Request_Count',
         'Statistic_Failed_Packet_Count',
     )
+    _DIAG_RATES = (
+        ('observed_fps', 'Statistic_Total_Buffer_Count'),
+        ('failures_per_second', 'Statistic_Failed_Buffer_Count'),
+        ('resyncs_per_second', 'Statistic_Resynchronization_Count'),
+        ('misses_per_second', 'Statistic_Missed_Frame_Count'),
+    )
+    _DIAG_LOSS_PCT = (
+        'fail_rate_pct',
+        'Statistic_Failed_Buffer_Count',
+        ('Statistic_Total_Buffer_Count',),
+    )
 
     # A GigE stream's settings, node name and the diagnostic snapshot's key:
     # logged at every GigE grab start (``_log_gige_stream_state``) and read by
@@ -3145,9 +3156,8 @@ class PylonCamera(NamedNodeCamera):
 
         Reads are wrapped via ``_safe_node`` so missing nodes (e.g.
         ``Statistic_Buffer_Underrun_Count`` on USB3) record sentinel
-        strings rather than raising. The counter delta computation
-        only runs for entries that returned numeric values both pre
-        and post.
+        strings rather than raising. The window, the deltas and the
+        rates are ``_sample_stream_counters``'s.
 
         Args:
             duration_s: Sampling window in seconds. Default 3.0 matches
@@ -3256,46 +3266,11 @@ class PylonCamera(NamedNodeCamera):
 
         result['transport_layer'] = self._transport_layer_nodes(cam, result['errors'])
 
-        # Stats pre
-        for name in self._DIAG_STAT_NODES:
-            result['stats_pre'][name] = self._safe_node(sg, name)
-
-        # Sampling window
-        t0 = time.monotonic()
-        if duration_s > 0:
-            time.sleep(duration_s)
-        dt = time.monotonic() - t0
-        result['duration_s_actual'] = dt
-
-        # Stats post
-        for name in self._DIAG_STAT_NODES:
-            result['stats_post'][name] = self._safe_node(sg, name)
-
-        # Deltas (only for numeric counters where both pre and post
-        # returned int/float; missing nodes record None)
-        for name in self._DIAG_STAT_COUNTERS:
-            pre = result['stats_pre'].get(name)
-            post = result['stats_post'].get(name)
-            if is_finite_number(pre) and is_finite_number(post):
-                result['deltas'][name] = post - pre
-            else:
-                result['deltas'][name] = None
-
-        # Derived rates
-        total_d = result['deltas'].get('Statistic_Total_Buffer_Count')
-        failed_d = result['deltas'].get('Statistic_Failed_Buffer_Count')
-        resync_d = result['deltas'].get('Statistic_Resynchronization_Count')
-        missed_d = result['deltas'].get('Statistic_Missed_Frame_Count')
-        if is_finite_number(total_d) and dt > 0:
-            result['derived']['observed_fps'] = total_d / dt
-            if total_d > 0 and is_finite_number(failed_d):
-                result['derived']['fail_rate_pct'] = 100.0 * failed_d / total_d
-        if is_finite_number(failed_d) and dt > 0:
-            result['derived']['failures_per_second'] = failed_d / dt
-        if is_finite_number(resync_d) and dt > 0:
-            result['derived']['resyncs_per_second'] = resync_d / dt
-        if is_finite_number(missed_d) and dt > 0:
-            result['derived']['misses_per_second'] = missed_d / dt
+        self._sample_stream_counters(
+            result,
+            duration_s,
+            lambda: {name: self._safe_node(sg, name) for name in self._DIAG_STAT_NODES},
+        )
 
         # Camera-side error log drain (capped to prevent runaway loop
         # on a malformed firmware response)

@@ -10,6 +10,7 @@ for such a camera are the defaults.
 
 from __future__ import annotations
 
+import time
 from abc import abstractmethod
 from collections.abc import Callable
 from typing import ClassVar
@@ -30,7 +31,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
 from _lumascope.lib.log_helpers import logger
-from _lumascope.lib.real_numbers import is_integer_number
+from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 
 
 class NamedNodeCamera(Camera):
@@ -54,6 +55,14 @@ class NamedNodeCamera(Camera):
     # The nodes that answer the exposure in effect, in microseconds, the
     # first the camera offers read.
     _EXPOSURE_NODES: ClassVar[tuple[str, ...]] = ('ExposureTime',)
+
+    # The diagnostic snapshot's stream counters, by the SDK's names
+    # (``_sample_stream_counters``): those a delta is taken of; the derived
+    # per-second rates, each with its counter; and the derived percentage,
+    # with the counter it is of and the counters that sum to its whole.
+    _DIAG_STAT_COUNTERS: ClassVar[tuple[str, ...]] = ()
+    _DIAG_RATES: ClassVar[tuple[tuple[str, str], ...]] = ()
+    _DIAG_LOSS_PCT: ClassVar[tuple[str, str, tuple[str, ...]] | None] = None
 
     # --- The driver's part ---
 
@@ -494,6 +503,46 @@ class NamedNodeCamera(Camera):
             )
         _cam_log.info(f'{type(self).__name__} GevSCPD.SetValue({delay_ticks})')
         self.write_node('GevSCPD', delay_ticks)
+
+    def _sample_stream_counters(
+        self, result: dict, duration_s: float, read: Callable[[], dict]
+    ) -> None:
+        """Fill a diagnostic snapshot's stream counters, their deltas and the derived rates.
+
+        ``read`` answers every counter now, a string for one with no value.
+        It is asked at the start and the end of a window of ``duration_s``.
+        """
+        result['stats_pre'] = read()
+        t0 = time.monotonic()
+        if duration_s > 0:
+            time.sleep(duration_s)
+        dt = time.monotonic() - t0
+        result['duration_s_actual'] = dt
+        result['stats_post'] = read()
+
+        # A counter that went backwards was reset by a stop and start inside
+        # the window, so its difference counts nothing.
+        deltas = result['deltas']
+        for name in self._DIAG_STAT_COUNTERS:
+            pre = result['stats_pre'].get(name)
+            post = result['stats_post'].get(name)
+            counted = is_finite_number(pre) and is_finite_number(post) and post >= pre
+            deltas[name] = post - pre if counted else None
+
+        # The window asked for, not dt alone, which is never quite 0: a rate
+        # over the microseconds between two reads would read as a stream
+        # measured and clean.
+        if duration_s <= 0 or dt <= 0:
+            return
+        derived = result['derived']
+        for key, name in self._DIAG_RATES:
+            if deltas[name] is not None:
+                derived[key] = deltas[name] / dt
+        if self._DIAG_LOSS_PCT is not None:
+            key, lost, whole = self._DIAG_LOSS_PCT
+            counts = [deltas[name] for name in whole]
+            if deltas[lost] is not None and None not in counts and sum(counts) > 0:
+                derived[key] = 100.0 * deltas[lost] / sum(counts)
 
     def _reverse_is_writable(self, name: str) -> bool:
         """Whether the camera takes a write of the reverse node ``name`` (``orientation_owed``).
