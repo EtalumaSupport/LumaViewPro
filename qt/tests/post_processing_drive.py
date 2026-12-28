@@ -240,13 +240,11 @@ def main() -> None:
         cancelled_idle = open_popup() is None and not session.post_processing.work()
         # Each build as a person reaches it: its button, its box already open.
         folders.next.append(str(run_dir))
-        projection_popup = PopupWatch()
-        _press(panel, 'Z-Project Folder...')
+        projection_popup = PopupWatch(lambda: _press(panel, 'Z-Project Folder...'))
         projected = _wait_for(app, projection_popup.sample, 120)
         projections = sorted(str(p.relative_to(run_dir)) for p in run_dir.rglob('*zproj*'))
 
-        enhance_popup = PopupWatch()
-        panel.enhance(slices[0])
+        enhance_popup = PopupWatch(lambda: panel.enhance(slices[0]))
         # Kivy grays Quick Enhance while its build runs, and gives it back at the answer.
         enhance_page = boxes['Quick Enhance']
         enhance_grayed = not enhance_page.isEnabled()
@@ -269,9 +267,8 @@ def main() -> None:
 
         # A folder that is not there: the API refuses, the boundary reports it,
         # and the popup goes with no outcome shown.
-        refused_popup = PopupWatch()
         folders.next.append(str(ROOT / 'no_such_folder'))
-        _press(panel, 'Z-Project Folder...')
+        refused_popup = PopupWatch(lambda: _press(panel, 'Z-Project Folder...'))
         refused_cleared = _wait_for(app, refused_popup.sample, 30)
 
         from PySide6.QtCore import QPoint, Qt
@@ -347,8 +344,7 @@ def main() -> None:
             )
         ]
         folders.next.append(str(run_dir))
-        count_popup = PopupWatch()
-        _press(counting, 'Apply Method to Folder')
+        count_popup = PopupWatch(lambda: _press(counting, 'Apply Method to Folder'))
         counted = _wait_for(app, count_popup.sample, 120)
         _wait_for(app, lambda: False, 0.3)
         counting.grab().save(str(SHOT.with_name(SHOT.stem + '_cell_count.png')))

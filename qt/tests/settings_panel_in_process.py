@@ -368,8 +368,7 @@ def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
         ]
 
     try:
-        watch = PopupWatch()
-        press_zip()
+        watch = PopupWatch(press_zip)
         pump_until(app, watch.sample, 120)
         assert watch.title == 'Zipping Logs...' and watch.holds is True
         # Opened with no words, as Kivy's, then the zip's own.
