@@ -134,27 +134,26 @@ Built since that count:
 
 Most used first:
 
-1. **Display max FPS**, which is stored but changes nothing.
-2. **The common convention's last:** the plate map in its true
+1. **The common convention's last:** the plate map in its true
    proportions, not stretched.
-3. **Microscope and Advanced Settings:** the Labware row comes out (Kivy
+2. **Microscope and Advanced Settings:** the Labware row comes out (Kivy
    has none); the binning hint takes Kivy's words; the crosshairs hint says
    a capture also saves a marked copy; Advanced Settings takes Kivy's
    Protocol row order and two hint facts, and Show step locations stays
    live during a run.
-4. **Close:** the image keeps drawing while the close drains; a close
+3. **Close:** the image keeps drawing while the close drains; a close
    during bring-up says which step it waits on; "Quit and repair" quits
    without the exit question; the close's progress is recorded as Kivy
    records it.
-5. **Post Processing:** Analyze, Plot and the tool headers stay live during
+4. **Post Processing:** Analyze, Plot and the tool headers stay live during
    a run or recording (Kivy greys them); the Z-Projection record logs the
    method's value, not its label.
-6. **Image Settings:** the histogram box's outline and Kivy's colour; one
+5. **Image Settings:** the histogram box's outline and Kivy's colour; one
    Log box per channel (Qt has one for all); the "step" record when a
    person goes to a step.
-7. **Engineering mode:** the frame-validity dot, the reduced preview for
+6. **Engineering mode:** the frame-validity dot, the reduced preview for
    slow GPUs.
-8. **A walk driver** for the Qt window, as `ui/walk.py` is for Kivy's. No
+7. **A walk driver** for the Qt window, as `ui/walk.py` is for Kivy's. No
    person sees it.
 
 ### Waits on the API

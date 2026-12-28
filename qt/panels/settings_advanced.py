@@ -209,17 +209,6 @@ class AdvancedSettingsDialog(QDialog):
             '(press Record again to stop sooner)',
             self._video_limit,
         )
-        self._display_fps = _CapSlider(slider_ends(self.session, 'live_view_fps')[1])
-        self._display_fps.slider.set_by_hand.connect(
-            lambda: self._cap_released(self._display_fps, 'live_view_fps', 'DISPLAY_MAX_FPS')
-        )
-        self._labeled(
-            form,
-            'Display max FPS',
-            'Most frames per second the live view draws. Lower uses less CPU.\n'
-            'Recordings and captures are not affected.',
-            self._display_fps,
-        )
         shown = QWidget()
         shown_row = QHBoxLayout(shown)
         shown_row.setContentsMargins(0, 0, 0, 0)
@@ -427,7 +416,6 @@ class AdvancedSettingsDialog(QDialog):
             box.setChecked(bool(offered and held))
 
         self._recording_fps.show_cap(session.setting('video.max_fps'))
-        self._display_fps.show_cap(session.setting('live_view_fps'))
         self._capture_shown.blockSignals(True)
         self._capture_shown.setValue(int(session.setting('capture_shown_s')))
         self._capture_shown.blockSignals(False)

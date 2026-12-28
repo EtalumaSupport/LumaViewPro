@@ -540,7 +540,7 @@ class MainWindow(QMainWindow):
         if session.engineering_mode:
             # In decimal megabytes, the unit links are rated in.
             camera += f', {delivered.bytes_per_s / 1_000_000:.1f} MB/s'
-        text = f'Camera: {camera} | Display: {stats.display_fps:.1f} fps'
+        text = f'Camera: {camera}'
         if stats.arrival_to_swap_ms is not None:
             text += f' | Latency: {stats.arrival_to_swap_ms[0]:.1f} ms'
         if Board.CAMERA in session.scope.unconnected_parts:
