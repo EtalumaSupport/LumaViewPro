@@ -287,7 +287,8 @@ def _outlined(image: np.ndarray, contours, color: Color | None) -> np.ndarray:
         shown = image_utils.mono_to_rgb_falsecolor(image, GRAY if color is None else color)
         against = GRAY if color is None else color
     else:
-        shown = np.ascontiguousarray(image[..., :3])
+        # A copy: the caller counts these pixels again.
+        shown = image[..., :3].copy()
         against = color if color is not None else _mean_color(shown)
     cv2.drawContours(shown, contours, -1, _outline_color(against), 3)
     return shown

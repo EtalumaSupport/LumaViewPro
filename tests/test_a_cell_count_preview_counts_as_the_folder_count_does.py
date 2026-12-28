@@ -64,6 +64,19 @@ def _capture(path, pixel_size_um):
     return path
 
 
+def test_a_preview_of_a_color_image_leaves_its_pixels_as_they_were(session):
+    """The outlines go on the answer, never on the image the next preview counts."""
+    red = np.zeros((64, 64, 3), dtype=np.uint8)
+    red[..., 0] = _FIELD
+    image = CellCountImage(red, 8, None, None)
+    first = session.post_processing.preview_cell_count(image, CellCountMethod())
+    assert np.array_equal(red[..., 0], _FIELD) and not red[..., 1:].any()
+
+    again = session.post_processing.preview_cell_count(image, CellCountMethod())
+    assert again.counts == first.counts
+    assert np.array_equal(again.image, first.image)
+
+
 def test_the_preview_counts_an_image_as_the_folder_count_counts_its_file(session, tmp_path):
     folder = tmp_path / 'cells'
     folder.mkdir()
