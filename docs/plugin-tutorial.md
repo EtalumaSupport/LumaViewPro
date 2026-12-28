@@ -340,6 +340,11 @@ offer its default, a number box whose default is not a number of its kind, or a
 plugin name that cannot name a folder is refused then
 (`PluginRegistrationError`).
 
+LumaViewPro's window draws it as a box in Post Processing, after its own tools:
+the title, the controls, each number box holding its default, and the button. A
+press asks for the folder, then runs it under a progress popup with a Stop, which
+shows your `message` when it ends.
+
 Its function, `process(inputs)`, is handed a `ProcessorInputs`:
 
 - `input_folder`, the folder to read, and `output_folder`, the folder to write

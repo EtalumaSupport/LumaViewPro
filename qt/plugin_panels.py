@@ -24,10 +24,10 @@ was dragged near, moving the whole window's layout.
 Drawn as the built-in sections are, so nothing marks it as a plugin's:
 each tab is a framed box under the section, its title on the frame, as
 Settings' sections are, every one open, so nothing is a header inside a
-header; a number or text field is a ``CommitBox``, a choice a drop-down as
-wide as its words, a check a bare box, every label wrapping and a plugin's
-own words ``rows.WrappedText``, which a path cannot widen, so nothing
-scrolls sideways; a fold is ``rows.fold``; the strip states a run's
+header; each control that holds a value is drawn by
+``qt.panels.described_controls``, and a plugin's own words are
+``rows.WrappedText``, which a path cannot widen, so nothing scrolls
+sideways; a fold is ``rows.fold``; the strip states a run's
 progress in words, as Protocol's footer does.
 
 Each run button is the panel's own, not ``qt.panels.run_button.RunButton``:
@@ -45,10 +45,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
     QFormLayout,
-    QLabel,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -58,45 +55,27 @@ from PySide6.QtWidgets import (
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.plugins.panel import (
-    Check,
-    Choice,
     Control,
     Facts,
     Folded,
-    NumberField,
     Panel,
     PanelRunEnd,
     PanelRunState,
     RunButton,
     Tab,
-    TextField,
 )
 from _lumascope.modules.scope_session import ScopeSession
 from qt import questions
-from qt.commit_box import CommitBox
 from qt.panels import Section
+from qt.panels.described_controls import add_control, controls_form
 from qt.panels.rows import WrappedText, fold, section_box, stacked, wrap_long_rows
-from qt.style import BUTTON_PX, kivy_padded
+from qt.style import kivy_padded
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api.runtime_state import OpticsChanged
 
 # What the strip says once a run has ended, by how it ended.
 _ENDED = {PanelRunEnd.DONE: 'Done', PanelRunEnd.STOPPED: 'Stopped', PanelRunEnd.FAILED: 'Failed'}
-
-
-def _label(text: str) -> QLabel:
-    """A control's label, wrapping: a label on one line beside its control can be wider than the panel."""
-    label = QLabel(text)
-    label.setWordWrap(True)
-    return label
-
-
-def _form(widget: QWidget) -> QFormLayout:
-    """A form whose every field keeps its own size, never stretched across the panel."""
-    form = QFormLayout(widget)
-    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
-    return form
 
 
 def _said(state: PanelRunState) -> str:
@@ -223,7 +202,7 @@ class _PluginPanel(QWidget):
 
         def formed(controls: Iterable[Control]) -> QWidget:
             holder = QWidget()
-            form = _form(holder)
+            form = controls_form(holder)
             forms.append(form)
             for are_runs, group in itertools.groupby(
                 controls, lambda control: isinstance(control, RunButton)
@@ -264,39 +243,12 @@ class _PluginPanel(QWidget):
         readers: dict[str, Callable[[], object]],
     ) -> None:
         """One control but a run, drawn by its kind's routine, its value's reader kept for its tab's runs."""
-        if isinstance(control, Choice):
-            name = f'{self.plugin}.{control.key}'
-            box = QComboBox()
-            box.setFixedHeight(BUTTON_PX)
-            box.addItems(list(control.options))
-            box.setCurrentText(control.default)
-            box.activated.connect(lambda _i: gui_logger.select(name, box.currentText()))
-            readers[control.key] = box.currentText
-            form.addRow(_label(control.label), box)
-        elif isinstance(control, (NumberField, TextField)):
-            name = f'{self.plugin}.{control.key}'
-            field = CommitBox()
-            field.setPlaceholderText(control.hint)
-            if isinstance(control, NumberField):
-                field.holds_number('99999.99')
-            else:
-                field.holds_name()
-            field.setFixedHeight(BUTTON_PX)
-            field.committed.connect(lambda text: gui_logger.text_input(name, text))
-            readers[control.key] = field.text
-            form.addRow(_label(control.label), field)
-        elif isinstance(control, Check):
-            name = f'{self.plugin}.{control.key}'
-            # A bare box beside its own label, which wraps, as every label here does.
-            check = QCheckBox()
-            check.setChecked(control.default)
-            check.clicked.connect(lambda checked: gui_logger.toggle(name, bool(checked)))
-            readers[control.key] = check.isChecked
-            form.addRow(_label(control.label), check)
-        elif isinstance(control, Facts):
+        if isinstance(control, Facts):
             lines = WrappedText()
             self._facts.append((control, lines))
             form.addRow(lines)
+        else:
+            add_control(control, form, readers, self.plugin)
 
     def _run_button(self, tab: Tab, run: RunButton) -> QPushButton:
         button = QPushButton(run.label)

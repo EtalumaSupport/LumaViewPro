@@ -119,6 +119,9 @@ Built since that count:
   the left panel after the built-in ones, its run strip in view under it,
   its runs driven through `session.plugins.panels`; a plugin with only a
   Kivy mount is named in the log. The engineering plugin is its first user.
+- A box in Post Processing, after the six tools, for each post-processor a
+  plugin describes (`lumascope.PostProcessor`): its controls and a button
+  that runs it on a folder. The six stay LumaViewPro's own, not plugins.
 - Ten reads moved onto published members: the turret's slots, Save
   Focus, whether the camera is connected, MB/s, the live view's swap time,
   the depth hints, the plate conversion, the nearest step to a click, the
@@ -165,8 +168,6 @@ Most used first:
 
 ### Waits on a decision
 
-- **What Post Processing becomes in the Qt window.** The rows match Kivy;
-  the layout is undecided.
 - **The second-copy refusal:** whether the Qt launcher shows Kivy's
   start-up window or its own box with Kivy's words. The Windows console
   close goes with it.
