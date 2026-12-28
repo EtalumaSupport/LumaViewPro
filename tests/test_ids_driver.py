@@ -1072,7 +1072,7 @@ class TestIncompleteFrameEscalation:
     def test_sustained_incompletes_escalate_to_category2_drop(self, monkeypatch):
         from _lumascope.drivers import idscamera
 
-        monkeypatch.setattr(idscamera, '_MAX_BAD_FRAMES_BEFORE_WEDGE', 3)
+        monkeypatch.setattr(idscamera.ImageHandler, 'MAX_CONSECUTIVE_FAILURES', 3)
         ds = _FakeDataStream([self._incomplete(), self._incomplete(), self._incomplete()])
         h = _ids_handler(ds)
         h._slot = MagicMock()
@@ -1084,7 +1084,7 @@ class TestIncompleteFrameEscalation:
         # or a stream whose handles keep raising freezes forever.
         from _lumascope.drivers import idscamera
 
-        monkeypatch.setattr(idscamera, '_MAX_BAD_FRAMES_BEFORE_WEDGE', 3)
+        monkeypatch.setattr(idscamera.ImageHandler, 'MAX_CONSECUTIVE_FAILURES', 3)
         ds = _FakeDataStream([self._unreadable(), self._unreadable(), self._unreadable()])
         h = _ids_handler(ds)
         h._slot = MagicMock()
@@ -1094,7 +1094,7 @@ class TestIncompleteFrameEscalation:
     def test_a_single_incomplete_below_threshold_keeps_streaming(self, monkeypatch):
         from _lumascope.drivers import idscamera
 
-        monkeypatch.setattr(idscamera, '_MAX_BAD_FRAMES_BEFORE_WEDGE', 3)
+        monkeypatch.setattr(idscamera.ImageHandler, 'MAX_CONSECUTIVE_FAILURES', 3)
         good = self._complete()
         seq = [self._incomplete(), good]
         ds = MagicMock()
@@ -1116,7 +1116,7 @@ class TestIncompleteFrameEscalation:
     def test_a_complete_frame_resets_the_bad_frame_run(self, monkeypatch):
         from _lumascope.drivers import idscamera
 
-        monkeypatch.setattr(idscamera, '_MAX_BAD_FRAMES_BEFORE_WEDGE', 3)
+        monkeypatch.setattr(idscamera.ImageHandler, 'MAX_CONSECUTIVE_FAILURES', 3)
         good = self._complete()
         # bad, bad, GOOD (reset), bad, bad -> never 3 consecutive, so no escalation.
         seq = [
@@ -1145,7 +1145,7 @@ class TestIncompleteFrameEscalation:
         # tear the camera down -- a plain stop/reconfigure is not a disconnect.
         from _lumascope.drivers import idscamera
 
-        monkeypatch.setattr(idscamera, '_MAX_BAD_FRAMES_BEFORE_WEDGE', 3)
+        monkeypatch.setattr(idscamera.ImageHandler, 'MAX_CONSECUTIVE_FAILURES', 3)
         h = _ids_handler(MagicMock())
         h._bad_frames_since_complete = 2  # next bad frame crosses the ceiling
         h._stop_event.set()  # ...but a stop is already requested

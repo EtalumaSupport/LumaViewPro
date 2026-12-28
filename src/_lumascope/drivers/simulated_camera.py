@@ -771,12 +771,7 @@ class SimulatedCamera(Camera):
             # The camera stamps each frame on its own clock, read at connect
             # as the Pylon driver reads its body's tick rate.
             self.timestamp_tick_frequency_hz = self.TIMESTAMP_TICK_HZ
-            # A fresh handler per connection, as the real drivers build one:
-            # its frame count starts over, and the durable callback registry
-            # is pushed onto it so a listener registered before a reconnect
-            # keeps receiving frames.
             self.cam_image_handler = ImageHandlerBase()
-            self._reapply_frame_callbacks()
             # connect() returns CONFIGURED but NOT grabbing; the single
             # start fires later via open_and_start() (the start gate).
 
@@ -806,12 +801,6 @@ class SimulatedCamera(Camera):
         # it while holding that lock stalls the full join timeout whenever a
         # frame is due to start or leave.
         self._stop_acquisition()
-        # Reset base lifecycle state OUTSIDE self._lock too:
-        # _reset_lifecycle_state takes _lifecycle_lock, and holding sim's _lock
-        # across it would create a _lock -> _lifecycle_lock acquisition order
-        # (the base config path takes them the other way). Acquisition is
-        # stopped above, so nothing writes the frame buffer from here on.
-        self._reset_lifecycle_state()
         # A disconnected camera keeps no frame it cut. Its scope and the
         # scope's API modules refer to each other, so the camera goes only at
         # the collector's full pass, and its cut frames would go with it
@@ -987,10 +976,8 @@ class SimulatedCamera(Camera):
 
     def leave_bus(self) -> None:
         """The camera leaves the bus, as a real one is marked when its
-        device is removed, and is torn down as a real one is
-        (``_schedule_async_teardown``); its own reconnect brings it back."""
-        self._mark_disconnected()
-        self._schedule_async_teardown()
+        device is removed, and is torn down as a real one is."""
+        self._handle_device_lost()
 
     @classmethod
     def answers_for(cls, node: str) -> tuple[str, ...]:

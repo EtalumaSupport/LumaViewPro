@@ -497,13 +497,6 @@ class PylonCamera(NamedNodeCamera):
             # Invalidate the PixelFormat cache; the next connect
             # repopulates it via init_camera_config -> set_pixel_format.
             self._pixel_format_cache = None
-            # Clear the start gate + last-frame buffer so a same-instance
-            # reconnect starts clean (re-grabs, no stale image). The
-            # not-connected path clears them too: a FAILED recovery can null
-            # active while the gate is still OPEN, so a same-instance
-            # reconnect must not inherit a stranded-open gate (blank live
-            # view) or a stale image.
-            self._reset_lifecycle_state()
 
     # __del__() inherited from Camera base class
 
@@ -1241,10 +1234,6 @@ class PylonCamera(NamedNodeCamera):
                 ) from e
 
             self.cam_image_handler = ImageHandler(self)
-            # Fresh handler starts with an empty dispatch list; re-push any
-            # durable listeners so a reconnect on the same instance does not
-            # silently stop delivering frames to recording / plugins.
-            self._reapply_frame_callbacks()
             # Cleanup_Delete: SDK takes ownership of the handler and
             # deletes it when the InstantCamera is destroyed. No
             # explicit DeregisterImageEventHandler / Deregister-
@@ -3561,8 +3550,7 @@ class ImageHandler(pylon.ImageEventHandler, ImageHandlerBase):
                         f'[CAM Class ] Camera device not found '
                         f'(USB disconnect / device removed) err_code={err_code}'
                     )
-                    self._parent._mark_disconnected()
-                    self._parent._schedule_async_teardown()
+                    self._parent._handle_device_lost()
                     _outcome = 'success_no_grab_device_not_found'
                 else:
                     # buffer-canceled / payload-discarded / generic
@@ -4059,8 +4047,7 @@ class _PylonImageGrabWorker:
         if not self._base._record_failure():
             return
         _cam_log.error('[CAM Class ] Too many grab failures; the camera is removed')
-        self._parent._mark_disconnected()
-        self._parent._schedule_async_teardown()
+        self._parent._handle_device_lost()
 
 
 # Handle camera removal events to flag device disconnect
@@ -4083,9 +4070,8 @@ class _CameraRemovalHandler(pylon.ConfigurationEventHandler):
             camera: SDK reference (unused; pylon contract).
         """
         try:
-            self._parent._mark_disconnected()
+            self._parent._handle_device_lost()
             _log_safely('Camera physically removed (Pylon SDK callback)')
-            self._parent._schedule_async_teardown()
         except BaseException as e:  # noqa: BLE001 -- the SDK callback OnCameraDeviceRemoved
             _log_safely(f'OnCameraDeviceRemoved guard caught {type(e).__name__}: {e}')
 

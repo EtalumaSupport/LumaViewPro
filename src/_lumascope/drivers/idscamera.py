@@ -184,19 +184,6 @@ _STALL_ESCALATION_CEILING_S = 30.0
 # stop skipped. Scaled with the wait window like the ceiling.
 _TEARDOWN_ASSUME_DEAD_STALL_S = 15.0
 
-# A single frame that arrives but yields no usable image -- incomplete (USB
-# packet loss / bandwidth saturation) OR its handle raises a non-removal fault --
-# is an absorbed blip: the poll loop logs it and keeps streaming. But a stream
-# delivering ONLY such bad frames keeps ARRIVING, so it never times out and the
-# sustained-stall presence probe never fires; without a ceiling it freezes
-# forever on garbage. On this many bad frames since the last COMPLETE one the
-# stream is treated as wedged and escalated to the Category-2 drop (the same
-# uniform teardown an unplug takes). Bench-informed: high enough that a transient
-# saturation burst is absorbed, low enough that a genuine wedge does not hang the
-# live view indefinitely (~2-4 s of only-bad frames at typical frame rates). A
-# complete frame resets the count.
-_MAX_BAD_FRAMES_BEFORE_WEDGE = 120
-
 # How far a dB->factor round trip of a Gain limit can land from the limit: a
 # few float ulps (about 1e-15 relative). 1e-9 is wide of that and a millionth of
 # a 0.01 dB difference (1.2e-3 relative), so it snaps only a round trip.
@@ -590,10 +577,6 @@ class IDSCamera(NamedNodeCamera):
             self._query_dynamic_capabilities()
 
             self.cam_image_handler = ImageHandler(self.data_stream, parent_cam=self)
-            # Fresh handler starts with an empty dispatch list; re-push any
-            # durable listeners (manual record / plugins) so a reconnect on the
-            # same instance does not silently stop delivering frames to them.
-            self._reapply_frame_callbacks()
 
             step = 'its configuration'
             self.init_camera_config()
@@ -799,12 +782,6 @@ class IDSCamera(NamedNodeCamera):
             # threads were already quiesced above; a partial-connect handler was
             # never started, so dropping the reference is the only teardown needed.
             self.cam_image_handler = None
-            # Clear the start gate + last-frame buffer on EVERY path (happy,
-            # not-connected, or error): a removal teardown can null active
-            # while the gate is still OPEN, so a same-instance reconnect must
-            # not inherit a stranded-open gate (blank live view) or a stale
-            # image.
-            self._reset_lifecycle_state()
 
     def _register_device_callbacks(self) -> None:
         """Register the terminal DeviceLost signal on the DeviceManager.
@@ -884,25 +861,6 @@ class IDSCamera(NamedNodeCamera):
                 _cam_log.error(f'[CAM Class ] _on_device_lost guard caught {type(e).__name__}: {e}')
             except BaseException:  # noqa: BLE001 -- the DeviceLost callback's last resort
                 pass
-
-    def _handle_device_lost(self) -> None:
-        """Single owner of camera removal AND of the uniform wedge drop: flip
-        the disconnected flag (cheap, thread-safe) and schedule the
-        close/destroy off the callback thread.
-
-        Triggered by the DeviceLost callback (delivered inside the presence
-        check's Update); by the presence check's confirmed absence; and by
-        every dead-stream
-        ceiling -- the invalid-handle wedge classifiers (wait + buffer
-        paths), the only-bad-frames ceiling, and
-        the hard stall ceiling. A wedge deliberately exits here as a clean
-        disconnect the user recovers by reconnecting. All idempotent via the
-        _device_removed and _async_teardown_started guards; a removal during a
-        disconnect already under way is marked, and its teardown waits for that
-        one and finds nothing left.
-        """
-        self._mark_disconnected()
-        self._schedule_async_teardown()
 
     def _probe_device_presence(self):
         """Actively check whether our device is still enumerated. PURE query:
@@ -3174,9 +3132,12 @@ class ImageHandler(ImageHandlerBase):
     def _note_bad_frame(self) -> bool:
         """Count a frame that arrived but yielded no usable image (incomplete, or
         an unreadable handle). Returns True when the run since the last complete
-        frame has crossed the wedge ceiling and the caller must stop the loop.
+        frame has crossed the wedge ceiling (MAX_CONSECUTIVE_FAILURES) and the
+        caller must stop the loop.
 
-        A stream delivering only bad frames never times out, so the sustained-
+        One bad frame is an absorbed blip: a transient saturation burst stays
+        under the ceiling, and a complete frame resets the count. A stream
+        delivering only bad frames never times out, so the sustained-
         stall presence probe never fires -- this ceiling is the only net that
         keeps it from freezing forever. On crossing it, escalate to the Category-2
         drop path (the same uniform teardown an unplug takes). Re-checks the stop
@@ -3184,7 +3145,7 @@ class ImageHandler(ImageHandlerBase):
         never trigger a spurious teardown of a camera that is only being stopped.
         """
         self._bad_frames_since_complete += 1
-        if self._bad_frames_since_complete < _MAX_BAD_FRAMES_BEFORE_WEDGE:
+        if self._bad_frames_since_complete < self.MAX_CONSECUTIVE_FAILURES:
             return False
         if self._stop_event.is_set():
             return True

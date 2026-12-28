@@ -318,8 +318,7 @@ class TestProcessFailure(unittest.TestCase):
         gr = _FakeGrabResult(err_code=999, err_desc='transport err')
         worker._process_failure(gr)
         parent.stop_grabbing.assert_not_called()
-        parent._mark_disconnected.assert_called_once()
-        parent._schedule_async_teardown.assert_called_once()
+        parent._handle_device_lost.assert_called_once()
 
     def test_grabresult_introspection_failure_is_tolerated(self):
         """err_code / desc readers may themselves raise on a dead handle."""

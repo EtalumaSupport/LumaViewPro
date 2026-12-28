@@ -10,7 +10,7 @@ RuntimeException (#726). Three rules over every driver:
 
 - no ``_mark_disconnected()`` or ``_handle_device_lost()`` call inside an
   ``except`` body: the bug's own shape, removal decided from a caught error;
-- the ``_mark_disconnected()`` calls are the ones listed below, each with its
+- the calls of either are the ones listed below, each with its
   evidence, so a new site is added here, with its evidence, in the commit
   that adds it;
 - the removal flag is set only by ``Camera._mark_disconnected``, which takes
@@ -23,20 +23,30 @@ from collections import Counter
 from tests.ast_seams import MemberNames, iter_package_modules
 
 _LATCHES = MemberNames(
-    ('src/_lumascope/drivers/camera.py', 'src/_lumascope/drivers/idscamera.py'),
+    ('src/_lumascope/drivers/camera.py',),
     {'_mark_disconnected', '_handle_device_lost'},
 )
 
 # (driver file, class, method) -> calls, each with the evidence it acts on.
 _DEFINITE_SITES = {
+    # The one step both are: mark, then schedule the teardown.
+    ('src/_lumascope/drivers/camera.py', 'Camera', '_handle_device_lost'): 1,
     # The SDK's removal callback.
     ('src/_lumascope/drivers/pyloncamera.py', '_CameraRemovalHandler', 'OnCameraDeviceRemoved'): 1,
     # A grab result of DEVICE_NOT_FOUND; a callback finding the handle released.
     ('src/_lumascope/drivers/pyloncamera.py', 'ImageHandler', 'OnImageGrabbed'): 2,
     # MAX_CONSECUTIVE_FAILURES failed grabs in a row.
     ('src/_lumascope/drivers/pyloncamera.py', '_PylonImageGrabWorker', '_count_failed_grab'): 1,
-    # IDS's one removal owner: DeviceLost, the presence probe, the stall ceilings.
-    ('src/_lumascope/drivers/idscamera.py', 'IDSCamera', '_handle_device_lost'): 1,
+    # The SDK's DeviceLost callback, for our device's key.
+    ('src/_lumascope/drivers/idscamera.py', 'IDSCamera', '_on_device_lost'): 1,
+    # The device absent from the list on several probes in a row.
+    ('src/_lumascope/drivers/idscamera.py', 'IDSCamera', '_check_presence'): 1,
+    # The dead-stream ceilings: only bad frames, an invalid stream or buffer
+    # handle, a stall past its bound.
+    ('src/_lumascope/drivers/idscamera.py', 'ImageHandler', '_note_bad_frame'): 1,
+    ('src/_lumascope/drivers/idscamera.py', 'ImageHandler', '_handle_wait_error'): 1,
+    ('src/_lumascope/drivers/idscamera.py', 'ImageHandler', '_handle_buffer_error'): 1,
+    ('src/_lumascope/drivers/idscamera.py', 'ImageHandler', '_check_sustained_stall'): 1,
     # The FX2 grab loop's end of the stream: an unplug the bus confirmed,
     # or a stream silent past the ceiling, as IDS's stall ceiling.
     ('src/_lumascope/drivers/fx2driver.py', 'FX2Camera', '_on_stream_ended'): 1,
@@ -79,10 +89,7 @@ def test_no_removal_is_decided_inside_an_except():
 
 
 def test_every_removal_site_is_listed_with_its_evidence():
-    found = Counter(
-        (path, cls, fn) for path, cls, fn, name, _ in _calls() if name == '_mark_disconnected'
-    )
-    found.pop(('src/_lumascope/drivers/camera.py', 'Camera', '_mark_disconnected'), None)
+    found = Counter((path, cls, fn) for path, cls, fn, _, _ in _calls())
     assert dict(found) == _DEFINITE_SITES
 
 

@@ -2703,11 +2703,10 @@ class FX2Camera(Camera):
         self.model_name = 'MT9P031-LS620'
         # The connection is open from here: a fault is the camera's set-up.
         try:
-            self._init_sensor()
+            # Before the sensor's init, which sets the first window: the
+            # window is handed to the handler as it is set.
             self.cam_image_handler = ImageHandlerBase()
-            # Fresh handler starts with an empty dispatch list; re-push any durable
-            # listeners so a reconnect keeps delivering frames to recording / plugins.
-            self._reapply_frame_callbacks()
+            self._init_sensor()
             self._active = True
             self._load_profile()
             self.init_camera_config()
@@ -2726,9 +2725,6 @@ class FX2Camera(Camera):
             # the disconnect goes on.
             _cam_log.warning('fx2 stop_grabbing during disconnect: %s; continuing', e)
         self._active = None
-        # Clear the start gate + last-frame buffer so a same-instance reconnect
-        # starts clean (re-grabs, no stale image).
-        self._reset_lifecycle_state()
         logger.info('[FX2 Cam   ] disconnected')
         return True
 
@@ -3069,7 +3065,7 @@ class FX2Camera(Camera):
         connection records it before it calls here, so whoever waits on the
         camera finds the LED's answer already given.
         """
-        self._mark_disconnected()
+        self._handle_device_lost()
         if ended.gone:
             logger.warning(
                 '[FX2 Cam   ] the FX2 was unplugged (%s); replug it and restart LumaViewPro',
@@ -3081,7 +3077,6 @@ class FX2Camera(Camera):
                 'restart LumaViewPro',
                 ended.reason,
             )
-        self._schedule_async_teardown()
 
     # -- Frame size --------------------------------------------------------
 

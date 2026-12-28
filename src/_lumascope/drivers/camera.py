@@ -815,20 +815,8 @@ class Camera(ABC):
         # toggles the grab loop.
         self._update_config_depth = 0
 
-        # Durable per-frame callback registry, owned by the Camera rather than
-        # the ephemeral image handler. The handler's own callback list is a
-        # working copy the SDK thread dispatches from; it starts empty on every
-        # freshly-built handler (connect / recovery), so a driver that rebuilds
-        # its handler would silently drop every listener registered before the
-        # rebuild. Recording it here and re-pushing it via
-        # _reapply_frame_callbacks() after each handler build keeps manual-record
-        # and per-frame plugin listeners alive across a reconnect. Initialized
-        # before connect() below, which re-applies it on the first handler.
-        self._frame_callback_lock = threading.Lock()
-        self._registered_frame_callbacks: list = []
-        # The window set_frame_size planned, owned here for the same reason:
-        # a driver sets its window before it builds a handler, and rebuilds
-        # the handler on a reconnect.
+        # The window set_frame_size planned, None until one is; the handler
+        # holds the same one, to cut each frame to it.
         self._frame_window: FrameWindow | None = None
 
         # Start gate: the camera-lifecycle split. connect() returns the
@@ -897,18 +885,15 @@ class Camera(ABC):
         return self._active not in (False, None)
 
     def _reset_lifecycle_state(self) -> None:
-        """Return per-instance lifecycle state to its just-constructed baseline.
+        """Close the start gate, want no grab, and drop the handler's last frame.
 
-        Called by each driver's disconnect() so a reconnect that REUSES the same
-        instance starts clean. Resets only the genuine mutable state that would
-        otherwise persist: the start gate (else open_and_start() sees it already
-        OPEN and never restarts grabbing) and the handler's last frame (else a
-        grab returns the pre-disconnect frame until the first new one arrives).
-        `found` needs no reset -- it is a property derived from `active`, which
-        the driver has already nulled by disconnect time. The gate is written
-        under _lifecycle_lock, coherent with open_and_start's stop/start, and
-        the frame under the handler's own lock; callers must NOT hold a lock
-        that either is ever acquired-after.
+        Run by disconnect() after the driver's own teardown, whatever that
+        did: a removal can null `active` while the gate is still open, and a
+        disconnected camera wants no grab and has no frame to answer with.
+        `found` needs no reset -- it is derived from `active`, which the
+        driver has already nulled by then. The gate is written under
+        _lifecycle_lock, coherent with open_and_start's stop/start, and the
+        frame under the handler's own lock.
         """
         with self._lifecycle_lock:
             self._grab_gate_open = False
@@ -969,15 +954,29 @@ class Camera(ABC):
         if was_connected:
             _cam_log.error('[CAM Class ] Camera disconnected')
 
+    def _handle_device_lost(self) -> None:
+        """Mark the camera removed, then schedule its teardown off this thread.
+
+        The one step for a camera that is gone, called by whatever has the
+        definite evidence of it: an SDK's removal callback, a presence check,
+        a grab path's ceiling, a stream that ended. A stream wedged beyond
+        recovery exits here too, as a clean disconnect. Safe from any thread,
+        and idempotent: a second call finds the camera marked and its
+        teardown under way; one during a disconnect already under way is
+        marked, and its teardown waits for that one and finds nothing left.
+        """
+        self._mark_disconnected()
+        self._schedule_async_teardown()
+
     def _schedule_async_teardown(self) -> None:
         """Run disconnect() on a daemon thread of its own, once per removal.
 
-        Called with ``_mark_disconnected`` by whatever noticed the removal: an
-        SDK callback, a presence probe, a grab loop. None of those threads may
-        tear the camera down itself -- an SDK callback that closes its own
-        device deadlocks or aborts natively, and a grab loop cannot join
-        itself -- so the teardown runs here, after a short delay that lets
-        the caller return first.
+        Called by ``_handle_device_lost`` on the thread that noticed the
+        removal: an SDK callback, a presence probe, a grab loop. None of those
+        threads may tear the camera down itself -- an SDK callback that closes
+        its own device deadlocks or aborts natively, and a grab loop cannot
+        join itself -- so the teardown runs here, after a short delay that
+        lets the caller return first.
 
         One-shot while a teardown is in flight: a second trigger (a callback
         racing a probe) is a no-op. The latch re-arms when the teardown ends,
@@ -1089,14 +1088,19 @@ class Camera(ABC):
             with self._state_lock:
                 self._disconnecting = True
             try:
-                return self._disconnect()
+                try:
+                    return self._disconnect()
+                finally:
+                    self._reset_lifecycle_state()
             finally:
                 with self._state_lock:
                     self._disconnecting = False
 
     @abstractmethod
     def _disconnect(self) -> bool:
-        """The driver's own teardown, run by disconnect() inside its flight.
+        """The driver's own teardown, run by disconnect() inside its flight,
+        which then resets the start gate and the last frame. It returns
+        holding no lock of the driver's.
 
         Returns:
             bool: True on success.
@@ -2199,48 +2203,19 @@ class Camera(ABC):
     def register_frame_callback(self, cb: Callable[[Frame], None]) -> None:
         """Register a per-frame callback, called ``cb(frame)``.
 
-        Records the callback in the Camera's durable registry (so it survives a
-        handler rebuild) AND applies it to the current handler for immediate
-        dispatch. Idempotent for the same callable.
-        """
-        with self._frame_callback_lock:
-            if cb not in self._registered_frame_callbacks:
-                self._registered_frame_callbacks.append(cb)
-        # Apply to the live handler OUTSIDE _frame_callback_lock: the handler
-        # takes its own _frame_lock, so nesting the two would couple the locks.
-        if self.cam_image_handler:
-            self.cam_image_handler.register_frame_callback(cb)
-
-    def unregister_frame_callback(self, cb) -> None:
-        """Unregister a callback from the durable registry and the current handler."""
-        with self._frame_callback_lock, contextlib.suppress(ValueError):
-            self._registered_frame_callbacks.remove(cb)
-        if self.cam_image_handler:
-            self.cam_image_handler.unregister_frame_callback(cb)
-
-    def _reapply_frame_callbacks(self) -> None:
-        """Re-register the durable callback set and the window onto the current handler.
-
-        A driver calls this immediately after building a new cam_image_handler
-        (connect / recovery). The handler owns the dispatch list and starts
-        empty, so without this every listener registered before the rebuild
-        stops receiving frames, and frames go uncropped. No-op when the driver
-        has no handler yet.
+        Held by the frame handler the camera's connect built, so a camera with
+        no handler, which delivers no frame, takes none. Idempotent for the
+        same callable.
         """
         handler = self.cam_image_handler
-        if handler is None:
-            return
-        handler.frame_window = self._frame_window
-        # Hold the registry lock ACROSS the re-push, not just the snapshot: an
-        # unregister interleaving here (e.g. a per-frame plugin auto-dropped on
-        # the SDK callback thread mid-reconnect) must not lose to a stale
-        # snapshot and get resurrected onto the fresh handler. Deadlock-safe --
-        # the lock order is always _frame_callback_lock -> handler._frame_lock
-        # (here and in register/unregister); frame dispatch runs OUTSIDE
-        # _frame_lock, so nothing acquires the two in the reverse order.
-        with self._frame_callback_lock:
-            for cb in self._registered_frame_callbacks:
-                handler.register_frame_callback(cb)
+        if handler is not None:
+            handler.register_frame_callback(cb)
+
+    def unregister_frame_callback(self, cb: Callable[[Frame], None]) -> None:
+        """Unregister a callback; no-op when it is not registered."""
+        handler = self.cam_image_handler
+        if handler is not None:
+            handler.unregister_frame_callback(cb)
 
     def grab_new_capture(self, timeout_s: float) -> Frame | None:
         """Grab a fresh capture-quality frame, waiting if necessary.
