@@ -62,10 +62,11 @@ class _EnumNode(ids_peak_stub.EnumerationNode):
         super().__init__(symbolic)
 
 
-class _TempSelector:
+class _TempSelector(ids_peak_stub.EnumerationNode):
     """DeviceTemperatureSelector: SetCurrentEntry steers DeviceTemperature."""
 
     def __init__(self, temps, current=None, entries=None):
+        super().__init__()
         self._temps = temps
         # entries overrides what AvailableEntries reports (e.g. [] for a
         # vestigial selector); defaults to the temps keys.
@@ -82,8 +83,9 @@ class _TempSelector:
         self.current = name
 
 
-class _TempNode:
+class _TempNode(ids_peak_stub.FloatNode):
     def __init__(self, selector, temps):
+        super().__init__()
         self._selector = selector
         self._temps = temps
 

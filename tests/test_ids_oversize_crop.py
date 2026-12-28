@@ -68,8 +68,9 @@ class _FakeIdsAoiNodemap:
         return _FakeIdsAoiNode(self, name)
 
 
-class _FakeIdsAoiNode:
+class _FakeIdsAoiNode(ids_peak.IntegerNode):
     def __init__(self, nm, name):
+        super().__init__()
         self._nm = nm
         self._name = name
 
@@ -151,7 +152,7 @@ def test_set_frame_size_oversizes_centers_and_records_crop():
     assert cam.set_frame_size(1900, 1900) == {'width': 1900, 'height': 1900}
 
     # Hardware AOI is the oversized acquisition; height (mult of 4) is exact.
-    assert cam.get_acquired_aoi() == {'width': 1920, 'height': 1900}
+    assert cam._hardware_frame_size() == {'width': 1920, 'height': 1900}
     # The crop window centers the 1900 request in the 1920 AOI (10 px each side
     # in X); height has no surplus. (0,0) bias -> geometric center.
     assert cam._frame_window == FrameWindow(1920, 1900, (10, 0, 1900, 1900))
@@ -173,7 +174,7 @@ def test_2x_binning_request_below_min_width_delivers_square():
     assert cam.set_frame_size(950, 950) == {'width': 950, 'height': 950}
 
     # The AOI floors up to the 1056 width minimum; 950 is on the 418 + k*4 grid.
-    assert cam.get_acquired_aoi() == {'width': 1056, 'height': 950}
+    assert cam._hardware_frame_size() == {'width': 1056, 'height': 950}
     # The delivered (public) size is the exact square request, not the floored AOI.
     assert cam.get_frame_size() == {'width': 950, 'height': 950}
     assert cam._frame_window.crop is not None
@@ -202,8 +203,8 @@ def test_set_frame_size_uses_nodemap_increment_not_profile():
     cam.set_frame_size(1900, 1900)
 
     # acq width on the 48 grid (from the nodemap increment), not the profile's 4.
-    assert cam.get_acquired_aoi()['width'] == 1920
-    assert cam.get_acquired_aoi()['width'] % 48 == 0
+    assert cam._hardware_frame_size()['width'] == 1920
+    assert cam._hardware_frame_size()['width'] % 48 == 0
 
 
 def test_set_frame_size_zeroes_offsets_before_reading_max():
@@ -226,7 +227,7 @@ def test_exact_size_request_records_no_crop():
 
     cam.set_frame_size(1920, 1900)
 
-    assert cam.get_acquired_aoi() == {'width': 1920, 'height': 1900}
+    assert cam._hardware_frame_size() == {'width': 1920, 'height': 1900}
     assert cam._frame_window.crop is None
     assert cam.get_frame_size() == {'width': 1920, 'height': 1900}
 
@@ -385,7 +386,7 @@ def test_set_frame_size_on_phased_height_grid_2x_binning():
     cam = _ids_camera_with_aoi(sensor=(1056, 1050), minimums={'Height': 418})
 
     assert cam.set_frame_size(950, 948) == {'width': 950, 'height': 948}
-    aoi = cam.get_acquired_aoi()
+    aoi = cam._hardware_frame_size()
     assert (aoi['height'] - 418) % 4 == 0  # legal Min + k*Inc, not off-grid 948
     assert aoi['height'] == 950
     assert cam.get_frame_size()['height'] == 948  # exact request delivered

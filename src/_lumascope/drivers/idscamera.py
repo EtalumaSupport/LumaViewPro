@@ -29,7 +29,6 @@ from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 
 from _lumascope.drivers.camera import (
     AutoGainProfile,
-    Camera,
     CameraNodeHasNoValue,
     CameraNodeValue,
     FrameGrid,
@@ -38,8 +37,6 @@ from _lumascope.drivers.camera import (
     NOTHING_OWED,
     OwedReverse,
     copy_oriented,
-    declared_speed,
-    link_info,
     no_hardware_auto_mode,
     node_snapshot_value,
     orientation_owed,
@@ -54,8 +51,8 @@ from _lumascope.drivers.exceptions import (
     CameraUsbOpenFailedError,
     CameraWriteFailedError,
     HardwareError,
-    _PartAbsentError,
 )
+from _lumascope.drivers.named_node_camera import NamedNodeCamera
 from _lumascope.drivers.registry import camera_registry
 from _lumascope.lib.lumascope_error import Fault, RefusalCause
 
@@ -425,7 +422,7 @@ def describe_device_descriptor(descriptor: Any) -> str:
 
 
 @camera_registry.register('ids', priority=80)
-class IDSCamera(Camera):
+class IDSCamera(NamedNodeCamera):
     """IDS Peak driver for the U3-34L0XCP-M (Sony IMX676, packed Mono10/12).
 
     Delivers a Mono12 frame at its native depth in a right-aligned uint16
@@ -1048,14 +1045,6 @@ class IDSCamera(Camera):
         # offered until a bench shows what an IDS body's hold.
         return ('device', 'stream')
 
-    def read_node(self, name: str, node_map: str) -> CameraNodeValue | CameraNodeHasNoValue | None:
-        """Read one node from the device's or the data stream's nodemap (``Camera.read_node``)."""
-        try:
-            nodemap = self._nodemap(node_map)
-        except _IDS_ERRORS as e:
-            raise CameraReadFailedError(f'The camera did not give its stream node map: {e}') from e
-        return self._read_node_in(nodemap, name)
-
     def _nodemap(self, node_map: str):
         """The remote device's nodemap (``'device'``) or the data stream's (``'stream'``).
 
@@ -1073,10 +1062,6 @@ class IDSCamera(Camera):
         if not maps:
             raise CameraReadFailedError('The camera did not give its stream node map: it has none')
         return maps[0]
-
-    def _node(self, name: str, node_map: str = 'device'):
-        """The node of this name on the device's or the stream's nodemap (``Camera._node``)."""
-        return self._node_in(self._nodemap(node_map), name)
 
     @staticmethod
     def _node_in(nodemap, name: str):
@@ -1107,6 +1092,23 @@ class IDSCamera(Camera):
             node.SetCurrentEntry(value)
         else:
             node.SetValue(value)
+
+    def _is_writable(self, node) -> bool:
+        return node.IsWriteable()
+
+    def _transport_name(self) -> str | None:
+        return self._read_first_offered(('DeviceTLType',))
+
+    def _gain_in_db(self, held: float) -> float:
+        """The IDS Gain node holds a linear factor: dB = 20 * log10(factor).
+
+        A factor of 0 or below, which no camera holds, has no gain in dB.
+        """
+        if held <= 0:
+            raise CameraReadFailedError(
+                f'The camera answered a Gain factor of {held}, which has no gain in dB'
+            )
+        return 20.0 * math.log10(held)
 
     def _is_timeout(self, error: BaseException) -> bool:
         """By the SDK's class, never by its words."""
@@ -1713,28 +1715,6 @@ class IDSCamera(Camera):
             )
             self.config_not_applied = not_applied + self._apply_config_steps(steps_after)
 
-    def _reverse_is_writable(self, name: str) -> bool:
-        """Whether the camera takes a write of the reverse node ``name`` (``orientation_owed``).
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the node's access.
-        """
-        try:
-            return self._node(name).IsWriteable()
-        except _IDS_ERRORS as e:
-            raise CameraReadFailedError(
-                f'The camera did not answer the access of {name}: {e}'
-            ) from e
-
-    def _write_reverse(self, name: str, value: bool) -> None:
-        """Write the reverse node ``name`` (``orientation_owed``).
-
-        Raises:
-            CameraWriteFailedError: The camera refused the write.
-            CameraNoAnswerError: The camera did not answer it.
-        """
-        self.write_node(name, value)
-
     def _is_grabbing(self) -> bool:
         """Whether the data stream is acquiring; False when the camera is not connected.
 
@@ -2253,7 +2233,7 @@ class IDSCamera(Camera):
 
         dltl, dltl_max = _value_and_max('DeviceLinkThroughputLimit')
         rate, rate_max = _value_and_max('AcquisitionFrameRate')
-        frame = self.get_acquired_aoi()
+        frame = self._hardware_frame_size()
         # State the DELIVERED depth, not just the wire format: the Mono10 wire is
         # delivered as 8-bit (8-bit mode), Mono12 as native uint16. Logging only
         # the wire format left a bundle unable to say whether a frame arrived as
@@ -2427,32 +2407,6 @@ class IDSCamera(Camera):
                 f'The camera did not answer a read of the Width/Height maximum: {e}'
             ) from e
 
-    def _hardware_frame_size(self):
-        return self.get_acquired_aoi()
-
-    def get_acquired_aoi(self) -> dict | None:
-        """The hardware AOI actually set on the sensor (the oversized
-        acquisition before the software crop); None when not connected.
-        Diagnostic only -- the public frame size is the cropped target from
-        get_frame_size().
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the read, a
-                timeout included. The camera is kept.
-        """
-        if not self.active:
-            return None
-
-        try:
-            return {
-                'width': self._node('Width').Value(),
-                'height': self._node('Height').Value(),
-            }
-        except _IDS_ERRORS as e:
-            raise CameraReadFailedError(
-                f'The camera did not answer a read of Width/Height: {e}'
-            ) from e
-
     @staticmethod
     def _select_default_pixel_format(supported) -> str | None:
         """Pick the connect-time default PixelFormat from the camera's actual
@@ -2536,56 +2490,6 @@ class IDSCamera(Camera):
         say 10 for frames whose own stamp says 8.
         """
         return _ids_delivery_significant_bits(pixel_format or '')
-
-    def get_pixel_format(self) -> str | None:
-        """The active PixelFormat; None when not connected.
-
-        Served from the cache populated on first read and on every
-        set_pixel_format(); PixelFormat only changes through that setter.
-        The format is read once per saved frame, so a live node-map read
-        here would touch the SDK on every capture.
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the read, a
-                timeout included. The camera is kept.
-        """
-        if not self.active:
-            return None
-        if self._pixel_format_cache is not None:
-            return self._pixel_format_cache
-        try:
-            value = self._node('PixelFormat').CurrentEntry().SymbolicValue()
-        except _IDS_ERRORS as e:
-            raise CameraReadFailedError(
-                f'The camera did not answer a read of PixelFormat: {e}'
-            ) from e
-        self._pixel_format_cache = value
-        return value
-
-    def get_supported_pixel_formats(self) -> tuple:
-        """Every PixelFormat the camera advertises; () when not connected.
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the read, a
-                timeout included. A write that needs the list is refused for
-                it, nothing sent.
-        """
-        # Guard on _device_removed, not just active: _mark_disconnected() sets the
-        # removed flag but deliberately leaves active set (the handle release is
-        # deferred to disconnect()), so a live AvailableEntries() read on a removed
-        # remote nodemap can hang. This early-return keeps a removal-window query
-        # off the dead nodemap.
-        if not self.active or self._device_removed:
-            return ()
-        try:
-            return tuple(pf.SymbolicValue() for pf in self._node('PixelFormat').AvailableEntries())
-        except _IDS_ERRORS as e:
-            # Removal stays owned by the DeviceLost callback, so this query
-            # never marks disconnected itself; the SDK's words name a removal
-            # or a wedged nodemap.
-            raise CameraReadFailedError(
-                f'The camera did not answer a read of PixelFormat entries: {e}'
-            ) from e
 
     def exposure_t(self, exposure_ms: float) -> float:
         """Set exposure. Returns the microseconds actually in effect.
@@ -2693,25 +2597,6 @@ class IDSCamera(Camera):
         factor = float(self._bounds('Gain')[1])
         return 20.0 * math.log10(factor) if factor > 0 else 0.0
 
-    def get_exposure_t(self) -> float:
-        """The exposure time in ms; -1 when not connected.
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the read, a
-                timeout included. The camera is kept.
-        """
-        if not self.active:
-            _cam_log.warning('[CAM Class ] Cannot read exposure: camera inactive')
-            return -1
-
-        try:
-            microsec = self._node('ExposureTime').Value()
-        except _IDS_ERRORS as e:
-            raise CameraReadFailedError(
-                f'The camera did not answer a read of ExposureTime: {e}'
-            ) from e
-        return microsec / 1000
-
     def auto_exposure_t(self, state: bool = True) -> NoReturn:
         raise no_hardware_auto_mode('IDS', 'auto_exposure_t', 'auto-exposure')
 
@@ -2723,104 +2608,6 @@ class IDSCamera(Camera):
             None>}``, from ``ids_peak_version``.
         """
         return {'name': 'IDS peak', 'version': ids_peak_version()}
-
-    def get_all_temperatures(self) -> dict:
-        """Return {selector: degC, ...} per DeviceTemperatureSelector entry.
-
-        Mirrors the Pylon driver's shape using the GenICam-standard
-        DeviceTemperature / DeviceTemperatureSelector nodes through the IDS
-        Peak nodemap API. A body that exposes a single sensor (no selector)
-        reports it under 'Device'. {} for a body with no DeviceTemperature
-        node. See ``Camera.get_all_temperatures``.
-
-        Raises:
-            _PartAbsentError: No camera is active.
-            CameraReadFailedError: A read of a sensor, the selector or its
-                entries failed.
-            CameraNoAnswerError: The camera did not answer the read of the
-                selector's entries in time.
-            CameraWriteFailedError: The camera did not take a selector
-                entry, or did not take the selector back; the first failure
-                is the one raised, a failed restore after it told.
-        """
-        if not self.active or self.remote_nodemap is None:
-            raise _PartAbsentError('Camera temperature read: no camera is active')
-
-        def read(node) -> float:
-            try:
-                return float(node.Value())
-            except _IDS_ERRORS as e:
-                raise CameraReadFailedError(
-                    f'Camera temperature read failed: {type(e).__name__}: {e}'
-                ) from e
-
-        try:
-            temp = self._node('DeviceTemperature')
-            if temp is None:
-                return {}
-            # The selector is optional -- a single-sensor body may expose only
-            # DeviceTemperature. With a selector, read every available entry.
-            selector = self._node('DeviceTemperatureSelector')
-            original = None if selector is None else selector.CurrentEntry().SymbolicValue()
-        except _IDS_ERRORS as e:
-            raise CameraReadFailedError(
-                f'Camera temperature read failed: {type(e).__name__}: {e}'
-            ) from e
-        temps: dict[str, float] = {}
-        if original is not None:
-            # Restore the selector afterwards so a later DeviceTemperature
-            # read (or a concurrent reader) is not left pointed at the last
-            # iterated sensor.
-            try:
-                for name in self._entries('DeviceTemperatureSelector'):
-                    self.write_node('DeviceTemperatureSelector', name)
-                    temps[name] = read(temp)
-            except HardwareError:
-                try:
-                    self.write_node('DeviceTemperatureSelector', original)
-                except HardwareError as restore:
-                    _cam_log.warning(
-                        f'[CAM Class ] DeviceTemperatureSelector not put back to '
-                        f'{original} after a failed temperature read: {restore}'
-                    )
-                raise
-            self.write_node('DeviceTemperatureSelector', original)
-        # Fall back to the bare DeviceTemperature when there is no selector
-        # OR the selector lists no entries (a vestigial/empty selector
-        # still leaves a single sensor readable).
-        if not temps:
-            temps['Device'] = read(temp)
-        return temps
-
-    def supports_temperature(self) -> bool:
-        """True if the camera exposes the DeviceTemperature node."""
-        if not self.active or self.remote_nodemap is None:
-            return False
-        try:
-            return self._node('DeviceTemperature') is not None
-        except _IDS_ERRORS as e:
-            raise CameraReadFailedError(f'Temperature probe failed: {type(e).__name__}: {e}') from e
-
-    def set_gev_packet_size(self, size_bytes: int) -> None:
-        """Set GevSCPSPacketSize (GigE-Vision stream packet size / MTU).
-
-        Present on a GigE (uEye+ GV) body, absent on a USB3 one: a capability
-        of the body, not a hardcoded transport verdict (mirrors the Pylon
-        driver).
-
-        Raises:
-            HardwareError: As ``write_node``; a USB3 body does not offer it.
-        """
-        self.write_node('GevSCPSPacketSize', int(size_bytes))
-
-    def set_gev_inter_packet_delay(self, delay_ticks: int) -> None:
-        """Set GevSCPD (GigE-Vision inter-packet delay), as
-        ``set_gev_packet_size`` sets the packet size.
-
-        Raises:
-            HardwareError: As ``write_node``; a USB3 body does not offer it.
-        """
-        self.write_node('GevSCPD', int(delay_ticks))
 
     def set_max_transfer_size(self, value_bytes: int) -> None:
         """Set the DataStream U3vStreamChannelBulkTransferSize -- the IDS
@@ -2903,65 +2690,7 @@ class IDSCamera(Camera):
             self.write_node('BinningHorizontal', size)
         logger.debug(f'[CAM Class ] Binning set to {size}')
 
-    def get_binning_size(self) -> int:
-        """The binning factor; 1 when not connected (no camera means no binning).
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the read, a
-                timeout included. The camera is kept.
-        """
-        vert_bin, horiz_bin = self._binning_axes()
-        if horiz_bin != vert_bin:
-            _cam_log.error(
-                f'[CAM Class ] Binning mismatch detected between horizontal ({horiz_bin}) and vertical ({vert_bin})'
-            )
-
-        return vert_bin
-
-    def _binning_axes(self) -> tuple[int, int]:
-        """The vertical and horizontal binning factors; ``(1, 1)`` when not connected.
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the read, a
-                timeout included. The camera is kept.
-        """
-        if not self.active:
-            return (1, 1)
-        try:
-            return (
-                self._node('BinningVertical').Value(),
-                self._node('BinningHorizontal').Value(),
-            )
-        except _IDS_ERRORS as e:
-            raise CameraReadFailedError(
-                f'The camera did not answer a read of BinningVertical/BinningHorizontal: {e}'
-            ) from e
-
     # grab() and grab_new_capture() inherited from Camera base class
-
-    def get_gain(self) -> float:
-        """Return gain in dB; -1 when not connected. The IDS Gain node is a
-        linear factor; convert via dB = 20 * log10(factor) (factor >= 1.0 on
-        this body, so dB >= 0) to match LVP's dB gain model.
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the read, a
-                timeout included, or answered a factor no camera holds
-                (``<= 0``), which has no gain in dB. The camera is kept.
-        """
-        if not self.active:
-            _cam_log.warning('[CAM Class ] Cannot read gain: camera inactive')
-            return -1
-
-        try:
-            factor = self._node('Gain').Value()
-        except _IDS_ERRORS as e:
-            raise CameraReadFailedError(f'The camera did not answer a read of Gain: {e}') from e
-        if factor <= 0:
-            raise CameraReadFailedError(
-                f'The camera answered a Gain factor of {factor}, which has no gain in dB'
-            )
-        return 20.0 * math.log10(factor)
 
     def gain(self, value: float) -> float:
         """Set gain. `value` is in dB (LVP's gain unit, shared with the Pylon
@@ -3110,43 +2839,6 @@ class IDSCamera(Camera):
     # BlackLevel is a float in DN of the current pixel format; the SDK rescales
     # it on a format change. Written to the IDS peak documentation, unbenched.
 
-    def supports_black_level(self) -> bool:
-        """True if the camera exposes the BlackLevel node."""
-        if not self.active or self.remote_nodemap is None:
-            return False
-        try:
-            return self._node('BlackLevel') is not None
-        except _IDS_ERRORS as e:
-            raise CameraReadFailedError(f'BlackLevel probe failed: {type(e).__name__}: {e}') from e
-
-    def get_black_level(self) -> float | None:
-        """Read BlackLevel live. See ``Camera.get_black_level``.
-
-        Raises:
-            CameraReadFailedError: The read failed, or the node holds no
-                value to read now.
-        """
-        if not self.active or self.remote_nodemap is None:
-            return None
-        answer = self.read_node('BlackLevel', 'device')
-        if answer is None:
-            return None
-        if isinstance(answer, CameraNodeHasNoValue):
-            raise CameraReadFailedError(f'BlackLevel holds no value to read ({answer})')
-        return float(answer.value)
-
-    def read_black_level_range(self) -> tuple[float, float] | None:
-        """BlackLevel's minimum and maximum, live. See ``Camera.read_black_level_range``.
-
-        Raises:
-            CameraReadFailedError: The read failed.
-            CameraNoAnswerError: The camera did not answer it in time.
-        """
-        if not self.active or self.remote_nodemap is None:
-            return None
-        span = self._read_part('BlackLevel', 'device', self._limits_of, 'range', absent=None)
-        return None if span is None else (float(span[0]), float(span[1]))
-
     def get_resulting_frame_rate(self) -> float | None:
         """AcquisitionFrameRate's maximum, live: the rate the current exposure
         and readout allow. The free run runs at it unbinned and 1 ms of frame
@@ -3163,36 +2855,6 @@ class IDSCamera(Camera):
             raise CameraReadFailedError(
                 f'AcquisitionFrameRate maximum read failed: {type(e).__name__}: {e}'
             ) from e
-
-    def get_link_info(self) -> dict | None:
-        """DeviceTLType, DeviceLinkSpeed and, on GigE, the stream packet size,
-        inter-packet delay and the host adapter's address, live. See
-        ``Camera.get_link_info``."""
-        if not self.active or self.remote_nodemap is None:
-            return None
-        try:
-
-            def _read(name):
-                node = self._node(name)
-                return None if node is None else node.Value()
-
-            transport = None
-            node = self._node('DeviceTLType')
-            if node is not None:
-                transport = node.CurrentEntry().SymbolicValue()
-            speed = None
-            node = self._node('DeviceLinkSpeed')
-            if node is not None:
-                speed = declared_speed(node.Value(), node.Unit())
-            return link_info(
-                transport=transport,
-                link_speed=speed,
-                packet_size_bytes=_read('GevSCPSPacketSize'),
-                inter_packet_delay_ticks=_read('GevSCPD'),
-                host_address=self._host_address() if transport == 'GigEVision' else None,
-            )
-        except _IDS_ERRORS as e:
-            raise CameraReadFailedError(f'Link info read failed: {type(e).__name__}: {e}') from e
 
     def _host_address(self) -> str | None:
         """The IPv4 address of the PC adapter this GigE camera streams to;

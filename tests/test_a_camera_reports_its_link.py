@@ -113,8 +113,8 @@ def _pylon(values, device_class='BaslerUsb', speed_unit='bps'):
     cam.active.GetNodeMap.return_value.GetNode.side_effect = get_node
     cam.active.GetDeviceInfo.return_value.GetDeviceClass.return_value = device_class
     for name, value in values.items():
-        getattr(cam.active, name).GetValue.return_value = value
-    cam.active.DeviceLinkSpeed.GetUnit.return_value = speed_unit
+        unit = speed_unit if name == 'DeviceLinkSpeed' else ''
+        setattr(cam.active, name, genicam.IInteger(value, unit=unit))
     return cam
 
 
@@ -157,8 +157,7 @@ def test_pylon_gige_reports_its_stream_packet_settings_and_the_host_adapter():
 
 
 def test_pylon_failed_read_raises_and_keeps_the_camera():
-    cam = _pylon({'DeviceLinkSpeed': 0})
-    cam.active.DeviceLinkSpeed.GetValue.side_effect = genicam.RuntimeException('transient')
+    cam = _pylon({'DeviceLinkSpeed': genicam.RuntimeException('transient')})
     with pytest.raises(HardwareError, match='Link info read failed'):
         cam.get_link_info()
     cam._mark_disconnected.assert_not_called()
@@ -167,22 +166,21 @@ def test_pylon_failed_read_raises_and_keeps_the_camera():
 # --- IDS ----------------------------------------------------------------------
 
 
-def _ids(values, tl_type='USB3Vision'):
+def _ids(values, tl_type='USB3Vision', speed_unit='Bps'):
     cam = bare_ids_camera()
-    nodes = {name: MagicMock() for name in values}
-    for name, value in values.items():
-        nodes[name].Value.return_value = value
-        nodes[name].Unit.return_value = 'Bps'
+    nodes = {
+        name: ids_peak.IntegerNode(value, unit=speed_unit if name == 'DeviceLinkSpeed' else '')
+        for name, value in values.items()
+    }
     if tl_type is not None:
-        nodes['DeviceTLType'] = MagicMock()
-        nodes['DeviceTLType'].CurrentEntry.return_value.SymbolicValue.return_value = tl_type
+        nodes['DeviceTLType'] = ids_peak.EnumerationNode(tl_type)
     cam.remote_nodemap.HasNode.side_effect = lambda name: name in nodes
     cam.remote_nodemap.FindNode.side_effect = nodes.__getitem__
-    return cam, nodes
+    return cam
 
 
 def test_ids_usb3_reports_its_transport_and_link_speed():
-    cam, _nodes = _ids({'DeviceLinkSpeed': 400_000_000})
+    cam = _ids({'DeviceLinkSpeed': 400_000_000})
     assert cam.get_link_info() == {
         'transport': 'USB3',
         'link_speed': 400_000_000,
@@ -194,14 +192,13 @@ def test_ids_usb3_reports_its_transport_and_link_speed():
 
 
 def test_ids_speed_with_no_declared_unit_is_not_reported():
-    cam, nodes = _ids({'DeviceLinkSpeed': 400_000_000})
-    nodes['DeviceLinkSpeed'].Unit.return_value = ''
+    cam = _ids({'DeviceLinkSpeed': 400_000_000}, speed_unit='')
     info = cam.get_link_info()
     assert (info['link_speed'], info['link_speed_unit']) == (None, None)
 
 
 def test_ids_without_the_nodes_reports_none_for_each():
-    cam, _nodes = _ids({}, tl_type=None)
+    cam = _ids({}, tl_type=None)
     assert cam.get_link_info() == link_info()
 
 
@@ -215,7 +212,7 @@ def _on_an_interface(cam, interface_nodes):
 
 
 def test_ids_gige_reports_the_host_adapters_address_its_interface_states():
-    cam, _nodes = _ids({'GevSCPSPacketSize': 9000, 'GevSCPD': 0}, tl_type='GigEVision')
+    cam = _ids({'GevSCPSPacketSize': 9000, 'GevSCPD': 0}, tl_type='GigEVision')
     subnet_address = MagicMock()
     subnet_address.Value.return_value = 0xA9FE0A01
     _on_an_interface(cam, {'GevInterfaceSubnetIPAddress': subnet_address})
@@ -230,13 +227,12 @@ def test_ids_gige_reports_the_host_adapters_address_its_interface_states():
 
 
 def test_ids_gige_whose_interface_states_no_address_reports_none():
-    cam, _nodes = _ids({}, tl_type='GigEVision')
+    cam = _ids({}, tl_type='GigEVision')
     _on_an_interface(cam, {})
     assert cam.get_link_info()['host_address'] is None
 
 
 def test_ids_failed_read_raises():
-    cam, nodes = _ids({'DeviceLinkSpeed': 0})
-    nodes['DeviceLinkSpeed'].Value.side_effect = ids_peak.IOException('peak: read failed')
+    cam = _ids({'DeviceLinkSpeed': ids_peak.IOException('peak: read failed')})
     with pytest.raises(HardwareError, match='Link info read failed'):
         cam.get_link_info()

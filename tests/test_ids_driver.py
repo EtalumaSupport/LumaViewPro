@@ -71,13 +71,14 @@ def _cam_lines(caplog, level):
     ]
 
 
-class _RecordingNode:
+class _RecordingNode(ids_peak.FloatNode):
     """Node that records writes and serves configured min/max/value, for
     asserting SetValue calls and exercising range-dependent logic."""
 
     _UNSET = object()
 
     def __init__(self, value=_UNSET, minimum=None, maximum=None):
+        super().__init__()
         self.value = value
         self._min = minimum
         self._max = maximum

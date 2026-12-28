@@ -16,7 +16,6 @@ from pypylon import genicam, pylon
 
 from _lumascope.drivers.camera import (
     AutoGainProfile,
-    Camera,
     CameraNodeHasNoValue,
     CameraNodeValue,
     FrameGrid,
@@ -24,8 +23,6 @@ from _lumascope.drivers.camera import (
     ImageHandlerBase,
     NOTHING_OWED,
     copy_oriented,
-    declared_speed,
-    link_info,
     node_snapshot_value,
     orientation_owed,
 )
@@ -39,8 +36,8 @@ from _lumascope.drivers.exceptions import (
     CameraUsbOpenFailedError,
     CameraWriteFailedError,
     HardwareError,
-    _PartAbsentError,
 )
+from _lumascope.drivers.named_node_camera import NamedNodeCamera
 from _lumascope.drivers.registry import camera_registry
 from _lumascope.lib.log_helpers import camera_logger as _cam_log
 from _lumascope.lib.log_helpers import FRAME_FAULT_QUIET_S, FaultBurst, log_to, logger
@@ -302,7 +299,7 @@ _PROFILE_NODE_VALUES = {
 
 
 @camera_registry.register('pylon', priority=100)
-class PylonCamera(Camera):
+class PylonCamera(NamedNodeCamera):
     def __init__(self, **kwargs):
         if os.getenv('PYLON_CAMEMU', None) is not None:
             logger.info(
@@ -1593,65 +1590,6 @@ class PylonCamera(Camera):
             return True
         return worker.stop(timeout=_GRAB_WORKER_STOP_S)
 
-    def get_all_temperatures(self) -> dict:
-        """Return {selector: degC, ...} per DeviceTemperatureSelector entry.
-
-        {} for a camera without the temperature nodes. See
-        ``Camera.get_all_temperatures``.
-        """
-        if not self.active:
-            raise _PartAbsentError('Camera temperature read: no camera is active')
-
-        try:
-            if not self._has_temperature_nodes():
-                return {}
-
-            temp = self._node('DeviceTemperature')
-
-            temps: dict[str, float] = {}
-
-            # Iterate all available selector entries
-            for name in self._entries('DeviceTemperatureSelector'):  # e.g. "FpgaCore"
-                # Select this temperature source
-                self.write_node('DeviceTemperatureSelector', name)
-
-                # Read temperature
-                if genicam.IsReadable(temp):
-                    temps[name] = temp.GetValue()
-        except (HardwareError, *_PYLON_ERRORS) as e:
-            # Intentionally NO disconnect teardown here: this getter used to
-            # latch the device-removed flag (no reset short of a full
-            # reconnect) on a single possibly-transient node read, which
-            # silently killed the live stream. Removal detection is owned by
-            # the SDK removal callback and the grab loop's definitive
-            # DEVICE_NOT_FOUND / consecutive-failure paths, which still fire
-            # on a real unplug; a read failure here only means this VALUE is
-            # unavailable right now.
-            raise CameraReadFailedError(
-                f'Camera temperature read failed: {type(e).__name__}: {e}'
-            ) from e
-        # The camera has the nodes, so it has a sensor: an empty answer
-        # would read as "no sensor" to every caller.
-        if not temps:
-            raise CameraReadFailedError('no listed temperature sensor was readable')
-        return temps
-
-    def supports_temperature(self) -> bool:
-        """True if the camera exposes the temperature selector and reading nodes."""
-        if not self.active:
-            return False
-        try:
-            return self._has_temperature_nodes()
-        except _PYLON_ERRORS as e:
-            # No disconnect teardown, as in the read above.
-            raise CameraReadFailedError(f'Temperature probe failed: {type(e).__name__}: {e}') from e
-
-    def _has_temperature_nodes(self) -> bool:
-        return (
-            self._node('DeviceTemperatureSelector') is not None
-            and self._node('DeviceTemperature') is not None
-        )
-
     def supports_clock_latch(self) -> bool:
         """True if the camera exposes the timestamp latch command and its value."""
         if not self.active:
@@ -1662,7 +1600,7 @@ class PylonCamera(Camera):
                 and self._node('TimestampLatchValue') is not None
             )
         except _PYLON_ERRORS as e:
-            # No disconnect teardown, as in the probes above.
+            # No disconnect teardown: ``NamedNodeCamera`` says why.
             raise CameraReadFailedError(f'Clock latch probe failed: {type(e).__name__}: {e}') from e
 
     def latch_clock(self) -> None:
@@ -1949,28 +1887,6 @@ class PylonCamera(Camera):
             return
         _cam_log.info("pylon BslAcquisitionStopMode.SetValue('CompleteExposure')")
         self.write_node('BslAcquisitionStopMode', 'CompleteExposure')
-
-    def _reverse_is_writable(self, name: str) -> bool:
-        """Whether the camera takes a write of the reverse node ``name`` (``orientation_owed``).
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the node's access.
-        """
-        try:
-            return genicam.IsWritable(self._node(name))
-        except _PYLON_ERRORS as e:
-            raise CameraReadFailedError(
-                f'The camera did not answer the access of {name}: {e}'
-            ) from e
-
-    def _write_reverse(self, name: str, value: bool) -> None:
-        """Write the reverse node ``name`` (``orientation_owed``).
-
-        Raises:
-            CameraWriteFailedError: The camera refused the write.
-            CameraNoAnswerError: The camera did not answer it.
-        """
-        self.write_node(name, value)
 
     # Frame-identity chunk candidates in preference order. Different
     # Basler models advertise different per-frame identity chunks
@@ -2299,47 +2215,6 @@ class PylonCamera(Camera):
         _cam_log.info(f'pylon BandwidthReserveMode.SetValue({mode!r})')
         self.write_node('BandwidthReserveMode', mode)
 
-    def set_gev_packet_size(self, size_bytes: int) -> None:
-        """Set GevSCPSPacketSize (GigE only).
-
-        Per Basler `network-related-parameters.md`: 1500 = standard MTU,
-        9000 = jumbo. Larger packets cut host CPU + packet rate but require
-        OS-level jumbo-frame config.
-
-        Raises:
-            CameraWriteFailedError: ``size_bytes`` is not a positive int,
-                the camera does not offer the node (a USB3 camera), or it
-                refused the write.
-            CameraNoAnswerError: The camera did not answer in time.
-        """
-        if not is_integer_number(size_bytes) or size_bytes <= 0:
-            raise CameraWriteFailedError(
-                f'set_gev_packet_size: size_bytes must be a positive int, not {size_bytes!r}; '
-                f'nothing was written'
-            )
-        _cam_log.info(f'pylon GevSCPSPacketSize.SetValue({size_bytes})')
-        self.write_node('GevSCPSPacketSize', size_bytes)
-
-    def set_gev_inter_packet_delay(self, delay_ticks: int) -> None:
-        """Set GevSCPD inter-packet delay in clock ticks (GigE only).
-
-        Per Basler `network-related-parameters.md`: throttles per-camera
-        bandwidth on a shared link.
-
-        Raises:
-            CameraWriteFailedError: ``delay_ticks`` is not a non-negative
-                int, the camera does not offer the node (a USB3 camera), or
-                it refused the write.
-            CameraNoAnswerError: The camera did not answer in time.
-        """
-        if not is_integer_number(delay_ticks) or delay_ticks < 0:
-            raise CameraWriteFailedError(
-                f'set_gev_inter_packet_delay: delay_ticks must be a non-negative int, '
-                f'not {delay_ticks!r}; nothing was written'
-            )
-        _cam_log.info(f'pylon GevSCPD.SetValue({delay_ticks})')
-        self.write_node('GevSCPD', delay_ticks)
-
     def set_pixel_format(self, pixel_format: str) -> None:
         """Set the camera pixel format (``Camera.set_pixel_format``).
 
@@ -2377,59 +2252,6 @@ class PylonCamera(Camera):
             # from this cache, which would otherwise still name the old one.
             self._pixel_format_cache = pixel_format
 
-    def get_pixel_format(self) -> str | None:
-        """Return active PixelFormat (e.g. 'Mono8'); None when not connected.
-
-        Served from the cache populated on first read and on every
-        set_pixel_format(); PixelFormat only changes through that setter, so
-        the cache stays valid. The format is read once per saved frame, so a
-        live GenICam node read here would touch the SDK on every capture.
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the read, a
-                timeout included. The camera is kept.
-        """
-        if not self.active:
-            return None
-
-        if self._pixel_format_cache is not None:
-            return self._pixel_format_cache
-
-        try:
-            value = self._node('PixelFormat').GetValue()
-        except _PYLON_ERRORS as e:
-            # Intentionally NO disconnect teardown: latching device-removed
-            # from a possibly-transient node read silently killed the live
-            # stream until a manual reconnect. Removal stays owned by the SDK
-            # removal callback + the grab loop's definitive paths (still fire
-            # on a real unplug); this failure only means the format is
-            # unreadable right now.
-            raise CameraReadFailedError(
-                f'The camera did not answer a read of PixelFormat: {e}'
-            ) from e
-        self._pixel_format_cache = value
-        return value
-
-    def get_supported_pixel_formats(self) -> tuple:
-        """Return every PixelFormat the camera advertises; () when not connected.
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the read, a
-                timeout included. A write that needs the list is refused
-                for it, nothing sent.
-        """
-        if not self.active:
-            return ()
-        try:
-            return self._node('PixelFormat').GetSymbolics()
-        except _PYLON_ERRORS as e:
-            # Intentionally NO disconnect teardown (latching device-removed on
-            # a transient node read killed the stream); removal is owned by
-            # the SDK removal callback + the grab loop's definitive paths.
-            raise CameraReadFailedError(
-                f'The camera did not answer a read of PixelFormat entries: {e}'
-            ) from e
-
     def _set_hardware_binning(self, size: int) -> None:
         """Set camera pixel binning size, summing the binned pixels.
 
@@ -2458,47 +2280,6 @@ class PylonCamera(Camera):
             self.write_node('BinningHorizontal', size)
             self.write_node('BinningHorizontalMode', 'Sum')
         logger.debug(f'[CAM Class ] Binning set to {size}')
-
-    def get_binning_size(self) -> int:
-        """Return current binning factor; 1 when not connected.
-
-        No camera means no binning, and callers treat not connected as the
-        1x default. Vertical wins on asymmetric mismatch (operator misconfig).
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the read, a
-                timeout included. The camera is kept.
-        """
-        vert_bin, horiz_bin = self._binning_axes()
-        if horiz_bin != vert_bin:
-            _cam_log.warning(
-                '[CAM Class ] Binning mismatch detected between '
-                f'horizontal ({horiz_bin}) and vertical ({vert_bin})'
-            )
-
-        return vert_bin
-
-    def _binning_axes(self) -> tuple[int, int]:
-        """The vertical and horizontal binning factors; ``(1, 1)`` when not connected.
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the read, a
-                timeout included. The camera is kept.
-        """
-        if not self.active:
-            return (1, 1)
-        try:
-            return (
-                self._node('BinningVertical').GetValue(),
-                self._node('BinningHorizontal').GetValue(),
-            )
-        except _PYLON_ERRORS as e:
-            # Intentionally NO disconnect teardown (latching device-removed on
-            # a transient node read killed the stream); removal is owned by
-            # the SDK removal callback + the grab loop's definitive paths.
-            raise CameraReadFailedError(
-                f'The camera did not answer a read of BinningVertical/BinningHorizontal: {e}'
-            ) from e
 
     def set_conversion_gain_mode(self, mode: str) -> None:
         """Set the sensor conversion gain mode.
@@ -2587,45 +2368,6 @@ class PylonCamera(Camera):
                 f'BslLineNoiseReduction probe failed: {type(e).__name__}: {e}'
             ) from e
 
-    def supports_black_level(self) -> bool:
-        """True if the camera exposes the BlackLevel node."""
-        if not self.active:
-            return False
-        try:
-            return self._node('BlackLevel') is not None
-        except _PYLON_ERRORS as e:
-            raise CameraReadFailedError(f'BlackLevel probe failed: {type(e).__name__}: {e}') from e
-
-    def get_black_level(self) -> float | None:
-        """Read BlackLevel live. See ``Camera.get_black_level``.
-
-        A failed read raises and does not tear the camera down: a transient
-        read must not latch a removal (the probes above say why).
-        """
-        if not self.active:
-            return None
-        try:
-            node = self._node('BlackLevel')
-            if node is None:
-                return None
-            return float(node.GetValue())
-        except _PYLON_ERRORS as e:
-            raise CameraReadFailedError(f'BlackLevel read failed: {type(e).__name__}: {e}') from e
-
-    def read_black_level_range(self) -> tuple[float, float] | None:
-        """BlackLevel's minimum and maximum, live. See ``Camera.read_black_level_range``."""
-        if not self.active:
-            return None
-        try:
-            node = self._node('BlackLevel')
-            if node is None:
-                return None
-            return float(node.GetMin()), float(node.GetMax())
-        except _PYLON_ERRORS as e:
-            raise CameraReadFailedError(
-                f'BlackLevel range read failed: {type(e).__name__}: {e}'
-            ) from e
-
     def set_black_level(self, value: float) -> float | None:
         """Set BlackLevel, with BlackLevelSelector 'All' where the body has
         the selector (Basler black-level.html). Returns as ``gain`` does:
@@ -2654,35 +2396,6 @@ class PylonCamera(Camera):
             return None
         rate = self._read_first_offered(self._RESULTING_FRAME_RATE_NODES)
         return None if rate is None else float(rate)
-
-    def get_link_info(self) -> dict | None:
-        """The device class, DeviceLinkSpeed and, on GigE, the stream packet
-        size, inter-packet delay and the host adapter's address, live. See
-        ``Camera.get_link_info``."""
-        if not self.active:
-            return None
-        try:
-
-            def _read(name):
-                node = self._node(name)
-                return None if node is None else node.GetValue()
-
-            speed = None
-            node = self._node('DeviceLinkSpeed')
-            if node is not None:
-                speed = declared_speed(node.GetValue(), node.GetUnit())
-            device_info = self.active.GetDeviceInfo()
-            transport = device_info.GetDeviceClass()
-            return link_info(
-                transport=transport,
-                link_speed=speed,
-                packet_size_bytes=_read('GevSCPSPacketSize'),
-                inter_packet_delay_ticks=_read('GevSCPD'),
-                # A GigE device's Interface is the host adapter's address.
-                host_address=device_info.GetInterface() if 'GigE' in transport else None,
-            )
-        except _PYLON_ERRORS as e:
-            raise CameraReadFailedError(f'Link info read failed: {type(e).__name__}: {e}') from e
 
     def init_auto_gain_focus(
         self,
@@ -3026,56 +2739,6 @@ class PylonCamera(Camera):
                 f'The camera did not answer a read of the Width/Height maximum: {e}'
             ) from e
 
-    def _hardware_frame_size(self) -> dict | None:
-        """Return active dims as {'width': int, 'height': int}; None when not connected.
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the read, a
-                timeout included. The camera is kept.
-        """
-        if not self.active:
-            return None
-
-        try:
-            width = self._node('Width').GetValue()
-            height = self._node('Height').GetValue()
-        except _PYLON_ERRORS as e:
-            # Driver-wide policy (every pure getter): NO disconnect teardown
-            # from a caught node-read error. An SDK exception here is
-            # ambiguous -- the teardown helper has no signal to tell transient
-            # from fatal, so the distinction lives with the callers that DO
-            # have definitive evidence (the SDK removal callback, the
-            # DEVICE_NOT_FOUND grab path, the consecutive-failure cascade),
-            # which keep sole disconnect authority and still fire on a real
-            # unplug. Tearing down from here latched device-removed (no reset
-            # short of reconnect) and killed the live stream on one flaky read.
-            raise CameraReadFailedError(
-                f'The camera did not answer a read of Width/Height: {e}'
-            ) from e
-        return {
-            'width': width,
-            'height': height,
-        }
-
-    def get_gain(self) -> float:
-        """Return current Gain (dB); -1 when not connected.
-
-        Raises:
-            CameraReadFailedError: The camera did not answer the read, a
-                timeout included. The camera is kept.
-        """
-        if not self.active:
-            _cam_log.warning('[CAM Class ] Cannot read gain: camera inactive')
-            return -1
-
-        try:
-            return float(self._node('Gain').GetValue())
-        except _PYLON_ERRORS as e:
-            # Intentionally NO disconnect teardown (latching device-removed on
-            # a transient node read killed the stream); removal is owned by
-            # the SDK removal callback + the grab loop's definitive paths.
-            raise CameraReadFailedError(f'The camera did not answer a read of Gain: {e}') from e
-
     def get_auto_gain_mode(self) -> str:
         """Read ``GainAuto`` from the camera, past GenApi's node cache.
 
@@ -3338,44 +3001,6 @@ class PylonCamera(Camera):
         _log_cam('debug', f'[CAM Class ] Exposure set to {exposure_ms}ms')
         return us_value
 
-    def get_exposure_t(self) -> float:
-        """Read the camera's currently-active exposure time in ms.
-
-        Prefers ``BslEffectiveExposureTime`` (the value the camera
-        actually used, accounting for internal clock-rate rounding)
-        when the node is exposed; falls back to ``ExposureTime`` (the
-        set value) on legacy ace cameras that do not expose the
-        Bsl-prefixed node.
-
-        Pure getter: a failed read never mutates connection state.
-        Disconnect authority lives solely with the callers holding
-        definitive evidence (the SDK removal callback, the
-        DEVICE_NOT_FOUND grab path, the consecutive-failure cascade),
-        which still fire on a real unplug; tearing down from a read
-        latched device-removed (no reset short of reconnect) and killed
-        the live stream on one flaky node read.
-
-        Returns:
-            float: Exposure time in milliseconds; ``-1`` when the camera
-                is not connected.
-
-        Raises:
-            CameraReadFailedError: The read failed, a timeout included, or
-                the camera offers neither node. Every camera LVP drives
-                has ``ExposureTime``.
-        """
-
-        if not self.active:
-            _cam_log.warning('[CAM Class ] Cannot read exposure: camera inactive')
-            return -1
-
-        microsec = self._read_first_offered(self._EFFECTIVE_EXPOSURE_NODES)
-        if microsec is None:
-            raise CameraReadFailedError(
-                'The camera offers neither BslEffectiveExposureTime nor ExposureTime.'
-            )
-        return microsec / 1000  # microseconds -> milliseconds
-
     def auto_exposure_t(self, state: bool = True) -> None:
         """Enable or disable continuous auto-exposure.
 
@@ -3503,23 +3128,9 @@ class PylonCamera(Camera):
         """The instant camera's five nodemaps (``Camera.node_maps``)."""
         return tuple(self._NODE_MAPS)
 
-    def read_node(self, name: str, node_map: str) -> CameraNodeValue | CameraNodeHasNoValue | None:
-        """Read one node from one of the instant camera's nodemaps (``Camera.read_node``)."""
-        try:
-            nodemap = self._nodemap(node_map)
-        except _PYLON_ERRORS as e:
-            raise CameraReadFailedError(
-                f'The camera did not give its {node_map} node map: {e}'
-            ) from e
-        return self._read_node_in(nodemap, name)
-
     def _nodemap(self, node_map: str):
         """The active instant camera's nodemap of this name (``_NODE_MAPS``)."""
         return getattr(self.active, self._NODE_MAPS[node_map])()
-
-    def _node(self, name: str, node_map: str = 'device'):
-        """The node of this name on one of the active camera's nodemaps (``Camera._node``)."""
-        return self._node_in(self._nodemap(node_map), name)
 
     @staticmethod
     def _node_in(nodemap, name: str):
@@ -3546,6 +3157,16 @@ class PylonCamera(Camera):
             node.Execute()
         else:
             node.SetValue(value)
+
+    def _is_writable(self, node) -> bool:
+        return genicam.IsWritable(node)
+
+    def _transport_name(self) -> str:
+        return self.active.GetDeviceInfo().GetDeviceClass()
+
+    def _host_address(self) -> str:
+        """pylon's device record names the host adapter's address as its Interface."""
+        return self.active.GetDeviceInfo().GetInterface()
 
     def _is_timeout(self, error: BaseException) -> bool:
         """pypylon raises a timeout as its own class."""
@@ -3607,28 +3228,7 @@ class PylonCamera(Camera):
     # effective exposure is the value the camera used, after its clock
     # rounding; ExposureTime is the value set.
     _RESULTING_FRAME_RATE_NODES = ('BslResultingAcquisitionFrameRate', 'ResultingFrameRate')
-    _EFFECTIVE_EXPOSURE_NODES = ('BslEffectiveExposureTime', 'ExposureTime')
-
-    def _read_first_offered(self, names: tuple[str, ...], node_map: str = 'device'):
-        """The value of the first of ``names`` the camera offers, read live.
-
-        A live reader's contract, where the diagnostic snapshot's
-        (``_safe_node``) reports every answer: a name the camera does not
-        offer tries the next, and none offered answers None.
-
-        Raises:
-            CameraReadFailedError: The read failed, or the node offered
-                holds no value now (``CameraNodeHasNoValue``), which is not
-                the value asked for.
-        """
-        for name in names:
-            answer = self.read_node(name, node_map)
-            if answer is None:
-                continue
-            if isinstance(answer, CameraNodeHasNoValue):
-                raise CameraReadFailedError(f'{name} holds no value to read ({answer})')
-            return answer.value
-        return None
+    _EXPOSURE_NODES = ('BslEffectiveExposureTime', 'ExposureTime')
 
     def read_diagnostic_snapshot(
         self,
@@ -3732,7 +3332,7 @@ class PylonCamera(Camera):
             (('Height',), 'height'),
             (('SensorWidth',), 'sensor_width'),
             (('SensorHeight',), 'sensor_height'),
-            (self._EFFECTIVE_EXPOSURE_NODES, 'exposure_us'),
+            (self._EXPOSURE_NODES, 'exposure_us'),
             (('Gain',), 'gain_db'),
             (('BlackLevel',), 'black_level'),
             (('AcquisitionFrameRateEnable',), 'acquisition_frame_rate_enable'),

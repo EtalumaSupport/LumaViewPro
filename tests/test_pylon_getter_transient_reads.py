@@ -75,7 +75,11 @@ _GETTERS = (
     ('get_max_frame_size', _induce_max_frame_size, 'transient node read failure'),
     ('get_binning_size', _induce_binning, 'transient node read failure'),
     ('get_gain', _induce_gain, 'transient node read failure'),
-    ('get_exposure_t', _induce_exposure_nodes_absent, 'neither BslEffectiveExposureTime'),
+    (
+        'get_exposure_t',
+        _induce_exposure_nodes_absent,
+        'does not offer BslEffectiveExposureTime or ExposureTime',
+    ),
     ('get_exposure_t', _induce_exposure_read_raises, 'transient node read failure'),
     ('get_pixel_format', _induce_pixel_format, 'transient node read failure'),
     ('get_supported_pixel_formats', _induce_supported_formats, 'transient node read failure'),

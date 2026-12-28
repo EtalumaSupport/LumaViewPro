@@ -4892,13 +4892,13 @@ class TestGigeSetters:
     def test_pylon_setters_present(self):
         from tests.ast_seams import assert_def
 
-        for name in (
-            'set_bandwidth_reserve_mode',
-            'set_gev_packet_size',
-            'set_gev_inter_packet_delay',
+        for name, module in (
+            ('set_bandwidth_reserve_mode', 'pyloncamera'),
+            ('set_gev_packet_size', 'named_node_camera'),
+            ('set_gev_inter_packet_delay', 'named_node_camera'),
         ):
             assert_def(
-                'src/_lumascope/drivers/pyloncamera.py',
+                f'src/_lumascope/drivers/{module}.py',
                 name,
                 msg=f'PylonCamera must implement {name}.',
             )

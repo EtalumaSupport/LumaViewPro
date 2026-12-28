@@ -50,7 +50,7 @@ _IDS_NOT_CONNECTED = {
     'get_pixel_format': None,
     'get_supported_pixel_formats': (),
     'get_max_frame_size': {},
-    'get_acquired_aoi': None,
+    '_hardware_frame_size': None,
     '_frame_grid': None,
 }
 

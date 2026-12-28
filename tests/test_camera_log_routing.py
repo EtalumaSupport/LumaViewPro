@@ -38,6 +38,7 @@ DRIVER_FILES = (
     REPO_ROOT / 'src/_lumascope/drivers' / 'pyloncamera.py',
     REPO_ROOT / 'src/_lumascope/drivers' / 'camera.py',
     REPO_ROOT / 'src/_lumascope/drivers' / 'idscamera.py',
+    REPO_ROOT / 'src/_lumascope/drivers' / 'named_node_camera.py',
 )
 BANNED_LEVELS = ('warning', 'error', 'exception')
 
@@ -91,6 +92,7 @@ def test_camera_driver_modules_define_cam_log_alias():
         '_lumascope.drivers.pyloncamera',
         '_lumascope.drivers.camera',
         '_lumascope.drivers.idscamera',
+        '_lumascope.drivers.named_node_camera',
     ):
         module = importlib.import_module(module_name)
         assert getattr(module, '_cam_log', None) is not None, (
