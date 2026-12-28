@@ -104,6 +104,11 @@ def bare_pylon_camera():
     cam.active.GetNodeMap.return_value.GetNode.side_effect = get_node
     for getter in _NODE_MAP_GETTERS:
         contains_what_get_node_answers(getattr(cam.active, getter).return_value)
+    # The buffer pool, read by number at the configuration, and the frame
+    # handler a connect builds before it configures the camera.
+    instant_camera = cam.active.GetInstantCameraNodeMap.return_value
+    instant_camera.GetNode.return_value.GetValue.return_value = 10
+    cam.cam_image_handler = pyloncamera.ImageHandler(cam)
     return cam
 
 

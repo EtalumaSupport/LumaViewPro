@@ -1603,6 +1603,7 @@ class PylonCamera(NamedNodeCamera):
             # The grab is stopped here (update_camera_config), as the stream
             # grabber's buffer and transfer settings must be before a grab.
             ('the buffer cap', self._cap_the_buffers),
+            ('the frame handoff depth', self._size_the_frame_handoff),
             ('the chunk node-map pool', self._size_the_chunk_node_map_pool),
             ('the USB transfer size', self._pin_the_usb_transfer_size),
             ('the Default user set', load_default_user_set),
@@ -1652,10 +1653,8 @@ class PylonCamera(NamedNodeCamera):
     def _cap_the_buffers(self) -> None:
         """Cap ``MaxNumBuffer`` at ``_DEFAULT_MAX_NUM_BUFFER``, before any grab.
 
-        Bench-validated 2026-05-08 (Windows dart M, sensor-max Mono8): cap=3
-        and the SDK default both run at 0% fail rate / 0 resyncs/sec, so the
-        cap restores the original Windows non-paged-pool bound at zero
-        observed perf cost.
+        The pool is written, not left to the SDK's default, so the memory it
+        takes (non-paged on Windows) is bounded by a figure stated here.
 
         Raises:
             CameraWriteFailedError, CameraNoAnswerError: As ``write_node``.
@@ -1668,6 +1667,20 @@ class PylonCamera(NamedNodeCamera):
             f'[CAM Class ] MaxNumBuffer cap applied: '
             f'requested={_DEFAULT_MAX_NUM_BUFFER} actual={actual}',
         )
+
+    def _size_the_frame_handoff(self) -> None:
+        """Fit the frame handoff to the buffer pool the camera reports.
+
+        The handoff holds the SDK's own buffers, so its depth follows the
+        pool in force, whether or not the cap was taken. Its own step: with
+        the pool unread, the handoff keeps the depth it was built with.
+
+        Raises:
+            CameraReadFailedError: ``MaxNumBuffer`` could not be read.
+        """
+        buffers = self._read_first_offered(('MaxNumBuffer',), 'instant_camera')
+        depth = self.cam_image_handler._worker.fit_to_pool(buffers)
+        _log_cam('info', f'[CAM Class ] frame handoff holds {depth} of {buffers} buffers')
 
     def _size_the_chunk_node_map_pool(self) -> None:
         """Pre-allocate the chunk node-map pool to match the buffer pool.
@@ -3628,12 +3641,17 @@ class _PylonImageGrabWorker:
     PylonCamera instance, started/stopped at connect / disconnect).
     """
 
-    # Bounded queue depth. 8 gives ~264 ms of headroom at 30 FPS, large
-    # enough that brief Stage B stalls (16 MB memcpy + chunk reads +
-    # callback fanout) don't drop a frame, small enough that a stalled
-    # consumer can't OOM the host. Bench-tunable
-    # via the queue_depth kwarg to __init__.
-    _DEFAULT_QUEUE_DEPTH = 8
+    # The pool's buffers the queue may not hold: the one in Stage B's hand
+    # and one left to the SDK. Every queued item keeps an SDK buffer, and with
+    # the whole pool held the camera stops delivering until one is released.
+    # A pool of 10 leaves a depth of 8, ~264 ms of headroom at 30 FPS, so
+    # brief Stage B stalls (16 MB memcpy + chunk reads + callback fanout)
+    # don't drop a frame.
+    _BUFFERS_NOT_QUEUED = 2
+
+    # The depth until ``fit_to_pool``: the worker starts before the camera is
+    # open, when no pool can be read, so it holds the least a queue can.
+    _DEPTH_BEFORE_THE_POOL = 1
 
     # A stall drops grabs and takes some between them. Closed at the first
     # grab taken after a drop, a field box's one 1 s stall logged as 5 - 24
@@ -3645,12 +3663,13 @@ class _PylonImageGrabWorker:
         parent,
         base,
         *,
-        queue_depth: int | None = None,
+        queue_depth: int = _DEPTH_BEFORE_THE_POOL,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._parent = parent  # PylonCamera instance
         self._base = base  # ImageHandlerBase instance
-        self._depth = self._DEFAULT_QUEUE_DEPTH if queue_depth is None else int(queue_depth)
+        # Written by fit_to_pool, read by enqueue, both under _cond.
+        self._depth = queue_depth
         # (kind, grabResult, handed_over), oldest first; read and written
         # under _cond alone.
         self._items: deque[tuple[str, pylon.GrabResult, HandOver | None]] = deque()
@@ -3704,6 +3723,16 @@ class _PylonImageGrabWorker:
         # The validity chunks whose last read failed, so each failure is told
         # once while it lasts (_read_validity_chunks); this worker's thread alone.
         self._chunks_failing: set[str] = set()
+
+    def fit_to_pool(self, buffers: int) -> int:
+        """Set the depth from the SDK's buffer pool, and return it.
+
+        Args:
+            buffers: The pool the camera reports, ``MaxNumBuffer``.
+        """
+        with self._cond:
+            self._depth = buffers - self._BUFFERS_NOT_QUEUED
+            return self._depth
 
     def start(self) -> None:
         """Spawn the worker thread (daemon=True).
