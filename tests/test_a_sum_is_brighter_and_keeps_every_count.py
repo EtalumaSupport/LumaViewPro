@@ -41,7 +41,7 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.stack_builder import StackBuilder
 from _lumascope.modules.zprojector import ZProjector
-from tests.scope_fakes import build_scope, bind_settings_like_a_session
+from tests.scope_fakes import bind_settings_like_a_session, build_scope, stock_unit
 from tests.settings_fixtures import complete_settings
 from _lumascope.modules.channel_record import release_color
 from _lumascope.modules.channel_record import GRAY, release_colors
@@ -189,7 +189,7 @@ def _clamp_notices(centre_posts):
     return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
 
 
-_SUM_HELD = str(ValueClampedNotice([('camera', 'frames_summed', 101.0, 100.0)]))
+_SUM_HELD = str(ValueClampedNotice([('camera', 'frames_summed', 101.0, 100.0)], stock_unit()))
 
 
 @pytest.mark.slow

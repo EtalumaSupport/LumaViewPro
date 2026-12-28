@@ -1593,8 +1593,7 @@ class ImagingAPI:
         """
         return cap_stored_value(sum_count, None, SUM_COUNT_RANGE[1])[1]
 
-    @staticmethod
-    def _tell_clamped_sum(asked: int, summed: int) -> None:
+    def _tell_clamped_sum(self, asked: int, summed: int) -> None:
         """Report, once its capture is taken, a caller's sum held at 100.
 
         Solicited: it answers the call that asked. A capture that raised
@@ -1602,7 +1601,10 @@ class ImagingAPI:
         """
         if summed != asked:
             notifications.report_outcome(
-                ValueClampedNotice([('camera', 'frames_summed', float(asked), float(summed))]),
+                ValueClampedNotice(
+                    [('camera', 'frames_summed', float(asked), float(summed))],
+                    self._scope.channel_identity,
+                ),
                 solicited=True,
                 category='Camera',
             )

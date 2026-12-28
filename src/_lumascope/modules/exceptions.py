@@ -58,6 +58,7 @@ from _lumascope.modules.run_outcome import (
 if TYPE_CHECKING:
     from av.error import FFmpegError
 
+    from _lumascope.modules.channel_record import ChannelIdentity
     from _lumascope.modules.frame_validity import FrameValiditySource
     from _lumascope.modules.host_resources import GpuAdapter, HostReading, ProgramCpu
     from _lumascope.modules.image_mode import RecordingFormat
@@ -1037,6 +1038,54 @@ class StoredSettingReplacedNotice(Notice, Exception):  # noqa: N818 -- a notice,
         self.replacements = replacements
 
 
+class _SettingWords(NamedTuple):
+    """A setting as a person reads it: its name, and the unit after its value."""
+
+    name: str
+    unit: str
+
+
+# Every setting a clamp can name, by its key, in the words a person reads.
+_CLAMPED_SETTING_WORDS = {
+    'gain_db': _SettingWords('gain', 'dB'),
+    'exposure_ms': _SettingWords('exposure', 'ms'),
+    'black_level': _SettingWords('black level', ''),
+    'frame_width': _SettingWords('frame width', 'px'),
+    'frame_height': _SettingWords('frame height', 'px'),
+    'frames_summed': _SettingWords('frames summed', ''),
+    'illumination_ma': _SettingWords('LED current', 'mA'),
+    'stim_illumination_ma': _SettingWords('stimulation LED current', 'mA'),
+}
+
+
+def _clamps_in_words(
+    clamped: list[tuple[str, str, float, float]], identity: 'ChannelIdentity', *, became: str
+) -> list[str]:
+    """Each clamped value as a person reads it: ``'405 nm Excitation: gain 60 dB was set to 48 dB'``.
+
+    A channel of ``identity`` is named by its drawer's title. Anything else a
+    value was written to (the camera, an LED address, a run's step) is named as
+    it is given: a step's words carry its channel's key, which is what the
+    step list shows. ``became`` joins the value asked for to the one in effect.
+    """
+    # Deferred: channel_record imports this module.
+    from _lumascope.modules.channel_record import channel_title
+
+    def value_words(value: float, unit: str) -> str:
+        number = int(value) if float(value).is_integer() else value
+        return f'{number} {unit}'.rstrip()
+
+    said = []
+    for where, setting, asked, applied in clamped:
+        record = identity.find(where)
+        place = channel_title(record) if record is not None else where[:1].upper() + where[1:]
+        name, unit = _CLAMPED_SETTING_WORDS[setting]
+        said.append(
+            f'{place}: {name} {value_words(asked, unit)} {became} {value_words(applied, unit)}'
+        )
+    return said
+
+
 class ChannelSettingClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
     """Saved channel gains, exposures or currents outside this scope's range; each runs at the limit.
 
@@ -1050,18 +1099,16 @@ class ChannelSettingClampedNotice(Notice, Exception):  # noqa: N818 -- a notice,
         clamped: ``(channel, setting, stored, applied)`` for each clamped value:
             the channel, ``'gain_db'``, ``'exposure_ms'`` or
             ``'illumination_ma'``, the saved value and the limit it runs at,
-            the camera's or the LED board's.
+            the camera's or the LED board's. The words name each channel by
+            its title on the attached scope (``identity``).
     """
 
     title = "Saved Channel Settings Outside This Scope's Range"
     notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_setting_clamped': None}
 
-    def __init__(self, clamped: list[tuple[str, str, float, float]]):
-        listed = '; '.join(
-            f'{channel} {setting} {stored!r} runs at {applied!r}'
-            for channel, setting, stored, applied in clamped
-        )
+    def __init__(self, clamped: list[tuple[str, str, float, float]], identity: 'ChannelIdentity'):
+        listed = '; '.join(_clamps_in_words(clamped, identity, became='runs at'))
         super().__init__(
             'This scope cannot reach these saved channel settings, so each runs at its '
             f'limit: {listed}.'
@@ -1083,25 +1130,20 @@ class ValueClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an e
         clamped: ``(where, setting, asked, applied)`` for each value: what
             was written to (``'camera'``, a channel, or a run's step), the
             setting, the value asked for and the limit it was set at. Every
-            value is here; the words name the first five and count the rest.
+            value is here; the words name the first five and count the rest,
+            each channel by its title on the attached scope (``identity``).
     """
 
     title = 'Set at the Hardware Limit'
     notice_level = NoticeLevel.CAUTION
     causes: ClassVar[dict[str, RefusalCause | None]] = {'value_clamped': None}
 
-    def __init__(self, clamped: list[tuple[str, str, float, float]]):
+    def __init__(self, clamped: list[tuple[str, str, float, float]], identity: 'ChannelIdentity'):
         # Deferred: common_utils imports this module. A run's list grows
         # with its protocol, so the words name the first few.
         from _lumascope.modules.common_utils import first_few
 
-        listed = first_few(
-            [
-                f'{where} {setting} {asked!r} was set to {applied!r}'
-                for where, setting, asked, applied in clamped
-            ],
-            separator='; ',
-        )
+        listed = first_few(_clamps_in_words(clamped, identity, became='was set to'), separator='; ')
         super().__init__(
             f'These values are past what this scope can do, so each was set at its limit: {listed}.'
         )

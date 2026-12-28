@@ -11,6 +11,7 @@ stored value stays what the person wrote.
 
 from _lumascope.modules.exceptions import ChannelSettingClampedNotice
 from _lumascope.modules.scope_session import ScopeSession
+from tests.scope_fakes import stock_unit
 from tests.settings_fixtures import complete_settings
 from tests.stock_channels import LED0
 
@@ -45,7 +46,8 @@ def test_every_clamped_layer_value_is_one_notice_and_the_saved_values_are_kept(t
                     ('BF', 'gain_db', 1000.0, max_gain),
                     ('BF', 'exposure_ms', 100000.0, max_exposure),
                     (LED0, 'exposure_ms', 100000.0, max_exposure),
-                ]
+                ],
+                stock_unit(),
             )
         )
         # The display's answer is the notice's: the same channels, in order.
@@ -68,7 +70,7 @@ def test_a_saved_exposure_under_the_floor_runs_at_the_floor_and_is_told(tmp_path
         assert floor_ms is not None and floor_ms > 0.005, 'the test needs a camera with a floor'
         (notice,) = _notices(heard)
         assert notice.detail == str(
-            ChannelSettingClampedNotice([('BF', 'exposure_ms', 0.005, floor_ms)])
+            ChannelSettingClampedNotice([('BF', 'exposure_ms', 0.005, floor_ms)], stock_unit())
         )
         assert session.settings['BF']['exposure_ms'] == 0.005, 'the saved value is the intent'
         assert session.scope.camera.read_exposure_ms() == floor_ms
@@ -113,7 +115,7 @@ def test_a_saved_current_above_the_led_board_is_kept_lit_at_the_maximum_and_told
         assert maximum < 5000.0, 'the test needs a board below the saved current'
         (notice,) = _notices(heard)
         assert notice.detail == str(
-            ChannelSettingClampedNotice([('BF', 'illumination_ma', 5000.0, maximum)])
+            ChannelSettingClampedNotice([('BF', 'illumination_ma', 5000.0, maximum)], stock_unit())
         )
         assert session.clamped_channels == ('BF',)
 

@@ -42,7 +42,7 @@ from _lumascope.modules.lumascope_api.camera import CameraAutoMode
 from _lumascope.modules.protocol import ChannelSettings, Protocol
 from _lumascope.modules.scope_session import ScopeSession
 from tests.protocol_fixtures import protocol_of
-from tests.scope_fakes import channel_reading
+from tests.scope_fakes import channel_reading, stock_unit
 from tests.settings_fixtures import complete_settings
 from tests.test_adding_a_step_is_an_api_capability import session  # noqa: F401 -- pytest fixture
 from tests.test_a_home_holds_the_scope import HOME_S, _HeldHome
@@ -119,7 +119,11 @@ class TestALoadedLayerIsAppliedLikeAnyWrite:
 
         assert session.settings['BF']['illumination_ma'] == board_max
         assert _clamp_notices(centre_posts) == [
-            str(ValueClampedNotice([('BF', 'illumination_ma', board_max + 1, float(board_max))]))
+            str(
+                ValueClampedNotice(
+                    [('BF', 'illumination_ma', board_max + 1, float(board_max))], stock_unit()
+                )
+            )
         ]
 
     def test_auto_gain_off_with_its_values_is_those_values_with_the_loop_off(self, session):
@@ -174,7 +178,11 @@ def test_a_step_above_the_led_board_is_stored_at_its_maximum_and_told(session, c
     assert session.settings['BF']['illumination_ma'] == board_max
     assert protocol.step_row(step_index=0)['Illumination'] == board_max + 1
     assert _clamp_notices(centre_posts) == [
-        str(ValueClampedNotice([('BF', 'illumination_ma', board_max + 1.0, float(board_max))]))
+        str(
+            ValueClampedNotice(
+                [('BF', 'illumination_ma', board_max + 1.0, float(board_max))], stock_unit()
+            )
+        )
     ]
 
 

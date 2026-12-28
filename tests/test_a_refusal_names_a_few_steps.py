@@ -24,6 +24,7 @@ from _lumascope.modules.coord_transformations import AxisLimits, StageOffset
 from _lumascope.modules.exceptions import ProtocolRunRefusedError, ValueClampedNotice
 from _lumascope.modules.labware_loader import WellPlateLoader
 from _lumascope.modules.objectives_loader import ObjectiveLoader
+from tests.scope_fakes import stock_unit
 from tests.test_protocol_execution import _make_multi_step_protocol, scope  # noqa: F401
 from tests.test_step_label_ssot import _build_protocol, _labeled_step
 from tests.test_zstack_group_identity import _WIDE_XY
@@ -97,7 +98,7 @@ def test_a_run_clamp_names_five_steps_then_the_rest(scope):
 
     clamped = scope.protocols.hold_run_copy_to_hardware(proto)
 
-    told = str(ValueClampedNotice(clamped))
+    told = str(ValueClampedNotice(clamped, stock_unit()))
     assert len(clamped) == 8
     assert [f'Step {n}' in told for n in range(1, 9)] == [True] * 5 + [False] * 3
     assert told.endswith('; and 3 more.')

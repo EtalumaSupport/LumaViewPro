@@ -6811,7 +6811,7 @@ class ScopeSession:
             self._write_channel_fields(writing)
         if clamped:
             notifications.report_outcome(
-                ValueClampedNotice(clamped),
+                ValueClampedNotice(clamped, self.scope.channel_identity),
                 solicited=True,
                 category='Settings',
             )
@@ -7792,7 +7792,9 @@ class ScopeSession:
         from _lumascope.modules.notification_center import notifications
 
         notifications.report_outcome(
-            ChannelSettingClampedNotice(clamped), solicited=False, category='Microscope'
+            ChannelSettingClampedNotice(clamped, self.scope.channel_identity),
+            solicited=False,
+            category='Microscope',
         )
 
     def _apply_bring_up_channel(self) -> None:

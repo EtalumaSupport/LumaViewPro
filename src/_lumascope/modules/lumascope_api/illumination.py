@@ -964,7 +964,8 @@ class IlluminationAPI:
 
         notifications.report_outcome(
             ValueClampedNotice(
-                [(where, 'illumination_ma', float(illumination_ma), float(max_led_ma))]
+                [(where, 'illumination_ma', float(illumination_ma), float(max_led_ma))],
+                self._scope.channel_identity,
             ),
             solicited=True,
             category='Illumination',

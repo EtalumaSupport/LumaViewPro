@@ -26,7 +26,7 @@ from _lumascope.modules.exceptions import ProtocolRunRefusedError, ValueClampedN
 from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.run_outcome import RunStatus
-from tests.scope_fakes import set_camera_limits
+from tests.scope_fakes import set_camera_limits, stock_unit
 from tests.stock_channels import LED0
 from tests.test_a_late_write_records_its_frame import _protocol, _step
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
@@ -160,7 +160,7 @@ def test_the_run_tells_the_clamp_once_when_it_starts_and_records_what_it_used(
     assert ended.wait(COMPLETION_TIMEOUT), 'run_ended never came'
 
     assert _clamp_notices(centre_posts) == [
-        str(ValueClampedNotice([(_WHERE, 'gain_db', maximum + 28.0, maximum)]))
+        str(ValueClampedNotice([(_WHERE, 'gain_db', maximum + 28.0, maximum)], stock_unit()))
     ]
     (saved,) = (tmp_path / 'output').rglob('unsaved_protocol.tsv')
     assert f'{maximum + 28.0:g}' not in saved.read_text()

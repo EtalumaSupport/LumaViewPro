@@ -2231,7 +2231,9 @@ class SequencedCaptureRunner:
             from _lumascope.modules.notification_center import notifications
 
             notifications.report_outcome(
-                ValueClampedNotice(plan.clamped), solicited=True, category='Protocol'
+                ValueClampedNotice(plan.clamped, self._scope.channel_identity),
+                solicited=True,
+                category='Protocol',
             )
         if plan.single_scan is not None:
             # Here, before the run scope opens: an unattended run's scope

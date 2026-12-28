@@ -31,7 +31,7 @@ from _lumascope.modules.lumascope_api.camera import CameraAutoMode
 from _lumascope.modules.protocol import ChannelSettings
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
-from tests.scope_fakes import channel_reading
+from tests.scope_fakes import channel_reading, stock_unit
 from tests.stock_channels import LED0
 from tests.test_adding_a_step_is_an_api_capability import session  # noqa: F401 -- pytest fixture
 
@@ -113,9 +113,8 @@ def test_a_sum_above_100_frames_is_stored_at_100_and_told(session, centre_posts)
     assert session.set_channel_settings(LED0, frames_summed=150).frames_summed == 100
 
     assert session.settings[LED0]['frames_summed'] == 100
-    # Told by the field the caller wrote, which is the setting's key.
     (told,) = _clamp_notices(centre_posts)
-    assert f'{LED0} frames_summed 150 was set to 100' in told
+    assert '405 nm Excitation: frames summed 150 was set to 100' in told
     session.set_channel_settings(LED0, frames_summed=before)
 
 
@@ -128,7 +127,11 @@ def test_an_illumination_above_the_led_board_is_stored_at_its_maximum_and_told(
 
     assert (answered.gain_db, answered.illumination_ma) == (4.0, board_max)
     assert _clamp_notices(centre_posts) == [
-        str(ValueClampedNotice([('BF', 'illumination_ma', board_max + 1.0, float(board_max))]))
+        str(
+            ValueClampedNotice(
+                [('BF', 'illumination_ma', board_max + 1.0, float(board_max))], stock_unit()
+            )
+        )
     ]
 
 
@@ -140,8 +143,8 @@ def test_a_stimulation_current_above_the_led_board_is_stored_at_its_maximum(sess
     assert session.channel_settings(STIM_CHANNEL).stim_illumination_ma == board_max
     (told,) = _clamp_notices(centre_posts)
     assert (
-        f'{STIM_CHANNEL} stim_illumination_ma {board_max + 1!r} was set to {float(board_max)!r}'
-        in told
+        f'405 nm Excitation: stimulation LED current {board_max + 1} mA '
+        f'was set to {board_max} mA' in told
     )
 
 
@@ -167,7 +170,8 @@ def test_a_gain_and_exposure_past_the_camera_are_stored_and_run_at_its_limits_to
                 [
                     (channel, 'gain_db', gain_max + 12.0, gain_max),
                     (channel, 'exposure_ms', exposure_max * 3, exposure_max),
-                ]
+                ],
+                stock_unit(),
             )
         )
     ]
