@@ -462,6 +462,17 @@ _UPDATE_FAILED_WORDS: Mapping[str, str] = {
         'this firmware ({detail}). Nothing on the board was changed. Please send a support report '
         'to Etaluma support.'
     ),
+    'runtime_not_changed': (
+        "The {board} board's update is not finished: MicroPython was copied to a board, and this "
+        'one does not run it ({detail}), so another board may have taken the copy. Please '
+        'disconnect every other board, then update it again. If that fails too, send a support '
+        'report to Etaluma support.'
+    ),
+    'install_not_begun': (
+        "The {board} board's update is not finished: its MicroPython was replaced, and its "
+        'firmware could not be installed after it ({detail}). Please update it again. If that '
+        'fails too, send a support report to Etaluma support.'
+    ),
     'install_failed': (
         "The {board} board's firmware was not updated: writing it failed ({detail}). The board "
         'runs no firmware until it is updated again; please update it again. If that fails too, '
@@ -535,6 +546,12 @@ class FirmwareUpdateFailedError(Fault, Exception):
             the backup does not take.
         ``'runtime_not_supported'`` -- the board's MicroPython loads another
             .mpy format than the build's.
+        ``'runtime_not_changed'`` -- after a MicroPython was copied to a
+            motor board, the board on the port runs another than the build
+            names; no file was written.
+        ``'install_not_begun'`` -- after a motor board's MicroPython was
+            replaced, the board could not be read or its root holds a
+            folder; no file was written.
         ``'install_failed'`` -- a removal or a write failed once the install
             had begun; the board runs no firmware until it is updated again.
         ``'firmware_did_not_start'`` -- after the restart the board is at its
@@ -592,6 +609,15 @@ _BOOTLOADER_FAILED_WORDS: Mapping[str, str] = {
         'Two boards of one kind are connected ({detail}). Please disconnect every board but the '
         'one to work on. Nothing on either board was changed.'
     ),
+    'another_board_in_its_bootloader': (
+        'Another board is waiting in its bootloader beside the motor board ({detail}), and could '
+        "take the motor board's image. Please disconnect it. If it is the LED Pico, remove its "
+        'routing jumper. Nothing on either board was changed.'
+    ),
+    'drive_not_read': (
+        "A drive could not be read in the search for the board's bootloader ({detail}). Please "
+        'disconnect any other drive or board, then try again.'
+    ),
     'port_held': (
         'The motor board on {detail} could not be opened: another program holds its port. '
         'Please close LumaViewPro, Thonny and any other serial program, then try again. Nothing on '
@@ -611,6 +637,11 @@ _BOOTLOADER_FAILED_WORDS: Mapping[str, str] = {
     'board_did_not_return': (
         'The board did not come back on its USB port after its MicroPython was copied to it '
         '({detail}). Please power the board off and on, then try again.'
+    ),
+    'two_boards_after_the_copy': (
+        'Two motor boards are connected ({detail}) after MicroPython was copied to one, and which '
+        'took it cannot be told. Please disconnect every board but the one to work on, then try '
+        'again.'
     ),
     'not_a_uf2': (
         'The file is not a UF2 firmware image ({detail}). Nothing on the board was changed.'
@@ -640,6 +671,10 @@ class BoardBootloaderError(Fault, Exception):
         reason: ``'two_bootloader_drives'`` -- more than one board is in its
                 bootloader.
             ``'two_boards'`` -- more than one board of the kind sought is listed.
+            ``'another_board_in_its_bootloader'`` -- a drive is mounted while
+                the motor board lists its port, so the drive is another's.
+            ``'drive_not_read'`` -- a mounted drive could not be read to tell
+                whether it is a board's bootloader.
             ``'port_held'`` -- the board's port could not be opened.
             ``'no_bootloader_drive'`` -- no board came up in its bootloader in
                 the wait's bound.
@@ -648,6 +683,8 @@ class BoardBootloaderError(Fault, Exception):
                 did not come back in its bootloader.
             ``'board_did_not_return'`` -- a MicroPython image ended and the
                 board's port did not come back.
+            ``'two_boards_after_the_copy'`` -- a MicroPython image was copied
+                and more than one motor board is then listed.
             ``'not_a_uf2'`` -- the image given is not a UF2 file; judged
                 before any board is touched.
             ``'image_for_another_chip'`` -- the image holds no block for the

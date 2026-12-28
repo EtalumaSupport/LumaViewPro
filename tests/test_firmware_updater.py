@@ -386,6 +386,39 @@ def test_a_bare_motor_board_ends_holding_the_build_and_the_unit_file_alone(board
     assert _files(board.folder) == {**package.files, MOTOR_UNIT_FILE: UNIT_FILE}
 
 
+@pytest.mark.firmware_tier
+def test_a_motor_install_that_cannot_begin_says_the_board_was_changed(board, tmp_path):
+    """A motor board comes to its install with a MicroPython just copied on,
+    so a refusal there never says the board is as it was: another
+    MicroPython than the build's, which loads the same .mpy format, and a
+    folder in its root. Nothing is written in either."""
+    (board.folder / 'motorconfig.json').write_bytes(b'{}')
+    package = stub_package('motor')
+    refused = {}
+
+    def install(package):
+        with pytest.raises(FirmwareUpdateFailedError) as told:
+            install_motor_build(
+                _FilePorts(),
+                'mpy://led',
+                package,
+                unit_file=UNIT_FILE,
+                backed_up_to=tmp_path / 'b',
+            )
+        refused[told.value.reason] = str(told.value)
+        assert told.value.backup == tmp_path / 'b'
+
+    install(replace(package, micropython='v1.19.1'))
+    (board.folder / 'lib').mkdir()
+    install(package)
+
+    assert set(refused) == {'runtime_not_changed', 'install_not_begun'}
+    assert 'MicroPython 1.29.0' in refused['runtime_not_changed']
+    assert 'lib' in refused['install_not_begun']
+    assert not any('Nothing on the board was changed' in words for words in refused.values())
+    assert _files(board.folder) == {'motorconfig.json': b'{}'}
+
+
 @pytest.mark.slow
 @pytest.mark.firmware_tier
 def test_a_motor_board_that_runs_the_build_and_cannot_be_used_fails_the_install(board, tmp_path):

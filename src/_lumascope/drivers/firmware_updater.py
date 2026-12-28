@@ -10,8 +10,10 @@ Each step raises `FirmwareUpdateFailedError` with its reason when it fails:
    ``uid`` the request recorded, the board's MicroPython must load the
    build's ``.mpy`` format, and its root must hold no folder. The backup
    (`back_up`) reads every file into the backup folder with a manifest of
-   each file's size and hash. A bring-up's backup is taken in the session
-   before its erase, so its install judges the board alone.
+   each file's size and hash. A motor board comes to its install with its
+   files backed up and its MicroPython just copied on (`bootloader.bring_up`),
+   so its install judges it alone: it must run the very MicroPython the
+   build names, and no failure says the board is as it was.
 2. The install: the markers and the temporary files of an earlier session
    removed, then ``main.py``, so a start before the install ends runs
    nothing, then every other code file that is not the build's, so no
@@ -91,6 +93,10 @@ class _OnBoard:
     def names(self) -> list[str]:
         return [name for name, _ in self.listing]
 
+    @property
+    def folders(self) -> list[str]:
+        return [name for name, is_folder in self.listing if is_folder]
+
 
 def install_led_build(
     backend: SerialBackend,
@@ -152,8 +158,12 @@ def install_motor_build(
         FirmwareUpdateFailedError: the step that failed, by its reason.
     """
     logger.info(f'{_LABEL} {port}: installing build {package.build} with the unit file')
-    with _session(backend, port, package.board) as files:
-        on_board = _judged(files, package)
+    try:
+        files = BoardFiles(backend, port, _LABEL)
+    except HardwareError as ex:
+        raise _not_begun(package, str(ex), backed_up_to) from ex
+    with files:
+        on_board = _judged_after_the_copy(files, package, backed_up_to)
         _install(files, package, {MOTOR_UNIT_FILE: unit_file}, on_board.names, backed_up_to)
         stated = _read_back(files, package, backed_up_to, calibration_held=False)
     _judge_the_motor_board(backend, port, package, stated, backed_up_to)
@@ -218,24 +228,38 @@ def board_unit_file(backend: SerialBackend, port: str) -> tuple[bytes, tuple[str
     return unit_file_bytes(made.unit), made.notes
 
 
-def back_up(files: BoardFiles, port: str, board: str, backup_to: pathlib.Path) -> list[str]:
+def back_up(
+    files: BoardFiles,
+    port: str,
+    board: str,
+    backup_to: pathlib.Path,
+    *,
+    folders_refused: bool = False,
+) -> list[str]:
     """Every file the board holds read into ``backup_to``, the files in a
     folder among them, with a manifest of each; nothing on the board
-    changes. For a board about to be erased, whose folders go with it.
+    changes. An erase takes a board's folders with it, so they are read too.
 
     Args:
         files: The open session.
         port: The board's port, for the manifest.
         board: The board, as a build names it, for the failure's words.
         backup_to: The folder, which must not exist yet.
+        folders_refused: Whether a folder in the board's root is refused
+            before anything is backed up, for a board about to be installed
+            on, whose install refuses one.
 
     Returns:
         Each file's path from the board's root.
 
     Raises:
-        FirmwareUpdateFailedError: ``backup_failed``.
+        FirmwareUpdateFailedError: ``backup_failed``; with
+            ``folders_refused``, ``board_holds_a_folder``.
     """
-    return _write_backup(files, port, board, _read(files, board), backup_to)
+    on_board = _read(files, board)
+    if folders_refused:
+        _refuse_folders(on_board, board)
+    return _write_backup(files, port, board, on_board, backup_to)
 
 
 def back_up_board(
@@ -518,11 +542,32 @@ def _read(files: BoardFiles, board: str) -> _OnBoard:
             has changed.
     """
     try:
-        version, mpy = files.runtime()
-        listing = files.listing()
+        return _runtime_and_root(files)
     except HardwareError as ex:
         raise FirmwareUpdateFailedError('backup_failed', str(ex), board=board) from ex
-    return _OnBoard(micropython=version, mpy=mpy, listing=tuple(listing))
+
+
+def _runtime_and_root(files: BoardFiles) -> _OnBoard:
+    """The board's runtime and its root, read.
+
+    Raises:
+        HardwareError: as `BoardFiles` raises.
+    """
+    version, mpy = files.runtime()
+    return _OnBoard(micropython=version, mpy=mpy, listing=tuple(files.listing()))
+
+
+def _refuse_folders(on_board: _OnBoard, board: str) -> None:
+    """Refuse a board whose root holds a folder.
+
+    Raises:
+        FirmwareUpdateFailedError: ``board_holds_a_folder``; nothing on the
+            board has changed.
+    """
+    if on_board.folders:
+        raise FirmwareUpdateFailedError(
+            'board_holds_a_folder', ', '.join(on_board.folders), board=board
+        )
 
 
 def _judged(files: BoardFiles, package: FirmwarePackage) -> _OnBoard:
@@ -542,12 +587,48 @@ def _judged(files: BoardFiles, package: FirmwarePackage) -> _OnBoard:
             f'firmware is format {package.mpy_version}',
             board=package.board,
         )
-    folders = [name for name, is_folder in on_board.listing if is_folder]
-    if folders:
+    _refuse_folders(on_board, package.board)
+    return on_board
+
+
+def _judged_after_the_copy(
+    files: BoardFiles, package: FirmwarePackage, backup_to: pathlib.Path | None
+) -> _OnBoard:
+    """A board a MicroPython was just copied to, read, running the one the
+    build names and its root holding no folder.
+
+    The version is compared, not the ``.mpy`` format alone: the field's
+    MicroPython and the build's load the same format, so a board the copy
+    never reached would pass on it.
+
+    Raises:
+        FirmwareUpdateFailedError: ``install_not_begun`` or
+            ``runtime_not_changed``; no file has been written.
+    """
+    try:
+        on_board = _runtime_and_root(files)
+    except HardwareError as ex:
+        raise _not_begun(package, str(ex), backup_to) from ex
+    if f'v{on_board.micropython}' != package.micropython:
         raise FirmwareUpdateFailedError(
-            'board_holds_a_folder', ', '.join(folders), board=package.board
+            'runtime_not_changed',
+            f'it runs MicroPython {on_board.micropython}; the firmware needs {package.micropython}',
+            board=package.board,
+            backup=backup_to,
+        )
+    if on_board.folders:
+        raise _not_begun(
+            package, f'the board holds a folder, {", ".join(on_board.folders)}', backup_to
         )
     return on_board
+
+
+def _not_begun(
+    package: FirmwarePackage, detail: str, backup_to: pathlib.Path | None
+) -> FirmwareUpdateFailedError:
+    return FirmwareUpdateFailedError(
+        'install_not_begun', detail, board=package.board, backup=backup_to
+    )
 
 
 def _write_backup(
