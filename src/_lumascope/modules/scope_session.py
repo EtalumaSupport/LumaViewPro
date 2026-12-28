@@ -9190,7 +9190,8 @@ class ScopeSession:
     def attach_metrics_display(self, display: DisplayRates) -> None:
         """Hand the session's metrics the host's live display, whose rates each system tick logs.
 
-        The display's drawn rate and frame intervals are logged beside the
+        The display's drawn rate, frame intervals and, from one that times
+        its paints, where each frame's time went are logged beside the
         camera's from the next tick on, whenever the metrics start: they
         start at the startup motion's end. A host with no display hands
         none.

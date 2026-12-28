@@ -909,21 +909,35 @@ def query_windows_perf_counters() -> dict[str, float | CounterFailed] | None:
 # one instance per (process, adapter, engine), named like
 # "pid_12345_luid_0x0..._phys_0_eng_0_engtype_3D". We add the wildcard path and
 # enumerate matching instances each collect via PdhGetFormattedCounterArray,
-# then keep only THIS process's pid and aggregate. engtype_3D is the OpenGL /
+# then keep THIS process's pid and aggregate; every process's instances are
+# summed only for all_3d. engtype_3D is the OpenGL /
 # Kivy render engine; on an integrated GPU there is no dedicated VRAM, so
 # Shared Usage is the meaningful memory figure (Dedicated reads ~0).
 # ---------------------------------------------------------------------------
 
 _PDH_MORE_DATA = 0x800007D2
+_ENGINE_3D = 'engtype_3D'
+# The adapter in a GPU Engine instance's name, between its process and its engine.
+_GPU_ADAPTER = re.compile(r'_(luid_\w+?_phys_\d+)_eng_')
 
 
 class GpuReading(NamedTuple):
     """This process's GPU use. A field is None where this Windows build
     lacks its counter, and its CounterFailed where one of this process's
-    instances failed its read."""
+    instances failed its read.
+
+    Attributes:
+        all_3d_percent: Every program's 3D use of the one adapter this
+            process uses most; None too where that adapter cannot be told
+            (this process on none, or idle on several).
+        all_3d_unread: The other programs' 3D instances on that adapter whose
+            read failed, left out of the sum.
+    """
 
     util_total_percent: float | CounterFailed | None
     util_3d_percent: float | CounterFailed | None
+    all_3d_percent: float | CounterFailed | None
+    all_3d_unread: int
     shared_mem_mb: float | CounterFailed | None
     dedicated_mem_mb: float | CounterFailed | None
 
@@ -1021,14 +1035,40 @@ class _GpuPdhCountersOnce(_PdhQueryOnce):
             (it.szName or '', it.FmtValue.CStatus, float(it.FmtValue.doubleValue)) for it in items
         ]
 
-    def _this_process(self, counter: str) -> list[tuple[str, int, float]] | None:
-        """This process's instances of ``counter``; None where this build
+    def _every_process(self, counter: str) -> list[tuple[str, int, float]] | None:
+        """Every process's instances of ``counter``; None where this build
         lacks the counter."""
         if counter not in self._counters:
             return None
-        return [
-            item for item in self._read_array(self._counters[counter]) if self._pid_tag in item[0]
-        ]
+        return self._read_array(self._counters[counter])
+
+    def _of_this_process(self, items) -> list[tuple[str, int, float]] | None:
+        if items is None:
+            return None
+        return [item for item in items if self._pid_tag in item[0]]
+
+    def _all_3d(self, util) -> tuple[float | CounterFailed | None, int]:
+        """``GpuReading``'s ``all_3d_percent`` and ``all_3d_unread``, from
+        every process's ``util`` instances."""
+        on_adapter: dict[str, list] = {}
+        for item in util or []:
+            adapter = _GPU_ADAPTER.search(item[0])
+            if adapter and item[0].endswith(_ENGINE_3D):
+                on_adapter.setdefault(adapter[1], []).append(item)
+        own_use = {}
+        for adapter, items in on_adapter.items():
+            own = self._of_this_process(items)
+            if not own:
+                continue
+            use = self._summed(own)
+            if isinstance(use, CounterFailed):
+                return use, 0
+            own_use[adapter] = use
+        if not own_use or (len(own_use) > 1 and not any(own_use.values())):
+            return None, 0
+        items = on_adapter[max(own_use, key=own_use.get)]
+        read = [item for item in items if item[1] in _PDH_VALID_STATUSES]
+        return self._summed(read), len(items) - len(read)
 
     @staticmethod
     def _summed(items, engine: str = '', unit: float = 1.0) -> float | CounterFailed | None:
@@ -1046,7 +1086,7 @@ class _GpuPdhCountersOnce(_PdhQueryOnce):
         return total / unit
 
     def query(self) -> GpuReading:
-        """This process's GPU use, summed over its instances.
+        """This process's GPU use, summed over its instances, and every process's 3D use.
 
         A process with no instance of a counter reads 0.0 there.
 
@@ -1055,13 +1095,21 @@ class _GpuPdhCountersOnce(_PdhQueryOnce):
                 failed; a failed start is raised again on every call.
         """
         self._collected()
-        util = self._this_process('util')
+        every_util = self._every_process('util')
+        util = self._of_this_process(every_util)
+        all_3d_percent, all_3d_unread = self._all_3d(every_util)
         mib = 1024 * 1024
         return GpuReading(
             util_total_percent=self._summed(util),
-            util_3d_percent=self._summed(util, engine='engtype_3D'),
-            shared_mem_mb=self._summed(self._this_process('shared_mem'), unit=mib),
-            dedicated_mem_mb=self._summed(self._this_process('dedicated_mem'), unit=mib),
+            util_3d_percent=self._summed(util, engine=_ENGINE_3D),
+            all_3d_percent=all_3d_percent,
+            all_3d_unread=all_3d_unread,
+            shared_mem_mb=self._summed(
+                self._of_this_process(self._every_process('shared_mem')), unit=mib
+            ),
+            dedicated_mem_mb=self._summed(
+                self._of_this_process(self._every_process('dedicated_mem')), unit=mib
+            ),
         )
 
 

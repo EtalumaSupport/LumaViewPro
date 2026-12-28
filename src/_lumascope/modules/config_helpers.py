@@ -461,6 +461,49 @@ def log_environment_once() -> None:
     )
 
 
+class FrameMark(typing.NamedTuple):
+    """How far a reading of a display's figures reached, handed back at the next."""
+
+    paints: int
+    live_draws: int
+
+
+class StepTimes(typing.NamedTuple):
+    """One step's times, in ms.
+
+    Attributes:
+        p50_ms: The median, over the last paints of the stretch.
+        max_ms: The longest of the whole stretch.
+    """
+
+    p50_ms: float
+    max_ms: float
+
+
+class FramesSince(typing.NamedTuple):
+    """What a display painted since an earlier reading, and where each paint's time went.
+
+    Attributes:
+        mark: Where this reading reached.
+        paints: The paints a frame asked for that reached the screen, a held
+            picture's as well as a live frame's.
+        wait: From the later of the ask and the last hand-over to the screen,
+            to the paint's start; None with no paint, as the next two.
+        paint: The paint itself, a call into a busy graphics card included.
+        swap: The paint's end to its hand-over to the screen.
+        intervals_ms: The intervals between the live frames drawn, as
+            ``DisplayRates.frame_interval_percentiles_ms``, ``max`` over the
+            whole stretch; empty when none was drawn.
+    """
+
+    mark: FrameMark
+    paints: int
+    wait: StepTimes | None
+    paint: StepTimes | None
+    swap: StepTimes | None
+    intervals_ms: dict[str, float]
+
+
 @typing.runtime_checkable
 class DisplayRates(typing.Protocol):
     """A live display's own rates, which only a host with a display has.
@@ -486,6 +529,16 @@ class DisplayRates(typing.Protocol):
         """
         ...
 
+    def frames_since(self, mark: FrameMark | None) -> FramesSince | None:
+        """What was painted since the reading that answered ``mark``, or
+        since the display started for None; None from a display that does not
+        time its paints.
+
+        Raises:
+            Nothing.
+        """
+        ...
+
 
 class _Tick(typing.NamedTuple):
     """What one metrics tick reads besides the host itself."""
@@ -495,6 +548,8 @@ class _Tick(typing.NamedTuple):
     scope: 'Lumascope'
     executors: 'ExecutorBundle'
     display: DisplayRates | None
+    # The one reading both frame lines are written from, or the error it raised.
+    frames: FramesSince | Exception | None
 
 
 class _Warned(str):
@@ -682,13 +737,15 @@ def _gpu_line(tick: _Tick) -> str | None:
     # GPU utilization + memory (Windows, vendor-agnostic via PDH GPU Engine
     # counters -- AMD / Intel / NVIDIA alike). 3D is the OpenGL/Kivy render
     # engine; shared memory is the meaningful figure on an integrated GPU
-    # (no dedicated VRAM).
+    # (no dedicated VRAM). all_3d is every program's 3D use of the adapter
+    # LVP draws on: high beside a low 3d, another program has the card.
     gpu = common_utils.query_gpu_metrics()
     if gpu is None:
         return None
     return _leveled(
         f'util={_field(gpu.util_total_percent, ".1f", "%")} '
         f'(3d={_field(gpu.util_3d_percent, ".1f", "%")}) | '
+        f'all_3d={_field(gpu.all_3d_percent, ".1f", "%")} ({gpu.all_3d_unread} unread) | '
         f'shared_mem={_field(gpu.shared_mem_mb, ".0f", " MB")} | '
         f'dedicated_mem={_field(gpu.dedicated_mem_mb, ".0f", " MB")}',
         *gpu,
@@ -841,6 +898,12 @@ def _buffer_line(tick: _Tick) -> str:
     )
 
 
+def _frames_of(tick: _Tick) -> FramesSince | None:
+    if isinstance(tick.frames, Exception):
+        raise tick.frames
+    return tick.frames
+
+
 def _frame_interval_line(tick: _Tick) -> str | None:
     # Frame-interval percentiles -- consumer-stall detection.
     # Spikes in p99/max correlate with main-thread congestion
@@ -848,7 +911,11 @@ def _frame_interval_line(tick: _Tick) -> str | None:
     # contention and IO scheduling issues.
     if tick.display is None:
         return None
-    pcts = tick.display.frame_interval_percentiles_ms()
+    frames = _frames_of(tick)
+    if frames is None:
+        pcts = tick.display.frame_interval_percentiles_ms()
+    else:
+        pcts = frames.intervals_ms
     if not pcts:
         return None
     return (
@@ -858,6 +925,21 @@ def _frame_interval_line(tick: _Tick) -> str | None:
         f'max={pcts["max"]:.1f} ms | '
         f'n={pcts["n"]}'
     )
+
+
+def _frame_path_line(tick: _Tick) -> str | None:
+    # Where each painted frame's time went. A high wait is the UI thread
+    # busy with other work; a high swap is the screen or the desktop holding
+    # the frame. A high paint is LVP's drawing or a busy graphics card,
+    # which holds the calls into it: read it beside [GPU METRICS] all_3d.
+    frames = _frames_of(tick)
+    if frames is None or not frames.paints:
+        return None
+    steps = ' | '.join(
+        f'{name} p50={times.p50_ms:.1f} ms max={times.max_ms:.1f} ms'
+        for name, times in (('wait', frames.wait), ('paint', frames.paint), ('swap', frames.swap))
+    )
+    return f'paints={frames.paints} | {steps}'
 
 
 def _defender_line(tick: _Tick) -> str | None:
@@ -933,6 +1015,7 @@ _METRICS_LINES: tuple[tuple[str, typing.Callable[[_Tick], str | None]], ...] = (
     ('PDH METRICS', _pdh_line),
     ('BUFFER METRICS', _buffer_line),
     ('FRAME INTERVAL', _frame_interval_line),
+    ('FRAME PATH', _frame_path_line),
     ('DEFENDER METRICS', _defender_line),
     ('GC PRESSURE', _gc_pressure_line),
     ('QUEUE METRICS', _queue_line),
@@ -946,7 +1029,8 @@ def log_system_metrics(
     scope: 'Lumascope',
     executors: 'ExecutorBundle',
     display: DisplayRates | None = None,
-) -> None:
+    display_mark: FrameMark | None = None,
+) -> FrameMark | None:
     """Log CPU, RAM, and disk metrics, the scope's camera delivery, the
     session's executor queues and futures, and the display's rates when
     the host has a display.
@@ -955,7 +1039,15 @@ def log_system_metrics(
     as ``[<TAG>] unavailable: <type>: <message>`` at WARNING, and every
     other line is still written. A line whose group does not apply on
     this host is left out.
+
+    Args:
+        display_mark: What the last call answered for this display, so the
+            frame lines cover only what was painted since; None at the first.
+
+    Returns:
+        The mark for the next call.
     """
+    frames = None if display is None else _read(lambda: display.frames_since(display_mark))
     # `is True`, not truthiness: nothing validates the settings files, so a
     # hand-edited value of the STRING "false" would otherwise read truthy and
     # switch on a probe that can stall the process for hundreds of ms a tick.
@@ -966,6 +1058,7 @@ def log_system_metrics(
         scope=scope,
         executors=executors,
         display=display,
+        frames=frames,
     )
     for tag, line in _METRICS_LINES:
         try:
@@ -980,6 +1073,7 @@ def log_system_metrics(
             continue
         write = metrics_logger.warning if isinstance(text, _Warned) else metrics_logger.info
         write(f'[{tag}] {text}')
+    return frames.mark if isinstance(frames, FramesSince) else display_mark
 
 
 # ---------------------------------------------------------------------------

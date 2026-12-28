@@ -233,6 +233,7 @@ class TestEveryHostLogsTheExecutors:
                 'max': 60.0,
                 'n': 24,
             },
+            frames_since=lambda mark: None,
         )
         lines = self._lines(caplog, sim_scope, tmp_path, display)
         assert any('display_fps=24.0' in m for m in lines)

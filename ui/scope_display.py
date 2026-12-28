@@ -516,6 +516,10 @@ class ScopeDisplay(Image):
             'n': n,
         }
 
+    def frames_since(self, mark):
+        """None: this display does not time its paints (``DisplayRates``)."""
+        return None
+
     def _note_held(self, held_ms):
         """Add time the display deliberately drew nothing to the record; on the display thread."""
         with self._since_draw_lock:
